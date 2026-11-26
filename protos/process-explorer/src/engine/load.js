@@ -1,12 +1,12 @@
 // PROTOTYPE generic loader: process package + options → a ProcessEngine with one layer per handler
 // kind. Used by the explorer page and by headless runs alike.
 
-import { createActionsLayer, createAutopilotLayer, createDebuggerLayer, createTriggersLayer, createUiLayer, createVizLayer } from "./layers.js";
+import { createActionsLayer, createAutopilotLayer, createTriggersLayer, createUiLayer, createVizLayer } from "./layers.js";
 import { ProcessEngine } from "./runtime.js";
 
 /**
  * @param pkg      { levels, newWorld, createServices, handlers: { actions, triggers, ui, intents, autopilot } }
- * @param options  { level: index, layers: { viz, debugger, actions, triggers, ui, autopilot } (enabled flags;
+ * @param options  { level: index, layers: { viz, actions, triggers, ui, autopilot } (enabled flags;
  *                   all on by default except autopilot),
  *                   delay: units → Promise (fake latency), autopilotDelay: () → Promise }
  */
@@ -14,7 +14,6 @@ export function loadProcess(pkg, { level = 0, layers = {}, delay, autopilotDelay
   const h = pkg.handlers;
   const all = [
     createVizLayer(),
-    createDebuggerLayer(),
     createActionsLayer(h.actions(pkg.createServices({ delay }))),
     createTriggersLayer(h.triggers),
     createUiLayer({ ui: h.ui, intents: h.intents }),
@@ -28,7 +27,7 @@ export function loadProcess(pkg, { level = 0, layers = {}, delay, autopilotDelay
 
 /** Run a package headless to its end. Resolves with the engine; rejects if it stalls past `timeout`. */
 export async function runToEnd(pkg, options = {}, timeout = 5000) {
-  const engine = loadProcess(pkg, { ...options, layers: { viz: false, debugger: false, ui: false, ...options.layers } });
+  const engine = loadProcess(pkg, { ...options, layers: { viz: false, ui: false, ...options.layers } });
   engine.start(pkg.newWorld());
   let timer;
   await Promise.race([engine.root.done, new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`stalled at ${engine.root.path.join(" › ")}`)), timeout)))]);

@@ -9,10 +9,10 @@ with a chart and a debugger that can be added or removed?**
 ```
 src/engine/            generic, no DOM, knows nothing about product reports
   runtime.js           ProcessEngine + Run: FsmProcess per run, layers per state entry, event gate, workers
-  layers.js            one layer factory per handler kind: actions, triggers, ui, autopilot, viz, debugger
+  layers.js            one layer factory per handler kind: actions, triggers, ui, autopilot, viz
   load.js              loadProcess(pkg, options) → engine;  runToEnd(pkg, options) for headless runs
 src/explorer/          generic page: renders any process package
-  app.js               top bar (levels, layers, presets, debugger), left tree, right inspector, workspace
+  app.js               top bar (levels, layers, presets), left debugger, right inspector, workspace
   panels.js            nested state panels (fsm-viewer style): each state holds its chart and its children
   chart.js             one chart per composite state (fsm-charts layout)
 src/product-report/    the process package the engine and explorer load
@@ -33,16 +33,33 @@ test/product-report.test.js  full runs at every level, a stop at a user state, t
 ## How to run it
 
 1. `pnpm install`
-2. `pnpm test` — 19 headless tests.
+2. `pnpm test` — 24 headless tests.
 3. `pnpm build` writes `process-explorer.html`, a single file that opens by double-click.
 
-The page opens on L2, not started, with the app running on its own (actions, triggers, UI and
-autopilot on; chart and debugger off; pace 150 ms): press **Start**. Pick a model level, toggle
-layers or pick a preset ("Debug everything", "App only",
-"Charts only", "Actions only", "Automatic run"), then step. With the debugger on, a proposed event
-waits on the chart in orange; click it, or **Release** it in the Events tab, which shows its
-trigger, its condition and the facts behind it. The left tree lists states and, under each state
-that started them, its workers; select a worker to see its own chart.
+The page opens on L2 with the process **loaded paused**, as a debugger loads a program: the
+first event waits. The app's layers are on (actions, triggers, UI, autopilot), the chart is off,
+pace 150 ms. Pick a model level, toggle layers or pick a preset ("Debug everything", "App only",
+"Charts only", "Actions only", "Automatic run").
+
+The left pane is the debugger, laid out like a browser's sources panel:
+
+- **Toolbar** — ▶ **Resume** (F8): every process runs on its own until a breakpoint; ⏸ **Pause**
+  (F8 again): every process stops at its next event, workers spawned meanwhile are born paused;
+  ⤼ **Step** (F9 or F10): one event of the selected process goes through and it stays paused;
+  ↻ **Restart** (Ctrl+R): start again, paused; ⊘ deactivates breakpoints (Ctrl+F8). The status at
+  the right says *Paused*, *Running*, *Paused at a breakpoint (n)* or *Ended*.
+- **Processes** — the states of the root process and, under each state that started them, its
+  workers. A paused process has a ▶ that resumes only it. Select a worker to see its own chart.
+- **Call stack** — the selected process's active states, innermost first, then the process that
+  spawned it. Click a frame to inspect the state.
+- **Breakpoints** — every breakpoint as a tree: the process type, then the states that hold it,
+  in chart order. Its dot removes it; a name shows that state in the tree and the chart.
+- **Events** — the selected process's held events (with the trigger, the condition and the facts
+  behind each: **Release** lets one through) and every possible event (**Force** fires it).
+
+**Breakpoints.** The dot before a state's name — in the tree, on a chart node, on a panel — sets a
+breakpoint (red). A process that enters that state switches to debug mode on its own: the page
+selects it and opens its events. Every other process keeps its mode, the parent included.
 
 ## Why it is the way it is
 
@@ -51,7 +68,13 @@ that started them, its workers; select a worker to see its own chart.
   user fires events by hand; switching triggers on later replays the signals already posted.
 - **Every handler kind is a layer, activated per state entry.** Leaving a state deactivates its
   handlers; switching a layer on mid-run attaches it to the states already on the stack.
-- **No layer touches the DOM.** Viz keeps `run.viz`, the debugger `run.gate`, UI a list of mounted
+- **Execution control is the engine's, not a layer's.** One flag per run, `run.debugging`, makes
+  `propose` hold events. `pause()` sets it on every run (and on runs born while paused), `resume()`
+  clears it, `run.step()` lets one event through, a breakpoint sets it on one run. A layer could be
+  switched off and silently let everything through; pause and resume must always mean the same.
+- **A breakpoint pauses one run, not the page.** A breakpoint is a state path in one config (`PartExtraction/CheckCitations`), so it applies to
+  every worker of that type, as a breakpoint on a line applies to every call.
+- **No layer touches the DOM.** Viz keeps `run.viz`, UI a list of mounted
   widget descriptors — so every layer is testable in Node, and the page is optional.
 - **Actions only see the services port.** A real `createServices` runs the same process on real
   data; the checks behind the events run unchanged.
@@ -73,6 +96,11 @@ that started them, its workers; select a worker to see its own chart.
   states, as the engine does.
 - Workers stop when their parent state is left; a forced event during extraction leaves parts
   half done.
+- A breakpoint stops the run *in* the state: the state's actions still run on entry, and the
+  event they lead to is what waits. A paused worker leaves its parent waiting too, since the
+  parent's state ends only when all its workers end — but the parent is not in debug mode.
+- Worker states appear in the tree only once workers exist; to break in a worker before it
+  starts, set the breakpoint in an earlier run's worker — breakpoints survive **Restart**.
 - At L0/L1, requirements are **assumed**, as in today's process; only L2 asks the user.
 - The report editor is editable only at *Review report*; elsewhere it is read-only. Every edit is
   the `editReport` intent (no event). **Request revision** re-extracts the marked parts and

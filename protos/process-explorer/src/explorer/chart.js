@@ -6,6 +6,9 @@ import { configAt, eventLabelOf, stateLabel } from "../engine/runtime.js";
 const NODE_W = 210;
 const NODE_H = 92;
 const PSEUDO = 16;
+// The node's foreignObject reaches RING px beyond the node on every side: a foreignObject clips its
+// content, and the active glow, the selection outline and the focus flash are drawn outside the node.
+const RING = 8;
 const INITIAL = "<initial>";
 const FINAL = "<final>";
 
@@ -44,6 +47,13 @@ function curve(points) {
 
 const keyOf = (from, event, to) => `${from === INITIAL ? "" : from}|${event}|${to === FINAL ? "" : to}`;
 
+/** The breakpoint toggle of a state (path within the run's config). */
+export function bpToggle(breakpoints, path, run) {
+  const on = breakpoints.has(path);
+  const hit = run.debugging && run.explorer.lastBreak?.runId === run.id && run.explorer.lastBreak.path.join("/") === path;
+  return `<button class="bp ${on ? "on" : ""} ${hit ? "hit" : ""}" data-act="bp" data-path="${esc(path)}" title="${on ? "Remove the breakpoint" : "Breakpoint: pause the process when it enters this state"}"></button>`;
+}
+
 /** Chips for a state: its own output, else the latest output of a state inside it. */
 export function chipsFor(run, config) {
   let best = run.outputs[config.key];
@@ -61,7 +71,8 @@ export function chipsFor(run, config) {
 /**
  * @param run       the run drawn
  * @param chartPath path of the composite state whose children are drawn
- * @param opts      { newKeys: Set, inspected: path string, showLights: bool, interactive: bool }
+ * @param opts      { newKeys: Set, inspected: path string, showLights: bool, breakpoints: Set of
+ *                  state paths (shows the breakpoint toggle on every node when given) }
  */
 export function renderChart(run, chartPath, opts) {
   const config = configAt(run.config, chartPath);
@@ -129,9 +140,9 @@ export function renderChart(run, chartPath, opts) {
       .join(" ");
     const chips = chipsFor(run, state);
     out.push(
-      `<foreignObject x="${n.x}" y="${top}" width="${n.width}" height="${n.height}">` +
+      `<foreignObject x="${n.x - RING}" y="${top - RING}" width="${n.width + 2 * RING}" height="${n.height + 2 * RING}">` +
         `<div xmlns="http://www.w3.org/1999/xhtml" class="${cls}" data-act="state" data-run="${run.id}" data-path="${esc(statePath)}">` +
-        `<div class="n-head"><span class="n-name" title="${esc(n.key)}">${esc(stateLabel(state))}</span>` +
+        `<div class="n-head">${opts.breakpoints ? bpToggle(opts.breakpoints, statePath, run) : ""}<span class="n-name" title="${esc(n.key)}">${esc(stateLabel(state))}</span>` +
         `${state.actor === "user" ? '<span class="n-tag user-tag" title="User stop">user</span>' : ""}` +
         `${opts.newKeys?.has(n.key) ? '<span class="n-tag new-tag" title="New at this level">new</span>' : ""}` +
         `${composite ? '<span class="n-tag" title="Has sub-states: click to open">▸</span>' : ""}</div>` +

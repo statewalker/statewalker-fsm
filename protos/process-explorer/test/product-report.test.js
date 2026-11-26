@@ -47,7 +47,7 @@ describe("full runs on fake services", () => {
   });
 
   test("L2 without autopilot stops at the first user stop with its widgets mounted", async () => {
-    const e = loadProcess(productReport, { level: 2, layers: { viz: false, debugger: false } });
+    const e = loadProcess(productReport, { level: 2, layers: { viz: false } });
     e.start(productReport.newWorld());
     await waitFor(() => e.root.leaf?.key === "ReviewTemplate", "ReviewTemplate");
     const ui = e.layer("ui");

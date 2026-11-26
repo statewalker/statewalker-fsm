@@ -10,8 +10,12 @@
 // Handlers talk to each other through the state's signals: `scope.signal(type, data)` posts one
 // (an action's result, a user's intent), `scope.onSignal(fn)` receives them, including those
 // posted before it subscribed. Events are proposed with `scope.emit(event, facts)`; `facts` are
-// the observed values that made the condition true. A proposal goes through the run's gate
-// (installed by the debugger layer): held as `pending` until released, or committed at once.
+// the observed values that made the condition true. A run in debug mode holds each proposal as
+// `pending` until it is stepped or resumed; otherwise the proposal is committed at once.
+//
+// Execution control, as in a code debugger: `pause()` puts every run in debug mode (and runs
+// spawned while paused are born in it), `resume()` takes every run out, `run.step()` lets one
+// event of one run through. A breakpoint puts only the run that enters its state in debug mode.
 
 import { FsmProcess } from "@statewalker/fsm";
 
@@ -120,6 +124,12 @@ export class ProcessEngine {
     this.layers = layers; // [{ id, label, enabled, handlersFor(scope) => handler[] }]
     this.listeners = new Set();
     this.selectedRunId = undefined;
+    // State paths ("Order/Pay", "Pack/Wrap") where a run entering the state switches to its own
+    // debug mode. A path names a state of one config, so it applies to every worker of that type.
+    this.breakpoints = new Set();
+    this.lastBreak = undefined; // { runId, path, at } of the latest hit
+    this.breakpointsActive = true; // off: breakpoints stay listed but nothing stops on them
+    this.paused = false; // new runs start in debug mode while set
     this.load(level);
   }
 
@@ -148,6 +158,7 @@ export class ProcessEngine {
 
   createRun({ config, label, parent, parentState, item }) {
     const run = new Run(this, { config, label, parent, parentState, item });
+    run.debugging = this.paused;
     this.runs.set(run.id, run);
     parent?.children.push(run);
     return run;
@@ -174,9 +185,28 @@ export class ProcessEngine {
     this.changed();
   }
 
-  /** Release every held event in every run. */
-  continueAll() {
-    for (const run of this.runs.values()) for (const p of [...run.pending]) run.commit(p);
+  toggleBreakpoint(path) {
+    if (!this.breakpoints.delete(path)) this.breakpoints.add(path);
+    this.changed();
+  }
+
+  setBreakpointsActive(on) {
+    this.breakpointsActive = on;
+    this.changed();
+  }
+
+  /** Every run switches to debug mode: each holds its next event. */
+  pause() {
+    this.paused = true;
+    for (const run of this.runs.values()) if (run.status === "running") run.debugging = true;
+    this.changed();
+  }
+
+  /** Every run leaves debug mode and runs on its own (until a breakpoint). */
+  resume() {
+    this.paused = false;
+    for (const run of this.runs.values()) run.resume();
+    this.changed();
   }
 
   onChange(fn) {
@@ -212,7 +242,8 @@ export class Run {
     this.taken = new Map(); // "parentPath|from|event|to" → count
     this.lastTaken = undefined; // proposal
     this.status = "idle";
-    this.gate = undefined;
+    this.debugging = false; // debug mode: this run holds every proposed event
+    this.stepping = false; // a step asked for before anything was held: let the next event through
     this.done = new Promise((resolve) => (this._resolveDone = resolve));
   }
 
@@ -267,6 +298,11 @@ export class Run {
     this.stack.push(entry);
     this.visited.set(state.key, (this.visited.get(state.key) ?? 0) + 1);
     this.note("enter", path.map((k) => this.stateLabel(k)).join(" › "));
+    if (this.explorer.breakpointsActive && this.explorer.breakpoints.has(path.join("/"))) {
+      this.debugging = true;
+      this.explorer.lastBreak = { runId: this.id, path, at: Date.now() };
+      this.note("break", `Breakpoint: ${path.map((k) => this.stateLabel(k)).join(" › ")}`);
+    }
     for (const layer of this.explorer.layers) if (layer.enabled) this._activate(entry, layer);
   }
 
@@ -417,10 +453,25 @@ export class Run {
     if (this.pending.some((p) => p.entry === entry && p.event === event)) return;
     const proposal = { id: newId("p"), entry, event, facts, by, at: Date.now(), ...resolved };
     this.note("proposed", `${this.eventLabel(event)} by ${by}`, { proposal });
-    if (this.gate?.(proposal)) {
+    if (this.debugging && !this.stepping) {
       this.pending.push(proposal);
       this.explorer.changed();
     } else this.commit(proposal);
+  }
+
+  /** Leave debug mode and release what is held. */
+  resume() {
+    this.debugging = false;
+    this.stepping = false;
+    for (const p of [...this.pending]) this.commit(p);
+    this.explorer.changed();
+  }
+
+  /** One event through, staying in debug mode: the oldest held one, else the next proposed. */
+  step() {
+    if (this.pending.length) this.commit(this.pending[0]);
+    else this.stepping = true;
+    this.explorer.changed();
   }
 
   /** User-fired event from the debugger: goes straight in, recorded as forced. */
@@ -432,6 +483,7 @@ export class Run {
   }
 
   commit(proposal) {
+    this.stepping = false;
     this.pending = this.pending.filter((p) => p !== proposal);
     if (!proposal.entry.active) return this.explorer.changed();
     for (const step of proposal.chain) {

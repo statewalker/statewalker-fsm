@@ -1,28 +1,30 @@
 // PROTOTYPE generic explorer page: loads a process package (configs + handler maps) into the
 // engine and renders what the layers hold. It knows nothing about the process itself:
-//   left    the tree of states, each worker as its own sub-tree under the state that runs it
+//   left    the debugger, as in a browser's sources panel: run / pause / step / restart, then the
+//           processes (states, each worker as its own sub-tree), call stack, breakpoints, events
 //   centre  nested state panels with charts (viz layer), then the mounted widgets (UI layer)
-//   right   held and possible events (debugger), the inspected state, the log, the model
+//   right   the inspected state, the log, the model (with the chart layer)
 import { loadProcess } from "../engine/load.js";
 import { configAt, stateLabel } from "../engine/runtime.js";
+import { bpToggle } from "./chart.js";
 import { esc, isActivePath, renderPanels } from "./panels.js";
 
 const PRESETS = {
-  "Debug everything": { viz: true, debugger: true, actions: true, triggers: true, ui: true, autopilot: false },
-  "App only (no charts)": { viz: false, debugger: false, actions: true, triggers: true, ui: true, autopilot: false },
-  "Charts only (fire events by hand)": { viz: true, debugger: true, actions: false, triggers: false, ui: false, autopilot: false },
-  "Actions only (decide by hand)": { viz: true, debugger: true, actions: true, triggers: false, ui: true, autopilot: false },
-  "Automatic run": { viz: true, debugger: false, actions: true, triggers: true, ui: true, autopilot: true },
+  "Debug everything": { viz: true, actions: true, triggers: true, ui: true, autopilot: false },
+  "App only (no charts)": { viz: false, actions: true, triggers: true, ui: true, autopilot: false },
+  "Charts only (fire events by hand)": { viz: true, actions: false, triggers: false, ui: false, autopilot: false },
+  "Actions only (decide by hand)": { viz: true, actions: true, triggers: false, ui: true, autopilot: false },
+  "Automatic run": { viz: true, actions: true, triggers: true, ui: true, autopilot: true },
 };
 
 export function mountExplorer(pkg) {
-  const view = { pace: 150, level: 0, inspect: undefined, tab: "events", event: undefined, flash: "", toggles: new Map() };
+  const view = { pace: 150, level: 0, inspect: undefined, tab: "state", event: undefined, flash: "", toggles: new Map(), seenBreak: undefined };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let engine;
-  // Opening state: the most detailed level, the app running on its own (no chart, no debugger),
-  // not started until the user presses Start.
-  let layerFlags = { viz: false, debugger: false, actions: true, triggers: true, ui: true, autopilot: true };
-  let started = false;
+  // Opening state: the most detailed level, the app's layers on (no chart), and the process loaded
+  // paused, as a debugger loads a program: Resume (F8) runs it, Pause stops it again.
+  let layerFlags = { viz: false, actions: true, triggers: true, ui: true, autopilot: true };
+  let started = true;
   const $ = (id) => document.getElementById(id);
   const on = (id) => engine.layer(id).enabled;
   const isOpen = (id, dflt) => view.toggles.get(id) ?? dflt;
@@ -44,11 +46,13 @@ export function mountExplorer(pkg) {
     else render();
   }
 
+  /** (Re)start in debug mode: the first event waits for Resume or Step. */
   function start() {
     started = true;
     view.inspect = view.event = undefined;
     view.flash = "";
-    view.toggles.clear();
+    for (const id of [...view.toggles.keys()]) if (!id.startsWith("sec:")) view.toggles.delete(id); // keep folded sections
+    engine.pause();
     engine.start(pkg.newWorld());
   }
 
@@ -107,11 +111,25 @@ export function mountExplorer(pkg) {
 
   // ── render ──
   let lastWhere = "";
+  /** Live runs in debug mode (paused, or stopped at a breakpoint). */
+  const paused = () => [...engine.runs.values()].filter((r) => r.debugging && r.status === "running");
+
   function render() {
+    // A new breakpoint hit: select the paused run and show its held events.
+    const hit = engine.lastBreak;
+    if (hit && hit !== view.seenBreak) {
+      view.seenBreak = hit;
+      engine.selectedRunId = hit.runId;
+      view.inspect = undefined;
+      view.toggles.set("sec:events", true);
+    }
     document.body.classList.toggle("no-charts", !on("viz"));
-    document.body.classList.toggle("no-inspector", !on("viz") && !on("debugger"));
+    document.body.classList.toggle("no-inspector", !on("viz"));
     $("top").innerHTML = renderTop();
-    $("side").innerHTML = renderTree();
+    const side = $("side");
+    const sideScroll = side.scrollTop;
+    side.innerHTML = renderSide();
+    side.scrollTop = sideScroll;
     if (on("viz")) {
       const charts = $("charts");
       const scroll = charts.scrollTop;
@@ -129,7 +147,7 @@ export function mountExplorer(pkg) {
         nodes[nodes.length - 1]?.scrollIntoView({ block: "nearest", inline: "center" });
       }
     } else $("charts").innerHTML = "";
-    if (!isEditing($("inspector"))) $("inspector").innerHTML = on("viz") || on("debugger") ? renderInspector() : "";
+    if (!isEditing($("inspector"))) $("inspector").innerHTML = on("viz") ? renderInspector() : "";
     if (!isEditing($("workspace"))) {
       $("workspace").innerHTML = renderWorkspace();
       attachHosts($("workspace"));
@@ -137,8 +155,6 @@ export function mountExplorer(pkg) {
   }
 
   function renderTop() {
-    const pending = [...engine.runs.values()].reduce((n, r) => n + r.pending.length, 0);
-    const dbg = engine.layer("debugger");
     return `
       <div class="brand"><b>${esc(pkg.title)}</b> <span class="proto">PROTOTYPE</span><div class="question">${esc(pkg.question)}</div></div>
       <div class="controls">
@@ -146,18 +162,108 @@ export function mountExplorer(pkg) {
         <div class="group"><span class="glabel">Layers</span>${engine.layers.map((l) => `<label class="layer ${l.enabled ? "on" : ""}" title="${esc(l.description)}"><input type="checkbox" data-act="layer" data-layer="${l.id}" ${l.enabled ? "checked" : ""}>${esc(l.label)}</label>`).join("")}
           <select data-act="preset"><option value="">Presets…</option>${Object.keys(PRESETS).map((p) => `<option>${esc(p)}</option>`).join("")}</select></div>
         <div class="group">
-          <button class="primary" data-act="start">${engine.root ? "Restart" : "Start"}</button>
-          ${on("debugger") ? `<select data-act="mode" title="When the debugger holds proposed events"><option value="step" ${dbg.mode === "step" ? "selected" : ""}>Hold every event</option><option value="selected" ${dbg.mode === "selected" ? "selected" : ""}>Hold in selected process</option><option value="watch" ${dbg.mode === "watch" ? "selected" : ""}>Hold nothing (watch)</option></select>
-          <button data-act="continue-all" ${pending ? "" : "disabled"}>Release all (${pending})</button>` : ""}
           <label class="pace" title="Fake latency per unit of work">Pace <input type="range" min="0" max="1200" step="50" value="${view.pace}" data-act="pace"> ${view.pace} ms</label>
         </div>
       </div>
       ${view.flash ? `<div class="flash">${esc(view.flash)}</div>` : ""}`;
   }
 
-  /** Left: the state tree. Each worker is its own sub-tree under the state that runs it. */
-  function renderTree() {
+  /** Left: the debugger. A toolbar, then folding sections, as in a browser's sources panel. */
+  function renderSide() {
+    const root = engine.root;
+    const run = engine.selected;
+    const live = root?.status === "running";
+    const stopped = paused();
+    const state = !root ? "Not loaded" : !live ? "Ended" : engine.paused ? "Paused" : stopped.length ? `Paused at a breakpoint (${stopped.length})` : "Running";
+    const canResume = live && (engine.paused || stopped.length > 0);
+    const canStep = run?.status === "running" && run.debugging;
+    const bar = `<div class="dbg-bar">
+        ${canResume || !live ? `<button class="dbg resume" data-act="resume-all" ${live ? "" : "disabled"} title="Resume: run automatically (F8)">▶</button>` : `<button class="dbg" data-act="pause-all" title="Pause: every process stops at its next event (F8)">⏸</button>`}
+        <button class="dbg" data-act="step" ${canStep ? "" : "disabled"} title="Step: let the next event of the selected process through (F9)">⤼</button>
+        <button class="dbg" data-act="start" title="Restart, paused (Ctrl+R)">↻</button>
+        <button class="dbg ${engine.breakpointsActive ? "" : "on"}" data-act="bp-active" title="${engine.breakpointsActive ? "Deactivate breakpoints" : "Activate breakpoints"} (Ctrl+F8)">⊘</button>
+        <span class="dbg-state ${state === "Running" ? "running" : live ? "paused" : ""}">${esc(state)}</span>
+      </div>`;
+    const section = (id, title, body, open = true) =>
+      `<details class="sec" ${isOpen(`sec:${id}`, open) ? "open" : ""}><summary data-act="panel" data-id="sec:${id}">${title}</summary><div class="sec-body">${body}</div></details>`;
+    return (
+      bar +
+      section("processes", "Processes", renderTree()) +
+      section("stack", "Call stack", renderStack(run)) +
+      section("breakpoints", `Breakpoints${engine.breakpoints.size ? ` <span class="count">${engine.breakpoints.size}</span>` : ""}`, renderBreakpoints()) +
+      section("events", `Events${run?.pending.length ? ` <span class="badge">${run.pending.length}</span>` : ""}`, run ? inspectEvents(run) : '<div class="hint">No process.</div>') +
+      section("level", `Model · ${esc(pkg.levels[view.level].name)}`, renderLevelNote(), false)
+    );
+  }
+
+  function renderLevelNote() {
     const level = pkg.levels[view.level];
+    return `<div class="level-note"><p>${esc(level.note)}</p>${view.level ? '<p class="hint">States tagged <span class="n-tag new-tag">new</span> appear at this level.</p>' : ""}</div>`;
+  }
+
+  /** The selected process's active states, innermost first, then the process that spawned it. */
+  function renderStack(run) {
+    if (!run || run.status !== "running") return `<div class="hint">${run ? `${esc(run.label)} is ${run.status}.` : "No process."}</div>`;
+    const frames = [];
+    for (let r = run; r; r = r.parent) {
+      const path = r.status === "running" ? r.path : [];
+      for (let i = path.length - 1; i >= 0; i--)
+        frames.push(
+          `<div class="frame ${r === run && i === path.length - 1 ? "top" : ""}" data-act="inspect" data-run="${r.id}" data-path="${esc(path.slice(0, i + 1).join("/"))}"><span>${esc(r.stateLabel(path[i]))}</span><span class="f-run">${esc(r.label)}</span></div>`,
+        );
+      if (r.parent) frames.push(`<div class="frame-sep">⇉ spawned by</div>`);
+    }
+    return frames.join("");
+  }
+
+  /**
+   * The run a breakpoint's state is shown in: the root for its own states, else a worker of that
+   * type — one paused in that state first, then a running one, then the latest.
+   */
+  function runForBreakpoint(path) {
+    const key = path.split("/")[0];
+    const runs = [...engine.runs.values()].filter((r) => r.config.key === key);
+    return (
+      runs.find((r) => r.debugging && r.status === "running" && r.path.join("/") === path) ??
+      runs.find((r) => r.status === "running" && r.path.join("/").startsWith(path)) ??
+      runs.find((r) => r.status === "running") ??
+      runs.at(-1)
+    );
+  }
+
+  /**
+   * Every breakpoint, in the hierarchy of its states: a process type, then the states that hold
+   * the breakpointed ones, in chart order. The dot removes a breakpoint, a name shows its state.
+   */
+  function renderBreakpoints() {
+    if (!engine.breakpoints.size) return '<div class="hint">None. Click the dot before a state to add one.</div>';
+    const level = pkg.levels[view.level];
+    const configOf = (key) => (level.root.key === key ? level.root : level.processes[key]);
+    const tree = new Map(); // key → { path, children }
+    for (const p of engine.breakpoints) {
+      let nodes = tree;
+      p.split("/").forEach((k, i, parts) => {
+        if (!nodes.has(k)) nodes.set(k, { path: parts.slice(0, i + 1), children: new Map() });
+        nodes = nodes.get(k).children;
+      });
+    }
+    const row = (n, config, depth) => {
+      const path = n.path.join("/");
+      const c = config && configAt(config, n.path);
+      const label = c ? stateLabel(c) : n.path.at(-1);
+      const run = runForBreakpoint(path);
+      const target = run ? `data-act="inspect" data-run="${run.id}" data-path="${esc(path)}" title="Show ${esc(label)} in ${esc(run.label)}"` : `title="No ${esc(n.path[0])} process has started yet"`;
+      const dot = engine.breakpoints.has(path) ? `<button class="bp on" data-act="bp" data-path="${esc(path)}" title="Remove the breakpoint"></button>` : '<span class="bp-gap">▾</span>';
+      const order = (k) => c?.states?.findIndex((s) => s.key === k) ?? 0;
+      const kids = [...n.children.entries()].sort(([a], [b]) => order(a) - order(b));
+      const sub = kids.length ? `<div class="bp-kids">${kids.map(([, k]) => row(k, config, depth + 1)).join("")}</div>` : "";
+      return `<div class="bp-row ${engine.breakpointsActive ? "" : "inactive"} ${run ? "linked" : ""} ${depth ? "" : "bp-proc"}">${dot}<span class="bp-name" ${target}>${esc(label)}</span></div>${sub}`;
+    };
+    return [...tree.values()].map((n) => row(n, configOf(n.path[0]), 0)).join("");
+  }
+
+  /** The state tree. Each worker is its own sub-tree under the state that runs it. */
+  function renderTree() {
     const stateNode = (run, path) => {
       const c = configAt(run.config, path);
       const id = `t:${run.id}:${path.join("/")}`;
@@ -169,7 +275,7 @@ export function mountExplorer(pkg) {
       const inspected = view.inspect?.runId === run.id && view.inspect.path.join("/") === path.join("/");
       const cls = ["t-state", active && "active", !active && run.visited.has(c.key) && "visited", c.actor === "user" && "user", inspected && "inspected"].filter(Boolean).join(" ");
       return `<li><div class="${cls}">${expandable && path.length > 1 ? `<button class="caret" data-act="toggle" data-id="${esc(id)}" data-open="${open}">${open ? "▾" : "▸"}</button>` : '<span class="caret"></span>'}
-          <span class="t-name" data-act="inspect" data-run="${run.id}" data-path="${esc(path.join("/"))}" title="${esc(c.key)}">${esc(stateLabel(c))}</span>${workers.length ? `<span class="t-count">⇉ ${workers.filter((w) => w.status === "done").length}/${workers.length}</span>` : ""}</div>
+          ${bpToggle(engine.breakpoints, path.join("/"), run)}<span class="t-name" data-act="inspect" data-run="${run.id}" data-path="${esc(path.join("/"))}" title="${esc(c.key)}">${esc(stateLabel(c))}</span>${workers.length ? `<span class="t-count">⇉ ${workers.filter((w) => w.status === "done").length}/${workers.length}</span>` : ""}</div>
         ${open && expandable ? `<ul>${children.map((ch) => stateNode(run, [...path, ch.key])).join("")}${workers.map((w) => workerNode(w)).join("")}</ul>` : ""}</li>`;
     };
     /** A run's row stands for its root state: list the root's sub-states directly. */
@@ -178,13 +284,12 @@ export function mountExplorer(pkg) {
       const sel = w === engine.selected;
       const id = `w:${w.id}`;
       const open = isOpen(id, sel || ancestors(engine.selected).includes(w) || w.status === "running");
-      return `<li class="t-worker"><div class="t-run ${sel ? "sel" : ""} ${w.status}"><button class="caret" data-act="toggle" data-id="${id}" data-open="${open}">${open ? "▾" : "▸"}</button><span class="dot"></span><span data-act="select-run" data-run="${w.id}">${esc(w.label.split(" · ").slice(1).join(" · ") || w.label)}</span>${w.pending.length ? ` <span class="badge">${w.pending.length}</span>` : ""}<span class="t-leaf">${w.status === "running" ? esc(w.stateLabel(w.leaf?.key)) : w.status}</span></div>
+      return `<li class="t-worker"><div class="t-run ${sel ? "sel" : ""} ${w.status} ${w.debugging ? "paused" : ""}"><button class="caret" data-act="toggle" data-id="${id}" data-open="${open}">${open ? "▾" : "▸"}</button><span class="dot"></span><span data-act="select-run" data-run="${w.id}">${esc(w.label.split(" · ").slice(1).join(" · ") || w.label)}</span>${w.pending.length ? ` <span class="badge">${w.pending.length}</span>` : ""}<span class="t-leaf">${w.status === "running" ? esc(w.stateLabel(w.leaf?.key)) : w.status}</span>${continueBtn(w)}</div>
         ${open ? rootChildren(w) : ""}</li>`;
     };
+    const continueBtn = (r) => (r.status === "running" && r.debugging ? `<button class="mini" data-act="resume" data-run="${r.id}" title="Resume this process only">▶</button>` : "");
     const root = engine.root;
-    return `<div class="level-note"><b>${esc(level.name)}</b><p>${esc(level.note)}</p>${view.level ? '<p class="hint">States tagged <span class="n-tag new-tag">new</span> appear at this level.</p>' : ""}</div>
-      <h4>States and workers</h4>
-      ${root ? `<div class="t-run ${root === engine.selected ? "sel" : ""} ${root.status}" data-act="select-run" data-run="${root.id}"><span class="dot"></span>${esc(root.label)}${root.pending.length ? ` <span class="badge">${root.pending.length}</span>` : ""}<span class="t-leaf">${root.status === "running" ? esc(root.stateLabel(root.leaf?.key)) : root.status}</span></div><div class="tree">${rootChildren(root)}</div>` : ""}`;
+    return `${root ? `<div class="t-run ${root === engine.selected ? "sel" : ""} ${root.status} ${root.debugging ? "paused" : ""}" data-act="select-run" data-run="${root.id}"><span class="dot"></span>${esc(root.label)}${root.pending.length ? ` <span class="badge">${root.pending.length}</span>` : ""}<span class="t-leaf">${root.status === "running" ? esc(root.stateLabel(root.leaf?.key)) : root.status}</span>${continueBtn(root)}</div><div class="tree">${rootChildren(root)}</div>` : '<div class="hint">Not loaded.</div>'}`;
   }
 
   /** Centre top: the selected run as nested state panels. */
@@ -195,14 +300,14 @@ export function mountExplorer(pkg) {
       .map((r) => (r === run ? `<b>${esc(r.label)}</b>` : `<a data-act="select-run" data-run="${r.id}">${esc(r.label)}</a>${r.children.includes(ancestors(run)[ancestors(run).indexOf(r) + 1]) ? ` › ${esc(r.stateLabel(ancestors(run)[ancestors(run).indexOf(r) + 1].parentState))} ⇉` : ""}`))
       .join(" ");
     return `<div class="charts-head"><div class="crumbs">${crumbs}</div><div class="legend"><span class="lg active">active</span><span class="lg visited">visited</span><span class="lg cand">possible event</span><span class="lg pend">held event: click to release</span><span class="lg last">last event</span></div></div>
-      ${renderPanels(run, { isOpen, newKeys: newKeys(), inspected: view.inspect ? `${view.inspect.runId}:${view.inspect.path.join("/")}` : undefined, lit: true })}`;
+      ${renderPanels(run, { isOpen, newKeys: newKeys(), inspected: view.inspect ? `${view.inspect.runId}:${view.inspect.path.join("/")}` : undefined, lit: true, breakpoints: engine.breakpoints })}`;
   }
 
   function renderInspector() {
     const run = engine.selected;
-    const tabs = [on("debugger") && ["events", "Events"], on("viz") && ["state", "State"], ["log", "Log"], on("viz") && ["model", "Model"]].filter(Boolean);
+    const tabs = [["state", "State"], ["log", "Log"], ["model", "Model"]];
     if (!tabs.some(([id]) => id === view.tab)) view.tab = tabs[0][0];
-    const body = !run ? '<div class="hint">No run.</div>' : { events: inspectEvents, state: inspectState, log: inspectLog, model: inspectModel }[view.tab](run);
+    const body = !run ? '<div class="hint">No run.</div>' : { state: inspectState, log: inspectLog, model: inspectModel }[view.tab](run);
     return `<div class="tabs">${tabs.map(([id, l]) => `<button class="tab ${view.tab === id ? "on" : ""}" data-act="tab" data-tab="${id}">${l}</button>`).join("")}</div><div class="ibody">${body}</div>`;
   }
 
@@ -219,13 +324,17 @@ export function mountExplorer(pkg) {
 
   function inspectEvents(run) {
     if (run.status !== "running") return `<div class="hint">${esc(run.label)} is ${run.status}.</div>`;
+    const atBreak = engine.lastBreak?.runId === run.id && !engine.paused;
+    const brk = run.debugging
+      ? `<div class="paused-note"><b>${atBreak ? "Paused at a breakpoint" : "Paused"}</b> in ${esc(run.label)}. Step (F9) lets the next event through; Resume (F8) runs on.</div>`
+      : "";
     const leafDepth = run.path.length - 1;
     const cands = run.candidates().filter((c) => !run.pending.some((p) => p.event === c.event));
     const own = cands.filter((c) => c.chain[0].parentPath.length === leafDepth);
     const outer = cands.filter((c) => c.chain[0].parentPath.length !== leafDepth);
     const others = [...engine.runs.values()].filter((r) => r !== run && r.pending.length);
     const signals = run.leaf?.signals ?? [];
-    return `<div class="sub">In <b>${esc(run.path.map((k) => run.stateLabel(k)).join(" › "))}</b></div>
+    return `${brk}<div class="sub">In <b>${esc(run.path.map((k) => run.stateLabel(k)).join(" › "))}</b></div>
       ${run.pending.length ? `<h4>Held events (${run.pending.length})</h4>${run.pending.map((p) => eventCard(run, p, { pending: p })).join("")}` : `<div class="hint">No event proposed yet.${on("triggers") ? "" : " Triggers are off: force an event below."}</div>`}
       ${signals.length ? `<h4>Signals in this state</h4>${signals.map((s) => `<details class="sig"><summary><code>${esc(s.type)}</code>${s.name ? ` ${esc(s.name)}` : ""} <span class="hint">from ${esc(s.by)}</span></summary>${factsTable(s.result?.facts ?? s.result ?? { error: s.error })}</details>`).join("")}` : ""}
       <h4>Possible from ${esc(run.stateLabel(run.leaf?.key))}</h4>${own.map((c) => eventCard(run, c, { selected: c.event === view.event })).join("") || '<div class="hint">None.</div>'}
@@ -312,7 +421,10 @@ export function mountExplorer(pkg) {
       render();
     } else if (act === "level") load(Number(el.dataset.level));
     else if (act === "start") start();
-    else if (act === "continue-all") engine.continueAll();
+    else if (act === "resume-all") engine.resume();
+    else if (act === "pause-all") engine.pause();
+    else if (act === "step") engine.selected?.step();
+    else if (act === "bp-active") engine.setBreakpointsActive(!engine.breakpointsActive);
     else if (act === "select-run") {
       view.inspect = undefined;
       engine.select(el.dataset.run);
@@ -321,13 +433,18 @@ export function mountExplorer(pkg) {
       render();
     } else if (act === "release") run.commit(run.pending.find((p) => p.id === el.dataset.proposal));
     else if (act === "fire") run.force(el.dataset.event);
+    else if (act === "resume") run.resume();
+    else if (act === "bp") {
+      e.preventDefault(); // inside <summary>: do not fold the panel
+      engine.toggleBreakpoint(el.dataset.path);
+    }
     else if (act === "edge") {
       e.preventDefault();
       const p = el.dataset.proposal && run.pending.find((x) => x.id === el.dataset.proposal);
       if (p) run.commit(p);
       else {
         view.event = el.dataset.event;
-        if (on("debugger")) view.tab = "events";
+        view.toggles.set("sec:events", true);
         render();
       }
     } else if (act === "workers") {
@@ -338,11 +455,23 @@ export function mountExplorer(pkg) {
       const path = el.dataset.path.split("/");
       view.inspect = { runId: run.id, path };
       if (run !== engine.selected) engine.selectedRunId = run.id;
-      // Open the state's panel (and its parents') and show it.
+      // Open the state's panel (and its parents') and its branch of the tree (with the workers
+      // above it), then bring its node on the parent's chart into view.
       for (let i = 2; i <= path.length; i++) view.toggles.set(`p:${run.id}:${path.slice(0, i).join("/")}`, true);
+      for (let i = 2; i < path.length; i++) view.toggles.set(`t:${run.id}:${path.slice(0, i).join("/")}`, true);
+      for (let r = run; r?.parent; r = r.parent) {
+        view.toggles.set(`w:${r.id}`, true);
+        view.toggles.set(`t:${r.parent.id}:${r.parent.path.slice(0, r.parent.path.indexOf(r.parentState) + 1).join("/")}`, true);
+      }
       if (on("viz")) view.tab = "state";
       render();
-      document.querySelector(`#charts details[data-id="${CSS.escape(`p:${run.id}:${path.join("/")}`)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      const sel = (s) => document.querySelector(s);
+      const node = sel(`#charts .node[data-run="${run.id}"][data-path="${CSS.escape(path.join("/"))}"]`);
+      (node ?? sel(`#charts details[data-id="${CSS.escape(`p:${run.id}:${path.join("/")}`)}"]`))?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+      node?.classList.add("flash-focus");
+      const row = sel("#side .t-state.inspected");
+      row?.scrollIntoView({ block: "center", behavior: "smooth" });
+      row?.classList.add("flash-focus");
     } else if (act === "intent" && el.tagName !== "INPUT" && el.tagName !== "SELECT") runIntent(el);
     else if (act === "apply-model") {
       try {
@@ -368,10 +497,6 @@ export function mountExplorer(pkg) {
     } else if (act === "preset" && el.value) {
       for (const [id, enabled] of Object.entries(PRESETS[el.value])) engine.setLayer(id, enabled);
       layerFlags = Object.fromEntries(engine.layers.map((l) => [l.id, l.enabled]));
-    } else if (act === "mode") {
-      engine.layer("debugger").mode = el.value;
-      if (el.value === "watch") engine.continueAll();
-      engine.changed();
     } else if (act === "pace") {
       view.pace = Number(el.value);
       render();
@@ -390,6 +515,18 @@ export function mountExplorer(pkg) {
     if (!m || !text) return;
     m.intent("steer", form.dataset.state, text);
     form.elements.text.value = "";
+  });
+
+  // Debugger keys, as in browser dev tools: F8 resume/pause, F9 or F10 step, Ctrl+F8 breakpoints.
+  document.addEventListener("keydown", (e) => {
+    if (isEditing(document.body)) return;
+    const live = engine.root?.status === "running";
+    if (e.key === "F8" && e.ctrlKey) engine.setBreakpointsActive(!engine.breakpointsActive);
+    else if (e.key === "F8" && live) engine.paused || paused().length ? engine.resume() : engine.pause();
+    else if (e.key === "F9" || e.key === "F10") engine.selected?.step();
+    else if (e.key === "r" && e.ctrlKey) start();
+    else return;
+    e.preventDefault();
   });
 
   document.addEventListener("focusout", () => setTimeout(() => engine.changed(), 0));

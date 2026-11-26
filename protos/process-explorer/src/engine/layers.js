@@ -134,31 +134,3 @@ export function createVizLayer() {
   };
 }
 
-/**
- * Debugger: installs the gate on every run, so proposed events wait as `pending` until released.
- * Modes: `step` holds every event, `selected` only in the selected run, `watch` holds nothing.
- * Switching it off releases everything it holds.
- */
-export function createDebuggerLayer() {
-  const layer = {
-    id: "debugger",
-    label: "Debugger",
-    description: "Hold each proposed event until you release it; list every possible event and its condition.",
-    enabled: true,
-    mode: "step",
-    handlersFor: (s) =>
-      s.path.length === 1
-        ? [
-            () => {
-              const run = s.run;
-              run.gate = () => layer.mode === "step" || (layer.mode === "selected" && s.explorer.selectedRunId === run.id);
-              return () => {
-                run.gate = undefined;
-                for (const p of [...run.pending]) run.commit(p);
-              };
-            },
-          ]
-        : [],
-  };
-  return layer;
-}

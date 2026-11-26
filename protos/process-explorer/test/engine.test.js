@@ -46,6 +46,13 @@ async function waitFor(predicate, what, ms = 2000) {
     await new Promise((r) => setTimeout(r, 2));
   }
 }
+/** Start in debug mode, as the explorer does. */
+const startPaused = (layers) => {
+  const engine = loadProcess(tiny, { layers });
+  engine.pause();
+  engine.start(tiny.newWorld());
+  return engine;
+};
 const start = (layers) => {
   const engine = loadProcess(tiny, { layers });
   engine.start(tiny.newWorld());
@@ -53,7 +60,8 @@ const start = (layers) => {
 };
 const leaf = (e) => e.root.leaf?.key;
 const events = (run) => run.log.filter((l) => l.kind === "event").map((l) => l.proposal.event);
-const OFF = { viz: false, debugger: false, actions: false, triggers: false, ui: false, autopilot: false };
+const OFF = { viz: false, actions: false, triggers: false, ui: false, autopilot: false };
+const APP = { ...OFF, actions: true, triggers: true, ui: true, autopilot: true };
 
 describe("generic engine", () => {
   test("actions + triggers + autopilot run the whole process, workers included", async () => {
@@ -89,20 +97,80 @@ describe("generic engine", () => {
     assert.equal(e.layer("ui").mounted.length, 0, "unmounted when the state exits");
   });
 
-  test("debugger: holds the event with its facts, lists every possible event with its condition", async () => {
-    const e = start({ ...OFF, actions: true, triggers: true, debugger: true });
+  test("paused: holds the event with its facts, lists every possible event with its condition", async () => {
+    const e = startPaused({ ...OFF, actions: true, triggers: true });
     await waitFor(() => e.root.pending.length === 1, "a held event");
     assert.deepEqual(e.root.pending[0].facts, { items: 2 });
     assert.equal(e.root.candidates()[0].info.condition, "at least one item is chosen");
-    e.continueAll();
+    e.root.step();
     await waitFor(() => leaf(e) === "Pay", "Pay");
+    assert.equal(e.root.debugging, true, "a step stays in debug mode");
   });
 
-  test("debugger alone: events are forced by hand", async () => {
-    const e = start({ ...OFF, debugger: true });
+  test("paused: events are forced by hand", async () => {
+    const e = startPaused(OFF);
     await waitFor(() => leaf(e) === "Pick", "Pick");
     e.root.force("picked");
     await waitFor(() => leaf(e) === "Pay", "Pay");
+  });
+
+  test("step before the event: the next proposal goes through, the one after waits", async () => {
+    const e = startPaused({ ...OFF, triggers: true, ui: true, autopilot: true });
+    await waitFor(() => leaf(e) === "Pick", "Pick");
+    e.root.step(); // nothing held yet: Pick has no action, so release the first event to come
+    e.root.force("picked");
+    await waitFor(() => e.root.pending.length === 1, "paid held at Pay");
+    assert.equal(leaf(e), "Pay");
+  });
+
+  test("workers spawned while paused are born paused; resume runs everything to the end", async () => {
+    const e = startPaused(APP);
+    await waitFor(() => e.root.pending.length === 1, "picked held");
+    e.root.step();
+    await waitFor(() => leaf(e) === "Pay" && e.root.pending.length === 1, "paid held");
+    e.root.step();
+    await waitFor(() => e.root.children.length === 2 && e.root.children.every((w) => w.pending.length), "workers held in Wrap");
+    e.resume();
+    await e.root.done;
+    assert.equal(e.root.status, "done");
+  });
+
+  test("pause stops a running process at its next event", async () => {
+    const e = start({ ...APP, autopilot: false });
+    await waitFor(() => leaf(e) === "Pay", "Pay");
+    e.pause();
+    e.layer("ui").mounted[0].intent("pay");
+    await waitFor(() => e.root.pending.length === 1, "paid held");
+    assert.equal(leaf(e), "Pay");
+    e.resume();
+    await e.root.done;
+  });
+
+  test("breakpoint: only the run entering the state switches to debug mode; continue resumes it", async () => {
+    const e = loadProcess(tiny, { layers: APP }); // not paused: only the breakpoint stops
+    e.toggleBreakpoint("Pack/Wrap");
+    e.start(tiny.newWorld());
+    await waitFor(() => e.root.children.length === 2 && e.root.children.every((w) => w.pending.length), "both workers held in Wrap");
+    const [first, second] = e.root.children;
+    assert.ok(first.debugging && second.debugging);
+    assert.equal(e.root.debugging, false, "the parent keeps its mode");
+    assert.equal(e.lastBreak.runId, second.id);
+    assert.deepEqual(first.pending.map((p) => p.event), ["wrapped"]);
+    first.resume();
+    await waitFor(() => first.status === "done", "first worker done");
+    assert.equal(second.status, "running", "the other worker stays paused");
+    second.resume();
+    await e.root.done;
+    assert.equal(e.root.status, "done");
+  });
+
+  test("breakpoint: toggled off, the state is entered without stopping", async () => {
+    const e = loadProcess(tiny, { layers: APP });
+    e.toggleBreakpoint("Order/Pay");
+    e.toggleBreakpoint("Order/Pay");
+    e.start(tiny.newWorld());
+    await e.root.done;
+    assert.equal(e.root.status, "done");
   });
 
   test("viz: lights follow the stack and go out when the layer is removed", async () => {
