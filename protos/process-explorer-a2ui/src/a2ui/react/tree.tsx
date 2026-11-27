@@ -12,7 +12,7 @@ type Act = (def: ActionDef | undefined, extra?: Record<string, unknown>) => void
 
 const STATUS_DOT: Record<string, string> = {
   running: "bg-primary animate-pulse",
-  paused: "bg-state-held",
+  paused: "bg-warn",
   done: "bg-state-done",
   stopped: "bg-muted-foreground",
 };

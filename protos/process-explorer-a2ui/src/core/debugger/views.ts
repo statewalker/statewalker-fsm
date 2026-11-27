@@ -191,7 +191,7 @@ export function debuggerView(ctx: ViewContext): UiNode {
         "Events",
         run ? eventsView(ctx, run) : [ui.text("No process.", "muted")],
         true,
-        run?.pending.length ? [{ text: String(run.pending.length), tone: "warn" }] : undefined,
+        run?.pending.length ? [{ text: String(run.pending.length), tone: "accent" }] : undefined,
       ),
       section(
         "level",
@@ -209,7 +209,7 @@ function processTree(ctx: ViewContext): UiNode {
   const selected = engine.selected;
   const selectedLine = ancestors(selected);
   const runExtra = (r: Run) => (r.status === "running" && r.debugging ? { icon: "play", tooltip: "Resume this process only", action: dbg("resume", { run: r.id }) } : undefined);
-  const runBadges = (r: Run): BadgeSpec[] => (r.pending.length ? [{ text: String(r.pending.length), tone: "warn", tooltip: "held events" }] : []);
+  const runBadges = (r: Run): BadgeSpec[] => (r.pending.length ? [{ text: String(r.pending.length), tone: "accent", tooltip: "held events" }] : []);
   const runStatus = (r: Run) => (r.status === "running" ? (r.debugging ? "paused" : "running") : r.status === "done" ? "done" : "stopped");
 
   const stateNode = (run: Run, path: string[]): TreeNodeSpec => {
@@ -526,7 +526,7 @@ export function chartView(ctx: ViewContext): UiNode {
               ui.badge("active", "accent"),
               ui.badge("visited", "neutral"),
               ui.badge("possible event", "outline"),
-              ui.badge("held event: click to release", "warn"),
+              ui.badge("held event: click to release", "accent"),
               ui.badge("user stop", "user"),
             ],
             { gap: "xs", wrap: true },

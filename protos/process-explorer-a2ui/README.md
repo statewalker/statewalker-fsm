@@ -94,7 +94,8 @@ mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
   field with a literal value sends its action on blur or Enter.
 - **Charts are statewalker layout, theme paint.** `StateChart` lays out with
   `@statewalker/fsm-charts` (`buildFlatCharts`) and draws SVG with theme tokens only: the theme's
-  primary marks the active state and possible events, `--chart-1` held events (click to release),
+  primary marks the active state, possible events (dashed) and the held event the run takes next
+  (solid, click to release), `--chart-1` warnings,
   `--chart-2` user stops, the foreground the last event taken, `--accent` visited states.
 - **Only the viewer's concerns live in the shell.** Theme, dark mode and panel sizes are not the
   backend's business; which panels exist is: chart and inspector surfaces are created and deleted

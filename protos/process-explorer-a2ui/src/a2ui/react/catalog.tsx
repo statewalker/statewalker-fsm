@@ -44,7 +44,7 @@ const GAP: Record<string, string> = { none: "gap-0", xs: "gap-1", sm: "gap-2", m
 export const TONE: Record<Tone, string> = {
   neutral: "bg-secondary text-secondary-foreground",
   good: "bg-state-done/15 text-state-done",
-  warn: "bg-state-held/15 text-state-held",
+  warn: "bg-warn/15 text-warn",
   bad: "bg-destructive/15 text-destructive",
   accent: "bg-primary text-primary-foreground",
   user: "bg-state-user/15 text-state-user",
@@ -399,7 +399,7 @@ function Table({ def, child }: RenderProps) {
       <TableBody>
         {rows.map((r, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity beyond their position
-          <TableRow key={i} className={cn(r.tone === "warn" && "bg-state-held/10", r.tone === "focus" && "bg-accent")}>
+          <TableRow key={i} className={cn(r.tone === "warn" && "bg-warn/10", r.tone === "focus" && "bg-accent")}>
             {r.cells.map((c) => (
               <TableCell key={c} className="py-1.5 align-top whitespace-normal">
                 {child(c)}
@@ -415,10 +415,7 @@ function Table({ def, child }: RenderProps) {
 function AlertC({ def }: RenderProps) {
   const tone = def.tone as string;
   return (
-    <Alert
-      variant={tone === "bad" ? "destructive" : "default"}
-      className={cn("py-2", tone === "warn" && "border-state-held/50 text-state-held", tone === "info" && "border-primary/40")}
-    >
+    <Alert variant={tone === "bad" ? "destructive" : "default"} className={cn("py-2", tone === "warn" && "border-warn/50 text-warn", tone === "info" && "border-primary/40")}>
       {def.title ? <AlertTitle>{def.title as string}</AlertTitle> : null}
       <AlertDescription className="text-xs">{def.text as string}</AlertDescription>
     </Alert>

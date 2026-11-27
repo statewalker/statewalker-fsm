@@ -1,7 +1,7 @@
 // PROTOTYPE the StateChart catalog component: one composite state's transitions, laid out by
 // @statewalker/fsm-charts (vendored dagre) and drawn as SVG with theme tokens. The theme's primary
-// marks the active state and the events possible now, chart colours mark held events (to release)
-// and user stops; the last event taken is drawn in the foreground colour.
+// marks the active state, the events possible now (dashed) and the held event the run takes next
+// (solid; click to release); a chart colour marks user stops; the last event taken is drawn in the foreground colour.
 
 import { buildFlatCharts } from "@statewalker/fsm-charts/layout";
 import * as lodash from "lodash-es";
@@ -98,7 +98,7 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                 "stroke-border stroke-[1.4]",
                 s.taken && "stroke-muted-foreground",
                 s.candidate && "stroke-primary [stroke-dasharray:5_4]",
-                s.pending && "stroke-state-held stroke-[2.4] [stroke-dasharray:none]",
+                s.pending && "stroke-primary stroke-[2.4] [stroke-dasharray:none]",
                 s.last && "stroke-foreground stroke-[2.2] [stroke-dasharray:none]",
               )}
             />
@@ -130,7 +130,7 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                   className={cn(
                     "fill-card stroke-border",
                     s.candidate && "stroke-primary [stroke-dasharray:3_2]",
-                    s.pending && "fill-state-held stroke-state-held",
+                    s.pending && "fill-primary stroke-primary",
                     s.last && "stroke-foreground",
                   )}
                 />
@@ -142,7 +142,7 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                     "fill-muted-foreground font-mono text-[11px]",
                     (s.taken || s.last) && "fill-foreground",
                     s.candidate && "fill-primary",
-                    s.pending && "fill-background font-semibold",
+                    s.pending && "fill-primary-foreground font-semibold",
                   )}
                 >
                   {label}
