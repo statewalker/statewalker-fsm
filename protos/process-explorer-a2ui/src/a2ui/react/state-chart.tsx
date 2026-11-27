@@ -5,12 +5,12 @@
 
 import { buildFlatCharts } from "@statewalker/fsm-charts/layout";
 import * as lodash from "lodash-es";
-import { GitFork, UserRound } from "lucide-react";
+import { GitFork, Sparkles, UserRound } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
 import { cn } from "@/lib/utils";
 import type { ActionDef } from "../protocol";
 import type { StateChartSpec } from "../ui";
-import { BreakpointDot, Tip } from "./catalog";
+import { BreakpointDot, NEW_TIP, Tip } from "./catalog";
 
 const NODE_W = 210;
 const NODE_H = 92;
@@ -198,7 +198,11 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                       <GitFork className="size-3.5 shrink-0 text-muted-foreground" />
                     </Tip>
                   )}
-                  {st.isNew && <span className="rounded bg-primary px-1 font-mono text-[10px] text-primary-foreground">new</span>}
+                  {st.isNew && (
+                    <Tip text={NEW_TIP}>
+                      <Sparkles className="size-3.5 shrink-0 text-primary" />
+                    </Tip>
+                  )}
                   {st.composite && <span className="font-mono text-[10px] text-muted-foreground">▸</span>}
                 </div>
                 <div className="line-clamp-2 text-muted-foreground">{st.summary}</div>

@@ -72,6 +72,7 @@ function allKeys(level: Level) {
 
 /** State keys that appear at the current level and not at the one before. */
 const USER_BADGE: BadgeSpec = { icon: "user", text: "", tone: "user", tooltip: "Waits for the user: a form, a review or a confirmation" };
+const NEW_BADGE: BadgeSpec = { icon: "new", text: "", tone: "accent", tooltip: "New at this model level: not in the level before" };
 const SPAWN_TIP = "Spawns sub-processes: one worker per item, in parallel";
 
 function newKeys({ pkg, view }: ViewContext) {
@@ -211,6 +212,7 @@ function processTree(ctx: ViewContext): UiNode {
   const { engine, view } = ctx;
   const selected = engine.selected;
   const selectedLine = ancestors(selected);
+  const fresh = newKeys(ctx);
   const runExtra = (r: Run) => (r.status === "running" && r.debugging ? { icon: "play", tooltip: "Resume this process only", action: dbg("resume", { run: r.id }) } : undefined);
   const runBadges = (r: Run): BadgeSpec[] => (r.pending.length ? [{ text: String(r.pending.length), tone: "accent", tooltip: "held events" }] : []);
   const runStatus = (r: Run) => (r.status === "running" ? (r.debugging ? "paused" : "running") : r.status === "done" ? "done" : "stopped");
@@ -231,6 +233,7 @@ function processTree(ctx: ViewContext): UiNode {
       breakpoint: breakpointOf(engine, run, path.join("/")),
       action: dbg("inspect", { run: run.id, path: path.join("/") }),
       badges: [
+        ...(fresh.has(c.key) ? [NEW_BADGE] : []),
         ...(c.actor === "user" ? [USER_BADGE] : []),
         ...(c.process
           ? [{ icon: "spawn", text: workers.length ? `${workers.filter((w) => w.status === "done").length}/${workers.length}` : "", tone: "outline" as const, tooltip: SPAWN_TIP }]
@@ -474,7 +477,7 @@ function panel(ctx: ViewContext, run: Run, path: string[], fresh: Set<string>): 
   const inspected = view.inspect?.runId === run.id && view.inspect.path.join("/") === path.join("/");
   const badges: BadgeSpec[] = [
     ...(config.actor === "user" ? [USER_BADGE] : []),
-    ...(fresh.has(config.key) ? [{ text: "new", tone: "accent" as const }] : []),
+    ...(fresh.has(config.key) ? [NEW_BADGE] : []),
     ...chipsFor(run, config).map((c) => ({ text: c, tone: "outline" as const })),
     ...(config.process
       ? [
@@ -546,6 +549,7 @@ export function chartView(ctx: ViewContext): UiNode {
               ui.badge("held event: click to release", "accent"),
               ui.badge("user stop", "user", { icon: "user" }),
               ui.badge("spawns sub-processes", "outline", { icon: "spawn" }),
+              ui.badge("new at this level", "outline", { icon: "new" }),
             ],
             { gap: "xs", wrap: true },
           ),

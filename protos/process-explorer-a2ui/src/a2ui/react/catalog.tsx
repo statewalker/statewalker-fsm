@@ -3,7 +3,7 @@
 // children by id; it sends actions through `useAct`, never calls the backend.
 // biome-ignore-all lint/suspicious/noExplicitAny: props arrive as JSON and are read by the catalog contract
 
-import { ChevronDown, ChevronRight, CircleDot, CircleOff, Download as DownloadIcon, GitFork, Info, Pause, Play, RotateCcw, StepForward, UserRound } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleDot, CircleOff, Download as DownloadIcon, GitFork, Info, Pause, Play, RotateCcw, Sparkles, StepForward, UserRound } from "lucide-react";
 import { type ComponentType, type ReactNode, useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge as UiBadge } from "@/components/ui/badge";
@@ -40,7 +40,11 @@ export const ICONS: Record<string, ComponentType<{ className?: string }>> = {
   spawn: GitFork,
   /** A state that waits for the user: a form, a review, a confirmation. */
   user: UserRound,
+  /** A state the selected model level adds to the level before. */
+  new: Sparkles,
 };
+
+export const NEW_TIP = "New at this model level: not in the level before";
 
 const GAP: Record<string, string> = { none: "gap-0", xs: "gap-1", sm: "gap-2", md: "gap-3", lg: "gap-4" };
 

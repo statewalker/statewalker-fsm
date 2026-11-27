@@ -98,8 +98,8 @@ mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
   (solid, click to release), `--chart-1` warnings,
   `--chart-2` user stops, the foreground the last event taken, `--accent` visited states. Two
   icons mark a state's kind wherever it is drawn (chart, panel, tree): a person for a state that
-  waits for the user (form, review, confirmation), a fork for one that spawns sub-processes. The
-  `new` pill is something else: a state the selected model level adds to the level before.
+  waits for the user (form, review, confirmation), a fork for one that spawns sub-processes, and
+  sparkles for a state the selected model level adds to the level before.
 - **Only the viewer's concerns live in the shell.** Theme, dark mode and panel sizes are not the
   backend's business; which panels exist is: chart and inspector surfaces are created and deleted
   with the chart layer, and the shell lays out whatever surfaces exist.
