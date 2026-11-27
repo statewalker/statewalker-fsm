@@ -35,11 +35,14 @@ src/app/                the shell (panels by slot, theme, keys) and main.tsx, th
 ## How to run it
 
 1. `pnpm install`
-2. `pnpm test` — 29 headless tests: the engine, the product-report runs, and the explorer driven only
+2. `pnpm dev` serves the page on http://localhost:5390/ (`PORT=…` to change). It rebuilds when a
+   file under `src/` changes and reloads the open page; a failed rebuild prints the error and
+   keeps the last good page.
+3. `pnpm test` — 29 headless tests: the engine, the product-report runs, and the explorer driven only
    by A2UI actions.
-3. `pnpm build` writes `dist/process-explorer.html`, one self-contained file (about 0.9 MB).
+4. `pnpm build` writes `dist/process-explorer.html`, one self-contained file (about 0.9 MB).
    Open it, or serve `dist/` (`python3 -m http.server -d dist`).
-4. `pnpm typecheck`, `pnpm check` (Biome).
+5. `pnpm typecheck`, `pnpm check` (Biome).
 
 The page opens on L2 with the process **loaded paused**. **Resume** (F8) runs it, **Step**
 (F9/F10) lets one event of the selected process through, **Restart** (Ctrl+R), breakpoints on/off
