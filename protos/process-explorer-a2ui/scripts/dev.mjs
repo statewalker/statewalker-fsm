@@ -20,7 +20,9 @@ let serveExplorer;
 async function rebuild() {
   const t = Date.now();
   try {
-    page = (await bundlePage({ entry: serverMode ? "client" : "browser", dev: true })).replace("</body>", `${RELOAD}</body>`);
+    const html = await bundlePage({ entry: serverMode ? "client" : "browser", dev: true });
+    const end = html.lastIndexOf("</body>"); // the inlined code may contain "</body>" too
+    page = `${html.slice(0, end)}${RELOAD}${html.slice(end)}`;
     if (serverMode) {
       const file = `${root}dist/dev/explorer-socket.mjs`;
       await bundleServer("src/server/explorer-socket.ts", file);

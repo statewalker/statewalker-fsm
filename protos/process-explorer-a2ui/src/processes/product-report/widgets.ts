@@ -326,12 +326,12 @@ const W = {
     true,
   ),
 
-  report: widget("Report", ({ world: w }) => {
+  report: widget("Report", ({ world: w, active }) => {
     const r = w.report;
     if (!r) return ui.text("Not assembled yet.", "muted");
     return ui.column([
       ui.text(`Version ${r.version} · ${r.words} words${r.edits ? ` · ${r.edits} edit(s)` : ""} · ${w.findings.length} finding(s)`, "muted"),
-      reportTabs(w),
+      reportTabs(w, active("ReviewReport")),
       w.findings.length > 0 && ui.text("Findings", "label"),
       ...w.findings.map((f) => finding(f, w.toc.find((p) => p.id === f.part)?.heading ?? f.part)),
     ]);
@@ -370,11 +370,12 @@ function finding(f: Finding, part?: string) {
   return ui.row([ui.badge(f.kind, f.kind === "unsupported" ? "bad" : "warn"), part ? ui.text(part, "strong") : false, ui.text(f.text, "small")], { gap: "sm" });
 }
 
-/** Only called once the report exists. */
-function reportTabs(w: World) {
+/** Only called once the report exists. Editable at the Review report stop: edits go to `editReport`. */
+function reportTabs(w: World, editable = false) {
   const report = w.report!;
+  const edit = editable ? { edit: intent("editReport"), revision: report.version } : {};
   return ui.tabs([
-    { value: "document", label: "Document", child: ui.document(report.blocks, { action: intent("focus") }) },
+    { value: "document", label: "Document", child: ui.document(report.blocks, { action: intent("focus"), ...edit }) },
     { value: "structure", label: "Portable Text", child: ui.code(JSON.stringify(report.blocks, null, 1), { maxHeight: 420 }) },
   ]);
 }

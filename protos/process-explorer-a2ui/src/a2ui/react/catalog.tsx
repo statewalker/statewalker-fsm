@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { isBinding } from "../protocol";
 import type { BadgeSpec, BreakpointSpec, Tone } from "../ui";
 import { PortableDocument } from "./document";
+import { DocumentEditor } from "./document-editor";
 import { StateChart } from "./state-chart";
 import { type RenderProps, useAct, useBinding } from "./surface-view";
 import { Tree } from "./tree";
@@ -247,7 +248,8 @@ function Text({ def }: RenderProps) {
 
 function Code({ def }: RenderProps) {
   return (
-    <ScrollArea className="rounded-md border bg-muted/40" style={{ maxHeight: (def.maxHeight as number) ?? 260 }}>
+    // The viewport inherits the cap: on the root alone, the content would spill out of the border.
+    <ScrollArea className="rounded-md border bg-muted/40 [&>[data-slot=scroll-area-viewport]]:max-h-[inherit]" style={{ maxHeight: (def.maxHeight as number) ?? 260 }}>
       <pre className="p-2 font-mono text-[11.5px] whitespace-pre-wrap">{def.text as string}</pre>
     </ScrollArea>
   );
@@ -456,7 +458,12 @@ function KeyValue({ def }: RenderProps) {
 
 function DocumentC({ def }: RenderProps) {
   const act = useAct(def.id);
-  return <PortableDocument blocks={def.blocks as any[]} onCite={def.action ? (c) => act(def.action as any, { value: c }) : undefined} />;
+  const onCite = def.action ? (c: [string, number, string]) => act(def.action as any, { value: c }) : undefined;
+  if (!def.edit) return <PortableDocument blocks={def.blocks as any[]} onCite={onCite} />;
+  // The value is wrapped: an intent gets an array value spread into its arguments.
+  return (
+    <DocumentEditor key={String(def.revision ?? "")} blocks={def.blocks as any[]} onCite={(c) => onCite?.(c)} onEdit={(blocks) => act(def.edit as any, { value: [blocks] })} />
+  );
 }
 
 function Download({ def }: RenderProps) {

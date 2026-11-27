@@ -660,10 +660,10 @@ function bindMount(node: unknown, mountId: string): unknown {
   return out;
 }
 
-function widgetCard(w: WidgetDef, mountId: string, world: unknown, item: unknown, stateKey: string, by?: string): UiNode {
+function widgetCard(w: WidgetDef, mountId: string, world: unknown, item: unknown, stateKey: string, path: string[], by?: string): UiNode {
   let body: UiNode;
   try {
-    body = w.render({ world, item, stateKey, bind: (name) => ({ path: `/${mountId}/${name}` }) });
+    body = w.render({ world, item, stateKey, active: (key) => path.includes(key), bind: (name) => ({ path: `/${mountId}/${name}` }) });
   } catch (error) {
     body = ui.alert(String((error as Error)?.message ?? error), "bad", { title: "Widget failed" });
   }
@@ -682,7 +682,7 @@ export function workspaceView({ engine, pkg }: ViewContext): UiNode {
   const shown = new Set(ancestors(engine.selected));
   const cards = uiLayerOf(engine)
     .mounted.filter((m) => shown.has(m.run))
-    .map((m) => widgetCard(m.widget, m.id, world, m.run.item, m.stateKey, `${m.run === root ? "" : `${m.run.label} · `}${m.run.stateLabel(m.stateKey)}`));
-  if (root.status !== "running") cards.push(...(pkg.endedWidgets?.(world) ?? []).map((w, i) => widgetCard(w, `ended${i}`, world, undefined, "")));
+    .map((m) => widgetCard(m.widget, m.id, world, m.run.item, m.stateKey, m.run.path, `${m.run === root ? "" : `${m.run.label} · `}${m.run.stateLabel(m.stateKey)}`));
+  if (root.status !== "running") cards.push(...(pkg.endedWidgets?.(world) ?? []).map((w, i) => widgetCard(w, `ended${i}`, world, undefined, "", [])));
   return ui.column(cards.length ? cards : [ui.text("No widget for this state.", "muted")], { gap: "md" });
 }

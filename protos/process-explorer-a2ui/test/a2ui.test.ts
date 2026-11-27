@@ -125,6 +125,26 @@ describe("explorer backend over A2UI", () => {
     await waitFor(() => x.components("debugger").some((c) => c.component === "Button" && String(c.label).startsWith("Release")), "a Release button");
     x.dispose();
   });
+
+  test("at the Review report stop the report is an editable Document; an edit reaches the world", async () => {
+    const x = explorer({ viz: true, actions: true, triggers: true, ui: true, autopilot: true });
+    x.act("debugger", "dbg.pace", { value: "0" });
+    await waitFor(() => x.components("chart").some((c) => c.component === "StateChart"), "a chart");
+    x.act("chart", "dbg.bp", { chartPath: "ProductReport/ReportGeneration", key: "ReviewReport" });
+    x.act("debugger", "dbg.resumeAll");
+    const editable = () => x.components("workspace").find((c) => c.component === "Document" && c.edit);
+    await waitFor(editable, "an editable Document", 8000);
+    const doc = editable() as Component & { blocks: Array<Record<string, unknown>>; edit: { name: string; context: Record<string, unknown> } };
+    const edited = [
+      ...doc.blocks,
+      { _type: "block", _key: "mine", style: "normal", markDefs: [], children: [{ _type: "span", _key: "mine-s", text: "Added by the reviewer.", marks: [] }] },
+    ];
+    x.act("workspace", doc.edit.name, { ...doc.edit.context, value: [edited] });
+    const world = x.backend.engine.world;
+    await waitFor(() => world.report.edits === 1, "the edit in the world");
+    assert.deepEqual(world.report.blocks, edited);
+    x.dispose();
+  });
 });
 
 describe("browser-server over a WebSocket", () => {

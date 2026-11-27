@@ -23,7 +23,8 @@ src/a2ui/               the protocol and both of its ends
   port.ts               MessagePortLike, and jsonPort: a byte pipe as a port of JSON values
   ws-port.ts            a WebSocket as a port (client and server side)
   channel.ts            backendChannel / viewChannel: the two ends over one port
-  react/                the renderer: catalog.tsx (shadcn), state-chart.tsx, tree.tsx, document.tsx
+  react/                the renderer: catalog.tsx (shadcn), state-chart.tsx, tree.tsx, document.tsx,
+                        document-editor.tsx (Portable Text Editor, shadcn toolbar)
 src/processes/product-report/  one process package: models, actions, triggers, intents, autopilot,
                              fake services, and widgets.ts (its UI as A2UI trees: no React)
 src/app/                the shell (panels by slot, theme, keys) and the page entries
@@ -51,10 +52,11 @@ src/server/             browser-server: main.ts (HTTP + WebSocketServer), explor
    failed rebuild prints the error and keeps the last good build. In server mode a rebuild
    re-imports the session module and closes the open sockets, so every page reloads into a new
    session.
-3. `pnpm test` — 30 headless tests: the engine, the product-report runs, the explorer driven only by
-   A2UI actions over a `MessageChannel`, and one full run over a real WebSocket.
+3. `pnpm test` — 31 headless tests: the engine, the product-report runs, the explorer driven only by
+   A2UI actions over a `MessageChannel` (including an edit of the report), and one full run over a
+   real WebSocket.
 4. `pnpm build` writes `dist/process-explorer.html` (browser only, one self-contained file of
-   about 0.9 MB: open it directly), and `dist/server.mjs` + `dist/client.html` (browser-server).
+   about 1.4 MB: open it directly), and `dist/server.mjs` + `dist/client.html` (browser-server).
    `pnpm start` runs the server on http://localhost:5391/ (`PORT=…`); each page load is a
    session of its own.
 5. `pnpm typecheck`, `pnpm check` (Biome).
@@ -92,6 +94,14 @@ mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
 - **Typing stays local.** A text field bound to the data model (`{ path }`) never round-trips;
   the button that reads it resolves the binding when pressed (redraft note, chat, model JSON). A
   field with a literal value sends its action on blur or Enter.
+- **The report is edited in place, and sent whole.** At the Review report stop the `Document`
+  carries an `edit` action and renders as a WYSIWYG editor (`@portabletext/editor`, toolbar of
+  shadcn toggles: paragraph, H1, H2, bold, italic). After each pause in typing (400 ms) or on blur
+  it sends the whole document as `[blocks]` to the `editReport` intent: wrapped, since an intent
+  gets an array value spread into its arguments. The editor owns the text while mounted and
+  ignores the backend's echo of its own edits; a new report version (`revision`) replaces it. The
+  widget knows the stop is on through `active("ReviewReport")`: a stage widget can ask which of
+  its steps is active. Elsewhere the same blocks render read-only, citations numbered.
 - **Charts are statewalker layout, theme paint.** `StateChart` lays out with
   `@statewalker/fsm-charts` (`buildFlatCharts`) and draws SVG with theme tokens only: the theme's
   primary marks the active state, possible events (dashed) and the held event the run takes next
@@ -113,9 +123,12 @@ mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
 - **Messages sent the moment a socket opens would be lost** if the port delivered them before the
   view subscribed (the server sends three surfaces at once). `jsonPort` queues, like a
   MessagePort, until `start()`, which the channel calls when it subscribes.
-- **The report is read-only.** The original's Portable Text editor is not a shadcn component, so
-  the `Document` catalog item renders the same blocks (citations clickable, numbered) without
-  editing. The `editReport` intent still exists; nothing calls it.
+- **Citations are not numbered while editing.** The editor draws a citation per annotation and
+  cannot know its place in reading order; the read-only view numbers them.
+- **A blank page with "SyntaxError: Unexpected end of input" means an inlined script broke.** The
+  bundle is inlined in a `<script>`; `</script`, `<!--` and `<script` inside the code (the editor
+  carries all three in strings and regexes) are written as `\x3C…` by `scripts/bundle.mjs`. The dev
+  server injects its reload script before the *last* `</body>`, since the code contains one too.
 - **Open/closed state of tree nodes and panels is the backend's.** A click sends `dbg.toggle`
   with what the view shows; folding lags by one message. Sections inside process widgets keep
   their state locally.

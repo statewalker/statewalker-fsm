@@ -155,7 +155,9 @@ export const ui = {
   alert: (text: string, tone: "info" | "warn" | "bad" = "info", p: { title?: string } = {}) => node("Alert", { text, tone, ...p }),
   keyValue: (items: Array<{ key: string; value: string }>) => node("KeyValue", { items }),
   /** A Portable Text document; a citation sends `action` with `value: [doc, page, quote]`. */
-  document: (blocks: unknown[], p: { action?: ActionDef } = {}) => node("Document", { blocks, ...p }),
+  /** Portable Text. `action` gets a clicked citation; `edit` makes it editable and gets `[blocks]`
+   *  after each pause in typing; a new `revision` replaces the editor's text with `blocks`. */
+  document: (blocks: unknown[], p: { action?: ActionDef; edit?: ActionDef; revision?: string | number } = {}) => node("Document", { blocks, ...p }),
   download: (label: string, filename: string, content: string, mime = "text/plain") => node("Download", { label, filename, content, mime }),
   tree: (nodes: TreeNodeSpec[], p: { id?: string; empty?: string } = {}) => node("Tree", { nodes, ...p }),
   stateChart: (spec: StateChartSpec, p: { id?: string } = {}) => node("StateChart", { ...spec, ...p }),

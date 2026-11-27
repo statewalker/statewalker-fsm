@@ -45,6 +45,8 @@ export interface WidgetContext {
   world: World;
   item: unknown;
   stateKey: string;
+  /** Whether a state is active in the widget's run (a stage widget asking which step is on). */
+  active(key: string): boolean;
   /** A data-model binding local to this widget (an input's draft value, read by a button). */
   bind(name: string): { path: string };
 }
