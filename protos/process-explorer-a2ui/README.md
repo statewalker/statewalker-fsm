@@ -3,7 +3,9 @@
 Throwaway. It answers one question: **can the process explorer (engine, debugger, charts and the
 process's own widgets) run as a backend that only streams A2UI messages, with a React/shadcn view
 that only renders them?** It is the explorer of `../process-explorer`, rebuilt on React, Tailwind,
-shadcn/ui and TypeScript, with every screen crossing a JSON channel.
+shadcn/ui and TypeScript, with every screen crossing a MessagePort. It runs in two
+configurations: **browser only** (core and view in one page, joined by a `MessageChannel`) and
+**browser-server** (the core on Node, the page as the view, joined by a WebSocket).
 
 ## The shape: a process-neutral core, a renderer, and processes plugged in
 
@@ -18,30 +20,43 @@ src/a2ui/               the protocol and both of its ends
   ui.ts                 the catalog as typed builders (what a surface may contain)
   surface-writer.ts     backend end: flatten a tree, send only changed components
   surface-store.ts      view end: apply messages, hold each surface's data model
-  channel.ts            in-page transport; every message is JSON-serialised
+  port.ts               MessagePortLike, and jsonPort: a byte pipe as a port of JSON values
+  ws-port.ts            a WebSocket as a port (client and server side)
+  channel.ts            backendChannel / viewChannel: the two ends over one port
   react/                the renderer: catalog.tsx (shadcn), state-chart.tsx, tree.tsx, document.tsx
 src/processes/product-report/  one process package: models, actions, triggers, intents, autopilot,
                              fake services, and widgets.ts (its UI as A2UI trees: no React)
-src/app/                the shell (panels by slot, theme, keys) and main.tsx, the only place a
-                        package meets the explorer
+src/app/                the shell (panels by slot, theme, keys) and the page entries
+  main-browser.tsx      browser only: package + backend + view, joined by a MessageChannel
+  main-client.tsx       browser-server: the view only, connected to ws://<host>/a2ui
+src/server/             browser-server: main.ts (HTTP + WebSocketServer), explorer-socket.ts
+                        (one ExplorerBackend per socket, disposed when it closes)
 ```
 
 ```
- ProcessPackage ─┐                         A2UI messages (JSON)
+ ProcessPackage ─┐                 MessagePort (A2UI messages)
  (product-report)   ├─> ExplorerBackend ── createSurface / updateComponents ──> SurfaceStore ─> shadcn catalog
  engine + layers ┘   (core/debugger) <──────────── action {name, context} ──── React view
+
+ browser only:     port1 ══ MessageChannel (structured clone) ══ port2
+ browser-server:   jsonPort(ws, Node) ══ WebSocket, one JSON per message ══ jsonPort(WebSocket, page)
 ```
 
 ## How to run it
 
 1. `pnpm install`
-2. `pnpm dev` serves the page on http://localhost:5390/ (`PORT=…` to change). It rebuilds when a
-   file under `src/` changes and reloads the open page; a failed rebuild prints the error and
-   keeps the last good page.
-3. `pnpm test` — 29 headless tests: the engine, the product-report runs, and the explorer driven only
-   by A2UI actions.
-4. `pnpm build` writes `dist/process-explorer.html`, one self-contained file (about 0.9 MB).
-   Open it, or serve `dist/` (`python3 -m http.server -d dist`).
+2. `pnpm dev` serves the browser-only page on http://localhost:5390/ (`PORT=…` to change);
+   `pnpm dev:server` serves the browser-server configuration on the same port, the core running
+   in the dev process. Both rebuild when a file under `src/` changes and reload the open page; a
+   failed rebuild prints the error and keeps the last good build. In server mode a rebuild
+   re-imports the session module and closes the open sockets, so every page reloads into a new
+   session.
+3. `pnpm test` — 30 headless tests: the engine, the product-report runs, the explorer driven only by
+   A2UI actions over a `MessageChannel`, and one full run over a real WebSocket.
+4. `pnpm build` writes `dist/process-explorer.html` (browser only, one self-contained file of
+   about 0.9 MB: open it directly), and `dist/server.mjs` + `dist/client.html` (browser-server).
+   `pnpm start` runs the server on http://localhost:5391/ (`PORT=…`); each page load is a
+   session of its own.
 5. `pnpm typecheck`, `pnpm check` (Biome).
 
 The page opens on L2 with the process **loaded paused**. **Resume** (F8) runs it, **Step**
@@ -51,9 +66,19 @@ mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
 
 ## Why it is the way it is
 
-- **Nothing but messages crosses.** The backend and the view share only `channel.ts`, which
-  serialises every message to JSON and delivers it asynchronously. Whatever works here works over
-  a socket or a worker; replacing `createLocalChannel` in `main.tsx` is the whole move.
+- **Nothing but messages crosses, over a MessagePort.** Backend and view each get one
+  `MessagePortLike`; nothing else is shared. In one page it is a real `MessageChannel` port
+  (structured clone, asynchronous), so the browser-only build already behaves like a remote one.
+  For the server, `ws-port.ts` turns a WebSocket into the same shape: `@statewalker/webrun-streams-ws`
+  gives a byte pipe over the socket, `jsonPort` puts one JSON value in each message. The entries
+  differ only in which port they build.
+- **Two streams, not RPC.** A2UI is server messages one way and actions the other, with no
+  replies, so the channel posts messages directly; webrun's duplex/RPC layers would add framing
+  and request ids that nothing here uses. The two directions never share a shape (`action` vs
+  `createSurface`/…), so no envelope is needed either.
+- **A session per socket.** The server makes an `ExplorerBackend` for each connection and disposes
+  it when the socket closes; a reload is a new session. Sessions share nothing, which keeps the
+  server stateless between page loads.
 - **The debugger is a surface author too, not a React app.** Its tree, event cards, nested state
   panels and charts are A2UI trees from `views.ts`. Process widgets and debugger screens go through
   one renderer, so a future agent-side debugger needs no new client code.
@@ -77,6 +102,13 @@ mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
 
 ## What will surprise you
 
+- **A closed connection shows a red banner** ("The connection to the server is closed. Reload the
+  page to start a new session."), and the page keeps the last screens but no longer reacts. If the
+  server is down at load, the page says "Cannot reach the explorer server at ws://…". The session
+  is gone either way: a reload starts the process again.
+- **Messages sent the moment a socket opens would be lost** if the port delivered them before the
+  view subscribed (the server sends three surfaces at once). `jsonPort` queues, like a
+  MessagePort, until `start()`, which the channel calls when it subscribes.
 - **The report is read-only.** The original's Portable Text editor is not a shadcn component, so
   the `Document` catalog item renders the same blocks (citations clickable, numbered) without
   editing. The `editReport` intent still exists; nothing calls it.

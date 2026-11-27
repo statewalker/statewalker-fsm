@@ -1,15 +1,19 @@
 // PROTOTYPE tests of the A2UI boundary: the writer sends only what changed, the store applies it,
 // and the explorer backend is driven end to end by nothing but A2UI actions over the channel.
 import assert from "node:assert/strict";
+import type { WebSocketLike } from "@statewalker/webrun-streams-ws";
 import { describe, test } from "vitest";
-import { createLocalChannel } from "../src/a2ui/channel";
+import { WebSocket, WebSocketServer } from "ws";
+import { backendChannel, viewChannel } from "../src/a2ui/channel";
 import type { Component, ServerMessage } from "../src/a2ui/protocol";
 import { catalog } from "../src/a2ui/react/catalog";
 import { resolveContext, SurfaceStore } from "../src/a2ui/surface-store";
 import { SurfaceWriter } from "../src/a2ui/surface-writer";
 import { ui } from "../src/a2ui/ui";
+import { openWebSocketPort } from "../src/a2ui/ws-port";
 import { ExplorerBackend } from "../src/core/debugger/explorer-backend";
 import { productReport } from "../src/processes/product-report";
+import { serveExplorer } from "../src/server/explorer-socket";
 
 async function waitFor(predicate: () => unknown, what: string, ms = 4000) {
   const end = Date.now() + ms;
@@ -55,15 +59,21 @@ describe("surface writer and store", () => {
   });
 });
 
-/** The explorer over the local channel, as the page wires it, with a store standing in for the view. */
+/** The browser-only wiring: backend and a store standing in for the view, on a MessageChannel. */
 function explorer(layers?: Record<string, boolean>) {
-  const channel = createLocalChannel();
+  const { port1, port2 } = new MessageChannel();
+  const view = viewChannel(port2);
   const store = new SurfaceStore();
-  channel.view.onMessage((m) => store.apply(m));
-  const backend = new ExplorerBackend(productReport, channel.backend, { layers: layers ?? { viz: true, actions: true, triggers: true, ui: true, autopilot: false } });
-  const act = (surfaceId: string, name: string, context: Record<string, unknown> = {}) => channel.view.sendAction({ action: { surfaceId, name, context } });
+  view.onMessage((m) => store.apply(m));
+  const backend = new ExplorerBackend(productReport, backendChannel(port1), { layers: layers ?? { viz: true, actions: true, triggers: true, ui: true, autopilot: false } });
+  const act = (surfaceId: string, name: string, context: Record<string, unknown> = {}) => view.sendAction({ action: { surfaceId, name, context } });
   const components = (surfaceId: string): Component[] => [...(store.get(surfaceId)?.components.values() ?? [])];
-  return { backend, store, act, components };
+  const dispose = () => {
+    backend.dispose();
+    port1.close();
+    port2.close();
+  };
+  return { backend, store, act, components, dispose };
 }
 
 describe("explorer backend over A2UI", () => {
@@ -84,7 +94,7 @@ describe("explorer backend over A2UI", () => {
     await waitFor(() => x.components("workspace").some((c) => c.component === "Document"), "the final report");
     const used = new Set(x.store.all().flatMap((s) => [...s.components.values()].map((c) => c.component)));
     for (const name of used) assert.ok(catalog[name], `${name} is not in the catalog`);
-    x.backend.dispose();
+    x.dispose();
   });
 
   test("a widget's button, used through the protocol, drives the process past a user stop", async () => {
@@ -99,7 +109,7 @@ describe("explorer backend over A2UI", () => {
     const press = approve()?.action as { name: string; context: Record<string, unknown> };
     x.act("workspace", press.name, press.context);
     await waitFor(() => x.backend.engine.root?.path.includes("DataAnalysis"), "DataAnalysis");
-    x.backend.dispose();
+    x.dispose();
   });
 
   test("a breakpoint set from a chart node stops the run there and opens its events", async () => {
@@ -113,6 +123,30 @@ describe("explorer backend over A2UI", () => {
       "held in Template generation",
     );
     await waitFor(() => x.components("debugger").some((c) => c.component === "Button" && String(c.label).startsWith("Release")), "a Release button");
-    x.backend.dispose();
+    x.dispose();
+  });
+});
+
+describe("browser-server over a WebSocket", () => {
+  test("the server runs a session per socket; the client's store fills and its actions run the process", async () => {
+    const wss = new WebSocketServer({ port: 0 });
+    const sessions: ExplorerBackend[] = [];
+    wss.on("connection", (ws) => sessions.push(serveExplorer(ws as unknown as WebSocketLike)));
+    await new Promise((r) => wss.once("listening", r));
+    const { port } = wss.address() as { port: number };
+    const client = await openWebSocketPort(`ws://127.0.0.1:${port}`, WebSocket as unknown as new (url: string) => WebSocketLike);
+    const view = viewChannel(client.port);
+    const store = new SurfaceStore();
+    view.onMessage((m) => store.apply(m));
+    await waitFor(() => store.all().length === 3, "toolbar, debugger and workspace surfaces");
+    const act = (name: string, context: Record<string, unknown> = {}) => view.sendAction({ action: { surfaceId: "debugger", name, context } });
+    act("dbg.pace", { value: "0" });
+    act("dbg.layers", { value: ["actions", "triggers", "ui", "autopilot"] });
+    act("dbg.resumeAll");
+    await waitFor(() => sessions[0]?.engine.root?.status === "done", "the run's end on the server", 8000);
+    await waitFor(() => [...(store.get("workspace")?.components.values() ?? [])].some((c) => c.component === "Document"), "the final report in the client");
+    client.port.close?.();
+    await waitFor(() => sessions[0].engine.root?.status !== "running", "the session disposed");
+    wss.close();
   });
 });

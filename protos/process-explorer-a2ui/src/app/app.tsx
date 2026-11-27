@@ -4,6 +4,7 @@
 
 import { Moon, Sun } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -36,7 +37,7 @@ const isEditing = () => {
   return Boolean(el && (/INPUT|TEXTAREA|SELECT/.test(el.tagName) || el.isContentEditable));
 };
 
-export function App({ store, channel }: { store: SurfaceStore; channel: ViewChannel }) {
+export function App({ store, channel, disconnected }: { store: SurfaceStore; channel: ViewChannel; disconnected?: string }) {
   const surfaces = useSyncExternalStore(
     (fn) => store.subscribe(fn),
     () => store.all(),
@@ -85,6 +86,11 @@ export function App({ store, channel }: { store: SurfaceStore; channel: ViewChan
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex h-full flex-col">
+        {disconnected && (
+          <Alert variant="destructive" className="rounded-none border-x-0 border-t-0">
+            <AlertDescription>{disconnected}</AlertDescription>
+          </Alert>
+        )}
         <header className="flex items-start gap-3 border-b px-4 py-2">
           <div className="min-w-0 flex-1">{top && <SurfaceView store={store} surface={top} sendAction={send} />}</div>
           <div className="flex items-center gap-1">

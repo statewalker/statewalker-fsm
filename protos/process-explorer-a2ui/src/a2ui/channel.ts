@@ -1,7 +1,8 @@
-// PROTOTYPE the transport between backend and view. In this page both run in one tab, but every
-// message is serialised to JSON and delivered asynchronously, as a socket or a worker would: if
-// something cannot cross a real wire, it cannot cross this one either.
+// PROTOTYPE the two ends of an A2UI connection over one MessagePort. The backend sends server
+// messages and receives actions; the view does the reverse. The shapes never overlap
+// (`createSurface`/`updateComponents`/… vs `action`), so no envelope is needed.
 
+import type { MessagePortLike, PortListener } from "./port";
 import type { ClientAction, ServerMessage } from "./protocol";
 
 export interface BackendChannel {
@@ -14,31 +15,28 @@ export interface ViewChannel {
   sendAction(a: ClientAction): void;
 }
 
-function pipe<T>() {
-  const listeners = new Set<(m: T) => void>();
-  const queue: string[] = [];
+function listen<T>(port: MessagePortLike, accept: (data: unknown) => data is T, fn: (m: T) => void) {
+  const listener: PortListener = (event) => {
+    if (accept(event.data)) fn(event.data);
+  };
+  port.addEventListener("message", listener);
+  port.start?.();
+  return () => port.removeEventListener("message", listener);
+}
+
+const isAction = (d: unknown): d is ClientAction => typeof d === "object" && d !== null && "action" in d;
+const isServerMessage = (d: unknown): d is ServerMessage => typeof d === "object" && d !== null && !("action" in d);
+
+export function backendChannel(port: MessagePortLike): BackendChannel {
   return {
-    post(m: T) {
-      queue.push(JSON.stringify(m));
-      if (queue.length === 1)
-        queueMicrotask(() => {
-          for (const json of queue.splice(0)) for (const fn of listeners) fn(JSON.parse(json));
-        });
-    },
-    on(fn: (m: T) => void) {
-      listeners.add(fn);
-      return () => {
-        listeners.delete(fn);
-      };
-    },
+    send: (msg) => port.postMessage(msg),
+    onAction: (fn) => listen(port, isAction, fn),
   };
 }
 
-export function createLocalChannel(): { backend: BackendChannel; view: ViewChannel } {
-  const down = pipe<ServerMessage>();
-  const up = pipe<ClientAction>();
+export function viewChannel(port: MessagePortLike): ViewChannel {
   return {
-    backend: { send: down.post, onAction: up.on },
-    view: { onMessage: down.on, sendAction: up.post },
+    onMessage: (fn) => listen(port, isServerMessage, fn),
+    sendAction: (a) => port.postMessage(a),
   };
 }

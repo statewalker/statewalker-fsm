@@ -1,19 +1,32 @@
-// PROTOTYPE dev server: serves the page on http://localhost:5390/ (PORT to change), rebuilds it when
-// a file under src/ changes, and reloads open pages (a server-sent event after each rebuild).
-// A failed rebuild keeps the last good page and prints the error.
+// PROTOTYPE dev server, on http://localhost:5390/ (PORT to change). Rebuilds when a file under
+// src/ changes and reloads open pages (a server-sent event after each rebuild); a failed rebuild
+// keeps the last good version and prints the error.
+//   pnpm dev          browser only: the page runs core and view, joined by a MessageChannel
+//   pnpm dev:server   browser-server: the page is the view; the core runs here, one session per
+//                     WebSocket on /a2ui (the session module is re-imported after each rebuild)
 import { watch } from "node:fs";
 import { createServer } from "node:http";
-import { bundlePage, root } from "./bundle.mjs";
+import { WebSocketServer } from "ws";
+import { bundlePage, bundleServer, root } from "./bundle.mjs";
 
+const serverMode = process.argv.includes("--server");
 const port = Number(process.env.PORT ?? 5390);
 const RELOAD = `<script>new EventSource("/__reload").onmessage = () => location.reload();</script>`;
 const clients = new Set();
+const sockets = new Set();
 let page = "";
+let serveExplorer;
 
 async function rebuild() {
   const t = Date.now();
   try {
-    page = (await bundlePage({ dev: true })).replace("</body>", `${RELOAD}</body>`);
+    page = (await bundlePage({ entry: serverMode ? "client" : "browser", dev: true })).replace("</body>", `${RELOAD}</body>`);
+    if (serverMode) {
+      const file = `${root}dist/dev/explorer-socket.mjs`;
+      await bundleServer("src/server/explorer-socket.ts", file);
+      serveExplorer = (await import(`${file}?t=${Date.now()}`)).serveExplorer;
+      for (const ws of sockets) ws.close(1012, "rebuilt"); // the pages reload into new sessions
+    }
     console.log(`built in ${Date.now() - t} ms`);
     for (const res of clients) res.write("data: reload\n\n");
   } catch (error) {
@@ -28,7 +41,7 @@ watch(`${root}src`, { recursive: true }, () => {
 });
 
 await rebuild();
-createServer((req, res) => {
+const http = createServer((req, res) => {
   if (req.url === "/__reload") {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
     clients.add(res);
@@ -37,4 +50,11 @@ createServer((req, res) => {
   }
   res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
   res.end(page);
-}).listen(port, "127.0.0.1", () => console.log(`process explorer on http://localhost:${port}/`));
+});
+if (serverMode)
+  new WebSocketServer({ server: http, path: "/a2ui" }).on("connection", (ws) => {
+    sockets.add(ws);
+    ws.on("close", () => sockets.delete(ws));
+    serveExplorer(ws);
+  });
+http.listen(port, "127.0.0.1", () => console.log(`process explorer (${serverMode ? "browser-server" : "browser only"}) on http://localhost:${port}/`));

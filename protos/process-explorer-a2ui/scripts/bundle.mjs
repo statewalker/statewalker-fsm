@@ -1,22 +1,29 @@
-// PROTOTYPE page bundler shared by `pnpm build` and `pnpm dev`: Rolldown bundles src/app/main.tsx,
-// the Tailwind CLI compiles src/styles.css, and both are inlined into one self-contained HTML page.
+// PROTOTYPE bundler shared by `pnpm build` and `pnpm dev`. Pages: Rolldown bundles an entry, the
+// Tailwind CLI compiles src/styles.css, both are inlined into one self-contained HTML page.
+// Server: Rolldown bundles a Node module (`ws` stays external: it loads optional native addons).
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { build } from "rolldown";
 
 export const root = new URL("..", import.meta.url).pathname;
 
-/** The page as one HTML string. `dev`: unminified, React's development build. */
-export async function bundlePage({ dev = false } = {}) {
+/** shadcn's radix parts start with "use client"; meaningless in these bundles. */
+const onLog = (level, log, handler) => log.code !== "MODULE_LEVEL_DIRECTIVE" && handler(level, log);
+
+/**
+ * One page as an HTML string.
+ * @param entry  "browser" (core + view, MessageChannel) or "client" (view only, WebSocket)
+ * @param dev    unminified, React's development build
+ */
+export async function bundlePage({ entry = "browser", dev = false } = {}) {
   const bundle = await build({
-    input: `${root}src/app/main.tsx`,
+    input: `${root}src/app/main-${entry}.tsx`,
     platform: "browser",
     resolve: { alias: { "@": `${root}src` } },
     transform: { define: { "process.env.NODE_ENV": dev ? '"development"' : '"production"' } },
     output: { format: "iife", minify: !dev },
     write: false,
-    // shadcn's radix parts start with "use client"; meaningless in a client-only bundle.
-    onLog: (level, log, handler) => log.code !== "MODULE_LEVEL_DIRECTIVE" && handler(level, log),
+    onLog,
   });
   const js = bundle.output[0].code.replaceAll("</script", "<\\/script");
   const css = execFileSync(`${root}node_modules/.bin/tailwindcss`, ["-i", `${root}src/styles.css`, ...(dev ? [] : ["--minify"])], {
@@ -27,4 +34,16 @@ export async function bundlePage({ dev = false } = {}) {
   return readFileSync(`${root}src/app/index.html`, "utf8")
     .replace("/*CSS*/", () => css)
     .replace("/*JS*/", () => js);
+}
+
+/** A Node ES module from `input` (relative to the project), written to `file`. */
+export async function bundleServer(input, file) {
+  await build({
+    input: `${root}${input}`,
+    platform: "node",
+    resolve: { alias: { "@": `${root}src` } },
+    external: ["ws"],
+    output: { format: "esm", file },
+    onLog,
+  });
 }
