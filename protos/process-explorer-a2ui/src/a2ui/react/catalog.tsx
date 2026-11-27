@@ -3,7 +3,7 @@
 // children by id; it sends actions through `useAct`, never calls the backend.
 // biome-ignore-all lint/suspicious/noExplicitAny: props arrive as JSON and are read by the catalog contract
 
-import { ChevronDown, ChevronRight, CircleDot, CircleOff, Download as DownloadIcon, Info, Pause, Play, RotateCcw, StepForward } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleDot, CircleOff, Download as DownloadIcon, GitFork, Info, Pause, Play, RotateCcw, StepForward, UserRound } from "lucide-react";
 import { type ComponentType, type ReactNode, useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge as UiBadge } from "@/components/ui/badge";
@@ -36,6 +36,10 @@ export const ICONS: Record<string, ComponentType<{ className?: string }>> = {
   "breakpoints-off": CircleOff,
   info: Info,
   download: DownloadIcon,
+  /** A state that spawns sub-processes (one worker per item). */
+  spawn: GitFork,
+  /** A state that waits for the user: a form, a review, a confirmation. */
+  user: UserRound,
 };
 
 const GAP: Record<string, string> = { none: "gap-0", xs: "gap-1", sm: "gap-2", md: "gap-3", lg: "gap-4" };
@@ -63,10 +67,12 @@ export function Tip({ text, children }: { text?: string; children: ReactNode }) 
   );
 }
 
-export function ToneBadge({ text, tone = "neutral", tooltip, onClick }: BadgeSpec & { onClick?: () => void }) {
+export function ToneBadge({ text, tone = "neutral", tooltip, icon, onClick }: BadgeSpec & { onClick?: () => void }) {
+  const Icon = icon ? ICONS[icon] : undefined;
   return (
     <Tip text={tooltip}>
-      <UiBadge variant="outline" className={cn("font-mono text-[11px]", TONE[tone], onClick && "cursor-pointer")} onClick={onClick}>
+      <UiBadge variant="outline" className={cn("font-mono text-[11px]", TONE[tone], !text && "px-1", onClick && "cursor-pointer")} onClick={onClick}>
+        {Icon && <Icon className="size-3" />}
         {text}
       </UiBadge>
     </Tip>
@@ -126,7 +132,7 @@ function Card({ def, child }: RenderProps) {
         {badges.length > 0 && (
           <CardAction className="flex gap-1">
             {badges.map((b) => (
-              <ToneBadge key={b.text} {...b} />
+              <ToneBadge key={`${b.icon ?? ""}${b.text}`} {...b} />
             ))}
           </CardAction>
         )}
@@ -245,7 +251,15 @@ function Code({ def }: RenderProps) {
 
 function Badge({ def }: RenderProps) {
   const act = useAct(def.id);
-  return <ToneBadge text={def.text as string} tone={def.tone as Tone} tooltip={def.tooltip as string} onClick={def.action ? () => act(def.action as any) : undefined} />;
+  return (
+    <ToneBadge
+      text={def.text as string}
+      tone={def.tone as Tone}
+      tooltip={def.tooltip as string}
+      icon={def.icon as string | undefined}
+      onClick={def.action ? () => act(def.action as any) : undefined}
+    />
+  );
 }
 
 function Button({ def }: RenderProps) {

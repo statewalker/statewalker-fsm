@@ -5,6 +5,7 @@
 
 import { buildFlatCharts } from "@statewalker/fsm-charts/layout";
 import * as lodash from "lodash-es";
+import { GitFork, UserRound } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
 import { cn } from "@/lib/utils";
 import type { ActionDef } from "../protocol";
@@ -187,7 +188,16 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                   <span className={cn("flex-1 truncate text-[12.5px] font-semibold", active && "text-primary")} title={n.key}>
                     {st.label}
                   </span>
-                  {st.actor === "user" && <span className="rounded border border-state-user/50 px-1 font-mono text-[10px] text-state-user">user</span>}
+                  {st.actor === "user" && (
+                    <Tip text="Waits for the user: a form, a review or a confirmation">
+                      <UserRound className="size-3.5 shrink-0 text-state-user" />
+                    </Tip>
+                  )}
+                  {st.workers && (
+                    <Tip text={`Spawns sub-processes: one ${st.workers.process} worker per item, in parallel`}>
+                      <GitFork className="size-3.5 shrink-0 text-muted-foreground" />
+                    </Tip>
+                  )}
                   {st.isNew && <span className="rounded bg-primary px-1 font-mono text-[10px] text-primary-foreground">new</span>}
                   {st.composite && <span className="font-mono text-[10px] text-muted-foreground">▸</span>}
                 </div>
@@ -206,9 +216,10 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                           ev.stopPropagation();
                           act(spec.actions?.workers, { key: n.key });
                         }}
-                        className="rounded bg-foreground px-1 font-mono text-[10.5px] text-background"
+                        className="inline-flex items-center gap-0.5 rounded bg-foreground px-1 font-mono text-[10.5px] text-background"
                       >
-                        ⇉ {st.workers.total}
+                        <GitFork className="size-3" />
+                        {st.workers.total}
                         {st.workers.running ? ` (${st.workers.running} running)` : ""}
                       </button>
                     </Tip>

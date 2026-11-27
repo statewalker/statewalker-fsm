@@ -58,7 +58,7 @@ function Row({ node, depth, act }: { node: TreeNodeSpec; depth: number; act: Act
           </button>
         </Tip>
         {node.badges?.map((b) => (
-          <ToneBadge key={b.text} {...b} />
+          <ToneBadge key={`${b.icon ?? ""}${b.text}`} {...b} />
         ))}
         {node.detail && <span className="ml-auto truncate pl-2 font-mono text-[11px] text-muted-foreground">{node.detail}</span>}
         {node.extra && Extra && (

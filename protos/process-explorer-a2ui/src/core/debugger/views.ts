@@ -71,6 +71,9 @@ function allKeys(level: Level) {
 }
 
 /** State keys that appear at the current level and not at the one before. */
+const USER_BADGE: BadgeSpec = { icon: "user", text: "", tone: "user", tooltip: "Waits for the user: a form, a review or a confirmation" };
+const SPAWN_TIP = "Spawns sub-processes: one worker per item, in parallel";
+
 function newKeys({ pkg, view }: ViewContext) {
   if (!view.level) return new Set<string>();
   const before = allKeys(pkg.levels[view.level - 1]);
@@ -227,7 +230,12 @@ function processTree(ctx: ViewContext): UiNode {
       tone: inspected ? "inspected" : active ? "active" : run.visited.has(c.key) ? "visited" : c.actor === "user" ? "user" : undefined,
       breakpoint: breakpointOf(engine, run, path.join("/")),
       action: dbg("inspect", { run: run.id, path: path.join("/") }),
-      badges: workers.length ? [{ text: `⇉ ${workers.filter((w) => w.status === "done").length}/${workers.length}`, tone: "outline" }] : undefined,
+      badges: [
+        ...(c.actor === "user" ? [USER_BADGE] : []),
+        ...(c.process
+          ? [{ icon: "spawn", text: workers.length ? `${workers.filter((w) => w.status === "done").length}/${workers.length}` : "", tone: "outline" as const, tooltip: SPAWN_TIP }]
+          : []),
+      ],
       open: expandable ? open : undefined,
       toggle: expandable ? toggle(id) : undefined,
       children: expandable && open ? [...(c.states ?? []).map((ch) => stateNode(run, [...path, ch.key])), ...workers.map(workerNode)] : undefined,
@@ -465,10 +473,19 @@ function panel(ctx: ViewContext, run: Run, path: string[], fresh: Set<string>): 
   const open = path.length === 1 || isOpen(view, id, active);
   const inspected = view.inspect?.runId === run.id && view.inspect.path.join("/") === path.join("/");
   const badges: BadgeSpec[] = [
-    ...(config.actor === "user" ? [{ text: "user", tone: "user" as const }] : []),
+    ...(config.actor === "user" ? [USER_BADGE] : []),
     ...(fresh.has(config.key) ? [{ text: "new", tone: "accent" as const }] : []),
     ...chipsFor(run, config).map((c) => ({ text: c, tone: "outline" as const })),
-    ...(config.process ? [{ text: `⇉ ${workers.length} × ${stateLabel(engine.level.processes?.[config.process] ?? { key: config.process })}`, tone: "neutral" as const }] : []),
+    ...(config.process
+      ? [
+          {
+            icon: "spawn",
+            text: `${workers.length} × ${stateLabel(engine.level.processes?.[config.process] ?? { key: config.process })}`,
+            tone: "neutral" as const,
+            tooltip: SPAWN_TIP,
+          },
+        ]
+      : []),
     ...((run.visited.get(config.key) ?? 0) > 1 ? [{ text: `visited ${run.visited.get(config.key)}×`, tone: "outline" as const }] : []),
   ];
   return ui.section(
@@ -527,7 +544,8 @@ export function chartView(ctx: ViewContext): UiNode {
               ui.badge("visited", "neutral"),
               ui.badge("possible event", "outline"),
               ui.badge("held event: click to release", "accent"),
-              ui.badge("user stop", "user"),
+              ui.badge("user stop", "user", { icon: "user" }),
+              ui.badge("spawns sub-processes", "outline", { icon: "spawn" }),
             ],
             { gap: "xs", wrap: true },
           ),

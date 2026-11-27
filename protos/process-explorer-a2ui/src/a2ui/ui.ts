@@ -19,6 +19,8 @@ export const action = (name: string, context?: Record<string, unknown>): ActionD
 export interface BadgeSpec {
   text: string;
   tone?: Tone;
+  /** A catalog icon before the text (`spawn`, `user`, …); with an empty text, the badge is the icon. */
+  icon?: string;
   tooltip?: string;
 }
 
@@ -114,7 +116,7 @@ export const ui = {
     p: { highlight?: string; action?: ActionDef; tooltip?: string; id?: string } = {},
   ) => node("Text", { text, variant, ...p }),
   code: (text: string, p: { maxHeight?: number } = {}) => node("Code", { text, ...p }),
-  badge: (text: string, tone: Tone = "neutral", p: { tooltip?: string; action?: ActionDef } = {}) => node("Badge", { text, tone, ...p }),
+  badge: (text: string, tone: Tone = "neutral", p: { tooltip?: string; icon?: string; action?: ActionDef } = {}) => node("Badge", { text, tone, ...p }),
   button: (
     label: string,
     act: ActionDef,
