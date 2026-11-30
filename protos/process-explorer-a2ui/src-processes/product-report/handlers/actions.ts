@@ -359,7 +359,7 @@ export function createActions(sv: Services) {
       return { read: n, of: n };
     },
     async AnalyseExamples(s: S) {
-      const runs = await s.await(s.spawn(s.config.process!, s.world.examples, (ex) => ex.title.split(" — ")[0]));
+      const runs = await s.await(s.spawn(s.config.process as string, s.world.examples, (ex) => ex.title.split(" — ")[0]));
       const ended = runs.filter((r) => r.status === "done").length;
       s.output([`${runs.length} workers`, `${ended} ended`]);
       return { workers: runs.length, ended };
@@ -441,7 +441,7 @@ export function createActions(sv: Services) {
         const runs = [];
         for (const phase of ["retrieval", "analysis"]) {
           const wave = todo.filter((p) => p.phase === phase);
-          if (wave.length) runs.push(...(await s.await(s.spawn(s.config.process!, wave, (p) => p.heading))));
+          if (wave.length) runs.push(...(await s.await(s.spawn(s.config.process as string, wave, (p) => p.heading))));
         }
         const gaps = w.toc.filter((p) => p.gaps.length).map((p) => `${p.id} (${p.gaps.join(", ")})`);
         s.output([`${runs.length} workers`, `${gaps.length} with gaps`]);
@@ -508,7 +508,7 @@ export function createActions(sv: Services) {
       const w = s.world;
       if (s.config.process) {
         w.findings = [];
-        const runs = await s.await(s.spawn(s.config.process!, w.toc, (p) => p.heading));
+        const runs = await s.await(s.spawn(s.config.process as string, w.toc, (p) => p.heading));
         s.output([`${runs.length} workers`, `${w.findings.length} findings`]);
         return { workers: runs.length, findings: w.findings.length };
       }

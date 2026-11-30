@@ -24,8 +24,9 @@ export interface StateConfig {
   outcome?: string;
   /** Who acts in this state: "user" marks a user stop. */
   actor?: string;
-  /** Sub-process this state runs once per item, in parallel. */
-  process?: string;
+  /** Sub-process this state runs once per item, in parallel; several when one batch sends
+   *  different kinds of worker (each spawned with `scope.spawn(key, items, …)`). */
+  process?: string | string[];
   events?: Record<string, EventInfo>;
   transitions?: Transition[];
   states?: StateConfig[];
@@ -48,6 +49,8 @@ export interface WidgetContext {
   world: World;
   item: unknown;
   stateKey: string;
+  /** The config of that state in the widget's run (keys may repeat across sub-processes). */
+  config?: StateConfig;
   /** Whether a state is active in the widget's run (a stage widget asking which step is on). */
   active(key: string): boolean;
   /** A data-model binding local to this widget (an input's draft value, read by a button). */

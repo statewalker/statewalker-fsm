@@ -4,7 +4,7 @@
 import { openWebSocketPort } from "../a2ui/ws-port";
 import { mountView } from "./mount-view";
 
-const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/a2ui`;
+const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/a2ui${location.search}`; // the query names the process package
 openWebSocketPort(url).then(
   ({ port, signal }) => {
     const disconnected = mountView(port);

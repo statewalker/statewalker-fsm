@@ -1,5 +1,5 @@
 // PROTOTYPE browser-server, the server: `node dist/server.mjs` serves dist/client.html on
-// http://localhost:5391/ (PORT to change) and runs one product-report session per WebSocket on /a2ui.
+// http://localhost:5391/ (PORT to change) and runs one session per WebSocket on /a2ui (`?process=` picks the package).
 import { readFileSync } from "node:fs";
 import { startExplorerServer } from "@/server/explorer-server";
 import { serveSession } from "./session";

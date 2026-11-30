@@ -440,7 +440,7 @@ function chartSpec(ctx: ViewContext, run: Run, chartPath: string[], fresh: Set<s
         summary: st.summary,
         actor: st.actor,
         composite: Boolean(st.states?.length),
-        workers: st.process ? { process: st.process, total: workers.length, running: workers.filter((c) => c.status === "running").length } : undefined,
+        workers: st.process ? { process: [st.process].flat().join(" + "), total: workers.length, running: workers.filter((c) => c.status === "running").length } : undefined,
         chips: chipsFor(run, st),
         isNew: fresh.has(st.key),
       };
@@ -483,7 +483,10 @@ function panel(ctx: ViewContext, run: Run, path: string[], fresh: Set<string>): 
       ? [
           {
             icon: "spawn",
-            text: `${workers.length} × ${stateLabel(engine.level.processes?.[config.process] ?? { key: config.process })}`,
+            text: `${workers.length} × ${[config.process]
+              .flat()
+              .map((k) => stateLabel(engine.level.processes?.[k] ?? { key: k }))
+              .join(" + ")}`,
             tone: "neutral" as const,
             tooltip: SPAWN_TIP,
           },
@@ -589,7 +592,7 @@ function inspectState({ engine, view }: ViewContext, run: Run): UiNode {
     ["Summary", c.summary],
     ["Goal", c.goal],
     ["Outcome", c.outcome],
-    ["Sub-process", c.process],
+    ["Sub-process", [c.process ?? []].flat().join(", ") || undefined],
     ["Visits", run.visited.get(c.key) ?? 0],
     ["Handlers", handlers.join(", ") || "none"],
   ];
@@ -660,10 +663,10 @@ function bindMount(node: unknown, mountId: string): unknown {
   return out;
 }
 
-function widgetCard(w: WidgetDef, mountId: string, world: unknown, item: unknown, stateKey: string, path: string[], by?: string): UiNode {
+function widgetCard(w: WidgetDef, mountId: string, world: unknown, item: unknown, stateKey: string, path: string[], by?: string, config?: StateConfig): UiNode {
   let body: UiNode;
   try {
-    body = w.render({ world, item, stateKey, active: (key) => path.includes(key), bind: (name) => ({ path: `/${mountId}/${name}` }) });
+    body = w.render({ world, item, stateKey, config, active: (key) => path.includes(key), bind: (name) => ({ path: `/${mountId}/${name}` }) });
   } catch (error) {
     body = ui.alert(String((error as Error)?.message ?? error), "bad", { title: "Widget failed" });
   }
@@ -685,7 +688,16 @@ export function workspaceView({ engine, pkg }: ViewContext): UiNode {
     .mounted.filter((m) => shown.has(m.run))
     .map((m) => ({
       widget: m.widget,
-      node: widgetCard(m.widget, m.id, world, m.run.item, m.stateKey, m.run.path, `${m.run === root ? "" : `${m.run.label} · `}${m.run.stateLabel(m.stateKey)}`),
+      node: widgetCard(
+        m.widget,
+        m.id,
+        world,
+        m.run.item,
+        m.stateKey,
+        m.run.path,
+        `${m.run === root ? "" : `${m.run.label} · `}${m.run.stateLabel(m.stateKey)}`,
+        configAt(m.run.config, m.run.path.slice(0, m.run.path.indexOf(m.stateKey) + 1)),
+      ),
     }));
   if (root.status !== "running") cards.push(...(pkg.endedWidgets?.(world) ?? []).map((w, i) => ({ widget: w, node: widgetCard(w, `ended${i}`, world, undefined, "", []) })));
   if (!cards.length) return ui.text("No widget for this state.", "muted");

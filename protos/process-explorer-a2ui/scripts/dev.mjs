@@ -55,9 +55,9 @@ const http = createServer((req, res) => {
   res.end(page);
 });
 if (serverMode)
-  new WebSocketServer({ server: http, path: "/a2ui" }).on("connection", (ws) => {
+  new WebSocketServer({ server: http, path: "/a2ui" }).on("connection", (ws, req) => {
     sockets.add(ws);
     ws.on("close", () => sockets.delete(ws));
-    serveSession(ws);
+    serveSession(ws, req.url);
   });
 http.listen(port, "127.0.0.1", () => console.log(`process explorer (${serverMode ? "browser-server" : "browser only"}) on http://localhost:${port}/`));

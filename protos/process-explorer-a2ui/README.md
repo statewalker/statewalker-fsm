@@ -41,8 +41,9 @@ src-processes/          the processes, and where one meets the explorer
     handlers/           actions, triggers, intents, autopilot: what runs in each state
     ui/widgets.ts       its UI elements (A2UI trees built with src/a2ui/ui.ts, no React), which
                         region each goes to, and the workspace layout of its root state
-  main-browser.tsx      the browser-only page: startBrowserExplorer(productReport)
-  session.ts            one browser-server session: serveExplorer(ws, productReport)
+  packages.ts           the packages a page can open, by its `?process=` query
+  main-browser.tsx      the browser-only page: startBrowserExplorer(packageFor(location.search))
+  session.ts            one browser-server session: serveExplorer(ws, packageFor(query))
   main-server.ts        the server: startExplorerServer with that session
 ```
 
@@ -68,14 +69,15 @@ widgets return, and their node type).
    failed rebuild prints the error and keeps the last good build. In server mode a rebuild
    re-imports the session module and closes the open sockets, so every page reloads into a new
    session.
-3. `pnpm test` — 53 headless tests: the dependency rule above, the engine and its layouts, the product-report runs, the explorer driven only by
+3. `pnpm test` — 57 headless tests: the dependency rule above, the engine and its layouts, the product-report runs, the explorer driven only by
    A2UI actions over a `MessageChannel` (including an edit of the report), one full run over a
    real WebSocket.
 4. `pnpm build` writes `dist/process-explorer.html` (browser only, one self-contained file of
    about 1.4 MB: open it directly), and `dist/server.mjs` + `dist/client.html` (browser-server).
    `pnpm start` runs the server on http://localhost:5391/ (`PORT=…`); each page load is a
    session of its own.
-5. `pnpm typecheck`, `pnpm check` (Biome).
+5. `pnpm typecheck`, `pnpm check` (Biome). The browser-server page forwards the query on its
+   socket.
 
 The page opens on L2 with the process **loaded paused**: nothing has run yet. Entering the first
 state is the run's first event, **Start**, held like any other (the chart marks the initial arrow
