@@ -4,6 +4,7 @@
 // PROTOTYPE tests of the generic engine and its layers, on a tiny process unrelated to reports.
 import assert from "node:assert/strict";
 import { describe, test } from "vitest";
+import { workspaceView } from "../src/core/debugger/views";
 import { loadProcess, runToEnd, uiLayerOf } from "../src/core/engine/load";
 import type { ProcessEngine, Run } from "../src/core/engine/runtime";
 import { eventLabelOf, humanize, stateLabelOf } from "../src/core/engine/runtime";
@@ -234,6 +235,33 @@ describe("generic engine", () => {
     assert.deepEqual([...e.root!.viz!.active], ["Order", "Pick"]);
     e.setLayer("viz", false);
     assert.equal(e.root!.viz!.active.size, 0);
+  });
+});
+
+describe("workspace layout", () => {
+  test("widgets go to regions; the deepest active state's layout arranges them, else the root's", async () => {
+    const text = (t: string) => () => ({ component: "Text", text: t });
+    const pkg: ProcessPackage = {
+      ...tiny,
+      handlers: {
+        ...tiny.handlers,
+        ui: { Order: [{ title: "Order", render: text("order") }], Pay: [{ title: "Pay", stop: true, panel: "side", render: text("pay") }] },
+        layouts: {
+          Order: (r) => ({ component: "Text", text: `root: ${Object.keys(r).join(",")}` }),
+          Pay: (r) => ({ component: "Text", text: `pay: main ${r.main.length}, side ${r.side.length}` }),
+        },
+      },
+    };
+    const e = loadProcess(pkg, { layers: { ...APP, autopilot: false } });
+    e.pause();
+    e.start(pkg.newWorld());
+    const layout = () => (workspaceView({ engine: e, pkg, view: { pace: 0, level: 0, tab: "state", flash: "", toggles: new Map() } }) as { text?: string }).text;
+    e.root!.step(); // Start
+    await waitFor(() => leaf(e) === "Pick", "Pick");
+    assert.equal(layout(), "root: main");
+    e.resume();
+    await waitFor(() => leaf(e) === "Pay", "Pay");
+    assert.equal(layout(), "pay: main 1, side 1");
   });
 });
 

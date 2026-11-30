@@ -92,6 +92,8 @@ const node = (component: string, props: Record<string, unknown>, children?: Kids
 
 export const ui = {
   column: (children: Kids, p: { gap?: Gap; id?: string } = {}) => node("Column", p, children),
+  /** Two columns, main and side; stacked when the space is narrow. */
+  split: (main: Kids, side: Kids, p: { id?: string } = {}) => node("Split", p, [node("Column", { gap: "md" }, main), node("Column", { gap: "md" }, side)]),
   row: (children: Kids, p: { gap?: Gap; align?: "start" | "center" | "end" | "between"; wrap?: boolean; id?: string } = {}) => node("Row", p, children),
   card: (title: string, children: Kids, p: { subtitle?: string; tone?: "default" | "stop" | "final"; id?: string; badges?: BadgeSpec[] } = {}) =>
     node("Card", { title, ...p }, children),

@@ -140,6 +140,12 @@ describe("explorer backend over A2UI", () => {
       { _type: "block", _key: "mine", style: "normal", markDefs: [], children: [{ _type: "span", _key: "mine-s", text: "Added by the reviewer.", marks: [] }] },
     ];
     x.act("workspace", doc.edit.name, { ...doc.edit.context, value: [edited] });
+    // The root's layout: the report in the main column; the review stop first among the tools.
+    const byId = new Map(x.components("workspace").map((c) => [c.id, c]));
+    const split = x.components("workspace").find((c) => c.component === "Split") as Component & { children: string[] };
+    const titles = (column: string) => ((byId.get(column) as Component & { children: string[] }).children ?? []).map((id) => byId.get(id)?.title);
+    assert.deepEqual(titles(split.children[0]), ["Report"]);
+    assert.deepEqual(titles(split.children[1]), ["Review the report", "Document viewer", "Steer"]);
     const world = x.backend.engine.world;
     await waitFor(() => world.report.edits === 1, "the edit in the world");
     assert.deepEqual(world.report.blocks, edited);

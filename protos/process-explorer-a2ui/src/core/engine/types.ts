@@ -59,12 +59,20 @@ export interface WidgetDef {
   title: string;
   /** A user stop: the process waits for this widget's decision. */
   stop?: boolean;
+  /** The layout region the widget goes to ("main" by default); a state's layout places the regions. */
+  panel?: string;
   render(ctx: WidgetContext): UiNode;
 }
 
 export type IntentResult = { facts?: Record<string, unknown>; error?: string; reply?: string } | undefined;
 // biome-ignore lint/suspicious/noConfusingVoidType: an edit intent returns nothing; a decision returns { facts }
 export type Intent = (world: World, ...args: never[]) => IntentResult | void;
+
+/**
+ * How the workspace arranges the widget cards: their regions (by `panel`, a user stop first in
+ * its region) → one A2UI tree. A state's layout applies while it is active; the deepest wins.
+ */
+export type Layout = (regions: Record<string, UiNode[]>, ctx: { world: World }) => UiNode;
 
 /**
  * A process package: everything process-specific. The engine and the debugger know only this
@@ -87,6 +95,9 @@ export interface ProcessPackage {
     autopilot: Record<string, (ctx: { world: World; visit: number; act: (name: string, ...args: any[]) => IntentResult }) => void>;
     /** State key → widgets shown while that state is active. */
     ui: Record<string, WidgetDef[]>;
+    /** State key → the layout of the workspace while that state is active (the root's also once
+     *  the run has ended). Without one, the cards stack in a column. */
+    layouts?: Record<string, Layout>;
   };
   /** Widgets shown once the run has ended (nothing is active, so nothing is mounted). */
   endedWidgets?(world: World): WidgetDef[];

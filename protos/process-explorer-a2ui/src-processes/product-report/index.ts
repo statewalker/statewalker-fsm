@@ -3,7 +3,7 @@
 //   levels    the process configs (L0 → L2), each { root, processes }
 //   newWorld  the run's initial data
 //   services  the operations port (fake here; a real one would call the backend tools)
-//   handlers  actions(services), triggers, intents, autopilot, ui — one map per kind, keyed by state
+//   handlers  actions(services), triggers, intents, autopilot, ui, layouts — one map per kind, keyed by state
 
 import type { ProcessPackage } from "@/core/engine/types";
 import { createActions } from "./handlers/actions";
@@ -12,7 +12,7 @@ import { intents } from "./handlers/intents";
 import { triggers } from "./handlers/triggers";
 import { LEVELS } from "./models";
 import { createFakeServices } from "./services/fake-services";
-import { describeWorld, endedWidgets, widgets } from "./ui/widgets";
+import { describeWorld, endedWidgets, layouts, widgets } from "./ui/widgets";
 import { newWorld } from "./world";
 
 export const productReport: ProcessPackage = {
@@ -22,7 +22,7 @@ export const productReport: ProcessPackage = {
   levels: LEVELS,
   newWorld,
   createServices: createFakeServices,
-  handlers: { actions: createActions, triggers, intents, autopilot, ui: widgets },
+  handlers: { actions: createActions, triggers, intents, autopilot, ui: widgets, layouts },
   endedWidgets,
   describeWorld,
 };

@@ -39,7 +39,8 @@ src-processes/          the processes, and where one meets the explorer
     models.ts           the charts: the HFSM configs of each model level
     world.ts            its data; portable-text.ts the report document; services/ fake services
     handlers/           actions, triggers, intents, autopilot: what runs in each state
-    ui/widgets.ts       its UI elements: A2UI trees built with src/a2ui/ui.ts, no React
+    ui/widgets.ts       its UI elements (A2UI trees built with src/a2ui/ui.ts, no React), which
+                        region each goes to, and the workspace layout of its root state
   main-browser.tsx      the browser-only page: startBrowserExplorer(productReport)
   session.ts            one browser-server session: serveExplorer(ws, productReport)
   main-server.ts        the server: startExplorerServer with that session
@@ -67,7 +68,7 @@ widgets return, and their node type).
    failed rebuild prints the error and keeps the last good build. In server mode a rebuild
    re-imports the session module and closes the open sockets, so every page reloads into a new
    session.
-3. `pnpm test` — 33 headless tests: the dependency rule above, the engine, the product-report runs, the explorer driven only by
+3. `pnpm test` — 34 headless tests: the dependency rule above, the engine and its layouts, the product-report runs, the explorer driven only by
    A2UI actions over a `MessageChannel` (including an edit of the report), and one full run over a
    real WebSocket.
 4. `pnpm build` writes `dist/process-explorer.html` (browser only, one self-contained file of
@@ -131,6 +132,15 @@ mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
 - **Only the viewer's concerns live in the shell.** Theme, dark mode and panel sizes are not the
   backend's business; which panels exist is: chart and inspector surfaces are created and deleted
   with the chart layer, and the shell lays out whatever surfaces exist.
+- **The workspace layout is a UI handler of a state, streamed like a widget.** A widget names its
+  region (`panel`, `"main"` by default); a package maps state keys to layouts
+  (`handlers.layouts`), each a function from regions of cards to an A2UI tree. The deepest active
+  state with a layout arranges the workspace (the root's once the run has ended); without one the
+  cards stack in a column. A user stop comes first in its region. The product report puts one layout
+  on its root, `ProductReport`: the main view (template, TOC, report) beside a side panel of its tools
+  (the review stop, the chat, the document viewer), a `Split` that stacks when the pane is
+  narrow (a container query: the pane is resizable, the window is not the measure). A stage that
+  wants a different arrangement adds its own entry, and it wins while the stage is active.
 
 ## What will surprise you
 
@@ -173,4 +183,5 @@ mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
 
 Surfaces: `toolbar` (top), `debugger` (left), `chart` (centre), `workspace` (bottom),
 `inspector` (right). Catalog: Column, Row, Card, Section, Text, Code, Badge, Button, TextField,
-Checkbox, Select, ToggleGroup, Tabs, Table, Alert, KeyValue, Document, Download, Tree, StateChart.
+Checkbox, Select, ToggleGroup, Tabs, Table, Alert, KeyValue, Document, Download, Tree, StateChart,
+Split.

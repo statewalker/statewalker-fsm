@@ -6,7 +6,7 @@
 
 import type { UiNode } from "@/a2ui/protocol";
 import { action, type Tone, ui } from "@/a2ui/ui";
-import type { WidgetContext, WidgetDef } from "@/core/engine/types";
+import type { Layout, WidgetContext, WidgetDef } from "@/core/engine/types";
 import { citedBlock } from "../portable-text";
 import type { Example, Fact, Finding, Part, World } from "../world";
 
@@ -57,6 +57,8 @@ const actions = (...children: Array<UiNode | false>) => ui.row(children, { align
 type Ctx = Omit<WidgetContext, "world"> & { world: World };
 type Render = (ctx: Ctx) => UiNode;
 const widget = (title: string, render: Render, stop = false): WidgetDef => ({ title, stop, render });
+/** A tool next to the main view (a review stop, the chat, the document viewer): the side panel. */
+const side = (w: WidgetDef): WidgetDef => ({ ...w, panel: "side" });
 
 const W = {
   examples: widget("Example reports", ({ world: w }) =>
@@ -424,25 +426,34 @@ export const widgets: Record<string, WidgetDef[]> = {
   ExamplesAnalysis: [W.examples],
   ExampleAnalysis: [W.example],
   TemplateGeneration: [W.template],
-  ReviewTemplate: [W.templateReview, W.chat],
+  ReviewTemplate: [side(W.templateReview), side(W.chat)],
   DataAnalysis: [W.docset],
-  Requirements: [W.requirements, W.chat],
+  Requirements: [W.requirements, side(W.chat)],
   MapSources: [W.toc],
-  ConfirmToc: [W.tocConfirm, W.chat],
-  DataExtraction: [W.toc, W.viewer],
+  ConfirmToc: [side(W.tocConfirm), side(W.chat)],
+  DataExtraction: [W.toc, side(W.viewer)],
   PartExtraction: [W.part],
-  ReviewGaps: [W.gaps, W.chat],
-  ReportGeneration: [W.report, W.viewer],
+  ReviewGaps: [side(W.gaps), side(W.chat)],
+  ReportGeneration: [W.report, side(W.viewer)],
   SectionAudit: [W.audit],
-  ReviewReport: [W.reportReview, W.chat],
+  ReviewReport: [side(W.reportReview), side(W.chat)],
   Deliver: [W.delivered],
 };
 
 /** What the page shows once the run has ended: the final report next to the viewer its citations open. */
 export function endedWidgets(w: World): WidgetDef[] {
   if (!w.report) return [widget("Run ended", () => ui.text("The report was not produced.", "muted"))];
-  return [widget("Report", () => reportTabs(w)), W.viewer];
+  return [widget("Report", () => reportTabs(w)), side(W.viewer)];
 }
+
+/**
+ * The workspace layout, a UI handler of the root state, so it holds in every state and after the
+ * end: the main view (template, TOC, report, …) on the left, its tools in a side panel. A stage or
+ * step can override it with its own entry here.
+ */
+export const layouts: Record<string, Layout> = {
+  ProductReport: ({ main = [], side = [] }) => (main.length && side.length ? ui.split(main, side) : ui.column([...main, ...side], { gap: "md" })),
+};
 
 /** A compact view of the world, for when the UI layer is off. */
 export const describeWorld = (w: World) => ({

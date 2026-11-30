@@ -679,10 +679,30 @@ export function workspaceView({ engine, pkg }: ViewContext): UiNode {
       ui.text("The process runs without its widgets. Its data so far:", "muted"),
       ui.code(JSON.stringify(pkg.describeWorld?.(world) ?? {}, null, 1)),
     ]);
-  const shown = new Set(ancestors(engine.selected));
+  const line = ancestors(engine.selected);
+  const shown = new Set(line);
   const cards = uiLayerOf(engine)
     .mounted.filter((m) => shown.has(m.run))
-    .map((m) => widgetCard(m.widget, m.id, world, m.run.item, m.stateKey, m.run.path, `${m.run === root ? "" : `${m.run.label} · `}${m.run.stateLabel(m.stateKey)}`));
-  if (root.status !== "running") cards.push(...(pkg.endedWidgets?.(world) ?? []).map((w, i) => widgetCard(w, `ended${i}`, world, undefined, "", [])));
-  return ui.column(cards.length ? cards : [ui.text("No widget for this state.", "muted")], { gap: "md" });
+    .map((m) => ({
+      widget: m.widget,
+      node: widgetCard(m.widget, m.id, world, m.run.item, m.stateKey, m.run.path, `${m.run === root ? "" : `${m.run.label} · `}${m.run.stateLabel(m.stateKey)}`),
+    }));
+  if (root.status !== "running") cards.push(...(pkg.endedWidgets?.(world) ?? []).map((w, i) => ({ widget: w, node: widgetCard(w, `ended${i}`, world, undefined, "", []) })));
+  if (!cards.length) return ui.text("No widget for this state.", "muted");
+
+  // Regions by `panel`, a user stop first in its region (the sort is stable).
+  const regions: Record<string, UiNode[]> = {};
+  for (const c of [...cards].sort((a, b) => Number(Boolean(b.widget.stop)) - Number(Boolean(a.widget.stop)))) (regions[c.widget.panel ?? "main"] ??= []).push(c.node);
+  const column = () => ui.column([...(regions.main ?? []), ...Object.entries(regions).flatMap(([k, v]) => (k === "main" ? [] : v))], { gap: "md" });
+
+  // The deepest active state with a layout (the root's once nothing is active) arranges them.
+  const layouts = pkg.handlers.layouts ?? {};
+  const keys = root.status === "running" ? line.flatMap((r) => r.path) : [root.config.key];
+  const key = [...keys].reverse().find((k) => layouts[k]);
+  if (!key) return column();
+  try {
+    return layouts[key](regions, { world });
+  } catch (error) {
+    return ui.column([ui.alert(String((error as Error)?.message ?? error), "bad", { title: `Layout of ${key} failed` }), column()], { gap: "md" });
+  }
 }

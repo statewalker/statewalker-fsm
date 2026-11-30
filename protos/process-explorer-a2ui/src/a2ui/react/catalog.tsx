@@ -109,6 +109,19 @@ function Column({ def, child }: RenderProps) {
   return <div className={cn("flex min-w-0 flex-col", GAP[def.gap as string] ?? "gap-3")}>{(def.children as string[] | undefined)?.map(child)}</div>;
 }
 
+/** Main and side columns. A container query, not a media query: the workspace pane is resizable. */
+function Split({ def, child }: RenderProps) {
+  const [main, side] = (def.children as string[] | undefined) ?? [];
+  return (
+    <div className="@container min-w-0">
+      <div className="flex min-w-0 flex-col items-start gap-4 @3xl:flex-row">
+        <div className="w-full min-w-0 flex-1">{main && child(main)}</div>
+        <div className="w-full min-w-0 @3xl:w-[40%] @3xl:shrink-0">{side && child(side)}</div>
+      </div>
+    </div>
+  );
+}
+
 function Row({ def, child }: RenderProps) {
   const align = { start: "justify-start", center: "items-center", end: "justify-end", between: "justify-between" }[def.align as string] ?? "";
   return (
@@ -491,6 +504,7 @@ function StateChartC({ def }: RenderProps) {
 export const catalog: Record<string, ComponentType<RenderProps>> = {
   Column,
   Row,
+  Split,
   Card,
   Section,
   Text,
