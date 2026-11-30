@@ -2,6 +2,7 @@
 // @statewalker/fsm-charts (vendored dagre) and drawn as SVG with theme tokens. The theme's primary
 // marks the active state, the events possible now (dashed) and the held event the run takes next
 // (solid; click to release); a chart colour marks user stops; the last event taken is drawn in the foreground colour.
+// Every arrow is labelled, entries from the initial point too ("*" for the default entry).
 // Events from one state to the same target share one arrow, labelled "N events"; hovering or
 // clicking its label lists them. Clicking a label picks that arrow: it is drawn dotted in the
 // theme's primary, its source and target with a dotted primary border, until clicked again.
@@ -83,7 +84,7 @@ function layout(spec: StateChartSpec, arrows: Map<string, Arrow>) {
     transitions: [...arrows.values()].map((a) => [a.from, a.id, a.to]),
     getStateParams: (key: string) => (key === INITIAL || key === FINAL ? { width: PSEUDO, height: PSEUDO, key, text: key } : { width: NODE_W, height: NODE_H, key, text: key }),
     getTransitionParams: (from: string, event: string, to: string) => ({
-      width: from === INITIAL ? 4 : Math.max(34, arrowLabel(spec, arrows.get(keyOf(from, event, to)) as Arrow).length * 6.6 + 16),
+      width: Math.max(34, arrowLabel(spec, arrows.get(keyOf(from, event, to)) as Arrow).length * 6.6 + 16),
       height: 20,
       from,
       event,
@@ -173,87 +174,88 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
             />
           );
         })}
-        {g.edges
-          .filter((e) => e.from !== INITIAL)
-          .map((e) => {
-            const key = keyOf(e.from, e.event, e.to);
-            const a = arrows.get(key) as Arrow;
-            const s = stateOf(a);
-            const label = arrowLabel(spec, a);
-            const top = e.y - e.height;
-            const many = a.events.length > 1;
-            const onClick = () => {
-              pick(key);
-              if (many) setList((l) => (l?.key === key && l.pinned ? undefined : { key, pinned: true }));
-              else act(spec.actions?.edge, { event: a.events[0], proposal: s.pending });
-            };
-            const node = (
-              // biome-ignore lint/a11y/useSemanticElements: an SVG group cannot be a <button>
-              <g
-                key={`l${e.id}`}
-                role="button"
-                tabIndex={0}
-                data-arrow={key}
-                className="cursor-pointer"
-                onClick={onClick}
-                onKeyDown={(ev) => ev.key === "Enter" && onClick()}
-                onMouseEnter={() => many && hover.open(key)}
-                onMouseLeave={() => many && hover.close(key)}
+        {g.edges.map((e) => {
+          const key = keyOf(e.from, e.event, e.to);
+          const a = arrows.get(key) as Arrow;
+          const s = stateOf(a);
+          const label = arrowLabel(spec, a);
+          const top = e.y - e.height;
+          const many = a.events.length > 1;
+          const onClick = () => {
+            pick(key);
+            if (many) setList((l) => (l?.key === key && l.pinned ? undefined : { key, pinned: true }));
+            // the default entry ("*") is no event to show: it is only released when held (the Start)
+            else if (a.events[0] !== "*" || s.pending) act(spec.actions?.edge, { event: a.events[0], proposal: s.pending });
+          };
+          const node = (
+            // biome-ignore lint/a11y/useSemanticElements: an SVG group cannot be a <button>
+            <g
+              key={`l${e.id}`}
+              role="button"
+              tabIndex={0}
+              data-arrow={key}
+              className="cursor-pointer"
+              onClick={onClick}
+              onKeyDown={(ev) => ev.key === "Enter" && onClick()}
+              onMouseEnter={() => many && hover.open(key)}
+              onMouseLeave={() => many && hover.close(key)}
+            >
+              {!many && (
+                <title>{`${a.events[0] === "*" ? "* — the default entry: any event not entering elsewhere" : `${label} (${a.events[0]})`}${s.condition ? `: ${s.condition}` : ""}${s.pending ? " — held: click to release" : ""}`}</title>
+              )}
+              <rect
+                x={e.x}
+                y={top}
+                width={e.width}
+                height={e.height}
+                rx={9}
+                className={cn(
+                  "fill-card stroke-border",
+                  s.candidate && "stroke-primary [stroke-dasharray:3_2]",
+                  s.pending && "fill-primary stroke-primary",
+                  s.last && "stroke-foreground",
+                  picked === key && "stroke-primary stroke-2 [stroke-dasharray:1_3]",
+                )}
+              />
+              <text
+                x={e.x + e.width / 2}
+                y={top + 14}
+                textAnchor="middle"
+                className={cn(
+                  "fill-muted-foreground font-mono text-[11px]",
+                  (s.taken || s.last) && "fill-foreground",
+                  s.candidate && "fill-primary",
+                  s.pending && "fill-primary-foreground font-semibold",
+                )}
               >
-                {!many && <title>{`${label} (${a.events[0]})${s.condition ? `: ${s.condition}` : ""}${s.pending ? " — held: click to release" : ""}`}</title>}
-                <rect
-                  x={e.x}
-                  y={top}
-                  width={e.width}
-                  height={e.height}
-                  rx={9}
-                  className={cn(
-                    "fill-card stroke-border",
-                    s.candidate && "stroke-primary [stroke-dasharray:3_2]",
-                    s.pending && "fill-primary stroke-primary",
-                    s.last && "stroke-foreground",
-                    picked === key && "stroke-primary stroke-2 [stroke-dasharray:1_3]",
-                  )}
-                />
-                <text
-                  x={e.x + e.width / 2}
-                  y={top + 14}
-                  textAnchor="middle"
-                  className={cn(
-                    "fill-muted-foreground font-mono text-[11px]",
-                    (s.taken || s.last) && "fill-foreground",
-                    s.candidate && "fill-primary",
-                    s.pending && "fill-primary-foreground font-semibold",
-                  )}
+                {label}
+                {s.taken > 1 ? ` ×${s.taken}` : ""}
+              </text>
+            </g>
+          );
+          if (!many) return node;
+          return (
+            <Popover.Root key={`l${e.id}`} open={list?.key === key} onOpenChange={(open) => !open && setList(undefined)}>
+              <Popover.Anchor asChild>{node}</Popover.Anchor>
+              <Popover.Portal>
+                <Popover.Content
+                  side="bottom"
+                  sideOffset={6}
+                  onOpenAutoFocus={(ev) => ev.preventDefault()}
+                  // its own label toggles the list: a press or focus there is not "outside"
+                  onInteractOutside={(ev) => (ev.target as Element | null)?.closest?.(`[data-arrow="${CSS.escape(key)}"]`) && ev.preventDefault()}
+                  onMouseEnter={() => hover.open(key)}
+                  onMouseLeave={() => hover.close(key)}
+                  collisionPadding={8}
+                  // never taller than the room Radix measures on the chosen side: the list scrolls
+                  className="z-50 max-h-[min(60vh,var(--radix-popover-content-available-height))] max-w-sm overflow-y-auto overscroll-contain rounded-md border bg-popover p-2 text-popover-foreground text-xs shadow-md"
                 >
-                  {label}
-                  {s.taken > 1 ? ` ×${s.taken}` : ""}
-                </text>
-              </g>
-            );
-            if (!many) return node;
-            return (
-              <Popover.Root key={`l${e.id}`} open={list?.key === key} onOpenChange={(open) => !open && setList(undefined)}>
-                <Popover.Anchor asChild>{node}</Popover.Anchor>
-                <Popover.Portal>
-                  <Popover.Content
-                    side="bottom"
-                    sideOffset={6}
-                    onOpenAutoFocus={(ev) => ev.preventDefault()}
-                    // its own label toggles the list: a press or focus there is not "outside"
-                    onInteractOutside={(ev) => (ev.target as Element | null)?.closest?.(`[data-arrow="${CSS.escape(key)}"]`) && ev.preventDefault()}
-                    onMouseEnter={() => hover.open(key)}
-                    onMouseLeave={() => hover.close(key)}
-                    collisionPadding={8}
-                    // never taller than the room Radix measures on the chosen side: the list scrolls
-                    className="z-50 max-h-[min(60vh,var(--radix-popover-content-available-height))] max-w-sm overflow-y-auto overscroll-contain rounded-md border bg-popover p-2 text-popover-foreground text-xs shadow-md"
-                  >
-                    <EventList spec={spec} arrow={a} edges={edges} act={act} />
-                  </Popover.Content>
-                </Popover.Portal>
-              </Popover.Root>
-            );
-          })}
+                  <EventList spec={spec} arrow={a} edges={edges} act={act} />
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
+          );
+        })}
         {g.nodes.map((n) => {
           const top = n.y - n.height;
           if (n.key === INITIAL || n.key === FINAL) {
@@ -370,7 +372,7 @@ function EventList({ spec, arrow, edges, act }: { spec: StateChartSpec; arrow: A
             className={cn("flex flex-col items-start rounded px-1.5 py-1 text-left hover:bg-accent", s.pending && "bg-primary/10")}
           >
             <span className={cn("font-mono", s.candidate && "text-primary", (s.taken || s.last) && "font-semibold")}>
-              {spec.eventLabels[event] ?? event}
+              {event === "*" ? "* (default entry)" : (spec.eventLabels[event] ?? event)}
               {s.taken ? ` ×${s.taken}` : ""}
               {s.pending ? " — held: click to release" : ""}
             </span>

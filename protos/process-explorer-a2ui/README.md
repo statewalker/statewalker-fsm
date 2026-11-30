@@ -131,6 +131,10 @@ mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
   icons mark a state's kind wherever it is drawn (chart, panel, tree): a person for a state that
   waits for the user (form, review, confirmation), a fork for one that spawns sub-processes, and
   sparkles for a state the selected model level adds to the level before.
+- **Every arrow is labelled, entries included.** A group is entered by its default rule
+  (`["", "*", First]`, labelled `*`) or by an event-specific entry (`["", e, Child]`); the entries
+  into one child share an arrow like any other ("5 events" into `Run control`), and a single one
+  shows its event. Clicking `*` releases the Start when it is held; otherwise it only picks the arrow.
 - **One arrow per source and target, however many events take it.** A router with nine events
   into one group would otherwise draw nine parallel arrows and nine labels. Events from one state
   to the same target share an arrow labelled "N events"; hovering the label lists them with their
