@@ -141,9 +141,11 @@ mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
 - **Clicking a label picks its transition; clicking a state focuses it.** A picked arrow is drawn
   dotted in the theme's primary, its source and target with a dotted primary border, until its
   label is clicked again (the pick is the chart's own state, not the backend's). A state clicked on
-  a chart, in the tree or in the call stack is inspected: its panels open, its own panel scrolls into
-  view, and its node is centred in its parent chart's horizontal scroll with the inspected outline
-  (the active state is centred the same way after each transition). A long event list scrolls inside its popover,
+  a chart, in the tree or in the call stack is inspected, in two moves: every chart on its path
+  centres, in its own horizontal scroll, the state of the path it draws (the root chart its
+  top-level ancestor, … the parent chart the state itself, with the inspected outline); then the
+  state's own panel scrolls into view vertically. No chart moves the page up or down. The active
+  state is centred the same way after each transition. A long event list scrolls inside its popover,
   never taller than the room below (or above) its label.
 - **Only the viewer's concerns live in the shell.** Theme, dark mode and panel sizes are not the
   backend's business; which panels exist is: chart and inspector surfaces are created and deleted

@@ -468,6 +468,7 @@ function chartSpec(ctx: ViewContext, run: Run, chartPath: string[], fresh: Set<s
       }),
     ),
     inspected: inspected?.startsWith(`${pathStr}/`) && inspected.split("/").length === chartPath.length + 1 ? inspected.split("/").at(-1) : undefined,
+    focus: inspected?.startsWith(`${pathStr}/`) ? inspected.split("/")[chartPath.length] : undefined,
     actions: {
       state: dbg("inspect", { run: run.id, chartPath: pathStr }),
       edge: dbg("edge", { run: run.id }),

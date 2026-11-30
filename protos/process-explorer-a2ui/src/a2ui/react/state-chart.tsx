@@ -101,19 +101,20 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
     return { g: layout(spec, arrows), arrows };
   }, [layoutKey]);
   const activeRef = useRef<HTMLDivElement>(null);
-  const inspectedRef = useRef<HTMLDivElement>(null);
+  const focusRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   /** The picked arrow (its key), drawn with its source and target in the focus colour. */
   const [picked, setPicked] = useState<string>();
   /** The arrow whose event list is open; `pinned` when opened by a click (it stays until closed). */
   const [list, setList] = useState<{ key: string; pinned: boolean }>();
-  // The active state after a transition, and a state picked in the tree or on a chart, are
-  // centred in this chart's own horizontal scroll; the picked state's panel scrolls itself into
-  // view (catalog Section), so the chart never moves the page vertically.
+  // The active state after a transition, and the state on the inspected state's path (that state
+  // or its ancestor drawn here), are centred in this chart's own horizontal scroll: every chart on
+  // the path shows its part of it. The inspected state's panel scrolls itself into view vertically
+  // (catalog Section), so no chart moves the page up or down.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-centre whenever the active state changes
   useEffect(() => centre(boxRef.current, activeRef.current), [spec.active]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-centre whenever another state is inspected
-  useEffect(() => centre(boxRef.current, inspectedRef.current), [spec.inspected]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-centre whenever the inspected path changes here
+  useEffect(() => centre(boxRef.current, focusRef.current), [spec.focus]);
 
   const edges = spec.edges ?? {};
   const visited = new Set(spec.visited ?? []);
@@ -276,7 +277,7 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
               <div
                 ref={(el) => {
                   if (active) activeRef.current = el;
-                  if (spec.inspected === n.key) inspectedRef.current = el;
+                  if (spec.focus === n.key) focusRef.current = el;
                 }}
                 onClick={() => act(spec.actions?.state, { key: n.key })}
                 className={cn(

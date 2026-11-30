@@ -86,6 +86,9 @@ export interface StateChartSpec {
   /** Present → every node shows a breakpoint toggle. */
   breakpoints?: Record<string, { on: boolean; hit?: boolean }>;
   inspected?: string;
+  /** The state of this chart on the inspected state's path (the inspected one or its ancestor):
+   *  the chart centres it in its horizontal scroll. */
+  focus?: string;
   /** The renderer adds `{ key }` (state, breakpoint, workers) or `{ event, proposal }` (edge). */
   actions?: { state?: ActionDef; edge?: ActionDef; breakpoint?: ActionDef; workers?: ActionDef };
 }
