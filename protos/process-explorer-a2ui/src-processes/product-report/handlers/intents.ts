@@ -3,9 +3,9 @@
 // `{ error }` (the decision is not possible yet). The UI widgets and the autopilot call the same
 // functions, so a headless test exercises exactly what the buttons do.
 
+import { type PtBlock, wordCount } from "../portable-text";
+import type { World } from "../world";
 import { templateIssues } from "./actions";
-import { type PtBlock, wordCount } from "./portable-text";
-import type { World } from "./world";
 
 const ok = (facts: Record<string, unknown>) => ({ facts });
 // An intent names an existing section or part (the UI offers only those), so the lookups are not undefined.

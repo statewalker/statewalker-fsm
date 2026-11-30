@@ -4,10 +4,10 @@
 // Actions run on leaf states only. A state that is a leaf at L0 (a whole stage) composes the same
 // operations its L1 children run one by one, so every level produces the same world data.
 
-import type { Scope } from "../../core/engine/runtime";
-import { reportMarkdown, reportToPortableText, wordCount } from "./portable-text";
-import type { Services } from "./services/fake-services";
-import { type Doc, type Example, type Fact, type Finding, type Mismatch, newPart, type Part, type TemplateSection, type World } from "./world";
+import type { Scope } from "@/core/engine/types";
+import { reportMarkdown, reportToPortableText, wordCount } from "../portable-text";
+import type { Services } from "../services/fake-services";
+import { type Doc, type Example, type Fact, type Finding, type Mismatch, newPart, type Part, type TemplateSection, type World } from "../world";
 
 /** The engine's scope, with this package's world and (in a sub-process) the worker's item. */
 type S<Item = unknown> = Omit<Scope, "world" | "item"> & { world: World; item: Item };

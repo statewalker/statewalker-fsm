@@ -2,6 +2,9 @@
 // contract the engine and the explorer load. No runtime code here.
 import type { UiNode } from "../../a2ui/protocol";
 
+/** What a handler receives for its state, and a signal posted to a state: the runtime's shapes. */
+export type { Scope, Signal } from "./runtime";
+
 /** `[from, event, to]`; "" is the initial (from) or final (to) pseudo-state, "*" any state/event. */
 export type Transition = [string, string, string];
 

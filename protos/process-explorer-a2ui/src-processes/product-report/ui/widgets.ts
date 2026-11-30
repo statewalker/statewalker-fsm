@@ -4,11 +4,11 @@
 // the explorer routes it to the mount's intent, appending the control's value (a typed text, a
 // chosen option, a citation's [doc, page, quote]).
 
-import type { UiNode } from "../../a2ui/protocol";
-import { action, type Tone, ui } from "../../a2ui/ui";
-import type { WidgetContext, WidgetDef } from "../../core/engine/types";
-import { citedBlock } from "./portable-text";
-import type { Example, Fact, Finding, Part, World } from "./world";
+import type { UiNode } from "@/a2ui/protocol";
+import { action, type Tone, ui } from "@/a2ui/ui";
+import type { WidgetContext, WidgetDef } from "@/core/engine/types";
+import { citedBlock } from "../portable-text";
+import type { Example, Fact, Finding, Part, World } from "../world";
 
 const intent = (name: string, ...args: unknown[]) => action("intent", { intent: name, args });
 

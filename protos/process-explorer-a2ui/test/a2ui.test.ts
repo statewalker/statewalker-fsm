@@ -12,8 +12,8 @@ import { SurfaceWriter } from "../src/a2ui/surface-writer";
 import { ui } from "../src/a2ui/ui";
 import { openWebSocketPort } from "../src/a2ui/ws-port";
 import { ExplorerBackend } from "../src/core/debugger/explorer-backend";
-import { productReport } from "../src/processes/product-report";
 import { serveExplorer } from "../src/server/explorer-socket";
+import { productReport } from "../src-processes/product-report";
 
 async function waitFor(predicate: () => unknown, what: string, ms = 4000) {
   const end = Date.now() + ms;
@@ -151,7 +151,7 @@ describe("browser-server over a WebSocket", () => {
   test("the server runs a session per socket; the client's store fills and its actions run the process", async () => {
     const wss = new WebSocketServer({ port: 0 });
     const sessions: ExplorerBackend[] = [];
-    wss.on("connection", (ws) => sessions.push(serveExplorer(ws as unknown as WebSocketLike)));
+    wss.on("connection", (ws) => sessions.push(serveExplorer(ws as unknown as WebSocketLike, productReport)));
     await new Promise((r) => wss.once("listening", r));
     const { port } = wss.address() as { port: number };
     const client = await openWebSocketPort(`ws://127.0.0.1:${port}`, WebSocket as unknown as new (url: string) => WebSocketLike);

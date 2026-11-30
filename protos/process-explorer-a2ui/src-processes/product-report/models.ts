@@ -4,7 +4,7 @@
 // every leaf declares its `events` as { source, trigger, condition }, `process` names a sub-process
 // the state runs once per item, in parallel.
 
-import type { EventInfo, Level, StateConfig } from "../../core/engine/types";
+import type { EventInfo, Level, StateConfig } from "@/core/engine/types";
 
 const ev = (source: string, trigger: string, condition: string): EventInfo => ({ source, trigger, condition });
 const st = (key: string, label: string, summary: string, more: Partial<StateConfig> = {}): StateConfig => ({ key, label, summary, actor: "system", ...more });

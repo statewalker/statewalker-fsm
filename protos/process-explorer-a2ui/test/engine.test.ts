@@ -132,9 +132,22 @@ describe("generic engine", () => {
     assert.equal(uiLayerOf(e).mounted.length, 0, "unmounted when the state exits");
   });
 
+  test("started paused, nothing runs: the entry into the first state is held as Start", async () => {
+    const e = startPaused({ ...OFF, actions: true, triggers: true });
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(e.root!.path, []);
+    assert.deepEqual(
+      e.root!.pending.map((p) => [e.root!.eventLabel(p.event), p.to]),
+      [["Start", "Pick"]],
+    );
+    e.root!.step();
+    await waitFor(() => leaf(e) === "Pick", "Pick");
+  });
+
   test("paused: holds the event with its facts, lists every possible event with its condition", async () => {
     const e = startPaused({ ...OFF, actions: true, triggers: true });
-    await waitFor(() => e.root!.pending.length === 1, "a held event");
+    e.root!.step(); // Start
+    await waitFor(() => e.root!.pending.length === 1 && leaf(e) === "Pick", "a held event");
     assert.deepEqual(e.root!.pending[0].facts, { items: 2 });
     assert.equal(e.root!.candidates()[0].info?.condition, "at least one item is chosen");
     e.root!.step();
@@ -144,6 +157,7 @@ describe("generic engine", () => {
 
   test("paused: events are forced by hand", async () => {
     const e = startPaused(OFF);
+    e.root!.step(); // Start
     await waitFor(() => leaf(e) === "Pick", "Pick");
     e.root!.force("picked");
     await waitFor(() => leaf(e) === "Pay", "Pay");
@@ -151,6 +165,7 @@ describe("generic engine", () => {
 
   test("step before the event: the next proposal goes through, the one after waits", async () => {
     const e = startPaused({ ...OFF, triggers: true, ui: true, autopilot: true });
+    e.root!.step(); // Start
     await waitFor(() => leaf(e) === "Pick", "Pick");
     e.root!.step(); // nothing held yet: Pick has no action, so release the first event to come
     e.root!.force("picked");
@@ -160,11 +175,13 @@ describe("generic engine", () => {
 
   test("workers spawned while paused are born paused; resume runs everything to the end", async () => {
     const e = startPaused(APP);
-    await waitFor(() => e.root!.pending.length === 1, "picked held");
+    e.root!.step(); // Start
+    await waitFor(() => leaf(e) === "Pick" && e.root!.pending.length === 1, "picked held");
     e.root!.step();
     await waitFor(() => leaf(e) === "Pay" && e.root!.pending.length === 1, "paid held");
     e.root!.step();
-    await waitFor(() => e.root!.children.length === 2 && e.root!.children.every((w) => w.pending.length), "workers held in Wrap");
+    // Each worker is born paused: it holds its own Start.
+    await waitFor(() => e.root!.children.length === 2 && e.root!.children.every((w) => w.pending[0]?.event === ""), "workers held at their start");
     e.resume();
     await e.root!.done;
     assert.equal(e.root!.status, "done");

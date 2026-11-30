@@ -7,7 +7,10 @@ shadcn/ui and TypeScript, with every screen crossing a MessagePort. It runs in t
 configurations: **browser only** (core and view in one page, joined by a `MessageChannel`) and
 **browser-server** (the core on Node, the page as the view, joined by a WebSocket).
 
-## The shape: a process-neutral core, a renderer, and processes plugged in
+## The shape: a process-neutral core in src/, processes in src-processes/
+
+`src/` (engine, debugger, A2UI, view) knows no process; `src-processes/` depends on `src/`, never
+the reverse (`test/boundary.test.ts` fails on any import from `src/` that leaves it).
 
 ```
 src/core/engine/        FSM runtime + layers (actions, triggers, ui, autopilot, viz). No UI at all.
@@ -25,14 +28,26 @@ src/a2ui/               the protocol and both of its ends
   channel.ts            backendChannel / viewChannel: the two ends over one port
   react/                the renderer: catalog.tsx (shadcn), state-chart.tsx, tree.tsx, document.tsx,
                         document-editor.tsx (Portable Text Editor, shadcn toolbar)
-src/processes/product-report/  one process package: models, actions, triggers, intents, autopilot,
-                             fake services, and widgets.ts (its UI as A2UI trees: no React)
-src/app/                the shell (panels by slot, theme, keys) and the page entries
-  main-browser.tsx      browser only: package + backend + view, joined by a MessageChannel
-  main-client.tsx       browser-server: the view only, connected to ws://<host>/a2ui
-src/server/             browser-server: main.ts (HTTP + WebSocketServer), explorer-socket.ts
-                        (one ExplorerBackend per socket, disposed when it closes)
+src/app/                the shell (panels by slot, theme, keys)
+  browser-explorer.tsx  startBrowserExplorer(pkg): backend + view, joined by a MessageChannel
+  main-client.tsx       browser-server page: the view only, connected to ws://<host>/a2ui
+src/server/             explorer-socket.ts: serveExplorer(ws, pkg), one ExplorerBackend per socket,
+                        disposed when it closes; explorer-server.ts: HTTP page + WebSocketServer
+
+src-processes/          the processes, and where one meets the explorer
+  product-report/       one process package (index.ts is its ProcessPackage)
+    models.ts           the charts: the HFSM configs of each model level
+    world.ts            its data; portable-text.ts the report document; services/ fake services
+    handlers/           actions, triggers, intents, autopilot: what runs in each state
+    ui/widgets.ts       its UI elements: A2UI trees built with src/a2ui/ui.ts, no React
+  main-browser.tsx      the browser-only page: startBrowserExplorer(productReport)
+  session.ts            one browser-server session: serveExplorer(ws, productReport)
+  main-server.ts        the server: startExplorerServer with that session
 ```
+
+A package sees the core only through its contract, `src/core/engine/types.ts` (with the handler
+`Scope`), and the A2UI authoring side, `src/a2ui/ui.ts` + `protocol.ts` (the catalog builders its
+widgets return, and their node type).
 
 ```
  ProcessPackage ─┐                 MessagePort (A2UI messages)
@@ -48,11 +63,11 @@ src/server/             browser-server: main.ts (HTTP + WebSocketServer), explor
 1. `pnpm install`
 2. `pnpm dev` serves the browser-only page on http://localhost:5390/ (`PORT=…` to change);
    `pnpm dev:server` serves the browser-server configuration on the same port, the core running
-   in the dev process. Both rebuild when a file under `src/` changes and reload the open page; a
+   in the dev process. Both rebuild when a file under `src/` or `src-processes/` changes and reload the open page; a
    failed rebuild prints the error and keeps the last good build. In server mode a rebuild
    re-imports the session module and closes the open sockets, so every page reloads into a new
    session.
-3. `pnpm test` — 31 headless tests: the engine, the product-report runs, the explorer driven only by
+3. `pnpm test` — 33 headless tests: the dependency rule above, the engine, the product-report runs, the explorer driven only by
    A2UI actions over a `MessageChannel` (including an edit of the report), and one full run over a
    real WebSocket.
 4. `pnpm build` writes `dist/process-explorer.html` (browser only, one self-contained file of
@@ -61,8 +76,11 @@ src/server/             browser-server: main.ts (HTTP + WebSocketServer), explor
    session of its own.
 5. `pnpm typecheck`, `pnpm check` (Biome).
 
-The page opens on L2 with the process **loaded paused**. **Resume** (F8) runs it, **Step**
-(F9/F10) lets one event of the selected process through, **Restart** (Ctrl+R), breakpoints on/off
+The page opens on L2 with the process **loaded paused**: nothing has run yet. Entering the first
+state is the run's first event, **Start**, held like any other (the chart marks the initial arrow
+as the next transition). The same holds after **Restart**, a model-level switch or an applied
+model, and for each sub-process born while paused. **Resume** (F8) runs it, **Step** (F9/F10)
+lets one event of the selected process through (the first Step enters the first state), **Restart** (Ctrl+R), breakpoints on/off
 (Ctrl+F8). Turn on the **Process chart** layer to get the chart and the inspector. Theme and dark
 mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
 

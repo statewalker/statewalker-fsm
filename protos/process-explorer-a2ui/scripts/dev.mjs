@@ -15,18 +15,18 @@ const RELOAD = `<script>new EventSource("/__reload").onmessage = () => location.
 const clients = new Set();
 const sockets = new Set();
 let page = "";
-let serveExplorer;
+let serveSession;
 
 async function rebuild() {
   const t = Date.now();
   try {
-    const html = await bundlePage({ entry: serverMode ? "client" : "browser", dev: true });
+    const html = await bundlePage({ input: serverMode ? "src/app/main-client.tsx" : "src-processes/main-browser.tsx", dev: true });
     const end = html.lastIndexOf("</body>"); // the inlined code may contain "</body>" too
     page = `${html.slice(0, end)}${RELOAD}${html.slice(end)}`;
     if (serverMode) {
-      const file = `${root}dist/dev/explorer-socket.mjs`;
-      await bundleServer("src/server/explorer-socket.ts", file);
-      serveExplorer = (await import(`${file}?t=${Date.now()}`)).serveExplorer;
+      const file = `${root}dist/dev/session.mjs`;
+      await bundleServer("src-processes/session.ts", file);
+      serveSession = (await import(`${file}?t=${Date.now()}`)).serveSession;
       for (const ws of sockets) ws.close(1012, "rebuilt"); // the pages reload into new sessions
     }
     console.log(`built in ${Date.now() - t} ms`);
@@ -37,10 +37,11 @@ async function rebuild() {
 }
 
 let timer;
-watch(`${root}src`, { recursive: true }, () => {
-  clearTimeout(timer);
-  timer = setTimeout(rebuild, 100);
-});
+for (const dir of ["src", "src-processes"])
+  watch(`${root}${dir}`, { recursive: true }, () => {
+    clearTimeout(timer);
+    timer = setTimeout(rebuild, 100);
+  });
 
 await rebuild();
 const http = createServer((req, res) => {
@@ -57,6 +58,6 @@ if (serverMode)
   new WebSocketServer({ server: http, path: "/a2ui" }).on("connection", (ws) => {
     sockets.add(ws);
     ws.on("close", () => sockets.delete(ws));
-    serveExplorer(ws);
+    serveSession(ws);
   });
 http.listen(port, "127.0.0.1", () => console.log(`process explorer (${serverMode ? "browser-server" : "browser only"}) on http://localhost:${port}/`));

@@ -9,7 +9,7 @@ const write = (name, html) => {
   writeFileSync(`${root}dist/${name}`, html);
   console.log(`wrote dist/${name} (${Math.round(html.length / 1024)} KB)`);
 };
-write("process-explorer.html", await bundlePage({ entry: "browser" }));
-write("client.html", await bundlePage({ entry: "client" }));
-await bundleServer("src/server/main.ts", `${root}dist/server.mjs`);
+write("process-explorer.html", await bundlePage({ input: "src-processes/main-browser.tsx" }));
+write("client.html", await bundlePage({ input: "src/app/main-client.tsx" }));
+await bundleServer("src-processes/main-server.ts", `${root}dist/server.mjs`);
 console.log("wrote dist/server.mjs");

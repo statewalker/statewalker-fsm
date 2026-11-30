@@ -2,8 +2,8 @@
 // exactly as the UI buttons do. It steers once (hints for gaps, a revision for unsupported
 // claims) and accepts on the second visit.
 
-import type { IntentResult } from "../../core/engine/types";
-import type { World } from "./world";
+import type { IntentResult } from "@/core/engine/types";
+import type { World } from "../world";
 
 /** What a script receives at a user stop: the world, the visit count, and the intents to act through. */
 type Ctx = { world: World; visit: number; act: (name: string, ...args: unknown[]) => IntentResult };

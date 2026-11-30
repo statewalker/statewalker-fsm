@@ -60,7 +60,7 @@ function indexOf(root: StateConfig) {
 export const stateLabelOf = (root: StateConfig, key?: string) => (key ? (indexOf(root).states.get(key) ?? humanize(key)) : "end");
 
 /** Label of `event` in `root`: the `label` of its event record, else words of its key. */
-export const eventLabelOf = (root: StateConfig, event: string) => indexOf(root).events.get(event) ?? humanize(event);
+export const eventLabelOf = (root: StateConfig, event: string) => (event ? (indexOf(root).events.get(event) ?? humanize(event)) : "Start");
 
 /** The condition record of `event` leaving a state (looked up in its leaves when composite). */
 export function findEventInfo(config: StateConfig | undefined, event: string): EventInfo | undefined {
@@ -143,7 +143,8 @@ export interface Layer {
 
 export interface Proposal extends Resolved {
   id: string;
-  entry: Entry;
+  /** The state that proposed it; none for the start of a run (its entry into the first state). */
+  entry?: Entry;
   facts: Record<string, unknown>;
   by: string;
   at: number;
@@ -335,7 +336,7 @@ export class Run {
     return this.stack[this.stack.length - 1];
   }
 
-  async start() {
+  start() {
     this.status = "running";
     this.fsm = new FsmProcess(this.config as any);
     this.fsm.onStateCreate((state: any) => {
@@ -343,7 +344,17 @@ export class Run {
       state.onExit(() => this.exit(state));
     });
     this.fsm.onStateError((state: any, error: any) => this.note("error", `${state.key}: ${error?.message ?? error}`));
-    await this.fsm.dispatch("");
+    // Entering the first state is the run's first event: held like any other in debug mode, so a
+    // process loaded paused has run nothing yet. Its step is the root's initial transition (the
+    // arrow a chart draws into the first state).
+    const initial = this.config.transitions?.find(([from]) => from === "") ?? ["", "", ""];
+    const info = { source: "engine", label: "Start", condition: "the process is started" };
+    const step: ChainStep = { parentPath: [this.config.key], from: "", event: initial[1], to: initial[2], info };
+    const start: Proposal = { id: newId("p"), facts: {}, by: "engine", at: Date.now(), event: "", chain: [step], from: "", to: initial[2], info };
+    if (this.debugging && !this.stepping) {
+      this.pending.push(start);
+      this.explorer.changed();
+    } else this.commit(start);
   }
 
   stop() {
@@ -566,13 +577,14 @@ export class Run {
   commit(proposal: Proposal) {
     this.stepping = false;
     this.pending = this.pending.filter((p) => p !== proposal);
-    if (!proposal.entry.active) return this.explorer.changed();
+    if (proposal.entry && !proposal.entry.active) return this.explorer.changed();
     for (const step of proposal.chain) {
       const key = `${step.parentPath.join("/")}|${step.from}|${step.event}|${step.to}`;
       this.taken.set(key, (this.taken.get(key) ?? 0) + 1);
     }
     this.lastTaken = proposal;
-    this.note("event", `${this.eventLabel(proposal.event)}: ${this.stateLabel(proposal.from)} → ${this.stateLabel(proposal.to)}`, { proposal });
+    if (!proposal.event) this.note("start", `Start: ${this.stateLabel(proposal.to)}`, { proposal });
+    else this.note("event", `${this.eventLabel(proposal.event)}: ${this.stateLabel(proposal.from)} → ${this.stateLabel(proposal.to)}`, { proposal });
     this.fsm.dispatch(proposal.event);
   }
 }

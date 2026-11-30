@@ -1,6 +1,6 @@
 // PROTOTYPE the generated report as a Portable Text document (https://www.portabletext.org/).
 // React-free: the actions build the document, intents replace it after an edit, and the delivered
-// markdown is serialised from it. The browser-only editor lives in report-editor.jsx.
+// markdown is serialised from it. The view shows and edits it as the catalog's `Document`.
 //
 //   h1 block         the report title
 //   h2 block         one per section heading

@@ -12,12 +12,13 @@ const onLog = (level, log, handler) => log.code !== "MODULE_LEVEL_DIRECTIVE" && 
 
 /**
  * One page as an HTML string.
- * @param entry  "browser" (core + view, MessageChannel) or "client" (view only, WebSocket)
+ * @param input  the entry, relative to the project: src-processes/main-browser.tsx (core + view,
+ *               MessageChannel) or src/app/main-client.tsx (view only, WebSocket)
  * @param dev    unminified, React's development build
  */
-export async function bundlePage({ entry = "browser", dev = false } = {}) {
+export async function bundlePage({ input, dev = false }) {
   const bundle = await build({
-    input: `${root}src/app/main-${entry}.tsx`,
+    input: `${root}${input}`,
     platform: "browser",
     resolve: { alias: { "@": `${root}src` } },
     transform: { define: { "process.env.NODE_ENV": dev ? '"development"' : '"production"' } },

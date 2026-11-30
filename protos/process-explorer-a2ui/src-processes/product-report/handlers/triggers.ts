@@ -2,7 +2,7 @@
 // signal (an action's "done" result, or a user's "intent") into `{ event, facts }`; the facts are
 // what the debugger shows as the reason. Returning nothing proposes no event.
 
-import type { Scope, Signal } from "../../core/engine/runtime";
+import type { Scope, Signal } from "@/core/engine/types";
 
 type Proposal = { event: string; facts: Record<string, unknown> } | undefined;
 

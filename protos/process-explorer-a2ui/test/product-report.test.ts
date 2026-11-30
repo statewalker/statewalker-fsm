@@ -5,10 +5,10 @@ import assert from "node:assert/strict";
 import { describe, test } from "vitest";
 import { loadProcess, runToEnd, uiLayerOf } from "../src/core/engine/load";
 import type { ProcessEngine, Run } from "../src/core/engine/runtime";
-import { productReport } from "../src/processes/product-report";
-import { templateIssues, unsupportedSentences, verifyCitations } from "../src/processes/product-report/actions";
-import { reportMarkdown, reportToPortableText } from "../src/processes/product-report/portable-text";
-import type { World } from "../src/processes/product-report/world";
+import { productReport } from "../src-processes/product-report";
+import { templateIssues, unsupportedSentences, verifyCitations } from "../src-processes/product-report/handlers/actions";
+import { reportMarkdown, reportToPortableText } from "../src-processes/product-report/portable-text";
+import type { World } from "../src-processes/product-report/world";
 
 const events = (run?: Run) => run!.log.filter((l) => l.kind === "event").map((l) => l.proposal!.event);
 

@@ -5,14 +5,14 @@
 //   services  the operations port (fake here; a real one would call the backend tools)
 //   handlers  actions(services), triggers, intents, autopilot, ui — one map per kind, keyed by state
 
-import type { ProcessPackage } from "../../core/engine/types";
-import { createActions } from "./actions";
-import { autopilot } from "./autopilot";
-import { intents } from "./intents";
+import type { ProcessPackage } from "@/core/engine/types";
+import { createActions } from "./handlers/actions";
+import { autopilot } from "./handlers/autopilot";
+import { intents } from "./handlers/intents";
+import { triggers } from "./handlers/triggers";
 import { LEVELS } from "./models";
 import { createFakeServices } from "./services/fake-services";
-import { triggers } from "./triggers";
-import { describeWorld, endedWidgets, widgets } from "./widgets";
+import { describeWorld, endedWidgets, widgets } from "./ui/widgets";
 import { newWorld } from "./world";
 
 export const productReport: ProcessPackage = {

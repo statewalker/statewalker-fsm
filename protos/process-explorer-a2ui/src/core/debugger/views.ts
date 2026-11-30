@@ -200,7 +200,7 @@ export function debuggerView(ctx: ViewContext): UiNode {
       section(
         "level",
         `Model · ${pkg.levels[view.level].name}`,
-        [ui.text(pkg.levels[view.level].note, "muted"), view.level > 0 && ui.text("States tagged “new” appear at this level.", "muted")],
+        [ui.text(pkg.levels[view.level].note, "muted"), view.level > 0 && ui.text("States marked with sparkles are new at this level.", "muted")],
         false,
       ),
     ],
@@ -348,7 +348,7 @@ function breakpointTree({ engine, pkg, view }: ViewContext): UiNode {
 
 function eventCard(run: Run, t: Resolved, opts: { pending?: Proposal; selected?: boolean }): UiNode {
   const info = t.info ?? {};
-  const chain = t.chain.map((s) => `${run.stateLabel(s.from)} → ${run.stateLabel(s.to)}`).join(" ⟶ ");
+  const chain = t.chain.map((s) => `${s.from ? run.stateLabel(s.from) : "(loaded)"} → ${run.stateLabel(s.to)}`).join(" ⟶ ");
   const p = opts.pending;
   return ui.card(
     run.eventLabel(t.event),
@@ -377,7 +377,7 @@ function eventsView({ engine, view }: ViewContext, run: Run): UiNode[] {
   const triggersOn = engine.layer("triggers")?.enabled;
   return [
     run.debugging && ui.alert(`${run.label}. Step (F9) lets the next event through; Resume (F8) runs on.`, "info", { title: atBreak ? "Paused at a breakpoint" : "Paused" }),
-    ui.text(`In ${run.path.map((k) => run.stateLabel(k)).join(" › ")}`, "muted"),
+    ui.text(run.path.length ? `In ${run.path.map((k) => run.stateLabel(k)).join(" › ")}` : "Not started: no state entered yet.", "muted"),
     ...(run.pending.length
       ? [ui.text(`Held events (${run.pending.length})`, "label"), ...run.pending.map((p) => eventCard(run, p, { pending: p }))]
       : [ui.text(`No event proposed yet.${triggersOn ? "" : " Triggers are off: force an event below."}`, "muted")]),
@@ -393,8 +393,8 @@ function eventsView({ engine, view }: ViewContext, run: Run): UiNode[] {
           ),
         ]
       : []),
-    ui.text(`Possible from ${run.stateLabel(run.leaf?.key)}`, "label"),
-    ...(own.length ? own.map((c) => eventCard(run, c, { selected: c.event === view.event })) : [ui.text("None.", "muted")]),
+    run.leaf && ui.text(`Possible from ${run.stateLabel(run.leaf.key)}`, "label"),
+    ...(!run.leaf ? [] : own.length ? own.map((c) => eventCard(run, c, { selected: c.event === view.event })) : [ui.text("None.", "muted")]),
     ...(outer.length ? [ui.text("Possible from an enclosing state", "label"), ...outer.map((c) => eventCard(run, c, { selected: c.event === view.event }))] : []),
     ...(others.length
       ? [
