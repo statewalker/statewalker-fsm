@@ -194,7 +194,8 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
               role="button"
               tabIndex={0}
               data-arrow={key}
-              className="cursor-pointer"
+              // no browser focus box around the label: keyboard focus draws the pick's dotted outline on the rect
+              className="group cursor-pointer outline-none"
               onClick={onClick}
               onKeyDown={(ev) => ev.key === "Enter" && onClick()}
               onMouseEnter={() => many && hover.open(key)}
@@ -214,6 +215,7 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                   s.candidate && "stroke-primary [stroke-dasharray:3_2]",
                   s.pending && "fill-primary stroke-primary",
                   s.last && "stroke-foreground",
+                  "group-focus-visible:stroke-primary group-focus-visible:stroke-2 group-focus-visible:[stroke-dasharray:1_3]",
                   picked === key && "stroke-primary stroke-2 [stroke-dasharray:1_3]",
                 )}
               />
