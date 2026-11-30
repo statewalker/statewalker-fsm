@@ -195,12 +195,13 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
           const s = stateOf(a);
           const label = arrowLabel(spec, a);
           const top = e.y - e.height;
-          const many = a.events.length > 1;
+          const one = a.events.length === 1 ? a.events[0] : undefined;
           const onClick = () => {
             pick(key);
-            if (many) setList((l) => (l?.key === key && l.pinned ? undefined : { key, pinned: true }));
-            // the default entry ("*") is no event to show: it is only released when held (the Start)
-            else if (a.events[0] !== "*" || s.pending) act(spec.actions?.edge, { event: a.events[0], proposal: s.pending });
+            setList((l) => (l?.key === key && l.pinned ? undefined : { key, pinned: true }));
+            // a single event is shown (or released when held); the default entry ("*") is no event
+            // to show: it is only released when held (the Start)
+            if (one && (one !== "*" || s.pending)) act(spec.actions?.edge, { event: one, proposal: s.pending });
           };
           const node = (
             // biome-ignore lint/a11y/useSemanticElements: an SVG group cannot be a <button>
@@ -213,12 +214,9 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
               className="group cursor-pointer outline-none"
               onClick={onClick}
               onKeyDown={(ev) => ev.key === "Enter" && onClick()}
-              onMouseEnter={() => many && hover.open(key)}
-              onMouseLeave={() => many && hover.close(key)}
+              onMouseEnter={() => hover.open(key)}
+              onMouseLeave={() => hover.close(key)}
             >
-              {!many && (
-                <title>{`${a.events[0] === "*" ? "* — the default entry: any event not entering elsewhere" : `${label} (${a.events[0]})`}${s.condition ? `: ${s.condition}` : ""}${s.pending ? " — held: click to release" : ""}`}</title>
-              )}
               <rect
                 x={e.x}
                 y={top}
@@ -250,7 +248,6 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
               </text>
             </g>
           );
-          if (!many) return node;
           return (
             <Popover.Root key={`l${e.id}`} open={list?.key === key} onOpenChange={(open) => !open && setList(undefined)}>
               <Popover.Anchor asChild>{node}</Popover.Anchor>
@@ -266,7 +263,7 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                   onMouseLeave={() => hover.close(key)}
                   collisionPadding={8}
                   // never taller than the room Radix measures on the chosen side: the list scrolls
-                  className="z-50 max-h-[min(60vh,var(--radix-popover-content-available-height))] max-w-sm overflow-y-auto overscroll-contain rounded-md border bg-popover p-2 text-popover-foreground text-xs shadow-md"
+                  className="z-50 max-h-[min(30vh,var(--radix-popover-content-available-height))] max-w-sm overflow-y-auto overscroll-contain rounded-md border bg-popover p-2 text-popover-foreground text-xs shadow-md"
                 >
                   <EventList spec={spec} arrow={a} edges={edges} act={act} />
                 </Popover.Content>
@@ -378,7 +375,7 @@ function EventList({ spec, arrow, edges, act }: { spec: StateChartSpec; arrow: A
   return (
     <div className="flex flex-col gap-1">
       <div className="sticky top-0 -mt-2 bg-popover pt-2 pb-1 font-semibold">
-        {arrow.events.length} events: {name(arrow.from, "start")} → {name(arrow.to, "end")}
+        {arrow.events.length === 1 ? "1 event" : `${arrow.events.length} events`}: {name(arrow.from, "start")} → {name(arrow.to, "end")}
       </div>
       {arrow.events.map((event) => {
         const s = edges[keyOf(arrow.from, event, arrow.to)] ?? {};
@@ -386,7 +383,8 @@ function EventList({ spec, arrow, edges, act }: { spec: StateChartSpec; arrow: A
           <button
             key={event}
             type="button"
-            onClick={() => act(spec.actions?.edge, { event, proposal: s.pending })}
+            // the default entry is no event to show: it is only released when held (the Start)
+            onClick={() => (event !== "*" || s.pending) && act(spec.actions?.edge, { event, proposal: s.pending })}
             className={cn("flex flex-col items-start rounded px-1.5 py-1 text-left hover:bg-accent", s.pending && "bg-primary/10")}
           >
             <span className={cn("font-mono", s.candidate && "text-primary", (s.taken || s.last) && "font-semibold")}>
@@ -394,7 +392,9 @@ function EventList({ spec, arrow, edges, act }: { spec: StateChartSpec; arrow: A
               {s.taken ? ` ×${s.taken}` : ""}
               {s.pending ? " — held: click to release" : ""}
             </span>
-            {s.condition && <span className="text-muted-foreground">{s.condition}</span>}
+            <span className="text-muted-foreground">
+              {event === "*" ? "entered by default: on any event that enters no other sub-state" : (s.condition ?? "no condition recorded")}
+            </span>
           </button>
         );
       })}

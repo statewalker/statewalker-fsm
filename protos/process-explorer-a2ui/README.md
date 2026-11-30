@@ -69,7 +69,7 @@ widgets return, and their node type).
    failed rebuild prints the error and keeps the last good build. In server mode a rebuild
    re-imports the session module and closes the open sockets, so every page reloads into a new
    session.
-3. `pnpm test` — 77 headless tests: the dependency rule above, the engine and its layouts, the product-report runs, the explorer driven only by
+3. `pnpm test` — 78 headless tests: the dependency rule above, the engine and its layouts, the product-report runs, the explorer driven only by
    A2UI actions over a `MessageChannel` (including an edit of the report), one full run over a
    real WebSocket.
 4. `pnpm build` writes `dist/process-explorer.html` (browser only, one self-contained file of
@@ -134,11 +134,14 @@ mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
 - **Every arrow is labelled, entries included.** A group is entered by its default rule
   (`["", "*", First]`, labelled `*`) or by an event-specific entry (`["", e, Child]`); the entries
   into one child share an arrow like any other ("5 events" into `Run control`), and a single one
-  shows its event. Clicking `*` releases the Start when it is held; otherwise it only picks the arrow.
+  shows its event. An entry's events are described by the nearest enclosing state that declares
+  them (they come from outside the group). Clicking `*` releases the Start when it is held;
+  otherwise it only picks the arrow.
 - **One arrow per source and target, however many events take it.** A router with nine events
   into one group would otherwise draw nine parallel arrows and nine labels. Events from one state
-  to the same target share an arrow labelled "N events"; hovering the label lists them with their
-  conditions, clicking pins the list, and clicking an event there shows it in the Events panel (or
+  to the same target share an arrow labelled "N events". Every label, a single event's included,
+  opens the same list on hover (name and condition of each event, room for more per event later);
+  clicking pins it, and clicking an event there shows it in the Events panel (or
   releases it when it is the held one). The arrow takes the strongest state of its events (held,
   possible, last taken) and the sum of their counts. The models keep one transition per event: the
   grouping is the chart's, never the config's.
@@ -156,7 +159,8 @@ mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
   top-level ancestor, … the parent chart the state itself, with the inspected outline); then the
   state's own panel scrolls into view vertically. No chart moves the page up or down. The active
   state is centred the same way after each transition. A long event list scrolls inside its popover,
-  never taller than the room below (or above) its label.
+  at most 30% of the window high (a short glance, not a page) and never taller than the room below
+  (or above) its label.
 - **Only the viewer's concerns live in the shell.** Theme, dark mode and panel sizes are not the
   backend's business; which panels exist is: chart and inspector surfaces are created and deleted
   with the chart layer, and the shell lays out whatever surfaces exist.

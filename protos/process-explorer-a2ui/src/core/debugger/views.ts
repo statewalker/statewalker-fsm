@@ -426,9 +426,17 @@ function chartSpec(ctx: ViewContext, run: Run, chartPath: string[], fresh: Set<s
     edges[k] ??= {};
     return edges[k];
   };
-  // Every transition's condition (the chart lists them for an arrow that several events share).
+  // Every transition's condition (each label's event list shows them). An event is declared by the
+  // state that emits it: below the arrow's source, or, for an entry (from ""), outside this chart's
+  // state: the nearest enclosing state that declares it.
+  const declared = (event: string) => {
+    for (let i = chartPath.length - 1; i >= 0; i--) {
+      const info = findEventInfo(configAt(run.config, chartPath.slice(0, i)), event);
+      if (info) return info;
+    }
+  };
   for (const [from, event, to] of config.transitions ?? []) {
-    const condition = from && findEventInfo(configAt(run.config, [...chartPath, from]), event)?.condition;
+    const condition = (from ? findEventInfo(configAt(run.config, [...chartPath, from]), event) : declared(event))?.condition;
     if (condition) edge(keyOf(from, event, to)).condition = condition;
   }
   for (const s of steps(run.candidates()).filter((s) => s.parentPath.join("/") === pathStr))
