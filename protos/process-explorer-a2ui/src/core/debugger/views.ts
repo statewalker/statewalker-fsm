@@ -434,7 +434,6 @@ function chartSpec(ctx: ViewContext, run: Run, chartPath: string[], fresh: Set<s
 
   const eventLabels: Record<string, string> = {};
   for (const [, e] of config.transitions ?? []) if (e && e !== "*") eventLabels[e] = eventLabelOf(run.config, e);
-  eventLabels["*"] = "any other event";
   const inspected = view.inspect?.runId === run.id ? view.inspect.path.join("/") : undefined;
   return {
     path: pathStr,
