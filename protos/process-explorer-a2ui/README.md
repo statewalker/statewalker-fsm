@@ -159,8 +159,8 @@ mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
   top-level ancestor, … the parent chart the state itself, with the inspected outline); then the
   state's own panel scrolls into view vertically. No chart moves the page up or down. The active
   state is centred the same way after each transition. A long event list scrolls inside its popover,
-  at most 30% of the window high (a short glance, not a page) and never taller than the room below
-  (or above) its label.
+  at most 30% of the window high, kept between 300 and 450 px (a short glance, not a page), and
+  never taller than the room below (or above) its label.
 - **Only the viewer's concerns live in the shell.** Theme, dark mode and panel sizes are not the
   backend's business; which panels exist is: chart and inspector surfaces are created and deleted
   with the chart layer, and the shell lays out whatever surfaces exist.

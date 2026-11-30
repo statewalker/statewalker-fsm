@@ -263,7 +263,7 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                   onMouseLeave={() => hover.close(key)}
                   collisionPadding={8}
                   // never taller than the room Radix measures on the chosen side: the list scrolls
-                  className="z-50 max-h-[min(30vh,var(--radix-popover-content-available-height))] max-w-sm overflow-y-auto overscroll-contain rounded-md border bg-popover p-2 text-popover-foreground text-xs shadow-md"
+                  className="z-50 max-h-[min(clamp(300px,30vh,450px),var(--radix-popover-content-available-height))] max-w-sm overflow-y-auto overscroll-contain rounded-md border bg-popover p-2 text-popover-foreground text-xs shadow-md"
                 >
                   <EventList spec={spec} arrow={a} edges={edges} act={act} />
                 </Popover.Content>
