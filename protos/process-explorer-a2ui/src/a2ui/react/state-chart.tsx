@@ -27,6 +27,19 @@ const FINAL = "<final>";
 type Act = (def: ActionDef | undefined, extra?: Record<string, unknown>) => void;
 type Point = { x: number; y: number };
 
+/** Whether `el` is wholly visible, top to bottom, inside every scrolling ancestor and the window
+ *  (a node only scrolled sideways out of its chart is centred there, without moving the panel). */
+function inView(el: Element): boolean {
+  const r = el.getBoundingClientRect();
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(p);
+    if (!/auto|scroll|hidden/.test(overflowX + overflowY)) continue;
+    const b = p.getBoundingClientRect();
+    if (r.top < b.top || r.bottom > b.bottom) return false;
+  }
+  return r.top >= 0 && r.bottom <= window.innerHeight;
+}
+
 /** Smooth path through dagre's points (Catmull-Rom → cubic Bézier). */
 function curve(points: Point[]) {
   if (points.length < 3) return `M${points.map((p) => `${p.x},${p.y}`).join(" L")}`;
@@ -99,9 +112,13 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
   const [picked, setPicked] = useState<string>();
   /** The arrow whose event list is open; `pinned` when opened by a click (it stays until closed). */
   const [list, setList] = useState<{ key: string; pinned: boolean }>();
-  // A state picked in the tree or on a chart: bring its node into view (both scroll boxes).
+  // A state picked in the tree or on a chart: when its node is out of sight, bring this chart's
+  // panel to the top of the view, then centre the node in the chart's own horizontal scroll.
   useEffect(() => {
-    if (spec.inspected) inspectedRef.current?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+    const node = inspectedRef.current;
+    if (!spec.inspected || !node) return;
+    if (!inView(node)) (boxRef.current?.closest("[data-panel]") ?? node).scrollIntoView({ block: "start" });
+    node.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
   }, [spec.inspected]);
   // Keep the active state in view after a transition: centre it in this chart's own scroll box.
   useEffect(() => {
@@ -241,7 +258,9 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                     onInteractOutside={(ev) => (ev.target as Element | null)?.closest?.(`[data-arrow="${CSS.escape(key)}"]`) && ev.preventDefault()}
                     onMouseEnter={() => hover.open(key)}
                     onMouseLeave={() => hover.close(key)}
-                    className="z-50 max-w-sm rounded-md border bg-popover p-2 text-popover-foreground text-xs shadow-md"
+                    collisionPadding={8}
+                    // never taller than the room Radix measures on the chosen side: the list scrolls
+                    className="z-50 max-h-[min(60vh,var(--radix-popover-content-available-height))] max-w-sm overflow-y-auto overscroll-contain rounded-md border bg-popover p-2 text-popover-foreground text-xs shadow-md"
                   >
                     <EventList spec={spec} arrow={a} edges={edges} act={act} />
                   </Popover.Content>
@@ -352,7 +371,7 @@ function EventList({ spec, arrow, edges, act }: { spec: StateChartSpec; arrow: A
   const name = (key: string, end: string) => (key ? (spec.states.find((s) => s.key === key)?.label ?? key) : end);
   return (
     <div className="flex flex-col gap-1">
-      <div className="font-semibold">
+      <div className="sticky top-0 -mt-2 bg-popover pt-2 pb-1 font-semibold">
         {arrow.events.length} events: {name(arrow.from, "start")} → {name(arrow.to, "end")}
       </div>
       {arrow.events.map((event) => {
