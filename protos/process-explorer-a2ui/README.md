@@ -69,7 +69,7 @@ widgets return, and their node type).
    failed rebuild prints the error and keeps the last good build. In server mode a rebuild
    re-imports the session module and closes the open sockets, so every page reloads into a new
    session.
-3. `pnpm test` — 75 headless tests: the dependency rule above, the engine and its layouts, the product-report runs, the explorer driven only by
+3. `pnpm test` — 77 headless tests: the dependency rule above, the engine and its layouts, the product-report runs, the explorer driven only by
    A2UI actions over a `MessageChannel` (including an edit of the report), one full run over a
    real WebSocket.
 4. `pnpm build` writes `dist/process-explorer.html` (browser only, one self-contained file of
@@ -142,6 +142,11 @@ mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
   releases it when it is the held one). The arrow takes the strongest state of its events (held,
   possible, last taken) and the sum of their counts. The models keep one transition per event: the
   grouping is the chart's, never the config's.
+- **Labels sit centred on their arrows.** Dagre's default puts a label beside its line and shifts
+  it there only after spacing the graph; a self-loop's label, spaced as a node of its own, then
+  lands on the neighbouring label ("Parts unwritten" over "2 events" in `Content writing`). Centred
+  labels (`labelpos: "c"`) stay in the room dagre reserved for them. `test/chart-layout.test.ts`
+  lays out every chart of every level and fails on any label touching another label or a state.
 - **Clicking a label picks its transition; clicking a state focuses it.** A picked arrow is drawn
   dotted in the theme's primary, its source and target with a dotted primary border, until its
   label is clicked again (the pick is the chart's own state, not the backend's). A state clicked on

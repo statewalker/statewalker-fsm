@@ -74,6 +74,12 @@ function arrowsOf(transitions: StateChartSpec["transitions"]): Arrow[] {
 
 const arrowLabel = (spec: StateChartSpec, a: Arrow) => (a.events.length > 1 ? `${a.events.length} events` : (spec.eventLabels[a.events[0]] ?? a.events[0]));
 
+/** The chart's arrows (keyed as the layout's edges are) and their layout. */
+export function chartLayout(spec: StateChartSpec) {
+  const arrows = new Map(arrowsOf(spec.transitions).map((a) => [keyOf(a.from, a.id, a.to), a]));
+  return { g: layout(spec, arrows), arrows };
+}
+
 function layout(spec: StateChartSpec, arrows: Map<string, Arrow>) {
   let n = 0;
   return buildFlatCharts({
@@ -86,6 +92,9 @@ function layout(spec: StateChartSpec, arrows: Map<string, Arrow>) {
     getTransitionParams: (from: string, event: string, to: string) => ({
       width: Math.max(34, arrowLabel(spec, arrows.get(keyOf(from, event, to)) as Arrow).length * 6.6 + 16),
       height: 20,
+      // centred on its own path: dagre's default ("r", beside the line) shifts every label after
+      // spacing them, and a self-loop's label (spaced as a node of its own) lands on its neighbour
+      labelpos: "c",
       from,
       event,
       to,
@@ -97,10 +106,7 @@ function layout(spec: StateChartSpec, arrows: Map<string, Arrow>) {
 export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
   const layoutKey = JSON.stringify([spec.transitions, spec.eventLabels]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the layout depends only on transitions and labels
-  const { g, arrows } = useMemo(() => {
-    const arrows = new Map(arrowsOf(spec.transitions).map((a) => [keyOf(a.from, a.id, a.to), a]));
-    return { g: layout(spec, arrows), arrows };
-  }, [layoutKey]);
+  const { g, arrows } = useMemo(() => chartLayout(spec), [layoutKey]);
   const activeRef = useRef<HTMLDivElement>(null);
   const focusRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
