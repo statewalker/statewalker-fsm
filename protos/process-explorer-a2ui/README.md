@@ -149,7 +149,8 @@ mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
   lays out every chart of every level and fails on any label touching another label or a state.
 - **Clicking a label picks its transition; clicking a state focuses it.** A picked arrow is drawn
   dotted in the theme's primary, its source and target with a dotted primary border, until its
-  label is clicked again (the pick is the chart's own state, not the backend's). A state clicked on
+  label is clicked again or anything outside the label and its event list is pressed (the pick is
+  the chart's own state, not the backend's). A state clicked on
   a chart, in the tree or in the call stack is inspected, in two moves: every chart on its path
   centres, in its own horizontal scroll, the state of the path it draws (the root chart its
   top-level ancestor, … the parent chart the state itself, with the inspected outline); then the

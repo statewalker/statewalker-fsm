@@ -140,6 +140,15 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
   const pickedArrow = picked ? arrows.get(picked) : undefined;
   const ends = new Set(pickedArrow ? [pickedArrow.from || INITIAL, pickedArrow.to || FINAL] : []);
   const pick = (key: string) => setPicked((p) => (p === key ? undefined : key));
+  // a press anywhere but the picked label or its event list drops the pick (another label's press
+  // drops it too, then its click picks that one)
+  useEffect(() => {
+    if (!picked) return;
+    const sel = `[data-arrow="${CSS.escape(picked)}"]`;
+    const drop = (ev: PointerEvent) => !(ev.target as Element | null)?.closest?.(sel) && setPicked(undefined);
+    document.addEventListener("pointerdown", drop, true);
+    return () => document.removeEventListener("pointerdown", drop, true);
+  }, [picked]);
   /** Hovering a label (or its list) opens the list; leaving closes it after a beat, unless pinned. */
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const hover = {
@@ -247,6 +256,7 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
               <Popover.Anchor asChild>{node}</Popover.Anchor>
               <Popover.Portal>
                 <Popover.Content
+                  data-arrow={key}
                   side="bottom"
                   sideOffset={6}
                   onOpenAutoFocus={(ev) => ev.preventDefault()}
