@@ -68,8 +68,8 @@ widgets return, and their node type).
    failed rebuild prints the error and keeps the last good build. In server mode a rebuild
    re-imports the session module and closes the open sockets, so every page reloads into a new
    session.
-3. `pnpm test` — 34 headless tests: the dependency rule above, the engine and its layouts, the product-report runs, the explorer driven only by
-   A2UI actions over a `MessageChannel` (including an edit of the report), and one full run over a
+3. `pnpm test` — 53 headless tests: the dependency rule above, the engine and its layouts, the product-report runs, the explorer driven only by
+   A2UI actions over a `MessageChannel` (including an edit of the report), one full run over a
    real WebSocket.
 4. `pnpm build` writes `dist/process-explorer.html` (browser only, one self-contained file of
    about 1.4 MB: open it directly), and `dist/server.mjs` + `dist/client.html` (browser-server).
