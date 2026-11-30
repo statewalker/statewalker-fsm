@@ -5,7 +5,7 @@
 
 import { buildFlatCharts } from "@statewalker/fsm-charts/layout";
 import * as lodash from "lodash-es";
-import { GitFork, Sparkles, UserRound } from "lucide-react";
+import { GitFork, Layers, Sparkles, UserRound } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
 import { cn } from "@/lib/utils";
 import type { ActionDef } from "../protocol";
@@ -179,6 +179,7 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                   "m-2 flex h-[calc(100%-16px)] cursor-pointer flex-col gap-0.5 overflow-hidden rounded-lg border-[1.5px] bg-card px-2 py-1.5 text-[11.5px] text-card-foreground transition-shadow hover:shadow-sm",
                   visited.has(n.key) && "bg-accent",
                   st.actor === "user" && "border-l-4 border-l-state-user",
+                  st.group && "border-dashed",
                   active && "border-2 border-primary shadow-[0_0_0_3px] shadow-primary/25",
                   spec.inspected === n.key && "outline-2 outline-offset-2 outline-dashed outline-foreground",
                 )}
@@ -203,7 +204,13 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                       <Sparkles className="size-3.5 shrink-0 text-primary" />
                     </Tip>
                   )}
-                  {st.composite && <span className="font-mono text-[10px] text-muted-foreground">▸</span>}
+                  {st.group ? (
+                    <Tip text={`Groups ${st.group} sub-states and has no handler of its own: entering it enters one of them`}>
+                      <Layers className="size-3.5 shrink-0 text-muted-foreground" />
+                    </Tip>
+                  ) : (
+                    st.composite && <span className="font-mono text-[10px] text-muted-foreground">▸</span>
+                  )}
                 </div>
                 <div className="line-clamp-2 text-muted-foreground">{st.summary}</div>
                 <div className="mt-auto flex flex-wrap gap-1">

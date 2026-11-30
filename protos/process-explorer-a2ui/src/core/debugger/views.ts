@@ -74,6 +74,11 @@ function allKeys(level: Level) {
 const USER_BADGE: BadgeSpec = { icon: "user", text: "", tone: "user", tooltip: "Waits for the user: a form, a review or a confirmation" };
 const NEW_BADGE: BadgeSpec = { icon: "new", text: "", tone: "accent", tooltip: "New at this model level: not in the level before" };
 const SPAWN_TIP = "Spawns sub-processes: one worker per item, in parallel";
+const GROUP_TIP = "Groups its sub-states and has no handler of its own: entering it enters one of them";
+
+/** A composite state that only groups its children: no layer but the chart's own handles it. */
+const isGroup = (engine: ProcessEngine, run: Run, path: string[], c: StateConfig) =>
+  Boolean(c.states?.length) && !engine.layers.some((l) => l.id !== "viz" && l.handlersFor({ key: c.key, path, isLeaf: false, config: c, run }).length);
 
 function newKeys({ pkg, view }: ViewContext) {
   if (!view.level) return new Set<string>();
@@ -235,6 +240,7 @@ function processTree(ctx: ViewContext): UiNode {
       badges: [
         ...(fresh.has(c.key) ? [NEW_BADGE] : []),
         ...(c.actor === "user" ? [USER_BADGE] : []),
+        ...(isGroup(engine, run, path, c) ? [{ icon: "group", text: "", tone: "outline" as const, tooltip: GROUP_TIP }] : []),
         ...(c.process
           ? [{ icon: "spawn", text: workers.length ? `${workers.filter((w) => w.status === "done").length}/${workers.length}` : "", tone: "outline" as const, tooltip: SPAWN_TIP }]
           : []),
@@ -440,6 +446,7 @@ function chartSpec(ctx: ViewContext, run: Run, chartPath: string[], fresh: Set<s
         summary: st.summary,
         actor: st.actor,
         composite: Boolean(st.states?.length),
+        group: isGroup(engine, run, [...chartPath, st.key], st) ? st.states?.length : undefined,
         workers: st.process ? { process: [st.process].flat().join(" + "), total: workers.length, running: workers.filter((c) => c.status === "running").length } : undefined,
         chips: chipsFor(run, st),
         isNew: fresh.has(st.key),
@@ -552,6 +559,7 @@ export function chartView(ctx: ViewContext): UiNode {
               ui.badge("held event: click to release", "accent"),
               ui.badge("user stop", "user", { icon: "user" }),
               ui.badge("spawns sub-processes", "outline", { icon: "spawn" }),
+              ui.badge("groups sub-states (dashed)", "outline", { icon: "group" }),
               ui.badge("new at this level", "outline", { icon: "new" }),
             ],
             { gap: "xs", wrap: true },

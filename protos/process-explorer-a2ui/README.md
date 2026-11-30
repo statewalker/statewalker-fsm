@@ -69,7 +69,7 @@ widgets return, and their node type).
    failed rebuild prints the error and keeps the last good build. In server mode a rebuild
    re-imports the session module and closes the open sockets, so every page reloads into a new
    session.
-3. `pnpm test` — 57 headless tests: the dependency rule above, the engine and its layouts, the product-report runs, the explorer driven only by
+3. `pnpm test` — 75 headless tests: the dependency rule above, the engine and its layouts, the product-report runs, the explorer driven only by
    A2UI actions over a `MessageChannel` (including an edit of the report), one full run over a
    real WebSocket.
 4. `pnpm build` writes `dist/process-explorer.html` (browser only, one self-contained file of
@@ -166,6 +166,7 @@ mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
   the Deliver widget: nothing is mounted once no state is active.
 - **A breakpoint stops the run *in* the state:** its actions run on entry; the event they lead to
   waits. Workers stop when their parent state is left.
+- Move the step to another group or reorder its members.
 - **`pnpm check` reports warnings** for non-null assertions in the product-report domain code, where
   the code relies on data that always exists (a requirement from a fixed list, a delivered file
   after Deliver).

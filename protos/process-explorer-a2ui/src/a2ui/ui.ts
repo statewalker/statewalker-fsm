@@ -56,6 +56,8 @@ export interface ChartStateSpec {
   summary?: string;
   actor?: string;
   composite?: boolean;
+  /** A composite with no handler of its own: it only groups its `group` children. */
+  group?: number;
   /** Sub-process: worker counts. */
   workers?: { process: string; total: number; running: number };
   chips?: string[];
