@@ -4,7 +4,7 @@
 // (solid; click to release); a chart colour marks user stops; the last event taken is drawn in the foreground colour.
 // Events from one state to the same target share one arrow, labelled "N events"; hovering or
 // clicking its label lists them. Clicking a label picks that arrow: it is drawn dotted in the
-// theme's primary, its source and target with a dotted primary border, until clicked again. The inspected state is scrolled into view.
+// theme's primary, its source and target with a dotted primary border, until clicked again.
 
 import { buildFlatCharts } from "@statewalker/fsm-charts/layout";
 import * as lodash from "lodash-es";
@@ -27,17 +27,12 @@ const FINAL = "<final>";
 type Act = (def: ActionDef | undefined, extra?: Record<string, unknown>) => void;
 type Point = { x: number; y: number };
 
-/** Whether `el` is wholly visible, top to bottom, inside every scrolling ancestor and the window
- *  (a node only scrolled sideways out of its chart is centred there, without moving the panel). */
-function inView(el: Element): boolean {
-  const r = el.getBoundingClientRect();
-  for (let p = el.parentElement; p; p = p.parentElement) {
-    const { overflowX, overflowY } = getComputedStyle(p);
-    if (!/auto|scroll|hidden/.test(overflowX + overflowY)) continue;
-    const b = p.getBoundingClientRect();
-    if (r.top < b.top || r.bottom > b.bottom) return false;
-  }
-  return r.top >= 0 && r.bottom <= window.innerHeight;
+/** Centre `node` in the horizontal scroll of `box` (a chart wider than its pane). */
+function centre(box: HTMLElement | null, node: HTMLElement | null) {
+  if (!box || !node) return;
+  const b = box.getBoundingClientRect();
+  const n = node.getBoundingClientRect();
+  box.scrollLeft += n.left - b.left - (b.width - n.width) / 2;
 }
 
 /** Smooth path through dagre's points (Catmull-Rom → cubic Bézier). */
@@ -112,23 +107,13 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
   const [picked, setPicked] = useState<string>();
   /** The arrow whose event list is open; `pinned` when opened by a click (it stays until closed). */
   const [list, setList] = useState<{ key: string; pinned: boolean }>();
-  // A state picked in the tree or on a chart: when its node is out of sight, bring this chart's
-  // panel to the top of the view, then centre the node in the chart's own horizontal scroll.
-  useEffect(() => {
-    const node = inspectedRef.current;
-    if (!spec.inspected || !node) return;
-    if (!inView(node)) (boxRef.current?.closest("[data-panel]") ?? node).scrollIntoView({ block: "start" });
-    node.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
-  }, [spec.inspected]);
-  // Keep the active state in view after a transition: centre it in this chart's own scroll box.
-  useEffect(() => {
-    const box = boxRef.current;
-    const node = activeRef.current;
-    if (!spec.active || !box || !node) return;
-    const b = box.getBoundingClientRect();
-    const n = node.getBoundingClientRect();
-    box.scrollLeft += n.left - b.left - (b.width - n.width) / 2;
-  }, [spec.active]);
+  // The active state after a transition, and a state picked in the tree or on a chart, are
+  // centred in this chart's own horizontal scroll; the picked state's panel scrolls itself into
+  // view (catalog Section), so the chart never moves the page vertically.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-centre whenever the active state changes
+  useEffect(() => centre(boxRef.current, activeRef.current), [spec.active]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-centre whenever another state is inspected
+  useEffect(() => centre(boxRef.current, inspectedRef.current), [spec.inspected]);
 
   const edges = spec.edges ?? {};
   const visited = new Set(spec.visited ?? []);

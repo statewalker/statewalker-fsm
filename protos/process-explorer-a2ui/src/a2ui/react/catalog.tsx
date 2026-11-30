@@ -19,7 +19,7 @@ import {
   StepForward,
   UserRound,
 } from "lucide-react";
-import { type ComponentType, type ReactNode, useEffect, useState } from "react";
+import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge as UiBadge } from "@/components/ui/badge";
 import { Button as UiButton } from "@/components/ui/button";
@@ -187,8 +187,14 @@ function Section({ def, child }: RenderProps) {
   const bp = def.breakpoint as BreakpointSpec | undefined;
   const tone = def.tone as string;
   const kids = (def.children as string[] | undefined) ?? [];
+  // The inspected state's panel (picked in the tree or on a chart) scrolls into view.
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (tone === "inspected") ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [tone]);
   return (
     <Collapsible
+      ref={ref}
       open={open}
       onOpenChange={setOpen}
       data-panel={def.id}
