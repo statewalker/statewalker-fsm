@@ -11,7 +11,7 @@
 import type { UiNode } from "../../a2ui/protocol";
 import { action, type BadgeSpec, type ChartEdgeSpec, type StateChartSpec, type TreeNodeSpec, ui } from "../../a2ui/ui";
 import { uiLayerOf } from "../engine/load";
-import { configAt, eventLabelOf, type ProcessEngine, type Proposal, type Resolved, type Run, stateLabel } from "../engine/runtime";
+import { configAt, eventLabelOf, findEventInfo, type ProcessEngine, type Proposal, type Resolved, type Run, stateLabel } from "../engine/runtime";
 import type { Level, ProcessPackage, StateConfig, WidgetDef } from "../engine/types";
 
 export const PRESETS: Record<string, Record<string, boolean>> = {
@@ -426,6 +426,11 @@ function chartSpec(ctx: ViewContext, run: Run, chartPath: string[], fresh: Set<s
     edges[k] ??= {};
     return edges[k];
   };
+  // Every transition's condition (the chart lists them for an arrow that several events share).
+  for (const [from, event, to] of config.transitions ?? []) {
+    const condition = from && findEventInfo(configAt(run.config, [...chartPath, from]), event)?.condition;
+    if (condition) edge(keyOf(from, event, to)).condition = condition;
+  }
   for (const s of steps(run.candidates()).filter((s) => s.parentPath.join("/") === pathStr))
     Object.assign(edge(keyOf(s.from, s.event, s.to)), { candidate: true, condition: s.info?.condition });
   for (const s of steps(run.pending).filter((s) => s.parentPath.join("/") === pathStr)) edge(keyOf(s.from, s.event, s.to)).pending = (s.owner as Proposal).id;

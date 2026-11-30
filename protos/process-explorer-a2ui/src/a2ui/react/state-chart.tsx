@@ -2,11 +2,15 @@
 // @statewalker/fsm-charts (vendored dagre) and drawn as SVG with theme tokens. The theme's primary
 // marks the active state, the events possible now (dashed) and the held event the run takes next
 // (solid; click to release); a chart colour marks user stops; the last event taken is drawn in the foreground colour.
+// Events from one state to the same target share one arrow, labelled "N events"; hovering or
+// clicking its label lists them. Clicking a label picks that arrow: it is drawn dotted in the
+// theme's primary, its source and target with a dotted primary border, until clicked again. The inspected state is scrolled into view.
 
 import { buildFlatCharts } from "@statewalker/fsm-charts/layout";
 import * as lodash from "lodash-es";
 import { GitFork, Layers, Sparkles, UserRound } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { Popover } from "radix-ui";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { ActionDef } from "../protocol";
 import type { StateChartSpec } from "../ui";
@@ -39,17 +43,39 @@ function curve(points: Point[]) {
 
 const keyOf = (from: string, event: string, to: string) => `${from === INITIAL ? "" : from}|${event}|${to === FINAL ? "" : to}`;
 
-function layout(spec: StateChartSpec) {
+/** One arrow per source and target: the events that take it, in order. `id` stands for the arrow in the layout. */
+interface Arrow {
+  id: string;
+  from: string;
+  to: string;
+  events: string[];
+}
+
+function arrowsOf(transitions: StateChartSpec["transitions"]): Arrow[] {
+  const byPair = new Map<string, Arrow>();
+  for (const [from, event, to] of transitions) {
+    const pair = `${from}|${to}`;
+    const arrow = byPair.get(pair) ?? { id: "", from, to, events: [] };
+    byPair.set(pair, arrow);
+    arrow.events.push(event);
+  }
+  for (const a of byPair.values()) a.id = a.events.join("+");
+  return [...byPair.values()];
+}
+
+const arrowLabel = (spec: StateChartSpec, a: Arrow) => (a.events.length > 1 ? `${a.events.length} events` : (spec.eventLabels[a.events[0]] ?? a.events[0]));
+
+function layout(spec: StateChartSpec, arrows: Map<string, Arrow>) {
   let n = 0;
   return buildFlatCharts({
     lodash,
     newId: (p: string) => `${p}${++n}`,
     direction: "lr",
     padding: [18, 18],
-    transitions: spec.transitions,
+    transitions: [...arrows.values()].map((a) => [a.from, a.id, a.to]),
     getStateParams: (key: string) => (key === INITIAL || key === FINAL ? { width: PSEUDO, height: PSEUDO, key, text: key } : { width: NODE_W, height: NODE_H, key, text: key }),
     getTransitionParams: (from: string, event: string, to: string) => ({
-      width: from === INITIAL ? 4 : Math.max(34, (spec.eventLabels[event] ?? event).length * 6.6 + 16),
+      width: from === INITIAL ? 4 : Math.max(34, arrowLabel(spec, arrows.get(keyOf(from, event, to)) as Arrow).length * 6.6 + 16),
       height: 20,
       from,
       event,
@@ -62,9 +88,21 @@ function layout(spec: StateChartSpec) {
 export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
   const layoutKey = JSON.stringify([spec.transitions, spec.eventLabels]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the layout depends only on transitions and labels
-  const g = useMemo(() => layout(spec), [layoutKey]);
+  const { g, arrows } = useMemo(() => {
+    const arrows = new Map(arrowsOf(spec.transitions).map((a) => [keyOf(a.from, a.id, a.to), a]));
+    return { g: layout(spec, arrows), arrows };
+  }, [layoutKey]);
   const activeRef = useRef<HTMLDivElement>(null);
+  const inspectedRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
+  /** The picked arrow (its key), drawn with its source and target in the focus colour. */
+  const [picked, setPicked] = useState<string>();
+  /** The arrow whose event list is open; `pinned` when opened by a click (it stays until closed). */
+  const [list, setList] = useState<{ key: string; pinned: boolean }>();
+  // A state picked in the tree or on a chart: bring its node into view (both scroll boxes).
+  useEffect(() => {
+    if (spec.inspected) inspectedRef.current?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+  }, [spec.inspected]);
   // Keep the active state in view after a transition: centre it in this chart's own scroll box.
   useEffect(() => {
     const box = boxRef.current;
@@ -78,6 +116,31 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
   const edges = spec.edges ?? {};
   const visited = new Set(spec.visited ?? []);
   const states = new Map(spec.states.map((s) => [s.key, s]));
+  /** An arrow's display state: what any of its events is (held, possible, last taken), times taken summed. */
+  const stateOf = (a: Arrow) => {
+    const each = a.events.map((ev) => edges[keyOf(a.from, ev, a.to)] ?? {});
+    return {
+      candidate: each.some((s) => s.candidate),
+      pending: each.find((s) => s.pending)?.pending,
+      last: each.some((s) => s.last),
+      taken: each.reduce((n, s) => n + (s.taken ?? 0), 0),
+      condition: each.length === 1 ? each[0].condition : undefined,
+    };
+  };
+  const pickedArrow = picked ? arrows.get(picked) : undefined;
+  const ends = new Set(pickedArrow ? [pickedArrow.from || INITIAL, pickedArrow.to || FINAL] : []);
+  const pick = (key: string) => setPicked((p) => (p === key ? undefined : key));
+  /** Hovering a label (or its list) opens the list; leaving closes it after a beat, unless pinned. */
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const hover = {
+    open: (key: string) => {
+      clearTimeout(timer.current);
+      setList((l) => (l?.key === key ? l : { key, pinned: false }));
+    },
+    close: (key: string) => {
+      timer.current = setTimeout(() => setList((l) => (l?.key === key && !l.pinned ? undefined : l)), 200);
+    },
+  };
 
   return (
     <div ref={boxRef} className="overflow-x-auto py-1">
@@ -88,7 +151,8 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
           </marker>
         </defs>
         {g.edges.map((e) => {
-          const s = edges[keyOf(e.from, e.event, e.to)] ?? {};
+          const key = keyOf(e.from, e.event, e.to);
+          const s = stateOf(arrows.get(key) as Arrow);
           return (
             <path
               key={e.id}
@@ -101,6 +165,7 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                 s.candidate && "stroke-primary [stroke-dasharray:5_4]",
                 s.pending && "stroke-primary stroke-[2.4] [stroke-dasharray:none]",
                 s.last && "stroke-foreground stroke-[2.2] [stroke-dasharray:none]",
+                picked === key && "stroke-primary stroke-[2.6] [stroke-dasharray:0.1_5] [stroke-linecap:round]",
               )}
             />
           );
@@ -108,20 +173,31 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
         {g.edges
           .filter((e) => e.from !== INITIAL)
           .map((e) => {
-            const s = edges[keyOf(e.from, e.event, e.to)] ?? {};
-            const label = spec.eventLabels[e.event] ?? e.event;
+            const key = keyOf(e.from, e.event, e.to);
+            const a = arrows.get(key) as Arrow;
+            const s = stateOf(a);
+            const label = arrowLabel(spec, a);
             const top = e.y - e.height;
-            return (
+            const many = a.events.length > 1;
+            const onClick = () => {
+              pick(key);
+              if (many) setList((l) => (l?.key === key && l.pinned ? undefined : { key, pinned: true }));
+              else act(spec.actions?.edge, { event: a.events[0], proposal: s.pending });
+            };
+            const node = (
               // biome-ignore lint/a11y/useSemanticElements: an SVG group cannot be a <button>
               <g
                 key={`l${e.id}`}
                 role="button"
                 tabIndex={0}
+                data-arrow={key}
                 className="cursor-pointer"
-                onClick={() => act(spec.actions?.edge, { event: e.event, proposal: s.pending })}
-                onKeyDown={(ev) => ev.key === "Enter" && act(spec.actions?.edge, { event: e.event, proposal: s.pending })}
+                onClick={onClick}
+                onKeyDown={(ev) => ev.key === "Enter" && onClick()}
+                onMouseEnter={() => many && hover.open(key)}
+                onMouseLeave={() => many && hover.close(key)}
               >
-                <title>{`${label} (${e.event})${s.condition ? `: ${s.condition}` : ""}${s.pending ? " — held: click to release" : ""}`}</title>
+                {!many && <title>{`${label} (${a.events[0]})${s.condition ? `: ${s.condition}` : ""}${s.pending ? " — held: click to release" : ""}`}</title>}
                 <rect
                   x={e.x}
                   y={top}
@@ -133,6 +209,7 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                     s.candidate && "stroke-primary [stroke-dasharray:3_2]",
                     s.pending && "fill-primary stroke-primary",
                     s.last && "stroke-foreground",
+                    picked === key && "stroke-primary stroke-2 [stroke-dasharray:1_3]",
                   )}
                 />
                 <text
@@ -147,9 +224,29 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                   )}
                 >
                   {label}
-                  {(s.taken ?? 0) > 1 ? ` ×${s.taken}` : ""}
+                  {s.taken > 1 ? ` ×${s.taken}` : ""}
                 </text>
               </g>
+            );
+            if (!many) return node;
+            return (
+              <Popover.Root key={`l${e.id}`} open={list?.key === key} onOpenChange={(open) => !open && setList(undefined)}>
+                <Popover.Anchor asChild>{node}</Popover.Anchor>
+                <Popover.Portal>
+                  <Popover.Content
+                    side="bottom"
+                    sideOffset={6}
+                    onOpenAutoFocus={(ev) => ev.preventDefault()}
+                    // its own label toggles the list: a press or focus there is not "outside"
+                    onInteractOutside={(ev) => (ev.target as Element | null)?.closest?.(`[data-arrow="${CSS.escape(key)}"]`) && ev.preventDefault()}
+                    onMouseEnter={() => hover.open(key)}
+                    onMouseLeave={() => hover.close(key)}
+                    className="z-50 max-w-sm rounded-md border bg-popover p-2 text-popover-foreground text-xs shadow-md"
+                  >
+                    <EventList spec={spec} arrow={a} edges={edges} act={act} />
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover.Root>
             );
           })}
         {g.nodes.map((n) => {
@@ -158,11 +255,11 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
             const cx = n.x + PSEUDO / 2;
             const cy = top + PSEUDO / 2;
             return n.key === INITIAL ? (
-              <circle key={n.id} cx={cx} cy={cy} r={6} className="fill-muted-foreground" />
+              <circle key={n.id} cx={cx} cy={cy} r={6} className={ends.has(INITIAL) ? "fill-primary" : "fill-muted-foreground"} />
             ) : (
               <g key={n.id}>
-                <circle cx={cx} cy={cy} r={7} className="fill-none stroke-muted-foreground stroke-[1.5]" />
-                <circle cx={cx} cy={cy} r={4} className="fill-muted-foreground" />
+                <circle cx={cx} cy={cy} r={7} className={cn("fill-none stroke-[1.5]", ends.has(FINAL) ? "stroke-primary" : "stroke-muted-foreground")} />
+                <circle cx={cx} cy={cy} r={4} className={ends.has(FINAL) ? "fill-primary" : "fill-muted-foreground"} />
               </g>
             );
           }
@@ -173,7 +270,10 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
             <foreignObject key={n.id} x={n.x - RING} y={top - RING} width={n.width + 2 * RING} height={n.height + 2 * RING}>
               {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: the node is a card; its name is reachable from the tree */}
               <div
-                ref={active ? activeRef : undefined}
+                ref={(el) => {
+                  if (active) activeRef.current = el;
+                  if (spec.inspected === n.key) inspectedRef.current = el;
+                }}
                 onClick={() => act(spec.actions?.state, { key: n.key })}
                 className={cn(
                   "m-2 flex h-[calc(100%-16px)] cursor-pointer flex-col gap-0.5 overflow-hidden rounded-lg border-[1.5px] bg-card px-2 py-1.5 text-[11.5px] text-card-foreground transition-shadow hover:shadow-sm",
@@ -181,6 +281,7 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                   st.actor === "user" && "border-l-4 border-l-state-user",
                   st.group && "border-dashed",
                   active && "border-2 border-primary shadow-[0_0_0_3px] shadow-primary/25",
+                  ends.has(n.key) && "border-2 border-dotted border-primary",
                   spec.inspected === n.key && "outline-2 outline-offset-2 outline-dashed outline-foreground",
                 )}
               >
@@ -241,6 +342,37 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
           );
         })}
       </svg>
+    </div>
+  );
+}
+
+/** The events of one arrow, each with its condition; clicking one shows it in the events panel, or
+ *  releases it when it is the held event. */
+function EventList({ spec, arrow, edges, act }: { spec: StateChartSpec; arrow: Arrow; edges: NonNullable<StateChartSpec["edges"]>; act: Act }) {
+  const name = (key: string, end: string) => (key ? (spec.states.find((s) => s.key === key)?.label ?? key) : end);
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="font-semibold">
+        {arrow.events.length} events: {name(arrow.from, "start")} → {name(arrow.to, "end")}
+      </div>
+      {arrow.events.map((event) => {
+        const s = edges[keyOf(arrow.from, event, arrow.to)] ?? {};
+        return (
+          <button
+            key={event}
+            type="button"
+            onClick={() => act(spec.actions?.edge, { event, proposal: s.pending })}
+            className={cn("flex flex-col items-start rounded px-1.5 py-1 text-left hover:bg-accent", s.pending && "bg-primary/10")}
+          >
+            <span className={cn("font-mono", s.candidate && "text-primary", (s.taken || s.last) && "font-semibold")}>
+              {spec.eventLabels[event] ?? event}
+              {s.taken ? ` ×${s.taken}` : ""}
+              {s.pending ? " — held: click to release" : ""}
+            </span>
+            {s.condition && <span className="text-muted-foreground">{s.condition}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }
