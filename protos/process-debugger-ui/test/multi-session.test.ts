@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { RUNS } from "@/multi/product-report-runs";
 import { expandedDef, resolvePath } from "@/multi/model";
+import { DEFINITIONS } from "@/multi/real-processes";
 import { MultiSession } from "@/multi/session";
+import { walk } from "@/process/model";
 
 const ids = (runIndex: number) => Object.keys(RUNS[runIndex].instances).sort();
 const stepOf = (s: MultiSession, instance: string, event: string) => s.run.steps.findIndex((x) => x.instance === instance && x.event === event);
@@ -76,5 +78,24 @@ describe("spawning states as composites", () => {
         .children?.find((c) => c.key === "ExtractSections")
         ?.children?.map((c) => c.key),
     ).toContain("Write");
+  });
+});
+
+describe("process descriptions (HFSM configs, no run)", () => {
+  const def = (id: string) => DEFINITIONS.find((r) => r.id === id) as (typeof DEFINITIONS)[number];
+
+  it("open a state that runs a sub-process into that process's states", () => {
+    const run = def("def:product-report:L2");
+    const keys = (path: string[]) => resolvePath(run, () => true, run.root, path).node.children?.map((c) => c.key);
+    expect(keys(["DataExtraction", "ExtractParts"])).toEqual(["SearchPassages", "ReadPassages", "ExtractFacts", "CheckCitations", "Reformulate", "RecordGap"]);
+    expect(resolvePath(run, () => true, run.root, ["DataExtraction", "ExtractParts", "ExtractFacts"]).def).toBe("PartExtraction");
+  });
+
+  it("cannot be stepped: the session stays before the start", () => {
+    const s = new MultiSession([def("def:product-report:L2")]);
+    s.stepInto();
+    s.stepOver();
+    expect(s.state.cursor).toBe(-1);
+    expect(s.focus()).toBe("ProductReport");
   });
 });

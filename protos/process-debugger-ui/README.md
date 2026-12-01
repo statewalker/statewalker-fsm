@@ -66,9 +66,17 @@ spawn different processes, and the track tree differs from run to run.
   own states (with a done/spawned badge on the state). Active states are bold and their branches
   open by themselves, so the stack is the bold chain from the root down. Right: the picked state,
   with its status and visits per instance (click to jump), breakpoint and condition, the events it
-  can fire, the processes it spawned and what changed in it; below, the chart of its sub-states,
-  with a token for each active instance. A leaf has none, so it shows its parent's chart with the
-  leaf marked, and the chart is never empty. Clicking a state on the chart picks it in the tree.
+  can fire (with the source, trigger and condition a description gives them), its goal, the
+  processes it spawned and what changed in it; below, the chart of its sub-states, with a token
+  for each active instance. A leaf has none: the chart panel says so and offers its parent, rather
+  than drawing the parent's chart, which read as the leaf's own sub-states. Clicking a state on
+  the chart picks it in the tree.
+- **Real process descriptions, without a run.** The select also lists the HFSM levels of the
+  process-explorer-a2ui packages (product report L0–L2), read in place from
+  `../process-explorer-a2ui/src-processes/*/models.ts`. They have no steps, so only the root exists
+  and stepping does nothing; the State view explores the whole description the same way. A state
+  whose `process` names several workers gets one child per kind, each opening into that worker's
+  states.
 - **A combined sub-process state is the child definition, not one instance.** Its breakpoint is set
   on that definition, so it stops in every instance of it ("break on entry (every Extract
   section)"); to look at one instance, pick it under "spawned processes".
@@ -127,6 +135,10 @@ the active path (or picked), and the chart scrolls to the token.
 - **In F, watches that name another process's data show `<not available>`.** Watches run against the
   focused process's data, and each process has its own (`passages` exists in an ExtractSection,
   `sections` in the product report).
+- **The description imports need the sibling prototype in place.** `real-processes.ts` imports
+  `../process-explorer-a2ui/src-processes/…`, and `tsconfig.json` falls back to that project's
+  `src/` for its `@/…` type imports; move either project and the build fails with an unresolved
+  import.
 - **Watch and console expressions run as JavaScript**, with the top-level keys of the process data
   in scope.
 
@@ -135,7 +147,9 @@ the active path (or picked), and the chart scrolls to the token.
 ```
 src/process/      model.ts (process tree, recorded steps), product-report.ts (the sample + its run)
 src/multi/        model.ts (multi-process runs: instances, merged steps, snapshots),
-                  product-report-runs.ts (4 process definitions, 3 scenario runs), session.ts (F's session)
+                  product-report-runs.ts (4 process definitions, 3 scenario runs), session.ts (F's session),
+                  hfsm.ts (an HFSM config level → a run with no steps), real-processes.ts (the
+                  process-explorer-a2ui levels)
 src/chart/        layout.ts (nested chart layout, edge routing), state-chart.tsx (SVG renderer)
 src/debugger/     session.ts (commands, breakpoints, stack), panels.tsx (watch, breakpoints,
                   call stack, console for A and B), ui.tsx (actor colours, value tree, debug keys)

@@ -10,12 +10,23 @@ export interface ProcessNode {
   label: string;
   actor?: Actor;
   summary?: string;
+  /** what the state is for (real process descriptions carry it) */
+  goal?: string;
+  /** why each event fires, by event name */
+  events?: Record<string, EventInfo>;
   /** runs once per item (the instance shows as `Key#item` in active paths) */
   perItem?: string;
   /** the child process this state spawns (one instance per item), and waits for */
   spawns?: string;
   children?: ProcessNode[];
   transitions?: [string, string, string][];
+}
+
+export interface EventInfo {
+  source?: string;
+  trigger?: string;
+  condition?: string;
+  label?: string;
 }
 
 export type Data = Record<string, unknown>;

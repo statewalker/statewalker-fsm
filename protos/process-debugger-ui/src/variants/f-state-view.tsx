@@ -5,8 +5,9 @@
 //          its own states. Active states are bold and their branches open by themselves, so the
 //          stack is the bold chain from the root down.
 //   right  the picked state: what it is, its status and visits in each instance it covers, its
-//          breakpoint, events and spawned processes; below, the chart of its sub-states (a leaf: its
-//          parent's chart, with the leaf marked). Clicking a state on the chart picks it in the tree.
+//          breakpoint, goal, events (with why each fires) and spawned processes; below, the chart of
+//          its sub-states (a leaf has none, and says so). Clicking a state on the chart picks it.
+// Recorded runs and process descriptions (an HFSM config with no run) are explored the same way.
 // A pick is an instance plus a path through its expanded definition: a path may pass a spawning
 // state and continue in the sub-process, where it covers every instance spawned there.
 
@@ -338,15 +339,31 @@ function StateInfo({ session, pick }: { session: MultiSession; pick: Pick }) {
           onChange={(e) => session.updateBreakpoint(bp.id, { condition: e.target.value })}
         />
       )}
+      {node.goal && (
+        <p>
+          <span className="text-muted-foreground">goal:</span> {node.goal}
+        </p>
+      )}
       {events.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="space-y-0.5">
           <span className="text-muted-foreground">events:</span>
-          {events.map((e) => (
-            <span key={e.event} className="rounded bg-muted px-1.5 font-mono">
-              {e.event} → {e.to}
-              {fired(e.event) > 0 && <span className="ml-1 text-muted-foreground">×{fired(e.event)}</span>}
-            </span>
-          ))}
+          {events.map((e) => {
+            const why = node.events?.[e.event];
+            return (
+              <div key={e.event} className="flex flex-wrap items-baseline gap-x-2">
+                <span className="rounded bg-muted px-1.5 font-mono">
+                  {e.event} → {e.to || "end"}
+                  {fired(e.event) > 0 && <span className="ml-1 text-muted-foreground">×{fired(e.event)}</span>}
+                </span>
+                {why && (
+                  <span className="text-muted-foreground">
+                    {[why.source, why.trigger].filter(Boolean).join(" · ")}
+                    {why.condition && <>: when {why.condition}</>}
+                  </span>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
       {node.spawns && (
@@ -401,14 +418,22 @@ function SubStateChart({ session, pick }: { session: MultiSession; pick: Pick })
   const leaf = containerPath !== pick.path;
   const many = scope.instances.length !== 1;
 
+  if (leaf)
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+        <p>
+          <span className="font-medium text-foreground">{end.node.label}</span> is a leaf state: it has no sub-states.
+        </p>
+        <button type="button" className="text-sky-600 hover:underline" onClick={() => session.select(pick.instance, containerPath)}>
+          ↑ show {container.label} and its sub-states
+        </button>
+      </div>
+    );
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-6 shrink-0 items-center border-b px-2 text-[11px] text-muted-foreground">
-        {leaf
-          ? `${end.node.label} has no sub-states · in ${container.label}`
-          : container.spawns
-            ? `${container.label} spawns ${run.defs[container.spawns]?.label}: its states`
-            : `Sub-states of ${container.label}`}
+        {container.spawns ? `${container.label} spawns ${run.defs[container.spawns]?.label}: its states` : `Sub-states of ${container.label}`}
         {many && ` · ${scope.instances.length} instances${scope.instances.length ? ", a token for each active one" : ""}`}
       </div>
       <div className="min-h-0 flex-1">

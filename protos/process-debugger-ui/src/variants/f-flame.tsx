@@ -14,13 +14,14 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ActorBadge, DataTree, fmtMs, short } from "@/debugger/ui";
 import { cn } from "@/lib/utils";
 import { RUNS } from "@/multi/product-report-runs";
+import { DEFINITIONS } from "@/multi/real-processes";
 import { MultiSession, useMulti } from "@/multi/session";
 import { findNode, walk } from "@/process/model";
 import { FlameTracks, type Scale } from "./f-flame-tracks";
 import { StateView } from "./f-state-view";
 
 /** One session for the page: switching variants keeps it. */
-const multi = new MultiSession(RUNS);
+const multi = new MultiSession([...RUNS, ...DEFINITIONS]);
 
 function useMultiKeys(session: MultiSession) {
   useEffect(() => {
@@ -341,13 +342,23 @@ export function FlameVariant() {
       <div className="flex h-10 shrink-0 items-center gap-3 border-b px-3 text-xs">
         <CircleDot className="size-4 text-red-500" />
         <select className="h-7 rounded border bg-background px-1" value={run.id} onChange={(e) => session.setRun(e.target.value)}>
-          {session.runs.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.label}
-            </option>
-          ))}
+          <optgroup label="Recorded runs">
+            {RUNS.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.label}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Process descriptions (no run)">
+            {DEFINITIONS.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.label}
+              </option>
+            ))}
+          </optgroup>
         </select>
         <span className="text-muted-foreground">
+          {!run.steps.length && "description only: explore its states below · "}
           {alive} / {Object.keys(run.instances).length} processes · {fmtMs(step?.at ?? 0)} of {fmtMs(run.duration)}
         </span>
         <ToggleGroup type="single" size="sm" variant="outline" className="ml-auto" value={scale} onValueChange={(v) => v && setScale(v as Scale)}>
