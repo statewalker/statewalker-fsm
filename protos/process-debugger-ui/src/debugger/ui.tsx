@@ -94,8 +94,9 @@ export function DataTree({ data, changed }: { data: Record<string, unknown>; cha
 }
 
 /** F5 continue / pause, F10 over, F11 into, Shift+F11 out, F9 back (the VS / VS Code keys). */
-export function useDebugKeys(session: DebugSession) {
+export function useDebugKeys(session: DebugSession, enabled = true) {
   useEffect(() => {
+    if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
       const k = e.key;
       if (k === "F5") session.state.running ? session.pause() : session.continue();
@@ -108,5 +109,5 @@ export function useDebugKeys(session: DebugSession) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [session]);
+  }, [session, enabled]);
 }

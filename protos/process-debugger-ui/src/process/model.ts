@@ -93,7 +93,7 @@ export interface ScriptLine {
   ms: number;
 }
 
-function setPath(data: Data, dotted: string, value: unknown) {
+export function setPath(data: Data, dotted: string, value: unknown) {
   const keys = dotted.split(".");
   let o = data as Record<string, unknown>;
   for (const k of keys.slice(0, -1)) {
@@ -103,7 +103,7 @@ function setPath(data: Data, dotted: string, value: unknown) {
   o[keys[keys.length - 1]] = value;
 }
 
-function getPath(data: Data, dotted: string): unknown {
+export function getPath(data: Data, dotted: string): unknown {
   return dotted.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], data);
 }
 

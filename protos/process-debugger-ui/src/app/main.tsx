@@ -1,4 +1,4 @@
-// PROTOTYPE entry: five debugger UIs for one process run, on one page, switched by ?variant=A…E
+// PROTOTYPE entry: five debugger UIs for one process run, on one page, switched by ?variant=A…F
 // (the floating bar at the bottom, or ← / →). All variants share one DebugSession, so the position,
 // breakpoints and watches survive a switch.
 
@@ -13,15 +13,18 @@ import { DevToolsVariant } from "@/variants/b-devtools";
 import { TimeTravelVariant } from "@/variants/c-time-travel";
 import { CanvasVariant } from "@/variants/d-canvas";
 import { TimelineVariant } from "@/variants/e-timeline";
+import { FlameVariant } from "@/variants/f-flame";
 
 export type VariantProps = { session: DebugSession };
 
-const VARIANTS: { key: string; name: string; View: ComponentType<VariantProps> }[] = [
+/** `ownSession`: the variant drives its own session (and keys), not the shared single-process one */
+const VARIANTS: { key: string; name: string; View: ComponentType<VariantProps>; ownSession?: boolean }[] = [
   { key: "A", name: "IDE (VS Code / Visual Studio)", View: IdeVariant },
   { key: "B", name: "DevTools (Chrome Sources)", View: DevToolsVariant },
   { key: "C", name: "Time travel (Redux DevTools)", View: TimeTravelVariant },
   { key: "D", name: "Diagram canvas (Stately / Camunda)", View: CanvasVariant },
   { key: "E", name: "Timeline (Temporal / profiler)", View: TimelineVariant },
+  { key: "F", name: "Flame tracks (processes and children)", View: FlameVariant, ownSession: true },
 ];
 
 const session = new DebugSession(productReport, productReportRun);
@@ -37,7 +40,7 @@ const variantFromUrl = () => {
 function App() {
   const [index, setIndex] = useState(variantFromUrl);
   const [dark, setDark] = useState(() => localStorage.getItem("proto-dark") === "1");
-  useDebugKeys(session);
+  useDebugKeys(session, !VARIANTS[index].ownSession);
 
   const go = (delta: number) => {
     const next = (index + delta + VARIANTS.length) % VARIANTS.length;

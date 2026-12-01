@@ -12,8 +12,8 @@ export interface StateChartProps {
   def: ProcessNode;
   /** active state keys of this process, outermost first (no instance suffixes) */
   activePath: string[];
-  /** the transition the process took last: highlighted */
-  last?: { from: string; event: string };
+  /** the event the process took last and every state it left: its arrows are highlighted */
+  last?: { exited: string[]; event: string };
   visits?: Map<string, number>;
   breakpoints?: Set<string>;
   selected?: string;
@@ -94,7 +94,7 @@ function NodeG({ l, p, depth }: { l: LNode; p: StateChartProps; depth: number })
   const bp = p.breakpoints?.has(key);
   const composite = l.children.length > 0;
   const spawn = node.spawns ? p.spawnLabel?.(key) : undefined;
-  const lastHot = (e: LEdge) => !!p.last && e.from === p.last.from && e.events.includes(p.last.event);
+  const lastHot = (e: LEdge) => !!p.last && p.last.exited.includes(e.from) && e.events.includes(p.last.event);
 
   return (
     <g transform={`translate(${l.x},${l.y})`} data-token={tokenHere ? "" : undefined}>
