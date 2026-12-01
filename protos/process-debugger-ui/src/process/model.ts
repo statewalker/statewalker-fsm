@@ -12,6 +12,8 @@ export interface ProcessNode {
   summary?: string;
   /** runs once per item (the instance shows as `Key#item` in active paths) */
   perItem?: string;
+  /** the child process this state spawns (one instance per item), and waits for */
+  spawns?: string;
   children?: ProcessNode[];
   transitions?: [string, string, string][];
 }
