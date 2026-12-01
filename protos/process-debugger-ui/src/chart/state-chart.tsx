@@ -19,6 +19,8 @@ export interface StateChartProps {
   selected?: string;
   /** collapse composites off the active path */
   focus?: boolean;
+  /** which composites show their children; overrides `focus` */
+  expand?: (n: ProcessNode) => boolean;
   /** what a spawning state's badge says, e.g. "3 × Extract section" */
   spawnLabel?: (stateKey: string) => string | undefined;
   onSelect?: (key: string) => void;
@@ -182,8 +184,11 @@ function NodeG({ l, p, depth }: { l: LNode; p: StateChartProps; depth: number })
 }
 
 export function StateChart(p: StateChartProps) {
-  const { def, activePath, focus = true, selected } = p;
-  const lay = useMemo(() => layoutChart(def, (n) => !focus || n.key === def.key || activePath.includes(n.key) || n.key === selected), [def, focus, activePath, selected]);
+  const { def, activePath, focus = true, selected, expand } = p;
+  const lay = useMemo(
+    () => layoutChart(def, expand ?? ((n) => !focus || n.key === def.key || activePath.includes(n.key) || n.key === selected)),
+    [def, focus, activePath, selected, expand],
+  );
   const box = useRef<HTMLDivElement>(null);
   const tokenKey = activePath.join("/");
   // keep the token in view: scroll only this box, never the page

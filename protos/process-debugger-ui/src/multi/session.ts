@@ -1,13 +1,13 @@
 // PROTOTYPE debug session over a multi-process run (variant F). Position -1 = not started. The
 // focused instance is the one picked in the track tree, else the one the current step moved: the
-// chart, stack, scope and watches show it. Into = the next event of any process; over = the next
+// State view, scope and watches show it. Into = the next event of any process; over = the next
 // event of the focused process (its children's events are stepped over); out = until the focused
 // process leaves its parent state, or finishes.
 
 import { useSyncExternalStore } from "react";
 import { evaluate } from "@/debugger/session";
-import { type Data, findNode } from "@/process/model";
-import { chainOf, type Instance, type MStep, type Run, type Snapshot } from "./model";
+import type { Data } from "@/process/model";
+import type { Instance, MStep, Run, Snapshot } from "./model";
 
 export type MBreakpointKind = "state" | "event" | "spawn";
 
@@ -20,14 +20,6 @@ export interface MBreakpoint {
   target: string;
   condition: string;
   enabled: boolean;
-}
-
-export interface MFrame {
-  instance: string;
-  key: string;
-  label: string;
-  depth: number;
-  enteredAt: number;
 }
 
 export interface MState {
@@ -115,21 +107,6 @@ export class MultiSession {
   alive(inst: Instance, i = this.state.cursor) {
     return inst.spawnedAt <= i || (i < 0 && inst.id === this.run.root);
   }
-  /** active states of the focused instance and, above them, of every ancestor: innermost first */
-  stack(focus = this.focus()): MFrame[] {
-    const { cursor } = this.state;
-    const snap = this.snapshot();
-    return chainOf(this.run, focus).flatMap((inst) => {
-      const path = snap.paths[inst.id] ?? [];
-      return path
-        .map((key, depth) => {
-          let enteredAt = cursor;
-          while (enteredAt > 0 && !(this.run.steps[enteredAt].instance === inst.id && this.run.steps[enteredAt].entered.includes(key))) enteredAt--;
-          return { instance: inst.id, key, label: findNode(this.run.defs[inst.def], key)?.label ?? key, depth, enteredAt };
-        })
-        .reverse();
-    });
-  }
   hitAt(i: number) {
     const step = this.run.steps[i];
     const data = this.run.snapshots[i].data[step.instance];
@@ -199,7 +176,8 @@ export class MultiSession {
 
   // ── focus ──
   pin = (instance: string | undefined) => this.set({ pinned: instance, selectedState: undefined });
-  selectState = (key: string | undefined) => this.set({ selectedState: key });
+  /** pick a state (or, without a key, the process itself) of an instance */
+  select = (instance: string, key?: string) => this.set({ pinned: instance, selectedState: key });
 
   // ── breakpoints, watches ──
   findBreakpoint(kind: MBreakpointKind, def: string, target: string) {

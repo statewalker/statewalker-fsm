@@ -330,8 +330,7 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
                 key={`${sp.inst}|${sp.depth}|${sp.from}`}
                 onClick={() => {
                   if (wasDrag()) return;
-                  session.pin(sp.inst);
-                  session.selectState(sp.key);
+                  session.select(sp.inst, sp.key);
                 }}
                 onDoubleClick={() => session.jumpTo(sp.from)}
                 title={`${def.label}${inst.item ? ` ${inst.item}` : ""} › ${node?.label ?? sp.key} · #${sp.from}${sp.to !== undefined ? `–#${sp.to} · ${fmtMs(steps[sp.to].at - steps[sp.from].at)}` : " · running"} · double-click: jump to its entry`}

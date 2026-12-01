@@ -1,24 +1,23 @@
 // PROTOTYPE variant F — flame tracks over a multi-process run (a profiler's flame chart crossed
-// with a debugger). Top: one track per process instance (see f-flame-tracks.tsx). Bottom, for the
-// focused process (picked in the tree, else the one that moved last):
-//   left    its state chart (the SVG chart, focused on the active state) or the event log
-//   middle  the stack of states across processes: its states, then the parent states that wait for it
-//   right   the DevTools-style debug panel: commands, watch, breakpoints, scope, spawn/event breakpoints
+// with a debugger). Top: one track per process instance (see f-flame-tracks.tsx). Bottom:
+//   left    the State view (f-state-view.tsx): processes and states as one tree, beside the picked
+//           state and the chart of its sub-states; or the event log
+//   right   the DevTools-style debug panel for the focused process: commands, watch, breakpoints,
+//           scope, spawn/event breakpoints
 // Several recorded runs show how the tracks differ with the execution path.
 
 import { ArrowDown, ArrowUp, ChevronRight, CircleDot, GitFork, Pause, Play, Plus, Redo2, RotateCcw, Trash2, Undo2, X } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { StateChart } from "@/chart/state-chart";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ActorBadge, DataTree, fmtMs, short } from "@/debugger/ui";
 import { cn } from "@/lib/utils";
 import { RUNS } from "@/multi/product-report-runs";
-import { chainOf } from "@/multi/model";
 import { MultiSession, useMulti } from "@/multi/session";
 import { findNode, walk } from "@/process/model";
 import { FlameTracks, type Scale } from "./f-flame-tracks";
+import { StateView } from "./f-state-view";
 
 /** One session for the page: switching variants keeps it. */
 const multi = new MultiSession(RUNS);
@@ -61,124 +60,7 @@ function Btn({ onClick, title, children, disabled }: { onClick: () => void; titl
   );
 }
 
-// ── left: chart / log ─────────────────────────────────────────────────────────────────────────
-
-function ChartPanel({ session }: { session: MultiSession }) {
-  const { run, cursor, pinned, selectedState, breakpoints } = useMulti(session);
-  const [focusMode, setFocusMode] = useState(true);
-  const focus = session.focus();
-  const inst = run.instances[focus];
-  const def = run.defs[inst.def];
-  const snap = session.snapshot();
-  const activePath = snap.paths[focus] ?? [];
-  const step = cursor >= 0 ? run.steps[cursor] : undefined;
-  const visits = useMemo(() => {
-    const m = new Map<string, number>();
-    for (let i = 0; i <= cursor; i++) if (run.steps[i].instance === focus) for (const k of run.steps[i].entered) m.set(k, (m.get(k) ?? 0) + 1);
-    return m;
-  }, [run, cursor, focus]);
-  const bps = new Set(breakpoints.filter((b) => b.kind === "state" && b.def === inst.def && b.enabled).map((b) => b.target));
-  const kids = Object.values(run.instances).filter((c) => c.parent === focus && session.alive(c));
-  const status = !session.alive(inst) || (cursor < 0 && focus === run.root) ? "not started" : activePath.length ? "running" : cursor >= inst.endedAt ? "finished" : "spawned";
-
-  return (
-    <div className="flex h-full flex-col">
-      <div className="flex h-7 shrink-0 items-center gap-1 border-b px-2 text-xs">
-        {chainOf(run, focus)
-          .reverse()
-          .map((c, i) => (
-            <span key={c.id} className="flex items-center gap-1">
-              {i > 0 && <ChevronRight className="size-3 text-muted-foreground" />}
-              <button type="button" className={cn("hover:underline", c.id === focus && "font-semibold")} onClick={() => session.pin(c.id)}>
-                {run.defs[c.def].label}
-                {c.item && <span className="ml-1 font-mono text-[10px] text-muted-foreground">{c.item}</span>}
-              </button>
-            </span>
-          ))}
-        <span className="ml-2 rounded bg-muted px-1.5 text-[10px] text-muted-foreground">{status}</span>
-        <span className="ml-auto flex items-center gap-2">
-          {pinned && (
-            <button type="button" className="text-sky-600 hover:underline" onClick={() => session.pin(undefined)}>
-              follow execution
-            </button>
-          )}
-          <label className="flex items-center gap-1 text-muted-foreground">
-            <input type="checkbox" checked={focusMode} onChange={(e) => setFocusMode(e.target.checked)} /> focus
-          </label>
-        </span>
-      </div>
-      <div className="relative min-h-0 flex-1">
-        <StateChart
-          def={def}
-          activePath={activePath}
-          last={step && step.instance === focus ? { exited: step.exited, event: step.event } : undefined}
-          visits={visits}
-          breakpoints={bps}
-          selected={selectedState}
-          focus={focusMode}
-          spawnLabel={(key) => {
-            const childDef = run.defs[findNode(def, key)?.spawns ?? ""];
-            const n = kids.filter((k) => k.spawnedIn === key).length;
-            return n ? `${n} × ${childDef?.label}` : `spawns ${childDef?.label}`;
-          }}
-          onSelect={(k) => session.selectState(selectedState === k ? undefined : k)}
-          onToggleBreakpoint={(k) => session.toggleBreakpoint("state", inst.def, k)}
-          onSpawnClick={(k) => {
-            const live = kids.filter((c) => c.spawnedIn === k);
-            const next = live.find((c) => (snap.paths[c.id] ?? []).length > 0) ?? live[0];
-            if (next) session.pin(next.id);
-          }}
-        />
-        {selectedState && <StateCard session={session} />}
-      </div>
-    </div>
-  );
-}
-
-/** The picked state of the focused process: what it is, its visits, its breakpoint. */
-function StateCard({ session }: { session: MultiSession }) {
-  const { run, cursor, selectedState } = useMulti(session);
-  const focus = session.focus();
-  const inst = run.instances[focus];
-  const node = findNode(run.defs[inst.def], selectedState ?? "");
-  if (!node || !selectedState) return null;
-  const visits = run.steps.filter((s) => s.instance === focus && s.entered.includes(selectedState));
-  const bp = session.findBreakpoint("state", inst.def, selectedState);
-  return (
-    <div className="absolute right-2 bottom-2 w-64 rounded-lg border bg-background/95 p-2 text-xs shadow-lg backdrop-blur">
-      <div className="flex items-center gap-1.5">
-        <span className="font-semibold">{node.label}</span>
-        <ActorBadge actor={node.actor} />
-        <button type="button" className="ml-auto" onClick={() => session.selectState(undefined)}>
-          <X className="size-3.5" />
-        </button>
-      </div>
-      <p className="mt-0.5 text-muted-foreground">{node.summary}</p>
-      <button
-        type="button"
-        className={cn("mt-1.5 rounded border px-1.5", bp && "border-red-500 text-red-600")}
-        onClick={() => session.toggleBreakpoint("state", inst.def, selectedState)}
-      >
-        {bp ? "● break on entry" : "○ break on entry"}
-      </button>
-      <div className="mt-1.5 max-h-24 overflow-auto">
-        {visits.map((s) => (
-          <button
-            type="button"
-            key={s.index}
-            onClick={() => session.jumpTo(s.index)}
-            className={cn("flex w-full gap-2 rounded px-1 text-left hover:bg-accent", s.index > cursor && "opacity-40", s.index === cursor && "bg-amber-500/15")}
-          >
-            <span className="font-mono text-muted-foreground">#{s.index}</span>
-            <span className="font-mono">{s.event}</span>
-            <span className="ml-auto text-muted-foreground">{fmtMs(s.at)}</span>
-          </button>
-        ))}
-        {!visits.length && <span className="text-muted-foreground">never entered in this run</span>}
-      </div>
-    </div>
-  );
-}
+// ── left: event log ─────────────────────────────────────────────────────────────────────────
 
 function LogPanel({ session }: { session: MultiSession }) {
   const { run, cursor } = useMulti(session);
@@ -242,49 +124,6 @@ function LogPanel({ session }: { session: MultiSession }) {
           </tbody>
         </table>
       </div>
-    </div>
-  );
-}
-
-// ── middle: stack across processes ────────────────────────────────────────────────────────────
-
-function StackPanel({ session }: { session: MultiSession }) {
-  const { run, selectedState } = useMulti(session);
-  const focus = session.focus();
-  const frames = session.stack();
-  if (!frames.length) return <p className="p-2 text-xs text-muted-foreground">{session.state.cursor < 0 ? "Not started." : "No active state."}</p>;
-  let prev = "";
-  return (
-    <div className="text-xs">
-      {frames.map((f, i) => {
-        const inst = run.instances[f.instance];
-        const header = f.instance !== prev;
-        prev = f.instance;
-        return (
-          <div key={`${f.instance}|${f.key}`}>
-            {header && (
-              <div className="flex items-center gap-1 bg-muted/40 px-2 py-0.5 text-[10px] text-muted-foreground uppercase">
-                {i > 0 && <GitFork className="size-3 text-violet-500" />}
-                {run.defs[inst.def].label} {inst.item && <span className="font-mono normal-case">{inst.item}</span>}
-                {i > 0 && <span className="ml-auto normal-case">waits</span>}
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                session.pin(f.instance);
-                session.selectState(f.key);
-              }}
-              className={cn("flex w-full items-center gap-1.5 px-2 py-0.5 text-left hover:bg-accent", f.instance === focus && f.key === selectedState && "bg-accent")}
-              style={{ paddingLeft: 8 + f.depth * 8 }}
-            >
-              <span className="w-3 text-amber-500">{i === 0 ? "▶" : ""}</span>
-              <span className={cn(i === 0 && "font-semibold")}>{f.label}</span>
-              <span className="ml-auto font-mono text-[10px] text-muted-foreground">#{f.enteredAt}</span>
-            </button>
-          </div>
-        );
-      })}
     </div>
   );
 }
@@ -487,7 +326,7 @@ export function FlameVariant() {
   const { run, cursor } = useMulti(session);
   const [scale, setScale] = useState<Scale>("time");
   const [ghost, setGhost] = useState(false);
-  const [bottomLeft, setBottomLeft] = useState<"chart" | "log">("chart");
+  const [bottomLeft, setBottomLeft] = useState<"states" | "log">("states");
   useMultiKeys(session);
   const step = cursor >= 0 ? run.steps[cursor] : undefined;
   const alive = Object.values(run.instances).filter((i) => session.alive(i)).length;
@@ -526,34 +365,25 @@ export function FlameVariant() {
         <ResizableHandle />
         <ResizablePanel minSize="25%">
           <ResizablePanelGroup orientation="horizontal">
-            <ResizablePanel defaultSize="46%" minSize="20%">
+            <ResizablePanel defaultSize="70%" minSize="30%">
               <div className="flex h-full flex-col">
                 <div className="flex h-7 shrink-0 items-center gap-3 border-b px-2 text-xs">
-                  {(["chart", "log"] as const).map((t) => (
+                  {(["states", "log"] as const).map((t) => (
                     <button
                       key={t}
                       type="button"
                       onClick={() => setBottomLeft(t)}
                       className={cn("h-full border-b-2 border-transparent capitalize", bottomLeft === t ? "border-sky-500" : "text-muted-foreground")}
                     >
-                      {t === "chart" ? "State chart" : "Event log"}
+                      {t === "states" ? "States" : "Event log"}
                     </button>
                   ))}
                 </div>
-                <div className="min-h-0 flex-1">{bottomLeft === "chart" ? <ChartPanel session={session} /> : <LogPanel session={session} />}</div>
+                <div className="min-h-0 flex-1">{bottomLeft === "states" ? <StateView session={session} /> : <LogPanel session={session} />}</div>
               </div>
             </ResizablePanel>
             <ResizableHandle />
-            <ResizablePanel defaultSize="22%" minSize="12%">
-              <div className="flex h-full flex-col">
-                <div className="flex h-7 shrink-0 items-center border-b px-2 text-xs font-medium">Stack</div>
-                <div className="min-h-0 flex-1 overflow-auto">
-                  <StackPanel session={session} />
-                </div>
-              </div>
-            </ResizablePanel>
-            <ResizableHandle />
-            <ResizablePanel defaultSize="32%" minSize="18%">
+            <ResizablePanel defaultSize="30%" minSize="18%">
               <DebugPanel session={session} />
             </ResizablePanel>
           </ResizablePanelGroup>

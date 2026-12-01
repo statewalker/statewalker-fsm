@@ -15,11 +15,12 @@ runs where states spawn child processes, and has its own session.
 | C | Redux DevTools | the selected event in the list of all events | click an event; slider; skip (stub) | time travel: diff per event, the active path per event, replay without an event |
 | D | Stately Inspector / Camunda Cockpit | a token on a diagram of the whole process | floating controls; click a state | the shape of the process; visits and time overlays; send an event or move the token (stubs) |
 | E | Temporal event history / profiler | a playhead on one lane per level | click the ruler, a diamond or a bar | where time went; what happened while a state was active |
-| F | a profiler's flame chart + DevTools | a playhead over one track per process instance | wheel zoom, drag pan; F-keys; click a track | which child processes a run spawned, from which state, in parallel; the chart, stack and data of any one of them |
+| F | a profiler's flame chart + DevTools | a playhead over one track per process instance; the bold chain in the state tree | wheel zoom, drag pan; F-keys; click a track, a tree row or a chart state | which child processes a run spawned, from which state, in parallel; any state of any of them, with its sub-states |
 
 A and B keep the standard panel organisation (commands, stack, variables, watch, breakpoints,
-console). C, D and E each drop it for one primary view. F puts a flame chart on top and the standard
-panels below it, for the process picked in the chart.
+console). C, D and E each drop it for one primary view. F puts a flame chart on top; below it the stack
+becomes a tree of every process and state, beside the picked state and its chart, with the standard
+debug panel on the right.
 
 ## How to run it
 
@@ -58,20 +59,29 @@ spawn different processes, and the track tree differs from run to run.
 - **Navigation, as in DevTools flame charts.** Wheel zooms around the pointer, drag pans, Shift+wheel
   scrolls the tracks, a horizontal swipe pans, W/S zoom and A/D pan. "Wall time" or "per event"
   spacing; the diamonds under the ruler are every event of the run.
-- **The focused process** is the one clicked (track, block, breadcrumb, stack frame), else the one
-  that moved last; "follow execution" un-pins it. The bottom panels show it: its state chart (or
-  the event log), the stack, and the debug panel with Watch, Breakpoints, Scope (its data, then its
-  parent's) and breakpoints on spawns and events.
+- **The State view (bottom left) is the stack drawn as a tree.** Left: every process alive so far
+  as one outline: a process, its states, nested states, and under a spawning state the child
+  processes it spawned (with a done/spawned badge). Active states are bold and their branches open
+  by themselves, so the stack is the bold chain from the root down. Right: the picked state, with
+  its status, visits (click to jump), breakpoint and condition, the events it can fire, the
+  processes it spawned and what changed in it; below, the chart of its sub-states. A leaf has
+  none, so it shows its parent's chart with the leaf marked, and the chart is never empty.
+  Clicking a state on the chart picks it in the tree.
+- **The picked state** is the one clicked (tree row, chart state, block); clicking a track or a
+  process row picks the process itself (its top-level chart). Otherwise it is the active state of
+  the process that moved last; "follow execution" returns to that. The debug panel on the right
+  (Watch, Breakpoints, Scope with its data then its parent's, spawn and event breakpoints) is for
+  the picked state's process.
 - **Steps.** Into = the next event of any process; over = the next event of the focused process, so
   stepping over a spawning state runs all its children; out = until the focused process leaves its
-  parent state, or finishes. The stack lists the focused process's states, then the states of its
-  ancestors that are waiting for it.
+  parent state, or finishes.
 - **Before the start** (position -1, also after Restart) only the root process exists and the chart
   shows its top level.
 
 ## The state chart: which side an arrow takes
 
-The chart of variant F is SVG in the look of variant D. A composite stacks its children top to
+The chart of variant F is SVG in the look of variant D; the State view shows one level of it
+(the picked state's sub-states), but the layout nests to any depth. A composite stacks its children top to
 bottom in declaration order, which is taken as the main flow. Transitions are routed by where they
 go, so the main flow reads straight down and the exceptions are visible at a glance:
 
@@ -123,7 +133,7 @@ src/multi/        model.ts (multi-process runs: instances, merged steps, snapsho
 src/chart/        layout.ts (nested chart layout, edge routing), state-chart.tsx (SVG renderer)
 src/debugger/     session.ts (commands, breakpoints, stack), panels.tsx (watch, breakpoints,
                   call stack, console for A and B), ui.tsx (actor colours, value tree, debug keys)
-src/variants/     a-ide, b-devtools, c-time-travel, d-canvas, e-timeline, f-flame (+ f-flame-tracks)
+src/variants/     a-ide, b-devtools, c-time-travel, d-canvas, e-timeline, f-flame (+ f-flame-tracks, f-state-view)
 src/app/          main.tsx (the switcher), index.html
 scripts/          bundle.mjs (Rolldown + Tailwind CLI, inlined into one page), dev.mjs, build.mjs
 ```

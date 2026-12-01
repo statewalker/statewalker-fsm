@@ -52,13 +52,6 @@ describe("MultiSession", () => {
     expect(s.run.steps[s.state.cursor].event).toBe("sectionsExtracted");
   });
 
-  it("the stack runs from the focused child's state up through the state of its parent that spawned it", () => {
-    const s = new MultiSession(RUNS);
-    s.jumpTo(stepOf(s, "ResolveGap#Risks", "nothingFound"));
-    expect(s.focus()).toBe("ResolveGap#Risks");
-    expect(s.stack().map((f) => `${f.instance}:${f.key}`)).toEqual(["ResolveGap#Risks:AskAnalyst", "ExtractSection#Risks:FillGap", "ProductReport:ExtractSections"]);
-  });
-
   it("a spawn breakpoint stops where a child process of that definition is started", () => {
     const s = new MultiSession(RUNS);
     s.setRun("run-2");
