@@ -64,7 +64,7 @@ function tickStep(range: number, scale: Scale) {
 }
 
 export function FlameTracks({ session, scale, ghost }: { session: MultiSession; scale: Scale; ghost: boolean }) {
-  const { run, cursor, pinned, selectedState, breakpoints } = useMulti(session);
+  const { run, cursor, pinned, selectedPath, breakpoints } = useMulti(session);
   const steps = run.steps;
   const unit = (i: number) => (i < 0 ? 0 : scale === "time" ? steps[i].at : i);
   const total = Math.max(scale === "time" ? run.duration : steps.length - 1, 1);
@@ -323,14 +323,14 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
             const w = Math.max(px(endU) - left, live ? 8 : 2);
             if (left > width + 50 || left + w < -50) return null;
             const bp = breakpoints.some((b) => b.kind === "state" && b.def === inst.def && b.target === sp.key && b.enabled);
-            const selected = sp.inst === focus && selectedState === sp.key;
+            const selected = sp.inst === focus && selectedPath?.length === sp.depth + 1 && selectedPath.at(-1) === sp.key;
             return (
               <button
                 type="button"
                 key={`${sp.inst}|${sp.depth}|${sp.from}`}
                 onClick={() => {
                   if (wasDrag()) return;
-                  session.select(sp.inst, sp.key);
+                  session.select(sp.inst, (run.snapshots[sp.from].paths[sp.inst] ?? []).slice(0, sp.depth + 1));
                 }}
                 onDoubleClick={() => session.jumpTo(sp.from)}
                 title={`${def.label}${inst.item ? ` ${inst.item}` : ""} › ${node?.label ?? sp.key} · #${sp.from}${sp.to !== undefined ? `–#${sp.to} · ${fmtMs(steps[sp.to].at - steps[sp.from].at)}` : " · running"} · double-click: jump to its entry`}

@@ -186,3 +186,58 @@ export function instanceTree(run: Run, visible: (i: Instance) => boolean): { ins
   visit(undefined, 0);
   return out;
 }
+
+// ── spawning states as composites ─────────────────────────────────────────────────────────────
+
+const expanded = new WeakMap<ProcessNode, ProcessNode>();
+
+/**
+ * The definition with every spawning state opened like a composite: its children and transitions
+ * are those of the process it spawns (recursively), so a sub-process is explored like sub-states.
+ */
+export function expandedDef(run: Run, def: string): ProcessNode {
+  const root = run.defs[def];
+  const cached = expanded.get(root);
+  if (cached) return cached;
+  const open = (n: ProcessNode, seen: Set<string>): ProcessNode => {
+    const child = n.spawns && !seen.has(n.spawns) ? run.defs[n.spawns] : undefined;
+    if (child) {
+      const inner = new Set(seen).add(n.spawns as string);
+      return { ...n, children: (child.children ?? []).map((c) => open(c, inner)), transitions: child.transitions };
+    }
+    return n.children ? { ...n, children: n.children.map((c) => open(c, seen)) } : n;
+  };
+  const out = open(root, new Set([def]));
+  expanded.set(root, out);
+  return out;
+}
+
+/** What a path through the expanded definition of `instance` refers to. */
+export interface Resolved {
+  /** the node at the end of the path (the process root for []) */
+  node: ProcessNode;
+  /** the process definition that owns that node */
+  def: string;
+  /** the instances it refers to: one for the instance's own states, every spawned child below a spawning state */
+  instances: Instance[];
+}
+
+/**
+ * Walks `path` from `instance`. Below a spawning state the walk continues in the processes it
+ * spawned (those alive at the snapshot); `intoSpawn` also steps into them when the path ends on a
+ * spawning state (the scope of its sub-states).
+ */
+export function resolvePath(run: Run, alive: (i: Instance) => boolean, instance: string, path: string[], intoSpawn = false): Resolved {
+  let insts = [run.instances[instance]];
+  let def = insts[0].def;
+  let node = expandedDef(run, def);
+  path.forEach((key, i) => {
+    node = (node.children ?? []).find((c) => c.key === key) ?? node;
+    if (node.spawns && (i < path.length - 1 || intoSpawn)) {
+      const ids = new Set(insts.map((x) => x.id));
+      insts = Object.values(run.instances).filter((c) => c.parent && ids.has(c.parent) && c.spawnedIn === key && alive(c));
+      def = node.spawns;
+    }
+  });
+  return { node, def, instances: insts };
+}

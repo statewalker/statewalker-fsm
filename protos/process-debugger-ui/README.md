@@ -60,16 +60,22 @@ spawn different processes, and the track tree differs from run to run.
   scrolls the tracks, a horizontal swipe pans, W/S zoom and A/D pan. "Wall time" or "per event"
   spacing; the diamonds under the ruler are every event of the run.
 - **The State view (bottom left) is the stack drawn as a tree.** Left: every process alive so far
-  as one outline: a process, its states, nested states, and under a spawning state the child
-  processes it spawned (with a done/spawned badge). Active states are bold and their branches open
-  by themselves, so the stack is the bold chain from the root down. Right: the picked state, with
-  its status, visits (click to jump), breakpoint and condition, the events it can fire, the
-  processes it spawned and what changed in it; below, the chart of its sub-states. A leaf has
-  none, so it shows its parent's chart with the leaf marked, and the chart is never empty.
-  Clicking a state on the chart picks it in the tree.
+  as one outline: a process, its states, nested states. A spawning state opens like a composite:
+  its sub-states are the states of the process it spawns, combined over every instance spawned
+  there ("active in 3", visits summed), then a "spawned processes" list with each instance and its
+  own states (with a done/spawned badge on the state). Active states are bold and their branches
+  open by themselves, so the stack is the bold chain from the root down. Right: the picked state,
+  with its status and visits per instance (click to jump), breakpoint and condition, the events it
+  can fire, the processes it spawned and what changed in it; below, the chart of its sub-states,
+  with a token for each active instance. A leaf has none, so it shows its parent's chart with the
+  leaf marked, and the chart is never empty. Clicking a state on the chart picks it in the tree.
+- **A combined sub-process state is the child definition, not one instance.** Its breakpoint is set
+  on that definition, so it stops in every instance of it ("break on entry (every Extract
+  section)"); to look at one instance, pick it under "spawned processes".
 - **The picked state** is the one clicked (tree row, chart state, block); clicking a track or a
-  process row picks the process itself (its top-level chart). Otherwise it is the active state of
-  the process that moved last; "follow execution" returns to that. The debug panel on the right
+  process row picks the process itself (its top-level chart), and the tree opens and scrolls to it.
+  Any pick switches the bottom left to the State view. Otherwise it is the active state of the
+  process that moved last; "follow execution" returns to that. The debug panel on the right
   (Watch, Breakpoints, Scope with its data then its parent's, spawn and event breakpoints) is for
   the picked state's process.
 - **Steps.** Into = the next event of any process; over = the next event of the focused process, so

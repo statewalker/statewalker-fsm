@@ -32,7 +32,9 @@ export interface MState {
   /** picked in the track tree; undefined = follow execution */
   pinned?: string;
   /** a state picked on the chart */
-  selectedState?: string;
+  /** a state picked under the pinned instance: a path through its expanded definition (it may
+   * pass a spawning state into the processes spawned there); undefined = the process itself */
+  selectedPath?: string[];
 }
 
 export type MStepMode = "into" | "over" | "out";
@@ -171,13 +173,13 @@ export class MultiSession {
   setRun = (id: string) => {
     this.pause();
     const run = this.runs.find((r) => r.id === id) ?? this.runs[0];
-    this.set({ run, cursor: -1, stopReason: "not started", pinned: undefined, selectedState: undefined });
+    this.set({ run, cursor: -1, stopReason: "not started", pinned: undefined, selectedPath: undefined });
   };
 
   // ── focus ──
-  pin = (instance: string | undefined) => this.set({ pinned: instance, selectedState: undefined });
-  /** pick a state (or, without a key, the process itself) of an instance */
-  select = (instance: string, key?: string) => this.set({ pinned: instance, selectedState: key });
+  pin = (instance: string | undefined) => this.set({ pinned: instance, selectedPath: undefined });
+  /** pick a state of an instance by its path (or, without one, the process itself) */
+  select = (instance: string, path?: string[]) => this.set({ pinned: instance, selectedPath: path?.length ? path : undefined });
 
   // ── breakpoints, watches ──
   findBreakpoint(kind: MBreakpointKind, def: string, target: string) {

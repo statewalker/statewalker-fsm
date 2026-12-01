@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RUNS } from "@/multi/product-report-runs";
+import { expandedDef, resolvePath } from "@/multi/model";
 import { MultiSession } from "@/multi/session";
 
 const ids = (runIndex: number) => Object.keys(RUNS[runIndex].instances).sort();
@@ -59,5 +60,21 @@ describe("MultiSession", () => {
     s.pin("ProductReport");
     while (s.state.stopReason !== "end" && !s.state.stopReason.startsWith("breakpoint")) s.stepOver();
     expect(s.run.steps[s.state.cursor].spawned).toEqual(["FactCheck#ratio-1-9x"]);
+  });
+});
+
+describe("spawning states as composites", () => {
+  it("a path through a spawning state continues in the processes it spawned", () => {
+    const s = new MultiSession(RUNS);
+    s.jumpTo(stepOf(s, "ExtractSection#Risks", "sourcesThin"));
+    const r = resolvePath(s.run, (i) => s.alive(i), "ProductReport", ["ExtractSections", "Write"]);
+    expect(r.def).toBe("ExtractSection");
+    expect(r.node.key).toBe("Write");
+    expect(r.instances.map((i) => i.id).sort()).toEqual(["ExtractSection#Performance", "ExtractSection#Projects", "ExtractSection#Risks"]);
+    expect(
+      expandedDef(s.run, "ProductReport")
+        .children?.find((c) => c.key === "ExtractSections")
+        ?.children?.map((c) => c.key),
+    ).toContain("Write");
   });
 });

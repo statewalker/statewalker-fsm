@@ -323,11 +323,16 @@ function DebugPanel({ session }: { session: MultiSession }) {
 
 export function FlameVariant() {
   const session = multi;
-  const { run, cursor } = useMulti(session);
+  const { run, cursor, pinned, selectedPath } = useMulti(session);
   const [scale, setScale] = useState<Scale>("time");
   const [ghost, setGhost] = useState(false);
   const [bottomLeft, setBottomLeft] = useState<"states" | "log">("states");
   useMultiKeys(session);
+  // picking a track, block or state shows it in the State view
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new pick in the same process counts too
+  useEffect(() => {
+    if (pinned) setBottomLeft("states");
+  }, [pinned, selectedPath]);
   const step = cursor >= 0 ? run.steps[cursor] : undefined;
   const alive = Object.values(run.instances).filter((i) => session.alive(i)).length;
 
