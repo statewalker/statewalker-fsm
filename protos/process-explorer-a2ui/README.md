@@ -17,7 +17,8 @@ src/core/engine/        FSM runtime + layers (actions, triggers, ui, autopilot, 
   types.ts              the package contract: Level, StateConfig, WidgetDef, ProcessPackage
 src/core/debugger/      the explorer backend: knows any package, never the DOM
   views.ts              engine state → A2UI trees: toolbar, debugger, chart, inspector, workspace
-  explorer-backend.ts   owns the engine, streams the five surfaces, handles dbg.* and intent actions
+  explorer-backend.ts   takes a catalog of packages, owns the engine of the launched one, streams
+                        the five surfaces, handles dbg.* and intent actions
 src/a2ui/               the protocol and both of its ends
   protocol.ts           createSurface · updateComponents · updateDataModel · deleteSurface · action
   ui.ts                 the catalog as typed builders (what a surface may contain)
@@ -41,9 +42,9 @@ src-processes/          the processes, and where one meets the explorer
     handlers/           actions, triggers, intents, autopilot: what runs in each state
     ui/widgets.ts       its UI elements (A2UI trees built with src/a2ui/ui.ts, no React), which
                         region each goes to, and the workspace layout of its root state
-  packages.ts           the packages a page can open, by its `?process=` query
+  packages.ts           the catalog: the packages the explorer can launch, by key
   main-browser.tsx      the browser-only page: startBrowserExplorer(packageFor(location.search))
-  session.ts            one browser-server session: serveExplorer(ws, packageFor(query))
+  session.ts            one browser-server session: serveExplorer(ws, PACKAGES, query's process)
   main-server.ts        the server: startExplorerServer with that session
 ```
 
@@ -69,15 +70,16 @@ widgets return, and their node type).
    failed rebuild prints the error and keeps the last good build. In server mode a rebuild
    re-imports the session module and closes the open sockets, so every page reloads into a new
    session.
-3. `pnpm test` — 78 headless tests: the dependency rule above, the engine and its layouts, the product-report runs, the explorer driven only by
+3. `pnpm test` — 79 headless tests: the dependency rule above, the engine and its layouts, the product-report runs, the explorer driven only by
    A2UI actions over a `MessageChannel` (including an edit of the report), one full run over a
    real WebSocket.
 4. `pnpm build` writes `dist/process-explorer.html` (browser only, one self-contained file of
    about 1.4 MB: open it directly), and `dist/server.mjs` + `dist/client.html` (browser-server).
    `pnpm start` runs the server on http://localhost:5391/ (`PORT=…`); each page load is a
    session of its own.
-5. `pnpm typecheck`, `pnpm check` (Biome). The browser-server page forwards the query on its
-   socket.
+5. `pnpm typecheck`, `pnpm check` (Biome). The select in place of the title launches another
+   package of the catalog (a new engine at its deepest level). The browser-server page forwards the
+   query on its socket.
 
 The page opens on L2 with the process **loaded paused**: nothing has run yet. Entering the first
 state is the run's first event, **Start**, held like any other (the chart marks the initial arrow
@@ -161,6 +163,10 @@ mode sit at the top right and are kept in the URL (`?theme=violet&dark=1`).
   state is centred the same way after each transition. A long event list scrolls inside its popover,
   at most 30% of the window high, kept between 300 and 450 px (a short glance, not a page), and
   never taller than the room below (or above) its label.
+- **The explorer launches a package; a package does not bring the explorer.** The backend gets
+  the whole catalog and the key to load first, and the Process select swaps the package under the
+  same debugger (its engine stopped, a new one loaded); nothing in `src/` names a package. With a
+  catalog of one the title is plain text.
 - **Only the viewer's concerns live in the shell.** Theme, dark mode and panel sizes are not the
   backend's business; which panels exist is: chart and inspector surfaces are created and deleted
   with the chart layer, and the shell lays out whatever surfaces exist.

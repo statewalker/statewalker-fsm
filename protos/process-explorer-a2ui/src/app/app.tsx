@@ -3,7 +3,7 @@
 // A2UI surface; the debugger keys (F8, F9/F10, Ctrl+F8, Ctrl+R) are sent as actions.
 
 import { Moon, Sun } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
@@ -43,7 +43,19 @@ export function App({ store, channel, disconnected }: { store: SurfaceStore; cha
     () => store.all(),
   );
   const { theme, setTheme, dark, setDark } = useTheme();
-  const send = channel.sendAction;
+  // the launched process goes in the URL (as the theme does), so a reload, the dev server's
+  // included, comes back to it: `?process=` names the package loaded first
+  const send = useCallback(
+    (a: Parameters<ViewChannel["sendAction"]>[0]) => {
+      if (a.action.name === "dbg.process") {
+        const url = new URLSearchParams(location.search);
+        url.set("process", String(a.action.context.value));
+        history.replaceState(null, "", `?${url}`);
+      }
+      channel.sendAction(a);
+    },
+    [channel],
+  );
   const slot = (name: string) => surfaces.find((s) => s.slot === name);
 
   useEffect(() => {

@@ -255,7 +255,8 @@ describe("workspace layout", () => {
     const e = loadProcess(pkg, { layers: { ...APP, autopilot: false } });
     e.pause();
     e.start(pkg.newWorld());
-    const layout = () => (workspaceView({ engine: e, pkg, view: { pace: 0, level: 0, tab: "state", flash: "", toggles: new Map() } }) as { text?: string }).text;
+    const layout = () =>
+      (workspaceView({ engine: e, pkg, processes: [], process: "", view: { pace: 0, level: 0, tab: "state", flash: "", toggles: new Map() } }) as { text?: string }).text;
     e.root!.step(); // Start
     await waitFor(() => leaf(e) === "Pick", "Pick");
     assert.equal(layout(), "root: main");

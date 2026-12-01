@@ -39,6 +39,9 @@ export interface ViewContext {
   engine: ProcessEngine;
   view: ViewState;
   pkg: ProcessPackage;
+  /** The catalog the explorer can launch (key and title), and the key of the loaded package. */
+  processes: { value: string; label: string }[];
+  process: string;
 }
 
 const dbg = (name: string, context?: Record<string, unknown>) => action(`dbg.${name}`, context);
@@ -107,12 +110,16 @@ function breakpointOf(engine: ProcessEngine, run: Run, path: string) {
 
 // ── toolbar ─────────────────────────────────────────────────────────────────────────────────────
 
-export function toolbarView({ engine, view, pkg }: ViewContext): UiNode {
+export function toolbarView({ engine, view, pkg, processes, process }: ViewContext): UiNode {
   return ui.column(
     [
       ui.row(
         [
-          ui.row([ui.text(pkg.title, "title"), ui.badge("PROTOTYPE", "warn", { tooltip: pkg.question })], { gap: "sm", align: "center" }),
+          // with a catalog of several packages the title is the choice of the launched one
+          ui.row([processes.length > 1 ? ui.select(process, processes, dbg("process")) : ui.text(pkg.title, "title"), ui.badge("PROTOTYPE", "warn", { tooltip: pkg.question })], {
+            gap: "sm",
+            align: "center",
+          }),
           ui.row(
             [
               ui.text("Model", "label"),

@@ -11,7 +11,7 @@ import { resolveContext, SurfaceStore } from "../src/a2ui/surface-store";
 import { SurfaceWriter } from "../src/a2ui/surface-writer";
 import { ui } from "../src/a2ui/ui";
 import { openWebSocketPort } from "../src/a2ui/ws-port";
-import { ExplorerBackend } from "../src/core/debugger/explorer-backend";
+import { type Catalog, ExplorerBackend } from "../src/core/debugger/explorer-backend";
 import { serveExplorer } from "../src/server/explorer-socket";
 import { productReport } from "../src-processes/product-report";
 
@@ -60,12 +60,12 @@ describe("surface writer and store", () => {
 });
 
 /** The browser-only wiring: backend and a store standing in for the view, on a MessageChannel. */
-function explorer(layers?: Record<string, boolean>) {
+function explorer(layers?: Record<string, boolean>, catalog: Catalog = { "product-report": productReport }) {
   const { port1, port2 } = new MessageChannel();
   const view = viewChannel(port2);
   const store = new SurfaceStore();
   view.onMessage((m) => store.apply(m));
-  const backend = new ExplorerBackend(productReport, backendChannel(port1), { layers: layers ?? { viz: true, actions: true, triggers: true, ui: true, autopilot: false } });
+  const backend = new ExplorerBackend(catalog, backendChannel(port1), { layers: layers ?? { viz: true, actions: true, triggers: true, ui: true, autopilot: false } });
   const act = (surfaceId: string, name: string, context: Record<string, unknown> = {}) => view.sendAction({ action: { surfaceId, name, context } });
   const components = (surfaceId: string): Component[] => [...(store.get(surfaceId)?.components.values() ?? [])];
   const dispose = () => {
@@ -77,6 +77,18 @@ function explorer(layers?: Record<string, boolean>) {
 }
 
 describe("explorer backend over A2UI", () => {
+  test("the toolbar's Process select launches another package of the catalog", async () => {
+    const x = explorer(undefined, { "product-report": productReport, "product-report-copy": productReport });
+    const select = () => x.components("toolbar").find((c) => c.component === "Select" && (c.options as { value: string }[]).some((o) => o.value === "product-report-copy"));
+    await waitFor(() => select()?.value === "product-report", "the Process select on the first package");
+    const productRoot = x.backend.engine.root;
+    x.act("toolbar", "dbg.process", { value: "product-report-copy" });
+    await waitFor(() => select()?.value === "product-report-copy", "the select on the launched package");
+    assert.notEqual(x.backend.engine.root, productRoot);
+    assert.equal(productRoot?.status, "stopped");
+    x.dispose();
+  });
+
   test("streams one surface per region; every component it sends is in the catalog", async () => {
     const x = explorer();
     await waitFor(() => x.store.all().length === 5, "five surfaces");
@@ -157,7 +169,7 @@ describe("browser-server over a WebSocket", () => {
   test("the server runs a session per socket; the client's store fills and its actions run the process", async () => {
     const wss = new WebSocketServer({ port: 0 });
     const sessions: ExplorerBackend[] = [];
-    wss.on("connection", (ws) => sessions.push(serveExplorer(ws as unknown as WebSocketLike, productReport)));
+    wss.on("connection", (ws) => sessions.push(serveExplorer(ws as unknown as WebSocketLike, { "product-report": productReport })));
     await new Promise((r) => wss.once("listening", r));
     const { port } = wss.address() as { port: number };
     const client = await openWebSocketPort(`ws://127.0.0.1:${port}`, WebSocket as unknown as new (url: string) => WebSocketLike);

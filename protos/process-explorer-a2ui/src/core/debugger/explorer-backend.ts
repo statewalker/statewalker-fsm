@@ -1,11 +1,11 @@
-// PROTOTYPE the explorer backend: loads a process package into the engine, streams the explorer's
+// PROTOTYPE the explorer backend: loads a process package (one of its catalog) into the engine, streams the explorer's
 // screens to the view as A2UI surfaces, and handles the actions the view sends back. It never
 // touches the DOM; everything it knows about the view arrives as an action, everything it shows
 // leaves as a message on the channel.
 //
 //   surfaces   toolbar (top) · debugger (left) · chart (centre) · workspace (bottom) · inspector (right)
 //              chart and inspector exist only while the "Process chart" layer is on.
-//   actions    dbg.*   execution control, selection, breakpoints, layers, model edits
+//   actions    dbg.*   process choice, execution control, selection, breakpoints, layers, model edits
 //              intent  a process widget's control: routed to its mount's intent
 
 import type { BackendChannel } from "../../a2ui/channel";
@@ -16,7 +16,12 @@ import type { ProcessEngine } from "../engine/runtime";
 import type { ProcessPackage } from "../engine/types";
 import { chartView, debuggerView, inspectorView, modelJson, PRESETS, pausedRuns, toolbarView, type ViewContext, type ViewState, workspaceView } from "./views";
 
+/** The packages the explorer can launch, by key (the key is what `?process=` names). */
+export type Catalog = Record<string, ProcessPackage>;
+
 export interface BackendOptions {
+  /** The catalog key loaded first; the catalog's first package when absent or unknown. */
+  process?: string;
   level?: number;
   /** Start the process (paused) as soon as it is loaded. */
   autostart?: boolean;
@@ -39,12 +44,14 @@ export class ExplorerBackend {
   private timer?: ReturnType<typeof setTimeout>;
   private offEngine?: () => void;
   private offActions: () => void;
+  private process: string;
 
   constructor(
-    private pkg: ProcessPackage,
+    private catalog: Catalog,
     channel: BackendChannel,
     private options: BackendOptions = {},
   ) {
+    this.process = options.process && catalog[options.process] ? options.process : Object.keys(catalog)[0];
     this.send = channel.send;
     // Opening state: the app's layers on (no chart), the process loaded paused, as a debugger
     // loads a program: Resume (F8) runs it.
@@ -53,7 +60,19 @@ export class ExplorerBackend {
     this.debugger = new SurfaceWriter(this.send, "debugger", "left", "Debugger");
     this.workspace = new SurfaceWriter(this.send, "workspace", "bottom", "Process UI");
     this.offActions = channel.onAction((a) => this.onAction(a));
-    this.load(options.level ?? pkg.levels.length - 1);
+    this.load(options.level ?? this.pkg.levels.length - 1);
+  }
+
+  private get pkg(): ProcessPackage {
+    return this.catalog[this.process];
+  }
+
+  /** Launch another package of the catalog: a new engine at its deepest level, the view's choices kept. */
+  launch(process: string) {
+    if (!this.catalog[process] || process === this.process) return;
+    this.process = process;
+    this.view.toggles.clear();
+    this.load(this.pkg.levels.length - 1);
   }
 
   dispose() {
@@ -64,7 +83,8 @@ export class ExplorerBackend {
   }
 
   private ctx(): ViewContext {
-    return { engine: this.engine, view: this.view, pkg: this.pkg };
+    const processes = Object.entries(this.catalog).map(([value, p]) => ({ value, label: p.title }));
+    return { engine: this.engine, view: this.view, pkg: this.pkg, processes, process: this.process };
   }
 
   load(level: number) {
@@ -149,6 +169,9 @@ export class ExplorerBackend {
     switch (name) {
       case "intent":
         return this.intent(c);
+      case "dbg.process":
+        this.launch(str(c.value));
+        break;
       case "dbg.level":
         if (c.value) this.load(Number(c.value));
         break;
