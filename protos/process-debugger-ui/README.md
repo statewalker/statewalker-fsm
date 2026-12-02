@@ -94,6 +94,20 @@ spawn different processes, and the track tree differs from run to run.
   executes it again with the autopilot off: a replay layer performs the logged decisions in the
   same states and visits, and the header says whether every instance took the same events
   ("✓ reproduces …") or where it first differed.
+- **The process's own UI, in a window.** An execution starts with the package's UI layer off: the
+  process runs without its widgets. **UI layer off/on** in the header switches it: on, the
+  engine mounts the widgets of the active states (at once, mid-run too) and a popup opens; off, they
+  are taken down and the popup closes. The popup (this page with `?view=process-ui`; any tab opened
+  at that address by hand works the same, and shows "UI layer is off" while it is) shows what
+  the process shows its user: the widgets the package's UI layer mounted for the focused instance
+  and its ancestors, laid out as process-explorer-a2ui lays them out. It is A2UI end to end: the
+  debugger page renders the widgets as an A2UI surface (a2ui's `workspaceView` and `SurfaceWriter`)
+  and broadcasts it on a same-origin BroadcastChannel; the window holds only a2ui's renderer (its
+  shadcn catalog) and sends each control back as an `intent` action, which goes to the widget's
+  mount. Either side may load first or reload: the window says it is ready, the debugger page says
+  hello, and the whole surface is sent again. A decision taken there is logged as the autopilot's are, so Re-run replays
+  it. The window follows the run select and the focused instance (pick a worker to see its own
+  widget); the autopilot is left as it is, so with it off the window is where the user acts.
 - **A combined sub-process state is the child definition, not one instance.** Its breakpoint is set
   on that definition, so it stops in every instance of it ("break on entry (every Extract
   section)"); to look at one instance, pick it under "spawned processes".
@@ -163,6 +177,15 @@ only while it is on the active path (or picked), and the chart scrolls to the to
   `node_modules`, e.g. `@statewalker/fsm`). Its files' `@/…` imports mean its own `src/`: the
   bundler, Vitest and `tsconfig.json` each resolve them that way. Move either project, or skip
   `pnpm install` there, and the build fails with an unresolved import.
+- **The process UI window shows the engine now, not the playhead.** Stepping back through what is
+  recorded does not change it, and a recorded run or a saved log has no window content (there is no
+  engine). Reloading the debugger page loses its executions, so the window then says there is none.
+- **Every process UI window shows the same surface**, and two debugger tabs would both answer it:
+  the channel is per origin, not per page. Keep one debugger tab.
+- **One React for both projects.** a2ui's renderer and its dependencies would otherwise bring their
+  own React: the bundler resolves `react`/`react-dom` from this project for every file, and
+  `tsconfig.json` maps their types the same way. Tailwind scans a2ui's `src/a2ui` and
+  `src/components` (`@source` in `styles.css`), whose classes the popup uses.
 - **Watch and console expressions run as JavaScript**, with the top-level keys of the process data
   in scope.
 
@@ -175,13 +198,15 @@ src/multi/        model.ts (multi-process runs: instances, merged steps, snapsho
                   hfsm.ts (an HFSM config level → a run with no steps)
 src/live/         catalog.ts (process-explorer-a2ui packages, their levels as descriptions),
                   execution.ts (the package engine, recorded), log.ts (log lines, run builder,
-                  comparison), store.ts (runs/ through the dev server)
+                  comparison), store.ts (runs/ through the dev server), process-ui.ts (the process
+                  UI as an A2UI surface on a port), process-ui-window.ts (the window's channel)
 src/chart/        layout.ts (nested chart layout, edge routing), state-chart.tsx (SVG renderer)
 src/debugger/     session.ts (commands, breakpoints, stack), panels.tsx (watch, breakpoints,
                   call stack, console for A and B), ui.tsx (actor colours, value tree, debug keys)
 src/variants/     a-ide, b-devtools, c-time-travel, d-canvas, e-timeline, f-flame (+ f-flame-tracks,
                   f-state-view, f-execution)
-src/app/          main.tsx (the switcher), index.html
+src/app/          main.tsx (the switcher, or the process UI window), process-ui-view.tsx (the
+                  window: a2ui's renderer on the channel), index.html
 scripts/          bundle.mjs (Rolldown + Tailwind CLI, inlined into one page; `@/…` resolved per
                   project), dev.mjs (also keeps runs/), build.mjs
 ```

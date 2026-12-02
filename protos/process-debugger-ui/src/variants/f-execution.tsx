@@ -2,12 +2,13 @@
 // process descriptions), executing a description with its package's engine, re-executing a log,
 // and, in the debug panel, the events the paused engine holds and the ones a debugger may force.
 
-import { CirclePlay, RefreshCw, Square } from "lucide-react";
+import { AppWindow, CirclePlay, RefreshCw, Square } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
 import { DEFINITIONS, packageOf } from "@/live/catalog";
 import { Execution } from "@/live/execution";
 import { compareLogs, type LogLine, type RunLine, runFromLog } from "@/live/log";
+import { closeProcessUi, followProcessUi, openProcessUi } from "@/live/process-ui-window";
 import { listLogs, loadLog, logName, saveLog } from "@/live/store";
 import { RUNS } from "@/multi/product-report-runs";
 import { type MultiSession, useMulti } from "@/multi/session";
@@ -148,6 +149,9 @@ export function ExecutionBar({ session }: { session: MultiSession }) {
   const [pace, setPace] = useState(150);
   const exec = executions.get(run.id);
   const lines = logLines.get(run.id);
+  const focus = session.focus();
+  // the process UI window, when open, shows this execution's widgets for the focused instance
+  useEffect(() => followProcessUi(exec, focus), [exec, focus]);
   const btn = "flex h-7 items-center gap-1 rounded border px-2 hover:bg-accent";
 
   if (run.id.startsWith("def:"))
@@ -172,8 +176,28 @@ export function ExecutionBar({ session }: { session: MultiSession }) {
   if (!lines) return null;
   const live = exec && !exec.ended;
   const autopilotOn = Boolean(exec?.engine.layer("autopilot")?.enabled);
+  const uiOn = Boolean(exec?.engine.layer("ui")?.enabled);
   return (
     <div className="flex min-w-0 items-center gap-2">
+      {exec && (
+        <button
+          type="button"
+          aria-pressed={uiOn}
+          className={cn(btn, uiOn && "border-sky-600 bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300")}
+          title={
+            uiOn
+              ? "UI layer on: the process's widgets for the focused process are in the Process UI window. Click to switch the layer off and close the window."
+              : "Activate the UI layer: the process mounts its widgets, shown in a separate window, where a decision acts on the run (and is logged)"
+          }
+          onClick={() => {
+            exec.setUi(!uiOn);
+            if (uiOn) closeProcessUi();
+            else openProcessUi();
+          }}
+        >
+          <AppWindow className="size-3.5" /> UI layer {uiOn ? "on" : "off"}
+        </button>
+      )}
       {live ? (
         <>
           <span className="flex items-center gap-1 font-medium text-red-600">

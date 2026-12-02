@@ -14,6 +14,7 @@ import { TimeTravelVariant } from "@/variants/c-time-travel";
 import { CanvasVariant } from "@/variants/d-canvas";
 import { TimelineVariant } from "@/variants/e-timeline";
 import { FlameVariant } from "@/variants/f-flame";
+import { mountProcessUi } from "./process-ui-view";
 
 export type VariantProps = { session: DebugSession };
 
@@ -92,4 +93,7 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root") as HTMLElement).render(<App />);
+const root = createRoot(document.getElementById("root") as HTMLElement);
+// the same page, opened by variant F as its process UI window
+if (new URLSearchParams(location.search).get("view") === "process-ui") mountProcessUi(root);
+else root.render(<App />);

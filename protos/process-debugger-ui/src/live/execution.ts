@@ -25,6 +25,8 @@ export interface ExecutionOptions {
   /** the debugger definitions of that level (see hfsm.ts) */
   defs: Record<string, ProcessNode>;
   autopilot: boolean;
+  /** the UI layer: widgets mounted for the process UI window (off until the debugger activates it) */
+  ui?: boolean;
   /** ms per unit of fake work; 0 runs as fast as the engine goes */
   pace: number;
   /** a log to execute again: its actions replace the autopilot */
@@ -71,10 +73,12 @@ export class Execution {
     const h = pkg.handlers;
     const config = pkg.levels[level];
     this.builder = new RunBuilder(`exec:${options.name}`, `${replay ? "Re-run" : "Execution"} · ${options.name}`, options.defs, config.root.key);
+    const uiLayer = createUiLayer({ ui: h.ui, intents: h.intents });
+    uiLayer.enabled = options.ui ?? false;
     const layers: Layer[] = [
       createActionsLayer(h.actions(pkg.createServices({ delay: (units: number) => sleep(pace * units) }))),
       createTriggersLayer(h.triggers),
-      createUiLayer({ ui: h.ui, intents: h.intents }),
+      uiLayer,
       createAutopilotLayer({ script: h.autopilot, intents: h.intents, delay: () => sleep(pace * 3), enabled: options.autopilot && !replay }),
     ];
     if (replay) layers.push(this.replayLayer(replay.lines.filter((l): l is ActionLine => l.type === "action")));
@@ -161,6 +165,11 @@ export class Execution {
     this.emit({ type: "autopilot", at: this.now(), on });
     this.changed();
   };
+  /** Mount the process's widgets (for the process UI window), or take them down. */
+  setUi = (on: boolean) => {
+    this.engine.setLayer("ui", on);
+    this.changed();
+  };
   stop = () => {
     this.engine.stopAll();
     this.end("stopped");
@@ -169,6 +178,10 @@ export class Execution {
   /** Events proposed and held by the paused engine. */
   held(): Held[] {
     return [...this.engine.runs.values()].flatMap((r) => r.pending.map((p) => ({ instance: this.ids.get(r) ?? r.id, event: p.event || "start", by: p.by })));
+  }
+  /** The engine run behind an instance id. */
+  engineRun(instance: string): EngineRun | undefined {
+    return this.byId.get(instance);
   }
   /** Events the instance's current states can take (to force one). */
   candidates(instance: string): string[] {

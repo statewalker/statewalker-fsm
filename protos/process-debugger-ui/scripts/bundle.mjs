@@ -18,6 +18,15 @@ const atAlias = {
   },
 };
 
+/** One React: the sibling's files (its renderer, its packages' dependencies) use this project's copy. */
+const oneReact = {
+  name: "one-react",
+  resolveId(source, importer) {
+    if (!/^(react|react-dom|scheduler)(\/|$)/.test(source) || !importer || importer.startsWith(`${root}src/`)) return null;
+    return this.resolve(source, `${root}src/app/main.tsx`, { skipSelf: true });
+  },
+};
+
 /** shadcn's radix parts start with "use client"; meaningless in this bundle. */
 const onLog = (level, log, handler) => log.code !== "MODULE_LEVEL_DIRECTIVE" && handler(level, log);
 
@@ -26,7 +35,7 @@ export async function bundlePage({ dev = false } = {}) {
   const bundle = await build({
     input: `${root}src/app/main.tsx`,
     platform: "browser",
-    plugins: [atAlias],
+    plugins: [atAlias, oneReact],
     transform: { define: { "process.env.NODE_ENV": dev ? '"development"' : '"production"' } },
     output: { format: "iife", minify: !dev },
     write: false,
