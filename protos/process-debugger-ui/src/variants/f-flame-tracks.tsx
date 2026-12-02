@@ -1,7 +1,8 @@
-// PROTOTYPE flame tracks of variant F. One track per process instance, in a tree on the left:
-// a child process is a track under its parent, spawned (dashed connector) from the parent state
-// that waits for it. Inside a track every state is a block, nested states stacked below their
-// parent like call frames. Only what has happened up to the playhead is drawn, so tracks appear as
+// PROTOTYPE flame tracks of variant F. On the left a tree of processes and their states, one track
+// per row (see multi/track-rows.ts): a closed process or state is one track with every state below
+// it as a block, nested states stacked below their parent like call frames; opening it gives each
+// sub-state its own row. A child process is a row under its parent process, or under the state
+// that spawned it (dashed connector) when that state is open. Only what has happened up to the playhead is drawn, so tracks appear as
 // the run spawns them ("ghost the future" shows the whole recording faded).
 // Navigation as in Chrome DevTools flame charts: wheel = zoom around the pointer, drag = pan,
 // Shift+wheel = scroll the tracks, horizontal swipe = pan, W/S zoom, A/D pan.
@@ -10,8 +11,9 @@ import { ChevronDown, ChevronRight, CircleCheck, CircleDot, Circle as CircleIcon
 import { type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ACTOR_CLASS, ACTOR_FILL, fmtMs } from "@/debugger/ui";
 import { cn } from "@/lib/utils";
-import { type Instance, instanceTree, type Run } from "@/multi/model";
+import type { Instance } from "@/multi/model";
 import { type MultiSession, useMulti } from "@/multi/session";
+import { spansOf, type TrackRow, trackRows } from "@/multi/track-rows";
 import { findNode } from "@/process/model";
 
 export type Scale = "time" | "events";
@@ -21,39 +23,6 @@ const ROW = 20;
 const MARKS = 8; // the event marks strip on top of each track
 const TRACK_PAD = 6;
 const HEADER_H = 40;
-
-interface Span {
-  inst: string;
-  key: string;
-  depth: number;
-  from: number;
-  /** the step that left it; undefined = still active at the end of the run */
-  to?: number;
-}
-
-function spansOf(run: Run): Span[] {
-  const out: Span[] = [];
-  const open = new Map<string, Span>(); // `${inst}|${depth}`
-  for (const s of run.steps) {
-    for (let d = s.to.length; d < 8; d++) {
-      const sp = open.get(`${s.instance}|${d}`);
-      if (sp) {
-        sp.to = s.index;
-        open.delete(`${s.instance}|${d}`);
-      }
-    }
-    s.to.forEach((key, depth) => {
-      const id = `${s.instance}|${depth}`;
-      const sp = open.get(id);
-      if (sp && sp.key === key && !s.entered.includes(key)) return;
-      if (sp) sp.to = s.index;
-      const next: Span = { inst: s.instance, key, depth, from: s.index };
-      open.set(id, next);
-      out.push(next);
-    });
-  }
-  return out;
-}
 
 /** "Nice" tick step for a span of `range` units. */
 function tickStep(range: number, scale: Scale) {
@@ -69,7 +38,8 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
   const unit = (i: number) => (i < 0 ? 0 : scale === "time" ? steps[i].at : i);
   const total = Math.max(scale === "time" ? run.duration : steps.length - 1, 1);
   const [view, setView] = useState({ start: -total * 0.01, end: total * 1.01 });
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  /** the open rows of the tree: process ids, `instance|a/b` for states */
+  const [open, setOpen] = useState<Set<string>>(new Set());
   const [width, setWidth] = useState(800);
   const scroller = useRef<HTMLDivElement>(null);
   const chartArea = useRef<HTMLDivElement>(null);
@@ -150,23 +120,25 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
 
   // ── layout of the tracks ──
   const spans = useMemo(() => spansOf(run), [run]);
-  const rowsOf = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const sp of spans) m.set(sp.inst, Math.max(m.get(sp.inst) ?? 1, sp.depth + 1));
-    return m;
-  }, [spans]);
   const visible = (i: Instance) => ghost || session.alive(i);
-  const tree = instanceTree(run, visible);
-  const hiddenBy = (i: Instance): boolean => !!i.parent && (collapsed.has(i.parent) || hiddenBy(run.instances[i.parent]));
-  const tracks: { inst: Instance; depth: number; top: number; h: number; hasKids: boolean }[] = [];
+  const rows = trackRows(run, spans, open, (sp) => ghost || sp.from <= cursor, visible);
+  const tracks: (TrackRow & { top: number; h: number; marks: number })[] = [];
   let y = 0;
-  for (const { inst, depth } of tree) {
-    if (hiddenBy(inst)) continue;
-    const h = MARKS + (rowsOf.get(inst.id) ?? 1) * ROW + TRACK_PAD;
-    tracks.push({ inst, depth, top: y, h, hasKids: tree.some((t) => t.inst.parent === inst.id) });
+  for (const r of rows) {
+    const marks = r.kind === "process" ? MARKS : 0;
+    const h = marks + r.lines * ROW + (r.kind === "process" ? TRACK_PAD : 2);
+    tracks.push({ ...r, top: y, h, marks });
     y += h;
   }
-  const trackOf = new Map(tracks.map((t) => [t.inst.id, t]));
+  /** a process's own row: its event marks and the playhead label go there */
+  const trackOf = new Map(tracks.filter((t) => t.kind === "process").map((t) => [t.inst.id, t]));
+  const blocks = tracks.flatMap((t) => t.blocks.map((b) => ({ span: b.span, top: t.top + t.marks + b.line * ROW })));
+  const toggle = (id: string) =>
+    setOpen((o) => {
+      const n = new Set(o);
+      n.has(id) ? n.delete(id) : n.add(id);
+      return n;
+    });
   const height = y;
   const snap = session.snapshot();
   const playX = px(unit(cursor));
@@ -201,7 +173,7 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
       {/* header: ruler + every event of the run */}
       <div className="sticky top-0 z-20 flex border-b bg-background" style={{ height: HEADER_H }}>
         <div className="flex shrink-0 items-end border-r bg-muted/30 px-2 pb-1 text-[11px] text-muted-foreground" style={{ width: TREE_W }}>
-          processes · {tracks.length} tracks
+          processes and states · {tracks.length} tracks
         </div>
         <div ref={chartArea} className="relative min-w-0 flex-1 overflow-hidden">
           <button
@@ -240,37 +212,48 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
 
       {/* body */}
       <div className="relative" style={{ height }}>
-        {/* tree */}
+        {/* tree: processes, their states when open, sub-processes */}
         {tracks.map((t) => {
           const def = run.defs[t.inst.def];
+          const node = t.kind === "state" ? findNode(def, t.path.at(-1) as string) : undefined;
+          const picked = t.kind === "state" && t.inst.id === focus && selectedPath?.join("/") === t.path.join("/");
+          const what = t.kind === "process" ? "its states" : "its sub-states and the processes it spawned";
           return (
             <div
-              key={t.inst.id}
-              className={cn("absolute left-0 flex items-start gap-1 border-r border-b bg-background px-1 pt-1 text-xs hover:bg-accent", t.inst.id === focus && "bg-sky-500/10")}
-              style={{ top: t.top, height: t.h, width: TREE_W, paddingLeft: 4 + t.depth * 14 }}
+              key={t.id}
+              className={cn(
+                "absolute left-0 flex items-start gap-1 border-r border-b bg-background px-1 pt-0.5 text-xs hover:bg-accent",
+                t.kind === "process" && t.inst.id === focus && "bg-sky-500/10",
+                picked && "bg-sky-500/15",
+              )}
+              style={{ top: t.top, height: t.h, width: TREE_W, paddingLeft: 4 + t.depth * 12 }}
             >
               <button
                 type="button"
-                title={collapsed.has(t.inst.id) ? "show child processes" : "hide child processes"}
-                className={cn("mt-0.5 rounded hover:bg-muted", !t.hasKids && "invisible")}
-                onClick={() =>
-                  setCollapsed((c) => {
-                    const n = new Set(c);
-                    n.has(t.inst.id) ? n.delete(t.inst.id) : n.add(t.inst.id);
-                    return n;
-                  })
-                }
+                title={t.open ? `close: ${what} back on one track` : `open: ${what}, each on its own track`}
+                className={cn("mt-0.5 rounded hover:bg-muted", !t.expandable && "invisible")}
+                onClick={() => toggle(t.id)}
               >
-                {collapsed.has(t.inst.id) ? <ChevronRight className="size-3" /> : <ChevronDown className="size-3" />}
+                {t.open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
               </button>
-              <button type="button" onClick={() => session.pin(t.inst.id)} className="flex min-w-0 flex-1 items-start gap-1 text-left">
-                <span className="mt-0.5">{status(t.inst)}</span>
-                <span className="min-w-0">
-                  <span className={cn("block truncate font-medium", t.inst.id === focus && "text-sky-700 dark:text-sky-300")}>{def.label}</span>
-                  {t.inst.item && <span className="block truncate font-mono text-[10px] text-muted-foreground">{t.inst.item}</span>}
-                </span>
-                {t.inst.id === pinned && <span className="mt-0.5 ml-auto text-[9px] text-sky-600 uppercase">pinned</span>}
-              </button>
+              {t.kind === "process" ? (
+                <button type="button" onClick={() => session.pin(t.inst.id)} className="flex min-w-0 flex-1 items-start gap-1 text-left">
+                  <span className="mt-0.5">{status(t.inst)}</span>
+                  <span className="min-w-0">
+                    <span className={cn("block truncate font-medium", t.inst.id === focus && "text-sky-700 dark:text-sky-300")}>{def.label}</span>
+                    {t.inst.item && <span className="block truncate font-mono text-[10px] text-muted-foreground">{t.inst.item}</span>}
+                  </span>
+                  {t.inst.id === pinned && <span className="mt-0.5 ml-auto text-[9px] text-sky-600 uppercase">pinned</span>}
+                </button>
+              ) : (
+                <button type="button" onClick={() => session.select(t.inst.id, t.path)} className="flex min-w-0 flex-1 items-center gap-1 text-left leading-4">
+                  <span className={cn("size-2 shrink-0 rounded-sm border", ACTOR_CLASS[node?.actor ?? "system"])} />
+                  {node?.spawns && <GitFork className="size-3 shrink-0 text-violet-500" />}
+                  <span className={cn("truncate", (snap.paths[t.inst.id] ?? []).join("/").startsWith(t.path.join("/")) && session.alive(t.inst) && "font-semibold")}>
+                    {node?.label ?? t.path.at(-1)}
+                  </span>
+                </button>
+              )}
             </div>
           );
         })}
@@ -278,15 +261,36 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
         {/* chart */}
         <div className="absolute top-0 right-0 bottom-0 overflow-hidden" style={{ left: TREE_W }}>
           {tracks.map((t) => (
-            <div key={t.inst.id} className={cn("absolute inset-x-0 border-b", t.inst.id === focus && "bg-sky-500/5")} style={{ top: t.top, height: t.h }} />
+            <div
+              key={t.id}
+              className={cn("absolute inset-x-0 border-b", t.kind === "state" && "border-dashed border-border/60", t.kind === "process" && t.inst.id === focus && "bg-sky-500/5")}
+              style={{ top: t.top, height: t.h }}
+            />
           ))}
+          {/* an open process: its lifetime on its own row, its states on the rows below */}
+          {tracks.map((t) => {
+            if (t.kind !== "process" || !t.open || !(ghost || session.alive(t.inst))) return null;
+            const from = Math.max(t.inst.spawnedAt, 0);
+            const ended = cursor >= t.inst.endedAt && (snap.paths[t.inst.id]?.length ?? 0) === 0;
+            const left = px(unit(from));
+            const right = px(unit(ghost || ended ? t.inst.endedAt : cursor));
+            return (
+              <div
+                key={`life-${t.id}`}
+                className="pointer-events-none absolute h-1.5 rounded-full bg-muted-foreground/30"
+                style={{ left, width: Math.max(right - left, 2), top: t.top + t.marks + ROW / 2 - 3 }}
+              />
+            );
+          })}
           {/* spawn connectors: from the spawning state's block down to the child's track */}
           {tracks.map((t) => {
             const inst = t.inst;
             const parent = inst.parent ? trackOf.get(inst.parent) : undefined;
-            if (!parent || !inst.spawnedIn) return null;
-            const pDepth = Math.max(0, (run.snapshots[inst.spawnedAt].paths[inst.parent as string] ?? []).indexOf(inst.spawnedIn));
-            const y1 = parent.top + MARKS + (pDepth + 1) * ROW;
+            if (t.kind !== "process" || !parent || !inst.spawnedIn) return null;
+            const from = blocks.find(
+              (b) => b.span.inst === inst.parent && b.span.key === inst.spawnedIn && b.span.from <= inst.spawnedAt && (b.span.to === undefined || b.span.to >= inst.spawnedAt),
+            );
+            const y1 = from ? from.top + ROW : parent.top + parent.marks;
             const x = px(unit(inst.spawnedAt));
             const future = inst.spawnedAt > cursor;
             return (
@@ -309,9 +313,7 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
             );
           })}
           {/* state blocks */}
-          {spans.map((sp) => {
-            const t = trackOf.get(sp.inst);
-            if (!t) return null;
+          {blocks.map(({ span: sp, top }) => {
             if (!ghost && sp.from > cursor) return null;
             const inst = run.instances[sp.inst];
             const def = run.defs[inst.def];
@@ -330,7 +332,7 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
                 key={`${sp.inst}|${sp.depth}|${sp.from}`}
                 onClick={() => {
                   if (wasDrag()) return;
-                  session.select(sp.inst, (run.snapshots[sp.from].paths[sp.inst] ?? []).slice(0, sp.depth + 1));
+                  session.select(sp.inst, sp.path);
                 }}
                 onDoubleClick={() => session.jumpTo(sp.from)}
                 title={`${def.label}${inst.item ? ` ${inst.item}` : ""} › ${node?.label ?? sp.key} · #${sp.from}${sp.to !== undefined ? `–#${sp.to} · ${fmtMs(steps[sp.to].at - steps[sp.from].at)}` : " · running"} · double-click: jump to its entry`}
@@ -343,7 +345,7 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
                   bp && "border-l-[3px] border-l-red-500",
                   selected && "outline-2 outline-sky-500",
                 )}
-                style={{ left, width: w, top: t.top + MARKS + sp.depth * ROW + 1, height: ROW - 2 }}
+                style={{ left, width: w, top: top + 1, height: ROW - 2 }}
               >
                 {node?.spawns && <GitFork className="mr-0.5 inline size-3 align-[-2px] text-violet-500" />}
                 {node?.label ?? sp.key}

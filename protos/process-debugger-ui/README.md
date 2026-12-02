@@ -54,9 +54,13 @@ audit spawns one `FactCheck` per flagged claim). The children run in parallel; t
 waits for all of them. Three recorded runs (the select in the header) take different paths, so they
 spawn different processes, and the track tree differs from run to run.
 
-- **Tracks.** One per process instance, children under their parent in the tree; each state is a
-  block, nested states stacked below their parent like call frames; a dashed connector runs from
-  the spawning block to the child's track. Only what happened up to the playhead is drawn: tracks
+- **Tracks.** The left panel is a tree of processes and their states, one track per row. A closed
+  process or state is one track: every state below it is a block, nested states stacked below
+  their parent like call frames. Opening it gives each sub-state its own row (an open state keeps
+  only its own block; an open process shows its lifetime). Sub-processes are always rows under
+  their parent process, and under the state that spawned them when that state is open (a
+  spawning state opens into the processes it spawned); a dashed connector runs from the spawning
+  block to the child's track. Clicking a state row picks the state. Only what happened up to the playhead is drawn: tracks
   appear when their process is spawned. "Ghost the future" draws the whole recording, faded.
 - **Navigation, as in DevTools flame charts.** Wheel zooms around the pointer, drag pans, Shift+wheel
   scrolls the tracks, a horizontal swipe pans, W/S zoom and A/D pan. "Wall time" or "per event"
@@ -194,6 +198,7 @@ only while it is on the active path (or picked), and the chart scrolls to the to
 ```
 src/process/      model.ts (process tree, recorded steps), product-report.ts (the sample + its run)
 src/multi/        model.ts (multi-process runs: instances, merged steps, snapshots),
+                  track-rows.ts (the rows of F's tracks: processes and states, open or closed),
                   product-report-runs.ts (4 process definitions, 3 scenario runs), session.ts (F's session),
                   hfsm.ts (an HFSM config level → a run with no steps)
 src/live/         catalog.ts (process-explorer-a2ui packages, their levels as descriptions),
