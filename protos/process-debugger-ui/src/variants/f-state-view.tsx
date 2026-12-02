@@ -6,7 +6,7 @@
 //          stack is the bold chain from the root down.
 //   right  the picked state: what it is, its status and visits in each instance it covers, its
 //          breakpoint, goal, events (with why each fires) and spawned processes; below, the chart of
-//          its sub-states (a leaf has none, and says so). Clicking a state on the chart picks it.
+//          its sub-states (a leaf has none: no chart). Clicking a state on the chart picks it.
 // Recorded runs and process descriptions (an HFSM config with no run) are explored the same way.
 // A pick is an instance plus a path through its expanded definition: a path may pass a spawning
 // state and continue in the sub-process, where it covers every instance spawned there.
@@ -395,8 +395,8 @@ function StateInfo({ session, pick }: { session: MultiSession; pick: Pick }) {
 function SubStateChart({ session, pick }: { session: MultiSession; pick: Pick }) {
   const { breakpoints } = useMulti(session);
   const { run, cursor, snap, alive, spawnedIn } = useHelpers(session);
-  const end = resolvePath(run, alive, pick.instance, pick.path);
-  const containerPath = end.node.children?.length ? pick.path : pick.path.slice(0, -1);
+  // shown only for a state with sub-states: StateView leaves the panel out for a leaf
+  const containerPath = pick.path;
   // the container's sub-states live in these instances (the spawned ones, for a spawning state)
   const scope = resolvePath(run, alive, pick.instance, containerPath, true);
   const container = scope.node;
@@ -407,25 +407,28 @@ function SubStateChart({ session, pick }: { session: MultiSession; pick: Pick })
     for (let i = 0; i <= cursor; i++) if (ids.has(run.steps[i].instance)) for (const k of run.steps[i].entered) m.set(k, (m.get(k) ?? 0) + 1);
     return m;
   }, [run, cursor, scopeKey]);
+  // times each sub-state transition was taken: a step that left `from` by `event`; an entry arrow,
+  // each time the container was entered (a process root or a spawned process: when its instance started)
+  const rootLike = container.spawns !== undefined || run.defs[scope.def]?.key === container.key;
+  const taken = useMemo(() => {
+    const ids = new Set(scopeKey.split(","));
+    const m = new Map<string, number>();
+    let entries = 0;
+    for (let i = 0; i <= cursor; i++) {
+      const st = run.steps[i];
+      if (!ids.has(st.instance)) continue;
+      for (const k of st.exited) m.set(`${k}|${st.event}`, (m.get(`${k}|${st.event}`) ?? 0) + 1);
+      if (rootLike ? st.from.length === 0 && st.to.length > 0 : st.entered.includes(container.key)) entries++;
+    }
+    for (const [from, event] of container.transitions ?? []) if (from === "") m.set(`|${event}`, entries);
+    return m;
+  }, [run, cursor, scopeKey, container, rootLike]);
   const expand = useMemo(() => (n: ProcessNode) => n.key === container.key, [container.key]);
   const ids = new Set(scope.instances.map((i) => i.id));
   const step = cursor >= 0 ? run.steps[cursor] : undefined;
   const active = [...new Set(scope.instances.flatMap((i) => snap.paths[i.id] ?? []))];
   const bps = new Set(breakpoints.filter((b) => b.kind === "state" && b.def === scope.def && b.enabled).map((b) => b.target));
-  const leaf = containerPath !== pick.path;
   const many = scope.instances.length !== 1;
-
-  if (leaf)
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
-        <p>
-          <span className="font-medium text-foreground">{end.node.label}</span> is a leaf state: it has no sub-states.
-        </p>
-        <button type="button" className="text-sky-600 hover:underline" onClick={() => session.select(pick.instance, containerPath)}>
-          ↑ show {container.label} and its sub-states
-        </button>
-      </div>
-    );
 
   return (
     <div className="flex h-full flex-col">
@@ -439,6 +442,7 @@ function SubStateChart({ session, pick }: { session: MultiSession; pick: Pick })
           activePath={active}
           last={step && ids.has(step.instance) ? { exited: step.exited, event: step.event } : undefined}
           visits={visits}
+          taken={taken}
           breakpoints={bps}
           selected={pick.path.at(-1)}
           expand={expand}
@@ -462,6 +466,8 @@ function SubStateChart({ session, pick }: { session: MultiSession; pick: Pick })
 export function StateView({ session }: { session: MultiSession }) {
   const { pinned } = useMulti(session);
   const pick = picked(session);
+  // a leaf has no sub-states: no chart panel, its info takes the whole height
+  const subStates = (resolvePath(session.run, (i) => session.alive(i), pick.instance, pick.path).node.children ?? []).length > 0;
   return (
     <ResizablePanelGroup orientation="horizontal">
       <ResizablePanel defaultSize="38%" minSize="20%">
@@ -482,15 +488,19 @@ export function StateView({ session }: { session: MultiSession }) {
       <ResizableHandle />
       <ResizablePanel minSize="30%">
         <ResizablePanelGroup orientation="vertical">
-          <ResizablePanel defaultSize="38%" minSize="15%">
+          <ResizablePanel id="info" defaultSize="38%" minSize="15%">
             <div className="h-full overflow-auto p-2">
               <StateInfo session={session} pick={pick} />
             </div>
           </ResizablePanel>
-          <ResizableHandle />
-          <ResizablePanel minSize="25%">
-            <SubStateChart session={session} pick={pick} />
-          </ResizablePanel>
+          {subStates && (
+            <>
+              <ResizableHandle />
+              <ResizablePanel id="chart" minSize="25%">
+                <SubStateChart session={session} pick={pick} />
+              </ResizablePanel>
+            </>
+          )}
         </ResizablePanelGroup>
       </ResizablePanel>
     </ResizablePanelGroup>

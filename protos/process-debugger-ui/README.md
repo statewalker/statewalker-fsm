@@ -70,8 +70,8 @@ spawn different processes, and the track tree differs from run to run.
   with its status and visits per instance (click to jump), breakpoint and condition, the events it
   can fire (with the source, trigger and condition a description gives them), its goal, the
   processes it spawned and what changed in it; below, the chart of its sub-states, with a token
-  for each active instance. A leaf has none: the chart panel says so and offers its parent, rather
-  than drawing the parent's chart, which read as the leaf's own sub-states. Clicking a state on
+  for each active instance. A leaf has none, so it has no chart panel: its info takes the whole
+  height (a parent's chart in its place read as the leaf's own sub-states). Clicking a state on
   the chart picks it in the tree.
 - **Real process descriptions, without a run.** The select also lists the HFSM levels of the
   process-explorer-a2ui packages (product report L0–L2), read in place from
@@ -112,36 +112,32 @@ spawn different processes, and the track tree differs from run to run.
 ## The state chart: which side an arrow takes
 
 The chart of variant F is SVG in the look of variant D; the State view shows one level of it
-(the picked state's sub-states), but the layout nests to any depth. A composite stacks its children top to
-bottom in declaration order, which is taken as the main flow. Transitions are routed by where they
-go, so the main flow reads straight down and the exceptions are visible at a glance:
+(the picked state's sub-states), but the layout nests to any depth. A composite lines its children
+up left to right in declaration order, on one axis, which is taken as the main flow. Transitions
+are routed by where they go, so the main flow reads straight across and the exceptions are
+visible at a glance:
 
 ```
-             ●                         next      → straight arrow down the gap
-             │ start                   shortcut  → a lane on the RIGHT (later state, early exit)
-       ┌─────▼──────┐                  back link → a lane on the LEFT (earlier state, itself)
-       │ Retrieve   ├───┐ passagesFound
-       └─────┬──────┘   │
-             │ sourcesThin
-       ┌─────▼──────┐   │
-       │ Fill gap   ├───┼───┐ sectionSkipped
-       └─────┬──────┘   │   │
-             │ gapFilled│   │
-       ┌─────▼──────┐   │   │
-   ┌──►│ Write      │◄──┘   │
-   │   └─────┬──────┘       │
-   │         │ sectionWritten
-   │   ┌─────▼──────┐       │
-   └───┤ Check cit. │       │       citationsMissing: back link on the left
-       └─────┬──────┘       │
-             │ sectionCited │
-             ◎◄─────────────┘
+                   ┌───────── passagesFound ─────────┐        sectionSkipped ──────────────┐
+                   │                    ┌────────────┼──────────────────────────────────┐  │
+  ● start ┌────────┴─┐ sourcesThin ┌────┴─────┐ gapFilled ┌─▼────────┐ sectionWritten ┌───────────┐ sectionCited  ▼
+  └──────►│ Retrieve │────────────►│ Fill gap │──────────►│ Write    │───────────────►│ Check cit.│────────────► ◎
+          └──────────┘             └──────────┘           └─────▲────┘                └─────┬─────┘
+                                                                └──── citationsMissing ─────┘
+  next      → a straight arrow right, across the gap (the gap widens to fit its label)
+  shortcut  → a lane ABOVE the row (a later state, an early exit)
+  back link → a lane BELOW the row (an earlier state, the state itself)
 ```
 
-Every shortcut and back link has its own lane (shorter spans inside), so arrows never share a
-segment. Declaration order matters: a state declared out of flow order turns ordinary transitions
-into shortcuts and back links. In focus mode a composite shows its children only while it is on
-the active path (or picked), and the chart scrolls to the token.
+Every shortcut and back link has its own lane (shorter spans nearer the row), so arrows never
+share a segment. There is one arrow per source and target: when several events take it, its label
+is their number ("3 events"). Labels are drawn in pills above the states, so no state hides one.
+Hovering an arrow or its label opens an overlay with each of its events: its source, trigger and
+condition (when the description gives them) and how often it has been taken up to the position,
+the last one marked. Clicking the arrow or its label pins the overlay and outlines its source and
+target states (or the initial dot and final ring) until the next click elsewhere. Declaration order matters: a state declared out of flow order turns
+ordinary transitions into shortcuts and back links. In focus mode a composite shows its children
+only while it is on the active path (or picked), and the chart scrolls to the token.
 
 ## What will surprise you
 
