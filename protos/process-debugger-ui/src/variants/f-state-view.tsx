@@ -17,7 +17,7 @@ import { StateChart } from "@/chart/state-chart";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { ActorBadge, fmtMs, short } from "@/debugger/ui";
 import { cn } from "@/lib/utils";
-import { chainOf, expandedDef, type Instance, resolvePath } from "@/multi/model";
+import { chainOf, expandedDef, type Instance, resolvePath, spawnedBy } from "@/multi/model";
 import { type MultiSession, useMulti } from "@/multi/session";
 import { eventsOf, findNode, type ProcessNode } from "@/process/model";
 
@@ -58,11 +58,8 @@ function useHelpers(session: MultiSession) {
     return n;
   };
   const alive = (i: Instance) => session.alive(i);
-  /** the instances spawned in state `key` by any of `scope` */
-  const spawnedIn = (scope: Instance[], key: string) => {
-    const ids = new Set(scope.map((i) => i.id));
-    return Object.values(run.instances).filter((c) => c.parent && ids.has(c.parent) && c.spawnedIn === key && alive(c));
-  };
+  /** the instances the spawning state `node` (under `parentKey`) spawned from any of `scope` */
+  const spawnedIn = (scope: Instance[], node: ProcessNode, parentKey?: string) => spawnedBy(run, alive, scope, node, parentKey);
   return { run, cursor, snap, status, visitsOf, alive, spawnedIn };
 }
 
@@ -152,7 +149,7 @@ function StateTree({ session }: { session: MultiSession }) {
     const activeIn = scope.filter((i) => (snap.paths[i.id] ?? []).includes(key)).length;
     const leafActive = scope.some((i) => (snap.paths[i.id] ?? []).at(-1) === key);
     const visits = scope.reduce((n, i) => n + visitsOf(i.id, key), 0);
-    const kids = node.spawns ? spawnedIn(scope, key) : [];
+    const kids = node.spawns ? spawnedIn(scope, node, path.at(-2)) : [];
     const expandable = (node.children ?? []).length > 0;
     const bp = breakpoints.find((b) => b.kind === "state" && b.def === def && b.target === key);
     const many = scope.length !== 1;
@@ -270,7 +267,7 @@ function StateInfo({ session, pick }: { session: MultiSession; pick: Pick }) {
   const events = eventsOf(def, key);
   const ids = new Set(r.instances.map((i) => i.id));
   const fired = (e: string) => run.steps.slice(0, cursor + 1).filter((s) => ids.has(s.instance) && s.event === e && s.exited.includes(key)).length;
-  const kids = node.spawns ? spawnedIn(r.instances, key) : [];
+  const kids = node.spawns ? spawnedIn(r.instances, node, pick.path.at(-2)) : [];
   const now = cursor >= 0 ? run.steps[cursor].at : 0;
   const one = r.instances.length === 1 ? r.instances[0] : undefined;
   const changes = one
@@ -448,8 +445,9 @@ function SubStateChart({ session, pick }: { session: MultiSession; pick: Pick })
           spawnLabel={(key) => {
             // the container itself is a spawning state when its sub-states are a sub-process
             const own = key === container.key;
-            const childDef = run.defs[(own ? container : findNode(run.defs[scope.def], key))?.spawns ?? ""];
-            const n = own ? scope.instances.length : spawnedIn(scope.instances, key).length;
+            const node = own ? container : (container.children ?? []).find((c) => c.key === key);
+            const childDef = run.defs[node?.spawns ?? ""];
+            const n = own ? scope.instances.length : node ? spawnedIn(scope.instances, node, container.key).length : 0;
             return n ? `${n} × ${childDef?.label}` : `spawns ${childDef?.label}`;
           }}
           onSelect={(k) => session.select(pick.instance, k === container.key ? containerPath : [...containerPath, k])}

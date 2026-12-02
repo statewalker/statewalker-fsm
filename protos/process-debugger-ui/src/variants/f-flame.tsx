@@ -13,10 +13,11 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ActorBadge, DataTree, fmtMs, short } from "@/debugger/ui";
 import { cn } from "@/lib/utils";
+import { DEFINITIONS } from "@/live/catalog";
 import { RUNS } from "@/multi/product-report-runs";
-import { DEFINITIONS } from "@/multi/real-processes";
 import { MultiSession, useMulti } from "@/multi/session";
 import { findNode, walk } from "@/process/model";
+import { ExecutionBar, LivePane, RunSelect } from "./f-execution";
 import { FlameTracks, type Scale } from "./f-flame-tracks";
 import { StateView } from "./f-state-view";
 
@@ -250,7 +251,7 @@ function DebugPanel({ session }: { session: MultiSession }) {
   const step = cursor >= 0 ? run.steps[cursor] : undefined;
   const mine = step?.instance === focus ? step.changes : [];
   const changed = new Set(mine.map((c) => c.key));
-  const last = cursor === run.steps.length - 1;
+  const last = cursor === run.steps.length - 1 && !session.live;
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-0.5 border-b px-1 py-0.5">
@@ -290,6 +291,7 @@ function DebugPanel({ session }: { session: MultiSession }) {
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
+        <LivePane session={session} />
         <Pane title="Watch" extra={`in ${run.defs[inst.def].label}`}>
           <Watches session={session} />
         </Pane>
@@ -341,24 +343,10 @@ export function FlameVariant() {
     <div className="flex h-full flex-col bg-background text-foreground">
       <div className="flex h-10 shrink-0 items-center gap-3 border-b px-3 text-xs">
         <CircleDot className="size-4 text-red-500" />
-        <select className="h-7 rounded border bg-background px-1" value={run.id} onChange={(e) => session.setRun(e.target.value)}>
-          <optgroup label="Recorded runs">
-            {RUNS.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.label}
-              </option>
-            ))}
-          </optgroup>
-          <optgroup label="Process descriptions (no run)">
-            {DEFINITIONS.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.label}
-              </option>
-            ))}
-          </optgroup>
-        </select>
+        <RunSelect session={session} />
+        <ExecutionBar session={session} />
         <span className="text-muted-foreground">
-          {!run.steps.length && "description only: explore its states below · "}
+          {run.id.startsWith("def:") && "a description: explore its states, or execute it · "}
           {alive} / {Object.keys(run.instances).length} processes · {fmtMs(step?.at ?? 0)} of {fmtMs(run.duration)}
         </span>
         <ToggleGroup type="single" size="sm" variant="outline" className="ml-auto" value={scale} onValueChange={(v) => v && setScale(v as Scale)}>

@@ -185,7 +185,7 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
 
   const status = (i: Instance) => {
     if (!session.alive(i)) return <CircleIcon className="size-3 text-muted-foreground/40" />;
-    if (cursor >= i.endedAt && (snap.paths[i.id]?.length ?? 0) === 0 && cursor >= 0) return <CircleCheck className="size-3 text-emerald-500" />;
+    if (cursor >= i.endedAt && i.endedAt > i.spawnedAt && (snap.paths[i.id]?.length ?? 0) === 0 && cursor >= 0) return <CircleCheck className="size-3 text-emerald-500" />;
     if ((snap.paths[i.id]?.length ?? 0) === 0) return <CircleIcon className="size-3 text-muted-foreground" />;
     return <CircleDot className="size-3 text-amber-500" />;
   };

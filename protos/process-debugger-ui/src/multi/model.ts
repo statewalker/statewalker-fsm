@@ -234,10 +234,21 @@ export function resolvePath(run: Run, alive: (i: Instance) => boolean, instance:
   path.forEach((key, i) => {
     node = (node.children ?? []).find((c) => c.key === key) ?? node;
     if (node.spawns && (i < path.length - 1 || intoSpawn)) {
-      const ids = new Set(insts.map((x) => x.id));
-      insts = Object.values(run.instances).filter((c) => c.parent && ids.has(c.parent) && c.spawnedIn === key && alive(c));
+      insts = spawnedBy(run, alive, insts, node, path[i - 1]);
       def = node.spawns;
     }
   });
   return { node, def, instances: insts };
+}
+
+/**
+ * The instances of `scope` spawned by the spawning state `node` (under the state `parentKey`): those
+ * of its process, spawned in that state, or in its parent when `node` is one kind of worker of a
+ * state that sends several (the engine records the sending state).
+ */
+export function spawnedBy(run: Run, alive: (i: Instance) => boolean, scope: Instance[], node: ProcessNode, parentKey?: string): Instance[] {
+  const ids = new Set(scope.map((i) => i.id));
+  return Object.values(run.instances).filter(
+    (c) => c.parent && ids.has(c.parent) && c.def === node.spawns && (c.spawnedIn === node.key || (parentKey !== undefined && c.spawnedIn === parentKey)) && alive(c),
+  );
 }

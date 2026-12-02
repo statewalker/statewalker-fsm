@@ -5,6 +5,18 @@ import { readFileSync } from "node:fs";
 import { build } from "rolldown";
 
 export const root = new URL("..", import.meta.url).pathname;
+/** The sibling prototype whose process packages and engine F executes. */
+const a2ui = new URL("../../process-explorer-a2ui/", import.meta.url).pathname;
+
+/** `@/…` means the importing project's src/: this one's, or process-explorer-a2ui's for its files. */
+const atAlias = {
+  name: "at-alias",
+  resolveId(source, importer) {
+    if (!source.startsWith("@/")) return null;
+    const base = importer?.startsWith(a2ui) ? `${a2ui}src/` : `${root}src/`;
+    return this.resolve(base + source.slice(2), importer, { skipSelf: true });
+  },
+};
 
 /** shadcn's radix parts start with "use client"; meaningless in this bundle. */
 const onLog = (level, log, handler) => log.code !== "MODULE_LEVEL_DIRECTIVE" && handler(level, log);
@@ -14,7 +26,7 @@ export async function bundlePage({ dev = false } = {}) {
   const bundle = await build({
     input: `${root}src/app/main.tsx`,
     platform: "browser",
-    resolve: { alias: { "@": `${root}src` } },
+    plugins: [atAlias],
     transform: { define: { "process.env.NODE_ENV": dev ? '"development"' : '"production"' } },
     output: { format: "iife", minify: !dev },
     write: false,

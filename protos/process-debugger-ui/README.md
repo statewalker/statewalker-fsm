@@ -29,8 +29,10 @@ debug panel on the right.
    reloading on every change under `src/`.
 3. Switch variants with the bar at the bottom or `←` / `→`. Debug keys work in every variant:
    F5 continue / pause, F10 step over, F11 step into, Shift+F11 step out, F9 step back.
-4. `pnpm build` writes `dist/process-debugger-ui.html`, one self-contained page to open directly.
-5. `pnpm test`, `pnpm typecheck` and `pnpm check` (Biome) are the checks.
+4. In F, pick a process description and press **Execute**: the package's own engine runs it, and
+   its log lands in `runs/` (see "Executing a description").
+5. `pnpm build` writes `dist/process-debugger-ui.html`, one self-contained page to open directly.
+6. `pnpm test`, `pnpm typecheck` and `pnpm check` (Biome) are the checks.
 
 ## What a step means here
 
@@ -73,10 +75,25 @@ spawn different processes, and the track tree differs from run to run.
   the chart picks it in the tree.
 - **Real process descriptions, without a run.** The select also lists the HFSM levels of the
   process-explorer-a2ui packages (product report L0–L2), read in place from
-  `../process-explorer-a2ui/src-processes/*/models.ts`. They have no steps, so only the root exists
-  and stepping does nothing; the State view explores the whole description the same way. A state
+  `../process-explorer-a2ui/src-processes/` (its packages). A description has no steps: only the root
+  exists, stepping does nothing, and the State view explores the whole definition (Execute runs it). A state
   whose `process` names several workers gets one child per kind, each opening into that worker's
   states.
+- **Executing a description.** Execute runs the description with its package's own engine
+  (process-explorer-a2ui: actions, triggers, UI and autopilot layers, fake services at the chosen
+  pace). It loads paused, as a debugger loads a program. At the live edge Continue resumes the
+  engine, Pause holds every proposed event, and a step lets one event through (over and out act
+  as into there); behind the edge the commands move through what is recorded, as in a recording.
+  The debug panel lists the held events and, for the focused process, the events it can take:
+  clicking one forces it. With the autopilot off, the run waits at each user stop until an event is
+  forced. A breakpoint pauses the engine on the step that hits it.
+- **Every execution is logged, and a log reproduces it.** The log (`runs/<package>-<level>-<time>.jsonl`,
+  one JSON object per line) holds each instance with its initial data, each step with the data it
+  changed, and each user decision (the intent and its arguments) or forced event, keyed by
+  instance, state and visit. Opening a saved log rebuilds the run without the engine. **Re-run**
+  executes it again with the autopilot off: a replay layer performs the logged decisions in the
+  same states and visits, and the header says whether every instance took the same events
+  ("✓ reproduces …") or where it first differed.
 - **A combined sub-process state is the child definition, not one instance.** Its breakpoint is set
   on that definition, so it stops in every instance of it ("break on entry (every Extract
   section)"); to look at one instance, pick it under "spawned processes".
@@ -135,10 +152,21 @@ the active path (or picked), and the chart scrolls to the token.
 - **In F, watches that name another process's data show `<not available>`.** Watches run against the
   focused process's data, and each process has its own (`passages` exists in an ExtractSection,
   `sections` in the product report).
-- **The description imports need the sibling prototype in place.** `real-processes.ts` imports
-  `../process-explorer-a2ui/src-processes/…`, and `tsconfig.json` falls back to that project's
-  `src/` for its `@/…` type imports; move either project and the build fails with an unresolved
-  import.
+- **Logs are kept only by the dev server.** `pnpm dev` serves `GET /runs`, `GET` and `PUT
+  /runs/<name>.jsonl`. The built page has none: its executions work but say "log not saved", and
+  no saved log is listed. `runs/` is git-ignored; `git add -f` a log worth keeping.
+- **Changing `scripts/` needs a restart of `pnpm dev`.** The server rebuilds on changes under
+  `src/` only; an old server keeps the old bundler (and fails to resolve the packages' `@/…`
+  imports) and has no `/runs` endpoints.
+- **Wall time in an execution is real time.** It starts at the first event; time spent paused or
+  stepping stretches the chart, so "per event" reads better for a stepped execution.
+- **A re-run compares event sequences per instance, not their interleaving.** Parallel workers
+  may interleave differently from one run to the next without counting as a difference.
+- **Descriptions and executions need the sibling prototype in place, installed.** `src/live/`
+  imports `../process-explorer-a2ui/` (its packages, its engine, and through them its
+  `node_modules`, e.g. `@statewalker/fsm`). Its files' `@/…` imports mean its own `src/`: the
+  bundler, Vitest and `tsconfig.json` each resolve them that way. Move either project, or skip
+  `pnpm install` there, and the build fails with an unresolved import.
 - **Watch and console expressions run as JavaScript**, with the top-level keys of the process data
   in scope.
 
@@ -148,12 +176,16 @@ the active path (or picked), and the chart scrolls to the token.
 src/process/      model.ts (process tree, recorded steps), product-report.ts (the sample + its run)
 src/multi/        model.ts (multi-process runs: instances, merged steps, snapshots),
                   product-report-runs.ts (4 process definitions, 3 scenario runs), session.ts (F's session),
-                  hfsm.ts (an HFSM config level → a run with no steps), real-processes.ts (the
-                  process-explorer-a2ui levels)
+                  hfsm.ts (an HFSM config level → a run with no steps)
+src/live/         catalog.ts (process-explorer-a2ui packages, their levels as descriptions),
+                  execution.ts (the package engine, recorded), log.ts (log lines, run builder,
+                  comparison), store.ts (runs/ through the dev server)
 src/chart/        layout.ts (nested chart layout, edge routing), state-chart.tsx (SVG renderer)
 src/debugger/     session.ts (commands, breakpoints, stack), panels.tsx (watch, breakpoints,
                   call stack, console for A and B), ui.tsx (actor colours, value tree, debug keys)
-src/variants/     a-ide, b-devtools, c-time-travel, d-canvas, e-timeline, f-flame (+ f-flame-tracks, f-state-view)
+src/variants/     a-ide, b-devtools, c-time-travel, d-canvas, e-timeline, f-flame (+ f-flame-tracks,
+                  f-state-view, f-execution)
 src/app/          main.tsx (the switcher), index.html
-scripts/          bundle.mjs (Rolldown + Tailwind CLI, inlined into one page), dev.mjs, build.mjs
+scripts/          bundle.mjs (Rolldown + Tailwind CLI, inlined into one page; `@/…` resolved per
+                  project), dev.mjs (also keeps runs/), build.mjs
 ```

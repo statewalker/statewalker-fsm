@@ -3,6 +3,11 @@
 // State view, scope and watches show it. Into = the next event of any process; over = the next
 // event of the focused process (its children's events are stepped over); out = until the focused
 // process leaves its parent state, or finishes.
+//
+// A run may be live: an execution still growing (see live/execution.ts). Its driver is the engine.
+// At the live edge Continue resumes the engine, Pause holds it, and a step lets one event through;
+// behind the edge every command moves through what is already recorded. While following, the
+// position stays on the newest step, and a breakpoint the new step hits pauses the engine there.
 
 import { useSyncExternalStore } from "react";
 import { evaluate } from "@/debugger/session";
@@ -22,8 +27,23 @@ export interface MBreakpoint {
   enabled: boolean;
 }
 
+/** What the session needs of a live execution. */
+export interface LiveDriver {
+  readonly run: Run;
+  readonly paused: boolean;
+  readonly ended: boolean;
+  pause(): void;
+  resume(): void;
+  stepOne(): void;
+  onUpdate(fn: () => void): () => void;
+}
+
 export interface MState {
+  /** every run the session can show: recordings, descriptions, executions, loaded logs */
+  runs: Run[];
   run: Run;
+  /** the position moves to every new step of a live run */
+  following: boolean;
   cursor: number;
   running: boolean;
   stopReason: string;
@@ -77,11 +97,13 @@ export class MultiSession {
   private timer: ReturnType<typeof setInterval> | undefined;
   state: MState;
 
+  private drivers = new Map<string, LiveDriver>();
+
   constructor(
-    readonly runs: Run[],
+    runs: Run[],
     readonly tickMs = 300,
   ) {
-    this.state = { run: runs[0], cursor: -1, running: false, stopReason: "not started", breakpoints: [], watches: ["status", "sections", "passages"] };
+    this.state = { runs, following: false, run: runs[0], cursor: -1, running: false, stopReason: "not started", breakpoints: [], watches: ["status", "sections", "passages"] };
   }
 
   subscribe = (fn: () => void) => {
@@ -97,6 +119,17 @@ export class MultiSession {
   // ── derived ──
   get run() {
     return this.state.run;
+  }
+  /** the live execution of the shown run, while it runs */
+  get live(): LiveDriver | undefined {
+    const d = this.drivers.get(this.run.id);
+    return d && !d.ended ? d : undefined;
+  }
+  driverOf(id: string) {
+    return this.drivers.get(id);
+  }
+  private atEdge() {
+    return this.state.cursor === this.run.steps.length - 1;
   }
   snapshot(i = this.state.cursor): Snapshot {
     return i < 0 ? this.run.initial : this.run.snapshots[i];
@@ -135,7 +168,14 @@ export class MultiSession {
     this.set({ cursor: target, stopReason: bp ? `breakpoint: ${bp.kind} ${bp.target}` : target === this.run.steps.length - 1 ? "end" : reason });
   }
   step = (mode: MStepMode) => {
+    const live = this.live;
+    if (live && this.atEdge()) {
+      live.pause();
+      live.stepOne();
+      return this.set({ following: true, running: false, stopReason: `step ${mode}` });
+    }
     this.pause();
+    this.set({ following: false });
     this.moveTo(mStepTarget(this.run, this.state.cursor, this.focus(), mode), `step ${mode}`);
   };
   stepInto = () => this.step("into");
@@ -143,17 +183,22 @@ export class MultiSession {
   stepOut = () => this.step("out");
   stepBack = () => {
     this.pause();
-    this.set({ cursor: Math.max(-1, this.state.cursor - 1), stopReason: "step back" });
+    this.set({ following: false, cursor: Math.max(-1, this.state.cursor - 1), stopReason: "step back" });
   };
   jumpTo = (i: number) => {
     this.pause();
-    this.set({ cursor: Math.max(-1, Math.min(i, this.run.steps.length - 1)), stopReason: "jump" });
+    this.set({ following: false, cursor: Math.max(-1, Math.min(i, this.run.steps.length - 1)), stopReason: "jump" });
   };
   restart = () => {
     this.pause();
-    this.set({ cursor: -1, stopReason: "not started", pinned: undefined });
+    this.set({ following: false, cursor: -1, stopReason: "not started", pinned: undefined });
   };
   continue = () => {
+    const live = this.live;
+    if (live) {
+      live.resume();
+      return this.set({ following: true, running: true, cursor: this.run.steps.length - 1, stopReason: "running" });
+    }
     if (this.state.running || this.state.cursor === this.run.steps.length - 1) return;
     this.set({ running: true, stopReason: "running" });
     this.timer = setInterval(() => {
@@ -164,6 +209,11 @@ export class MultiSession {
     }, this.tickMs);
   };
   pause = () => {
+    const live = this.live;
+    if (live && !live.paused) {
+      live.pause();
+      return this.set({ running: false, stopReason: "pause" });
+    }
     if (this.state.running) this.stop("pause");
   };
   private stop(reason: string) {
@@ -171,10 +221,55 @@ export class MultiSession {
     this.set({ running: false, stopReason: reason });
   }
   setRun = (id: string) => {
-    this.pause();
-    const run = this.runs.find((r) => r.id === id) ?? this.runs[0];
-    this.set({ run, cursor: -1, stopReason: "not started", pinned: undefined, selectedPath: undefined });
+    if (this.state.running && !this.live) this.stop("pause");
+    const run = this.state.runs.find((r) => r.id === id) ?? this.state.runs[0];
+    const live = this.drivers.get(run.id);
+    const following = Boolean(live && !live.ended);
+    this.set({
+      run,
+      following,
+      running: Boolean(following && live && !live.paused),
+      cursor: following ? run.steps.length - 1 : -1,
+      stopReason: following ? (live?.paused ? "held" : "running") : "not started",
+      pinned: undefined,
+      selectedPath: undefined,
+    });
   };
+  /** Add a run (a loaded log) and show it. */
+  addRun = (run: Run) => {
+    this.set({ runs: [...this.state.runs.filter((r) => r.id !== run.id), run] });
+    this.setRun(run.id);
+  };
+  /** Add a live execution and show it, following its steps as they come. */
+  addLive = (driver: LiveDriver) => {
+    const id = driver.run.id;
+    this.drivers.set(id, driver);
+    driver.onUpdate(() => this.liveUpdated(id));
+    this.addRun({ ...driver.run });
+  };
+  private liveUpdated(id: string) {
+    const driver = this.drivers.get(id) as LiveDriver;
+    const run = { ...driver.run };
+    const runs = this.state.runs.map((r) => (r.id === id ? run : r));
+    if (this.run.id !== id) return this.set({ runs });
+    const { following, cursor } = this.state;
+    const last = run.steps.length - 1;
+    this.state = { ...this.state, runs, run };
+    let patch: Partial<MState> = { running: !driver.paused && !driver.ended };
+    if (following && last > cursor) {
+      patch.cursor = last;
+      for (let i = cursor + 1; i <= last; i++) {
+        const bp = this.hitAt(i);
+        if (!bp) continue;
+        driver.pause();
+        patch = { cursor: i, following: false, running: false, stopReason: `breakpoint: ${bp.kind} ${bp.target}` };
+        break;
+      }
+    }
+    if (driver.ended) patch = { ...patch, running: false, stopReason: patch.stopReason ?? "end", following: false, cursor: patch.cursor ?? (following ? last : cursor) };
+    else if (!patch.stopReason && following) patch.stopReason = driver.paused ? "held" : "running";
+    this.set(patch);
+  }
 
   // ── focus ──
   pin = (instance: string | undefined) => this.set({ pinned: instance, selectedPath: undefined });
