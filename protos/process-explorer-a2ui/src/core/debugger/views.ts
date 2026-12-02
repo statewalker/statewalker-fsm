@@ -702,7 +702,8 @@ function widgetCard(w: WidgetDef, mountId: string, world: unknown, item: unknown
   return ui.card(w.title, [bindMount(body, mountId) as UiNode], { subtitle: by, tone: w.stop ? "stop" : "default", id: `card-${mountId}` });
 }
 
-export function workspaceView({ engine, pkg }: ViewContext): UiNode {
+/** The widgets of `selected` and its ancestors (the engine's selected run by default). */
+export function workspaceView({ engine, pkg }: Pick<ViewContext, "engine" | "pkg">, selected = engine.selected): UiNode {
   const root = engine.root;
   const world = engine.world;
   if (!root) return ui.text("The process is not started.", "muted");
@@ -711,7 +712,7 @@ export function workspaceView({ engine, pkg }: ViewContext): UiNode {
       ui.text("The process runs without its widgets. Its data so far:", "muted"),
       ui.code(JSON.stringify(pkg.describeWorld?.(world) ?? {}, null, 1)),
     ]);
-  const line = ancestors(engine.selected);
+  const line = ancestors(selected);
   const shown = new Set(line);
   const cards = uiLayerOf(engine)
     .mounted.filter((m) => shown.has(m.run))
