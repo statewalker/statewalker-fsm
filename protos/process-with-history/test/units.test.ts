@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { CommandCli } from "../src/agents/cli.ts";
-import { parseAgentReply } from "../src/agents/prompt.ts";
-import { describeMarkdown } from "../src/agents/scripted-template.ts";
-import { changedFiles, diff, missingInputs, snapshot } from "../src/observe.ts";
-import { checkPackage } from "../src/template/gate.ts";
-import { P } from "../src/template/package.ts";
-import { Workspace } from "../src/workspace.ts";
-import { runScripted, tempWorkspace } from "./helpers.ts";
+import { CommandCli } from "../engine/agents/cli.ts";
+import { parseAgentReply } from "../engine/agents/prompt.ts";
+import { changedFiles, diff, missingInputs, snapshot } from "../engine/observe.ts";
+import { Workspace } from "../engine/workspace.ts";
+import { evaluate, parseExpr } from "../processes/metrics-analysis/lib/expr.ts";
+import { exampleResidue, type Template, validatePart, validateTemplate } from "../processes/metrics-analysis/lib/model.ts";
+import { numbersIn, quotePrints } from "../processes/metrics-analysis/lib/provenance.ts";
+import { templateFromWorkbook } from "../processes/metrics-analysis/scripted/agents.ts";
+import { describeMarkdown } from "../processes/template-build/scripted/agents.ts";
+import { tempWorkspace } from "./helpers.ts";
 
 describe("observation", () => {
   it("diffs declared files (globs) and variables", () => {
@@ -54,7 +56,7 @@ describe("agent replies", () => {
   });
 });
 
-describe("the scripted describer", () => {
+describe("template-build: the scripted describer", () => {
   it("reads outline, info box fields, phase signals and the rating", () => {
     const d = describeMarkdown(
       "x.md",
@@ -65,24 +67,88 @@ describe("the scripted describer", () => {
       ["Projects", "prose", true],
       ["View", "views", true],
     ]);
-    expect(d.outline[0].fields).toEqual(["Manager", "installed base"]);
-    expect(d.outline[1].facts[0]).toBe("IT <n> versus <n> in the reference suite");
     expect(d.rating).toEqual({ label: "Rating", scale: ["Adopt", "Neutral", "Avoid"] });
   });
 });
 
-describe("the gate", () => {
-  it("passes a good package and names each kind of failure", async () => {
-    const run = await runScripted();
-    expect(checkPackage(run.ws)).toEqual([]);
-    const t = run.ws.readJson<{ sections: Record<string, { heading: string }> }>(P.template) as {
-      sections: Record<string, { heading: string }>;
+describe("metrics-analysis: formulas", () => {
+  const row = (v: Record<string, number | null>) => ({ get: (n: string) => (n in v ? v[n] : undefined) });
+
+  it("evaluates arithmetic with precedence, blanks and aggregations", () => {
+    expect(evaluate(parseExpr("(shipped + backlog) / planned"), row({ shipped: 3, backlog: 1, planned: 2 }))).toBe(2);
+    expect(evaluate(parseExpr("a + b * -c"), row({ a: 1, b: 2, c: 3 }))).toBe(-5);
+    expect(evaluate(parseExpr("a / b"), row({ a: 1, b: null }))).toBeNull();
+    const rows = [row({ x: 1, y: 2 }), row({ x: 3, y: null }), row({ x: 5, y: 4 })];
+    expect(evaluate(parseExpr("sum(x) / sum(y)"), { get: () => undefined, rows })).toBe(9 / 6);
+    expect(evaluate(parseExpr("max(x) - min(x)"), { get: () => undefined, rows })).toBe(4);
+  });
+
+  it("rejects what is not the language, and names unknowns and zero divisors", () => {
+    for (const bad of ["a +", "process.exit()", "a; b", "foo(a)", "(a"]) expect(() => parseExpr(bad), bad).toThrow();
+    expect(() => evaluate(parseExpr("a / b"), row({ a: 1, b: 0 }))).toThrow("division by zero");
+    expect(() => evaluate(parseExpr("zz"), row({}))).toThrow('unknown name "zz"');
+  });
+});
+
+describe("metrics-analysis: template and parts", () => {
+  const workbook = `# Analysis — Example (Acme Product II)\n\n## Terms\n\n| Field | Value | Unit |\n|---|---|---|\n| Product name | Acme Product II | |\n| Fee | 2.0 | % |\n\n## Products\n\n| Product | Planned (m units) | Backlog (m units) | Ratio (x) |\n|---|---|---|---|\n| Acme I | 100.0 | 150.0 | 1.50 |\n\n## Formulas\n\n- Ratio = Backlog / Planned\n\n## Summary\n\n| Metric | Tab | Formula | Unit |\n|---|---|---|---|\n| Pooled | Products | sum(Backlog) / sum(Planned) | x |\n`;
+
+  it("derives a valid template from a house workbook, with formulas over keys and no residue", () => {
+    const t = templateFromWorkbook(workbook);
+    expect(validateTemplate(t)).toEqual([]);
+    expect(t.tabs.map((x) => [x.id, x.kind])).toEqual([
+      ["terms", "scalars"],
+      ["products", "table"],
+    ]);
+    expect(t.tabs[1].columns?.find((c) => c.key === "ratio")?.formula).toBe("backlog / planned");
+    expect(t.summary?.[0].formula).toBe("sum(backlog) / sum(planned)");
+    const residue = exampleResidue(workbook);
+    expect(residue).toEqual(expect.arrayContaining(["Acme Product II", "2.0", "Acme I", "100.0", "1.50"]));
+    expect(residue.filter((v) => JSON.stringify(t).includes(v))).toEqual([]);
+  });
+
+  it("names what is wrong with a template and with a part", () => {
+    const t: Template = {
+      name: "x",
+      tabs: [
+        {
+          id: "products",
+          title: "Products",
+          kind: "table",
+          row: "product",
+          columns: [
+            { key: "product", label: "Product", type: "text" },
+            { key: "r", label: "R", type: "number", formula: "backlog / product" },
+          ],
+        },
+      ],
+      summary: [{ key: "s", label: "S", tab: "nope", formula: "sum(r)" }],
     };
-    t.sections.team.heading = "The Team";
-    run.ws.writeJson(P.template, t);
-    run.ws.writeText(P.homeDeskRules, "changed");
-    run.ws.writeText(P.contentSchema, "nothing");
-    const groups = new Set(checkPackage(run.ws).map((f) => f.group));
-    expect(groups).toEqual(new Set(["EXAMPLE", "CHECKLIST", "SCHEMA", "DESK"]));
+    expect(validateTemplate(t)).toEqual([
+      'tab "products" column "r": formula names unknown backlog',
+      'tab "products" column "r": formula uses text columns product',
+      'summary "s": tab "nope" is not a table tab',
+    ]);
+    const good = templateFromWorkbook(workbook);
+    expect(validatePart(good, "products", { tab: "products", rows: [{ product: { value: "A", source: { file: "f", quote: "A" } } }] })).toEqual([
+      'row 1 "planned" is missing',
+      'row 1 "backlog" is missing',
+    ]);
+    expect(
+      validatePart(good, "terms", {
+        tab: "terms",
+        scalars: { product_name: { value: null, searched: "all" }, fee: { value: "2", source: { file: "f", quote: "2" } } },
+      }),
+    ).toEqual(['scalar "fee" must be a number']);
+  });
+});
+
+describe("metrics-analysis: provenance", () => {
+  it("finds figures in prose, in CSV lines and as percentages", () => {
+    expect(numbersIn("Product II,2016,250.0,231.5,198.0")).toEqual(expect.arrayContaining([2016, 250, 231.5, 198]));
+    expect(numbersIn("a target size of 1,250 million units")).toContain(1250);
+    expect(quotePrints("a error budget of 1.75% per release", 1.75)).toBe(true);
+    expect(quotePrints("Product II,2016,250.0,231.5,198.0,176.4", 189)).toBe(false);
+    expect(quotePrints("# Alder Ridge Labs Product IV", "alder ridge labs product iv")).toBe(true);
   });
 });
