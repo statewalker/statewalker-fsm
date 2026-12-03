@@ -1,16 +1,22 @@
 // The engine's public entry: load a process folder, validate it, run it with layers.
 
+import type { ProcessDump } from "../contract/context.ts";
 import { agentLayer } from "./agents/agent-layer.ts";
 import type { AgentCli } from "./agents/cli.ts";
+import { type GitDumpOptions, gitDumpLayer } from "./layers/git-dump.ts";
 import { loadProcess } from "./loader.ts";
 import { ProcessRuntime, type RunResult } from "./runtime.ts";
 import type { Layer, ProcessDefinition } from "./types.ts";
 
 export { agentLayer } from "./agents/agent-layer.ts";
 export * from "./agents/cli.ts";
+export * from "./definition.ts";
+export * from "./git.ts";
 export * from "./inputs/providers.ts";
 export * from "./layers/index.ts";
 export { loadProcess, triggerName } from "./loader.ts";
+export * from "./migrate.ts";
+export { type ResumeOptions, type ResumeResult, resumeProcess } from "./resume.ts";
 export { indexStates, ProcessRuntime, type RunResult } from "./runtime.ts";
 export type * from "./types.ts";
 export { validateProcess } from "./validate.ts";
@@ -27,6 +33,10 @@ export type RunOptions = {
   /** Everything else: input providers, extra handler layers, trigger overrides. */
   layers?: Layer[];
   vars?: Record<string, unknown>;
+  /** Commit every step into the workspace's git history (see gitDumpLayer). */
+  git?: boolean | GitDumpOptions;
+  /** Resume from a dump instead of starting. */
+  resume?: ProcessDump;
 };
 
 export async function runProcess(options: RunOptions): Promise<RunResult> {
@@ -40,8 +50,10 @@ export async function runProcess(options: RunOptions): Promise<RunResult> {
     process: def,
     workspace: options.workspace,
     beforeLayers: options.observers,
-    layers: [...agent, ...(options.layers ?? [])],
+    // The git layer comes last, so the journal and the other layers have written before each commit.
+    layers: [...agent, ...(options.layers ?? []), ...(options.git ? [gitDumpLayer(options.git === true ? {} : options.git)] : [])],
     vars: options.vars,
+    resume: options.resume,
   });
   return runtime.run();
 }

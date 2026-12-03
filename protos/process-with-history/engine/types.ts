@@ -54,7 +54,7 @@ export type ProcessDefinition = {
   /** scripted/*.ts: stand-ins for the agent states (offline runs, tests), if the process has them. */
   scripted?: Layer;
   /** Source text of triggers/ and handlers/ files, for static checks. */
-  sources: { file: string; text: string; kind: "trigger" | "handler" | "scripted" | "lib" }[];
+  sources: { file: string; text: string; kind: "trigger" | "handler" | "scripted" | "lib" | "migration" }[];
 };
 
 export interface InputProvider {
@@ -64,13 +64,20 @@ export interface InputProvider {
 }
 
 export type ProcessEvents = {
-  "process:start": { process: string; workspace: string; vars: Record<string, unknown> };
+  "process:start": {
+    process: string;
+    workspace: string;
+    vars: Record<string, unknown>;
+    resumed?: { step: number; at?: import("../contract/context.ts").ResumePoint };
+  };
   "state:enter": { key: string; stack: string[]; event: string; ctx?: ProcessContext };
   "state:exit": { key: string; stack: string[] };
   "stage:end": { key: string; result?: StageResult; changes: Changes; durationMs: number };
   "input:request": { state: string; request: InputRequest; provider: string };
   "input:response": { state: string; request: InputRequest; response: InputResponse | undefined; provider: string };
-  transition: { key: string; event: string; reason?: string };
+  transition: { key: string; event: string; reason?: string; resumed?: boolean };
+  /** A leaf finished and its event is about to be dispatched: a consistent point to dump the run. */
+  "step:end": { step: number; key: string; path: string[]; event: string; reason?: string; enteredBy: string; recordDir: string };
   log: { level: "info" | "warn" | "error"; message: string; key?: string };
   "process:end": { status: "completed" | "failed"; lastState?: string; vars: Record<string, unknown> };
 };
@@ -87,4 +94,8 @@ export interface RuntimeApi {
   registerTrigger(name: string, trigger: Trigger): void;
   getState(key: string): StateNode | undefined;
   readonly states: StateNode[];
+  /** The definition a dump records. */
+  readonly definition: import("../contract/context.ts").DefinitionRef;
+  /** The run's state now (see ProcessDump). */
+  dump(): import("../contract/context.ts").ProcessDump;
 }

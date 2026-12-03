@@ -57,9 +57,40 @@ process defines:
 - [x] Tests: the engine on an inline process (layer order, exit functions, a waiting trigger,
       P1–P6), every path of both processes, units (expressions, provenance, template derivation)
 
+## Phase 3 — dumps, restores, alternatives, migrations (done)
+
+**Requirement:**
+- commit, at the end of each step, all modified files, the process dump and the logs;
+- reference the git hash of the process definition (kept in a separate history, or embedded);
+- restore any step and re-run it with alternatives: changed inputs, or a changed process, with a
+  migration of the state stack from the old process to the new one, possibly LLM-assisted, like
+  DB migrations.
+
+**Decisions** (details in `docs/dumps.md`):
+- The workspace is a git repository, one commit per step, with trailers.
+- The definition is referenced by content hash plus git commit and tree, and embedded only when
+  git cannot bring it back.
+- Resume = enter the chart along the dumped stack and re-yield the dumped event, so the current
+  chart decides what follows.
+- Alternatives are branches.
+- Migrations are versioned scripts in the process folder, with an automatic remap for moved
+  states and an agent that writes a migration for review.
+
+**Tasks**
+- [x] Runtime: `step:end`, `dump()`, resume from a dump (`after` / `enter` points)
+- [x] Definition reference (hash, git), the git store, the git-dump layer, `.process/run.log`
+- [x] `resumeProcess`: branch at a step, commit edits, migrate, run; CLI `history`, `restore`, `resume`
+- [x] Migrations: scripted (`from` version or hash), automatic remap, check, agent-written
+- [x] Tests: commits and trailers, self-sufficient embedded definition, continue / redo / edited
+      inputs / changed answers / redo from the start, compatible change, rename with a migration,
+      agent-written migration, migration rules
+
 ## Follow-ups (not done)
 
-- Resume a stopped run from `.process/`. Triggers only observe, so the current leaf can be
-  re-entered; a rerun already reuses a valid template and valid tab parts.
+- A definitions store for long-lived hosts: check out each definition commit to its own path
+  (modules are cached by path), and fetch a dump's definition by its `Definition-Tree`.
+- Restore at a step that was interrupted midway: today the partial output is committed as an
+  edit; an option could discard it.
+- A tool to compare two branches of a run (which steps, artifacts and values differ).
 - Fan out FillTab across tabs in parallel (an orthogonal region per tab, or a parallel handler).
 - The next stage of the pipeline (report from template and table) as a third process.

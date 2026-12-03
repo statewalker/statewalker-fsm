@@ -8,6 +8,7 @@ import type { InputProvider, Layer, RuntimeApi } from "../types.ts";
 
 export { agentLayer } from "../agents/agent-layer.ts";
 export { ChartLayer } from "./chart.ts";
+export { definitionTrailers, type GitDumpOptions, gitDumpLayer } from "./git-dump.ts";
 
 export function inputProviderLayer(provider: InputProvider): Layer {
   return { name: `input:${provider.name}`, setup: (rt) => rt.registerInputProvider(provider) };
@@ -72,6 +73,7 @@ export function journalLayer(path = ".process/journal.jsonl"): Layer {
         "input:request",
         "input:response",
         "transition",
+        "step:end",
         "log",
         "process:end",
       ] as const)

@@ -20,7 +20,7 @@ Node ≥ 22.18 (TypeScript runs natively, no build step).
 
 ```sh
 pnpm install
-pnpm test          # 44 tests: the engine on an inline process, every path of both processes
+pnpm test          # 56 tests: the engine on an inline process, every path of both processes, dumps and migrations
 pnpm validate      # both processes: fsm-validator's 25 rules + the engine's P1–P6
 pnpm demo:metrics  # offline: scripted stand-ins for the agents, unattended answers
 
@@ -43,6 +43,28 @@ node engine/cli.ts run $P --workspace demo --seed $P/examples/docset --agent "cm
 
 While a run is going, open `<workspace>/.process/chart.html`. It highlights the active state,
 marks the visited ones, and has a timeline listing each transition with the trigger's reason.
+
+## Dumps, restores and alternatives
+
+Every step is a git commit in the workspace. A commit holds:
+- the data the step changed;
+- `.process/state.json`, the run's dump;
+- the stage record, the journal and the log;
+- the definition's reference (content hash, plus git commit and tree), embedded in full when its
+  repository can't bring it back.
+
+Any commit can be restored and run on, on a new branch: with edited inputs, other variables,
+another answerer or agent, or a changed process. A changed process migrates the dump with
+versioned migration scripts (`migrations/*.ts`), an automatic remap, or a migration an agent
+writes. Details and the decisions behind them: [`docs/dumps.md`](docs/dumps.md).
+
+```sh
+node engine/cli.ts history <ws>                                  # the steps, by commit
+node engine/cli.ts resume $P --workspace <ws> --redo 8 --input questions=agent   # step 8 again, answered by an agent
+node engine/cli.ts restore <ws> --step 3 --branch alt/addendum                   # check out, then edit inputs…
+node engine/cli.ts resume $P --workspace <ws>                                    # …and run on
+node engine/cli.ts resume path/to/v2 --workspace <ws> --after 13 --migrate agent # on a changed process
+```
 
 ## Layout
 
@@ -250,11 +272,15 @@ TemplateBuild
 ## What a run leaves behind
 
 ```
-<workspace>/
+<workspace>/               a git repository: one commit per step (docs/dumps.md)
 ├─ … the process's own artifacts (.qa/ or .report/)
 └─ .process/
+   ├─ state.json            the dump: definition, step, resume point, counters, variables
+   ├─ chart.json            the chart this run used
+   ├─ definition/           a copy of the definition, when it is not clean in git
    ├─ vars.json             run variables
    ├─ journal.jsonl         every bus event
+   ├─ run.log               the console log
    ├─ chart.html            the live statechart
    └─ stages/NNN-<State>/   request.json, prompt.md, output.txt, raw.json, input-request.json,
                             input-response.json, result.json, changes.json, event.json
@@ -266,11 +292,13 @@ person.
 
 - **metrics-analysis** took the same 14 transitions as the offline run, in under 2 minutes, for
   $0.55 across the 5 agent-state calls (the analyst agent's answer is not counted). The analyst
-  agent took the later Backlog (389.7, from the Q2 report), and every value but one matched its quote. The auditor ruled the Team pledge absent from the
-  documents. `stages/` keeps the FillTab prompt, the analyst's question and answer, and the
+  agent took the later Backlog (389.7, from the Q2 report), and every value but one matched its
+  quote. The auditor ruled the Team pledge absent from the documents. `stages/` keeps the FillTab prompt, the analyst's question and answer, and the
   auditor's prompt.
 - **template-build** ran 6 agent states and 2 answers by an agent, in about 3 minutes, for $0.77.
   The gate passed on the first attempt.
+- Version 2 renamed the state and its event. `resume --after 13 --migrate agent` had Claude write
+  the migration in one call, and the run went on along v2 on its own branch.
 
 ## Writing a new process
 

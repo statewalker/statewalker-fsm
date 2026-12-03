@@ -5,8 +5,15 @@
 // handler layers, the agent layer), diffs the outputs into ctx.changes, then iterates the state's
 // trigger — an async generator — and dispatches each event it yields. On exit it runs the
 // functions the handlers returned, in reverse order, and stops the trigger.
+//
+// After each leaf it emits "step:end"; dump() gives the run's state at that point (a layer commits
+// it). A runtime given a dump resumes from it: the chart is entered along the dump's stack (an
+// extra initial transition on the resume event in each composite of the path), and the leaf
+// re-yields the event it yielded then, without running anything — the chart decides what follows.
 
 import { KEY_STATES, KEY_TERMINATE, startProcess } from "@statewalker/fsm";
+import type { DefinitionRef, ProcessDump, ResumePoint } from "../contract/context.ts";
+import { definitionRef } from "./definition.ts";
 import { triggerName } from "./loader.ts";
 import { diff, missingInputs, snapshot } from "./observe.ts";
 import type {
@@ -39,7 +46,28 @@ export type RuntimeOptions = {
   failureEvent?: string;
   /** The state whose completion means the run failed (default "Failed"). */
   failureState?: string;
+  /** Resume from a dump (variables in `vars` override the dump's). */
+  resume?: ProcessDump;
+  /** The definition reference dumps record (computed from the process folder when absent). */
+  definition?: DefinitionRef;
 };
+
+/** The start event of a resumed run; composites on the resume path take it to the next state of the path. */
+export const RESUME_EVENT = "$resume";
+
+/** A copy of the chart where each composite on `stack` enters its next state of the stack on RESUME_EVENT. */
+export function withResumePath(config: ProcessStateConfig, stack: string[]): ProcessStateConfig {
+  const copy = structuredClone(config);
+  let node: ProcessStateConfig | undefined = copy;
+  if (copy.key !== stack[0]) throw new Error(`Resume stack starts at ${stack[0]}, the chart at ${copy.key}`);
+  for (let i = 1; i < stack.length; i++) {
+    const parent: ProcessStateConfig = node as ProcessStateConfig;
+    node = parent.states?.find((s) => s.key === stack[i]);
+    if (!node) throw new Error(`Resume stack: ${stack.slice(0, i + 1).join("/")} is not in the chart`);
+    parent.transitions = [["", RESUME_EVENT, stack[i]], ...(parent.transitions ?? [])];
+  }
+  return copy;
+}
 
 export type RunResult = { status: "completed" | "failed"; lastState?: string; vars: Record<string, unknown> };
 
@@ -76,6 +104,12 @@ export class ProcessRuntime implements RuntimeApi {
   private readonly visits = new Map<string, number>();
   private readonly reasons = new Map<string, string>();
   private stoppedByGuard = false;
+  private readonly resume?: ProcessDump;
+  private pendingResume?: ResumePoint;
+  private readonly entered = new Map<string, string>();
+  private lastAt?: ResumePoint;
+  private status: ProcessDump["status"] = "running";
+  private definitionRefValue?: DefinitionRef;
 
   constructor(options: RuntimeOptions) {
     this.process = options.process;
@@ -90,6 +124,32 @@ export class ProcessRuntime implements RuntimeApi {
     this.initialVars = options.vars ?? {};
     this.failureEvent = options.failureEvent ?? "failed";
     this.failureState = options.failureState ?? "Failed";
+    this.resume = options.resume;
+    this.definitionRefValue = options.definition;
+  }
+
+  get definition(): DefinitionRef {
+    this.definitionRefValue ??= definitionRef(this.process);
+    return this.definitionRefValue;
+  }
+
+  /** The run's state now: what a commit records as .process/state.json. */
+  dump(): ProcessDump {
+    return {
+      format: 1,
+      definition: this.definition,
+      status: this.status,
+      step: this.seq,
+      ...(this.lastAt ? { at: this.lastAt } : {}),
+      entered: Object.fromEntries(this.entered),
+      counters: {
+        attempts: Object.fromEntries(this.attempts),
+        visits: Object.fromEntries(this.visits),
+        ...(this.lastLeaf ? { lastLeaf: this.lastLeaf } : {}),
+        reasons: Object.fromEntries(this.reasons),
+      },
+      vars: structuredClone(this.vars),
+    };
   }
 
   getState(key: string): StateNode | undefined {
@@ -131,9 +191,24 @@ export class ProcessRuntime implements RuntimeApi {
 
   async run(): Promise<RunResult> {
     for (const layer of this.layers) await layer.setup?.(this);
-    this.vars = { ...this.initialVars };
+    const r = this.resume;
+    this.vars = { ...(r ? structuredClone(r.vars) : {}), ...this.initialVars };
+    if (r) {
+      this.seq = r.step;
+      for (const [k, v] of Object.entries(r.counters.attempts)) this.attempts.set(k, v);
+      for (const [k, v] of Object.entries(r.counters.visits)) this.visits.set(k, v);
+      for (const [k, v] of Object.entries(r.counters.reasons)) this.reasons.set(k, v);
+      this.lastLeaf = r.counters.lastLeaf;
+      this.lastAt = r.at;
+      this.pendingResume = r.at;
+    }
     this.workspace.writeVars(this.vars);
-    await this.emit("process:start", { process: this.process.name, workspace: this.workspace.root, vars: this.vars });
+    await this.emit("process:start", {
+      process: this.process.name,
+      workspace: this.workspace.root,
+      vars: this.vars,
+      ...(r ? { resumed: { step: r.step, at: r.at } } : {}),
+    });
 
     let finish!: (r: RunResult) => void;
     const finished = new Promise<RunResult>((r) => {
@@ -141,11 +216,18 @@ export class ProcessRuntime implements RuntimeApi {
     });
     const fsmContext: Record<string, unknown> = {};
 
-    await startProcess(fsmContext, this.process.config, (key: string, event: string | undefined = "") => {
-      const node = this.byKey.get(key);
-      if (!node) return [];
-      return this.enter(node, event, finish);
-    });
+    const at = this.pendingResume;
+    const config = at ? withResumePath(this.process.config, at.stack) : this.process.config;
+    await startProcess(
+      fsmContext,
+      config,
+      (key: string, event: string | undefined = "") => {
+        const node = this.byKey.get(key);
+        if (!node) return [];
+        return this.enter(node, event, finish);
+      },
+      at ? RESUME_EVENT : "",
+    );
     return finished;
   }
 
@@ -153,7 +235,17 @@ export class ProcessRuntime implements RuntimeApi {
    * The fsm stage handlers of a state: one whose returned cleanup runs on exit, and one generator
    * that runs the handlers and yields the trigger's events.
    */
-  private enter(node: StateNode, enteredBy: string, finish: (r: RunResult) => void) {
+  private enter(node: StateNode, event: string, finish: (r: RunResult) => void) {
+    // On the resume path, a state takes the event that entered it in the run that was dumped.
+    const resuming = event === RESUME_EVENT ? this.pendingResume : undefined;
+    const isResumeLeaf = !!resuming && node.isLeaf && resuming.stack.at(-1) === node.key;
+    const enteredBy = resuming
+      ? isResumeLeaf && resuming.mode === "enter"
+        ? resuming.enteredBy
+        : (this.resume?.entered[node.key] ?? "")
+      : event;
+    if (isResumeLeaf) this.pendingResume = undefined;
+    this.entered.set(node.key, enteredBy);
     const exits: Exit[] = [];
     const controller = new AbortController();
     let stack: string[] = [];
@@ -166,9 +258,11 @@ export class ProcessRuntime implements RuntimeApi {
           console.error(`[engine] exit handler of ${node.key} failed:`, error);
         }
       }
+      this.entered.delete(node.key);
       await this.emit("state:exit", { key: node.key, stack });
       if (!node.parent) {
         const status = this.stoppedByGuard || this.lastLeaf === this.failureState ? "failed" : "completed";
+        this.status = status;
         const result: RunResult = { status, lastState: this.lastLeaf, vars: this.vars };
         await this.emit("process:end", result);
         finish(result);
@@ -183,9 +277,11 @@ export class ProcessRuntime implements RuntimeApi {
       (fsm: Record<string, unknown>) =>
         (async function* () {
           const events =
-            node.isLeaf && node.parent
-              ? runtime.runLeaf(node, enteredBy, stack, exits, controller.signal)
-              : runtime.runComposite(node, enteredBy, stack, exits, controller.signal);
+            isResumeLeaf && resuming?.mode === "after"
+              ? runtime.passThrough(node, resuming)
+              : node.isLeaf && node.parent
+                ? runtime.runLeaf(node, enteredBy, stack, exits, controller.signal)
+                : runtime.runComposite(node, enteredBy, stack, exits, controller.signal);
           for await (const event of events) {
             if (event === undefined) {
               (fsm[KEY_TERMINATE] as () => void)();
@@ -262,6 +358,14 @@ export class ProcessRuntime implements RuntimeApi {
     const ctx = this.makeContext(node, enteredBy, ".process/states", signal, 1, 0);
     await this.emit("state:enter", { key: node.key, stack, event: enteredBy, ctx });
     await this.runHandlers(node, ctx, exits);
+  }
+
+  /** The resume leaf of an `after` resume: it ran in the dumped run; re-yield its event. */
+  private async *passThrough(node: StateNode, at: Extract<ResumePoint, { mode: "after" }>): AsyncGenerator<string | undefined> {
+    this.lastLeaf = node.key;
+    if (at.reason) this.reasons.set(node.key, at.reason);
+    await this.emit("transition", { key: node.key, event: at.event, reason: at.reason, resumed: true });
+    yield at.event;
   }
 
   private async *runLeaf(
@@ -345,6 +449,16 @@ export class ProcessRuntime implements RuntimeApi {
         }
       }
       await this.emit("transition", { key, event: outcome.event, reason: outcome.reason });
+      this.lastAt = { mode: "after", stack: node.path, event: outcome.event, ...(outcome.reason ? { reason: outcome.reason } : {}) };
+      await this.emit("step:end", {
+        step: this.seq,
+        key,
+        path: node.path,
+        event: outcome.event,
+        reason: outcome.reason,
+        enteredBy,
+        recordDir,
+      });
       yield outcome.event;
     }
   }

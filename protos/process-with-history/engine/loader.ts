@@ -6,6 +6,7 @@
 //                               layer's handler for the state; layers run in folder-name order
 //   <dir>/prompts/<State>.md    the agent prompt of a state; _system.md is the system prompt
 //   <dir>/scripted/*.ts         optional stand-ins for agent states, same shape as a layer
+//   <dir>/migrations/*.ts       optional: carry dumps of runs made with older definitions over
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -89,6 +90,8 @@ export async function loadProcess(dir: string): Promise<ProcessDefinition> {
   const scripted = scriptedFiles.length ? await loadLayer("scripted", scriptedFiles, keys) : undefined;
 
   for (const file of tsFiles(join(root, "lib"))) sources.push({ file, text: readFileSync(file, "utf8"), kind: "lib" });
+  // Migrations are loaded when a dump needs them (engine/migrate.ts); here only for validation.
+  for (const file of tsFiles(join(root, "migrations"))) sources.push({ file, text: readFileSync(file, "utf8"), kind: "migration" });
 
   return { name: config.key, dir: root, config, triggers, layers, prompts, scripted, sources };
 }
