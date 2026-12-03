@@ -71,7 +71,7 @@ TemplateBuild
 - [x] T7 CLI: `validate`, `chart`, `run`
 - [x] T8 Tests: config, triggers, every path (happy, reuse, missing examples, ambiguity loop, gate
       repair, gate exhausted, revision, failure)
-- [ ] T9 Live run with the Claude CLI on the sample docset
+- [x] T9 Live run with the Claude CLI on the sample docset
 - [ ] T10 Follow-ups (below)
 
 ## Follow-ups (not done)
