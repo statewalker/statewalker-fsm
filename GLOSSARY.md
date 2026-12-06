@@ -52,8 +52,8 @@ One committed event in a run's history, numbered from the start of the run.
 _Avoid_: stage, commit (for the history entry)
 
 **Step record**:
-What a step leaves behind: the request, prompt, reply, input request and answer, result, changes
-and event of the leaf that produced it.
+What a step leaves behind: the leaf's checked inputs, an agent state's prompt and its agent's
+output, the input requests and their answers, the result, the changes and the event.
 _Avoid_: stage record
 
 ## Behaviour
@@ -64,7 +64,7 @@ _Avoid_: handler (alone), action (for the code)
 
 **Layer**:
 A named, switchable set of state handlers, such as actions, UI, autopilot, agent, viz, recorder
-and dump.
+and snapshot.
 _Avoid_: plugin, handler set
 
 **Trigger**:
