@@ -67,7 +67,7 @@ widgets return, and their node type).
 
 ## How to run it
 
-1. `pnpm install`
+1. `pnpm install` and `pnpm --filter "./packages/*" build` at the repository root
 2. `pnpm dev` serves the browser-only page on http://localhost:5390/ (`PORT=…` to change);
    `pnpm dev:server` serves the browser-server configuration on the same port, the core running
    in the dev process. Both rebuild when a file under `src/` or `src-processes/` changes and reload the open page; a

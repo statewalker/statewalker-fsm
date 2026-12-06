@@ -32,7 +32,7 @@ test/product-report.test.js  full runs at every level, a stop at a user state, t
 
 ## How to run it
 
-1. `pnpm install`
+1. `pnpm install` and `pnpm --filter "./packages/*" build` at the repository root
 2. `pnpm test` — 24 headless tests.
 3. `pnpm build` writes `process-explorer.html`, a single file that opens by double-click.
 

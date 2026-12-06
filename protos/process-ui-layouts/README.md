@@ -14,7 +14,7 @@ page.
 
 ## How to run it
 
-1. `pnpm install` (also run `pnpm install` in `../process-explorer`, whose engine it imports)
+1. `pnpm install` and `pnpm --filter "./packages/*" build` at the repository root (this installs `../process-explorer` too, whose engine it imports)
 2. `pnpm dev` and open http://localhost:5288/, or `pnpm build` and open `dist/index.html` (one
    self-contained file).
 3. Use the dark bar at the bottom: ← → (or the arrow keys) switch layout; then theme, dark mode,

@@ -24,7 +24,7 @@ debug panel on the right.
 
 ## How to run it
 
-1. `pnpm install`
+1. `pnpm install` and `pnpm --filter "./packages/*" build` at the repository root
 2. `pnpm dev` serves http://localhost:5391/?variant=A (`PORT=…` to change), rebuilding and
    reloading on every change under `src/`.
 3. Switch variants with the bar at the bottom or `←` / `→`. Debug keys work in every variant:
@@ -179,8 +179,8 @@ only while it is on the active path (or picked), and the chart scrolls to the to
 - **Descriptions and executions need the sibling prototype in place, installed.** `src/live/`
   imports `../process-explorer-a2ui/` (its packages, its engine, and through them its
   `node_modules`, e.g. `@statewalker/fsm`). Its files' `@/…` imports mean its own `src/`: the
-  bundler, Vitest and `tsconfig.json` each resolve them that way. Move either project, or skip
-  `pnpm install` there, and the build fails with an unresolved import.
+  bundler, Vitest and `tsconfig.json` each resolve them that way. Move either project and the
+  build fails with an unresolved import; the root `pnpm install` installs both.
 - **The process UI window shows the engine now, not the playhead.** Stepping back through what is
   recorded does not change it, and a recorded run or a saved log has no window content (there is no
   engine). Reloading the debugger page loses its executions, so the window then says there is none.

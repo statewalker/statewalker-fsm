@@ -19,7 +19,7 @@ types.
 Node ≥ 22.18 (TypeScript runs natively, no build step).
 
 ```sh
-pnpm install
+# at the repository root: pnpm install && pnpm --filter "./packages/*" build
 pnpm test          # 56 tests: the engine on an inline process, every path of both processes, dumps and migrations
 pnpm validate      # both processes: fsm-validator's 25 rules + the engine's P1–P6
 pnpm demo:metrics  # offline: scripted stand-ins for the agents, unattended answers
