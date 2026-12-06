@@ -17,7 +17,18 @@ import type { ProcessEngine } from "../engine/runtime";
 import type { ProcessPackage } from "../engine/types";
 import type { LogLine } from "../recording/log";
 import { Recorder } from "../recording/recorder";
-import { chartView, debuggerView, inspectorView, modelJson, PRESETS, pausedRuns, toolbarView, type ViewContext, type ViewState, workspaceView } from "./views";
+import {
+  chartView,
+  debuggerView,
+  inspectorView,
+  modelJson,
+  PRESETS,
+  pausedRuns,
+  toolbarView,
+  type ViewContext,
+  type ViewState,
+  workspaceView,
+} from "./views";
 
 /** The packages the explorer can launch, by key (the key is what `?process=` names). */
 export type Catalog = Record<string, ProcessPackage>;
@@ -55,11 +66,18 @@ export class ExplorerBackend {
     channel: BackendChannel,
     private options: BackendOptions = {},
   ) {
-    this.process = options.process && catalog[options.process] ? options.process : Object.keys(catalog)[0];
+    this.process =
+      options.process && catalog[options.process] ? options.process : Object.keys(catalog)[0];
     this.send = channel.send;
     // Opening state: the app's layers on (no chart), the process loaded paused, as a debugger
     // loads a program: Resume (F8) runs it.
-    this.layerFlags = options.layers ?? { viz: false, actions: true, triggers: true, ui: true, autopilot: true };
+    this.layerFlags = options.layers ?? {
+      viz: false,
+      actions: true,
+      triggers: true,
+      ui: true,
+      autopilot: true,
+    };
     this.toolbar = new SurfaceWriter(this.send, "toolbar", "top");
     this.debugger = new SurfaceWriter(this.send, "debugger", "left", "Debugger");
     this.workspace = new SurfaceWriter(this.send, "workspace", "bottom", "Process UI");
@@ -94,7 +112,13 @@ export class ExplorerBackend {
 
   private ctx(): ViewContext {
     const processes = Object.entries(this.catalog).map(([value, p]) => ({ value, label: p.title }));
-    return { engine: this.engine, view: this.view, pkg: this.pkg, processes, process: this.process };
+    return {
+      engine: this.engine,
+      view: this.view,
+      pkg: this.pkg,
+      processes,
+      process: this.process,
+    };
   }
 
   load(level: number) {
@@ -120,13 +144,20 @@ export class ExplorerBackend {
     this.view.inspect = undefined;
     this.view.event = undefined;
     this.view.flash = "";
-    for (const id of [...this.view.toggles.keys()]) if (!id.startsWith("sec:")) this.view.toggles.delete(id); // keep folded sections
+    for (const id of [...this.view.toggles.keys()])
+      if (!id.startsWith("sec:")) this.view.toggles.delete(id); // keep folded sections
     this.engine.pause();
     this.recorder?.dispose();
     this.recorder = new Recorder(this.engine);
     const level = this.pkg.levels[this.view.level];
     this.recorder.start(
-      { package: this.process, level: this.view.level, levelId: level.id, title: `${this.pkg.title} · ${level.name}`, pace: this.view.pace },
+      {
+        package: this.process,
+        level: this.view.level,
+        levelId: level.id,
+        title: `${this.pkg.title} · ${level.name}`,
+        pace: this.view.pace,
+      },
       this.pkg.newWorld(),
     );
   }
@@ -217,7 +248,8 @@ export class ExplorerBackend {
         engine.pause();
         break;
       case "dbg.toggleRun":
-        if (engine.root?.status === "running") engine.paused || pausedRuns(engine).length ? engine.resume() : engine.pause();
+        if (engine.root?.status === "running")
+          engine.paused || pausedRuns(engine).length ? engine.resume() : engine.pause();
         break;
       case "dbg.step":
         engine.selected?.step();
@@ -282,11 +314,16 @@ export class ExplorerBackend {
     view.inspect = { runId, path };
     engine.selectedRunId = runId;
     // Open the state's panel (and its parents') and its branch of the tree, with the workers above it.
-    for (let i = 2; i <= path.length; i++) view.toggles.set(`p:${run.id}:${path.slice(0, i).join("/")}`, true);
-    for (let i = 2; i < path.length; i++) view.toggles.set(`t:${run.id}:${path.slice(0, i).join("/")}`, true);
+    for (let i = 2; i <= path.length; i++)
+      view.toggles.set(`p:${run.id}:${path.slice(0, i).join("/")}`, true);
+    for (let i = 2; i < path.length; i++)
+      view.toggles.set(`t:${run.id}:${path.slice(0, i).join("/")}`, true);
     for (let r = run; r.parent; r = r.parent) {
       view.toggles.set(`w:${r.id}`, true);
-      view.toggles.set(`t:${r.parent.id}:${r.parent.path.slice(0, r.parent.path.indexOf(r.parentState ?? "") + 1).join("/")}`, true);
+      view.toggles.set(
+        `t:${r.parent.id}:${r.parent.path.slice(0, r.parent.path.indexOf(r.parentState ?? "") + 1).join("/")}`,
+        true,
+      );
     }
     view.tab = "state";
     engine.changed();
@@ -308,12 +345,20 @@ export class ExplorerBackend {
   private intent(c: Record<string, unknown>) {
     const name = String(c.intent);
     const value = c.value;
-    const args = [...((c.args as unknown[]) ?? []), ...(value === undefined ? [] : Array.isArray(value) ? value : [value])];
+    const args = [
+      ...((c.args as unknown[]) ?? []),
+      ...(value === undefined ? [] : Array.isArray(value) ? value : [value]),
+    ];
     if (name === "steer" && !String(value ?? "").trim()) return;
     const mount = uiLayerOf(this.engine).mounted.find((m) => m.id === c.mount);
     // Widgets shown after the run ended have no state to report to: their intents only edit the world.
-    const intents = this.pkg.handlers.intents as Record<string, (w: unknown, ...a: unknown[]) => { error?: string } | undefined>;
-    const result = mount ? mount.intent(name, ...args) : intents[name]?.(this.engine.world, ...args);
+    const intents = this.pkg.handlers.intents as Record<
+      string,
+      (w: unknown, ...a: unknown[]) => { error?: string } | undefined
+    >;
+    const result = mount
+      ? mount.intent(name, ...args)
+      : intents[name]?.(this.engine.world, ...args);
     this.view.flash = result?.error ?? "";
     if (typeof c.clear === "string") this.workspace.setData(c.clear, "");
     this.engine.changed();

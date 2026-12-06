@@ -4,7 +4,21 @@
 // state opens its sheet (breakpoint + condition, events to send, move the token here, its visits
 // and what it changed), and the data floats in a corner card.
 
-import { ArrowDown, ArrowRight, ArrowUpFromLine, ChevronLeft, ChevronRight, Database, MousePointerClick, Pause, Play, Redo2, X, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUpFromLine,
+  ChevronLeft,
+  ChevronRight,
+  Database,
+  MousePointerClick,
+  Pause,
+  Play,
+  Redo2,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import type { VariantProps } from "@/app/main";
 import { Button } from "@/components/ui/button";
@@ -13,7 +27,14 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { type DebugSession, useSession } from "@/debugger/session";
 import { ActorBadge, DataTree, fmtMs, short } from "@/debugger/ui";
 import { cn } from "@/lib/utils";
-import { baseKey, eventsOf, findNode, instanceOf, type ProcessNode, type Step } from "@/process/model";
+import {
+  baseKey,
+  eventsOf,
+  findNode,
+  instanceOf,
+  type ProcessNode,
+  type Step,
+} from "@/process/model";
 
 type Overlay = "none" | "visits" | "time";
 
@@ -30,7 +51,19 @@ function stats(trace: Step[], cursor: number) {
   return { visits, time };
 }
 
-function NodeBox({ session, node, overlay, st, depth }: { session: DebugSession; node: ProcessNode; overlay: Overlay; st: ReturnType<typeof stats>; depth: number }) {
+function NodeBox({
+  session,
+  node,
+  overlay,
+  st,
+  depth,
+}: {
+  session: DebugSession;
+  node: ProcessNode;
+  overlay: Overlay;
+  st: ReturnType<typeof stats>;
+  depth: number;
+}) {
   const { cursor, selected } = useSession(session);
   const step = session.trace[cursor];
   const onPath = step.to.some((k) => baseKey(k) === node.key);
@@ -43,15 +76,48 @@ function NodeBox({ session, node, overlay, st, depth }: { session: DebugSession;
   const kids = node.children ?? [];
   const horizontal = depth === 0;
   const tr = node.transitions ?? [];
-  const back = tr.filter(([f, , to]) => f && to && kids.findIndex((k) => k.key === to) <= kids.findIndex((k) => k.key === f));
-  const items = node.perItem ? [...new Set(session.trace.slice(0, cursor + 1).flatMap((s) => s.to.filter((k) => baseKey(k) === node.key).map(instanceOf)))] : [];
+  const back = tr.filter(
+    ([f, , to]) =>
+      f && to && kids.findIndex((k) => k.key === to) <= kids.findIndex((k) => k.key === f),
+  );
+  const items = node.perItem
+    ? [
+        ...new Set(
+          session.trace
+            .slice(0, cursor + 1)
+            .flatMap((s) => s.to.filter((k) => baseKey(k) === node.key).map(instanceOf)),
+        ),
+      ]
+    : [];
 
   const header = (
-    <button type="button" onClick={() => session.select(node.key)} className="flex w-full items-center gap-1.5 text-left">
-      {bp && <span className={cn("size-2.5 shrink-0 rounded-full", bp.enabled ? "bg-red-500" : "border border-red-500")} />}
-      <span className={cn("truncate font-medium", kids.length ? "text-xs tracking-wide uppercase" : "text-sm")}>{node.label}</span>
+    <button
+      type="button"
+      onClick={() => session.select(node.key)}
+      className="flex w-full items-center gap-1.5 text-left"
+    >
+      {bp && (
+        <span
+          className={cn(
+            "size-2.5 shrink-0 rounded-full",
+            bp.enabled ? "bg-red-500" : "border border-red-500",
+          )}
+        />
+      )}
+      <span
+        className={cn(
+          "truncate font-medium",
+          kids.length ? "text-xs tracking-wide uppercase" : "text-sm",
+        )}
+      >
+        {node.label}
+      </span>
       <ActorBadge actor={node.actor} className="ml-auto" />
-      {overlay !== "none" && (v > 0 || t > 0) && <span className="rounded bg-background/80 px-1 font-mono text-[10px]">{overlay === "visits" ? `×${v}` : fmtMs(t)}</span>}
+      {overlay !== "none" && (v > 0 || t > 0) && (
+        <span className="rounded bg-background/80 px-1 font-mono text-[10px]">
+          {overlay === "visits" ? `×${v}` : fmtMs(t)}
+        </span>
+      )}
     </button>
   );
 
@@ -66,12 +132,18 @@ function NodeBox({ session, node, overlay, st, depth }: { session: DebugSession;
         )}
         style={
           heat
-            ? { backgroundColor: `color-mix(in oklch, var(--color-card), ${overlay === "time" ? "oklch(0.7 0.2 30)" : "oklch(0.6 0.15 250)"} ${Math.round(heat * 60)}%)` }
+            ? {
+                backgroundColor: `color-mix(in oklch, var(--color-card), ${overlay === "time" ? "oklch(0.7 0.2 30)" : "oklch(0.6 0.15 250)"} ${Math.round(heat * 60)}%)`,
+              }
             : undefined
         }
       >
         {header}
-        <button type="button" onClick={() => session.select(node.key)} className="mt-1 line-clamp-2 w-full text-left text-[11px] text-muted-foreground">
+        <button
+          type="button"
+          onClick={() => session.select(node.key)}
+          className="mt-1 line-clamp-2 w-full text-left text-[11px] text-muted-foreground"
+        >
           {node.summary}
         </button>
         {isLeafActive && (
@@ -92,7 +164,11 @@ function NodeBox({ session, node, overlay, st, depth }: { session: DebugSession;
         !v && "opacity-60",
       )}
       style={
-        heat ? { backgroundColor: `color-mix(in oklch, transparent, ${overlay === "time" ? "oklch(0.7 0.2 30)" : "oklch(0.6 0.15 250)"} ${Math.round(heat * 25)}%)` } : undefined
+        heat
+          ? {
+              backgroundColor: `color-mix(in oklch, transparent, ${overlay === "time" ? "oklch(0.7 0.2 30)" : "oklch(0.6 0.15 250)"} ${Math.round(heat * 25)}%)`,
+            }
+          : undefined
       }
     >
       {header}
@@ -101,25 +177,59 @@ function NodeBox({ session, node, overlay, st, depth }: { session: DebugSession;
           {items.map((it) => {
             const live = step.to.includes(`${node.key}#${it}`);
             return (
-              <span key={it} className={cn("rounded-full border px-1.5 text-[10px]", live ? "border-amber-500 bg-amber-500/15" : "text-muted-foreground")}>
+              <span
+                key={it}
+                className={cn(
+                  "rounded-full border px-1.5 text-[10px]",
+                  live ? "border-amber-500 bg-amber-500/15" : "text-muted-foreground",
+                )}
+              >
                 {node.perItem} {it} {live ? "●" : "✓"}
               </span>
             );
           })}
         </div>
       )}
-      <div className={cn("mt-3 flex gap-2", horizontal ? "flex-row items-start" : "flex-col items-center")}>
+      <div
+        className={cn(
+          "mt-3 flex gap-2",
+          horizontal ? "flex-row items-start" : "flex-col items-center",
+        )}
+      >
         {kids.map((k, i) => {
           const fwd = tr.find(([f, , to]) => f === k.key && to === kids[i + 1]?.key);
           const exit = !kids[i + 1] && tr.find(([f, , to]) => f === k.key && to === "");
           const label = fwd?.[1] ?? (exit ? exit[1] : undefined);
           return (
-            <div key={k.key} className={cn("flex gap-2", horizontal ? "flex-row items-center" : "flex-col items-center")}>
+            <div
+              key={k.key}
+              className={cn(
+                "flex gap-2",
+                horizontal ? "flex-row items-center" : "flex-col items-center",
+              )}
+            >
               <NodeBox session={session} node={k} overlay={overlay} st={st} depth={depth + 1} />
               {label && (
-                <div className={cn("flex items-center gap-0.5 text-muted-foreground", horizontal ? "flex-col" : "flex-row")}>
-                  <span className={cn("font-mono text-[10px]", step.event === label && "rounded bg-sky-500/20 px-1 text-sky-700 dark:text-sky-300")}>{label}</span>
-                  {horizontal ? <ArrowRight className="size-4" /> : <ArrowDown className="size-4" />}
+                <div
+                  className={cn(
+                    "flex items-center gap-0.5 text-muted-foreground",
+                    horizontal ? "flex-col" : "flex-row",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "font-mono text-[10px]",
+                      step.event === label &&
+                        "rounded bg-sky-500/20 px-1 text-sky-700 dark:text-sky-300",
+                    )}
+                  >
+                    {label}
+                  </span>
+                  {horizontal ? (
+                    <ArrowRight className="size-4" />
+                  ) : (
+                    <ArrowDown className="size-4" />
+                  )}
                 </div>
               )}
             </div>
@@ -129,7 +239,13 @@ function NodeBox({ session, node, overlay, st, depth }: { session: DebugSession;
       {back.length > 0 && (
         <div className="mt-2 space-y-0.5">
           {back.map(([f, e, to]) => (
-            <div key={`${f}${e}`} className={cn("font-mono text-[10px] text-muted-foreground", step.event === e && "text-sky-700 dark:text-sky-300")}>
+            <div
+              key={`${f}${e}`}
+              className={cn(
+                "font-mono text-[10px] text-muted-foreground",
+                step.event === e && "text-sky-700 dark:text-sky-300",
+              )}
+            >
               ↺ {e}: {f} → {to}
             </div>
           ))}
@@ -147,7 +263,9 @@ function StateSheet({ session, nodeKey }: { session: DebugSession; nodeKey: stri
   const active = step.to.length > 0 && baseKey(step.to.at(-1) as string) === node.key;
   const visits = session.trace.filter((s) => s.entered.some((k) => baseKey(k) === node.key));
   const events = eventsOf(session.process, node.key);
-  const changedHere = session.trace.slice(0, cursor + 1).filter((s) => s.from.some((k) => baseKey(k) === node.key) && s.changes.length);
+  const changedHere = session.trace
+    .slice(0, cursor + 1)
+    .filter((s) => s.from.some((k) => baseKey(k) === node.key) && s.changes.length);
   return (
     <div className="absolute top-3 right-3 bottom-3 z-20 flex w-80 flex-col rounded-xl border bg-background/95 shadow-xl backdrop-blur">
       <div className="flex items-start gap-2 border-b p-3">
@@ -167,7 +285,12 @@ function StateSheet({ session, nodeKey }: { session: DebugSession; nodeKey: stri
         <section>
           <div className="mb-1 font-medium">Breakpoint on entry</div>
           <div className="flex items-center gap-2">
-            <Button size="sm" variant={bp ? "destructive" : "outline"} className="h-7" onClick={() => session.toggleBreakpoint("state", node.key)}>
+            <Button
+              size="sm"
+              variant={bp ? "destructive" : "outline"}
+              className="h-7"
+              onClick={() => session.toggleBreakpoint("state", node.key)}
+            >
               {bp ? "Remove" : "Add"}
             </Button>
             {bp && (
@@ -182,10 +305,19 @@ function StateSheet({ session, nodeKey }: { session: DebugSession; nodeKey: stri
         </section>
         {events.length > 0 && (
           <section>
-            <div className="mb-1 font-medium">Events {active ? "(active: send one)" : "it can fire"}</div>
+            <div className="mb-1 font-medium">
+              Events {active ? "(active: send one)" : "it can fire"}
+            </div>
             <div className="flex flex-wrap gap-1">
               {events.map((e) => (
-                <Button key={e.event} size="sm" variant="secondary" className="h-6 font-mono text-[11px]" disabled={!active} onClick={() => session.sendEvent(e.event)}>
+                <Button
+                  key={e.event}
+                  size="sm"
+                  variant="secondary"
+                  className="h-6 font-mono text-[11px]"
+                  disabled={!active}
+                  onClick={() => session.sendEvent(e.event)}
+                >
                   {e.event} → {e.to}
                 </Button>
               ))}
@@ -193,7 +325,12 @@ function StateSheet({ session, nodeKey }: { session: DebugSession; nodeKey: stri
           </section>
         )}
         {!active && !node.children && (
-          <Button size="sm" variant="outline" className="h-7 w-full" onClick={() => session.moveToken(node.key)}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 w-full"
+            onClick={() => session.moveToken(node.key)}
+          >
             <MousePointerClick className="size-3.5" /> Move the token here (stub)
           </Button>
         )}
@@ -222,7 +359,8 @@ function StateSheet({ session, nodeKey }: { session: DebugSession; nodeKey: stri
             {changedHere.flatMap((s) =>
               s.changes.map((c) => (
                 <div key={`${s.index}${c.key}`} className="font-mono">
-                  <span className="text-muted-foreground">#{s.index}</span> {c.key} = {short(c.after)}
+                  <span className="text-muted-foreground">#{s.index}</span> {c.key} ={" "}
+                  {short(c.after)}
                 </div>
               )),
             )}
@@ -251,19 +389,44 @@ export function CanvasVariant({ session }: VariantProps) {
 
       {/* floating controls */}
       <div className="absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border bg-background/95 px-2 py-1 shadow-lg backdrop-blur">
-        <button type="button" className="rounded-full p-1 hover:bg-accent" onClick={session.stepBack} title="back (F9)">
+        <button
+          type="button"
+          className="rounded-full p-1 hover:bg-accent"
+          onClick={session.stepBack}
+          title="back (F9)"
+        >
           <ChevronLeft className="size-4" />
         </button>
-        <button type="button" className="rounded-full bg-primary p-1.5 text-primary-foreground" onClick={running ? session.pause : session.continue} title="F5">
+        <button
+          type="button"
+          className="rounded-full bg-primary p-1.5 text-primary-foreground"
+          onClick={running ? session.pause : session.continue}
+          title="F5"
+        >
           {running ? <Pause className="size-4" /> : <Play className="size-4" />}
         </button>
-        <button type="button" className="rounded-full p-1 hover:bg-accent" onClick={session.stepInto} title="next event (F11)">
+        <button
+          type="button"
+          className="rounded-full p-1 hover:bg-accent"
+          onClick={session.stepInto}
+          title="next event (F11)"
+        >
           <ChevronRight className="size-4" />
         </button>
-        <button type="button" className="rounded-full p-1 hover:bg-accent" onClick={session.stepOver} title="over (F10)">
+        <button
+          type="button"
+          className="rounded-full p-1 hover:bg-accent"
+          onClick={session.stepOver}
+          title="over (F10)"
+        >
           <Redo2 className="size-4" />
         </button>
-        <button type="button" className="rounded-full p-1 hover:bg-accent" onClick={session.stepOut} title="out (⇧F11)">
+        <button
+          type="button"
+          className="rounded-full p-1 hover:bg-accent"
+          onClick={session.stepOut}
+          title="out (⇧F11)"
+        >
           <ArrowUpFromLine className="size-4" />
         </button>
         <span className="mx-2 h-5 w-px bg-border" />
@@ -271,12 +434,19 @@ export function CanvasVariant({ session }: VariantProps) {
           #{cursor} <span className="text-amber-700 dark:text-amber-300">{step.event}</span>
         </span>
         <ActorBadge actor={step.actor} />
-        <span className="text-[11px] text-muted-foreground">{running ? "running" : stopReason}</span>
+        <span className="text-[11px] text-muted-foreground">
+          {running ? "running" : stopReason}
+        </span>
       </div>
 
       {/* overlay + zoom */}
       <div className="absolute top-3 left-3 z-10 flex items-center gap-2 rounded-lg border bg-background/95 p-1 shadow">
-        <ToggleGroup type="single" size="sm" value={overlay} onValueChange={(v) => v && setOverlay(v as Overlay)}>
+        <ToggleGroup
+          type="single"
+          size="sm"
+          value={overlay}
+          onValueChange={(v) => v && setOverlay(v as Overlay)}
+        >
           <ToggleGroupItem value="none" className="h-6 px-2 text-[11px]">
             plain
           </ToggleGroupItem>
@@ -303,9 +473,15 @@ export function CanvasVariant({ session }: VariantProps) {
 
       {/* data card */}
       <div className="absolute bottom-3 left-3 z-10 w-80 rounded-xl border bg-background/95 shadow-lg backdrop-blur">
-        <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-xs font-medium" onClick={() => setDataOpen(!dataOpen)}>
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 px-3 py-2 text-xs font-medium"
+          onClick={() => setDataOpen(!dataOpen)}
+        >
           <Database className="size-3.5" /> Process data
-          <span className="ml-auto text-muted-foreground">{step.changes.length ? `${step.changes.length} changed` : ""}</span>
+          <span className="ml-auto text-muted-foreground">
+            {step.changes.length ? `${step.changes.length} changed` : ""}
+          </span>
         </button>
         {dataOpen && (
           <div className="max-h-72 overflow-auto border-t py-1">
@@ -314,7 +490,9 @@ export function CanvasVariant({ session }: VariantProps) {
         )}
       </div>
 
-      {selected && findNode(session.process, selected) && <StateSheet session={session} nodeKey={selected} />}
+      {selected && findNode(session.process, selected) && (
+        <StateSheet session={session} nodeKey={selected} />
+      )}
     </div>
   );
 }

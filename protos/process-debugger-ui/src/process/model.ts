@@ -87,7 +87,9 @@ export function walk(root: ProcessNode, depth = 0): { node: ProcessNode; depth: 
 /** The events a state can fire: the transitions leaving it in its parent. */
 export function eventsOf(root: ProcessNode, key: string): { event: string; to: string }[] {
   const k = baseKey(key);
-  return (parentOf(root, k)?.transitions ?? []).filter(([from]) => from === k).map(([, event, to]) => ({ event, to: to || "(exit)" }));
+  return (parentOf(root, k)?.transitions ?? [])
+    .filter(([from]) => from === k)
+    .map(([, event, to]) => ({ event, to: to || "(exit)" }));
 }
 
 // ── recording ─────────────────────────────────────────────────────────────────────────────────
@@ -115,7 +117,9 @@ export function setPath(data: Data, dotted: string, value: unknown) {
 }
 
 export function getPath(data: Data, dotted: string): unknown {
-  return dotted.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], data);
+  return dotted
+    .split(".")
+    .reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], data);
 }
 
 /** Replays a script into steps: full data snapshots, changes, entered and exited states. */

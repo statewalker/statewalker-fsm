@@ -62,10 +62,7 @@ function getMimeTypeIcon(mimeType: string): FC<{ className?: string }> {
 
 export type FileDataKind = "data-uri" | "url" | "base64" | "id";
 
-function getFileDataKind(
-  data: string,
-  sourceType?: "url" | "id",
-): FileDataKind {
+function getFileDataKind(data: string, sourceType?: "url" | "id"): FileDataKind {
   if (sourceType === "url" && /^data:/i.test(data)) return "data-uri";
   // A stored part can carry any value here; only the two literals count.
   if (sourceType === "url" || sourceType === "id") return sourceType;
@@ -75,17 +72,10 @@ function getFileDataKind(
 }
 
 function isUnsafeScheme(data: string): boolean {
-  return (
-    /^[a-z][a-z\d+.-]*:/i.test(data) &&
-    !/^(data:|https?:\/\/|blob:)/i.test(data)
-  );
+  return /^[a-z][a-z\d+.-]*:/i.test(data) && !/^(data:|https?:\/\/|blob:)/i.test(data);
 }
 
-function getFileHref(
-  data: string,
-  mimeType: string,
-  sourceType?: "url" | "id",
-): string | null {
+function getFileHref(data: string, mimeType: string, sourceType?: "url" | "id"): string | null {
   if (isUnsafeScheme(data)) return null;
   const kind = getFileDataKind(data, sourceType);
   if (kind === "id") return null;
@@ -108,9 +98,7 @@ function getBase64PayloadSize(payload: string): number {
 }
 
 function getBase64Size(base64: string): number {
-  const payload = /[\t\n\f\r ]/.test(base64)
-    ? base64.replace(/[\t\n\f\r ]/g, "")
-    : base64;
+  const payload = /[\t\n\f\r ]/.test(base64) ? base64.replace(/[\t\n\f\r ]/g, "") : base64;
   return getBase64PayloadSize(payload);
 }
 
@@ -134,14 +122,11 @@ function getDataUrlSize(data: string): number {
   }
 
   // Each percent escape is one byte, including octets that are not valid UTF-8.
-  return new TextEncoder().encode(payload.replace(/%[\da-f]{2}/gi, "_"))
-    .byteLength;
+  return new TextEncoder().encode(payload.replace(/%[\da-f]{2}/gi, "_")).byteLength;
 }
 
 function getFileLabel(mimeType: string): string {
-  const subtype = /^[^/;]+\/(?:x-)?(?:[^;+]*\.)?([^;+.\s]+)/.exec(
-    mimeType.toLowerCase(),
-  )?.[1];
+  const subtype = /^[^/;]+\/(?:x-)?(?:[^;+]*\.)?([^;+.\s]+)/.exec(mimeType.toLowerCase())?.[1];
   if (!subtype || subtype === "octet-stream") return "File";
   if (subtype === "plain") return "Text file";
   return `${subtype.toUpperCase()} file`;
@@ -157,16 +142,9 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export type FileRootProps = React.ComponentProps<"div"> &
-  VariantProps<typeof fileVariants>;
+export type FileRootProps = React.ComponentProps<"div"> & VariantProps<typeof fileVariants>;
 
-function FileRoot({
-  className,
-  variant,
-  size,
-  children,
-  ...props
-}: FileRootProps) {
+function FileRoot({ className, variant, size, children, ...props }: FileRootProps) {
   return (
     <div
       data-slot="file-root"
@@ -184,12 +162,7 @@ type FileIconDisplayProps = React.ComponentProps<"span"> & {
   mimeType?: string;
 };
 
-function FileIconDisplay({
-  mimeType,
-  className,
-  children,
-  ...props
-}: FileIconDisplayProps) {
+function FileIconDisplay({ mimeType, className, children, ...props }: FileIconDisplayProps) {
   const IconComponent = mimeType ? getMimeTypeIcon(mimeType) : FileIcon;
 
   return (
@@ -204,11 +177,7 @@ function FileIconDisplay({
   );
 }
 
-function FileName({
-  className,
-  children,
-  ...props
-}: React.ComponentProps<"span">) {
+function FileName({ className, children, ...props }: React.ComponentProps<"span">) {
   return (
     <span
       data-slot="file-name"
@@ -275,10 +244,7 @@ function FileDownload({
   );
 }
 
-export interface FilePlayerProps extends Omit<
-  React.ComponentProps<"div">,
-  "children"
-> {
+export interface FilePlayerProps extends Omit<React.ComponentProps<"div">, "children"> {
   data: string;
   mimeType: string;
   filename?: string | undefined;
@@ -298,8 +264,7 @@ function FilePlayer({
 
   if (
     !src ||
-    (!normalizedMimeType.startsWith("audio/") &&
-      !normalizedMimeType.startsWith("video/"))
+    (!normalizedMimeType.startsWith("audio/") && !normalizedMimeType.startsWith("video/"))
   ) {
     return null;
   }
@@ -320,18 +285,11 @@ const FileImpl: FileMessagePartComponent = (part) => {
   // file instead of throwing. Without string data there is nothing to play,
   // size or download.
   const data = typeof part.data === "string" ? part.data : undefined;
-  const mimeType =
-    typeof part.mimeType === "string"
-      ? part.mimeType
-      : "application/octet-stream";
-  const filename =
-    typeof part.filename === "string" ? part.filename : undefined;
+  const mimeType = typeof part.mimeType === "string" ? part.mimeType : "application/octet-stream";
+  const filename = typeof part.filename === "string" ? part.filename : undefined;
   const sourceType =
-    part.sourceType === "url" || part.sourceType === "id"
-      ? part.sourceType
-      : undefined;
-  const kind =
-    data === undefined ? undefined : getFileDataKind(data, sourceType);
+    part.sourceType === "url" || part.sourceType === "id" ? part.sourceType : undefined;
+  const kind = data === undefined ? undefined : getFileDataKind(data, sourceType);
   const bytes =
     data === undefined
       ? undefined
@@ -340,11 +298,9 @@ const FileImpl: FileMessagePartComponent = (part) => {
         : kind === "base64"
           ? getBase64Size(data)
           : undefined;
-  const mediaSource =
-    data === undefined ? null : getFileHref(data, mimeType, sourceType);
+  const mediaSource = data === undefined ? null : getFileHref(data, mimeType, sourceType);
   const isMedia =
-    mimeType.toLowerCase().startsWith("audio/") ||
-    mimeType.toLowerCase().startsWith("video/");
+    mimeType.toLowerCase().startsWith("audio/") || mimeType.toLowerCase().startsWith("video/");
 
   if (data !== undefined && mediaSource && isMedia) {
     return (
@@ -357,10 +313,7 @@ const FileImpl: FileMessagePartComponent = (part) => {
         />
         <div className="flex min-w-0 items-center justify-end gap-2 px-1">
           {bytes !== undefined && (
-            <FileSize
-              bytes={bytes}
-              className="text-muted-foreground text-[11px]"
-            />
+            <FileSize bytes={bytes} className="text-muted-foreground text-[11px]" />
           )}
           <FileDownload
             data={data}

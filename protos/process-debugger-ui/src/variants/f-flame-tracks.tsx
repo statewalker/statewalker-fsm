@@ -7,7 +7,14 @@
 // Navigation as in Chrome DevTools flame charts: wheel = zoom around the pointer, drag = pan,
 // Shift+wheel = scroll the tracks, horizontal swipe = pan, W/S zoom, A/D pan.
 
-import { ChevronDown, ChevronRight, CircleCheck, CircleDot, Circle as CircleIcon, GitFork } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  CircleCheck,
+  CircleDot,
+  Circle as CircleIcon,
+  GitFork,
+} from "lucide-react";
 import { type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ACTOR_CLASS, ACTOR_FILL, fmtMs } from "@/debugger/ui";
 import { cn } from "@/lib/utils";
@@ -32,7 +39,15 @@ function tickStep(range: number, scale: Scale) {
   return scale === "events" ? Math.max(1, Math.round(step)) : step;
 }
 
-export function FlameTracks({ session, scale, ghost }: { session: MultiSession; scale: Scale; ghost: boolean }) {
+export function FlameTracks({
+  session,
+  scale,
+  ghost,
+}: {
+  session: MultiSession;
+  scale: Scale;
+  ghost: boolean;
+}) {
   const { run, cursor, pinned, selectedPath, breakpoints } = useMulti(session);
   const steps = run.steps;
   const unit = (i: number) => (i < 0 ? 0 : scale === "time" ? steps[i].at : i);
@@ -132,7 +147,9 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
   }
   /** a process's own row: its event marks and the playhead label go there */
   const trackOf = new Map(tracks.filter((t) => t.kind === "process").map((t) => [t.inst.id, t]));
-  const blocks = tracks.flatMap((t) => t.blocks.map((b) => ({ span: b.span, top: t.top + t.marks + b.line * ROW })));
+  const blocks = tracks.flatMap((t) =>
+    t.blocks.map((b) => ({ span: b.span, top: t.top + t.marks + b.line * ROW })),
+  );
   const toggle = (id: string) =>
     setOpen((o) => {
       const n = new Set(o);
@@ -157,8 +174,15 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
 
   const status = (i: Instance) => {
     if (!session.alive(i)) return <CircleIcon className="size-3 text-muted-foreground/40" />;
-    if (cursor >= i.endedAt && i.endedAt > i.spawnedAt && (snap.paths[i.id]?.length ?? 0) === 0 && cursor >= 0) return <CircleCheck className="size-3 text-emerald-500" />;
-    if ((snap.paths[i.id]?.length ?? 0) === 0) return <CircleIcon className="size-3 text-muted-foreground" />;
+    if (
+      cursor >= i.endedAt &&
+      i.endedAt > i.spawnedAt &&
+      (snap.paths[i.id]?.length ?? 0) === 0 &&
+      cursor >= 0
+    )
+      return <CircleCheck className="size-3 text-emerald-500" />;
+    if ((snap.paths[i.id]?.length ?? 0) === 0)
+      return <CircleIcon className="size-3 text-muted-foreground" />;
     return <CircleDot className="size-3 text-amber-500" />;
   };
 
@@ -172,18 +196,28 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
     >
       {/* header: ruler + every event of the run */}
       <div className="sticky top-0 z-20 flex border-b bg-background" style={{ height: HEADER_H }}>
-        <div className="flex shrink-0 items-end border-r bg-muted/30 px-2 pb-1 text-[11px] text-muted-foreground" style={{ width: TREE_W }}>
+        <div
+          className="flex shrink-0 items-end border-r bg-muted/30 px-2 pb-1 text-[11px] text-muted-foreground"
+          style={{ width: TREE_W }}
+        >
           processes and states · {tracks.length} tracks
         </div>
         <div ref={chartArea} className="relative min-w-0 flex-1 overflow-hidden">
           <button
             type="button"
             className="absolute inset-x-0 top-0 h-5 cursor-pointer border-b bg-muted/30"
-            onClick={(e) => !wasDrag() && jumpToUnit(toUnit(e.clientX - e.currentTarget.getBoundingClientRect().left))}
+            onClick={(e) =>
+              !wasDrag() &&
+              jumpToUnit(toUnit(e.clientX - e.currentTarget.getBoundingClientRect().left))
+            }
             title="click: move the playhead · wheel: zoom · drag: pan"
           >
             {ticks.map((t) => (
-              <span key={t} className="absolute top-0.5 border-l border-border pl-1 font-mono text-[10px] text-muted-foreground" style={{ left: px(t) }}>
+              <span
+                key={t}
+                className="absolute top-0.5 border-l border-border pl-1 font-mono text-[10px] text-muted-foreground"
+                style={{ left: px(t) }}
+              >
                 {scale === "time" ? fmtMs(Math.round(t)) : `#${Math.round(t)}`}
               </span>
             ))}
@@ -206,7 +240,10 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
               />
             ),
           )}
-          <div className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-red-500" style={{ left: playX }} />
+          <div
+            className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-red-500"
+            style={{ left: playX }}
+          />
         </div>
       </div>
 
@@ -216,8 +253,12 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
         {tracks.map((t) => {
           const def = run.defs[t.inst.def];
           const node = t.kind === "state" ? findNode(def, t.path.at(-1) as string) : undefined;
-          const picked = t.kind === "state" && t.inst.id === focus && selectedPath?.join("/") === t.path.join("/");
-          const what = t.kind === "process" ? "its states" : "its sub-states and the processes it spawned";
+          const picked =
+            t.kind === "state" &&
+            t.inst.id === focus &&
+            selectedPath?.join("/") === t.path.join("/");
+          const what =
+            t.kind === "process" ? "its states" : "its sub-states and the processes it spawned";
           return (
             <div
               key={t.id}
@@ -230,26 +271,63 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
             >
               <button
                 type="button"
-                title={t.open ? `close: ${what} back on one track` : `open: ${what}, each on its own track`}
+                title={
+                  t.open
+                    ? `close: ${what} back on one track`
+                    : `open: ${what}, each on its own track`
+                }
                 className={cn("mt-0.5 rounded hover:bg-muted", !t.expandable && "invisible")}
                 onClick={() => toggle(t.id)}
               >
                 {t.open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
               </button>
               {t.kind === "process" ? (
-                <button type="button" onClick={() => session.pin(t.inst.id)} className="flex min-w-0 flex-1 items-start gap-1 text-left">
+                <button
+                  type="button"
+                  onClick={() => session.pin(t.inst.id)}
+                  className="flex min-w-0 flex-1 items-start gap-1 text-left"
+                >
                   <span className="mt-0.5">{status(t.inst)}</span>
                   <span className="min-w-0">
-                    <span className={cn("block truncate font-medium", t.inst.id === focus && "text-sky-700 dark:text-sky-300")}>{def.label}</span>
-                    {t.inst.item && <span className="block truncate font-mono text-[10px] text-muted-foreground">{t.inst.item}</span>}
+                    <span
+                      className={cn(
+                        "block truncate font-medium",
+                        t.inst.id === focus && "text-sky-700 dark:text-sky-300",
+                      )}
+                    >
+                      {def.label}
+                    </span>
+                    {t.inst.item && (
+                      <span className="block truncate font-mono text-[10px] text-muted-foreground">
+                        {t.inst.item}
+                      </span>
+                    )}
                   </span>
-                  {t.inst.id === pinned && <span className="mt-0.5 ml-auto text-[9px] text-sky-600 uppercase">pinned</span>}
+                  {t.inst.id === pinned && (
+                    <span className="mt-0.5 ml-auto text-[9px] text-sky-600 uppercase">pinned</span>
+                  )}
                 </button>
               ) : (
-                <button type="button" onClick={() => session.select(t.inst.id, t.path)} className="flex min-w-0 flex-1 items-center gap-1 text-left leading-4">
-                  <span className={cn("size-2 shrink-0 rounded-sm border", ACTOR_CLASS[node?.actor ?? "system"])} />
+                <button
+                  type="button"
+                  onClick={() => session.select(t.inst.id, t.path)}
+                  className="flex min-w-0 flex-1 items-center gap-1 text-left leading-4"
+                >
+                  <span
+                    className={cn(
+                      "size-2 shrink-0 rounded-sm border",
+                      ACTOR_CLASS[node?.actor ?? "system"],
+                    )}
+                  />
                   {node?.spawns && <GitFork className="size-3 shrink-0 text-violet-500" />}
-                  <span className={cn("truncate", (snap.paths[t.inst.id] ?? []).join("/").startsWith(t.path.join("/")) && session.alive(t.inst) && "font-semibold")}>
+                  <span
+                    className={cn(
+                      "truncate",
+                      (snap.paths[t.inst.id] ?? []).join("/").startsWith(t.path.join("/")) &&
+                        session.alive(t.inst) &&
+                        "font-semibold",
+                    )}
+                  >
                     {node?.label ?? t.path.at(-1)}
                   </span>
                 </button>
@@ -263,7 +341,11 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
           {tracks.map((t) => (
             <div
               key={t.id}
-              className={cn("absolute inset-x-0 border-b", t.kind === "state" && "border-dashed border-border/60", t.kind === "process" && t.inst.id === focus && "bg-sky-500/5")}
+              className={cn(
+                "absolute inset-x-0 border-b",
+                t.kind === "state" && "border-dashed border-border/60",
+                t.kind === "process" && t.inst.id === focus && "bg-sky-500/5",
+              )}
               style={{ top: t.top, height: t.h }}
             />
           ))}
@@ -278,7 +360,11 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
               <div
                 key={`life-${t.id}`}
                 className="pointer-events-none absolute h-1.5 rounded-full bg-muted-foreground/30"
-                style={{ left, width: Math.max(right - left, 2), top: t.top + t.marks + ROW / 2 - 3 }}
+                style={{
+                  left,
+                  width: Math.max(right - left, 2),
+                  top: t.top + t.marks + ROW / 2 - 3,
+                }}
               />
             );
           })}
@@ -288,13 +374,21 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
             const parent = inst.parent ? trackOf.get(inst.parent) : undefined;
             if (t.kind !== "process" || !parent || !inst.spawnedIn) return null;
             const from = blocks.find(
-              (b) => b.span.inst === inst.parent && b.span.key === inst.spawnedIn && b.span.from <= inst.spawnedAt && (b.span.to === undefined || b.span.to >= inst.spawnedAt),
+              (b) =>
+                b.span.inst === inst.parent &&
+                b.span.key === inst.spawnedIn &&
+                b.span.from <= inst.spawnedAt &&
+                (b.span.to === undefined || b.span.to >= inst.spawnedAt),
             );
             const y1 = from ? from.top + ROW : parent.top + parent.marks;
             const x = px(unit(inst.spawnedAt));
             const future = inst.spawnedAt > cursor;
             return (
-              <div key={`c-${inst.id}`} className={cn("pointer-events-none absolute", future && "opacity-30")} style={{ left: x, top: y1, height: t.top + MARKS + 2 - y1 }}>
+              <div
+                key={`c-${inst.id}`}
+                className={cn("pointer-events-none absolute", future && "opacity-30")}
+                style={{ left: x, top: y1, height: t.top + MARKS + 2 - y1 }}
+              >
                 <div className="h-full border-l border-dashed border-violet-500" />
                 <GitFork className="absolute -bottom-1 -left-[5px] size-2.5 text-violet-500" />
               </div>
@@ -307,7 +401,11 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
             return (
               <span
                 key={`m-${s.index}`}
-                className={cn("pointer-events-none absolute h-1.5 w-0.5", ACTOR_FILL[s.actor], s.index > cursor && "opacity-30")}
+                className={cn(
+                  "pointer-events-none absolute h-1.5 w-0.5",
+                  ACTOR_FILL[s.actor],
+                  s.index > cursor && "opacity-30",
+                )}
                 style={{ left: px(unit(s.index)), top: t.top + 1 }}
               />
             );
@@ -324,8 +422,13 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
             const left = px(unit(sp.from));
             const w = Math.max(px(endU) - left, live ? 8 : 2);
             if (left > width + 50 || left + w < -50) return null;
-            const bp = breakpoints.some((b) => b.kind === "state" && b.def === inst.def && b.target === sp.key && b.enabled);
-            const selected = sp.inst === focus && selectedPath?.length === sp.depth + 1 && selectedPath.at(-1) === sp.key;
+            const bp = breakpoints.some(
+              (b) => b.kind === "state" && b.def === inst.def && b.target === sp.key && b.enabled,
+            );
+            const selected =
+              sp.inst === focus &&
+              selectedPath?.length === sp.depth + 1 &&
+              selectedPath.at(-1) === sp.key;
             return (
               <button
                 type="button"
@@ -347,13 +450,18 @@ export function FlameTracks({ session, scale, ghost }: { session: MultiSession; 
                 )}
                 style={{ left, width: w, top: top + 1, height: ROW - 2 }}
               >
-                {node?.spawns && <GitFork className="mr-0.5 inline size-3 align-[-2px] text-violet-500" />}
+                {node?.spawns && (
+                  <GitFork className="mr-0.5 inline size-3 align-[-2px] text-violet-500" />
+                )}
                 {node?.label ?? sp.key}
               </button>
             );
           })}
           {/* playhead */}
-          <div className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-red-500/80" style={{ left: playX }} />
+          <div
+            className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-red-500/80"
+            style={{ left: playX }}
+          />
           {step && (
             <div
               className="pointer-events-none absolute rounded bg-red-500 px-1 text-[10px] text-white"

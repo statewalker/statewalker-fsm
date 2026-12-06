@@ -11,8 +11,10 @@ export async function* writeTemplate(ctx: ProcessContext) {
   if (!t) problems.push("template.json is missing");
   else if (isParseError(t)) problems.push("template.json does not parse");
   else {
-    if (!written(ctx.changes, P.template)) problems.push("template.json was not written in this stage");
-    if (/<<[A-Z0-9_:\- ]+>>/.test(ctx.files.readText(P.template) ?? "")) problems.push("a <<PLACEHOLDER>> is left");
+    if (!written(ctx.changes, P.template))
+      problems.push("template.json was not written in this stage");
+    if (/<<[A-Z0-9_:\- ]+>>/.test(ctx.files.readText(P.template) ?? ""))
+      problems.push("a <<PLACEHOLDER>> is left");
     const ids = new Set(Object.keys(t.sections ?? {}));
     for (const sec of (s && !isParseError(s) ? s.sections : []) ?? [])
       if (!ids.has(sec.id)) problems.push(`section "${sec.id}" of structure.json is missing`);
@@ -33,7 +35,8 @@ export async function* writeStyleGuide(ctx: ProcessContext) {
   const missing = Object.values(t && !isParseError(t) ? t.sections : {})
     .map((s) => s.heading)
     .filter((h) => !headings.has(h));
-  if (missing.length) yield retryOr(ctx, "styleGuideIncomplete", "failed", `no checklist for: ${missing.join(", ")}`);
+  if (missing.length)
+    yield retryOr(ctx, "styleGuideIncomplete", "failed", `no checklist for: ${missing.join(", ")}`);
   else yield "styleGuideWritten";
 }
 
@@ -44,9 +47,18 @@ export async function* writeContentSchema(ctx: ProcessContext) {
     yield retryOr(ctx, "contentSchemaIncomplete", "failed", "content_schema.md is missing");
     return;
   }
-  const ids = t && !isParseError(t) ? [...Object.keys(t.sections ?? {}), ...Object.keys(t.info_boxes ?? {})] : [];
+  const ids =
+    t && !isParseError(t)
+      ? [...Object.keys(t.sections ?? {}), ...Object.keys(t.info_boxes ?? {})]
+      : [];
   const missing = ids.filter((id) => !schema.includes(`"${id}"`));
-  if (missing.length) yield retryOr(ctx, "contentSchemaIncomplete", "failed", `ids never named: ${missing.join(", ")}`);
+  if (missing.length)
+    yield retryOr(
+      ctx,
+      "contentSchemaIncomplete",
+      "failed",
+      `ids never named: ${missing.join(", ")}`,
+    );
   else yield "contentSchemaWritten";
 }
 
@@ -58,6 +70,7 @@ export async function* renderSkeleton(ctx: ProcessContext) {
     return;
   }
   const missing = Object.values(t.sections).filter((s) => !md.includes(`## ${s.heading}`));
-  if (missing.length) yield { event: "failed", reason: `skeleton lacks ${missing.map((s) => s.heading).join(", ")}` };
+  if (missing.length)
+    yield { event: "failed", reason: `skeleton lacks ${missing.map((s) => s.heading).join(", ")}` };
   else yield "skeletonRendered";
 }

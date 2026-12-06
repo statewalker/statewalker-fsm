@@ -47,7 +47,8 @@ function indexOf(root) {
   const index = { states: new Map(), events: new Map() };
   const walk = (c) => {
     index.states.set(c.key, stateLabel(c));
-    for (const [event, info] of Object.entries(c.events ?? {})) if (info.label) index.events.set(event, info.label);
+    for (const [event, info] of Object.entries(c.events ?? {}))
+      if (info.label) index.events.set(event, info.label);
     for (const child of c.states ?? []) walk(child);
   };
   walk(root);
@@ -56,7 +57,8 @@ function indexOf(root) {
 }
 
 /** Label of the state `key` anywhere in `root` ("" → "end"). */
-export const stateLabelOf = (root, key) => (key ? (indexOf(root).states.get(key) ?? humanize(key)) : "end");
+export const stateLabelOf = (root, key) =>
+  key ? (indexOf(root).states.get(key) ?? humanize(key)) : "end";
 
 /** Label of `event` in `root`: the `label` of its event record, else words of its key. */
 export const eventLabelOf = (root, event) => indexOf(root).events.get(event) ?? humanize(event);
@@ -111,7 +113,13 @@ export function resolveChain(root, path, event) {
       continue; // the leaf ignores it: keep looking upward
     }
     const [from, , to] = rule;
-    chain.push({ parentPath, from: from === "*" ? key : from, event, to, info: findEventInfo(configAt(root, [...parentPath, key]), event) });
+    chain.push({
+      parentPath,
+      from: from === "*" ? key : from,
+      event,
+      to,
+      info: findEventInfo(configAt(root, [...parentPath, key]), event),
+    });
     if (to !== "") break;
   }
   if (!chain.length) return undefined;
@@ -266,7 +274,9 @@ export class Run {
       state.onEnter(() => this._enter(state));
       state.onExit(() => this._exit(state));
     });
-    this.fsm.onStateError((state, error) => this.note("error", `${state.key}: ${error?.message ?? error}`));
+    this.fsm.onStateError((state, error) =>
+      this.note("error", `${state.key}: ${error?.message ?? error}`),
+    );
     await this.fsm.dispatch("");
   }
 
@@ -294,7 +304,16 @@ export class Run {
   _enter(state) {
     const path = [];
     for (let s = state; s; s = s.parent) path.unshift(s.key);
-    const entry = { id: newId("e"), key: state.key, path, config: configAt(this.config, path), active: true, layers: new Map(), signals: [], listeners: new Set() };
+    const entry = {
+      id: newId("e"),
+      key: state.key,
+      path,
+      config: configAt(this.config, path),
+      active: true,
+      layers: new Map(),
+      signals: [],
+      listeners: new Set(),
+    };
     this.stack.push(entry);
     this.visited.set(state.key, (this.visited.get(state.key) ?? 0) + 1);
     this.note("enter", path.map((k) => this.stateLabel(k)).join(" › "));
@@ -348,8 +367,13 @@ export class Run {
     if (typeof result === "function") slot.cleanups.push(result);
     else if (typeof result.then === "function")
       result.then(
-        (r) => (slot.controller.signal.aborted ? typeof r === "function" && r() : this._adopt(r, slot, entry, layer)),
-        (error) => error?.name !== "AbortError" && this.note("error", `${layer.id}/${entry.key}: ${error.message}`),
+        (r) =>
+          slot.controller.signal.aborted
+            ? typeof r === "function" && r()
+            : this._adopt(r, slot, entry, layer),
+        (error) =>
+          error?.name !== "AbortError" &&
+          this.note("error", `${layer.id}/${entry.key}: ${error.message}`),
       );
     else if (typeof result[Symbol.asyncIterator] === "function") {
       slot.cleanups.push(() => result.return?.());
@@ -361,7 +385,8 @@ export class Run {
             this.propose(entry, event, facts, layer.id);
           }
         } catch (error) {
-          if (error?.name !== "AbortError") this.note("error", `${layer.id}/${entry.key}: ${error.message}`);
+          if (error?.name !== "AbortError")
+            this.note("error", `${layer.id}/${entry.key}: ${error.message}`);
         }
       })();
     }
@@ -402,7 +427,11 @@ export class Run {
         if (!entry.active) return;
         const sig = { type, ...data, by: layer.id, at: Date.now() };
         entry.signals.push(sig);
-        run.note("signal", `${entry.key}: ${type}${data.name ? ` ${data.name}` : ""} (${layer.id})`, { signal: sig });
+        run.note(
+          "signal",
+          `${entry.key}: ${type}${data.name ? ` ${data.name}` : ""} (${layer.id})`,
+          { signal: sig },
+        );
         for (const fn of [...entry.listeners]) fn(sig);
       },
       /** Receive this state's signals, starting with those already posted. Returns the unsubscribe. */
@@ -428,7 +457,13 @@ export class Run {
       spawn: async (processKey, items, labelOf) => {
         const config = explorer.level.processes[processKey];
         const children = items.map((item) =>
-          explorer.createRun({ config, label: `${stateLabel(config)} · ${labelOf(item)}`, parent: run, parentState: entry.key, item }),
+          explorer.createRun({
+            config,
+            label: `${stateLabel(config)} · ${labelOf(item)}`,
+            parent: run,
+            parentState: entry.key,
+            item,
+          }),
         );
         signal.addEventListener("abort", () => children.forEach((c) => c.stop()), { once: true });
         explorer.changed();
@@ -447,7 +482,10 @@ export class Run {
     if (!entry?.active) return;
     const resolved = resolveChain(this.config, this.path, event);
     if (!resolved) {
-      this.note("ignored", `${this.eventLabel(event)} — no transition from ${this.stateLabel(this.leaf?.key)}`);
+      this.note(
+        "ignored",
+        `${this.eventLabel(event)} — no transition from ${this.stateLabel(this.leaf?.key)}`,
+      );
       return;
     }
     if (this.pending.some((p) => p.entry === entry && p.event === event)) return;
@@ -479,7 +517,15 @@ export class Run {
     const entry = this.leaf;
     const resolved = resolveChain(this.config, this.path, event);
     if (!entry || !resolved) return;
-    this.commit({ id: newId("p"), entry, event, facts: { "fired by": "debugger (forced)" }, by: "debugger", at: Date.now(), ...resolved });
+    this.commit({
+      id: newId("p"),
+      entry,
+      event,
+      facts: { "fired by": "debugger (forced)" },
+      by: "debugger",
+      at: Date.now(),
+      ...resolved,
+    });
   }
 
   commit(proposal) {
@@ -491,7 +537,11 @@ export class Run {
       this.taken.set(key, (this.taken.get(key) ?? 0) + 1);
     }
     this.lastTaken = proposal;
-    this.note("event", `${this.eventLabel(proposal.event)}: ${this.stateLabel(proposal.from)} → ${this.stateLabel(proposal.to)}`, { proposal });
+    this.note(
+      "event",
+      `${this.eventLabel(proposal.event)}: ${this.stateLabel(proposal.from)} → ${this.stateLabel(proposal.to)}`,
+      { proposal },
+    );
     this.fsm.dispatch(proposal.event);
   }
 }

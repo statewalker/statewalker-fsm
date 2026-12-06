@@ -8,7 +8,13 @@ import { PACKAGES } from "../../../process-explorer-a2ui/src-processes/packages.
 const TITLES: Record<string, string> = { "product-report": "Product report" };
 
 export const DEFINITIONS: Run[] = Object.entries(PACKAGES).flatMap(([key, pkg]) =>
-  pkg.levels.map((l) => definitionRun(`def:${key}:${l.id}`, `${TITLES[key] ?? pkg.title} · ${l.name}`, l as unknown as HfsmLevel)),
+  pkg.levels.map((l) =>
+    definitionRun(
+      `def:${key}:${l.id}`,
+      `${TITLES[key] ?? pkg.title} · ${l.name}`,
+      l as unknown as HfsmLevel,
+    ),
+  ),
 );
 
 /** The package and level a description (`def:<package>:<level id>`) stands for. */

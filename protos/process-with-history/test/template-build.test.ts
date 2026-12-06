@@ -18,11 +18,14 @@ import { load, run, TEMPLATE_BUILD, tempWorkspace } from "./helpers.ts";
 const DOCSET = join(TEMPLATE_BUILD, "examples/docset");
 const ANSWERS = {
   questions: (r: { payload: Record<string, unknown> }) => ({
-    answers: Object.fromEntries(((r.payload.questions as { id: string }[]) ?? []).map((q) => [q.id, "yes"])),
+    answers: Object.fromEntries(
+      ((r.payload.questions as { id: string }[]) ?? []).map((q) => [q.id, "yes"]),
+    ),
   }),
   approval: { decision: "approve" },
 };
-const build = (o: Parameters<typeof run>[1] = {}) => run(TEMPLATE_BUILD, { seed: DOCSET, answers: ANSWERS, ...o });
+const build = (o: Parameters<typeof run>[1] = {}) =>
+  run(TEMPLATE_BUILD, { seed: DOCSET, answers: ANSWERS, ...o });
 
 const BUILD_PATH = [
   "CheckExisting:buildRequired",
@@ -54,20 +57,46 @@ describe("a build from the sample docset", () => {
     const r = await build({ layers: [new ChartLayer()] });
     expect(r.result.status).toBe("completed");
     expect(r.events()).toEqual(BUILD_PATH);
-    for (const p of [P.template, P.styleGuide, P.contentSchema, P.notes, P.skeleton, P.anchors, P.homeDeskRules, P.handover])
+    for (const p of [
+      P.template,
+      P.styleGuide,
+      P.contentSchema,
+      P.notes,
+      P.skeleton,
+      P.anchors,
+      P.homeDeskRules,
+      P.handover,
+    ])
       expect(r.ws.exists(p), p).toBe(true);
     expect(r.ws.readJson<Anchors>(P.anchors)?.gatePassed).toBe(true);
     const template = r.ws.readJson<{ sections: Record<string, { phase: string }> }>(P.template);
-    expect(Object.keys(template?.sections ?? {})).toEqual(["background", "adoption_process", "projects", "team", "a11y", "our_view"]);
+    expect(Object.keys(template?.sections ?? {})).toEqual([
+      "background",
+      "adoption_process",
+      "projects",
+      "team",
+      "a11y",
+      "our_view",
+    ]);
     expect(template?.sections.projects.phase).toBe("both");
   });
 
   it("leaves an observable record of every stage, a journal and a live chart", async () => {
     const r = await build({ layers: [new ChartLayer()] });
     const stage = ".process/stages/005-ResolveAmbiguities";
-    for (const f of ["request.json", "input-request.json", "input-response.json", "result.json", "changes.json", "event.json"])
+    for (const f of [
+      "request.json",
+      "input-request.json",
+      "input-response.json",
+      "result.json",
+      "changes.json",
+      "event.json",
+    ])
       expect(r.ws.exists(`${stage}/${f}`), f).toBe(true);
-    expect(r.ws.readJson(`${stage}/changes.json`)).toEqual({ files: [{ path: P.answers, change: "added" }], variables: [] });
+    expect(r.ws.readJson(`${stage}/changes.json`)).toEqual({
+      files: [{ path: P.answers, change: "added" }],
+      variables: [],
+    });
     const journal = (r.ws.readText(".process/journal.jsonl") ?? "")
       .trim()
       .split("\n")
@@ -96,7 +125,10 @@ describe("input states are replaceable", () => {
     const harbor = readFileSync(join(DOCSET, "examples/harbor-works.md"), "utf8");
     const r = await build({
       seed: false,
-      answers: { files: { files: { "harbor-works.md": harbor } }, approval: { decision: "approve" } },
+      answers: {
+        files: { files: { "harbor-works.md": harbor } },
+        approval: { decision: "approve" },
+      },
     });
     expect(r.events().slice(0, 4)).toEqual([
       "CheckExisting:buildRequired",
@@ -126,21 +158,32 @@ describe("input states are replaceable", () => {
       name: "fake-analyst",
       async invoke(call) {
         calls.push(call.prompt);
-        return { ok: true, text: '{"answers": {"include_a11y": "no"}}', data: { answers: { include_a11y: "no" } } };
+        return {
+          ok: true,
+          text: '{"answers": {"include_a11y": "no"}}',
+          data: { answers: { include_a11y: "no" } },
+        };
       },
     };
-    const r = await build({ layers: [inputProviderLayer(new AgentInputProvider(fakeAgent, ["questions"]))] });
+    const r = await build({
+      layers: [inputProviderLayer(new AgentInputProvider(fakeAgent, ["questions"]))],
+    });
     expect(r.result.status).toBe("completed");
     expect(calls[0]).toContain("include_a11y");
     expect(r.ws.readJson(P.answers)).toEqual({ include_a11y: "no" });
-    expect(Object.keys(r.ws.readJson<{ sections: object }>(P.template)?.sections ?? {})).not.toContain("a11y");
+    expect(
+      Object.keys(r.ws.readJson<{ sections: object }>(P.template)?.sections ?? {}),
+    ).not.toContain("a11y");
   });
 
   it("a revision re-enters the build at the structure, not at the descriptions", async () => {
     const r = await build({
       answers: {
         questions: ANSWERS.questions,
-        approval: [{ decision: "revise", feedback: "Keep A11y last before the view." }, { decision: "approve" }],
+        approval: [
+          { decision: "revise", feedback: "Keep A11y last before the view." },
+          { decision: "approve" },
+        ],
       },
     });
     const events = r.events();
@@ -157,8 +200,14 @@ describe("input states are replaceable", () => {
 describe("triggers drive retries and the gate from the artifacts", () => {
   it("retries a stage whose output is incomplete, telling it why", async () => {
     const r = await build({ faults: { emptyOutlineOnce: true } });
-    expect(r.events().slice(2, 4)).toEqual(["DescribeExamples:descriptionIncomplete", "DescribeExamples:examplesDescribed"]);
-    expect(r.ws.readJson<{ attempt: number }>(".process/stages/004-DescribeExamples/request.json")?.attempt).toBe(2);
+    expect(r.events().slice(2, 4)).toEqual([
+      "DescribeExamples:descriptionIncomplete",
+      "DescribeExamples:examplesDescribed",
+    ]);
+    expect(
+      r.ws.readJson<{ attempt: number }>(".process/stages/004-DescribeExamples/request.json")
+        ?.attempt,
+    ).toBe(2);
     expect(r.result.status).toBe("completed");
   });
 
@@ -238,8 +287,16 @@ describe("agent states call a pluggable CLI with the state's prompt", () => {
 
 describe("providers", () => {
   it("a scripted provider steps through a list of answers", async () => {
-    const p = new ScriptedInputProvider({ approval: [{ decision: "revise" }, { decision: "approve" }] });
-    const req = { kind: "approval" as const, state: "Review", prompt: "", payload: {}, workspaceRoot: "." };
+    const p = new ScriptedInputProvider({
+      approval: [{ decision: "revise" }, { decision: "approve" }],
+    });
+    const req = {
+      kind: "approval" as const,
+      state: "Review",
+      prompt: "",
+      payload: {},
+      workspaceRoot: ".",
+    };
     expect((await p.provide(req))?.decision).toBe("revise");
     expect((await p.provide(req))?.decision).toBe("approve");
     expect((await p.provide(req))?.decision).toBe("approve");

@@ -20,7 +20,11 @@ function intentActions(messages: ServerMessage[]) {
     if (Array.isArray(v)) v.forEach(visit);
     else if (typeof v === "object" && v !== null) {
       const o = v as Record<string, unknown>;
-      if (o.name === "intent" && typeof o.context === "object") found[String((o.context as { intent: string }).intent)] = o.context as Record<string, unknown>;
+      if (o.name === "intent" && typeof o.context === "object")
+        found[String((o.context as { intent: string }).intent)] = o.context as Record<
+          string,
+          unknown
+        >;
       Object.values(o).forEach(visit);
     }
   };
@@ -38,7 +42,10 @@ describe("the process UI of an execution", () => {
     const backend = new ProcessUiBackend(e, port1, "ProductReport");
     e.resume();
     await wait(300);
-    expect(e.run.snapshots.at(-1)?.paths.ProductReport).toEqual(["TemplateGeneration", "ReviewTemplate"]);
+    expect(e.run.snapshots.at(-1)?.paths.ProductReport).toEqual([
+      "TemplateGeneration",
+      "ReviewTemplate",
+    ]);
     expect(received[0]).toMatchObject({ createSurface: { surfaceId: "process-ui" } });
     // the UI layer starts off: no widget yet, until the debugger activates it
     expect(intentActions(received).approveTemplate).toBeUndefined();
@@ -49,8 +56,12 @@ describe("the process UI of an execution", () => {
     expect(approve?.mount).toBeTruthy();
     port2.postMessage({ action: { surfaceId: "process-ui", name: "intent", context: approve } });
     await wait(300);
-    expect(e.lines.some((l) => l.type === "action" && l.intent?.name === "approveTemplate")).toBe(true);
-    expect(e.run.steps.some((s) => s.instance === "ProductReport" && s.event === "templateApproved")).toBe(true);
+    expect(e.lines.some((l) => l.type === "action" && l.intent?.name === "approveTemplate")).toBe(
+      true,
+    );
+    expect(
+      e.run.steps.some((s) => s.instance === "ProductReport" && s.event === "templateApproved"),
+    ).toBe(true);
 
     backend.dispose();
     e.stop();

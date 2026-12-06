@@ -29,7 +29,9 @@ describe("layoutChart", () => {
 
   it("lines the children up left to right in declaration order, on one axis", () => {
     expect(lay.children.map((l) => l.node.key)).toEqual(["A", "B", "C"]);
-    expect(lay.children.every((l, i, all) => i === 0 || l.x > all[i - 1].x + all[i - 1].w)).toBe(true);
+    expect(lay.children.every((l, i, all) => i === 0 || l.x > all[i - 1].x + all[i - 1].w)).toBe(
+      true,
+    );
     expect(new Set(lay.children.map((l) => l.y + l.h / 2)).size).toBe(1);
   });
 
@@ -75,7 +77,12 @@ describe("layoutChart", () => {
   });
 
   it("collapses a composite the predicate does not expand", () => {
-    const outer: ProcessNode = { key: "R", label: "R", transitions: [["", "*", "P"]], children: [flow] };
+    const outer: ProcessNode = {
+      key: "R",
+      label: "R",
+      transitions: [["", "*", "P"]],
+      children: [flow],
+    };
     const l = layoutChart(outer, (n) => n.key === "R");
     expect(l.children[0].collapsed).toBe(true);
     expect(l.children[0].children).toEqual([]);

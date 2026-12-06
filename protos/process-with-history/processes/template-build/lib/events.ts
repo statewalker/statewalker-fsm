@@ -3,7 +3,12 @@
 import type { Changes, ProcessContext, TriggerEvent } from "../../../contract/context.ts";
 
 /** Retry once through the self-loop (`retryEvent`), then give up (`giveUpEvent`). */
-export function retryOr(ctx: ProcessContext, retryEvent: string, giveUpEvent: string, reason: string): TriggerEvent {
+export function retryOr(
+  ctx: ProcessContext,
+  retryEvent: string,
+  giveUpEvent: string,
+  reason: string,
+): TriggerEvent {
   return ctx.attempt < 2 ? { event: retryEvent, reason } : { event: giveUpEvent, reason };
 }
 

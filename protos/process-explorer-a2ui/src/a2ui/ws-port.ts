@@ -22,7 +22,10 @@ export function webSocketPort(ws: WebSocketLike): WebSocketPort {
  * Open a socket and make it a port inside the `open` handler itself: a server may send at once,
  * and a frame can arrive with the open event, before a promise continuation would run.
  */
-export function openWebSocketPort(url: string, WebSocketCtor: new (url: string) => WebSocketLike = globalThis.WebSocket as never): Promise<WebSocketPort> {
+export function openWebSocketPort(
+  url: string,
+  WebSocketCtor: new (url: string) => WebSocketLike = globalThis.WebSocket as never,
+): Promise<WebSocketPort> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocketCtor(url);
     const onError = () => reject(new Error(`cannot open ${url}`));

@@ -20,7 +20,10 @@ let serveSession;
 async function rebuild() {
   const t = Date.now();
   try {
-    const html = await bundlePage({ input: serverMode ? "src/app/main-client.tsx" : "src-processes/main-browser.tsx", dev: true });
+    const html = await bundlePage({
+      input: serverMode ? "src/app/main-client.tsx" : "src-processes/main-browser.tsx",
+      dev: true,
+    });
     const end = html.lastIndexOf("</body>"); // the inlined code may contain "</body>" too
     page = `${html.slice(0, end)}${RELOAD}${html.slice(end)}`;
     if (serverMode) {
@@ -60,4 +63,8 @@ if (serverMode)
     ws.on("close", () => sockets.delete(ws));
     serveSession(ws, req.url);
   });
-http.listen(port, "127.0.0.1", () => console.log(`process explorer (${serverMode ? "browser-server" : "browser only"}) on http://localhost:${port}/`));
+http.listen(port, "127.0.0.1", () =>
+  console.log(
+    `process explorer (${serverMode ? "browser-server" : "browser only"}) on http://localhost:${port}/`,
+  ),
+);

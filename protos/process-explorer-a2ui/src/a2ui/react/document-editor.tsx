@@ -5,7 +5,16 @@
 // ignored; a new `revision` remounts it with them.
 // biome-ignore-all lint/suspicious/noExplicitAny: Portable Text blocks are open JSON
 
-import { defineAnnotation, defineDecorator, defineSchema, defineTextBlock, EditorProvider, PortableTextEditable, useEditor, useEditorSelector } from "@portabletext/editor";
+import {
+  defineAnnotation,
+  defineDecorator,
+  defineSchema,
+  defineTextBlock,
+  EditorProvider,
+  PortableTextEditable,
+  useEditor,
+  useEditorSelector,
+} from "@portabletext/editor";
 import { EventListenerPlugin, NodePlugin } from "@portabletext/editor/plugins";
 import { isActiveDecorator, isActiveStyle } from "@portabletext/editor/selectors";
 import { Bold, Heading1, Heading2, Italic, Pilcrow } from "lucide-react";
@@ -61,7 +70,10 @@ function nodesFor(onCite: (c: Cite) => void) {
         <Tooltip>
           <TooltipTrigger asChild>
             {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: text inside an editable; the viewer is reachable from the read-only view */}
-            <span onClick={() => onCite([a.doc, a.page, a.quote])} className="rounded-sm border-b border-dotted border-primary bg-primary/10">
+            <span
+              onClick={() => onCite([a.doc, a.page, a.quote])}
+              className="rounded-sm border-b border-dotted border-primary bg-primary/10"
+            >
               {children}
             </span>
           </TooltipTrigger>
@@ -84,11 +96,27 @@ const DECORATORS: Array<[string, string, ComponentType<{ className?: string }>]>
   ["em", "Italic", Italic],
 ];
 
-function ToolbarToggle({ label, Icon, pressed, onPress }: { label: string; Icon: ComponentType<{ className?: string }>; pressed: boolean; onPress: () => void }) {
+function ToolbarToggle({
+  label,
+  Icon,
+  pressed,
+  onPress,
+}: {
+  label: string;
+  Icon: ComponentType<{ className?: string }>;
+  pressed: boolean;
+  onPress: () => void;
+}) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Toggle size="sm" aria-label={label} pressed={pressed} onMouseDown={(e) => e.preventDefault()} onPressedChange={onPress}>
+        <Toggle
+          size="sm"
+          aria-label={label}
+          pressed={pressed}
+          onMouseDown={(e) => e.preventDefault()}
+          onPressedChange={onPress}
+        >
           <Icon />
         </Toggle>
       </TooltipTrigger>
@@ -115,20 +143,42 @@ function Toolbar() {
   return (
     <div className="flex items-center gap-0.5 border-b px-1 py-1">
       {STYLES.map(([s, label, Icon]) => (
-        <ToolbarToggle key={s} label={label} Icon={Icon} pressed={styleOn[s]} onPress={() => send({ type: "style.toggle", style: s })} />
+        <ToolbarToggle
+          key={s}
+          label={label}
+          Icon={Icon}
+          pressed={styleOn[s]}
+          onPress={() => send({ type: "style.toggle", style: s })}
+        />
       ))}
       <span className="mx-1 h-5 w-px bg-border" />
       {DECORATORS.map(([d, label, Icon]) => (
-        <ToolbarToggle key={d} label={label} Icon={Icon} pressed={decoratorOn[d]} onPress={() => send({ type: "decorator.toggle", decorator: d })} />
+        <ToolbarToggle
+          key={d}
+          label={label}
+          Icon={Icon}
+          pressed={decoratorOn[d]}
+          onPress={() => send({ type: "decorator.toggle", decorator: d })}
+        />
       ))}
-      <span className="ml-auto pr-1 text-xs text-muted-foreground">editing: the delivered file is what you leave here</span>
+      <span className="ml-auto pr-1 text-xs text-muted-foreground">
+        editing: the delivered file is what you leave here
+      </span>
     </div>
   );
 }
 
 const PAUSE_MS = 400;
 
-export function DocumentEditor({ blocks, onEdit, onCite }: { blocks: any[]; onEdit: (blocks: any[]) => void; onCite: (c: Cite) => void }) {
+export function DocumentEditor({
+  blocks,
+  onEdit,
+  onCite,
+}: {
+  blocks: any[];
+  onEdit: (blocks: any[]) => void;
+  onCite: (c: Cite) => void;
+}) {
   const cite = useRef(onCite);
   const [nodes] = useState(() => nodesFor((c) => cite.current(c)));
   const edit = useRef(onEdit);
@@ -157,7 +207,11 @@ export function DocumentEditor({ blocks, onEdit, onCite }: { blocks: any[]; onEd
           }}
         />
         <Toolbar />
-        <PortableTextEditable className="max-w-prose px-3 py-2 text-sm leading-relaxed outline-none" spellCheck onBlur={flush} />
+        <PortableTextEditable
+          className="max-w-prose px-3 py-2 text-sm leading-relaxed outline-none"
+          spellCheck
+          onBlur={flush}
+        />
       </EditorProvider>
     </div>
   );

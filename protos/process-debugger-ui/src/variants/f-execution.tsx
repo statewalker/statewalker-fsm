@@ -45,7 +45,11 @@ const descriptionOf = (lines: LogLine[]) => {
   return head ? `def:${head.package}:${head.levelId}` : "";
 };
 
-function execute(session: MultiSession, descriptionId: string, options: { autopilot: boolean; pace: number; replay?: { name: string; lines: LogLine[] } }) {
+function execute(
+  session: MultiSession,
+  descriptionId: string,
+  options: { autopilot: boolean; pace: number; replay?: { name: string; lines: LogLine[] } },
+) {
   const p = packageOf(descriptionId);
   const defs = DEFINITIONS.find((r) => r.id === descriptionId)?.defs;
   if (!p || !defs) return;
@@ -58,10 +62,16 @@ function execute(session: MultiSession, descriptionId: string, options: { autopi
   const save = async () => {
     timer = undefined;
     const ok = await saveLog(name, exec.lines);
-    notes.set(id, ok ? `log: runs/${name}` : "log not saved: no dev server (pnpm dev keeps logs in runs/)");
+    notes.set(
+      id,
+      ok ? `log: runs/${name}` : "log not saved: no dev server (pnpm dev keeps logs in runs/)",
+    );
     if (exec.ended && options.replay) {
       const diff = compareLogs(options.replay.lines, exec.lines);
-      notes.set(id, `${diff ? `✗ differs from ${options.replay.name}: ${diff}` : `✓ reproduces ${options.replay.name}`} · ${notes.get(id)}`);
+      notes.set(
+        id,
+        `${diff ? `✗ differs from ${options.replay.name}: ${diff}` : `✓ reproduces ${options.replay.name}`} · ${notes.get(id)}`,
+      );
     }
     if (exec.ended) refreshLogs();
     touch();
@@ -157,17 +167,34 @@ export function ExecutionBar({ session }: { session: MultiSession }) {
   if (run.id.startsWith("def:"))
     return (
       <div className="flex items-center gap-2">
-        <label className="flex items-center gap-1 text-muted-foreground" title="A scripted user answers every user stop">
-          <input type="checkbox" checked={autopilot} onChange={(e) => setAutopilot(e.target.checked)} /> autopilot
+        <label
+          className="flex items-center gap-1 text-muted-foreground"
+          title="A scripted user answers every user stop"
+        >
+          <input
+            type="checkbox"
+            checked={autopilot}
+            onChange={(e) => setAutopilot(e.target.checked)}
+          />{" "}
+          autopilot
         </label>
-        <select className="h-7 rounded border bg-background px-1" value={pace} onChange={(e) => setPace(Number(e.target.value))} title="ms per unit of fake work">
+        <select
+          className="h-7 rounded border bg-background px-1"
+          value={pace}
+          onChange={(e) => setPace(Number(e.target.value))}
+          title="ms per unit of fake work"
+        >
           {[0, 50, 150, 400].map((p) => (
             <option key={p} value={p}>
               {p ? `${p} ms/unit` : "no delay"}
             </option>
           ))}
         </select>
-        <button type="button" className={cn(btn, "border-emerald-600 text-emerald-700 dark:text-emerald-400")} onClick={() => execute(session, run.id, { autopilot, pace })}>
+        <button
+          type="button"
+          className={cn(btn, "border-emerald-600 text-emerald-700 dark:text-emerald-400")}
+          onClick={() => execute(session, run.id, { autopilot, pace })}
+        >
           <CirclePlay className="size-3.5" /> Execute
         </button>
       </div>
@@ -183,7 +210,10 @@ export function ExecutionBar({ session }: { session: MultiSession }) {
         <button
           type="button"
           aria-pressed={uiOn}
-          className={cn(btn, uiOn && "border-sky-600 bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300")}
+          className={cn(
+            btn,
+            uiOn && "border-sky-600 bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300",
+          )}
           title={
             uiOn
               ? "UI layer on: the process's widgets for the focused process are in the Process UI window. Click to switch the layer off and close the window."
@@ -205,7 +235,12 @@ export function ExecutionBar({ session }: { session: MultiSession }) {
           </span>
           {!exec.options.replay && (
             <label className="flex items-center gap-1 text-muted-foreground">
-              <input type="checkbox" checked={autopilotOn} onChange={(e) => exec.setAutopilot(e.target.checked)} /> autopilot
+              <input
+                type="checkbox"
+                checked={autopilotOn}
+                onChange={(e) => exec.setAutopilot(e.target.checked)}
+              />{" "}
+              autopilot
             </label>
           )}
           <button type="button" className={btn} onClick={exec.stop}>
@@ -217,7 +252,13 @@ export function ExecutionBar({ session }: { session: MultiSession }) {
           type="button"
           className={btn}
           title="Execute again: the logged decisions and forced events replace the autopilot"
-          onClick={() => execute(session, descriptionOf(lines), { autopilot: false, pace: exec?.options.pace ?? 0, replay: { name: run.id.replace(/^(exec|log):/, ""), lines } })}
+          onClick={() =>
+            execute(session, descriptionOf(lines), {
+              autopilot: false,
+              pace: exec?.options.pace ?? 0,
+              replay: { name: run.id.replace(/^(exec|log):/, ""), lines },
+            })
+          }
         >
           <RefreshCw className="size-3" /> Re-run
         </button>
@@ -242,22 +283,38 @@ export function LivePane({ session }: { session: MultiSession }) {
   return (
     <div className="space-y-1 border-b px-2 py-1 text-xs">
       <div>
-        <span className="font-semibold">Held</span> <span className="text-muted-foreground">{exec.paused ? "(the engine waits: step or continue)" : "(running)"}</span>
+        <span className="font-semibold">Held</span>{" "}
+        <span className="text-muted-foreground">
+          {exec.paused ? "(the engine waits: step or continue)" : "(running)"}
+        </span>
       </div>
-      {held.length === 0 && <div className="text-muted-foreground">nothing proposed yet: actions at work, or a user stop waiting</div>}
+      {held.length === 0 && (
+        <div className="text-muted-foreground">
+          nothing proposed yet: actions at work, or a user stop waiting
+        </div>
+      )}
       {held.map((h) => (
         <div key={`${h.instance}|${h.event}`} className="font-mono text-[11px]">
-          {h.instance}: <span className="text-amber-700 dark:text-amber-300">{h.event}</span> <span className="text-muted-foreground">by {h.by}</span>
+          {h.instance}: <span className="text-amber-700 dark:text-amber-300">{h.event}</span>{" "}
+          <span className="text-muted-foreground">by {h.by}</span>
         </div>
       ))}
       {can.length > 0 && (
         <div className="flex flex-wrap items-center gap-1">
-          <span className="text-muted-foreground" title="Forced events are logged and replayed on a re-run">
+          <span
+            className="text-muted-foreground"
+            title="Forced events are logged and replayed on a re-run"
+          >
             force in {inst ? run.defs[inst.def].label : focus}
             {inst?.item ? ` ${inst.item}` : ""}:
           </span>
           {can.map((ev) => (
-            <button key={ev} type="button" className="rounded border px-1 font-mono text-[11px] hover:bg-accent" onClick={() => exec.force(focus, ev)}>
+            <button
+              key={ev}
+              type="button"
+              className="rounded border px-1 font-mono text-[11px] hover:bg-accent"
+              onClick={() => exec.force(focus, ev)}
+            >
               {ev}
             </button>
           ))}

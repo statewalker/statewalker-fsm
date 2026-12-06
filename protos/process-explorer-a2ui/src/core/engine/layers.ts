@@ -12,7 +12,12 @@ import type { Layer, Run } from "./runtime";
 import type { Intent, IntentResult, ProcessPackage, WidgetDef } from "./types";
 
 /** Run `intents[name]` on the world and post it to the state as signal "intent". */
-export function performIntent(scope: any, intents: Record<string, Intent>, name: string, args: unknown[]): IntentResult {
+export function performIntent(
+  scope: any,
+  intents: Record<string, Intent>,
+  name: string,
+  args: unknown[],
+): IntentResult {
   const intent = intents[name] as (world: unknown, ...a: unknown[]) => IntentResult;
   if (!intent) return { error: `Unknown intent "${name}"` };
   const result = intent(scope.world, ...args) ?? undefined;
@@ -50,7 +55,8 @@ export function createTriggersLayer(triggers: ProcessPackage["handlers"]["trigge
   return {
     id: "triggers",
     label: "Triggers",
-    description: "Turn signals (an action's result, a user's decision) into events, with the facts behind them.",
+    description:
+      "Turn signals (an action's result, a user's decision) into events, with the facts behind them.",
     enabled: true,
     handlersFor: (s) =>
       triggers[s.key]
@@ -79,12 +85,19 @@ export interface UiLayer extends Layer {
 }
 
 /** UI: mounts the state's widgets while it is active. */
-export function createUiLayer({ ui, intents }: { ui: Record<string, WidgetDef[]>; intents: Record<string, Intent> }): UiLayer {
+export function createUiLayer({
+  ui,
+  intents,
+}: {
+  ui: Record<string, WidgetDef[]>;
+  intents: Record<string, Intent>;
+}): UiLayer {
   let seq = 0;
   const layer: UiLayer = {
     id: "ui",
     label: "UI",
-    description: "Show each state's widgets and forms while the state is active; user input becomes intents.",
+    description:
+      "Show each state's widgets and forms while the state is active; user input becomes intents.",
     enabled: true,
     mounted: [],
     handlersFor: (s) =>
@@ -127,7 +140,8 @@ export function createAutopilotLayer({
   return {
     id: "autopilot",
     label: "Autopilot",
-    description: "Automatic execution: a scripted user answers every user stop through the intents.",
+    description:
+      "Automatic execution: a scripted user answers every user stop through the intents.",
     enabled,
     handlersFor: (s) =>
       script[s.key]
@@ -137,7 +151,11 @@ export function createAutopilotLayer({
               const count = visits.get(s.world) ?? {};
               visits.set(s.world, count);
               count[s.key] = (count[s.key] ?? 0) + 1;
-              script[s.key]({ world: s.world, visit: count[s.key], act: (name, ...args) => performIntent(s, intents, name, args) });
+              script[s.key]({
+                world: s.world,
+                visit: count[s.key],
+                act: (name, ...args) => performIntent(s, intents, name, args),
+              });
             },
           ]
         : [],
@@ -149,7 +167,8 @@ export function createVizLayer(): Layer {
   return {
     id: "viz",
     label: "Process chart",
-    description: "Draw the FSM as nested state panels, light the active states, show each state's data.",
+    description:
+      "Draw the FSM as nested state panels, light the active states, show each state's data.",
     enabled: true,
     handlersFor: (s) => [
       () => {

@@ -65,7 +65,17 @@ const textW = (text: string) => (text ? text.length * CHAR_W + 10 : 0);
 /** Lays out `node`; `expanded(n)` says whether a composite shows its children. */
 export function layoutChart(node: ProcessNode, expanded: (n: ProcessNode) => boolean): LNode {
   const kids = node.children ?? [];
-  if (!kids.length || !expanded(node)) return { node, x: 0, y: 0, w: LEAF_W, h: LEAF_H, collapsed: kids.length > 0, children: [], edges: [] };
+  if (!kids.length || !expanded(node))
+    return {
+      node,
+      x: 0,
+      y: 0,
+      w: LEAF_W,
+      h: LEAF_H,
+      collapsed: kids.length > 0,
+      children: [],
+      edges: [],
+    };
 
   const laid = kids.map((k) => layoutChart(k, expanded));
   const idx = new Map(kids.map((k, i) => [k.key, i]));
@@ -87,11 +97,13 @@ export function layoutChart(node: ProcessNode, expanded: (n: ProcessNode) => boo
     groups.set(id, g);
   }
   const all = [...groups.values()];
-  const span = (g: { from: string; to: string }) => Math.abs((g.to === "" ? kids.length : (idx.get(g.to) ?? 0)) - (idx.get(g.from) ?? 0));
+  const span = (g: { from: string; to: string }) =>
+    Math.abs((g.to === "" ? kids.length : (idx.get(g.to) ?? 0)) - (idx.get(g.from) ?? 0));
   const backs = all.filter((g) => g.kind === "back").sort((a, b) => span(a) - span(b));
   const shortcuts = all.filter((g) => g.kind === "shortcut").sort((a, b) => span(a) - span(b));
   const hasExit = all.some((g) => g.kind === "exit" || (g.kind === "shortcut" && g.to === ""));
-  const labelOf = (kind: EdgeKind, at?: number) => all.find((g) => g.kind === kind && (at === undefined || idx.get(g.from) === at));
+  const labelOf = (kind: EdgeKind, at?: number) =>
+    all.find((g) => g.kind === kind && (at === undefined || idx.get(g.from) === at));
 
   // the row: children on one axis, each gap wide enough for the label of the arrow across it
   const rowH = Math.max(...laid.map((l) => l.h));
@@ -103,10 +115,16 @@ export function layoutChart(node: ProcessNode, expanded: (n: ProcessNode) => boo
     l.x = x;
     l.y = axis - l.h / 2;
     x += l.w;
-    if (i < laid.length - 1) x += Math.max(GAP, textW(edgeText(labelOf("next", i)?.events ?? [])) + 12);
+    if (i < laid.length - 1)
+      x += Math.max(GAP, textW(edgeText(labelOf("next", i)?.events ?? [])) + 12);
   });
   const rowEnd = x;
-  const final = hasExit ? { x: rowEnd + Math.max(END_GAP, textW(edgeText(labelOf("exit")?.events ?? [])) + 12) + 7, y: axis } : undefined;
+  const final = hasExit
+    ? {
+        x: rowEnd + Math.max(END_GAP, textW(edgeText(labelOf("exit")?.events ?? [])) + 12) + 7,
+        y: axis,
+      }
+    : undefined;
   const w = (final ? final.x + 7 : rowEnd) + PAD;
   const bottom = top + rowH;
   const h = bottom + (backs.length ? backs.length * LANE + 8 : 0) + PAD;
@@ -120,7 +138,11 @@ export function layoutChart(node: ProcessNode, expanded: (n: ProcessNode) => boo
   for (const g of all) {
     if (g.kind === "initial") {
       const t = at(g.to);
-      edges.push({ ...g, points: [initial, { x: t.x, y: axis }], label: label(g.events, (initial.x + t.x) / 2, axis - 7) });
+      edges.push({
+        ...g,
+        points: [initial, { x: t.x, y: axis }],
+        label: label(g.events, (initial.x + t.x) / 2, axis - 7),
+      });
     } else if (g.kind === "next") {
       const s = at(g.from);
       const t = at(g.to);
@@ -162,7 +184,11 @@ export function layoutChart(node: ProcessNode, expanded: (n: ProcessNode) => boo
                 { x: tx, y: t.y },
               ];
             })();
-      edges.push({ ...g, points: [{ x: sx, y: s.y }, { x: sx, y: lane }, ...end], label: label(g.events, (sx + end[0].x) / 2, lane - 4) });
+      edges.push({
+        ...g,
+        points: [{ x: sx, y: s.y }, { x: sx, y: lane }, ...end],
+        label: label(g.events, (sx + end[0].x) / 2, lane - 4),
+      });
     } else if (g.kind === "back") {
       const lane = bottom + 10 + backs.indexOf(g) * LANE;
       const s = at(g.from);

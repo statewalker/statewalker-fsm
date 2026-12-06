@@ -21,7 +21,9 @@ export async function loadLog(name: string): Promise<LogLine[]> {
 
 export async function saveLog(name: string, lines: LogLine[]): Promise<boolean> {
   try {
-    return (await fetch(`/runs/${encodeURIComponent(name)}`, { method: "PUT", body: toJsonl(lines) })).ok;
+    return (
+      await fetch(`/runs/${encodeURIComponent(name)}`, { method: "PUT", body: toJsonl(lines) })
+    ).ok;
   } catch {
     return false;
   }

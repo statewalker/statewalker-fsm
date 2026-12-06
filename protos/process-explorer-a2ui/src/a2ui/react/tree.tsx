@@ -33,14 +33,31 @@ function Row({ node, depth, act }: { node: TreeNodeSpec; depth: number; act: Act
         style={{ paddingLeft: depth * 12 + 2 }}
       >
         {expandable ? (
-          <button type="button" aria-label="toggle" className="text-muted-foreground hover:text-foreground" onClick={() => act(node.toggle, { open: node.open })}>
-            {node.open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+          <button
+            type="button"
+            aria-label="toggle"
+            className="text-muted-foreground hover:text-foreground"
+            onClick={() => act(node.toggle, { open: node.open })}
+          >
+            {node.open ? (
+              <ChevronDown className="size-3.5" />
+            ) : (
+              <ChevronRight className="size-3.5" />
+            )}
           </button>
         ) : (
           <span className="w-3.5 shrink-0" />
         )}
-        {node.status && <span className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[node.status])} />}
-        {node.breakpoint && <BreakpointDot on={node.breakpoint.on} hit={node.breakpoint.hit} onToggle={() => act(node.breakpoint?.action)} />}
+        {node.status && (
+          <span className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[node.status])} />
+        )}
+        {node.breakpoint && (
+          <BreakpointDot
+            on={node.breakpoint.on}
+            hit={node.breakpoint.hit}
+            onToggle={() => act(node.breakpoint?.action)}
+          />
+        )}
         <Tip text={node.tooltip}>
           <button
             type="button"
@@ -60,10 +77,19 @@ function Row({ node, depth, act }: { node: TreeNodeSpec; depth: number; act: Act
         {node.badges?.map((b) => (
           <ToneBadge key={`${b.icon ?? ""}${b.text}`} {...b} />
         ))}
-        {node.detail && <span className="ml-auto truncate pl-2 font-mono text-[11px] text-muted-foreground">{node.detail}</span>}
+        {node.detail && (
+          <span className="ml-auto truncate pl-2 font-mono text-[11px] text-muted-foreground">
+            {node.detail}
+          </span>
+        )}
         {node.extra && Extra && (
           <Tip text={node.extra.tooltip}>
-            <Button variant="ghost" size="icon-xs" className={cn(!node.detail && "ml-auto")} onClick={() => act(node.extra?.action)}>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className={cn(!node.detail && "ml-auto")}
+              onClick={() => act(node.extra?.action)}
+            >
               <Extra />
             </Button>
           </Tip>

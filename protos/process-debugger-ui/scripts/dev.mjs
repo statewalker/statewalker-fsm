@@ -79,4 +79,6 @@ createServer((req, res) => {
   }
   res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
   res.end(page);
-}).listen(port, "127.0.0.1", () => console.log(`process debugger UIs on http://localhost:${port}/?variant=A`));
+}).listen(port, "127.0.0.1", () =>
+  console.log(`process debugger UIs on http://localhost:${port}/?variant=A`),
+);

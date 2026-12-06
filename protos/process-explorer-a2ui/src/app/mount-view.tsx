@@ -15,7 +15,8 @@ export function mountView(port: MessagePortLike) {
   const el = document.getElementById("root");
   if (!el) throw new Error("no #root element");
   const root = createRoot(el);
-  const render = (disconnected?: string) => root.render(<App store={store} channel={channel} disconnected={disconnected} />);
+  const render = (disconnected?: string) =>
+    root.render(<App store={store} channel={channel} disconnected={disconnected} />);
   render();
   return (reason: string) => render(reason);
 }

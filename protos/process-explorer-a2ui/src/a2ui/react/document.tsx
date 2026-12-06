@@ -8,7 +8,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 
 type Cite = [string, number, string];
 
-export function PortableDocument({ blocks, onCite }: { blocks: any[]; onCite?: (c: Cite) => void }) {
+export function PortableDocument({
+  blocks,
+  onCite,
+}: {
+  blocks: any[];
+  onCite?: (c: Cite) => void;
+}) {
   let n = 0;
   const renderSpan = (span: any, block: any): ReactNode => {
     let node: ReactNode = span.text;

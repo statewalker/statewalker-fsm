@@ -57,7 +57,11 @@ export class GitStore {
     const file = join(this.root, ".gitignore");
     const current = existsSync(file) ? readFileSync(file, "utf8") : "";
     const missing = IGNORED.filter((l) => !current.split("\n").includes(l));
-    if (missing.length) writeFileSync(file, `${current}${current && !current.endsWith("\n") ? "\n" : ""}${missing.join("\n")}\n`);
+    if (missing.length)
+      writeFileSync(
+        file,
+        `${current}${current && !current.endsWith("\n") ? "\n" : ""}${missing.join("\n")}\n`,
+      );
   }
 
   hasCommits(): boolean {
@@ -82,14 +86,26 @@ export class GitStore {
   }
 
   /** Commit everything in the workspace; an empty commit only when `allowEmpty`. Returns the hash. */
-  commit(subject: string, body: string, trailers: Record<string, string | number | undefined>, allowEmpty = false): string | undefined {
+  commit(
+    subject: string,
+    body: string,
+    trailers: Record<string, string | number | undefined>,
+    allowEmpty = false,
+  ): string | undefined {
     this.git("add", "-A");
     if (!allowEmpty && !this.isDirty() && this.hasCommits()) return undefined;
     const lines = Object.entries(trailers)
       .filter(([, v]) => v !== undefined && v !== "")
       .map(([k, v]) => `${k}: ${v}`);
     const message = [subject, body, lines.join("\n")].filter(Boolean).join("\n\n");
-    this.git("commit", "-q", "--no-verify", ...(allowEmpty ? ["--allow-empty"] : []), "-m", message);
+    this.git(
+      "commit",
+      "-q",
+      "--no-verify",
+      ...(allowEmpty ? ["--allow-empty"] : []),
+      "-m",
+      message,
+    );
     return this.head();
   }
 
@@ -123,7 +139,9 @@ export class GitStore {
 
   /** The commit that ended step `n` on the current branch (step 0: the start). */
   stepCommit(n: number, ref = "HEAD"): StepCommit {
-    const all = this.steps(ref).filter((c) => c.step === n && (c.kind === "step" || (n === 0 && c.kind === "start")));
+    const all = this.steps(ref).filter(
+      (c) => c.step === n && (c.kind === "step" || (n === 0 && c.kind === "start")),
+    );
     const found = all.at(-1);
     if (!found) throw new Error(`No commit for step ${n} on ${ref}`);
     return found;
@@ -131,7 +149,10 @@ export class GitStore {
 
   /** Check out a commit on a new branch: the start of an alternative scenario. */
   branchAt(commit: string, branch: string): void {
-    if (this.isDirty()) throw new Error("The workspace has uncommitted changes: commit or discard them before restoring a step");
+    if (this.isDirty())
+      throw new Error(
+        "The workspace has uncommitted changes: commit or discard them before restoring a step",
+      );
     this.git("checkout", "-q", "-b", branch, commit);
   }
 

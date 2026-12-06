@@ -40,7 +40,14 @@ export class SurfaceStore {
   apply(msg: ServerMessage) {
     if ("createSurface" in msg) {
       const { surfaceId, slot, title } = msg.createSurface;
-      this.surfaces.set(surfaceId, { id: surfaceId, slot, title, components: new Map(), data: {}, listeners: new Set() });
+      this.surfaces.set(surfaceId, {
+        id: surfaceId,
+        slot,
+        title,
+        components: new Map(),
+        data: {},
+        listeners: new Set(),
+      });
       this.listChanged();
     } else if ("deleteSurface" in msg) {
       this.surfaces.delete(msg.deleteSurface.surfaceId);
@@ -93,10 +100,17 @@ export class SurfaceStore {
 }
 
 /** Replace `{ path }` bindings in an action context with the surface's current values. */
-export function resolveContext(context: Record<string, unknown> | undefined, data: unknown): Record<string, unknown> {
+export function resolveContext(
+  context: Record<string, unknown> | undefined,
+  data: unknown,
+): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(context ?? {})) {
-    const isBinding = typeof v === "object" && v !== null && typeof (v as { path?: unknown }).path === "string" && Object.keys(v).length === 1;
+    const isBinding =
+      typeof v === "object" &&
+      v !== null &&
+      typeof (v as { path?: unknown }).path === "string" &&
+      Object.keys(v).length === 1;
     out[k] = isBinding ? getPath(data, (v as { path: string }).path) : v;
   }
   return out;

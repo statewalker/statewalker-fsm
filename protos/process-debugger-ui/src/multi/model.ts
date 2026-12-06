@@ -3,7 +3,14 @@
 // its own clock; `recordRun` merges the scripts by time into one list of steps, and keeps, per
 // step, the active path and data of every instance spawned so far.
 
-import { type Actor, type Change, type Data, getPath, type ProcessNode, setPath } from "@/process/model";
+import {
+  type Actor,
+  type Change,
+  type Data,
+  getPath,
+  type ProcessNode,
+  setPath,
+} from "@/process/model";
 
 export interface Instance {
   /** `ProductReport`, `ExtractSection#Risks`, `ResolveGap#Risks` */
@@ -84,9 +91,18 @@ interface Raw {
   spawned: string[];
 }
 
-export function recordRun(id: string, label: string, defs: Record<string, ProcessNode>, root: string, rootData: Data, rootLines: Line[]): Run {
+export function recordRun(
+  id: string,
+  label: string,
+  defs: Record<string, ProcessNode>,
+  root: string,
+  rootData: Data,
+  rootLines: Line[],
+): Run {
   const raws: Raw[] = [];
-  const meta: Record<string, Omit<Instance, "spawnedAt" | "endedAt"> & { data: Data }> = { [root]: { id: root, def: root, data: rootData } };
+  const meta: Record<string, Omit<Instance, "spawnedAt" | "endedAt"> & { data: Data }> = {
+    [root]: { id: root, def: root, data: rootData },
+  };
   let seq = 0;
 
   const play = (instance: string, lines: Line[], t0: number): number => {
@@ -102,7 +118,14 @@ export function recordRun(id: string, label: string, defs: Record<string, Proces
       line.spawn.forEach((c, i) => {
         const cid = `${c.def}#${c.item}`;
         if (meta[cid]) throw new Error(`duplicate instance ${cid}`);
-        meta[cid] = { id: cid, def: c.def, item: c.item, parent: instance, spawnedIn: line.to.at(-1), data: c.data ?? {} };
+        meta[cid] = {
+          id: cid,
+          def: c.def,
+          item: c.item,
+          parent: instance,
+          spawnedIn: line.to.at(-1),
+          data: c.data ?? {},
+        };
         raw.spawned.push(cid);
         end = Math.max(end, play(cid, c.lines, t + 60 * (i + 1)));
       });
@@ -137,7 +160,15 @@ export function recordRun(id: string, label: string, defs: Record<string, Proces
     paths[r.instance] = to;
     data[r.instance] = after;
     for (const cid of r.spawned) {
-      instances[cid] = { id: cid, def: meta[cid].def, item: meta[cid].item, parent: meta[cid].parent, spawnedIn: meta[cid].spawnedIn, spawnedAt: index, endedAt: index };
+      instances[cid] = {
+        id: cid,
+        def: meta[cid].def,
+        item: meta[cid].item,
+        parent: meta[cid].parent,
+        spawnedIn: meta[cid].spawnedIn,
+        spawnedAt: index,
+        endedAt: index,
+      };
       paths[cid] = [];
       data[cid] = structuredClone(meta[cid].data);
     }
@@ -157,18 +188,36 @@ export function recordRun(id: string, label: string, defs: Record<string, Proces
       spawned: r.spawned,
     };
   });
-  return { id, label, defs, root, instances, steps, initial, snapshots, duration: steps.at(-1)?.at ?? 0 };
+  return {
+    id,
+    label,
+    defs,
+    root,
+    instances,
+    steps,
+    initial,
+    snapshots,
+    duration: steps.at(-1)?.at ?? 0,
+  };
 }
 
 /** The instance and its ancestors, the instance first. */
 export function chainOf(run: Run, id: string): Instance[] {
   const out: Instance[] = [];
-  for (let i: Instance | undefined = run.instances[id]; i; i = i.parent ? run.instances[i.parent] : undefined) out.push(i);
+  for (
+    let i: Instance | undefined = run.instances[id];
+    i;
+    i = i.parent ? run.instances[i.parent] : undefined
+  )
+    out.push(i);
   return out;
 }
 
 /** Instances in tree order (parent, then its children by spawn order), with their depth. */
-export function instanceTree(run: Run, visible: (i: Instance) => boolean): { inst: Instance; depth: number }[] {
+export function instanceTree(
+  run: Run,
+  visible: (i: Instance) => boolean,
+): { inst: Instance; depth: number }[] {
   const byParent = new Map<string | undefined, Instance[]>();
   for (const i of Object.values(run.instances)) {
     if (!visible(i)) continue;
@@ -178,7 +227,9 @@ export function instanceTree(run: Run, visible: (i: Instance) => boolean): { ins
   }
   const out: { inst: Instance; depth: number }[] = [];
   const visit = (parent: string | undefined, depth: number) => {
-    for (const i of (byParent.get(parent) ?? []).sort((a, b) => a.spawnedAt - b.spawnedAt || a.id.localeCompare(b.id))) {
+    for (const i of (byParent.get(parent) ?? []).sort(
+      (a, b) => a.spawnedAt - b.spawnedAt || a.id.localeCompare(b.id),
+    )) {
       out.push({ inst: i, depth });
       visit(i.id, depth + 1);
     }
@@ -203,7 +254,11 @@ export function expandedDef(run: Run, def: string): ProcessNode {
     const child = n.spawns && !seen.has(n.spawns) ? run.defs[n.spawns] : undefined;
     if (child) {
       const inner = new Set(seen).add(n.spawns as string);
-      return { ...n, children: (child.children ?? []).map((c) => open(c, inner)), transitions: child.transitions };
+      return {
+        ...n,
+        children: (child.children ?? []).map((c) => open(c, inner)),
+        transitions: child.transitions,
+      };
     }
     return n.children ? { ...n, children: n.children.map((c) => open(c, seen)) } : n;
   };
@@ -227,7 +282,13 @@ export interface Resolved {
  * spawned (those alive at the snapshot); `intoSpawn` also steps into them when the path ends on a
  * spawning state (the scope of its sub-states).
  */
-export function resolvePath(run: Run, alive: (i: Instance) => boolean, instance: string, path: string[], intoSpawn = false): Resolved {
+export function resolvePath(
+  run: Run,
+  alive: (i: Instance) => boolean,
+  instance: string,
+  path: string[],
+  intoSpawn = false,
+): Resolved {
   let insts = [run.instances[instance]];
   let def = insts[0].def;
   let node = expandedDef(run, def);
@@ -246,9 +307,20 @@ export function resolvePath(run: Run, alive: (i: Instance) => boolean, instance:
  * of its process, spawned in that state, or in its parent when `node` is one kind of worker of a
  * state that sends several (the engine records the sending state).
  */
-export function spawnedBy(run: Run, alive: (i: Instance) => boolean, scope: Instance[], node: ProcessNode, parentKey?: string): Instance[] {
+export function spawnedBy(
+  run: Run,
+  alive: (i: Instance) => boolean,
+  scope: Instance[],
+  node: ProcessNode,
+  parentKey?: string,
+): Instance[] {
   const ids = new Set(scope.map((i) => i.id));
   return Object.values(run.instances).filter(
-    (c) => c.parent && ids.has(c.parent) && c.def === node.spawns && (c.spawnedIn === node.key || (parentKey !== undefined && c.spawnedIn === parentKey)) && alive(c),
+    (c) =>
+      c.parent &&
+      ids.has(c.parent) &&
+      c.def === node.spawns &&
+      (c.spawnedIn === node.key || (parentKey !== undefined && c.spawnedIn === parentKey)) &&
+      alive(c),
   );
 }

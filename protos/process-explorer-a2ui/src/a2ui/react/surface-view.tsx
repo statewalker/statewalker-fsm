@@ -2,7 +2,14 @@
 // catalog. Each component subscribes on its own and is memoised, so an updateComponents message
 // re-renders only the components it replaced.
 
-import { createContext, memo, type ReactNode, useCallback, useContext, useSyncExternalStore } from "react";
+import {
+  createContext,
+  memo,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useSyncExternalStore,
+} from "react";
 import type { ActionDef, ClientAction, Component } from "../protocol";
 import { getPath, resolveContext, type Surface, type SurfaceStore } from "../surface-store";
 import { catalog } from "./catalog";
@@ -58,7 +65,8 @@ export const Node = memo(function Node({ id }: { id: string }) {
   );
   if (!def) return null;
   const Render = catalog[def.component];
-  if (!Render) return <span className="text-destructive text-xs">Unknown component {def.component}</span>;
+  if (!Render)
+    return <span className="text-destructive text-xs">Unknown component {def.component}</span>;
   return <Render def={def} child={renderChild} />;
 });
 

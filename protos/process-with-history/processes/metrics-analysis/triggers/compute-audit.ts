@@ -17,7 +17,11 @@ export async function* compute({ files, changes, result }: ProcessContext) {
   const fill = readJsonOf<Fill>(files, Q.fill);
   if (!result?.ok || !fill || !written(changes, Q.fill) || !files.exists(Q.table))
     yield { event: "failed", reason: result?.error ?? "no table was written" };
-  else yield { event: "tableFilled", reason: `${fill.filled}/${fill.tabs} tabs, ${fill.formulaErrors.length} formula errors` };
+  else
+    yield {
+      event: "tableFilled",
+      reason: `${fill.filled}/${fill.tabs} tabs, ${fill.formulaErrors.length} formula errors`,
+    };
 }
 
 export async function* checkProvenance({ files }: ProcessContext) {
@@ -43,20 +47,31 @@ export async function* ruleFindings(ctx: ProcessContext) {
   const a = readJsonOf<AuditResults>(files, Q.audit);
   const rulings = written(changes, Q.audit) && Array.isArray(a?.rulings) ? a.rulings : [];
   const ruled = new Set(rulings.map((r) => r.id));
-  const unruled = (p?.results ?? []).filter((r) => r.verdict !== "match" && !ruled.has(r.id)).map((r) => r.id);
+  const unruled = (p?.results ?? [])
+    .filter((r) => r.verdict !== "match" && !ruled.has(r.id))
+    .map((r) => r.id);
   const findings = rulings.filter((r) => FINDINGS.includes(r.ruling));
   if (unruled.length) {
-    yield retryOr(ctx, "rulingsIncomplete", "findingsRemain", `no ruling for ${unruled.join(", ")}`, MAX_RULING_ATTEMPTS);
+    yield retryOr(
+      ctx,
+      "rulingsIncomplete",
+      "findingsRemain",
+      `no ruling for ${unruled.join(", ")}`,
+      MAX_RULING_ATTEMPTS,
+    );
     return;
   }
   const reason = findings.map((f) => `${f.id}: ${f.ruling}`).join("; ");
-  if (!findings.length) yield { event: "auditClean", reason: `${rulings.length} exception(s) ruled, no finding` };
+  if (!findings.length)
+    yield { event: "auditClean", reason: `${rulings.length} exception(s) ruled, no finding` };
   else if (vars.refined !== true) yield { event: "findingsFound", reason };
   else yield { event: "findingsRemain", reason };
 }
 
 export async function* refine({ changes }: ProcessContext) {
-  const changed = changes.files.filter((f) => f.change !== "removed" && f.path.startsWith(`${Q.tabsDir}/`)).map((f) => f.path);
+  const changed = changes.files
+    .filter((f) => f.change !== "removed" && f.path.startsWith(`${Q.tabsDir}/`))
+    .map((f) => f.path);
   if (changed.length) yield { event: "refined", reason: `changed ${changed.join(", ")}` };
   else yield { event: "refineIneffective", reason: "no part changed" };
 }

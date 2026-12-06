@@ -4,7 +4,13 @@ import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ProcessContext } from "../contract/context.ts";
-import { type AgentCli, AgentInputProvider, inputProviderLayer, type Layer, validateProcess } from "../engine/index.ts";
+import {
+  type AgentCli,
+  AgentInputProvider,
+  inputProviderLayer,
+  type Layer,
+  validateProcess,
+} from "../engine/index.ts";
 import type { Data } from "../processes/metrics-analysis/lib/compute.ts";
 import { type Fill, type Provenance, Q } from "../processes/metrics-analysis/lib/model.ts";
 import { load, METRICS, run, tempWorkspace } from "./helpers.ts";
@@ -13,13 +19,21 @@ const DOCSET = join(METRICS, "examples/docset");
 const ANSWERS = {
   questions: (r: { payload: Record<string, unknown> }) => ({
     answers: Object.fromEntries(
-      ((r.payload.questions as { id: string; options?: string[] }[]) ?? []).map((q) => [q.id, q.options?.[0] ?? "yes"]),
+      ((r.payload.questions as { id: string; options?: string[] }[]) ?? []).map((q) => [
+        q.id,
+        q.options?.[0] ?? "yes",
+      ]),
     ),
   }),
 };
-const metrics = (o: Parameters<typeof run>[1] = {}) => run(METRICS, { seed: DOCSET, answers: ANSWERS, ...o });
+const metrics = (o: Parameters<typeof run>[1] = {}) =>
+  run(METRICS, { seed: DOCSET, answers: ANSWERS, ...o });
 
-const INTAKE = ["CheckTemplate:templateMissing", "BuildTemplate:templateBuilt", "CheckCollection:documentsFound"];
+const INTAKE = [
+  "CheckTemplate:templateMissing",
+  "BuildTemplate:templateBuilt",
+  "CheckCollection:documentsFound",
+];
 const FILL = [
   "NextTab:tabSelected",
   "FillTab:tabWritten",
@@ -29,9 +43,17 @@ const FILL = [
   "FillTab:tabWritten",
   "NextTab:allTabsWritten",
 ];
-const HAPPY = [...INTAKE, ...FILL, "Compute:tableFilled", "CheckProvenance:needsRuling", "RuleFindings:auditClean", "Handover:completed"];
+const HAPPY = [
+  ...INTAKE,
+  ...FILL,
+  "Compute:tableFilled",
+  "CheckProvenance:needsRuling",
+  "RuleFindings:auditClean",
+  "Handover:completed",
+];
 
-const cell = (data: Data | undefined, tab: string, row: number, key: string) => data?.tabs[tab]?.rows?.[row]?.[key]?.value;
+const cell = (data: Data | undefined, tab: string, row: number, key: string) =>
+  data?.tabs[tab]?.rows?.[row]?.[key]?.value;
 
 describe("the metrics-analysis process folder", () => {
   it("passes the 25 fsm-validator rules and the engine's rules with no error or warning", async () => {
@@ -52,9 +74,14 @@ describe("a fill from the sample docset", () => {
     expect(data?.tabs.terms.scalars?.product_name.value).toBe("Alder Ridge Labs Product IV");
     // The analyst's answer picked the later Backlog of Product III, cited from the quarterly report.
     expect(cell(data, "release_history", 2, "backlog")).toBe(389.7);
-    expect(data?.tabs.release_history.rows?.[2].backlog).toMatchObject({ source: { file: "documents/q2-report.md" } });
+    expect(data?.tabs.release_history.rows?.[2].backlog).toMatchObject({
+      source: { file: "documents/q2-report.md" },
+    });
     expect(cell(data, "release_history", 0, "ratio")).toBeCloseTo((301.6 + 12.5) / 172.4, 9);
-    expect(data?.summary.pooled_ratio.value).toBeCloseTo((301.6 + 12.5 + 198 + 176.4 + 41.2 + 389.7) / (172.4 + 231.5 + 312.8), 9);
+    expect(data?.summary.pooled_ratio.value).toBeCloseTo(
+      (301.6 + 12.5 + 198 + 176.4 + 41.2 + 389.7) / (172.4 + 231.5 + 312.8),
+      9,
+    );
     expect(r.ws.readJson<Provenance>(Q.provenance)?.summary).toEqual({
       match: 23,
       mismatch: 0,
@@ -72,14 +99,17 @@ describe("a fill from the sample docset", () => {
     const r = await metrics();
     const template = r.ws.readText(Q.template) ?? "";
     for (const residue of ["Meridian", "412.9", "600"]) expect(template).not.toContain(residue);
-    expect(JSON.parse(template).tabs[1].columns.find((c: { key: string }) => c.key === "ratio").formula).toBe(
-      "(shipped + backlog) / planned",
-    );
+    expect(
+      JSON.parse(template).tabs[1].columns.find((c: { key: string }) => c.key === "ratio").formula,
+    ).toBe("(shipped + backlog) / planned");
   });
 
   it("finishes at the check when every value matches its source", async () => {
     const workspace = tempWorkspace(DOCSET);
-    writeFileSync(join(workspace, "documents/addendum.md"), "# Addendum\n\nThe Team pledge is 15 million units.\n");
+    writeFileSync(
+      join(workspace, "documents/addendum.md"),
+      "# Addendum\n\nThe Team pledge is 15 million units.\n",
+    );
     const r = await metrics({ workspace });
     expect(r.events()).toContain("CheckProvenance:auditClean");
     expect(r.events()).not.toContain("RuleFindings:auditClean");
@@ -117,7 +147,10 @@ describe("input states are replaceable", () => {
 
   it("asks for documents when there are none; another layer can provide them", async () => {
     const workspace = withoutDocuments();
-    const r = await metrics({ workspace, answers: { ...ANSWERS, files: { copyFrom: join(DOCSET, "documents") } } });
+    const r = await metrics({
+      workspace,
+      answers: { ...ANSWERS, files: { copyFrom: join(DOCSET, "documents") } },
+    });
     expect(r.events().slice(2, 5)).toEqual([
       "CheckCollection:documentsMissing",
       "RequestDocuments:documentsProvided",
@@ -144,7 +177,9 @@ describe("input states are replaceable", () => {
         return { ok: true, text: JSON.stringify({ answers }), data: { answers } };
       },
     };
-    const r = await metrics({ layers: [inputProviderLayer(new AgentInputProvider(analyst, ["questions"]))] });
+    const r = await metrics({
+      layers: [inputProviderLayer(new AgentInputProvider(analyst, ["questions"]))],
+    });
     expect(r.result.status).toBe("completed");
     expect(prompts[0]).toContain("prefer the most recent figure");
     expect(prompts[0]).toContain("backlog_alder_ridge_labs_product_iii");
@@ -166,13 +201,19 @@ describe("triggers drive retries, the tab loop and the audit from the artifacts"
       "BuildTemplate:templateInvalid",
       "BuildTemplate:templateBuilt",
     ]);
-    expect(r.transitions[1].reason).toContain("the template carries the example's values: Meridian Systems IV");
+    expect(r.transitions[1].reason).toContain(
+      "the template carries the example's values: Meridian Systems IV",
+    );
     expect(r.result.status).toBe("completed");
   });
 
   it("retries a malformed part, then passes a tab over after three attempts", async () => {
     const once = await metrics({ faults: { badTabOnce: true } });
-    expect(once.events().slice(3, 6)).toEqual(["NextTab:tabSelected", "FillTab:tabIncomplete", "FillTab:tabWritten"]);
+    expect(once.events().slice(3, 6)).toEqual([
+      "NextTab:tabSelected",
+      "FillTab:tabIncomplete",
+      "FillTab:tabWritten",
+    ]);
     const always = await metrics({ faults: { badTab: "terms" } });
     expect(always.events().slice(3, 8)).toEqual([
       "NextTab:tabSelected",
@@ -182,7 +223,9 @@ describe("triggers drive retries, the tab loop and the audit from the artifacts"
       "NextTab:tabSelected",
     ]);
     expect(always.ws.readJson<Fill>(Q.fill)?.passedOver).toEqual(["terms"]);
-    expect(always.ws.readText(Q.handover)).toContain("- tab terms: no valid part after three attempts");
+    expect(always.ws.readText(Q.handover)).toContain(
+      "- tab terms: no valid part after three attempts",
+    );
     expect(always.result.status).toBe("completed");
   });
 
@@ -205,12 +248,18 @@ describe("triggers drive retries, the tab loop and the audit from the artifacts"
   it("ships with the findings named when the refinement changes nothing", async () => {
     const r = await metrics({ faults: { wrongValue: true, refineDoesNothing: true } });
     expect(r.events().slice(-2)).toEqual(["Refine:refineIneffective", "Handover:completed"]);
-    expect(r.ws.readText(Q.handover)).toContain("release_history[Alder Ridge Labs Product II].shipped: mismatch (the source prints 198)");
+    expect(r.ws.readText(Q.handover)).toContain(
+      "release_history[Alder Ridge Labs Product II].shipped: mismatch (the source prints 198)",
+    );
   });
 
   it("ships with the findings named when they survive the one refinement pass", async () => {
     const r = await metrics({ faults: { wrongValue: true, refineWrong: true } });
-    expect(r.events().slice(-3)).toEqual(["CheckProvenance:needsRuling", "RuleFindings:findingsRemain", "Handover:completed"]);
+    expect(r.events().slice(-3)).toEqual([
+      "CheckProvenance:needsRuling",
+      "RuleFindings:findingsRemain",
+      "Handover:completed",
+    ]);
     expect(r.events().filter((e) => e.startsWith("Refine:"))).toEqual(["Refine:refined"]);
     expect(r.ws.readText(Q.handover)).toContain("shipped: mismatch");
   });

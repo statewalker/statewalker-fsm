@@ -25,7 +25,11 @@ const CHART = {
     ["*", "failed", ""],
   ],
   states: [
-    { key: "Wait", outputs: { files: [{ path: "flag.txt" }] }, events: { ready: "flag.txt exists" } },
+    {
+      key: "Wait",
+      outputs: { files: [{ path: "flag.txt" }] },
+      events: { ready: "flag.txt exists" },
+    },
     {
       key: "Write",
       outputs: { files: [{ path: "out.txt", required: true }] },
@@ -72,17 +76,30 @@ describe("the engine runs any process folder", () => {
     expect(def.layers.map((l) => l.name)).toEqual(["log", "work"]);
     const rec = recorder();
     const workspace = tempWorkspace(false);
-    const result = await runProcess({ process: def, workspace, agent: "none", layers: [rec.layer] });
+    const result = await runProcess({
+      process: def,
+      workspace,
+      agent: "none",
+      layers: [rec.layer],
+    });
     expect(result.status).toBe("completed");
     expect(rec.events()).toEqual(["Wait:ready", "Write:written"]);
     const { trace } = await import(join(dir, "handlers/1-log/log.ts"));
-    expect(trace).toEqual(["enter Mini", "enter Wait", "exit Wait", "enter Write", "exit Write", "exit Mini"]);
+    expect(trace).toEqual([
+      "enter Mini",
+      "enter Wait",
+      "exit Wait",
+      "enter Write",
+      "exit Write",
+      "exit Mini",
+    ]);
   });
 
   it("validates a process folder's binding to its chart (P1–P6)", async () => {
     const dir = writeProcess({
       ...MINI,
-      "triggers/all.ts": 'import { x } from "../../engine/index.ts";\nexport async function* wait() { yield "ready"; yield "bogus"; }\n',
+      "triggers/all.ts":
+        'import { x } from "../../engine/index.ts";\nexport async function* wait() { yield "ready"; yield "bogus"; }\n',
       "handlers/2-work/work.ts": "export function Nope() {}\n",
       "prompts/Ghost.md": "Do things.",
     });
@@ -102,8 +119,13 @@ describe("the engine runs any process folder", () => {
 
   it("keeps the shipped processes free of engine imports", async () => {
     const def = await loadProcess(METRICS);
-    for (const src of def.sources) expect(src.text, src.file).not.toMatch(/from\s+["'][^"']*engine\//);
-    expect(def.sources.filter((s) => s.kind === "trigger").every((s) => /export async function\*/.test(s.text))).toBe(true);
+    for (const src of def.sources)
+      expect(src.text, src.file).not.toMatch(/from\s+["'][^"']*engine\//);
+    expect(
+      def.sources
+        .filter((s) => s.kind === "trigger")
+        .every((s) => /export async function\*/.test(s.text)),
+    ).toBe(true);
   });
 });
 

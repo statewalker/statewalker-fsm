@@ -58,7 +58,10 @@ const splitUnit = (header: string) => {
 
 export function templateFromWorkbook(markdown: string): Template {
   const title = markdown.match(/^#\s+(.+)$/m)?.[1] ?? "Analysis";
-  const formulaLines = [...markdown.matchAll(/^-\s*(.+?)\s*=\s*(.+?)\s*$/gm)].map((m) => ({ label: m[1], expr: m[2] }));
+  const formulaLines = [...markdown.matchAll(/^-\s*(.+?)\s*=\s*(.+?)\s*$/gm)].map((m) => ({
+    label: m[1],
+    expr: m[2],
+  }));
   const labelToKey = new Map<string, string>();
   const tabs: TabSpec[] = [];
   const all = tables(markdown);
@@ -76,7 +79,12 @@ export function templateFromWorkbook(markdown: string): Template {
     } else {
       const columns: ColumnSpec[] = tbl.header.map((h, i) => {
         const { label, unit } = splitUnit(h);
-        return { key: slug(label), label, ...(unit ? { unit } : {}), type: isNumber(tbl.rows[0]?.[i]) ? "number" : "text" };
+        return {
+          key: slug(label),
+          label,
+          ...(unit ? { unit } : {}),
+          type: isNumber(tbl.rows[0]?.[i]) ? "number" : "text",
+        };
       });
       for (const c of columns) labelToKey.set(c.label.toLowerCase(), c.key);
       for (const c of columns) {
@@ -86,20 +94,25 @@ export function templateFromWorkbook(markdown: string): Template {
       tabs.push({ id, title: tbl.heading, kind: "table", row: columns[0].key, columns });
     }
   }
-  const summary: SummarySpec[] = (all.find((x) => /^summary$/i.test(x.heading))?.rows ?? []).map((r) => ({
-    key: slug(r[0]),
-    label: r[0],
-    tab: tabs.find((t) => t.title.toLowerCase() === r[1].toLowerCase())?.id ?? slug(r[1]),
-    formula: toKeys(r[2], labelToKey),
-    ...(r[3] ? { unit: r[3] } : {}),
-  }));
+  const summary: SummarySpec[] = (all.find((x) => /^summary$/i.test(x.heading))?.rows ?? []).map(
+    (r) => ({
+      key: slug(r[0]),
+      label: r[0],
+      tab: tabs.find((t) => t.title.toLowerCase() === r[1].toLowerCase())?.id ?? slug(r[1]),
+      formula: toKeys(r[2], labelToKey),
+      ...(r[3] ? { unit: r[3] } : {}),
+    }),
+  );
   return { name: title.replace(/\s+—.*$/, "").trim(), tabs, summary };
 }
 
 function toKeys(expr: string, labelToKey: Map<string, string>): string {
   let out = expr;
   for (const [label, key] of [...labelToKey].sort((a, b) => b[0].length - a[0].length))
-    out = out.replace(new RegExp(`(?<![\\w-])${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "gi"), key);
+    out = out.replace(
+      new RegExp(`(?<![\\w-])${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "gi"),
+      key,
+    );
   return out;
 }
 
@@ -107,9 +120,13 @@ export function BuildTemplate(ctx: ProcessContext) {
   const [example] = ctx.files.glob(Q.examples);
   const markdown = ctx.files.readText(example) ?? "";
   const t = templateFromWorkbook(markdown);
-  if (faults(ctx).badTemplateOnce && ctx.attempt === 1) t.name = markdown.match(/^#\s+(.+)$/m)?.[1] ?? t.name;
+  if (faults(ctx).badTemplateOnce && ctx.attempt === 1)
+    t.name = markdown.match(/^#\s+(.+)$/m)?.[1] ?? t.name;
   ctx.files.writeJson(Q.template, t);
-  ctx.result = { ok: true, data: { status: "done", summary: `${t.tabs.length} tabs from ${example}` } };
+  ctx.result = {
+    ok: true,
+    data: { status: "done", summary: `${t.tabs.length} tabs from ${example}` },
+  };
 }
 
 // ---- reading the documents ----
@@ -138,7 +155,8 @@ function findName(files: Files): Found | undefined {
   for (const file of markdownDocs(files)) {
     const line = (files.readText(file) ?? "").split(/\r?\n/).find((l) => /^#\s/.test(l));
     const name = line?.match(/^#\s+(.+?)(?:,| —)/)?.[1];
-    if (name && /product/i.test(name)) return { value: name.trim(), file, quote: cleanLine(line ?? "") };
+    if (name && /product/i.test(name))
+      return { value: name.trim(), file, quote: cleanLine(line ?? "") };
   }
   return undefined;
 }
@@ -151,8 +169,10 @@ function csvTable(files: Files): { file: string; header: string[]; lines: string
   return { file, header: head.split(",").map((h) => h.trim()), lines };
 }
 
-const csvColumn = (header: string[], key: string) => header.findIndex((h) => h === key || h.startsWith(`${key}_`));
-const searchedIn = (files: Files, label: string) => `${files.glob(Q.documents).join(", ")}: no figure for "${label}"`;
+const csvColumn = (header: string[], key: string) =>
+  header.findIndex((h) => h === key || h.startsWith(`${key}_`));
+const searchedIn = (files: Files, label: string) =>
+  `${files.glob(Q.documents).join(", ")}: no figure for "${label}"`;
 
 // ---- FillTab ----
 
@@ -197,7 +217,10 @@ function fillTable(ctx: ProcessContext, tab: TabSpec): Part {
       row[c.key] =
         i < 0 || raw === undefined || raw === ""
           ? { value: null, searched: `${csv?.file}: no column for "${c.label}"` }
-          : { value: c.type === "number" ? Number(raw) : raw, source: { file: csv?.file ?? "", quote: line } };
+          : {
+              value: c.type === "number" ? Number(raw) : raw,
+              source: { file: csv?.file ?? "", quote: line },
+            };
     }
     rows.push(row);
   }
@@ -212,7 +235,8 @@ function fillTable(ctx: ProcessContext, tab: TabSpec): Part {
       const id = `backlog_${slug(String(row[tab.row ?? ""].value))}`;
       const date = line.match(/As of ([^,]+),/)?.[1] ?? "a later date";
       const answer = String(answers[id] ?? "");
-      if (/^latest/i.test(answer)) row.backlog = { value: later, source: { file, quote: cleanLine(line) } };
+      if (/^latest/i.test(answer))
+        row.backlog = { value: later, source: { file, quote: cleanLine(line) } };
       else if (!answer && !faults(ctx).noQuestions)
         questions.push({
           id,
@@ -250,7 +274,14 @@ export function RuleFindings(ctx: ProcessContext) {
     const found = typeof r.value === "string" ? undefined : findFigure(ctx.files, label);
     rulings.push(
       found
-        ? { id: r.id, ruling: "missed", value: found.value, file: found.file, quote: found.quote, note: `${found.file} prints it` }
+        ? {
+            id: r.id,
+            ruling: "missed",
+            value: found.value,
+            file: found.file,
+            quote: found.quote,
+            note: `${found.file} prints it`,
+          }
         : { id: r.id, ruling: "absent_in_source", note: searchedIn(ctx.files, label) },
     );
   }
@@ -292,5 +323,8 @@ export function Refine(ctx: ProcessContext) {
     }
   }
   for (const [tab, part] of parts) ctx.files.writeJson(Q.tab(tab), part);
-  ctx.result = { ok: true, data: { status: "done", summary: `corrected ${[...parts.keys()].join(", ") || "nothing"}` } };
+  ctx.result = {
+    ok: true,
+    data: { status: "done", summary: `corrected ${[...parts.keys()].join(", ") || "nothing"}` },
+  };
 }

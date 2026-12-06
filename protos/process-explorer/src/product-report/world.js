@@ -15,7 +15,12 @@ export function newWorld() {
     template: { version: 0, sections: [], issues: [], notes: [], approved: false },
     docset: [], // { id, title, product, pages, indexed }
     product: undefined, // { name, votes, share, assumed }
-    requirements: REQUIREMENT_QUESTIONS.map((q) => ({ ...q, suggested: undefined, answer: undefined, assumed: false })),
+    requirements: REQUIREMENT_QUESTIONS.map((q) => ({
+      ...q,
+      suggested: undefined,
+      answer: undefined,
+      assumed: false,
+    })),
     toc: [], // parts, see newPart
     report: undefined, // { version, product, parts, blocks: Portable Text, words, edits }
     findings: [], // { id, part, kind, text }

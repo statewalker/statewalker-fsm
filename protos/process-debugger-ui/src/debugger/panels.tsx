@@ -18,13 +18,23 @@ export function WatchList({ session }: { session: DebugSession }) {
         const r = session.watchValue(w);
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: the same expression may be watched twice
-          <div key={`${w}-${i}`} className="group flex items-center gap-1 px-2 leading-5 hover:bg-accent">
+          <div
+            key={`${w}-${i}`}
+            className="group flex items-center gap-1 px-2 leading-5 hover:bg-accent"
+          >
             <span className="text-purple-700 dark:text-purple-300">{w}</span>
             <span className="text-muted-foreground">:</span>
-            <span className={cn("min-w-0 flex-1 truncate", r.error && "text-destructive")} title={r.error ?? JSON.stringify(r.value)}>
+            <span
+              className={cn("min-w-0 flex-1 truncate", r.error && "text-destructive")}
+              title={r.error ?? JSON.stringify(r.value)}
+            >
               {r.error ? `<${r.error}>` : short(r.value)}
             </span>
-            <button type="button" className="opacity-0 group-hover:opacity-100" onClick={() => session.removeWatch(i)}>
+            <button
+              type="button"
+              className="opacity-0 group-hover:opacity-100"
+              onClick={() => session.removeWatch(i)}
+            >
               <X className="size-3" />
             </button>
           </div>
@@ -50,16 +60,33 @@ export function WatchList({ session }: { session: DebugSession }) {
   );
 }
 
-export function BreakpointList({ session, empty = "No breakpoints. Click a gutter or a state to add one." }: { session: DebugSession; empty?: string }) {
+export function BreakpointList({
+  session,
+  empty = "No breakpoints. Click a gutter or a state to add one.",
+}: {
+  session: DebugSession;
+  empty?: string;
+}) {
   const { breakpoints } = useSession(session);
-  if (!breakpoints.length) return <p className="px-2 py-1 text-xs text-muted-foreground">{empty}</p>;
+  if (!breakpoints.length)
+    return <p className="px-2 py-1 text-xs text-muted-foreground">{empty}</p>;
   return (
     <div className="text-xs">
       {breakpoints.map((bp) => (
         <div key={bp.id} className="group flex items-center gap-1.5 px-2 py-0.5 hover:bg-accent">
-          <Checkbox checked={bp.enabled} onCheckedChange={(v) => session.updateBreakpoint(bp.id, { enabled: v === true })} className="size-3.5" />
-          <Circle className={cn("size-2.5 fill-red-500 text-red-500", !bp.enabled && "opacity-40")} />
-          <span className="font-mono">{bp.kind === "state" ? (findNode(session.process, bp.target)?.label ?? bp.target) : `on ${bp.target}`}</span>
+          <Checkbox
+            checked={bp.enabled}
+            onCheckedChange={(v) => session.updateBreakpoint(bp.id, { enabled: v === true })}
+            className="size-3.5"
+          />
+          <Circle
+            className={cn("size-2.5 fill-red-500 text-red-500", !bp.enabled && "opacity-40")}
+          />
+          <span className="font-mono">
+            {bp.kind === "state"
+              ? (findNode(session.process, bp.target)?.label ?? bp.target)
+              : `on ${bp.target}`}
+          </span>
           <span className="text-muted-foreground">{bp.kind}</span>
           <input
             className="ml-auto h-5 w-28 rounded-sm border bg-transparent px-1 font-mono text-[11px] outline-none placeholder:text-muted-foreground/60"
@@ -67,7 +94,11 @@ export function BreakpointList({ session, empty = "No breakpoints. Click a gutte
             value={bp.condition}
             onChange={(e) => session.updateBreakpoint(bp.id, { condition: e.target.value })}
           />
-          <button type="button" className="opacity-0 group-hover:opacity-100" onClick={() => session.removeBreakpoint(bp.id)}>
+          <button
+            type="button"
+            className="opacity-0 group-hover:opacity-100"
+            onClick={() => session.removeBreakpoint(bp.id)}
+          >
             <Trash2 className="size-3" />
           </button>
         </div>
@@ -77,10 +108,19 @@ export function BreakpointList({ session, empty = "No breakpoints. Click a gutte
 }
 
 /** The active states, innermost first: the process counterpart of a call stack. */
-export function CallStack({ session, selected, onSelect }: { session: DebugSession; selected?: string; onSelect?: (key: string) => void }) {
+export function CallStack({
+  session,
+  selected,
+  onSelect,
+}: {
+  session: DebugSession;
+  selected?: string;
+  onSelect?: (key: string) => void;
+}) {
   useSession(session);
   const frames = session.stack();
-  if (!frames.length) return <p className="px-2 py-1 text-xs text-muted-foreground">Process finished.</p>;
+  if (!frames.length)
+    return <p className="px-2 py-1 text-xs text-muted-foreground">Process finished.</p>;
   return (
     <div className="text-xs">
       {frames.map((f, i) => (
@@ -88,7 +128,10 @@ export function CallStack({ session, selected, onSelect }: { session: DebugSessi
           type="button"
           key={f.key}
           onClick={() => onSelect?.(f.key)}
-          className={cn("flex w-full items-center gap-1.5 px-2 py-0.5 text-left hover:bg-accent", (selected ?? frames[0].key) === f.key && "bg-accent")}
+          className={cn(
+            "flex w-full items-center gap-1.5 px-2 py-0.5 text-left hover:bg-accent",
+            (selected ?? frames[0].key) === f.key && "bg-accent",
+          )}
         >
           <span className="w-3 text-amber-500">{i === 0 ? "▶" : ""}</span>
           <span className="font-medium">{f.label}</span>
@@ -158,7 +201,12 @@ export function ConsoleView({ session, className }: { session: DebugSession; cla
             }
           }}
         />
-        <button type="button" className="text-muted-foreground hover:text-foreground" onClick={session.clearConsole} title="clear">
+        <button
+          type="button"
+          className="text-muted-foreground hover:text-foreground"
+          onClick={session.clearConsole}
+          title="clear"
+        >
           <Trash2 className="size-3" />
         </button>
       </form>

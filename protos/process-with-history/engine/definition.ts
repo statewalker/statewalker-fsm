@@ -43,20 +43,36 @@ export function definitionVersion(def: ProcessDefinition): number {
 
 function git(cwd: string, ...args: string[]): string | undefined {
   try {
-    return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", args, {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
   } catch {
     return undefined;
   }
 }
 
 export function definitionRef(def: ProcessDefinition): DefinitionRef {
-  const ref: DefinitionRef = { name: def.name, version: definitionVersion(def), hash: definitionHash(def.dir) };
+  const ref: DefinitionRef = {
+    name: def.name,
+    version: definitionVersion(def),
+    hash: definitionHash(def.dir),
+  };
   const top = git(def.dir, "rev-parse", "--show-toplevel");
   const commit = top && git(def.dir, "rev-parse", "HEAD");
   if (top && commit) {
     const path = relative(top, def.dir).split("\\").join("/") || ".";
-    const dirty = (git(top, "status", "--porcelain", "--", ...definitionFiles(def.dir).map((f) => join(path, f))) ?? "") !== "";
-    const tracked = git(top, "ls-files", "--error-unmatch", join(path, "process.fsm.json")) !== undefined;
+    const dirty =
+      (git(
+        top,
+        "status",
+        "--porcelain",
+        "--",
+        ...definitionFiles(def.dir).map((f) => join(path, f)),
+      ) ?? "") !== "";
+    const tracked =
+      git(top, "ls-files", "--error-unmatch", join(path, "process.fsm.json")) !== undefined;
     if (tracked)
       ref.git = {
         repo: git(top, "config", "--get", "remote.origin.url") ?? top,

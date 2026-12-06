@@ -8,7 +8,8 @@ import type { StateConfig } from "../src/core/engine/types";
 import { productReport } from "../src-processes/product-report";
 
 type Box = { x: number; y: number; width: number; height: number };
-const meets = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y - a.height < b.y && b.y - b.height < a.y;
+const meets = (a: Box, b: Box) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y - a.height < b.y && b.y - b.height < a.y;
 
 test("no event label overlaps another label or a state, on any chart", () => {
   const charts: StateConfig[] = [];
@@ -17,13 +18,20 @@ test("no event label overlaps another label or a state, on any chart", () => {
     charts.push(c);
     c.states.forEach(walk);
   };
-  for (const pkg of [productReport]) for (const l of pkg.levels) [l.root, ...Object.values(l.processes ?? {})].forEach(walk);
+  for (const pkg of [productReport])
+    for (const l of pkg.levels) [l.root, ...Object.values(l.processes ?? {})].forEach(walk);
   const found: string[] = [];
   for (const c of charts) {
-    const { g } = chartLayout({ path: c.key, transitions: c.transitions ?? [], states: [], eventLabels: {} });
+    const { g } = chartLayout({
+      path: c.key,
+      transitions: c.transitions ?? [],
+      states: [],
+      eventLabels: {},
+    });
     const states = g.nodes.filter((n) => n.width > 20);
     g.edges.forEach((e, i) => {
-      for (const o of g.edges.slice(i + 1)) if (meets(e, o)) found.push(`${c.key}: ${e.event} × ${o.event}`);
+      for (const o of g.edges.slice(i + 1))
+        if (meets(e, o)) found.push(`${c.key}: ${e.event} × ${o.event}`);
       for (const n of states) if (meets(e, n)) found.push(`${c.key}: ${e.event} × state`);
     });
   }

@@ -12,9 +12,19 @@ export async function* checkExisting({ files, vars }: ProcessContext) {
   }
   const anchors = files.readJson<Anchors>(P.anchors);
   const template = files.readJson(P.template);
-  if (anchors && !isParseError(anchors) && anchors.gatePassed && template && !isParseError(template))
+  if (
+    anchors &&
+    !isParseError(anchors) &&
+    anchors.gatePassed &&
+    template &&
+    !isParseError(template)
+  )
     yield { event: "templateReusable", reason: `gate passed at ${anchors.checkedAt}` };
-  else yield { event: "buildRequired", reason: anchors ? "the home's gate did not pass" : "the home is empty" };
+  else
+    yield {
+      event: "buildRequired",
+      reason: anchors ? "the home's gate did not pass" : "the home is empty",
+    };
 }
 
 export async function* collectExamples({ vars }: ProcessContext) {

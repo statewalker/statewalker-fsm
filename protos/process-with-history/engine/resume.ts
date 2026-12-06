@@ -31,21 +31,29 @@ export type ResumeOptions = Omit<RunOptions, "resume" | "git"> & {
   git?: GitDumpOptions;
 };
 
-export type ResumeResult = RunResult & { branch: string; migration?: MigrationResult & { file?: string } };
+export type ResumeResult = RunResult & {
+  branch: string;
+  migration?: MigrationResult & { file?: string };
+};
 
 export async function resumeProcess(options: ResumeOptions): Promise<ResumeResult> {
   const store = new GitStore(options.workspace, options.git?.author);
-  if (!store.isRepo() || !store.hasCommits()) throw new Error(`${options.workspace} holds no dumped run (no git history)`);
+  if (!store.isRepo() || !store.hasCommits())
+    throw new Error(`${options.workspace} holds no dumped run (no git history)`);
 
   const target = options.redo !== undefined ? options.redo - 1 : options.after;
   if (target !== undefined) {
-    if (target < 0) throw new Error("There is no step before step 1: to run the process from the start, use --redo 1 on the start commit");
+    if (target < 0)
+      throw new Error(
+        "There is no step before step 1: to run the process from the start, use --redo 1 on the start commit",
+      );
     const at = store.stepCommit(target);
     store.branchAt(at.commit, options.branch ?? `alt/step-${target}-${Date.now().toString(36)}`);
   }
   const branch = store.branch();
 
-  const def: ProcessDefinition = typeof options.process === "string" ? await loadProcess(options.process) : options.process;
+  const def: ProcessDefinition =
+    typeof options.process === "string" ? await loadProcess(options.process) : options.process;
   const dumped = store.readDump();
   if (!dumped) throw new Error(`${STATE_FILE} is missing: not a dumped run`);
 
@@ -65,7 +73,14 @@ export async function resumeProcess(options: ResumeOptions): Promise<ResumeResul
   migration = await migrateDump(dumped, def, ws, { auto: mode !== "none" });
   if (migration.problems.length && typeof mode === "object") {
     const oldChart = ws.readJson<ProcessStateConfig>(CHART_FILE);
-    migration = await writeMigrationWithAgent({ cli: mode.agent, def, dump: dumped, files: ws, oldChart, problems: migration.problems });
+    migration = await writeMigrationWithAgent({
+      cli: mode.agent,
+      def,
+      dump: dumped,
+      files: ws,
+      oldChart,
+      problems: migration.problems,
+    });
   }
   if (migration.problems.length)
     throw new Error(
@@ -89,6 +104,11 @@ export async function resumeProcess(options: ResumeOptions): Promise<ResumeResul
     );
   }
 
-  const result = await runProcess({ ...options, process: def, resume: dump, git: options.git ?? true });
+  const result = await runProcess({
+    ...options,
+    process: def,
+    resume: dump,
+    git: options.git ?? true,
+  });
   return { ...result, branch, migration };
 }

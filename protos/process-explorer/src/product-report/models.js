@@ -23,21 +23,60 @@ const L0 = {
     ["ReportGeneration", "reportDelivered", ""],
   ],
   states: [
-    st("ExamplesAnalysis", "Examples analysis", "Read the example reports and find their common structure.", {
-      goal: "Know which sections every report of this house has.",
-      events: { examplesAnalysed: ev("system", "structure computed", "every example is read and at least one section heading is shared") },
-    }),
-    st("TemplateGeneration", "Template generation", "Turn the common structure into a report template.", {
-      goal: "One template: sections, kind, guidance, length.",
-      events: { templateReady: ev("system", "template checked", "every section has a heading, a kind and guidance") },
-    }),
-    st("DataAnalysis", "Data analysis", "Index the docset, identify the product, map sources to sections.", {
-      goal: "Each template section knows which documents to read.",
-      events: { sourcesMapped: ev("system", "source map built", "the product is identified and every retrieval section has a source list") },
-    }),
+    st(
+      "ExamplesAnalysis",
+      "Examples analysis",
+      "Read the example reports and find their common structure.",
+      {
+        goal: "Know which sections every report of this house has.",
+        events: {
+          examplesAnalysed: ev(
+            "system",
+            "structure computed",
+            "every example is read and at least one section heading is shared",
+          ),
+        },
+      },
+    ),
+    st(
+      "TemplateGeneration",
+      "Template generation",
+      "Turn the common structure into a report template.",
+      {
+        goal: "One template: sections, kind, guidance, length.",
+        events: {
+          templateReady: ev(
+            "system",
+            "template checked",
+            "every section has a heading, a kind and guidance",
+          ),
+        },
+      },
+    ),
+    st(
+      "DataAnalysis",
+      "Data analysis",
+      "Index the docset, identify the product, map sources to sections.",
+      {
+        goal: "Each template section knows which documents to read.",
+        events: {
+          sourcesMapped: ev(
+            "system",
+            "source map built",
+            "the product is identified and every retrieval section has a source list",
+          ),
+        },
+      },
+    ),
     st("DataExtraction", "Data extraction", "Fill each section from its sources, with citations.", {
       goal: "Every section filled or its gaps named.",
-      events: { dataExtracted: ev("system", "last part written", "every part is filled or has its gaps recorded") },
+      events: {
+        dataExtracted: ev(
+          "system",
+          "last part written",
+          "every part is filled or has its gaps recorded",
+        ),
+      },
     }),
     st("ReportGeneration", "Report generation", "Assemble, audit and deliver the report.", {
       goal: "A delivered report whose every fact cites a page.",
@@ -68,12 +107,34 @@ const L1 = {
             noExamples: ev("tool", "listing result", "the examples folder is empty"),
           },
         }),
-        st("ReadExamples", "Read examples", "Read each example, one after the other, and split it into sections.", {
-          events: { examplesRead: ev("system", "last example read", "every listed example has been split into sections") },
-        }),
-        st("CompareStructures", "Compare structures", "Align headings across examples; count how often each section appears.", {
-          events: { examplesAnalysed: ev("system", "alignment done", "at least one section appears in more than half of the examples") },
-        }),
+        st(
+          "ReadExamples",
+          "Read examples",
+          "Read each example, one after the other, and split it into sections.",
+          {
+            events: {
+              examplesRead: ev(
+                "system",
+                "last example read",
+                "every listed example has been split into sections",
+              ),
+            },
+          },
+        ),
+        st(
+          "CompareStructures",
+          "Compare structures",
+          "Align headings across examples; count how often each section appears.",
+          {
+            events: {
+              examplesAnalysed: ev(
+                "system",
+                "alignment done",
+                "at least one section appears in more than half of the examples",
+              ),
+            },
+          },
+        ),
       ],
     }),
     st("TemplateGeneration", "Template generation", "Draft the template, then check it.", {
@@ -84,15 +145,35 @@ const L1 = {
         ["CheckTemplate", "templateReady", ""],
       ],
       states: [
-        st("DraftTemplate", "Draft template", "Keep sections found in at least half of the examples; write guidance and length.", {
-          events: { templateDrafted: ev("agent", "draft written", "the draft lists at least one section") },
-        }),
-        st("CheckTemplate", "Check template", "Gate: every section has a heading, a kind and guidance.", {
-          events: {
-            templateReady: ev("tool", "check result", "no section misses a heading, a kind or guidance"),
-            templateInvalid: ev("tool", "check result", "a section misses a heading, a kind or guidance"),
+        st(
+          "DraftTemplate",
+          "Draft template",
+          "Keep sections found in at least half of the examples; write guidance and length.",
+          {
+            events: {
+              templateDrafted: ev("agent", "draft written", "the draft lists at least one section"),
+            },
           },
-        }),
+        ),
+        st(
+          "CheckTemplate",
+          "Check template",
+          "Gate: every section has a heading, a kind and guidance.",
+          {
+            events: {
+              templateReady: ev(
+                "tool",
+                "check result",
+                "no section misses a heading, a kind or guidance",
+              ),
+              templateInvalid: ev(
+                "tool",
+                "check result",
+                "a section misses a heading, a kind or guidance",
+              ),
+            },
+          },
+        ),
       ],
     }),
     st("DataAnalysis", "Data analysis", "Index the docset, identify the product, map sources.", {
@@ -104,14 +185,38 @@ const L1 = {
       ],
       states: [
         st("ReadDocset", "Read docset", "Open every document and index its pages.", {
-          events: { docsetIndexed: ev("tool", "index built", "every document has at least one indexed page") },
+          events: {
+            docsetIndexed: ev(
+              "tool",
+              "index built",
+              "every document has at least one indexed page",
+            ),
+          },
         }),
-        st("IdentifyProduct", "Identify product", "Pick the product most documents are about; record the rest as assumed.", {
-          events: { productIdentified: ev("system", "vote counted", "one product has the majority of documents (recorded as assumed)") },
-        }),
-        st("MapSources", "Map sources", "For each section, rank documents and keep the best ones.", {
-          events: { sourcesMapped: ev("system", "map built", "every retrieval section has a source list") },
-        }),
+        st(
+          "IdentifyProduct",
+          "Identify product",
+          "Pick the product most documents are about; record the rest as assumed.",
+          {
+            events: {
+              productIdentified: ev(
+                "system",
+                "vote counted",
+                "one product has the majority of documents (recorded as assumed)",
+              ),
+            },
+          },
+        ),
+        st(
+          "MapSources",
+          "Map sources",
+          "For each section, rank documents and keep the best ones.",
+          {
+            events: {
+              sourcesMapped: ev("system", "map built", "every retrieval section has a source list"),
+            },
+          },
+        ),
       ],
     }),
     st("DataExtraction", "Data extraction", "Plan the parts, then extract them one at a time.", {
@@ -125,12 +230,17 @@ const L1 = {
         st("PlanParts", "Plan parts", "One part per template section still to fill.", {
           events: { partsPlanned: ev("system", "plan written", "at least one part needs filling") },
         }),
-        st("ExtractParts", "Extract next part", "Search, extract, cite and write the next part (sequential).", {
-          events: {
-            partExtracted: ev("system", "part written", "a part was written and parts remain"),
-            dataExtracted: ev("system", "last part written", "no part remains to fill"),
+        st(
+          "ExtractParts",
+          "Extract next part",
+          "Search, extract, cite and write the next part (sequential).",
+          {
+            events: {
+              partExtracted: ev("system", "part written", "a part was written and parts remain"),
+              dataExtracted: ev("system", "last part written", "no part remains to fill"),
+            },
           },
-        }),
+        ),
       ],
     }),
     st("ReportGeneration", "Report generation", "Assemble, audit, refine, deliver.", {
@@ -148,12 +258,22 @@ const L1 = {
         }),
         st("AuditReport", "Audit report", "Check every sentence for a citation.", {
           events: {
-            auditClean: ev("agent", "audit result", "no open finding, or the refinement pass limit (2) is reached"),
-            findingsOpen: ev("agent", "audit result", "at least one finding and fewer than 2 passes done"),
+            auditClean: ev(
+              "agent",
+              "audit result",
+              "no open finding, or the refinement pass limit (2) is reached",
+            ),
+            findingsOpen: ev(
+              "agent",
+              "audit result",
+              "at least one finding and fewer than 2 passes done",
+            ),
           },
         }),
         st("Refine", "Refine", "Route each finding to its part and fix it.", {
-          events: { refined: ev("agent", "rewrites done", "every routed finding has been acted on") },
+          events: {
+            refined: ev("agent", "rewrites done", "every routed finding has been acted on"),
+          },
         }),
         st("Deliver", "Deliver", "Write the report file.", {
           events: { reportDelivered: ev("tool", "file written", "the report file exists") },
@@ -169,7 +289,8 @@ const user = (key, label, summary, more) => st(key, label, summary, { actor: "us
 
 const L2 = {
   ...L1,
-  summary: "Parallel workers per example, per part and per audit share; the user settles template, requirements, TOC, gaps and the final report.",
+  summary:
+    "Parallel workers per example, per part and per audit share; the user settles template, requirements, TOC, gaps and the final report.",
   transitions: [
     ["", "*", "ExamplesAnalysis"],
     ["ExamplesAnalysis", "examplesAnalysed", "TemplateGeneration"],
@@ -193,10 +314,21 @@ const L2 = {
       ],
       states: [
         L1.states[0].states[0],
-        st("AnalyseExamples", "Analyse examples", "One ExampleAnalysis worker per example report, in parallel.", {
-          process: "ExampleAnalysis",
-          events: { examplesRead: ev("child", "all workers finished", "every ExampleAnalysis worker has ended") },
-        }),
+        st(
+          "AnalyseExamples",
+          "Analyse examples",
+          "One ExampleAnalysis worker per example report, in parallel.",
+          {
+            process: "ExampleAnalysis",
+            events: {
+              examplesRead: ev(
+                "child",
+                "all workers finished",
+                "every ExampleAnalysis worker has ended",
+              ),
+            },
+          },
+        ),
         L1.states[0].states[2],
       ],
     },
@@ -213,18 +345,32 @@ const L2 = {
       ],
       states: [
         L1.states[1].states[0],
-        user("ReviewTemplate", "Review template", "The user drops, renames or re-guides sections, or asks for a redraft.", {
-          events: {
-            templateApproved: ev("user", "Approve button", "the user approves the template as shown"),
-            redraftRequested: ev("user", "Redraft button", "the user asks for a new draft with their notes"),
+        user(
+          "ReviewTemplate",
+          "Review template",
+          "The user drops, renames or re-guides sections, or asks for a redraft.",
+          {
+            events: {
+              templateApproved: ev(
+                "user",
+                "Approve button",
+                "the user approves the template as shown",
+              ),
+              redraftRequested: ev(
+                "user",
+                "Redraft button",
+                "the user asks for a new draft with their notes",
+              ),
+            },
           },
-        }),
+        ),
         L1.states[1].states[1],
       ],
     },
     {
       ...L1.states[2],
-      summary: "Index, identify the product, grill the user on requirements, map sources, confirm the TOC.",
+      summary:
+        "Index, identify the product, grill the user on requirements, map sources, confirm the TOC.",
       transitions: [
         ["", "*", "ReadDocset"],
         ["ReadDocset", "docsetIndexed", "IdentifyProduct"],
@@ -238,17 +384,43 @@ const L2 = {
         L1.states[2].states[0],
         st("IdentifyProduct", "Identify product", "Vote on the product named in each document.", {
           events: {
-            productIdentified: ev("system", "vote counted", "one product has more than 75% of the documents"),
-            productAmbiguous: ev("system", "vote counted", "no product has more than 75% of the documents"),
+            productIdentified: ev(
+              "system",
+              "vote counted",
+              "one product has more than 75% of the documents",
+            ),
+            productAmbiguous: ev(
+              "system",
+              "vote counted",
+              "no product has more than 75% of the documents",
+            ),
           },
         }),
-        user("Requirements", "Requirements", "Grilling: the user answers or accepts each assumed default.", {
-          events: { requirementsSettled: ev("user", "Continue button", "every question is answered or its default accepted") },
-        }),
+        user(
+          "Requirements",
+          "Requirements",
+          "Grilling: the user answers or accepts each assumed default.",
+          {
+            events: {
+              requirementsSettled: ev(
+                "user",
+                "Continue button",
+                "every question is answered or its default accepted",
+              ),
+            },
+          },
+        ),
         L1.states[2].states[2],
-        user("ConfirmToc", "Confirm TOC", "The user drops parts or points them at other documents.", {
-          events: { tocConfirmed: ev("user", "Confirm button", "the user confirms the table of contents") },
-        }),
+        user(
+          "ConfirmToc",
+          "Confirm TOC",
+          "The user drops parts or points them at other documents.",
+          {
+            events: {
+              tocConfirmed: ev("user", "Confirm button", "the user confirms the table of contents"),
+            },
+          },
+        ),
       ],
     },
     {
@@ -263,22 +435,51 @@ const L2 = {
         ["ReviewGaps", "dataExtracted", ""],
       ],
       states: [
-        st("PlanParts", "Plan parts", "One part per section that is not filled yet, or that the user sent back.", {
-          events: { partsPlanned: ev("system", "plan written", "at least one part needs filling") },
-        }),
-        st("ExtractParts", "Extract parts", "One PartExtraction worker per planned part, in parallel.", {
-          process: "PartExtraction",
-          events: {
-            dataExtracted: ev("child", "all workers finished", "every worker ended and no part has an open gap"),
-            gapsFound: ev("child", "all workers finished", "at least one part has unfilled fields"),
+        st(
+          "PlanParts",
+          "Plan parts",
+          "One part per section that is not filled yet, or that the user sent back.",
+          {
+            events: {
+              partsPlanned: ev("system", "plan written", "at least one part needs filling"),
+            },
           },
-        }),
-        user("ReviewGaps", "Review gaps", "For each gap the user points to a document, or accepts it.", {
-          events: {
-            retryRequested: ev("user", "Retry button", "at least one gap has a hint (a document to look in)"),
-            dataExtracted: ev("user", "Accept button", "the user accepts the remaining gaps"),
+        ),
+        st(
+          "ExtractParts",
+          "Extract parts",
+          "One PartExtraction worker per planned part, in parallel.",
+          {
+            process: "PartExtraction",
+            events: {
+              dataExtracted: ev(
+                "child",
+                "all workers finished",
+                "every worker ended and no part has an open gap",
+              ),
+              gapsFound: ev(
+                "child",
+                "all workers finished",
+                "at least one part has unfilled fields",
+              ),
+            },
           },
-        }),
+        ),
+        user(
+          "ReviewGaps",
+          "Review gaps",
+          "For each gap the user points to a document, or accepts it.",
+          {
+            events: {
+              retryRequested: ev(
+                "user",
+                "Retry button",
+                "at least one gap has a hint (a document to look in)",
+              ),
+              dataExtracted: ev("user", "Accept button", "the user accepts the remaining gaps"),
+            },
+          },
+        ),
       ],
     },
     {
@@ -297,14 +498,25 @@ const L2 = {
         st("AuditReport", "Audit report", "One SectionAudit worker per section, in parallel.", {
           actor: "agent",
           process: "SectionAudit",
-          events: { auditDone: ev("child", "all workers finished", "every SectionAudit worker has ended") },
-        }),
-        user("ReviewReport", "Review report", "The user reads the report and findings; approves or sends sections back.", {
           events: {
-            reportApproved: ev("user", "Approve button", "the user approves the report"),
-            revisionRequested: ev("user", "Revise button", "at least one section is marked for revision"),
+            auditDone: ev("child", "all workers finished", "every SectionAudit worker has ended"),
           },
         }),
+        user(
+          "ReviewReport",
+          "Review report",
+          "The user reads the report and findings; approves or sends sections back.",
+          {
+            events: {
+              reportApproved: ev("user", "Approve button", "the user approves the report"),
+              revisionRequested: ev(
+                "user",
+                "Revise button",
+                "at least one section is marked for revision",
+              ),
+            },
+          },
+        ),
         L1.states[4].states[3],
       ],
     },
@@ -331,10 +543,15 @@ const ExampleAnalysis = {
     st("SplitSections", "Split sections", "Cut the text at its headings.", {
       events: { sectionsFound: ev("system", "split done", "at least one heading found") },
     }),
-    st("ClassifySections", "Classify sections", "Tag each section: prose, key-value, table, team or rating.", {
-      actor: "agent",
-      events: { sectionsClassified: ev("agent", "tags written", "every section has a kind") },
-    }),
+    st(
+      "ClassifySections",
+      "Classify sections",
+      "Tag each section: prose, key-value, table, team or rating.",
+      {
+        actor: "agent",
+        events: { sectionsClassified: ev("agent", "tags written", "every section has a kind") },
+      },
+    ),
   ],
 };
 
@@ -354,34 +571,70 @@ const PartExtraction = {
     ["RecordGap", "gapRecorded", ""],
   ],
   states: [
-    st("SearchPassages", "Search passages", "Rank the pages of the part's sources against its fields and hints.", {
-      actor: "tool",
-      events: {
-        passagesFound: ev("tool", "search result", "at least one page scores above the threshold"),
-        nothingFound: ev("tool", "search result", "no page of the part's sources scores above the threshold"),
+    st(
+      "SearchPassages",
+      "Search passages",
+      "Rank the pages of the part's sources against its fields and hints.",
+      {
+        actor: "tool",
+        events: {
+          passagesFound: ev(
+            "tool",
+            "search result",
+            "at least one page scores above the threshold",
+          ),
+          nothingFound: ev(
+            "tool",
+            "search result",
+            "no page of the part's sources scores above the threshold",
+          ),
+        },
       },
-    }),
+    ),
     st("ReadPassages", "Read passages", "Read the ranked pages.", {
       actor: "tool",
       events: { passagesRead: ev("tool", "read_document results", "every ranked page is read") },
     }),
     st("ExtractFacts", "Extract facts", "Fill the part's fields; each value carries a quote.", {
       actor: "agent",
-      events: { factsExtracted: ev("agent", "facts written", "every field is filled or listed as unfilled") },
-    }),
-    st("CheckCitations", "Check citations", "Every quote must appear verbatim on its cited page (3 attempts).", {
-      actor: "tool",
       events: {
-        citationsVerified: ev("tool", "add_provenance result", "every quote is found on its page, or 3 attempts are used"),
-        citationMismatch: ev("tool", "add_provenance result", "a quote is not on its page and fewer than 3 attempts are used"),
+        factsExtracted: ev("agent", "facts written", "every field is filled or listed as unfilled"),
       },
     }),
+    st(
+      "CheckCitations",
+      "Check citations",
+      "Every quote must appear verbatim on its cited page (3 attempts).",
+      {
+        actor: "tool",
+        events: {
+          citationsVerified: ev(
+            "tool",
+            "add_provenance result",
+            "every quote is found on its page, or 3 attempts are used",
+          ),
+          citationMismatch: ev(
+            "tool",
+            "add_provenance result",
+            "a quote is not on its page and fewer than 3 attempts are used",
+          ),
+        },
+      },
+    ),
     st("Reformulate", "Reformulate", "Write the facts as house prose, numbered citations kept.", {
       actor: "agent",
-      events: { partWritten: ev("tool", "write_part result", "the text passes length and citation rules") },
+      events: {
+        partWritten: ev("tool", "write_part result", "the text passes length and citation rules"),
+      },
     }),
     st("RecordGap", "Record gap", "Name the unfilled fields and where the worker looked.", {
-      events: { gapRecorded: ev("system", "gap written", "unfilled fields and looked-in documents recorded") },
+      events: {
+        gapRecorded: ev(
+          "system",
+          "gap written",
+          "unfilled fields and looked-in documents recorded",
+        ),
+      },
     }),
   ],
 };
@@ -398,12 +651,29 @@ const SectionAudit = {
   states: [
     st("CheckCoverage", "Check coverage", "Are the section's required fields all present?", {
       actor: "agent",
-      events: { coverageChecked: ev("agent", "coverage list", "every required field is marked present or missing") },
+      events: {
+        coverageChecked: ev(
+          "agent",
+          "coverage list",
+          "every required field is marked present or missing",
+        ),
+      },
     }),
-    st("CheckFaithfulness", "Check faithfulness", "Does every sentence carry a citation that supports it?", {
-      actor: "agent",
-      events: { auditDone: ev("agent", "findings written", "every sentence is marked supported or a finding") },
-    }),
+    st(
+      "CheckFaithfulness",
+      "Check faithfulness",
+      "Does every sentence carry a citation that supports it?",
+      {
+        actor: "agent",
+        events: {
+          auditDone: ev(
+            "agent",
+            "findings written",
+            "every sentence is marked supported or a finding",
+          ),
+        },
+      },
+    ),
   ],
 };
 

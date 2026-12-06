@@ -11,10 +11,25 @@ export type DataTab = {
   scalars?: Record<string, Cell>;
   rows?: Record<string, DataCell>[];
 };
-export type SummaryValue = { label: string; tab: string; formula: string; unit?: string; value: number | null; error?: string };
-export type Data = { template: string; tabs: Record<string, DataTab>; summary: Record<string, SummaryValue> };
+export type SummaryValue = {
+  label: string;
+  tab: string;
+  formula: string;
+  unit?: string;
+  value: number | null;
+  error?: string;
+};
+export type Data = {
+  template: string;
+  tabs: Record<string, DataTab>;
+  summary: Record<string, SummaryValue>;
+};
 
-export function compute(t: Template, parts: Record<string, Part | undefined>, passedOver: string[] = []): { data: Data; fill: Fill } {
+export function compute(
+  t: Template,
+  parts: Record<string, Part | undefined>,
+  passedOver: string[] = [],
+): { data: Data; fill: Fill } {
   const data: Data = { template: t.name, tabs: {}, summary: {} };
   const errors: string[] = [];
   const blank: string[] = [];
@@ -25,7 +40,10 @@ export function compute(t: Template, parts: Record<string, Part | undefined>, pa
     if (tab.kind === "scalars") {
       const values: Record<string, Cell> = {};
       for (const s of tab.scalars ?? []) {
-        values[s.key] = part?.scalars?.[s.key] ?? { value: null, searched: part ? "not written" : "tab not filled" };
+        values[s.key] = part?.scalars?.[s.key] ?? {
+          value: null,
+          searched: part ? "not written" : "tab not filled",
+        };
         const v = values[s.key].value;
         scalars[s.key] = typeof v === "number" ? v : null;
       }
@@ -34,7 +52,8 @@ export function compute(t: Template, parts: Record<string, Part | undefined>, pa
       const rows: Record<string, DataCell>[] = [];
       for (const raw of part?.rows ?? []) {
         const row: Record<string, DataCell> = {};
-        for (const c of inputColumns(tab)) row[c.key] = raw[c.key] ?? { value: null, searched: "not written" };
+        for (const c of inputColumns(tab))
+          row[c.key] = raw[c.key] ?? { value: null, searched: "not written" };
         const env: Env = { get: (n) => (n in row ? numberOf(row[n]) : undefined) };
         for (const c of tab.columns ?? []) {
           if (!c.formula) continue;
@@ -58,10 +77,23 @@ export function compute(t: Template, parts: Record<string, Part | undefined>, pa
       rows: rows.map((row) => ({ get: (n: string) => (n in row ? numberOf(row[n]) : undefined) })),
     };
     try {
-      data.summary[s.key] = { label: s.label, tab: s.tab, formula: s.formula, unit: s.unit, value: evaluate(parseExpr(s.formula), env) };
+      data.summary[s.key] = {
+        label: s.label,
+        tab: s.tab,
+        formula: s.formula,
+        unit: s.unit,
+        value: evaluate(parseExpr(s.formula), env),
+      };
     } catch (e) {
       const error = (e as Error).message;
-      data.summary[s.key] = { label: s.label, tab: s.tab, formula: s.formula, unit: s.unit, value: null, error };
+      data.summary[s.key] = {
+        label: s.label,
+        tab: s.tab,
+        formula: s.formula,
+        unit: s.unit,
+        value: null,
+        error,
+      };
       errors.push(`summary ${s.key}: ${error}`);
     }
   }
@@ -86,7 +118,8 @@ function text(cell: DataCell | undefined): string {
 
 function fmt(cell: DataCell | SummaryValue | undefined): string {
   if (!cell || cell.value === null || cell.value === undefined) return "—";
-  if (typeof cell.value === "number") return "formula" in cell ? cell.value.toFixed(2) : String(cell.value);
+  if (typeof cell.value === "number")
+    return "formula" in cell ? cell.value.toFixed(2) : String(cell.value);
   return cell.value;
 }
 
@@ -100,19 +133,31 @@ export function tableMarkdown(t: Template, data: Data): string {
       out.push("| Field | Value | Unit | Source |", "|---|---|---|---|");
       for (const s of tab.scalars ?? []) {
         const c = d?.scalars?.[s.key];
-        const src = c && "source" in c ? c.source.file : c && "searched" in c ? `not found (${c.searched})` : "";
+        const src =
+          c && "source" in c
+            ? c.source.file
+            : c && "searched" in c
+              ? `not found (${c.searched})`
+              : "";
         out.push(`| ${s.label} | ${fmt(c)} | ${s.unit ?? ""} | ${src} |`);
       }
     } else {
       const cols = tab.columns ?? [];
-      out.push(`| ${cols.map((c) => (c.unit ? `${c.label} (${c.unit})` : c.label)).join(" | ")} |`, `|${cols.map(() => "---").join("|")}|`);
-      for (const row of d?.rows ?? []) out.push(`| ${cols.map((c) => fmt(row[c.key])).join(" | ")} |`);
+      out.push(
+        `| ${cols.map((c) => (c.unit ? `${c.label} (${c.unit})` : c.label)).join(" | ")} |`,
+        `|${cols.map(() => "---").join("|")}|`,
+      );
+      for (const row of d?.rows ?? [])
+        out.push(`| ${cols.map((c) => fmt(row[c.key])).join(" | ")} |`);
     }
     out.push("");
   }
   if (t.summary?.length) {
     out.push("## Summary", "", "| Metric | Value | Unit |", "|---|---|---|");
-    for (const s of t.summary) out.push(`| ${s.label} | ${fmt({ ...data.summary[s.key], formula: s.formula })} | ${s.unit ?? ""} |`);
+    for (const s of t.summary)
+      out.push(
+        `| ${s.label} | ${fmt({ ...data.summary[s.key], formula: s.formula })} | ${s.unit ?? ""} |`,
+      );
     out.push("");
   }
   return `${out.join("\n").trimEnd()}\n`;

@@ -4,7 +4,22 @@
 // Scope, Call stack and Event breakpoints grouped by actor (= Event listener breakpoints). Console in
 // a bottom drawer (Esc toggles it).
 
-import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, ChevronRight, CircleDot, FileCode2, FolderOpen, Pause, Play, Redo2, StepForward, Undo2, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  ChevronDown,
+  ChevronRight,
+  CircleDot,
+  FileCode2,
+  FolderOpen,
+  Pause,
+  Play,
+  Redo2,
+  StepForward,
+  Undo2,
+  X,
+} from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { VariantProps } from "@/app/main";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -17,11 +32,25 @@ import { type Actor, baseKey, findNode, type ProcessNode, parentOf } from "@/pro
 
 const FAILURE_EVENTS = ["templateInvalid", "citationsMissing", "changesRequested"];
 
-function Pane({ title, children, defaultOpen = true, extra }: { title: string; children: ReactNode; defaultOpen?: boolean; extra?: ReactNode }) {
+function Pane({
+  title,
+  children,
+  defaultOpen = true,
+  extra,
+}: {
+  title: string;
+  children: ReactNode;
+  defaultOpen?: boolean;
+  extra?: ReactNode;
+}) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div className="border-b">
-      <button type="button" onClick={() => setOpen(!open)} className="flex h-6 w-full items-center gap-1 bg-muted/50 px-1 text-xs font-medium">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        className="flex h-6 w-full items-center gap-1 bg-muted/50 px-1 text-xs font-medium"
+      >
         {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
         {title}
         <span className="ml-auto">{extra}</span>
@@ -31,7 +60,15 @@ function Pane({ title, children, defaultOpen = true, extra }: { title: string; c
   );
 }
 
-function Navigator({ session, shown, onOpen }: { session: DebugSession; shown: string; onOpen: (key: string) => void }) {
+function Navigator({
+  session,
+  shown,
+  onOpen,
+}: {
+  session: DebugSession;
+  shown: string;
+  onOpen: (key: string) => void;
+}) {
   const { cursor } = useSession(session);
   const active = new Set(session.trace[cursor].to.map(baseKey));
   const rows: ReactNode[] = [];
@@ -42,11 +79,22 @@ function Navigator({ session, shown, onOpen }: { session: DebugSession; shown: s
         type="button"
         key={n.key}
         onClick={() => onOpen(composite ? n.key : (parentOf(session.process, n.key)?.key ?? n.key))}
-        className={cn("flex w-full items-center gap-1 py-px text-left text-xs hover:bg-accent", n.key === shown && "bg-sky-500/15")}
+        className={cn(
+          "flex w-full items-center gap-1 py-px text-left text-xs hover:bg-accent",
+          n.key === shown && "bg-sky-500/15",
+        )}
         style={{ paddingLeft: depth * 12 + 6 }}
       >
-        {composite ? <FolderOpen className="size-3.5 text-sky-600" /> : <FileCode2 className="size-3.5 text-muted-foreground" />}
-        <span className={cn(active.has(n.key) && "font-semibold text-amber-700 dark:text-amber-300")}>{n.key}</span>
+        {composite ? (
+          <FolderOpen className="size-3.5 text-sky-600" />
+        ) : (
+          <FileCode2 className="size-3.5 text-muted-foreground" />
+        )}
+        <span
+          className={cn(active.has(n.key) && "font-semibold text-amber-700 dark:text-amber-300")}
+        >
+          {n.key}
+        </span>
         {active.has(n.key) && !composite && <CircleDot className="size-3 text-amber-500" />}
       </button>,
     );
@@ -57,7 +105,15 @@ function Navigator({ session, shown, onOpen }: { session: DebugSession; shown: s
 }
 
 /** The children of one composite as a left-to-right flow; edges that skip back are listed below. */
-function Chart({ session, compositeKey, onOpen }: { session: DebugSession; compositeKey: string; onOpen: (key: string) => void }) {
+function Chart({
+  session,
+  compositeKey,
+  onOpen,
+}: {
+  session: DebugSession;
+  compositeKey: string;
+  onOpen: (key: string) => void;
+}) {
   const { cursor } = useSession(session);
   const node = findNode(session.process, compositeKey) as ProcessNode;
   const step = session.trace[cursor];
@@ -67,9 +123,14 @@ function Chart({ session, compositeKey, onOpen }: { session: DebugSession; compo
   const idx = (k: string) => kids.findIndex((c) => c.key === k);
   const tr = node.transitions ?? [];
   const forward = (i: number) => tr.find(([f, , t]) => f === kids[i].key && t === kids[i + 1]?.key);
-  const others = tr.filter(([f, , t]) => f !== "" && !(t !== "" && idx(t) === idx(f) + 1) && !(t === "" && idx(f) === kids.length - 1));
+  const others = tr.filter(
+    ([f, , t]) =>
+      f !== "" && !(t !== "" && idx(t) === idx(f) + 1) && !(t === "" && idx(f) === kids.length - 1),
+  );
   const exitEvent = tr.find(([f, , t]) => t === "" && f === kids.at(-1)?.key);
-  const visits = (k: string) => session.trace.slice(0, cursor + 1).filter((s) => s.entered.some((e) => baseKey(e) === k)).length;
+  const visits = (k: string) =>
+    session.trace.slice(0, cursor + 1).filter((s) => s.entered.some((e) => baseKey(e) === k))
+      .length;
 
   return (
     <div className="p-6">
@@ -95,29 +156,51 @@ function Chart({ session, compositeKey, onOpen }: { session: DebugSession; compo
                 <button
                   type="button"
                   onClick={() => session.toggleBreakpoint("state", k.key)}
-                  className={cn("absolute -top-2 -left-2 size-4 rounded-full border-2 border-background", bp ? "bg-red-500" : "bg-muted opacity-0 group-hover:opacity-100")}
+                  className={cn(
+                    "absolute -top-2 -left-2 size-4 rounded-full border-2 border-background",
+                    bp ? "bg-red-500" : "bg-muted opacity-0 group-hover:opacity-100",
+                  )}
                   title="breakpoint on entry"
                 />
-                <button type="button" className="block w-full text-left" onDoubleClick={() => k.children && onOpen(k.key)} onClick={() => session.select(k.key)}>
+                <button
+                  type="button"
+                  className="block w-full text-left"
+                  onDoubleClick={() => k.children && onOpen(k.key)}
+                  onClick={() => session.select(k.key)}
+                >
                   <div className="flex items-center gap-1">
                     <span className="truncate text-sm font-medium">{k.label}</span>
                     {k.children && <FolderOpen className="ml-auto size-3.5 text-sky-600" />}
                   </div>
                   <div className="mt-1 flex items-center gap-1">
                     <ActorBadge actor={k.actor} />
-                    {k.perItem && <span className="text-[10px] text-muted-foreground">per {k.perItem}</span>}
-                    <span className="ml-auto font-mono text-[10px] text-muted-foreground">×{visits(k.key)}</span>
+                    {k.perItem && (
+                      <span className="text-[10px] text-muted-foreground">per {k.perItem}</span>
+                    )}
+                    <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+                      ×{visits(k.key)}
+                    </span>
                   </div>
                 </button>
                 {k.children && (
-                  <button type="button" onClick={() => onOpen(k.key)} className="mt-1 text-[10px] text-sky-600 hover:underline">
+                  <button
+                    type="button"
+                    onClick={() => onOpen(k.key)}
+                    className="mt-1 text-[10px] text-sky-600 hover:underline"
+                  >
                     open ↘
                   </button>
                 )}
               </div>
               {(f || (i === kids.length - 1 && exitEvent)) && (
                 <div className="flex flex-col items-center px-1">
-                  <span className={cn("font-mono text-[10px]", step.event === (f ?? exitEvent)?.[1] && "rounded bg-sky-500/20 px-1 text-sky-700 dark:text-sky-300")}>
+                  <span
+                    className={cn(
+                      "font-mono text-[10px]",
+                      step.event === (f ?? exitEvent)?.[1] &&
+                        "rounded bg-sky-500/20 px-1 text-sky-700 dark:text-sky-300",
+                    )}
+                  >
                     {(f ?? exitEvent)?.[1]}
                   </span>
                   <ArrowRight className="size-5 text-muted-foreground" />
@@ -126,19 +209,35 @@ function Chart({ session, compositeKey, onOpen }: { session: DebugSession; compo
             </div>
           );
         })}
-        {exitEvent && <div className="size-4 rounded-full border-4 border-foreground" title="final" />}
+        {exitEvent && (
+          <div className="size-4 rounded-full border-4 border-foreground" title="final" />
+        )}
       </div>
       {others.length > 0 && (
         <div className="mt-6 space-y-1">
-          <div className="text-[11px] font-medium text-muted-foreground uppercase">Other transitions</div>
+          <div className="text-[11px] font-medium text-muted-foreground uppercase">
+            Other transitions
+          </div>
           {others.map(([f, e, t]) => (
             <div key={`${f}-${e}`} className="flex items-center gap-2 font-mono text-xs">
               <span className="rounded border border-dashed px-1.5">{f}</span>
-              <span className={cn("text-amber-700 dark:text-amber-300", step.event === e && "rounded bg-sky-500/20 px-1")}>—{e}→</span>
+              <span
+                className={cn(
+                  "text-amber-700 dark:text-amber-300",
+                  step.event === e && "rounded bg-sky-500/20 px-1",
+                )}
+              >
+                —{e}→
+              </span>
               <span className="rounded border border-dashed px-1.5">{t || "exit"}</span>
               <button
                 type="button"
-                className={cn("ml-2 size-2.5 rounded-full", session.findBreakpoint("event", e) ? "bg-red-500" : "bg-muted hover:bg-red-500/40")}
+                className={cn(
+                  "ml-2 size-2.5 rounded-full",
+                  session.findBreakpoint("event", e)
+                    ? "bg-red-500"
+                    : "bg-muted hover:bg-red-500/40",
+                )}
                 onClick={() => session.toggleBreakpoint("event", e)}
                 title="breakpoint on this event"
               />
@@ -165,11 +264,17 @@ function EventBreakpoints({ session }: { session: DebugSession }) {
       {[...byActor].map(([actor, events]) => (
         <details key={actor} className="px-2">
           <summary className="cursor-pointer py-0.5">
-            <ActorBadge actor={actor} /> <span className="text-muted-foreground">{events.size} events</span>
+            <ActorBadge actor={actor} />{" "}
+            <span className="text-muted-foreground">{events.size} events</span>
           </summary>
           {[...events].map((e) => (
             <div key={e} className="flex items-center gap-1.5 py-0.5 pl-4 font-mono">
-              <Checkbox id={`evbp-${e}`} className="size-3.5" checked={!!session.findBreakpoint("event", e)} onCheckedChange={() => session.toggleBreakpoint("event", e)} />
+              <Checkbox
+                id={`evbp-${e}`}
+                className="size-3.5"
+                checked={!!session.findBreakpoint("event", e)}
+                onCheckedChange={() => session.toggleBreakpoint("event", e)}
+              />
               <label htmlFor={`evbp-${e}`}>{e}</label>
             </div>
           ))}
@@ -179,9 +284,22 @@ function EventBreakpoints({ session }: { session: DebugSession }) {
   );
 }
 
-function Btn({ onClick, title, children }: { onClick: () => void; title: string; children: ReactNode }) {
+function Btn({
+  onClick,
+  title,
+  children,
+}: {
+  onClick: () => void;
+  title: string;
+  children: ReactNode;
+}) {
   return (
-    <button type="button" title={title} onClick={onClick} className="rounded p-1 text-sky-600 hover:bg-accent dark:text-sky-400">
+    <button
+      type="button"
+      title={title}
+      onClick={onClick}
+      className="rounded p-1 text-sky-600 hover:bg-accent dark:text-sky-400"
+    >
       {children}
     </button>
   );
@@ -213,7 +331,10 @@ function SidebarControls({ session }: { session: DebugSession }) {
         <StepForward className="size-4" />
       </Btn>
       <span className="mx-1 h-4 w-px bg-border" />
-      <Btn onClick={session.stepBack} title="Step back (F9) — not in Chrome, possible here: the run is recorded">
+      <Btn
+        onClick={session.stepBack}
+        title="Step back (F9) — not in Chrome, possible here: the run is recorded"
+      >
         <Undo2 className="size-4" />
       </Btn>
     </div>
@@ -224,7 +345,9 @@ export function DevToolsVariant({ session }: VariantProps) {
   const { cursor, running, stopReason, selected } = useSession(session);
   const step = session.step;
   const leaf = step.to.at(-1);
-  const follow = leaf ? (parentOf(session.process, leaf)?.key ?? session.process.key) : session.process.key;
+  const follow = leaf
+    ? (parentOf(session.process, leaf)?.key ?? session.process.key)
+    : session.process.key;
   const [pinned, setPinned] = useState<string>();
   const shown = pinned ?? follow;
   const [drawer, setDrawer] = useState(true);
@@ -242,8 +365,17 @@ export function DevToolsVariant({ session }: VariantProps) {
   }, []);
 
   const crumbs: ProcessNode[] = [];
-  for (let n: ProcessNode | undefined = findNode(session.process, shown); n; n = parentOf(session.process, n.key)) crumbs.unshift(n);
-  const sel = selected ? findNode(session.process, selected) : leaf ? findNode(session.process, leaf) : undefined;
+  for (
+    let n: ProcessNode | undefined = findNode(session.process, shown);
+    n;
+    n = parentOf(session.process, n.key)
+  )
+    crumbs.unshift(n);
+  const sel = selected
+    ? findNode(session.process, selected)
+    : leaf
+      ? findNode(session.process, leaf)
+      : undefined;
   const changed = new Set(step.changes.map((c) => c.key));
 
   const sources = (
@@ -271,13 +403,21 @@ export function DevToolsVariant({ session }: VariantProps) {
             {crumbs.map((c, i) => (
               <span key={c.key} className="flex items-center gap-1">
                 {i > 0 && <ChevronRight className="size-3" />}
-                <button type="button" className="hover:text-foreground hover:underline" onClick={() => setPinned(c.key)}>
+                <button
+                  type="button"
+                  className="hover:text-foreground hover:underline"
+                  onClick={() => setPinned(c.key)}
+                >
                   {c.label}
                 </button>
               </span>
             ))}
             {pinned && (
-              <button type="button" className="ml-auto text-sky-600 hover:underline" onClick={() => setPinned(undefined)}>
+              <button
+                type="button"
+                className="ml-auto text-sky-600 hover:underline"
+                onClick={() => setPinned(undefined)}
+              >
                 follow execution
               </button>
             )}
@@ -320,17 +460,21 @@ export function DevToolsVariant({ session }: VariantProps) {
                   className="size-3.5"
                   checked={pauseOnFailures}
                   onCheckedChange={() => {
-                    for (const e of FAILURE_EVENTS) if (!!session.findBreakpoint("event", e) === pauseOnFailures) session.toggleBreakpoint("event", e);
+                    for (const e of FAILURE_EVENTS)
+                      if (!!session.findBreakpoint("event", e) === pauseOnFailures)
+                        session.toggleBreakpoint("event", e);
                   }}
                 />
                 <label htmlFor="pause-on-failures">
-                  Pause on gate failures <span className="text-muted-foreground">(invalid / missing / changes)</span>
+                  Pause on gate failures{" "}
+                  <span className="text-muted-foreground">(invalid / missing / changes)</span>
                 </label>
               </div>
             </div>
             {!running && (
               <div className="border-b bg-amber-100/60 px-2 py-1 text-xs dark:bg-amber-900/30">
-                <span className="font-medium">Paused</span> <span className="text-muted-foreground">on {stopReason}</span>
+                <span className="font-medium">Paused</span>{" "}
+                <span className="text-muted-foreground">on {stopReason}</span>
               </div>
             )}
             <Pane title="Watch">
@@ -342,7 +486,10 @@ export function DevToolsVariant({ session }: VariantProps) {
             <Pane title="Scope">
               <div className="px-2 text-[11px] font-semibold">This step</div>
               {step.changes.length ? (
-                <DataTree data={Object.fromEntries(step.changes.map((c) => [c.key, c.after]))} changed={changed} />
+                <DataTree
+                  data={Object.fromEntries(step.changes.map((c) => [c.key, c.after]))}
+                  changed={changed}
+                />
               ) : (
                 <div className="px-3 text-xs text-muted-foreground">no data changed</div>
               )}
@@ -350,7 +497,11 @@ export function DevToolsVariant({ session }: VariantProps) {
               <DataTree data={step.data} changed={changed} />
             </Pane>
             <Pane title="Call Stack">
-              <CallStack session={session} selected={selected} onSelect={(k) => setPinned(parentOf(session.process, k)?.key ?? k)} />
+              <CallStack
+                session={session}
+                selected={selected}
+                onSelect={(k) => setPinned(parentOf(session.process, k)?.key ?? k)}
+              />
             </Pane>
             <Pane title="Event Breakpoints" defaultOpen={false}>
               <EventBreakpoints session={session} />
@@ -364,20 +515,25 @@ export function DevToolsVariant({ session }: VariantProps) {
   return (
     <div className="flex h-full flex-col bg-background text-foreground">
       <div className="flex h-8 shrink-0 items-center gap-0 border-b bg-muted/40 text-xs">
-        {(["Elements", "Console", "Sources", "Network", "Performance", "Memory"] as const).map((t) => {
-          const key = t === "Sources" ? "sources" : t === "Console" ? "console" : undefined;
-          return (
-            <button
-              type="button"
-              key={t}
-              disabled={!key}
-              onClick={() => key && setTab(key)}
-              className={cn("h-full px-3 disabled:text-muted-foreground/40", key === tab && "border-b-2 border-sky-500 bg-background")}
-            >
-              {t}
-            </button>
-          );
-        })}
+        {(["Elements", "Console", "Sources", "Network", "Performance", "Memory"] as const).map(
+          (t) => {
+            const key = t === "Sources" ? "sources" : t === "Console" ? "console" : undefined;
+            return (
+              <button
+                type="button"
+                key={t}
+                disabled={!key}
+                onClick={() => key && setTab(key)}
+                className={cn(
+                  "h-full px-3 disabled:text-muted-foreground/40",
+                  key === tab && "border-b-2 border-sky-500 bg-background",
+                )}
+              >
+                {t}
+              </button>
+            );
+          },
+        )}
         <span className="ml-auto px-3 text-muted-foreground">
           step {cursor}/{session.trace.length - 1}
         </span>
@@ -396,7 +552,12 @@ export function DevToolsVariant({ session }: VariantProps) {
                 <div className="flex h-full flex-col">
                   <div className="flex h-6 shrink-0 items-center gap-2 border-b bg-muted/40 px-2 text-xs">
                     <span className="border-b-2 border-sky-500">Console</span>
-                    <button type="button" className="ml-auto" onClick={() => setDrawer(false)} title="close drawer (Esc)">
+                    <button
+                      type="button"
+                      className="ml-auto"
+                      onClick={() => setDrawer(false)}
+                      title="close drawer (Esc)"
+                    >
                       <X className="size-3" />
                     </button>
                   </div>

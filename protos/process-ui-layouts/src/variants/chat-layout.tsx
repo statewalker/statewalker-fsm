@@ -5,7 +5,13 @@ import { FileText, ScrollText } from "lucide-react";
 import { useState } from "react";
 import { Thread } from "@/components/assistant-ui/elements/thread.aui";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { type Any, store, useProcess } from "@/process/store";
 import { ChatWelcome, ProcessChatProvider } from "@/chat/process-chat";
 import { CiteContext } from "@/widgets/common";
@@ -26,16 +32,31 @@ export function ChatLayout() {
   };
   return (
     <CiteContext.Provider value={cite}>
-      <ProcessChatProvider actions={{ openReport: () => setPanel({ kind: "report" }), openWorker: (run) => setPanel({ kind: "worker", run }) }}>
+      <ProcessChatProvider
+        actions={{
+          openReport: () => setPanel({ kind: "report" }),
+          openWorker: (run) => setPanel({ kind: "worker", run }),
+        }}
+      >
         <div className="flex h-full flex-col">
           <header className="flex items-center gap-4 border-b px-4 py-2">
             <span className="text-sm font-semibold whitespace-nowrap">Product report</span>
             <StageStepper className="min-w-0 flex-1 justify-center overflow-x-auto" />
             <div className="flex gap-1">
-              <Button variant="ghost" size="sm" disabled={!s.world?.docset?.length} onClick={() => setPanel({ kind: "source" })}>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={!s.world?.docset?.length}
+                onClick={() => setPanel({ kind: "source" })}
+              >
                 <FileText /> Sources
               </Button>
-              <Button variant="ghost" size="sm" disabled={!s.world?.report} onClick={() => setPanel({ kind: "report" })}>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={!s.world?.report}
+                onClick={() => setPanel({ kind: "report" })}
+              >
                 <ScrollText /> Report
               </Button>
             </div>
@@ -47,13 +68,32 @@ export function ChatLayout() {
         <Sheet open={Boolean(panel)} onOpenChange={(o) => !o && setPanel(undefined)}>
           <SheetContent className="w-full overflow-y-auto sm:max-w-2xl">
             <SheetHeader>
-              <SheetTitle>{panel?.kind === "report" ? "Report" : panel?.kind === "worker" ? panel.run.label : "Sources"}</SheetTitle>
-              <SheetDescription>{panel?.kind === "source" ? "The cited page, quote highlighted." : panel?.kind === "report" ? "Editable while the process waits at Review report." : "One parallel worker."}</SheetDescription>
+              <SheetTitle>
+                {panel?.kind === "report"
+                  ? "Report"
+                  : panel?.kind === "worker"
+                    ? panel.run.label
+                    : "Sources"}
+              </SheetTitle>
+              <SheetDescription>
+                {panel?.kind === "source"
+                  ? "The cited page, quote highlighted."
+                  : panel?.kind === "report"
+                    ? "Editable while the process waits at Review report."
+                    : "One parallel worker."}
+              </SheetDescription>
             </SheetHeader>
             <div className="px-4 pb-6">
               {panel?.kind === "report" && <ReportDocument />}
               {panel?.kind === "source" && <DocumentViewer />}
-              {panel?.kind === "worker" && (panel.run.item?.facts ? <PartView run={panel.run} /> : <p className="text-sm text-muted-foreground">{panel.run.status} · {panel.run.stateLabel(panel.run.leaf?.key)}</p>)}
+              {panel?.kind === "worker" &&
+                (panel.run.item?.facts ? (
+                  <PartView run={panel.run} />
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    {panel.run.status} · {panel.run.stateLabel(panel.run.leaf?.key)}
+                  </p>
+                ))}
             </div>
           </SheetContent>
         </Sheet>

@@ -22,7 +22,12 @@ const atAlias = {
 const oneReact = {
   name: "one-react",
   resolveId(source, importer) {
-    if (!/^(react|react-dom|scheduler)(\/|$)/.test(source) || !importer || importer.startsWith(`${root}src/`)) return null;
+    if (
+      !/^(react|react-dom|scheduler)(\/|$)/.test(source) ||
+      !importer ||
+      importer.startsWith(`${root}src/`)
+    )
+      return null;
     return this.resolve(source, `${root}src/app/main.tsx`, { skipSelf: true });
   },
 };
@@ -43,11 +48,15 @@ export async function bundlePage({ dev = false } = {}) {
   });
   // "</script" or "<!--" inside the inlined code would break the <script> element.
   const js = bundle.output[0].code.replace(/<(?=\/script|!--|script)/gi, "\\x3C");
-  const css = execFileSync(`${root}node_modules/.bin/tailwindcss`, ["-i", `${root}src/styles.css`, ...(dev ? [] : ["--minify"])], {
-    cwd: root,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  });
+  const css = execFileSync(
+    `${root}node_modules/.bin/tailwindcss`,
+    ["-i", `${root}src/styles.css`, ...(dev ? [] : ["--minify"])],
+    {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    },
+  );
   return readFileSync(`${root}src/app/index.html`, "utf8")
     .replace("/*CSS*/", () => css)
     .replace("/*JS*/", () => js);

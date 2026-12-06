@@ -44,10 +44,14 @@ export async function loadMigrations(processDir: string): Promise<Migration[]> {
     const file = join(dir, name);
     // Imported from a copy named by its content, so a migration rewritten during this run loads fresh.
     const text = readFileSync(file, "utf8");
-    const copy = join(tmpdir(), `process-migration-${createHash("sha1").update(text).digest("hex").slice(0, 16)}.ts`);
+    const copy = join(
+      tmpdir(),
+      `process-migration-${createHash("sha1").update(text).digest("hex").slice(0, 16)}.ts`,
+    );
     if (!existsSync(copy)) writeFileSync(copy, text);
     const mod = (await import(pathToFileURL(copy).href)) as Partial<Migration>;
-    if (mod.from === undefined || typeof mod.to !== "number") throw new Error(`${name}: a migration exports \`from\` and \`to\``);
+    if (mod.from === undefined || typeof mod.to !== "number")
+      throw new Error(`${name}: a migration exports \`from\` and \`to\``);
     out.push({
       file,
       from: mod.from,
@@ -62,7 +66,11 @@ export async function loadMigrations(processDir: string): Promise<Migration[]> {
 }
 
 /** What is wrong with a resume point in a chart (empty: it is valid). */
-export function checkResumePoint(config: ProcessStateConfig, at: ResumePoint | undefined, failureEvent = "failed"): string[] {
+export function checkResumePoint(
+  config: ProcessStateConfig,
+  at: ResumePoint | undefined,
+  failureEvent = "failed",
+): string[] {
   if (!at) return [];
   const where = at.stack.join("/");
   if (at.stack[0] !== config.key) return [`${where}: the chart's root is ${config.key}`];
@@ -78,11 +86,13 @@ export function checkResumePoint(config: ProcessStateConfig, at: ResumePoint | u
   if (at.mode === "enter") return [];
   const declared = Object.keys(node.events ?? {});
   const problems: string[] = [];
-  if (at.event !== failureEvent && !declared.includes(at.event)) problems.push(`${where}: does not declare event "${at.event}"`);
+  if (at.event !== failureEvent && !declared.includes(at.event))
+    problems.push(`${where}: does not declare event "${at.event}"`);
   const handled = (parent.transitions ?? []).some(
     ([from, event]) => (from === node.key || from === "*") && (event === at.event || event === "*"),
   );
-  if (!handled) problems.push(`${where}: ${parent.key} has no transition for ${node.key} on "${at.event}"`);
+  if (!handled)
+    problems.push(`${where}: ${parent.key} has no transition for ${node.key} on "${at.event}"`);
   return problems;
 }
 
@@ -105,17 +115,29 @@ function renameKeys<T>(record: Record<string, T>, renames: Map<string, string>):
   return Object.fromEntries(Object.entries(record).map(([k, v]) => [renames.get(k) ?? k, v]));
 }
 
-async function applyMigration(dump: ProcessDump, m: Migration, files: Files, log: (s: string) => void): Promise<ProcessDump> {
+async function applyMigration(
+  dump: ProcessDump,
+  m: Migration,
+  files: Files,
+  log: (s: string) => void,
+): Promise<ProcessDump> {
   let d = dump;
   if (m.states) {
-    const keyRenames = new Map(Object.entries(m.states).map(([a, b]) => [a.split("/").at(-1) as string, b.split("/").at(-1) as string]));
+    const keyRenames = new Map(
+      Object.entries(m.states).map(([a, b]) => [
+        a.split("/").at(-1) as string,
+        b.split("/").at(-1) as string,
+      ]),
+    );
     if (d.at) d.at = { ...d.at, stack: remapPath(d.at.stack, m.states) };
     d.entered = renameKeys(d.entered, keyRenames);
     d.counters = {
       attempts: renameKeys(d.counters.attempts, keyRenames),
       visits: renameKeys(d.counters.visits, keyRenames),
       reasons: renameKeys(d.counters.reasons, keyRenames),
-      ...(d.counters.lastLeaf ? { lastLeaf: keyRenames.get(d.counters.lastLeaf) ?? d.counters.lastLeaf } : {}),
+      ...(d.counters.lastLeaf
+        ? { lastLeaf: keyRenames.get(d.counters.lastLeaf) ?? d.counters.lastLeaf }
+        : {}),
     };
   }
   if (m.events && d.at?.mode === "after") {
@@ -128,7 +150,13 @@ async function applyMigration(dump: ProcessDump, m: Migration, files: Files, log
   return d;
 }
 
-export type MigrationResult = { dump: ProcessDump; changed: boolean; applied: string[]; notes: string[]; problems: string[] };
+export type MigrationResult = {
+  dump: ProcessDump;
+  changed: boolean;
+  applied: string[];
+  notes: string[];
+  problems: string[];
+};
 
 /** Bring a dump to the given definition. Never throws on an invalid result: read `problems`. */
 export async function migrateDump(
@@ -140,12 +168,21 @@ export async function migrateDump(
   const ref = definitionRef(def);
   const notes: string[] = [];
   const applied: string[] = [];
-  if (dump.definition.hash === ref.hash) return { dump, changed: false, applied, notes, problems: [] };
+  if (dump.definition.hash === ref.hash)
+    return { dump, changed: false, applied, notes, problems: [] };
   let d: ProcessDump = structuredClone(dump);
   const migrations = await loadMigrations(def.dir);
   for (let guard = 0; guard < 100; guard++) {
-    const byHash = migrations.find((m) => typeof m.from === "string" && d.definition.hash.startsWith(m.from) && !applied.includes(m.file));
-    const byVersion = migrations.find((m) => m.from === d.definition.version && m.to > d.definition.version && !applied.includes(m.file));
+    const byHash = migrations.find(
+      (m) =>
+        typeof m.from === "string" &&
+        d.definition.hash.startsWith(m.from) &&
+        !applied.includes(m.file),
+    );
+    const byVersion = migrations.find(
+      (m) =>
+        m.from === d.definition.version && m.to > d.definition.version && !applied.includes(m.file),
+    );
     const m = byHash ?? byVersion;
     if (!m) break;
     d = await applyMigration(d, m, files, (s) => notes.push(s));
@@ -153,7 +190,10 @@ export async function migrateDump(
     notes.push(`applied ${m.file.split("/").at(-1)}${m.description ? `: ${m.description}` : ""}`);
   }
   const problems: string[] = [];
-  if (d.definition.version > ref.version) problems.push(`the dump is at version ${d.definition.version}, the definition at ${ref.version}`);
+  if (d.definition.version > ref.version)
+    problems.push(
+      `the dump is at version ${d.definition.version}, the definition at ${ref.version}`,
+    );
 
   if (options.auto !== false && d.at && checkResumePoint(def.config, d.at).length) {
     const byKey = pathsByKey(def.config);
@@ -196,7 +236,8 @@ export function migrationPrompt(args: {
   const outline = (c: ProcessStateConfig) =>
     indexStates(c)
       .map(
-        (n) => `${"  ".repeat(n.path.length - 1)}${n.key}${n.isLeaf ? `  events: ${Object.keys(n.config.events ?? {}).join(", ")}` : ""}`,
+        (n) =>
+          `${"  ".repeat(n.path.length - 1)}${n.key}${n.isLeaf ? `  events: ${Object.keys(n.config.events ?? {}).join(", ")}` : ""}`,
       )
       .join("\n");
   return [
@@ -287,12 +328,19 @@ export async function writeMigrationWithAgent(args: {
     const prompt = migrationPrompt({ ...args, problems, file });
     const reply = await args.cli.invoke({ prompt, cwd: args.def.dir });
     if (!existsSync(join(args.def.dir, file))) {
-      problems = [...args.problems, `the agent did not write ${file}${reply.error ? ` (${reply.error})` : ""}`];
+      problems = [
+        ...args.problems,
+        `the agent did not write ${file}${reply.error ? ` (${reply.error})` : ""}`,
+      ];
       continue;
     }
     result = await migrateDump(args.dump, args.def, args.files);
     if (!result.problems.length) return { ...result, file };
     problems = [...args.problems, `after ${file}: ${result.problems.join("; ")}`];
   }
-  return { ...(result ?? { dump: args.dump, changed: false, applied: [], notes: [] }), problems, file };
+  return {
+    ...(result ?? { dump: args.dump, changed: false, applied: [], notes: [] }),
+    problems,
+    file,
+  };
 }

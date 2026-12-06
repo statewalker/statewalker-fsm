@@ -11,7 +11,13 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Layer, ProcessDefinition, ProcessStateConfig, StateHandler, Trigger } from "./types.ts";
+import type {
+  Layer,
+  ProcessDefinition,
+  ProcessStateConfig,
+  StateHandler,
+  Trigger,
+} from "./types.ts";
 
 const isTs = (f: string) => f.endsWith(".ts") && !f.endsWith(".d.ts") && !f.endsWith(".test.ts");
 
@@ -74,7 +80,8 @@ export async function loadProcess(dir: string): Promise<ProcessDefinition> {
       const layerDir = join(handlersDir, layerName);
       if (!statSync(layerDir).isDirectory()) continue;
       const files = tsFiles(layerDir);
-      for (const file of files) sources.push({ file, text: readFileSync(file, "utf8"), kind: "handler" });
+      for (const file of files)
+        sources.push({ file, text: readFileSync(file, "utf8"), kind: "handler" });
       layers.push(await loadLayer(layerName.replace(/^\d+[-_]/, ""), files, keys));
     }
   }
@@ -86,12 +93,17 @@ export async function loadProcess(dir: string): Promise<ProcessDefinition> {
       prompts[basename(f, ".md")] = readFileSync(join(promptsDir, f), "utf8");
 
   const scriptedFiles = tsFiles(join(root, "scripted"));
-  for (const file of scriptedFiles) sources.push({ file, text: readFileSync(file, "utf8"), kind: "scripted" });
-  const scripted = scriptedFiles.length ? await loadLayer("scripted", scriptedFiles, keys) : undefined;
+  for (const file of scriptedFiles)
+    sources.push({ file, text: readFileSync(file, "utf8"), kind: "scripted" });
+  const scripted = scriptedFiles.length
+    ? await loadLayer("scripted", scriptedFiles, keys)
+    : undefined;
 
-  for (const file of tsFiles(join(root, "lib"))) sources.push({ file, text: readFileSync(file, "utf8"), kind: "lib" });
+  for (const file of tsFiles(join(root, "lib")))
+    sources.push({ file, text: readFileSync(file, "utf8"), kind: "lib" });
   // Migrations are loaded when a dump needs them (engine/migrate.ts); here only for validation.
-  for (const file of tsFiles(join(root, "migrations"))) sources.push({ file, text: readFileSync(file, "utf8"), kind: "migration" });
+  for (const file of tsFiles(join(root, "migrations")))
+    sources.push({ file, text: readFileSync(file, "utf8"), kind: "migration" });
 
   return { name: config.key, dir: root, config, triggers, layers, prompts, scripted, sources };
 }

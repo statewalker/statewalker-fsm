@@ -23,13 +23,33 @@ import { type ComponentType, type ReactNode, useEffect, useRef, useState } from 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge as UiBadge } from "@/components/ui/badge";
 import { Button as UiButton } from "@/components/ui/button";
-import { CardAction, CardContent, CardDescription, CardHeader, CardTitle, Card as UiCard } from "@/components/ui/card";
+import {
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Card as UiCard,
+} from "@/components/ui/card";
 import { Checkbox as UiCheckbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { SelectContent, SelectItem, SelectTrigger, SelectValue, Select as UiSelect } from "@/components/ui/select";
-import { TableBody, TableCell, TableHead, TableHeader, TableRow, Table as UiTable } from "@/components/ui/table";
+import {
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Select as UiSelect,
+} from "@/components/ui/select";
+import {
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Table as UiTable,
+} from "@/components/ui/table";
 import { TabsContent, TabsList, TabsTrigger, Tabs as UiTabs } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroupItem, ToggleGroup as UiToggleGroup } from "@/components/ui/toggle-group";
@@ -64,7 +84,13 @@ export const ICONS: Record<string, ComponentType<{ className?: string }>> = {
 
 export const NEW_TIP = "New at this model level: not in the level before";
 
-const GAP: Record<string, string> = { none: "gap-0", xs: "gap-1", sm: "gap-2", md: "gap-3", lg: "gap-4" };
+const GAP: Record<string, string> = {
+  none: "gap-0",
+  xs: "gap-1",
+  sm: "gap-2",
+  md: "gap-3",
+  lg: "gap-4",
+};
 
 /** Theme-token classes per tone: the theme's primary is the accent, chart colours mark states. */
 export const TONE: Record<Tone, string> = {
@@ -89,11 +115,26 @@ export function Tip({ text, children }: { text?: string; children: ReactNode }) 
   );
 }
 
-export function ToneBadge({ text, tone = "neutral", tooltip, icon, onClick }: BadgeSpec & { onClick?: () => void }) {
+export function ToneBadge({
+  text,
+  tone = "neutral",
+  tooltip,
+  icon,
+  onClick,
+}: BadgeSpec & { onClick?: () => void }) {
   const Icon = icon ? ICONS[icon] : undefined;
   return (
     <Tip text={tooltip}>
-      <UiBadge variant="outline" className={cn("font-mono text-[11px]", TONE[tone], !text && "px-1", onClick && "cursor-pointer")} onClick={onClick}>
+      <UiBadge
+        variant="outline"
+        className={cn(
+          "font-mono text-[11px]",
+          TONE[tone],
+          !text && "px-1",
+          onClick && "cursor-pointer",
+        )}
+        onClick={onClick}
+      >
         {Icon && <Icon className="size-3" />}
         {text}
       </UiBadge>
@@ -102,9 +143,21 @@ export function ToneBadge({ text, tone = "neutral", tooltip, icon, onClick }: Ba
 }
 
 /** The breakpoint dot before a state's name: red when set, ringed when the run stopped on it. */
-export function BreakpointDot({ on, hit, onToggle }: { on: boolean; hit?: boolean; onToggle: () => void }) {
+export function BreakpointDot({
+  on,
+  hit,
+  onToggle,
+}: {
+  on: boolean;
+  hit?: boolean;
+  onToggle: () => void;
+}) {
   return (
-    <Tip text={on ? "Remove the breakpoint" : "Breakpoint: pause the process when it enters this state"}>
+    <Tip
+      text={
+        on ? "Remove the breakpoint" : "Breakpoint: pause the process when it enters this state"
+      }
+    >
       <button
         type="button"
         aria-label="breakpoint"
@@ -114,7 +167,9 @@ export function BreakpointDot({ on, hit, onToggle }: { on: boolean; hit?: boolea
         }}
         className={cn(
           "size-2.5 shrink-0 rounded-full border transition-colors",
-          on ? "border-destructive bg-destructive" : "border-muted-foreground/40 bg-transparent hover:border-destructive hover:bg-destructive/40",
+          on
+            ? "border-destructive bg-destructive"
+            : "border-muted-foreground/40 bg-transparent hover:border-destructive hover:bg-destructive/40",
           hit && "ring-2 ring-destructive/40 ring-offset-1 ring-offset-background",
         )}
       />
@@ -123,7 +178,11 @@ export function BreakpointDot({ on, hit, onToggle }: { on: boolean; hit?: boolea
 }
 
 function Column({ def, child }: RenderProps) {
-  return <div className={cn("flex min-w-0 flex-col", GAP[def.gap as string] ?? "gap-3")}>{(def.children as string[] | undefined)?.map(child)}</div>;
+  return (
+    <div className={cn("flex min-w-0 flex-col", GAP[def.gap as string] ?? "gap-3")}>
+      {(def.children as string[] | undefined)?.map(child)}
+    </div>
+  );
 }
 
 /** Main and side columns. A container query, not a media query: the workspace pane is resizable. */
@@ -140,7 +199,13 @@ function Split({ def, child }: RenderProps) {
 }
 
 function Row({ def, child }: RenderProps) {
-  const align = { start: "justify-start", center: "items-center", end: "justify-end", between: "justify-between" }[def.align as string] ?? "";
+  const align =
+    {
+      start: "justify-start",
+      center: "items-center",
+      end: "justify-end",
+      between: "justify-between",
+    }[def.align as string] ?? "";
   return (
     <div
       className={cn(
@@ -160,10 +225,18 @@ function Row({ def, child }: RenderProps) {
 function Card({ def, child }: RenderProps) {
   const badges = (def.badges as BadgeSpec[] | undefined) ?? [];
   return (
-    <UiCard className={cn("gap-3 py-4", def.tone === "stop" && "border-state-user ring-2 ring-state-user/20", def.tone === "final" && "border-primary ring-2 ring-primary/15")}>
+    <UiCard
+      className={cn(
+        "gap-3 py-4",
+        def.tone === "stop" && "border-state-user ring-2 ring-state-user/20",
+        def.tone === "final" && "border-primary ring-2 ring-primary/15",
+      )}
+    >
       <CardHeader className="px-4">
         <CardTitle className="text-sm">{def.title as string}</CardTitle>
-        {def.subtitle ? <CardDescription className="text-xs">{def.subtitle as string}</CardDescription> : null}
+        {def.subtitle ? (
+          <CardDescription className="text-xs">{def.subtitle as string}</CardDescription>
+        ) : null}
         {badges.length > 0 && (
           <CardAction className="flex gap-1">
             {badges.map((b) => (
@@ -172,7 +245,9 @@ function Card({ def, child }: RenderProps) {
           </CardAction>
         )}
       </CardHeader>
-      <CardContent className="flex flex-col gap-3 px-4">{(def.children as string[] | undefined)?.map(child)}</CardContent>
+      <CardContent className="flex flex-col gap-3 px-4">
+        {(def.children as string[] | undefined)?.map(child)}
+      </CardContent>
     </UiCard>
   );
 }
@@ -182,7 +257,8 @@ function Section({ def, child }: RenderProps) {
   const controlled = Boolean(def.toggle);
   const [local, setLocal] = useState<boolean>((def.open as boolean | undefined) ?? true);
   const open = controlled ? Boolean(def.open) : local;
-  const setOpen = (next: boolean) => (controlled ? act(def.toggle as any, { open }) : setLocal(next));
+  const setOpen = (next: boolean) =>
+    controlled ? act(def.toggle as any, { open }) : setLocal(next);
   const badges = (def.badges as BadgeSpec[] | undefined) ?? [];
   const bp = def.breakpoint as BreakpointSpec | undefined;
   const tone = def.tone as string;
@@ -207,10 +283,22 @@ function Section({ def, child }: RenderProps) {
         tone === "inspected" && "outline-2 outline-offset-2 outline-dashed outline-foreground",
       )}
     >
-      <div className={cn("flex min-w-0 items-center gap-1.5 text-sm", def.flat ? "py-1" : "px-2 py-1.5")}>
+      <div
+        className={cn(
+          "flex min-w-0 items-center gap-1.5 text-sm",
+          def.flat ? "py-1" : "px-2 py-1.5",
+        )}
+      >
         <CollapsibleTrigger asChild>
-          <button type="button" className="flex min-w-0 items-center gap-1 text-left text-muted-foreground hover:text-foreground">
-            {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
+          <button
+            type="button"
+            className="flex min-w-0 items-center gap-1 text-left text-muted-foreground hover:text-foreground"
+          >
+            {open ? (
+              <ChevronDown className="size-3.5 shrink-0" />
+            ) : (
+              <ChevronRight className="size-3.5 shrink-0" />
+            )}
           </button>
         </CollapsibleTrigger>
         {bp && <BreakpointDot on={bp.on} hit={bp.hit} onToggle={() => act(bp.action)} />}
@@ -235,12 +323,22 @@ function Section({ def, child }: RenderProps) {
           ))}
         </div>
         {def.inspect ? (
-          <UiButton variant="ghost" size="icon-xs" className="ml-auto text-muted-foreground" aria-label="inspect" onClick={() => act(def.inspect as any)}>
+          <UiButton
+            variant="ghost"
+            size="icon-xs"
+            className="ml-auto text-muted-foreground"
+            aria-label="inspect"
+            onClick={() => act(def.inspect as any)}
+          >
             <Info />
           </UiButton>
         ) : null}
       </div>
-      <CollapsibleContent className={cn("flex flex-col gap-2", def.flat ? "pb-2 pl-1" : "px-3 pb-3 pl-5")}>{kids.map(child)}</CollapsibleContent>
+      <CollapsibleContent
+        className={cn("flex flex-col gap-2", def.flat ? "pb-2 pl-1" : "px-3 pb-3 pl-5")}
+      >
+        {kids.map(child)}
+      </CollapsibleContent>
     </Collapsible>
   );
 }
@@ -273,7 +371,11 @@ function Text({ def }: RenderProps) {
     );
   const cls = cn(TEXT[def.variant as string] ?? TEXT.body, "min-w-0 break-words");
   const node = def.action ? (
-    <button type="button" className={cn(cls, "text-left text-primary underline-offset-2 hover:underline")} onClick={() => act(def.action as any)}>
+    <button
+      type="button"
+      className={cn(cls, "text-left text-primary underline-offset-2 hover:underline")}
+      onClick={() => act(def.action as any)}
+    >
       {body}
     </button>
   ) : (
@@ -285,7 +387,10 @@ function Text({ def }: RenderProps) {
 function Code({ def }: RenderProps) {
   return (
     // The viewport inherits the cap: on the root alone, the content would spill out of the border.
-    <ScrollArea className="rounded-md border bg-muted/40 [&>[data-slot=scroll-area-viewport]]:max-h-[inherit]" style={{ maxHeight: (def.maxHeight as number) ?? 260 }}>
+    <ScrollArea
+      className="rounded-md border bg-muted/40 [&>[data-slot=scroll-area-viewport]]:max-h-[inherit]"
+      style={{ maxHeight: (def.maxHeight as number) ?? 260 }}
+    >
       <pre className="p-2 font-mono text-[11.5px] whitespace-pre-wrap">{def.text as string}</pre>
     </ScrollArea>
   );
@@ -339,7 +444,8 @@ function TextField({ def }: RenderProps) {
   const value = bound ? String(boundValue ?? "") : local;
   const set = (v: string) => (bound ? setBound(v) : setLocal(v));
   const commit = () => {
-    if (!bound && def.action && local !== String(def.value ?? "")) act(def.action as any, { value: local });
+    if (!bound && def.action && local !== String(def.value ?? ""))
+      act(def.action as any, { value: local });
   };
   const common = {
     value,
@@ -347,7 +453,14 @@ function TextField({ def }: RenderProps) {
     onBlur: commit,
     className: cn(Boolean(def.mono) && "font-mono text-xs", "min-w-0"),
   };
-  if (def.multiline) return <Textarea {...common} rows={(def.rows as number) ?? 4} onChange={(e) => set(e.target.value)} />;
+  if (def.multiline)
+    return (
+      <Textarea
+        {...common}
+        rows={(def.rows as number) ?? 4}
+        onChange={(e) => set(e.target.value)}
+      />
+    );
   return (
     <Input
       {...common}
@@ -377,7 +490,10 @@ function Select({ def }: RenderProps) {
   const act = useAct(def.id);
   const options = def.options as Array<{ value: string; label: string }>;
   return (
-    <UiSelect value={(def.value as string) || undefined} onValueChange={(v) => act(def.action as any, { value: v })}>
+    <UiSelect
+      value={(def.value as string) || undefined}
+      onValueChange={(v) => act(def.action as any, { value: v })}
+    >
       <SelectTrigger size="sm" className="min-w-28">
         <SelectValue placeholder={(def.placeholder as string) ?? "—"} />
       </SelectTrigger>
@@ -406,11 +522,23 @@ function ToggleGroup({ def }: RenderProps) {
     </Tip>
   ));
   return def.type === "multiple" ? (
-    <UiToggleGroup type="multiple" variant="outline" size="sm" value={def.value as string[]} onValueChange={(v) => act(def.action as any, { value: v })}>
+    <UiToggleGroup
+      type="multiple"
+      variant="outline"
+      size="sm"
+      value={def.value as string[]}
+      onValueChange={(v) => act(def.action as any, { value: v })}
+    >
       {items}
     </UiToggleGroup>
   ) : (
-    <UiToggleGroup type="single" variant="outline" size="sm" value={def.value as string} onValueChange={(v) => v && act(def.action as any, { value: v })}>
+    <UiToggleGroup
+      type="single"
+      variant="outline"
+      size="sm"
+      value={def.value as string}
+      onValueChange={(v) => v && act(def.action as any, { value: v })}
+    >
       {items}
     </UiToggleGroup>
   );
@@ -419,7 +547,12 @@ function ToggleGroup({ def }: RenderProps) {
 function Tabs({ def, child }: RenderProps) {
   const act = useAct(def.id);
   const tabs = def.tabs as Array<{ value: string; label: string; child: string }>;
-  const controlled = def.action ? { value: def.value as string, onValueChange: (v: string) => act(def.action as any, { value: v }) } : { defaultValue: tabs[0]?.value };
+  const controlled = def.action
+    ? {
+        value: def.value as string,
+        onValueChange: (v: string) => act(def.action as any, { value: v }),
+      }
+    : { defaultValue: tabs[0]?.value };
   return (
     <UiTabs {...controlled} className="min-w-0">
       <TabsList>
@@ -455,7 +588,10 @@ function Table({ def, child }: RenderProps) {
       <TableBody>
         {rows.map((r, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity beyond their position
-          <TableRow key={i} className={cn(r.tone === "warn" && "bg-warn/10", r.tone === "focus" && "bg-accent")}>
+          <TableRow
+            key={i}
+            className={cn(r.tone === "warn" && "bg-warn/10", r.tone === "focus" && "bg-accent")}
+          >
             {r.cells.map((c) => (
               <TableCell key={c} className="py-1.5 align-top whitespace-normal">
                 {child(c)}
@@ -471,7 +607,14 @@ function Table({ def, child }: RenderProps) {
 function AlertC({ def }: RenderProps) {
   const tone = def.tone as string;
   return (
-    <Alert variant={tone === "bad" ? "destructive" : "default"} className={cn("py-2", tone === "warn" && "border-warn/50 text-warn", tone === "info" && "border-primary/40")}>
+    <Alert
+      variant={tone === "bad" ? "destructive" : "default"}
+      className={cn(
+        "py-2",
+        tone === "warn" && "border-warn/50 text-warn",
+        tone === "info" && "border-primary/40",
+      )}
+    >
       {def.title ? <AlertTitle>{def.title as string}</AlertTitle> : null}
       <AlertDescription className="text-xs">{def.text as string}</AlertDescription>
     </Alert>
@@ -494,11 +637,18 @@ function KeyValue({ def }: RenderProps) {
 
 function DocumentC({ def }: RenderProps) {
   const act = useAct(def.id);
-  const onCite = def.action ? (c: [string, number, string]) => act(def.action as any, { value: c }) : undefined;
+  const onCite = def.action
+    ? (c: [string, number, string]) => act(def.action as any, { value: c })
+    : undefined;
   if (!def.edit) return <PortableDocument blocks={def.blocks as any[]} onCite={onCite} />;
   // The value is wrapped: an intent gets an array value spread into its arguments.
   return (
-    <DocumentEditor key={String(def.revision ?? "")} blocks={def.blocks as any[]} onCite={(c) => onCite?.(c)} onEdit={(blocks) => act(def.edit as any, { value: [blocks] })} />
+    <DocumentEditor
+      key={String(def.revision ?? "")}
+      blocks={def.blocks as any[]}
+      onCite={(c) => onCite?.(c)}
+      onEdit={(blocks) => act(def.edit as any, { value: [blocks] })}
+    />
   );
 }
 

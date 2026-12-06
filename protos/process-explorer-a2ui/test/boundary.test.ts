@@ -13,8 +13,14 @@ test("nothing under src/ imports from outside src/ but packages", () => {
   for (const file of readdirSync(src, { recursive: true, encoding: "utf8" })) {
     if (!/\.(ts|tsx)$/.test(file)) continue;
     const path = join(src, file);
-    for (const [, spec] of readFileSync(path, "utf8").matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)) {
-      const target = spec.startsWith(".") ? resolve(dirname(path), spec) : spec.startsWith("@/") ? join(src, spec.slice(2)) : undefined;
+    for (const [, spec] of readFileSync(path, "utf8").matchAll(
+      /(?:from|import)\s*\(?\s*["']([^"']+)["']/g,
+    )) {
+      const target = spec.startsWith(".")
+        ? resolve(dirname(path), spec)
+        : spec.startsWith("@/")
+          ? join(src, spec.slice(2))
+          : undefined;
       if (target && relative(src, target).startsWith("..")) offenders.push(`${file} → ${spec}`);
     }
   }

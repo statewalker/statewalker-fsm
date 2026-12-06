@@ -19,7 +19,12 @@ import { mountProcessUi } from "./process-ui-view";
 export type VariantProps = { session: DebugSession };
 
 /** `ownSession`: the variant drives its own session (and keys), not the shared single-process one */
-const VARIANTS: { key: string; name: string; View: ComponentType<VariantProps>; ownSession?: boolean }[] = [
+const VARIANTS: {
+  key: string;
+  name: string;
+  View: ComponentType<VariantProps>;
+  ownSession?: boolean;
+}[] = [
   { key: "A", name: "IDE (VS Code / Visual Studio)", View: IdeVariant },
   { key: "B", name: "DevTools (Chrome Sources)", View: DevToolsVariant },
   { key: "C", name: "Time travel (Redux DevTools)", View: TimeTravelVariant },
@@ -76,16 +81,31 @@ function App() {
       </div>
       {/* the whole page is a prototype, so the bar ships in the built file too */}
       <div className="fixed bottom-3 left-1/2 z-50 flex -translate-x-1/2 items-center gap-1 rounded-full bg-zinc-900 px-2 py-1 text-xs text-white opacity-60 shadow-lg ring-1 ring-white/20 transition-opacity hover:opacity-100">
-        <button type="button" className="rounded-full p-1 hover:bg-white/15" onClick={() => go(-1)} title="previous variant (←)">
+        <button
+          type="button"
+          className="rounded-full p-1 hover:bg-white/15"
+          onClick={() => go(-1)}
+          title="previous variant (←)"
+        >
           <ChevronLeft className="size-4" />
         </button>
         <span className="min-w-56 text-center font-medium">
           PROTOTYPE · {key} · {name}
         </span>
-        <button type="button" className="rounded-full p-1 hover:bg-white/15" onClick={() => go(1)} title="next variant (→)">
+        <button
+          type="button"
+          className="rounded-full p-1 hover:bg-white/15"
+          onClick={() => go(1)}
+          title="next variant (→)"
+        >
           <ChevronRight className="size-4" />
         </button>
-        <button type="button" className="ml-1 rounded-full p-1 hover:bg-white/15" onClick={() => setDark(!dark)} title="theme">
+        <button
+          type="button"
+          className="ml-1 rounded-full p-1 hover:bg-white/15"
+          onClick={() => setDark(!dark)}
+          title="theme"
+        >
           {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
         </button>
       </div>

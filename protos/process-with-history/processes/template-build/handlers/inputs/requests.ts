@@ -5,12 +5,19 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { ProcessContext } from "../../../../contract/context.ts";
-import { isParseError, openQuestions, P, type Review as ReviewRecord, type Structure } from "../../lib/package.ts";
+import {
+  isParseError,
+  openQuestions,
+  P,
+  type Review as ReviewRecord,
+  type Structure,
+} from "../../lib/package.ts";
 
 export async function RequestExamples(ctx: ProcessContext) {
   const response = await ctx.ask({
     kind: "files",
-    prompt: "No example report of the house was found. Provide at least one house-format example report (Markdown).",
+    prompt:
+      "No example report of the house was found. Provide at least one house-format example report (Markdown).",
     payload: { targetDir: P.examplesDir, pattern: "*.md" },
   });
   ctx.result = { ok: !!response, data: response };
@@ -33,7 +40,10 @@ export async function ResolveAmbiguities(ctx: ProcessContext) {
   const structure = ctx.files.readJson<Structure>(P.structure);
   const previous = ctx.files.readJson<Record<string, unknown>>(P.answers);
   const answers = { ...(previous && !isParseError(previous) ? previous : {}) };
-  const questions = openQuestions(structure && !isParseError(structure) ? structure : undefined, answers);
+  const questions = openQuestions(
+    structure && !isParseError(structure) ? structure : undefined,
+    answers,
+  );
   const response = await ctx.ask({
     kind: "questions",
     prompt: "The examples leave these format questions open. Answer each one.",
@@ -51,8 +61,13 @@ export async function ResolveAmbiguities(ctx: ProcessContext) {
 
 export async function Review(ctx: ProcessContext) {
   const notes = ctx.files.readText(P.notes) ?? "";
-  const gate = ctx.files.readJson<{ gatePassed?: boolean; failures?: { group: string; message: string }[] }>(P.anchors);
-  const judgements = notes.split("\n").filter((l) => /\[(JUDGEMENT|SINGLE-SOURCE|DESK-CONFLICT)/.test(l));
+  const gate = ctx.files.readJson<{
+    gatePassed?: boolean;
+    failures?: { group: string; message: string }[];
+  }>(P.anchors);
+  const judgements = notes
+    .split("\n")
+    .filter((l) => /\[(JUDGEMENT|SINGLE-SOURCE|DESK-CONFLICT)/.test(l));
   const summary = [
     ctx.files.readText(P.skeleton) ?? "",
     `Gate: ${gate?.gatePassed ? "passed" : `NOT passed — ${(gate?.failures ?? []).map((f) => `[${f.group}] ${f.message}`).join("; ")}`}`,
@@ -68,7 +83,12 @@ export async function Review(ctx: ProcessContext) {
       "print, in their order, with sensible guidance; otherwise ask for a revision with concrete feedback.",
   });
   ctx.result = { ok: !!response, data: response };
-  const decision = response?.decision === "revise" ? "revise" : response?.decision === "approve" ? "approve" : undefined;
+  const decision =
+    response?.decision === "revise"
+      ? "revise"
+      : response?.decision === "approve"
+        ? "approve"
+        : undefined;
   if (!decision) return;
   const revisions = Number(ctx.vars.revisions ?? 0) + (decision === "revise" ? 1 : 0);
   ctx.vars.revisions = revisions;

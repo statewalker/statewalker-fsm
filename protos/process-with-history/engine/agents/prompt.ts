@@ -20,23 +20,40 @@ export function buildStagePrompt(ctx: ProcessContext, instructions: string): str
   lines.push("## Inputs", "");
   for (const f of cfg.inputs?.files ?? []) {
     const found = workspace.glob(f.path);
-    const status = found.length ? `present: ${found.join(", ")}` : f.required ? "MISSING" : "absent";
-    lines.push(`- \`${f.path}\` (${f.required ? "required" : "optional"}; ${status}) — ${f.description ?? ""}`);
+    const status = found.length
+      ? `present: ${found.join(", ")}`
+      : f.required
+        ? "MISSING"
+        : "absent";
+    lines.push(
+      `- \`${f.path}\` (${f.required ? "required" : "optional"}; ${status}) — ${f.description ?? ""}`,
+    );
   }
   for (const v of cfg.inputs?.variables ?? [])
-    lines.push(`- variable \`${v.name}\` = ${JSON.stringify(vars[v.name] ?? null)} — ${v.description ?? ""}`);
+    lines.push(
+      `- variable \`${v.name}\` = ${JSON.stringify(vars[v.name] ?? null)} — ${v.description ?? ""}`,
+    );
   if (!cfg.inputs?.files?.length && !cfg.inputs?.variables?.length) lines.push("- none");
   lines.push("");
 
   lines.push("## Outputs you must produce", "");
   for (const f of cfg.outputs?.files ?? [])
-    lines.push(`- \`${f.path}\`${f.required ? "" : " (if it needs changing)"} — ${f.description ?? ""}`);
+    lines.push(
+      `- \`${f.path}\`${f.required ? "" : " (if it needs changing)"} — ${f.description ?? ""}`,
+    );
   for (const v of cfg.outputs?.variables ?? [])
     lines.push(`- variable \`${v.name}\` (return it under "variables") — ${v.description ?? ""}`);
   lines.push("", "Write nothing else in the workspace.", "");
 
   if (ctx.attempt > 1 && ctx.previousReason) {
-    lines.push("## Your previous attempt was rejected", "", ctx.previousReason, "", "Fix exactly this.", "");
+    lines.push(
+      "## Your previous attempt was rejected",
+      "",
+      ctx.previousReason,
+      "",
+      "Fix exactly this.",
+      "",
+    );
   }
   lines.push("## Instructions", "", instructions.trim(), "", "## Reply", "", REPLY_CONTRACT, "");
   return lines.join("\n");
@@ -50,7 +67,11 @@ export function parseAgentReply(text: string): Record<string, unknown> | undefin
     if (v) return v;
   }
   const end = text.lastIndexOf("}");
-  for (let start = text.lastIndexOf("{", end); start >= 0; start = text.lastIndexOf("{", start - 1)) {
+  for (
+    let start = text.lastIndexOf("{", end);
+    start >= 0;
+    start = text.lastIndexOf("{", start - 1)
+  ) {
     const v = tryParse(text.slice(start, end + 1));
     if (v) return v;
   }

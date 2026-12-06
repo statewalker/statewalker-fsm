@@ -23,9 +23,20 @@ const tinyLevel: Level = {
       ["Ship", "shipped", ""],
     ],
     states: [
-      { key: "Pick", events: { picked: { source: "tool", condition: "at least one item is chosen" } } },
-      { key: "Pay", actor: "user", events: { paid: { source: "user", condition: "the user pays" } } },
-      { key: "Ship", process: "Pack", events: { shipped: { source: "child", condition: "every item is packed" } } },
+      {
+        key: "Pick",
+        events: { picked: { source: "tool", condition: "at least one item is chosen" } },
+      },
+      {
+        key: "Pay",
+        actor: "user",
+        events: { paid: { source: "user", condition: "the user pays" } },
+      },
+      {
+        key: "Ship",
+        process: "Pack",
+        events: { shipped: { source: "child", condition: "every item is packed" } },
+      },
     ],
   },
   processes: {
@@ -52,15 +63,23 @@ const tiny: ProcessPackage = {
         s.world.items.push("book", "pen");
         return { items: s.world.items.length };
       },
-      Ship: async (s) => ({ packed: (await s.await(s.spawn("Pack", s.world.items, (i: string) => i))).length }),
+      Ship: async (s) => ({
+        packed: (await s.await(s.spawn("Pack", s.world.items, (i: string) => i))).length,
+      }),
       Wrap: async (s) => {
         s.world.boxes.push(s.item);
         return { item: s.item };
       },
     }),
     triggers: {
-      Pick: (sig) => (sig.type === "done" && sig.result.items ? { event: "picked", facts: sig.result } : undefined),
-      Pay: (sig) => (sig.type === "intent" && sig.name === "pay" ? { event: "paid", facts: sig.result.facts } : undefined),
+      Pick: (sig) =>
+        sig.type === "done" && sig.result.items
+          ? { event: "picked", facts: sig.result }
+          : undefined,
+      Pay: (sig) =>
+        sig.type === "intent" && sig.name === "pay"
+          ? { event: "paid", facts: sig.result.facts }
+          : undefined,
       Ship: (sig) => (sig.type === "done" ? { event: "shipped", facts: sig.result } : undefined),
       Wrap: (sig) => (sig.type === "done" ? { event: "wrapped" } : undefined),
     },
@@ -95,7 +114,8 @@ const start = (layers: Record<string, boolean>) => {
   return engine;
 };
 const leaf = (e: ProcessEngine) => e.root!.leaf?.key;
-const events = (run: Run) => run.log.filter((l) => l.kind === "event").map((l) => l.proposal!.event);
+const events = (run: Run) =>
+  run.log.filter((l) => l.kind === "event").map((l) => l.proposal!.event);
 const OFF = { viz: false, actions: false, triggers: false, ui: false, autopilot: false };
 const APP = { ...OFF, actions: true, triggers: true, ui: true, autopilot: true };
 
@@ -182,7 +202,11 @@ describe("generic engine", () => {
     await waitFor(() => leaf(e) === "Pay" && e.root!.pending.length === 1, "paid held");
     e.root!.step();
     // Each worker is born paused: it holds its own Start.
-    await waitFor(() => e.root!.children.length === 2 && e.root!.children.every((w) => w.pending[0]?.event === ""), "workers held at their start");
+    await waitFor(
+      () =>
+        e.root!.children.length === 2 && e.root!.children.every((w) => w.pending[0]?.event === ""),
+      "workers held at their start",
+    );
     e.resume();
     await e.root!.done;
     assert.equal(e.root!.status, "done");
@@ -203,7 +227,10 @@ describe("generic engine", () => {
     const e = loadProcess(tiny, { layers: APP }); // not paused: only the breakpoint stops
     e.toggleBreakpoint("Pack/Wrap");
     e.start(tiny.newWorld());
-    await waitFor(() => e.root!.children.length === 2 && e.root!.children.every((w) => w.pending.length), "both workers held in Wrap");
+    await waitFor(
+      () => e.root!.children.length === 2 && e.root!.children.every((w) => w.pending.length),
+      "both workers held in Wrap",
+    );
     const [first, second] = e.root!.children;
     assert.ok(first.debugging && second.debugging);
     assert.equal(e.root!.debugging, false, "the parent keeps its mode");
@@ -245,18 +272,23 @@ describe("workspace layout", () => {
       ...tiny,
       handlers: {
         ...tiny.handlers,
-        ui: { Order: [{ title: "Order", render: text("order") }], Pay: [{ title: "Pay", stop: true, panel: "side", render: text("pay") }] },
+        ui: {
+          Order: [{ title: "Order", render: text("order") }],
+          Pay: [{ title: "Pay", stop: true, panel: "side", render: text("pay") }],
+        },
         layouts: {
           Order: (r) => ({ component: "Text", text: `root: ${Object.keys(r).join(",")}` }),
-          Pay: (r) => ({ component: "Text", text: `pay: main ${r.main.length}, side ${r.side.length}` }),
+          Pay: (r) => ({
+            component: "Text",
+            text: `pay: main ${r.main.length}, side ${r.side.length}`,
+          }),
         },
       },
     };
     const e = loadProcess(pkg, { layers: { ...APP, autopilot: false } });
     e.pause();
     e.start(pkg.newWorld());
-    const layout = () =>
-      (workspaceView({ engine: e, pkg }) as { text?: string }).text;
+    const layout = () => (workspaceView({ engine: e, pkg }) as { text?: string }).text;
     e.root!.step(); // Start
     await waitFor(() => leaf(e) === "Pick", "Pick");
     assert.equal(layout(), "root: main");
@@ -274,7 +306,13 @@ describe("labels", () => {
   });
 
   test("a declared label wins over the key", () => {
-    const root = { key: "Order", states: [{ key: "Pick", label: "Choose items", events: { picked: { label: "Items chosen" } } }, { key: "Pay" }] };
+    const root = {
+      key: "Order",
+      states: [
+        { key: "Pick", label: "Choose items", events: { picked: { label: "Items chosen" } } },
+        { key: "Pay" },
+      ],
+    };
     assert.equal(stateLabelOf(root, "Pick"), "Choose items");
     assert.equal(stateLabelOf(root, "Pay"), "Pay");
     assert.equal(stateLabelOf(root, ""), "end");

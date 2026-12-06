@@ -14,7 +14,10 @@ export type Tone = "neutral" | "good" | "warn" | "bad" | "accent" | "user" | "bu
 export type Gap = "none" | "xs" | "sm" | "md" | "lg";
 type Kids = Array<UiNode | false | null | undefined | "" | 0>;
 
-export const action = (name: string, context?: Record<string, unknown>): ActionDef => ({ name, context });
+export const action = (name: string, context?: Record<string, unknown>): ActionDef => ({
+  name,
+  context,
+});
 
 export interface BadgeSpec {
   text: string;
@@ -93,15 +96,36 @@ export interface StateChartSpec {
   actions?: { state?: ActionDef; edge?: ActionDef; breakpoint?: ActionDef; workers?: ActionDef };
 }
 
-const node = (component: string, props: Record<string, unknown>, children?: Kids): UiNode => ({ component, ...props, ...(children ? { children } : {}) });
+const node = (component: string, props: Record<string, unknown>, children?: Kids): UiNode => ({
+  component,
+  ...props,
+  ...(children ? { children } : {}),
+});
 
 export const ui = {
   column: (children: Kids, p: { gap?: Gap; id?: string } = {}) => node("Column", p, children),
   /** Two columns, main and side; stacked when the space is narrow. */
-  split: (main: Kids, side: Kids, p: { id?: string } = {}) => node("Split", p, [node("Column", { gap: "md" }, main), node("Column", { gap: "md" }, side)]),
-  row: (children: Kids, p: { gap?: Gap; align?: "start" | "center" | "end" | "between"; wrap?: boolean; id?: string } = {}) => node("Row", p, children),
-  card: (title: string, children: Kids, p: { subtitle?: string; tone?: "default" | "stop" | "final"; id?: string; badges?: BadgeSpec[] } = {}) =>
-    node("Card", { title, ...p }, children),
+  split: (main: Kids, side: Kids, p: { id?: string } = {}) =>
+    node("Split", p, [node("Column", { gap: "md" }, main), node("Column", { gap: "md" }, side)]),
+  row: (
+    children: Kids,
+    p: {
+      gap?: Gap;
+      align?: "start" | "center" | "end" | "between";
+      wrap?: boolean;
+      id?: string;
+    } = {},
+  ) => node("Row", p, children),
+  card: (
+    title: string,
+    children: Kids,
+    p: {
+      subtitle?: string;
+      tone?: "default" | "stop" | "final";
+      id?: string;
+      badges?: BadgeSpec[];
+    } = {},
+  ) => node("Card", { title, ...p }, children),
   section: (
     title: string,
     children: Kids,
@@ -119,11 +143,23 @@ export const ui = {
   ) => node("Section", { title, ...p }, children),
   text: (
     text: string,
-    variant: "body" | "muted" | "heading" | "title" | "label" | "mono" | "small" | "strong" = "body",
+    variant:
+      | "body"
+      | "muted"
+      | "heading"
+      | "title"
+      | "label"
+      | "mono"
+      | "small"
+      | "strong" = "body",
     p: { highlight?: string; action?: ActionDef; tooltip?: string; id?: string } = {},
   ) => node("Text", { text, variant, ...p }),
   code: (text: string, p: { maxHeight?: number } = {}) => node("Code", { text, ...p }),
-  badge: (text: string, tone: Tone = "neutral", p: { tooltip?: string; icon?: string; action?: ActionDef } = {}) => node("Badge", { text, tone, ...p }),
+  badge: (
+    text: string,
+    tone: Tone = "neutral",
+    p: { tooltip?: string; icon?: string; action?: ActionDef } = {},
+  ) => node("Badge", { text, tone, ...p }),
   button: (
     label: string,
     act: ActionDef,
@@ -147,25 +183,50 @@ export const ui = {
     submit?: ActionDef;
     id?: string;
   }) => node("TextField", p),
-  checkbox: (label: string, checked: boolean, act: ActionDef) => node("Checkbox", { label, checked, action: act }),
-  select: (value: string, options: Array<{ value: string; label: string }>, act: ActionDef, p: { placeholder?: string } = {}) =>
-    node("Select", { value, options, action: act, ...p }),
-  toggleGroup: (type: "single" | "multiple", value: string | string[], options: Array<{ value: string; label: string; tooltip?: string }>, act: ActionDef) =>
-    node("ToggleGroup", { type, value, options, action: act }),
-  tabs: (tabs: Array<{ value: string; label: string; child: UiNode }>, p: { value?: string; action?: ActionDef } = {}) => node("Tabs", { tabs, ...p }),
+  checkbox: (label: string, checked: boolean, act: ActionDef) =>
+    node("Checkbox", { label, checked, action: act }),
+  select: (
+    value: string,
+    options: Array<{ value: string; label: string }>,
+    act: ActionDef,
+    p: { placeholder?: string } = {},
+  ) => node("Select", { value, options, action: act, ...p }),
+  toggleGroup: (
+    type: "single" | "multiple",
+    value: string | string[],
+    options: Array<{ value: string; label: string; tooltip?: string }>,
+    act: ActionDef,
+  ) => node("ToggleGroup", { type, value, options, action: act }),
+  tabs: (
+    tabs: Array<{ value: string; label: string; child: UiNode }>,
+    p: { value?: string; action?: ActionDef } = {},
+  ) => node("Tabs", { tabs, ...p }),
   /** Cells are nodes; a string cell becomes a Text. */
-  table: (columns: string[], rows: Array<{ tone?: "warn" | "focus"; cells: Array<UiNode | string> }>) =>
+  table: (
+    columns: string[],
+    rows: Array<{ tone?: "warn" | "focus"; cells: Array<UiNode | string> }>,
+  ) =>
     node("Table", {
       columns,
-      rows: rows.map((r) => ({ ...r, cells: r.cells.map((c) => (typeof c === "string" ? ui.text(c, "small") : c)) })),
+      rows: rows.map((r) => ({
+        ...r,
+        cells: r.cells.map((c) => (typeof c === "string" ? ui.text(c, "small") : c)),
+      })),
     }),
-  alert: (text: string, tone: "info" | "warn" | "bad" = "info", p: { title?: string } = {}) => node("Alert", { text, tone, ...p }),
+  alert: (text: string, tone: "info" | "warn" | "bad" = "info", p: { title?: string } = {}) =>
+    node("Alert", { text, tone, ...p }),
   keyValue: (items: Array<{ key: string; value: string }>) => node("KeyValue", { items }),
   /** A Portable Text document; a citation sends `action` with `value: [doc, page, quote]`. */
   /** Portable Text. `action` gets a clicked citation; `edit` makes it editable and gets `[blocks]`
    *  after each pause in typing; a new `revision` replaces the editor's text with `blocks`. */
-  document: (blocks: unknown[], p: { action?: ActionDef; edit?: ActionDef; revision?: string | number } = {}) => node("Document", { blocks, ...p }),
-  download: (label: string, filename: string, content: string, mime = "text/plain") => node("Download", { label, filename, content, mime }),
-  tree: (nodes: TreeNodeSpec[], p: { id?: string; empty?: string } = {}) => node("Tree", { nodes, ...p }),
-  stateChart: (spec: StateChartSpec, p: { id?: string } = {}) => node("StateChart", { ...spec, ...p }),
+  document: (
+    blocks: unknown[],
+    p: { action?: ActionDef; edit?: ActionDef; revision?: string | number } = {},
+  ) => node("Document", { blocks, ...p }),
+  download: (label: string, filename: string, content: string, mime = "text/plain") =>
+    node("Download", { label, filename, content, mime }),
+  tree: (nodes: TreeNodeSpec[], p: { id?: string; empty?: string } = {}) =>
+    node("Tree", { nodes, ...p }),
+  stateChart: (spec: StateChartSpec, p: { id?: string } = {}) =>
+    node("StateChart", { ...spec, ...p }),
 };

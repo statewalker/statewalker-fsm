@@ -22,53 +22,44 @@ import {
 export type { ReasoningRootProps } from "./reasoning";
 
 /** `ReasoningRoot` with the thread viewport scroll locked during disclosure animations. */
-const ReasoningRoot = forwardRef<
-  HTMLDivElement,
-  Omit<ReasoningRootProps, "ref">
->(function ReasoningRoot({ onAnimationStart, ...props }, ref) {
-  const collapsibleRef = useRef<HTMLDivElement | null>(null);
-  const lockScroll = useScrollLock(collapsibleRef, ANIMATION_DURATION);
+const ReasoningRoot = forwardRef<HTMLDivElement, Omit<ReasoningRootProps, "ref">>(
+  function ReasoningRoot({ onAnimationStart, ...props }, ref) {
+    const collapsibleRef = useRef<HTMLDivElement | null>(null);
+    const lockScroll = useScrollLock(collapsibleRef, ANIMATION_DURATION);
 
-  const handleAnimationStart = useCallback(() => {
-    lockScroll();
-    onAnimationStart?.();
-  }, [lockScroll, onAnimationStart]);
+    const handleAnimationStart = useCallback(() => {
+      lockScroll();
+      onAnimationStart?.();
+    }, [lockScroll, onAnimationStart]);
 
-  const composedRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      collapsibleRef.current = node;
-      if (typeof ref === "function") {
-        const cleanup: unknown = ref(node);
-        if (typeof cleanup === "function") {
-          return () => {
-            collapsibleRef.current = null;
-            (cleanup as () => void)();
-          };
+    const composedRef = useCallback(
+      (node: HTMLDivElement | null) => {
+        collapsibleRef.current = node;
+        if (typeof ref === "function") {
+          const cleanup: unknown = ref(node);
+          if (typeof cleanup === "function") {
+            return () => {
+              collapsibleRef.current = null;
+              (cleanup as () => void)();
+            };
+          }
+        } else if (ref) {
+          (ref as { current: HTMLDivElement | null }).current = node;
         }
-      } else if (ref) {
-        (ref as { current: HTMLDivElement | null }).current = node;
-      }
-      return undefined;
-    },
-    [ref],
-  );
+        return undefined;
+      },
+      [ref],
+    );
 
-  return (
-    <ReasoningRootBase
-      ref={composedRef}
-      onAnimationStart={handleAnimationStart}
-      {...props}
-    />
-  );
-});
+    return (
+      <ReasoningRootBase ref={composedRef} onAnimationStart={handleAnimationStart} {...props} />
+    );
+  },
+);
 
 const ReasoningImpl: ReasoningMessagePartComponent = () => <MarkdownText />;
 
-const ReasoningGroupImpl: ReasoningGroupComponent = ({
-  children,
-  startIndex,
-  endIndex,
-}) => {
+const ReasoningGroupImpl: ReasoningGroupComponent = ({ children, startIndex, endIndex }) => {
   const isReasoningStreaming = useAuiState((s) => {
     if (s.message.status?.type !== "running") return false;
     for (let index = startIndex; index <= endIndex; index++) {
@@ -87,9 +78,7 @@ const ReasoningGroupImpl: ReasoningGroupComponent = ({
   );
 };
 
-const Reasoning = memo(
-  ReasoningImpl,
-) as unknown as ReasoningMessagePartComponent & {
+const Reasoning = memo(ReasoningImpl) as unknown as ReasoningMessagePartComponent & {
   Root: typeof ReasoningRoot;
   Trigger: typeof ReasoningTrigger;
   Content: typeof ReasoningContent;

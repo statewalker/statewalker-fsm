@@ -171,7 +171,12 @@ export function newWorld(): World {
     template: { version: 0, sections: [], issues: [], notes: [], approved: false },
     docset: [], // { id, title, product, pages, indexed }
     product: undefined, // { name, votes, share, assumed }
-    requirements: REQUIREMENT_QUESTIONS.map((q) => ({ ...q, suggested: undefined, answer: undefined, assumed: false })),
+    requirements: REQUIREMENT_QUESTIONS.map((q) => ({
+      ...q,
+      suggested: undefined,
+      answer: undefined,
+      assumed: false,
+    })),
     toc: [], // parts, see newPart
     report: undefined, // { version, product, parts, blocks: Portable Text, words, edits }
     findings: [], // { id, part, kind, text }
@@ -207,7 +212,15 @@ export function newPart(section: TemplateSection, sources: string[]): Part {
   };
 }
 
-export type PartStatus = "planned" | "searching" | "reading" | "extracting" | "checking" | "writing" | "filled" | "gap";
+export type PartStatus =
+  | "planned"
+  | "searching"
+  | "reading"
+  | "extracting"
+  | "checking"
+  | "writing"
+  | "filled"
+  | "gap";
 
 /** One report part: see newPart. */
 export interface Part {

@@ -19,13 +19,17 @@ export type GitDumpOptions = {
   scenario?: string;
 };
 
-export function definitionTrailers(ref: DefinitionRef): Record<string, string | number | undefined> {
+export function definitionTrailers(
+  ref: DefinitionRef,
+): Record<string, string | number | undefined> {
   return {
     Process: ref.name,
     "Process-Version": ref.version,
     "Process-Definition": ref.hash,
     "Definition-Repo": ref.git?.repo,
-    "Definition-Commit": ref.git ? `${ref.git.commit}${ref.git.dirty ? " (dirty)" : ""}` : undefined,
+    "Definition-Commit": ref.git
+      ? `${ref.git.commit}${ref.git.dirty ? " (dirty)" : ""}`
+      : undefined,
     "Definition-Tree": ref.git?.tree,
     "Definition-Path": ref.git?.path,
     "Definition-Embedded": ref.embedded ? DEFINITION_DIR : undefined,
@@ -39,7 +43,9 @@ export function gitDumpLayer(options: GitDumpOptions = {}): Layer {
       const store = new GitStore(rt.workspace.root, options.author);
       store.init();
       const ref = rt.definition;
-      const embed = options.embedDefinition === "always" || (options.embedDefinition !== "never" && !reproducibleFromGit(ref));
+      const embed =
+        options.embedDefinition === "always" ||
+        (options.embedDefinition !== "never" && !reproducibleFromGit(ref));
       const defDir = join(rt.workspace.root, DEFINITION_DIR);
       if (embed) {
         copyDefinition(rt.process.dir, defDir);
@@ -51,8 +57,18 @@ export function gitDumpLayer(options: GitDumpOptions = {}): Layer {
         rt.workspace.writeJson(STATE_FILE, rt.dump());
         rt.workspace.writeJson(CHART_FILE, rt.process.config);
       };
-      const commit = (subject: string, body: string, trailers: Record<string, string | number | undefined>, allowEmpty = false) =>
-        store.commit(subject, body, { ...trailers, ...definitionTrailers(ref), Scenario: options.scenario }, allowEmpty);
+      const commit = (
+        subject: string,
+        body: string,
+        trailers: Record<string, string | number | undefined>,
+        allowEmpty = false,
+      ) =>
+        store.commit(
+          subject,
+          body,
+          { ...trailers, ...definitionTrailers(ref), Scenario: options.scenario },
+          allowEmpty,
+        );
 
       rt.on("process:start", ({ resumed }) => {
         write();
@@ -60,8 +76,14 @@ export function gitDumpLayer(options: GitDumpOptions = {}): Layer {
         else
           commit(
             `${name} resume ${resumed.at ? `after step ${resumed.step}` : "from the start"}`,
-            resumed.at ? `${resumed.at.mode === "after" ? "after" : "re-entering"} ${resumed.at.stack.join("/")}` : "",
-            { Kind: "resume", Step: resumed.step, "Resumed-From": store.hasCommits() ? store.head() : undefined },
+            resumed.at
+              ? `${resumed.at.mode === "after" ? "after" : "re-entering"} ${resumed.at.stack.join("/")}`
+              : "",
+            {
+              Kind: "resume",
+              Step: resumed.step,
+              "Resumed-From": store.hasCommits() ? store.head() : undefined,
+            },
             true,
           );
       });
@@ -76,7 +98,12 @@ export function gitDumpLayer(options: GitDumpOptions = {}): Layer {
       });
       rt.on("process:end", ({ status }) => {
         write();
-        commit(`${name} ${status}`, "", { Kind: "end", Step: rt.dump().step, Status: status }, true);
+        commit(
+          `${name} ${status}`,
+          "",
+          { Kind: "end", Step: rt.dump().step, Status: status },
+          true,
+        );
       });
     },
   };

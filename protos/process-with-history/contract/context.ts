@@ -99,7 +99,9 @@ export interface ProcessContext {
  * A handler runs on state entry. It may return a function the engine calls on state exit.
  * Handlers are grouped in layers; a layer exports one function per state key ("*" for all).
  */
-export type StateHandler = (ctx: ProcessContext) => void | (() => void | Promise<void>) | Promise<void | (() => void | Promise<void>)>;
+export type StateHandler = (
+  ctx: ProcessContext,
+) => void | (() => void | Promise<void>) | Promise<void | (() => void | Promise<void>)>;
 
 /** A trigger's output: an event name, optionally with why. */
 export type TriggerEvent = string | { event: string; reason?: string };
@@ -145,7 +147,12 @@ export type ProcessDump = {
   at?: ResumePoint;
   /** The event that entered each state of the stack, by state key. */
   entered: Record<string, string>;
-  counters: { attempts: Record<string, number>; visits: Record<string, number>; lastLeaf?: string; reasons: Record<string, string> };
+  counters: {
+    attempts: Record<string, number>;
+    visits: Record<string, number>;
+    lastLeaf?: string;
+    reasons: Record<string, string>;
+  };
   vars: Record<string, unknown>;
 };
 
@@ -160,4 +167,7 @@ export type ProcessDump = {
  *   migrate?     anything else: rewrite the dump, move workspace files; return the dump (or mutate it)
  */
 export type MigrationContext = { files: Files; log(message: string): void };
-export type MigrateFn = (dump: ProcessDump, ctx: MigrationContext) => ProcessDump | undefined | Promise<ProcessDump | undefined>;
+export type MigrateFn = (
+  dump: ProcessDump,
+  ctx: MigrationContext,
+) => ProcessDump | undefined | Promise<ProcessDump | undefined>;

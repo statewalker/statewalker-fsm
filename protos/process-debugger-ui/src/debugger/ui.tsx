@@ -22,19 +22,35 @@ export const ACTOR_FILL: Record<Actor, string> = {
 
 export function ActorBadge({ actor, className }: { actor?: Actor; className?: string }) {
   if (!actor) return null;
-  return <span className={cn("inline-flex items-center rounded border px-1 text-[10px] leading-4 font-medium", ACTOR_CLASS[actor], className)}>{actor}</span>;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center rounded border px-1 text-[10px] leading-4 font-medium",
+        ACTOR_CLASS[actor],
+        className,
+      )}
+    >
+      {actor}
+    </span>
+  );
 }
 
 export function short(value: unknown): string {
   if (value === undefined) return "undefined";
   if (value === null) return "null";
   if (Array.isArray(value)) return `Array(${value.length})`;
-  if (typeof value === "object") return `{${Object.keys(value).slice(0, 3).join(", ")}${Object.keys(value).length > 3 ? ", …" : ""}}`;
+  if (typeof value === "object")
+    return `{${Object.keys(value).slice(0, 3).join(", ")}${Object.keys(value).length > 3 ? ", …" : ""}}`;
   if (typeof value === "string") return JSON.stringify(value);
   return String(value);
 }
 
-export const fmtMs = (ms: number) => (ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60000)} m ${Math.round((ms % 60000) / 1000)} s`);
+export const fmtMs = (ms: number) =>
+  ms < 1000
+    ? `${ms} ms`
+    : ms < 60000
+      ? `${(ms / 1000).toFixed(1)} s`
+      : `${Math.floor(ms / 60000)} m ${Math.round((ms % 60000) / 1000)} s`;
 
 function valueClass(v: unknown) {
   if (typeof v === "string") return "text-emerald-700 dark:text-emerald-400";
@@ -61,29 +77,58 @@ export function ValueTree({
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   const composite = value !== null && typeof value === "object";
-  const hot = changed && [...changed].some((k) => k === path || k.startsWith(`${path}.`) || path.startsWith(`${k}.`));
+  const hot =
+    changed &&
+    [...changed].some((k) => k === path || k.startsWith(`${path}.`) || path.startsWith(`${k}.`));
   return (
     <div className="font-mono text-xs leading-5">
       <button
         type="button"
-        className={cn("flex w-full items-center gap-1 rounded-sm px-1 text-left hover:bg-accent", hot && "bg-amber-400/20")}
+        className={cn(
+          "flex w-full items-center gap-1 rounded-sm px-1 text-left hover:bg-accent",
+          hot && "bg-amber-400/20",
+        )}
         style={{ paddingLeft: depth * 12 + 4 }}
         onClick={() => composite && setOpen(!open)}
       >
-        {composite ? open ? <ChevronDown className="size-3 shrink-0" /> : <ChevronRight className="size-3 shrink-0" /> : <span className="w-3 shrink-0" />}
+        {composite ? (
+          open ? (
+            <ChevronDown className="size-3 shrink-0" />
+          ) : (
+            <ChevronRight className="size-3 shrink-0" />
+          )
+        ) : (
+          <span className="w-3 shrink-0" />
+        )}
         <span className="text-purple-700 dark:text-purple-300">{name}</span>
         <span className="text-muted-foreground">:</span>
         <span className={cn("truncate", valueClass(value))}>{short(value)}</span>
       </button>
       {composite &&
         open &&
-        Object.entries(value as object).map(([k, v]) => <ValueTree key={k} name={k} value={v} depth={depth + 1} changed={changed} path={path ? `${path}.${k}` : k} open={false} />)}
+        Object.entries(value as object).map(([k, v]) => (
+          <ValueTree
+            key={k}
+            name={k}
+            value={v}
+            depth={depth + 1}
+            changed={changed}
+            path={path ? `${path}.${k}` : k}
+            open={false}
+          />
+        ))}
     </div>
   );
 }
 
 /** Top-level data as a list of trees (no root node). */
-export function DataTree({ data, changed }: { data: Record<string, unknown>; changed?: Set<string> }) {
+export function DataTree({
+  data,
+  changed,
+}: {
+  data: Record<string, unknown>;
+  changed?: Set<string>;
+}) {
   return (
     <div>
       {Object.entries(data).map(([k, v]) => (

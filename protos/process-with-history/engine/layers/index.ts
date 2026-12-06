@@ -41,17 +41,29 @@ export function consoleLoggerLayer(print: (line: string) => void = (l) => consol
     },
     setup(rt: RuntimeApi) {
       rt.on("stage:end", ({ result, changes, durationMs }) => {
-        const files = changes.files.map((f) => `${f.change === "added" ? "+" : f.change === "removed" ? "-" : "~"}${f.path}`);
+        const files = changes.files.map(
+          (f) => `${f.change === "added" ? "+" : f.change === "removed" ? "-" : "~"}${f.path}`,
+        );
         const vars = changes.variables.map((v) => `$${v.name}`);
         const cost = result?.costUnits ? `, $${result.costUnits.toFixed(3)}` : "";
         const status = result ? (result.ok ? "✓" : "✗") : "·";
-        print(`${pad()}${status} ${durationMs} ms${cost}${result?.error ? ` — ${result.error}` : ""}`);
+        print(
+          `${pad()}${status} ${durationMs} ms${cost}${result?.error ? ` — ${result.error}` : ""}`,
+        );
         if (files.length || vars.length) print(`${pad()}  ${[...files, ...vars].join("  ")}`);
       });
-      rt.on("input:request", ({ request, provider }) => print(`${pad()}? ${request.kind} asked of ${provider}`));
-      rt.on("transition", ({ event, reason }) => print(`${pad()}⇒ ${event}${reason ? `  (${reason})` : ""}`));
-      rt.on("log", ({ level, message, key }) => print(`${pad()}[${level}]${key ? ` ${key}:` : ""} ${message}`));
-      rt.on("process:end", ({ status, lastState }) => print(`■ ${status} (last state: ${lastState})`));
+      rt.on("input:request", ({ request, provider }) =>
+        print(`${pad()}? ${request.kind} asked of ${provider}`),
+      );
+      rt.on("transition", ({ event, reason }) =>
+        print(`${pad()}⇒ ${event}${reason ? `  (${reason})` : ""}`),
+      );
+      rt.on("log", ({ level, message, key }) =>
+        print(`${pad()}[${level}]${key ? ` ${key}:` : ""} ${message}`),
+      );
+      rt.on("process:end", ({ status, lastState }) =>
+        print(`■ ${status} (last state: ${lastState})`),
+      );
     },
   };
 }
@@ -64,7 +76,10 @@ export function journalLayer(path = ".process/journal.jsonl"): Layer {
       const file = rt.workspace.abs(path);
       mkdirSync(dirname(file), { recursive: true });
       const write = (type: string, payload: object) =>
-        appendFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), type, ...payload })}\n`);
+        appendFileSync(
+          file,
+          `${JSON.stringify({ at: new Date().toISOString(), type, ...payload })}\n`,
+        );
       rt.on("state:enter", ({ ctx: _ctx, ...rest }) => write("state:enter", rest));
       for (const name of [
         "process:start",

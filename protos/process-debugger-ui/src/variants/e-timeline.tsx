@@ -57,9 +57,12 @@ export function TimelineVariant({ session }: VariantProps) {
   const step = session.step;
   const total = trace.at(-1)?.at ?? 1;
   const width = 1400 * zoom;
-  const x = (i: number) => (scale === "time" ? (trace[i].at / total) * width : (i / (trace.length - 1)) * width);
+  const x = (i: number) =>
+    scale === "time" ? (trace[i].at / total) * width : (i / (trace.length - 1)) * width;
   const lanes = Math.max(...spans.map((s) => s.depth)) + 1;
-  const sel = picked ?? spans.filter((s) => s.from <= cursor && cursor < s.to).sort((a, b) => b.depth - a.depth)[0];
+  const sel =
+    picked ??
+    spans.filter((s) => s.from <= cursor && cursor < s.to).sort((a, b) => b.depth - a.depth)[0];
 
   const jumpToX = (px: number) => {
     let best = 0;
@@ -76,19 +79,44 @@ export function TimelineVariant({ session }: VariantProps) {
         <span className="text-sm font-semibold">Product report</span>
         <span className="text-muted-foreground">run 2026-11-30 14:02 · {fmtMs(total)}</span>
         <div className="ml-4 flex items-center gap-0.5">
-          <button type="button" className="rounded p-1 hover:bg-accent" onClick={session.stepBack} title="back (F9)">
+          <button
+            type="button"
+            className="rounded p-1 hover:bg-accent"
+            onClick={session.stepBack}
+            title="back (F9)"
+          >
             <ChevronLeft className="size-4" />
           </button>
-          <button type="button" className="rounded p-1 hover:bg-accent" onClick={running ? session.pause : session.continue} title="F5">
+          <button
+            type="button"
+            className="rounded p-1 hover:bg-accent"
+            onClick={running ? session.pause : session.continue}
+            title="F5"
+          >
             {running ? <Pause className="size-4" /> : <Play className="size-4" />}
           </button>
-          <button type="button" className="rounded p-1 hover:bg-accent" onClick={session.stepInto} title="next event (F11)">
+          <button
+            type="button"
+            className="rounded p-1 hover:bg-accent"
+            onClick={session.stepInto}
+            title="next event (F11)"
+          >
             <ChevronRight className="size-4" />
           </button>
-          <button type="button" className="rounded p-1 hover:bg-accent" onClick={session.stepOver} title="over (F10)">
+          <button
+            type="button"
+            className="rounded p-1 hover:bg-accent"
+            onClick={session.stepOver}
+            title="over (F10)"
+          >
             <Redo2 className="size-4" />
           </button>
-          <button type="button" className="rounded p-1 hover:bg-accent" onClick={session.stepOut} title="out (⇧F11)">
+          <button
+            type="button"
+            className="rounded p-1 hover:bg-accent"
+            onClick={session.stepOut}
+            title="out (⇧F11)"
+          >
             <ArrowUpFromLine className="size-4" />
           </button>
         </div>
@@ -96,7 +124,14 @@ export function TimelineVariant({ session }: VariantProps) {
           #{cursor} {step.event} · {fmtMs(step.at)}
         </span>
         <span className="text-muted-foreground">{running ? "running" : stopReason}</span>
-        <ToggleGroup type="single" size="sm" variant="outline" className="ml-auto" value={scale} onValueChange={(v) => v && setScale(v as "time" | "events")}>
+        <ToggleGroup
+          type="single"
+          size="sm"
+          variant="outline"
+          className="ml-auto"
+          value={scale}
+          onValueChange={(v) => v && setScale(v as "time" | "events")}
+        >
           <ToggleGroupItem value="time" className="h-7 px-2 text-xs">
             wall time
           </ToggleGroupItem>
@@ -104,7 +139,16 @@ export function TimelineVariant({ session }: VariantProps) {
             per event
           </ToggleGroupItem>
         </ToggleGroup>
-        <input type="range" min={0.5} max={4} step={0.25} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="w-24" title="zoom" />
+        <input
+          type="range"
+          min={0.5}
+          max={4}
+          step={0.25}
+          value={zoom}
+          onChange={(e) => setZoom(Number(e.target.value))}
+          className="w-24"
+          title="zoom"
+        />
       </div>
 
       {/* chart */}
@@ -128,8 +172,14 @@ export function TimelineVariant({ session }: VariantProps) {
             >
               {Array.from({ length: 11 }, (_, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: ticks
-                <span key={i} className="absolute top-1 font-mono text-[10px] text-muted-foreground" style={{ left: 8 + (i / 10) * width }}>
-                  {scale === "time" ? fmtMs(Math.round((total * i) / 10)) : `#${Math.round(((trace.length - 1) * i) / 10)}`}
+                <span
+                  key={i}
+                  className="absolute top-1 font-mono text-[10px] text-muted-foreground"
+                  style={{ left: 8 + (i / 10) * width }}
+                >
+                  {scale === "time"
+                    ? fmtMs(Math.round((total * i) / 10))
+                    : `#${Math.round(((trace.length - 1) * i) / 10)}`}
                 </span>
               ))}
             </button>
@@ -175,12 +225,17 @@ export function TimelineVariant({ session }: VariantProps) {
                   style={{ left, width: w, top: 56 + sp.depth * LANE + 2, height: LANE - 4 }}
                 >
                   {n?.label}
-                  {sp.key.includes("#") && <span className="opacity-70"> · {sp.key.split("#")[1]}</span>}
+                  {sp.key.includes("#") && (
+                    <span className="opacity-70"> · {sp.key.split("#")[1]}</span>
+                  )}
                 </button>
               );
             })}
             {/* playhead */}
-            <div className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-red-500" style={{ left: 8 + x(cursor) }}>
+            <div
+              className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-red-500"
+              style={{ left: 8 + x(cursor) }}
+            >
               <span className="absolute -top-0 -left-1.5 size-3.5 rounded-full bg-red-500" />
             </div>
           </div>
@@ -194,38 +249,58 @@ export function TimelineVariant({ session }: VariantProps) {
             <>
               <div className="flex items-center gap-2">
                 <span className="text-sm font-semibold">{node.label}</span>
-                {sel.key.includes("#") && <span className="rounded bg-muted px-1 font-mono">{sel.key.split("#")[1]}</span>}
+                {sel.key.includes("#") && (
+                  <span className="rounded bg-muted px-1 font-mono">{sel.key.split("#")[1]}</span>
+                )}
                 <ActorBadge actor={node.actor} />
                 <span className="text-muted-foreground">
-                  L{sel.depth} · {fmtMs(trace[sel.to].at - trace[sel.from].at)} · steps #{sel.from}–#{sel.to}
+                  L{sel.depth} · {fmtMs(trace[sel.to].at - trace[sel.from].at)} · steps #{sel.from}
+                  –#{sel.to}
                 </span>
                 <button
                   type="button"
-                  className={cn("ml-auto rounded border px-2 py-0.5", session.findBreakpoint("state", baseKey(sel.key)) && "border-red-500 text-red-600")}
+                  className={cn(
+                    "ml-auto rounded border px-2 py-0.5",
+                    session.findBreakpoint("state", baseKey(sel.key)) &&
+                      "border-red-500 text-red-600",
+                  )}
                   onClick={() => session.toggleBreakpoint("state", baseKey(sel.key))}
                 >
-                  {session.findBreakpoint("state", baseKey(sel.key)) ? "● breakpoint on entry" : "○ break on entry"}
+                  {session.findBreakpoint("state", baseKey(sel.key))
+                    ? "● breakpoint on entry"
+                    : "○ break on entry"}
                 </button>
               </div>
               <p className="mt-1 text-muted-foreground">{node.summary}</p>
               <table className="mt-3 w-full">
                 <tbody>
-                  <tr className="cursor-pointer hover:bg-accent" onClick={() => session.jumpTo(sel.from)}>
+                  <tr
+                    className="cursor-pointer hover:bg-accent"
+                    onClick={() => session.jumpTo(sel.from)}
+                  >
                     <td className="w-10 font-mono text-muted-foreground">#{sel.from}</td>
-                    <td className="font-mono text-emerald-700 dark:text-emerald-400">entered by {trace[sel.from].event}</td>
+                    <td className="font-mono text-emerald-700 dark:text-emerald-400">
+                      entered by {trace[sel.from].event}
+                    </td>
                     <td />
                   </tr>
                   {during.map((s) => (
                     <tr
                       key={s.index}
-                      className={cn("cursor-pointer hover:bg-accent", s.index === cursor && "bg-amber-500/15", s.index > cursor && "opacity-40")}
+                      className={cn(
+                        "cursor-pointer hover:bg-accent",
+                        s.index === cursor && "bg-amber-500/15",
+                        s.index > cursor && "opacity-40",
+                      )}
                       onClick={() => session.jumpTo(s.index)}
                     >
                       <td className="font-mono text-muted-foreground">#{s.index}</td>
                       <td className="font-mono">
                         {s.event} <ActorBadge actor={s.actor} />
                       </td>
-                      <td className="text-muted-foreground">{s.changes.map((c) => `${c.key} = ${short(c.after)}`).join(", ")}</td>
+                      <td className="text-muted-foreground">
+                        {s.changes.map((c) => `${c.key} = ${short(c.after)}`).join(", ")}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -236,7 +311,9 @@ export function TimelineVariant({ session }: VariantProps) {
           )}
         </div>
         <div className="w-[34%] min-w-72 overflow-auto p-2">
-          <div className="mb-1 px-1 text-[11px] font-semibold text-muted-foreground uppercase">Data at the playhead</div>
+          <div className="mb-1 px-1 text-[11px] font-semibold text-muted-foreground uppercase">
+            Data at the playhead
+          </div>
           <DataTree data={step.data} changed={new Set(step.changes.map((c) => c.key))} />
         </div>
       </div>

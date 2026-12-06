@@ -15,7 +15,11 @@ export interface ViewChannel {
   sendAction(a: ClientAction): void;
 }
 
-function listen<T>(port: MessagePortLike, accept: (data: unknown) => data is T, fn: (m: T) => void) {
+function listen<T>(
+  port: MessagePortLike,
+  accept: (data: unknown) => data is T,
+  fn: (m: T) => void,
+) {
   const listener: PortListener = (event) => {
     if (accept(event.data)) fn(event.data);
   };
@@ -24,8 +28,10 @@ function listen<T>(port: MessagePortLike, accept: (data: unknown) => data is T, 
   return () => port.removeEventListener("message", listener);
 }
 
-const isAction = (d: unknown): d is ClientAction => typeof d === "object" && d !== null && "action" in d;
-const isServerMessage = (d: unknown): d is ServerMessage => typeof d === "object" && d !== null && !("action" in d);
+const isAction = (d: unknown): d is ClientAction =>
+  typeof d === "object" && d !== null && "action" in d;
+const isServerMessage = (d: unknown): d is ServerMessage =>
+  typeof d === "object" && d !== null && !("action" in d);
 
 export function backendChannel(port: MessagePortLike): BackendChannel {
   return {

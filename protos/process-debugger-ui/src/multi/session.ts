@@ -103,7 +103,16 @@ export class MultiSession {
     runs: Run[],
     readonly tickMs = 300,
   ) {
-    this.state = { runs, following: false, run: runs[0], cursor: -1, running: false, stopReason: "not started", breakpoints: [], watches: ["status", "sections", "passages"] };
+    this.state = {
+      runs,
+      following: false,
+      run: runs[0],
+      cursor: -1,
+      running: false,
+      stopReason: "not started",
+      breakpoints: [],
+      watches: ["status", "sections", "passages"],
+    };
   }
 
   subscribe = (fn: () => void) => {
@@ -162,10 +171,18 @@ export class MultiSession {
     for (let i = cursor + dir; dir !== 0 && i !== target + dir; i += dir) {
       if (i < 0) break;
       const bp = this.hitAt(i);
-      if (bp && i !== target) return this.set({ cursor: i, stopReason: `breakpoint: ${bp.kind} ${bp.target}` });
+      if (bp && i !== target)
+        return this.set({ cursor: i, stopReason: `breakpoint: ${bp.kind} ${bp.target}` });
     }
     const bp = target >= 0 ? this.hitAt(target) : undefined;
-    this.set({ cursor: target, stopReason: bp ? `breakpoint: ${bp.kind} ${bp.target}` : target === this.run.steps.length - 1 ? "end" : reason });
+    this.set({
+      cursor: target,
+      stopReason: bp
+        ? `breakpoint: ${bp.kind} ${bp.target}`
+        : target === this.run.steps.length - 1
+          ? "end"
+          : reason,
+    });
   }
   step = (mode: MStepMode) => {
     const live = this.live;
@@ -183,11 +200,19 @@ export class MultiSession {
   stepOut = () => this.step("out");
   stepBack = () => {
     this.pause();
-    this.set({ following: false, cursor: Math.max(-1, this.state.cursor - 1), stopReason: "step back" });
+    this.set({
+      following: false,
+      cursor: Math.max(-1, this.state.cursor - 1),
+      stopReason: "step back",
+    });
   };
   jumpTo = (i: number) => {
     this.pause();
-    this.set({ following: false, cursor: Math.max(-1, Math.min(i, this.run.steps.length - 1)), stopReason: "jump" });
+    this.set({
+      following: false,
+      cursor: Math.max(-1, Math.min(i, this.run.steps.length - 1)),
+      stopReason: "jump",
+    });
   };
   restart = () => {
     this.pause();
@@ -197,7 +222,12 @@ export class MultiSession {
     const live = this.live;
     if (live) {
       live.resume();
-      return this.set({ following: true, running: true, cursor: this.run.steps.length - 1, stopReason: "running" });
+      return this.set({
+        following: true,
+        running: true,
+        cursor: this.run.steps.length - 1,
+        stopReason: "running",
+      });
     }
     if (this.state.running || this.state.cursor === this.run.steps.length - 1) return;
     this.set({ running: true, stopReason: "running" });
@@ -205,7 +235,8 @@ export class MultiSession {
       const i = this.state.cursor + 1;
       const bp = this.hitAt(i);
       this.set({ cursor: i });
-      if (bp || i === this.run.steps.length - 1) this.stop(bp ? `breakpoint: ${bp.kind} ${bp.target}` : "end");
+      if (bp || i === this.run.steps.length - 1)
+        this.stop(bp ? `breakpoint: ${bp.kind} ${bp.target}` : "end");
     }, this.tickMs);
   };
   pause = () => {
@@ -262,11 +293,23 @@ export class MultiSession {
         const bp = this.hitAt(i);
         if (!bp) continue;
         driver.pause();
-        patch = { cursor: i, following: false, running: false, stopReason: `breakpoint: ${bp.kind} ${bp.target}` };
+        patch = {
+          cursor: i,
+          following: false,
+          running: false,
+          stopReason: `breakpoint: ${bp.kind} ${bp.target}`,
+        };
         break;
       }
     }
-    if (driver.ended) patch = { ...patch, running: false, stopReason: patch.stopReason ?? "end", following: false, cursor: patch.cursor ?? (following ? last : cursor) };
+    if (driver.ended)
+      patch = {
+        ...patch,
+        running: false,
+        stopReason: patch.stopReason ?? "end",
+        following: false,
+        cursor: patch.cursor ?? (following ? last : cursor),
+      };
     else if (!patch.stopReason && following) patch.stopReason = driver.paused ? "held" : "running";
     this.set(patch);
   }
@@ -274,22 +317,34 @@ export class MultiSession {
   // ── focus ──
   pin = (instance: string | undefined) => this.set({ pinned: instance, selectedPath: undefined });
   /** pick a state of an instance by its path (or, without one, the process itself) */
-  select = (instance: string, path?: string[]) => this.set({ pinned: instance, selectedPath: path?.length ? path : undefined });
+  select = (instance: string, path?: string[]) =>
+    this.set({ pinned: instance, selectedPath: path?.length ? path : undefined });
 
   // ── breakpoints, watches ──
   findBreakpoint(kind: MBreakpointKind, def: string, target: string) {
-    return this.state.breakpoints.find((b) => b.kind === kind && b.def === def && b.target === target);
+    return this.state.breakpoints.find(
+      (b) => b.kind === kind && b.def === def && b.target === target,
+    );
   }
   toggleBreakpoint = (kind: MBreakpointKind, def: string, target: string) => {
     const bp = this.findBreakpoint(kind, def, target);
     this.set({
-      breakpoints: bp ? this.state.breakpoints.filter((b) => b !== bp) : [...this.state.breakpoints, { id: `mbp${++ids}`, kind, def, target, condition: "", enabled: true }],
+      breakpoints: bp
+        ? this.state.breakpoints.filter((b) => b !== bp)
+        : [
+            ...this.state.breakpoints,
+            { id: `mbp${++ids}`, kind, def, target, condition: "", enabled: true },
+          ],
     });
   };
   updateBreakpoint = (id: string, patch: Partial<Pick<MBreakpoint, "condition" | "enabled">>) =>
-    this.set({ breakpoints: this.state.breakpoints.map((b) => (b.id === id ? { ...b, ...patch } : b)) });
-  removeBreakpoint = (id: string) => this.set({ breakpoints: this.state.breakpoints.filter((b) => b.id !== id) });
-  addWatch = (expr: string) => expr.trim() && this.set({ watches: [...this.state.watches, expr.trim()] });
+    this.set({
+      breakpoints: this.state.breakpoints.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+    });
+  removeBreakpoint = (id: string) =>
+    this.set({ breakpoints: this.state.breakpoints.filter((b) => b.id !== id) });
+  addWatch = (expr: string) =>
+    expr.trim() && this.set({ watches: [...this.state.watches, expr.trim()] });
   removeWatch = (i: number) => this.set({ watches: this.state.watches.filter((_, j) => j !== i) });
 }
 

@@ -43,7 +43,10 @@ export class ProcessUiBackend {
 
   render() {
     const { engine, options } = this.exec;
-    const body = workspaceView({ engine, pkg: options.pkg }, this.exec.engineRun(this.focus) ?? engine.root);
+    const body = workspaceView(
+      { engine, pkg: options.pkg },
+      this.exec.engineRun(this.focus) ?? engine.root,
+    );
     this.writer.render(ui.column([this.flash && ui.alert(this.flash, "bad"), body], { gap: "md" }));
   }
 
@@ -57,12 +60,18 @@ export class ProcessUiBackend {
   private intent(c: Record<string, unknown>) {
     const name = String(c.intent);
     const value = c.value;
-    const args = [...((c.args as unknown[]) ?? []), ...(value === undefined ? [] : Array.isArray(value) ? value : [value])];
+    const args = [
+      ...((c.args as unknown[]) ?? []),
+      ...(value === undefined ? [] : Array.isArray(value) ? value : [value]),
+    ];
     if (name === "steer" && !String(value ?? "").trim()) return;
     const { engine, options } = this.exec;
     const mount = uiLayerOf(engine).mounted.find((m) => m.id === c.mount);
     // Widgets shown after the run ended have no state to report to: their intents only edit the world.
-    const intents = options.pkg.handlers.intents as Record<string, (w: unknown, ...a: unknown[]) => { error?: string } | undefined>;
+    const intents = options.pkg.handlers.intents as Record<
+      string,
+      (w: unknown, ...a: unknown[]) => { error?: string } | undefined
+    >;
     const result = mount ? mount.intent(name, ...args) : intents[name]?.(engine.world, ...args);
     this.flash = result?.error ?? "";
     if (typeof c.clear === "string") this.writer.setData(c.clear, "");

@@ -10,7 +10,8 @@ import { openQuestions, Q, readAnswers, readPart } from "../../lib/model.ts";
 export async function RequestDocuments(ctx: ProcessContext) {
   const response = await ctx.ask({
     kind: "files",
-    prompt: "The product's document collection is empty. Provide the product's documents (Spec, release history, reports).",
+    prompt:
+      "The product's document collection is empty. Provide the product's documents (Spec, release history, reports).",
     payload: { targetDir: Q.documentsDir, pattern: "*" },
   });
   ctx.result = { ok: !!response, data: response };
@@ -29,12 +30,15 @@ export async function RequestDocuments(ctx: ProcessContext) {
 
 export async function AskAnalyst(ctx: ProcessContext) {
   const tabFiles = ctx.files.glob(Q.tabs);
-  const parts = tabFiles.map((p) => readPart(ctx.files, p.slice(Q.tabsDir.length + 1, -".json".length)));
+  const parts = tabFiles.map((p) =>
+    readPart(ctx.files, p.slice(Q.tabsDir.length + 1, -".json".length)),
+  );
   const answers = readAnswers(ctx.files);
   const questions = openQuestions(parts, answers);
   const response = await ctx.ask({
     kind: "questions",
-    prompt: "Filling the analysis raised these questions the documents cannot settle alone. Answer each one.",
+    prompt:
+      "Filling the analysis raised these questions the documents cannot settle alone. Answer each one.",
     payload: { questions },
     files: [...tabFiles, ...ctx.files.glob(Q.documents)],
     role:

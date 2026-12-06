@@ -13,21 +13,11 @@ export const CollapsibleRoot = forwardRef<
 export function CollapsibleTrigger({
   ...props
 }: React.ComponentProps<typeof Collapsible.CollapsibleTrigger>) {
-  return (
-    <Collapsible.CollapsibleTrigger
-      data-slot="collapsible-trigger"
-      {...props}
-    />
-  );
+  return <Collapsible.CollapsibleTrigger data-slot="collapsible-trigger" {...props} />;
 }
 
 export function CollapsibleContent({
   ...props
 }: React.ComponentProps<typeof Collapsible.CollapsibleContent>) {
-  return (
-    <Collapsible.CollapsibleContent
-      data-slot="collapsible-content"
-      {...props}
-    />
-  );
+  return <Collapsible.CollapsibleContent data-slot="collapsible-content" {...props} />;
 }

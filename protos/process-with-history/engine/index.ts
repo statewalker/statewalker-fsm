@@ -40,7 +40,8 @@ export type RunOptions = {
 };
 
 export async function runProcess(options: RunOptions): Promise<RunResult> {
-  const def = typeof options.process === "string" ? await loadProcess(options.process) : options.process;
+  const def =
+    typeof options.process === "string" ? await loadProcess(options.process) : options.process;
   const agent: Layer[] = [];
   if (options.agent === "scripted") {
     if (!def.scripted) throw new Error(`Process ${def.name} has no scripted/ stand-ins`);
@@ -51,7 +52,11 @@ export async function runProcess(options: RunOptions): Promise<RunResult> {
     workspace: options.workspace,
     beforeLayers: options.observers,
     // The git layer comes last, so the journal and the other layers have written before each commit.
-    layers: [...agent, ...(options.layers ?? []), ...(options.git ? [gitDumpLayer(options.git === true ? {} : options.git)] : [])],
+    layers: [
+      ...agent,
+      ...(options.layers ?? []),
+      ...(options.git ? [gitDumpLayer(options.git === true ? {} : options.git)] : []),
+    ],
     vars: options.vars,
     resume: options.resume,
   });

@@ -26,13 +26,27 @@ export function CheckCollection(ctx: ProcessContext) {
 
 export function NextTab(ctx: ProcessContext) {
   const t = readTemplate(ctx.files);
-  const passedOver = Array.isArray(ctx.vars.passedOver) ? [...(ctx.vars.passedOver as string[])] : [];
-  if (ctx.event === "tabPassedOver" && typeof ctx.vars.currentTab === "string" && !passedOver.includes(ctx.vars.currentTab))
+  const passedOver = Array.isArray(ctx.vars.passedOver)
+    ? [...(ctx.vars.passedOver as string[])]
+    : [];
+  if (
+    ctx.event === "tabPassedOver" &&
+    typeof ctx.vars.currentTab === "string" &&
+    !passedOver.includes(ctx.vars.currentTab)
+  )
     passedOver.push(ctx.vars.currentTab);
-  const next = t?.tabs.find((tab) => !passedOver.includes(tab.id) && validatePart(t, tab.id, readPart(ctx.files, tab.id)).length > 0);
+  const next = t?.tabs.find(
+    (tab) =>
+      !passedOver.includes(tab.id) &&
+      validatePart(t, tab.id, readPart(ctx.files, tab.id)).length > 0,
+  );
   ctx.vars.passedOver = passedOver;
   ctx.vars.currentTab = next?.id ?? null;
-  ctx.result = { ok: !!t, data: { currentTab: next?.id ?? null, passedOver }, error: t ? undefined : "the template is not usable" };
+  ctx.result = {
+    ok: !!t,
+    data: { currentTab: next?.id ?? null, passedOver },
+    error: t ? undefined : "the template is not usable",
+  };
 }
 
 export function Compute(ctx: ProcessContext) {
@@ -51,7 +65,11 @@ export function Compute(ctx: ProcessContext) {
   ctx.files.writeJson(Q.data, data);
   ctx.files.writeText(Q.table, tableMarkdown(t, data));
   ctx.files.writeJson(Q.fill, fill);
-  ctx.result = { ok: fill.filled > 0, data: fill, error: fill.filled ? undefined : "no tab could be merged" };
+  ctx.result = {
+    ok: fill.filled > 0,
+    data: fill,
+    error: fill.filled ? undefined : "no tab could be merged",
+  };
 }
 
 export function CheckProvenance(ctx: ProcessContext) {
@@ -70,16 +88,24 @@ export function Handover(ctx: ProcessContext) {
   const ws = ctx.files;
   const lines: string[] = ["# Metrics analysis — hand-over", ""];
   if (ctx.event === "noStage") {
-    lines.push("No stage: the workspace holds neither a usable template nor a house workbook in `.qa/examples/`. Nothing was produced.");
+    lines.push(
+      "No stage: the workspace holds neither a usable template nor a house workbook in `.qa/examples/`. Nothing was produced.",
+    );
   } else {
     const t = readTemplate(ws);
     const fill = readJsonOf<Fill>(ws, Q.fill);
     const prov = readJsonOf<Provenance>(ws, Q.provenance);
     const audit = readJsonOf<AuditResults>(ws, Q.audit);
     const shipsWithFindings = ctx.event === "findingsRemain" || ctx.event === "refineIneffective";
-    const findings = shipsWithFindings ? (audit?.rulings ?? []).filter((r) => FINDINGS.includes(r.ruling)) : [];
-    const exceptions = new Set((prov?.results ?? []).filter((r) => r.verdict !== "match").map((r) => r.id));
-    const unruled = shipsWithFindings ? [...exceptions].filter((id) => !(audit?.rulings ?? []).some((r) => r.id === id)) : [];
+    const findings = shipsWithFindings
+      ? (audit?.rulings ?? []).filter((r) => FINDINGS.includes(r.ruling))
+      : [];
+    const exceptions = new Set(
+      (prov?.results ?? []).filter((r) => r.verdict !== "match").map((r) => r.id),
+    );
+    const unruled = shipsWithFindings
+      ? [...exceptions].filter((id) => !(audit?.rulings ?? []).some((r) => r.id === id))
+      : [];
     const absent = (prov?.results ?? []).filter((r) => r.verdict === "empty");
     const ruling = (id: string) => audit?.rulings.find((r) => r.id === id);
     lines.push(
@@ -101,7 +127,8 @@ export function Handover(ctx: ProcessContext) {
       ...(findings.length || unruled.length
         ? [
             ...findings.map(
-              (f) => `- ${f.id}: ${f.ruling}${f.value !== undefined ? ` (the source prints ${f.value})` : ""} — ${f.note ?? ""}`,
+              (f) =>
+                `- ${f.id}: ${f.ruling}${f.value !== undefined ? ` (the source prints ${f.value})` : ""} — ${f.note ?? ""}`,
             ),
             ...unruled.map((id) => `- ${id}: no ruling`),
           ]
@@ -109,12 +136,18 @@ export function Handover(ctx: ProcessContext) {
       "",
       "## Absent in source",
       "",
-      ...(absent.length ? absent.map((r) => `- ${r.label} (${r.id}): ${ruling(r.id)?.note ?? r.searched ?? "not found"}`) : ["None."]),
+      ...(absent.length
+        ? absent.map(
+            (r) => `- ${r.label} (${r.id}): ${ruling(r.id)?.note ?? r.searched ?? "not found"}`,
+          )
+        : ["None."]),
       "",
       "## Passed over",
       "",
       ...(fill?.passedOver.length
-        ? fill.passedOver.map((id) => `- tab ${id}: no valid part after three attempts; merged blank`)
+        ? fill.passedOver.map(
+            (id) => `- tab ${id}: no valid part after three attempts; merged blank`,
+          )
         : ["None."]),
     );
   }
@@ -124,7 +157,10 @@ export function Handover(ctx: ProcessContext) {
 
 export function Failed(ctx: ProcessContext) {
   const f = (ctx.vars.failure ?? {}) as { state?: string; reason?: string };
-  ctx.files.writeText(Q.failure, `# Metrics analysis — failed\n\nState: ${f.state ?? "?"}\n\nReason: ${f.reason ?? "?"}\n`);
+  ctx.files.writeText(
+    Q.failure,
+    `# Metrics analysis — failed\n\nState: ${f.state ?? "?"}\n\nReason: ${f.reason ?? "?"}\n`,
+  );
   ctx.result = { ok: true };
 }
 

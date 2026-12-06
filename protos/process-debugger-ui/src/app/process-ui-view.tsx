@@ -5,18 +5,29 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { Root } from "react-dom/client";
-import { PROCESS_UI_BYE, PROCESS_UI_CHANNEL, PROCESS_UI_HELLO, PROCESS_UI_IDLE, PROCESS_UI_READY } from "@/live/process-ui-window";
+import {
+  PROCESS_UI_BYE,
+  PROCESS_UI_CHANNEL,
+  PROCESS_UI_HELLO,
+  PROCESS_UI_IDLE,
+  PROCESS_UI_READY,
+} from "@/live/process-ui-window";
 import type { ServerMessage } from "../../../process-explorer-a2ui/src/a2ui/protocol.ts";
 import { SurfaceView } from "../../../process-explorer-a2ui/src/a2ui/react/surface-view.tsx";
 import { SurfaceStore } from "../../../process-explorer-a2ui/src/a2ui/surface-store.ts";
 import { TooltipProvider } from "../../../process-explorer-a2ui/src/components/ui/tooltip.tsx";
 
-const WAITING = "Waiting for the debugger: open variant F on this server (any tab of this browser).";
-const IDLE = "The debugger shows no execution: execute a process description in variant F, or pick an execution.";
+const WAITING =
+  "Waiting for the debugger: open variant F on this server (any tab of this browser).";
+const IDLE =
+  "The debugger shows no execution: execute a process description in variant F, or pick an execution.";
 const GONE = "The debugger page was closed or reloaded: this window reconnects when it is back.";
 
 function ProcessUi() {
-  const [{ store, channel }] = useState(() => ({ store: new SurfaceStore(), channel: new BroadcastChannel(PROCESS_UI_CHANNEL) }));
+  const [{ store, channel }] = useState(() => ({
+    store: new SurfaceStore(),
+    channel: new BroadcastChannel(PROCESS_UI_CHANNEL),
+  }));
   const [status, setStatus] = useState(WAITING);
   /** bumped on every new surface, so the renderer starts afresh */
   const [generation, setGeneration] = useState(0);
@@ -57,11 +68,18 @@ function ProcessUi() {
   return (
     <TooltipProvider delayDuration={300}>
       <div className="h-full overflow-auto p-4">
-        {status && <p className="mb-3 rounded border px-3 py-2 text-muted-foreground text-sm">{status}</p>}
+        {status && (
+          <p className="mb-3 rounded border px-3 py-2 text-muted-foreground text-sm">{status}</p>
+        )}
         {surface && !status && (
           <>
             <h1 className="mb-3 font-semibold">{surface.title}</h1>
-            <SurfaceView key={generation} store={store} surface={surface} sendAction={(a) => channel.postMessage(a)} />
+            <SurfaceView
+              key={generation}
+              store={store}
+              surface={surface}
+              sendAction={(a) => channel.postMessage(a)}
+            />
           </>
         )}
       </div>

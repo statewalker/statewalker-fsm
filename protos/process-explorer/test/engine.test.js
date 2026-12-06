@@ -7,14 +7,39 @@ import { eventLabelOf, humanize, stateLabelOf } from "../src/engine/runtime.js";
 const tinyLevel = {
   root: {
     key: "Order",
-    transitions: [["", "*", "Pick"], ["Pick", "picked", "Pay"], ["Pay", "paid", "Ship"], ["Ship", "shipped", ""]],
+    transitions: [
+      ["", "*", "Pick"],
+      ["Pick", "picked", "Pay"],
+      ["Pay", "paid", "Ship"],
+      ["Ship", "shipped", ""],
+    ],
     states: [
-      { key: "Pick", events: { picked: { source: "tool", condition: "at least one item is chosen" } } },
-      { key: "Pay", actor: "user", events: { paid: { source: "user", condition: "the user pays" } } },
-      { key: "Ship", process: "Pack", events: { shipped: { source: "child", condition: "every item is packed" } } },
+      {
+        key: "Pick",
+        events: { picked: { source: "tool", condition: "at least one item is chosen" } },
+      },
+      {
+        key: "Pay",
+        actor: "user",
+        events: { paid: { source: "user", condition: "the user pays" } },
+      },
+      {
+        key: "Ship",
+        process: "Pack",
+        events: { shipped: { source: "child", condition: "every item is packed" } },
+      },
     ],
   },
-  processes: { Pack: { key: "Pack", transitions: [["", "*", "Wrap"], ["Wrap", "wrapped", ""]], states: [{ key: "Wrap" }] } },
+  processes: {
+    Pack: {
+      key: "Pack",
+      transitions: [
+        ["", "*", "Wrap"],
+        ["Wrap", "wrapped", ""],
+      ],
+      states: [{ key: "Wrap" }],
+    },
+  },
 };
 
 const tiny = {
@@ -24,12 +49,20 @@ const tiny = {
   handlers: {
     actions: () => ({
       Pick: async (s) => (s.world.items.push("book", "pen"), { items: s.world.items.length }),
-      Ship: async (s) => ({ packed: (await s.await(s.spawn("Pack", s.world.items, (i) => i))).length }),
+      Ship: async (s) => ({
+        packed: (await s.await(s.spawn("Pack", s.world.items, (i) => i))).length,
+      }),
       Wrap: async (s) => (s.world.boxes.push(s.item), { item: s.item }),
     }),
     triggers: {
-      Pick: (sig) => (sig.type === "done" && sig.result.items ? { event: "picked", facts: sig.result } : undefined),
-      Pay: (sig) => (sig.type === "intent" && sig.name === "pay" ? { event: "paid", facts: sig.result.facts } : undefined),
+      Pick: (sig) =>
+        sig.type === "done" && sig.result.items
+          ? { event: "picked", facts: sig.result }
+          : undefined,
+      Pay: (sig) =>
+        sig.type === "intent" && sig.name === "pay"
+          ? { event: "paid", facts: sig.result.facts }
+          : undefined,
       Ship: (sig) => (sig.type === "done" ? { event: "shipped", facts: sig.result } : undefined),
       Wrap: (sig) => (sig.type === "done" ? { event: "wrapped" } : undefined),
     },
@@ -129,7 +162,10 @@ describe("generic engine", () => {
     e.root.step();
     await waitFor(() => leaf(e) === "Pay" && e.root.pending.length === 1, "paid held");
     e.root.step();
-    await waitFor(() => e.root.children.length === 2 && e.root.children.every((w) => w.pending.length), "workers held in Wrap");
+    await waitFor(
+      () => e.root.children.length === 2 && e.root.children.every((w) => w.pending.length),
+      "workers held in Wrap",
+    );
     e.resume();
     await e.root.done;
     assert.equal(e.root.status, "done");
@@ -150,12 +186,18 @@ describe("generic engine", () => {
     const e = loadProcess(tiny, { layers: APP }); // not paused: only the breakpoint stops
     e.toggleBreakpoint("Pack/Wrap");
     e.start(tiny.newWorld());
-    await waitFor(() => e.root.children.length === 2 && e.root.children.every((w) => w.pending.length), "both workers held in Wrap");
+    await waitFor(
+      () => e.root.children.length === 2 && e.root.children.every((w) => w.pending.length),
+      "both workers held in Wrap",
+    );
     const [first, second] = e.root.children;
     assert.ok(first.debugging && second.debugging);
     assert.equal(e.root.debugging, false, "the parent keeps its mode");
     assert.equal(e.lastBreak.runId, second.id);
-    assert.deepEqual(first.pending.map((p) => p.event), ["wrapped"]);
+    assert.deepEqual(
+      first.pending.map((p) => p.event),
+      ["wrapped"],
+    );
     first.resume();
     await waitFor(() => first.status === "done", "first worker done");
     assert.equal(second.status, "running", "the other worker stays paused");
@@ -190,7 +232,13 @@ describe("labels", () => {
   });
 
   test("a declared label wins over the key", () => {
-    const root = { key: "Order", states: [{ key: "Pick", label: "Choose items", events: { picked: { label: "Items chosen" } } }, { key: "Pay" }] };
+    const root = {
+      key: "Order",
+      states: [
+        { key: "Pick", label: "Choose items", events: { picked: { label: "Items chosen" } } },
+        { key: "Pay" },
+      ],
+    };
     assert.equal(stateLabelOf(root, "Pick"), "Choose items");
     assert.equal(stateLabelOf(root, "Pay"), "Pay");
     assert.equal(stateLabelOf(root, ""), "end");

@@ -35,7 +35,12 @@ export type ServerMessage =
   | { deleteSurface: { surfaceId: string } };
 
 export interface ClientAction {
-  action: { surfaceId: string; name: string; sourceComponentId?: string; context: Record<string, unknown> };
+  action: {
+    surfaceId: string;
+    name: string;
+    sourceComponentId?: string;
+    context: Record<string, unknown>;
+  };
 }
 
 /**
@@ -52,4 +57,8 @@ export interface UiNode {
   [prop: string]: unknown;
 }
 
-export const isBinding = (v: unknown): v is Binding => typeof v === "object" && v !== null && typeof (v as Binding).path === "string" && Object.keys(v).length === 1;
+export const isBinding = (v: unknown): v is Binding =>
+  typeof v === "object" &&
+  v !== null &&
+  typeof (v as Binding).path === "string" &&
+  Object.keys(v).length === 1;

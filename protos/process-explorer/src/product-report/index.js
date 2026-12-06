@@ -15,7 +15,8 @@ import { newWorld } from "./world.js";
 
 export const productReport = {
   title: "Product report process explorer",
-  question: "Can the report process run as explicit stages, its behaviour loaded as independent handler sets (actions, triggers, UI, autopilot) and inspected with a chart and a debugger that can be added or removed?",
+  question:
+    "Can the report process run as explicit stages, its behaviour loaded as independent handler sets (actions, triggers, UI, autopilot) and inspected with a chart and a debugger that can be added or removed?",
   levels: LEVELS,
   newWorld,
   createServices: createFakeServices,

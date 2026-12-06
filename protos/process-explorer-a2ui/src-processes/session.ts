@@ -5,4 +5,5 @@ import type { WebSocketLike } from "@statewalker/webrun-streams-ws";
 import { serveExplorer } from "@/server/explorer-socket";
 import { PACKAGES } from "./packages";
 
-export const serveSession = (ws: WebSocketLike, url = "") => serveExplorer(ws, PACKAGES, new URLSearchParams(url.split("?")[1]).get("process") ?? undefined);
+export const serveSession = (ws: WebSocketLike, url = "") =>
+  serveExplorer(ws, PACKAGES, new URLSearchParams(url.split("?")[1]).get("process") ?? undefined);

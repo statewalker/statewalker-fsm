@@ -59,17 +59,23 @@ export const RESUME_EVENT = "$resume";
 export function withResumePath(config: ProcessStateConfig, stack: string[]): ProcessStateConfig {
   const copy = structuredClone(config);
   let node: ProcessStateConfig | undefined = copy;
-  if (copy.key !== stack[0]) throw new Error(`Resume stack starts at ${stack[0]}, the chart at ${copy.key}`);
+  if (copy.key !== stack[0])
+    throw new Error(`Resume stack starts at ${stack[0]}, the chart at ${copy.key}`);
   for (let i = 1; i < stack.length; i++) {
     const parent: ProcessStateConfig = node as ProcessStateConfig;
     node = parent.states?.find((s) => s.key === stack[i]);
-    if (!node) throw new Error(`Resume stack: ${stack.slice(0, i + 1).join("/")} is not in the chart`);
+    if (!node)
+      throw new Error(`Resume stack: ${stack.slice(0, i + 1).join("/")} is not in the chart`);
     parent.transitions = [["", RESUME_EVENT, stack[i]], ...(parent.transitions ?? [])];
   }
   return copy;
 }
 
-export type RunResult = { status: "completed" | "failed"; lastState?: string; vars: Record<string, unknown> };
+export type RunResult = {
+  status: "completed" | "failed";
+  lastState?: string;
+  vars: Record<string, unknown>;
+};
 
 type Listener = (payload: never) => void | Promise<void>;
 type Exit = () => void | Promise<void>;
@@ -77,7 +83,13 @@ type Exit = () => void | Promise<void>;
 export function indexStates(config: ProcessStateConfig): StateNode[] {
   const nodes: StateNode[] = [];
   const walk = (c: ProcessStateConfig, parent?: StateNode) => {
-    const node: StateNode = { key: c.key, path: parent ? [...parent.path, c.key] : [c.key], config: c, parent, isLeaf: !c.states?.length };
+    const node: StateNode = {
+      key: c.key,
+      path: parent ? [...parent.path, c.key] : [c.key],
+      config: c,
+      parent,
+      isLeaf: !c.states?.length,
+    };
     nodes.push(node);
     for (const child of c.states ?? []) walk(child, node);
   };
@@ -113,14 +125,19 @@ export class ProcessRuntime implements RuntimeApi {
 
   constructor(options: RuntimeOptions) {
     this.process = options.process;
-    this.workspace = typeof options.workspace === "string" ? new Workspace(options.workspace) : options.workspace;
+    this.workspace =
+      typeof options.workspace === "string" ? new Workspace(options.workspace) : options.workspace;
     this.states = indexStates(this.process.config);
     for (const node of this.states) {
       if (this.byKey.has(node.key)) throw new Error(`State key used twice: ${node.key}`);
       this.byKey.set(node.key, node);
     }
     this.triggers = { ...this.process.triggers };
-    this.layers = [...(options.beforeLayers ?? []), ...this.process.layers, ...(options.layers ?? [])];
+    this.layers = [
+      ...(options.beforeLayers ?? []),
+      ...this.process.layers,
+      ...(options.layers ?? []),
+    ];
     this.initialVars = options.vars ?? {};
     this.failureEvent = options.failureEvent ?? "failed";
     this.failureState = options.failureState ?? "Failed";
@@ -162,7 +179,10 @@ export class ProcessRuntime implements RuntimeApi {
     this.triggers[name] = trigger;
   }
 
-  on<E extends ProcessEventName>(name: E, fn: (payload: ProcessEvents[E]) => void | Promise<void>): () => void {
+  on<E extends ProcessEventName>(
+    name: E,
+    fn: (payload: ProcessEvents[E]) => void | Promise<void>,
+  ): () => void {
     const list = this.listeners.get(name) ?? [];
     list.push(fn as Listener);
     this.listeners.set(name, list);
@@ -261,7 +281,8 @@ export class ProcessRuntime implements RuntimeApi {
       this.entered.delete(node.key);
       await this.emit("state:exit", { key: node.key, stack });
       if (!node.parent) {
-        const status = this.stoppedByGuard || this.lastLeaf === this.failureState ? "failed" : "completed";
+        const status =
+          this.stoppedByGuard || this.lastLeaf === this.failureState ? "failed" : "completed";
         this.status = status;
         const result: RunResult = { status, lastState: this.lastLeaf, vars: this.vars };
         await this.emit("process:end", result);
@@ -342,7 +363,9 @@ export class ProcessRuntime implements RuntimeApi {
         const exit = await handler(ctx);
         if (typeof exit === "function") exits.push(exit);
       } catch (error) {
-        throw new Error(`handler ${layer.name}/${node.key}: ${error instanceof Error ? error.message : error}`);
+        throw new Error(
+          `handler ${layer.name}/${node.key}: ${error instanceof Error ? error.message : error}`,
+        );
       }
     }
   }
@@ -361,10 +384,18 @@ export class ProcessRuntime implements RuntimeApi {
   }
 
   /** The resume leaf of an `after` resume: it ran in the dumped run; re-yield its event. */
-  private async *passThrough(node: StateNode, at: Extract<ResumePoint, { mode: "after" }>): AsyncGenerator<string | undefined> {
+  private async *passThrough(
+    node: StateNode,
+    at: Extract<ResumePoint, { mode: "after" }>,
+  ): AsyncGenerator<string | undefined> {
     this.lastLeaf = node.key;
     if (at.reason) this.reasons.set(node.key, at.reason);
-    await this.emit("transition", { key: node.key, event: at.event, reason: at.reason, resumed: true });
+    await this.emit("transition", {
+      key: node.key,
+      event: at.event,
+      reason: at.reason,
+      resumed: true,
+    });
     yield at.event;
   }
 
@@ -415,7 +446,12 @@ export class ProcessRuntime implements RuntimeApi {
       ctx.changes = diff(before, snapshot(cfg.outputs, this.workspace, this.vars));
       if (ctx.result) this.workspace.writeJson(`${recordDir}/result.json`, ctx.result);
       this.workspace.writeJson(`${recordDir}/changes.json`, ctx.changes);
-      await this.emit("stage:end", { key, result: ctx.result, changes: ctx.changes, durationMs: Date.now() - started });
+      await this.emit("stage:end", {
+        key,
+        result: ctx.result,
+        changes: ctx.changes,
+        durationMs: Date.now() - started,
+      });
       const trigger = this.triggers[triggerName(cfg)];
       if (handlerError) outcomes = once(fail(handlerError));
       else if (!trigger) outcomes = once(fail(`No trigger "${triggerName(cfg)}"`));
@@ -449,7 +485,12 @@ export class ProcessRuntime implements RuntimeApi {
         }
       }
       await this.emit("transition", { key, event: outcome.event, reason: outcome.reason });
-      this.lastAt = { mode: "after", stack: node.path, event: outcome.event, ...(outcome.reason ? { reason: outcome.reason } : {}) };
+      this.lastAt = {
+        mode: "after",
+        stack: node.path,
+        event: outcome.event,
+        ...(outcome.reason ? { reason: outcome.reason } : {}),
+      };
       await this.emit("step:end", {
         step: this.seq,
         key,
@@ -469,7 +510,11 @@ async function* once<T>(value: T): AsyncGenerator<T> {
 }
 
 /** Runs a trigger, turning a throw into a failure event. */
-async function* guard(trigger: Trigger, ctx: ProcessContext, fail: (r: string) => TriggerEvent): AsyncGenerator<TriggerEvent> {
+async function* guard(
+  trigger: Trigger,
+  ctx: ProcessContext,
+  fail: (r: string) => TriggerEvent,
+): AsyncGenerator<TriggerEvent> {
   try {
     yield* trigger(ctx);
   } catch (error) {

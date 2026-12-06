@@ -50,7 +50,8 @@ function curve(points: Point[]) {
   return d;
 }
 
-const keyOf = (from: string, event: string, to: string) => `${from === INITIAL ? "" : from}|${event}|${to === FINAL ? "" : to}`;
+const keyOf = (from: string, event: string, to: string) =>
+  `${from === INITIAL ? "" : from}|${event}|${to === FINAL ? "" : to}`;
 
 /** One arrow per source and target: the events that take it, in order. `id` stands for the arrow in the layout. */
 interface Arrow {
@@ -72,7 +73,10 @@ function arrowsOf(transitions: StateChartSpec["transitions"]): Arrow[] {
   return [...byPair.values()];
 }
 
-const arrowLabel = (spec: StateChartSpec, a: Arrow) => (a.events.length > 1 ? `${a.events.length} events` : (spec.eventLabels[a.events[0]] ?? a.events[0]));
+const arrowLabel = (spec: StateChartSpec, a: Arrow) =>
+  a.events.length > 1
+    ? `${a.events.length} events`
+    : (spec.eventLabels[a.events[0]] ?? a.events[0]);
 
 /** The chart's arrows (keyed as the layout's edges are) and their layout. */
 export function chartLayout(spec: StateChartSpec) {
@@ -88,9 +92,15 @@ function layout(spec: StateChartSpec, arrows: Map<string, Arrow>) {
     direction: "lr",
     padding: [18, 18],
     transitions: [...arrows.values()].map((a) => [a.from, a.id, a.to]),
-    getStateParams: (key: string) => (key === INITIAL || key === FINAL ? { width: PSEUDO, height: PSEUDO, key, text: key } : { width: NODE_W, height: NODE_H, key, text: key }),
+    getStateParams: (key: string) =>
+      key === INITIAL || key === FINAL
+        ? { width: PSEUDO, height: PSEUDO, key, text: key }
+        : { width: NODE_W, height: NODE_H, key, text: key },
     getTransitionParams: (from: string, event: string, to: string) => ({
-      width: Math.max(34, arrowLabel(spec, arrows.get(keyOf(from, event, to)) as Arrow).length * 6.6 + 16),
+      width: Math.max(
+        34,
+        arrowLabel(spec, arrows.get(keyOf(from, event, to)) as Arrow).length * 6.6 + 16,
+      ),
       height: 20,
       // centred on its own path: dagre's default ("r", beside the line) shifts every label after
       // spacing them, and a self-loop's label (spaced as a node of its own) lands on its neighbour
@@ -145,7 +155,8 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
   useEffect(() => {
     if (!picked) return;
     const sel = `[data-arrow="${CSS.escape(picked)}"]`;
-    const drop = (ev: PointerEvent) => !(ev.target as Element | null)?.closest?.(sel) && setPicked(undefined);
+    const drop = (ev: PointerEvent) =>
+      !(ev.target as Element | null)?.closest?.(sel) && setPicked(undefined);
     document.addEventListener("pointerdown", drop, true);
     return () => document.removeEventListener("pointerdown", drop, true);
   }, [picked]);
@@ -157,15 +168,33 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
       setList((l) => (l?.key === key ? l : { key, pinned: false }));
     },
     close: (key: string) => {
-      timer.current = setTimeout(() => setList((l) => (l?.key === key && !l.pinned ? undefined : l)), 200);
+      timer.current = setTimeout(
+        () => setList((l) => (l?.key === key && !l.pinned ? undefined : l)),
+        200,
+      );
     },
   };
 
   return (
     <div ref={boxRef} className="overflow-x-auto py-1">
-      <svg viewBox={`0 0 ${g.width} ${g.height}`} width={g.width} height={g.height} className="block" role="img" aria-label={`chart of ${spec.path}`}>
+      <svg
+        viewBox={`0 0 ${g.width} ${g.height}`}
+        width={g.width}
+        height={g.height}
+        className="block"
+        role="img"
+        aria-label={`chart of ${spec.path}`}
+      >
         <defs>
-          <marker id="sc-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <marker
+            id="sc-arrow"
+            viewBox="0 0 10 10"
+            refX="9"
+            refY="5"
+            markerWidth="7"
+            markerHeight="7"
+            orient="auto-start-reverse"
+          >
             <path d="M0,0 L10,5 L0,10 z" fill="context-stroke" />
           </marker>
         </defs>
@@ -184,7 +213,8 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                 s.candidate && "stroke-primary [stroke-dasharray:5_4]",
                 s.pending && "stroke-primary stroke-[2.4] [stroke-dasharray:none]",
                 s.last && "stroke-foreground stroke-[2.2] [stroke-dasharray:none]",
-                picked === key && "stroke-primary stroke-[2.6] [stroke-dasharray:0.1_5] [stroke-linecap:round]",
+                picked === key &&
+                  "stroke-primary stroke-[2.6] [stroke-dasharray:0.1_5] [stroke-linecap:round]",
               )}
             />
           );
@@ -201,7 +231,8 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
             setList((l) => (l?.key === key && l.pinned ? undefined : { key, pinned: true }));
             // a single event is shown (or released when held); the default entry ("*") is no event
             // to show: it is only released when held (the Start)
-            if (one && (one !== "*" || s.pending)) act(spec.actions?.edge, { event: one, proposal: s.pending });
+            if (one && (one !== "*" || s.pending))
+              act(spec.actions?.edge, { event: one, proposal: s.pending });
           };
           const node = (
             // biome-ignore lint/a11y/useSemanticElements: an SVG group cannot be a <button>
@@ -249,7 +280,11 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
             </g>
           );
           return (
-            <Popover.Root key={`l${e.id}`} open={list?.key === key} onOpenChange={(open) => !open && setList(undefined)}>
+            <Popover.Root
+              key={`l${e.id}`}
+              open={list?.key === key}
+              onOpenChange={(open) => !open && setList(undefined)}
+            >
               <Popover.Anchor asChild>{node}</Popover.Anchor>
               <Popover.Portal>
                 <Popover.Content
@@ -258,7 +293,10 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                   sideOffset={6}
                   onOpenAutoFocus={(ev) => ev.preventDefault()}
                   // its own label toggles the list: a press or focus there is not "outside"
-                  onInteractOutside={(ev) => (ev.target as Element | null)?.closest?.(`[data-arrow="${CSS.escape(key)}"]`) && ev.preventDefault()}
+                  onInteractOutside={(ev) =>
+                    (ev.target as Element | null)?.closest?.(`[data-arrow="${CSS.escape(key)}"]`) &&
+                    ev.preventDefault()
+                  }
                   onMouseEnter={() => hover.open(key)}
                   onMouseLeave={() => hover.close(key)}
                   collisionPadding={8}
@@ -277,11 +315,30 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
             const cx = n.x + PSEUDO / 2;
             const cy = top + PSEUDO / 2;
             return n.key === INITIAL ? (
-              <circle key={n.id} cx={cx} cy={cy} r={6} className={ends.has(INITIAL) ? "fill-primary" : "fill-muted-foreground"} />
+              <circle
+                key={n.id}
+                cx={cx}
+                cy={cy}
+                r={6}
+                className={ends.has(INITIAL) ? "fill-primary" : "fill-muted-foreground"}
+              />
             ) : (
               <g key={n.id}>
-                <circle cx={cx} cy={cy} r={7} className={cn("fill-none stroke-[1.5]", ends.has(FINAL) ? "stroke-primary" : "stroke-muted-foreground")} />
-                <circle cx={cx} cy={cy} r={4} className={ends.has(FINAL) ? "fill-primary" : "fill-muted-foreground"} />
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={7}
+                  className={cn(
+                    "fill-none stroke-[1.5]",
+                    ends.has(FINAL) ? "stroke-primary" : "stroke-muted-foreground",
+                  )}
+                />
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={4}
+                  className={ends.has(FINAL) ? "fill-primary" : "fill-muted-foreground"}
+                />
               </g>
             );
           }
@@ -289,7 +346,13 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
           const active = spec.active === n.key;
           const bp = spec.breakpoints?.[n.key];
           return (
-            <foreignObject key={n.id} x={n.x - RING} y={top - RING} width={n.width + 2 * RING} height={n.height + 2 * RING}>
+            <foreignObject
+              key={n.id}
+              x={n.x - RING}
+              y={top - RING}
+              width={n.width + 2 * RING}
+              height={n.height + 2 * RING}
+            >
               {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: the node is a card; its name is reachable from the tree */}
               <div
                 ref={(el) => {
@@ -304,12 +367,25 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                   st.group && "border-dashed",
                   active && "border-2 border-primary shadow-[0_0_0_3px] shadow-primary/25",
                   ends.has(n.key) && "border-2 border-dotted border-primary",
-                  spec.inspected === n.key && "outline-2 outline-offset-2 outline-dashed outline-foreground",
+                  spec.inspected === n.key &&
+                    "outline-2 outline-offset-2 outline-dashed outline-foreground",
                 )}
               >
                 <div className="flex items-center gap-1">
-                  {bp && <BreakpointDot on={bp.on} hit={bp.hit} onToggle={() => act(spec.actions?.breakpoint, { key: n.key })} />}
-                  <span className={cn("flex-1 truncate text-[12.5px] font-semibold", active && "text-primary")} title={n.key}>
+                  {bp && (
+                    <BreakpointDot
+                      on={bp.on}
+                      hit={bp.hit}
+                      onToggle={() => act(spec.actions?.breakpoint, { key: n.key })}
+                    />
+                  )}
+                  <span
+                    className={cn(
+                      "flex-1 truncate text-[12.5px] font-semibold",
+                      active && "text-primary",
+                    )}
+                    title={n.key}
+                  >
                     {st.label}
                   </span>
                   {st.actor === "user" && (
@@ -318,7 +394,9 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                     </Tip>
                   )}
                   {st.workers && (
-                    <Tip text={`Spawns sub-processes: one ${st.workers.process} worker per item, in parallel`}>
+                    <Tip
+                      text={`Spawns sub-processes: one ${st.workers.process} worker per item, in parallel`}
+                    >
                       <GitFork className="size-3.5 shrink-0 text-muted-foreground" />
                     </Tip>
                   )}
@@ -328,17 +406,24 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
                     </Tip>
                   )}
                   {st.group ? (
-                    <Tip text={`Groups ${st.group} sub-states and has no handler of its own: entering it enters one of them`}>
+                    <Tip
+                      text={`Groups ${st.group} sub-states and has no handler of its own: entering it enters one of them`}
+                    >
                       <Layers className="size-3.5 shrink-0 text-muted-foreground" />
                     </Tip>
                   ) : (
-                    st.composite && <span className="font-mono text-[10px] text-muted-foreground">▸</span>
+                    st.composite && (
+                      <span className="font-mono text-[10px] text-muted-foreground">▸</span>
+                    )
                   )}
                 </div>
                 <div className="line-clamp-2 text-muted-foreground">{st.summary}</div>
                 <div className="mt-auto flex flex-wrap gap-1">
                   {st.chips?.map((c) => (
-                    <span key={c} className="rounded bg-primary/10 px-1 font-mono text-[10.5px] text-primary">
+                    <span
+                      key={c}
+                      className="rounded bg-primary/10 px-1 font-mono text-[10.5px] text-primary"
+                    >
                       {c}
                     </span>
                   ))}
@@ -370,12 +455,24 @@ export function StateChart({ spec, act }: { spec: StateChartSpec; act: Act }) {
 
 /** The events of one arrow, each with its condition; clicking one shows it in the events panel, or
  *  releases it when it is the held event. */
-function EventList({ spec, arrow, edges, act }: { spec: StateChartSpec; arrow: Arrow; edges: NonNullable<StateChartSpec["edges"]>; act: Act }) {
-  const name = (key: string, end: string) => (key ? (spec.states.find((s) => s.key === key)?.label ?? key) : end);
+function EventList({
+  spec,
+  arrow,
+  edges,
+  act,
+}: {
+  spec: StateChartSpec;
+  arrow: Arrow;
+  edges: NonNullable<StateChartSpec["edges"]>;
+  act: Act;
+}) {
+  const name = (key: string, end: string) =>
+    key ? (spec.states.find((s) => s.key === key)?.label ?? key) : end;
   return (
     <div className="flex flex-col gap-1">
       <div className="sticky top-0 -mt-2 bg-popover pt-2 pb-1 font-semibold">
-        {arrow.events.length === 1 ? "1 event" : `${arrow.events.length} events`}: {name(arrow.from, "start")} → {name(arrow.to, "end")}
+        {arrow.events.length === 1 ? "1 event" : `${arrow.events.length} events`}:{" "}
+        {name(arrow.from, "start")} → {name(arrow.to, "end")}
       </div>
       {arrow.events.map((event) => {
         const s = edges[keyOf(arrow.from, event, arrow.to)] ?? {};
@@ -384,16 +481,30 @@ function EventList({ spec, arrow, edges, act }: { spec: StateChartSpec; arrow: A
             key={event}
             type="button"
             // the default entry is no event to show: it is only released when held (the Start)
-            onClick={() => (event !== "*" || s.pending) && act(spec.actions?.edge, { event, proposal: s.pending })}
-            className={cn("flex flex-col items-start rounded px-1.5 py-1 text-left hover:bg-accent", s.pending && "bg-primary/10")}
+            onClick={() =>
+              (event !== "*" || s.pending) &&
+              act(spec.actions?.edge, { event, proposal: s.pending })
+            }
+            className={cn(
+              "flex flex-col items-start rounded px-1.5 py-1 text-left hover:bg-accent",
+              s.pending && "bg-primary/10",
+            )}
           >
-            <span className={cn("font-mono", s.candidate && "text-primary", (s.taken || s.last) && "font-semibold")}>
+            <span
+              className={cn(
+                "font-mono",
+                s.candidate && "text-primary",
+                (s.taken || s.last) && "font-semibold",
+              )}
+            >
               {event === "*" ? "* (default entry)" : (spec.eventLabels[event] ?? event)}
               {s.taken ? ` ×${s.taken}` : ""}
               {s.pending ? " — held: click to release" : ""}
             </span>
             <span className="text-muted-foreground">
-              {event === "*" ? "entered by default: on any event that enters no other sub-state" : (s.condition ?? "no condition recorded")}
+              {event === "*"
+                ? "entered by default: on any event that enters no other sub-state"
+                : (s.condition ?? "no condition recorded")}
             </span>
           </button>
         );

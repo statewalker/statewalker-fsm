@@ -25,8 +25,12 @@ export function agentLayer(process: ProcessDefinition, options: AgentLayerOption
   for (const [key, instructions] of Object.entries(process.prompts)) {
     if (key.startsWith("_")) continue;
     handlers[key] = async (ctx: ProcessContext) => {
-      const agentOptions = ctx.state.config.agent as { model?: string; allowedTools?: string[] } | undefined;
-      const cli = agentOptions ? (options.cliFor ?? ((o) => new ClaudeCli(o)))(agentOptions) : options.cli;
+      const agentOptions = ctx.state.config.agent as
+        | { model?: string; allowedTools?: string[] }
+        | undefined;
+      const cli = agentOptions
+        ? (options.cliFor ?? ((o) => new ClaudeCli(o)))(agentOptions)
+        : options.cli;
       const prompt = buildStagePrompt(ctx, instructions);
       ctx.record("prompt.md", prompt);
       const reply = await cli.invoke({
@@ -44,7 +48,13 @@ export function agentLayer(process: ProcessDefinition, options: AgentLayerOption
           if (declared.has(name)) ctx.vars[name] = value;
           else ctx.log(`ignored undeclared variable "${name}" returned by the agent`);
         }
-      ctx.result = { ok: reply.ok, data: reply.data, output: reply.text, error: reply.error, costUnits: reply.costUnits };
+      ctx.result = {
+        ok: reply.ok,
+        data: reply.data,
+        output: reply.text,
+        error: reply.error,
+        costUnits: reply.costUnits,
+      };
     };
   }
   return { name: `agent(${options.cli.name})`, handlers };

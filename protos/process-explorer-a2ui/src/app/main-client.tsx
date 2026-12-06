@@ -8,7 +8,11 @@ const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}
 openWebSocketPort(url).then(
   ({ port, signal }) => {
     const disconnected = mountView(port);
-    signal.addEventListener("abort", () => disconnected("The connection to the server is closed. Reload the page to start a new session."));
+    signal.addEventListener("abort", () =>
+      disconnected(
+        "The connection to the server is closed. Reload the page to start a new session.",
+      ),
+    );
   },
   (error) => {
     document.body.textContent = `Cannot reach the explorer server at ${url}: ${error?.message ?? error}`;

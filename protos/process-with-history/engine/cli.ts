@@ -10,7 +10,13 @@ import { GitStore } from "./git.ts";
 import { runProcess } from "./index.ts";
 import { ScriptedInputProvider, TerminalInputProvider, UNATTENDED } from "./inputs/providers.ts";
 import { buildChartModel, chartPage } from "./layers/chart.ts";
-import { agentAsHumanLayer, ChartLayer, consoleLoggerLayer, inputProviderLayer, journalLayer } from "./layers/index.ts";
+import {
+  agentAsHumanLayer,
+  ChartLayer,
+  consoleLoggerLayer,
+  inputProviderLayer,
+  journalLayer,
+} from "./layers/index.ts";
 import { loadProcess } from "./loader.ts";
 import { resumeProcess } from "./resume.ts";
 import type { Layer } from "./types.ts";
@@ -104,33 +110,57 @@ async function main() {
   }
   if (command === "chart") {
     const out = resolve(values.out ?? "chart.html");
-    writeFileSync(out, chartPage(buildChartModel(def.config), { title: def.name, active: [], visited: [], timeline: [], live: false }));
+    writeFileSync(
+      out,
+      chartPage(buildChartModel(def.config), {
+        title: def.name,
+        active: [],
+        visited: [],
+        timeline: [],
+        live: false,
+      }),
+    );
     console.log(`Wrote ${out}`);
     return;
   }
-  if (command !== "run" && command !== "resume") throw new Error(`Unknown command ${command}\n\n${USAGE}`);
+  if (command !== "run" && command !== "resume")
+    throw new Error(`Unknown command ${command}\n\n${USAGE}`);
   if (!values.workspace) throw new Error("--workspace is required");
 
   const workspace = resolve(values.workspace);
   const empty = !existsSync(workspace) || readdirSync(workspace).length === 0;
-  if (command === "run" && values.seed && empty) cpSync(resolve(values.seed), workspace, { recursive: true });
-  if (command === "run" && !values["no-git"] && existsSync(join(workspace, ".git")) && new GitStore(workspace).hasCommits())
-    throw new Error(`${workspace} already holds a dumped run: resume it (engine resume), or use a new workspace`);
+  if (command === "run" && values.seed && empty)
+    cpSync(resolve(values.seed), workspace, { recursive: true });
+  if (
+    command === "run" &&
+    !values["no-git"] &&
+    existsSync(join(workspace, ".git")) &&
+    new GitStore(workspace).hasCommits()
+  )
+    throw new Error(
+      `${workspace} already holds a dumped run: resume it (engine resume), or use a new workspace`,
+    );
 
   const cli = (readOnly: boolean): AgentCli =>
     values.agent?.startsWith("cmd:")
       ? new CommandCli(values.agent.slice(4))
-      : new ClaudeCli({ model: values.model, allowedTools: readOnly ? ["Read", "Glob", "Grep"] : undefined });
+      : new ClaudeCli({
+          model: values.model,
+          allowedTools: readOnly ? ["Read", "Glob", "Grep"] : undefined,
+        });
   const agent = values.agent === "scripted" || values.agent === "none" ? values.agent : cli(false);
 
   const layers: Layer[] = [inputProviderLayer(new TerminalInputProvider())];
   const spec = values.input ?? "terminal";
   const perKind: Record<string, string> = spec.includes("=")
-    ? Object.fromEntries(spec.split(",").map((p) => p.split("=").map((s) => s.trim()) as [string, string]))
+    ? Object.fromEntries(
+        spec.split(",").map((p) => p.split("=").map((s) => s.trim()) as [string, string]),
+      )
     : { questions: spec, approval: spec, files: spec };
   for (const [kind, who] of Object.entries(perKind)) {
     if (who === "agent") layers.push(agentAsHumanLayer(cli(true), [kind]));
-    else if (who === "scripted") layers.push(inputProviderLayer(new ScriptedInputProvider({ [kind]: UNATTENDED[kind] })));
+    else if (who === "scripted")
+      layers.push(inputProviderLayer(new ScriptedInputProvider({ [kind]: UNATTENDED[kind] })));
     else if (who !== "terminal") throw new Error(`Unknown input provider "${who}" for ${kind}`);
   }
   // The log goes to the console and to .process/run.log, which each step's commit carries.
@@ -153,9 +183,12 @@ async function main() {
     }),
   );
   const embed = values["embed-definition"] as "auto" | "always" | "never" | undefined;
-  const git = values["no-git"] ? false : { embedDefinition: embed ?? "auto", scenario: values.scenario };
+  const git = values["no-git"]
+    ? false
+    : { embedDefinition: embed ?? "auto", scenario: values.scenario };
   let result: Awaited<ReturnType<typeof runProcess>>;
-  if (command === "run") result = await runProcess({ process: def, workspace, agent, observers, layers, vars, git });
+  if (command === "run")
+    result = await runProcess({ process: def, workspace, agent, observers, layers, vars, git });
   else {
     const r = await resumeProcess({
       process: def,
@@ -170,7 +203,12 @@ async function main() {
       branch: values.branch,
       migrate:
         values.migrate === "agent"
-          ? { agent: new ClaudeCli({ model: values.model, allowedTools: ["Read", "Write", "Glob", "Grep"] }) }
+          ? {
+              agent: new ClaudeCli({
+                model: values.model,
+                allowedTools: ["Read", "Write", "Glob", "Grep"],
+              }),
+            }
           : (values.migrate as "auto" | "none"),
     });
     if (r.migration?.changed)
@@ -181,8 +219,13 @@ async function main() {
     result = r;
   }
   console.log(`\nWorkspace: ${workspace}\nChart:     ${resolve(workspace, ".process/chart.html")}`);
-  if (git) console.log(`History:   engine history ${workspace}   (definition ${definitionRef(def).hash.slice(0, 12)})`);
-  console.log(`Result:    ${result.status}${result.status === "failed" ? ` — ${JSON.stringify(result.vars.failure)}` : ""}`);
+  if (git)
+    console.log(
+      `History:   engine history ${workspace}   (definition ${definitionRef(def).hash.slice(0, 12)})`,
+    );
+  console.log(
+    `Result:    ${result.status}${result.status === "failed" ? ` — ${JSON.stringify(result.vars.failure)}` : ""}`,
+  );
   process.exitCode = result.status === "completed" ? 0 : 1;
 }
 

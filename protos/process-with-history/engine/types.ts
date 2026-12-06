@@ -54,13 +54,19 @@ export type ProcessDefinition = {
   /** scripted/*.ts: stand-ins for the agent states (offline runs, tests), if the process has them. */
   scripted?: Layer;
   /** Source text of triggers/ and handlers/ files, for static checks. */
-  sources: { file: string; text: string; kind: "trigger" | "handler" | "scripted" | "lib" | "migration" }[];
+  sources: {
+    file: string;
+    text: string;
+    kind: "trigger" | "handler" | "scripted" | "lib" | "migration";
+  }[];
 };
 
 export interface InputProvider {
   readonly name: string;
   accepts(request: InputRequest & { state: string }): boolean;
-  provide(request: InputRequest & { state: string; workspaceRoot: string }): Promise<InputResponse | undefined>;
+  provide(
+    request: InputRequest & { state: string; workspaceRoot: string },
+  ): Promise<InputResponse | undefined>;
 }
 
 export type ProcessEvents = {
@@ -74,19 +80,39 @@ export type ProcessEvents = {
   "state:exit": { key: string; stack: string[] };
   "stage:end": { key: string; result?: StageResult; changes: Changes; durationMs: number };
   "input:request": { state: string; request: InputRequest; provider: string };
-  "input:response": { state: string; request: InputRequest; response: InputResponse | undefined; provider: string };
+  "input:response": {
+    state: string;
+    request: InputRequest;
+    response: InputResponse | undefined;
+    provider: string;
+  };
   transition: { key: string; event: string; reason?: string; resumed?: boolean };
   /** A leaf finished and its event is about to be dispatched: a consistent point to dump the run. */
-  "step:end": { step: number; key: string; path: string[]; event: string; reason?: string; enteredBy: string; recordDir: string };
+  "step:end": {
+    step: number;
+    key: string;
+    path: string[];
+    event: string;
+    reason?: string;
+    enteredBy: string;
+    recordDir: string;
+  };
   log: { level: "info" | "warn" | "error"; message: string; key?: string };
-  "process:end": { status: "completed" | "failed"; lastState?: string; vars: Record<string, unknown> };
+  "process:end": {
+    status: "completed" | "failed";
+    lastState?: string;
+    vars: Record<string, unknown>;
+  };
 };
 export type ProcessEventName = keyof ProcessEvents;
 
 export interface RuntimeApi {
   readonly process: ProcessDefinition;
   readonly workspace: Workspace;
-  on<E extends ProcessEventName>(name: E, fn: (payload: ProcessEvents[E]) => void | Promise<void>): () => void;
+  on<E extends ProcessEventName>(
+    name: E,
+    fn: (payload: ProcessEvents[E]) => void | Promise<void>,
+  ): () => void;
   emit<E extends ProcessEventName>(name: E, payload: ProcessEvents[E]): Promise<void>;
   /** Providers registered later are asked first. */
   registerInputProvider(provider: InputProvider): void;

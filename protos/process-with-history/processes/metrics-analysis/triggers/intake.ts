@@ -2,7 +2,16 @@
 // event that moves the process on. No engine import: only the contract's types.
 
 import type { ProcessContext } from "../../../contract/context.ts";
-import { changedFiles, exampleResidue, isParseError, Q, retryOr, type Template, validateTemplate, written } from "../lib/model.ts";
+import {
+  changedFiles,
+  exampleResidue,
+  isParseError,
+  Q,
+  retryOr,
+  type Template,
+  validateTemplate,
+  written,
+} from "../lib/model.ts";
 
 export async function* checkTemplate({ files, vars }: ProcessContext) {
   const t = files.readJson<Template>(Q.template);
@@ -11,7 +20,10 @@ export async function* checkTemplate({ files, vars }: ProcessContext) {
   const examples = files.glob(Q.examples);
   if (usable && !rebuild) yield { event: "templateReady", reason: `reusing ${Q.template}` };
   else if (examples.length)
-    yield { event: "templateMissing", reason: rebuild ? "rebuild asked" : t ? "the template is not usable" : "no template yet" };
+    yield {
+      event: "templateMissing",
+      reason: rebuild ? "rebuild asked" : t ? "the template is not usable" : "no template yet",
+    };
   else yield { event: "noStage", reason: "neither a usable template nor a house workbook" };
 }
 
@@ -29,7 +41,8 @@ export async function* buildTemplate(ctx: ProcessContext) {
       .glob(Q.examples)
       .flatMap((f) => exampleResidue(files.readText(f) ?? ""))
       .filter((v) => text.includes(v));
-    if (residue.length) problems.push(`the template carries the example's values: ${residue.slice(0, 5).join(", ")}`);
+    if (residue.length)
+      problems.push(`the template carries the example's values: ${residue.slice(0, 5).join(", ")}`);
   }
   if (problems.length) yield retryOr(ctx, "templateInvalid", "failed", problems.join("; "));
   else yield { event: "templateBuilt", reason: `${(t as Template).tabs.length} tabs` };

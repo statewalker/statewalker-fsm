@@ -29,7 +29,13 @@ export const REPORT_SCHEMA = {
 };
 
 const span = (_key, text, marks = []) => ({ _type: "span", _key, text, marks });
-const block = (_key, style, children, markDefs = []) => ({ _type: "block", _key, style, children, markDefs });
+const block = (_key, style, children, markDefs = []) => ({
+  _type: "block",
+  _key,
+  style,
+  children,
+  markDefs,
+});
 
 /**
  * "A targets 600m units [1] with a 2027 release [2]." → spans where the clause before each [n] is
@@ -60,7 +66,13 @@ export function reportToPortableText(title, sections) {
   const blocks = [block("title", "h1", [span("title-s", title)])];
   for (const x of sections) {
     blocks.push(block(`h-${x.id}`, "h2", [span(`h-${x.id}-s`, x.heading)]));
-    blocks.push(x.text ? citedBlock(`p-${x.id}`, x.text, x.cites) : block(`p-${x.id}`, "normal", [span(`p-${x.id}-s`, `Not filled: ${x.gaps.join(", ")}`, ["em"])]));
+    blocks.push(
+      x.text
+        ? citedBlock(`p-${x.id}`, x.text, x.cites)
+        : block(`p-${x.id}`, "normal", [
+            span(`p-${x.id}-s`, `Not filled: ${x.gaps.join(", ")}`, ["em"]),
+          ]),
+    );
   }
   return blocks;
 }
@@ -86,5 +98,8 @@ export function reportMarkdown(blocks, docset) {
     },
   });
   const title = (id) => docset.find((d) => d.id === id)?.title ?? id;
-  return [body, ...notes.map((c, i) => `[^${i + 1}]: ${title(c.doc)}, p. ${c.page + 1}: "${c.quote}"`)].join("\n\n");
+  return [
+    body,
+    ...notes.map((c, i) => `[^${i + 1}]: ${title(c.doc)}, p. ${c.page + 1}: "${c.quote}"`),
+  ].join("\n\n");
 }

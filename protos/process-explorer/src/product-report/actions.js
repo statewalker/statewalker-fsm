@@ -20,7 +20,8 @@ export function verifyCitations(facts, docset) {
     const [doc, page, quote] = fact.cite;
     const pageText = docset.find((d) => d.id === doc)?.pages?.[page] ?? "";
     fact.verified = pageText.includes(quote);
-    if (!fact.verified) mismatches.push({ field: fact.field, quote, doc, page: page + 1, pageText });
+    if (!fact.verified)
+      mismatches.push({ field: fact.field, quote, doc, page: page + 1, pageText });
   }
   return mismatches;
 }
@@ -77,7 +78,8 @@ export function createActions(sv) {
       s.changed();
     },
     async classifySections(s, ex) {
-      for (const section of ex.sections) Object.assign(section, await s.await(sv.classifySection(section)));
+      for (const section of ex.sections)
+        Object.assign(section, await s.await(sv.classifySection(section)));
       ex.status = "analysed";
       s.changed();
     },
@@ -116,7 +118,9 @@ export function createActions(sv) {
       t.version++;
       t.approved = false;
       t.dropped ??= [];
-      const sections = await s.await(sv.draftTemplate({ structure: s.world.structure, version: t.version, notes: t.notes }));
+      const sections = await s.await(
+        sv.draftTemplate({ structure: s.world.structure, version: t.version, notes: t.notes }),
+      );
       t.sections = sections.filter((x) => !t.dropped.includes(x.id));
       t.issues = templateIssues(t.sections);
       s.changed();
@@ -150,7 +154,8 @@ export function createActions(sv) {
       return w.product;
     },
     assumeRequirements(s) {
-      for (const r of s.world.requirements) if (!r.answer) Object.assign(r, { answer: r.suggested, assumed: true });
+      for (const r of s.world.requirements)
+        if (!r.answer) Object.assign(r, { answer: r.suggested, assumed: true });
       s.changed();
     },
     async mapSources(s) {
@@ -159,7 +164,8 @@ export function createActions(sv) {
       const sections = w.template.sections.filter((x) => keepA11y || x.id !== "a11y");
       w.toc = [];
       for (const section of sections) {
-        const sources = section.phase === "analysis" ? [] : await s.await(sv.rankSources(section, w.docset));
+        const sources =
+          section.phase === "analysis" ? [] : await s.await(sv.rankSources(section, w.docset));
         w.toc.push(newPart(section, sources));
         s.changed();
       }
@@ -178,10 +184,15 @@ export function createActions(sv) {
       s.changed();
       if (part.phase === "analysis") {
         // An analysis part reads the parts already written, not the docset.
-        part.passages = w.toc.filter((p) => p !== part && p.text).map((p) => ({ part: p.id, text: p.text }));
+        part.passages = w.toc
+          .filter((p) => p !== part && p.text)
+          .map((p) => ({ part: p.id, text: p.text }));
       } else {
         const hits = await s.await(sv.searchPassages(part));
-        part.passages = hits.map((h) => ({ ...h, text: w.docset.find((d) => d.id === h.doc)?.pages[h.page] ?? "" }));
+        part.passages = hits.map((h) => ({
+          ...h,
+          text: w.docset.find((d) => d.id === h.doc)?.pages[h.page] ?? "",
+        }));
       }
       s.changed();
       return part.passages;
@@ -240,15 +251,34 @@ export function createActions(sv) {
     },
     assemble(s) {
       const w = s.world;
-      const product = w.requirements.find((r) => r.id === "product")?.answer ?? w.product?.name ?? "Product";
-      const sections = w.toc.map((p) => ({ id: p.id, heading: p.heading, text: p.text, cites: p.facts.map((f) => f.cite), gaps: p.gaps }));
+      const product =
+        w.requirements.find((r) => r.id === "product")?.answer ?? w.product?.name ?? "Product";
+      const sections = w.toc.map((p) => ({
+        id: p.id,
+        heading: p.heading,
+        text: p.text,
+        cites: p.facts.map((f) => f.cite),
+        gaps: p.gaps,
+      }));
       const blocks = reportToPortableText(`${product} — product report`, sections);
-      w.report = { version: (w.report?.version ?? 0) + 1, product, parts: sections.length, blocks, words: wordCount(blocks), edits: 0 };
+      w.report = {
+        version: (w.report?.version ?? 0) + 1,
+        product,
+        parts: sections.length,
+        blocks,
+        words: wordCount(blocks),
+        edits: 0,
+      };
       s.changed();
       return w.report;
     },
     auditCoverage(s, part) {
-      const findings = part.gaps.map((g) => ({ id: `${part.id}:gap:${g}`, part: part.id, kind: "coverage", text: `Missing: ${g}` }));
+      const findings = part.gaps.map((g) => ({
+        id: `${part.id}:gap:${g}`,
+        part: part.id,
+        kind: "coverage",
+        text: `Missing: ${g}`,
+      }));
       ops.setFindings(s, part, "coverage", findings);
       return findings;
     },
@@ -256,7 +286,12 @@ export function createActions(sv) {
       const unsupported = part.phase === "analysis" ? [] : unsupportedSentences(part.text);
       const judged = await s.await(sv.judgeSection(part));
       const findings = [
-        ...unsupported.map((text, i) => ({ id: `${part.id}:unsupported:${i}`, part: part.id, kind: "unsupported", text: `No citation: "${text}"` })),
+        ...unsupported.map((text, i) => ({
+          id: `${part.id}:unsupported:${i}`,
+          part: part.id,
+          kind: "unsupported",
+          text: `No citation: "${text}"`,
+        })),
         ...judged.map((f, i) => ({ id: `${part.id}:${f.kind}:${i}`, part: part.id, ...f })),
       ];
       ops.setFindings(s, part, "faithfulness", findings);
@@ -264,7 +299,10 @@ export function createActions(sv) {
     },
     setFindings(s, part, check, findings) {
       const kinds = check === "coverage" ? ["coverage"] : ["unsupported", "review"];
-      s.world.findings = [...s.world.findings.filter((f) => f.part !== part.id || !kinds.includes(f.kind)), ...findings];
+      s.world.findings = [
+        ...s.world.findings.filter((f) => f.part !== part.id || !kinds.includes(f.kind)),
+        ...findings,
+      ];
       s.changed();
     },
     async auditAll(s) {
@@ -278,7 +316,9 @@ export function createActions(sv) {
     async refine(s) {
       const w = s.world;
       w.refinePasses++;
-      const parts = [...new Set(w.findings.filter((f) => f.kind === "unsupported").map((f) => f.part))].map((id) => w.toc.find((p) => p.id === id));
+      const parts = [
+        ...new Set(w.findings.filter((f) => f.kind === "unsupported").map((f) => f.part)),
+      ].map((id) => w.toc.find((p) => p.id === id));
       for (const part of parts) {
         part.revise = "Remove sentences without a citation.";
         await ops.reformulate(s, part);
@@ -295,7 +335,6 @@ export function createActions(sv) {
       return w.delivered;
     },
   };
-
 
   const plannedParts = (w) => w.toc.filter((p) => p.status === "planned");
   const sum = (list, f) => list.reduce((n, x) => n + f(x), 0);
@@ -324,7 +363,12 @@ export function createActions(sv) {
       ops.assumeRequirements(s);
       const toc = await ops.mapSources(s);
       s.output([`${s.world.docset.length} docs`, `${toc.length} parts`, "all assumed"]);
-      return { product: product.name, share: product.share, parts: toc.length, assumed: s.world.requirements.length };
+      return {
+        product: product.name,
+        share: product.share,
+        parts: toc.length,
+        assumed: s.world.requirements.length,
+      };
     },
     async DataExtraction(s) {
       const todo = ops.planParts(s);
@@ -354,7 +398,9 @@ export function createActions(sv) {
       return { read: n, of: n };
     },
     async AnalyseExamples(s) {
-      const runs = await s.await(s.spawn(s.config.process, s.world.examples, (ex) => ex.title.split(" — ")[0]));
+      const runs = await s.await(
+        s.spawn(s.config.process, s.world.examples, (ex) => ex.title.split(" — ")[0]),
+      );
       const ended = runs.filter((r) => r.status === "done").length;
       s.output([`${runs.length} workers`, `${ended} ended`]);
       return { workers: runs.length, ended };
@@ -403,7 +449,11 @@ export function createActions(sv) {
       const w = s.world;
       const pages = sum(w.docset, (d) => d.pages.length);
       s.output([`${w.docset.length} docs`, `${pages} pages`]);
-      return { documents: w.docset.length, pages, empty: w.docset.filter((d) => !d.pages.length).length };
+      return {
+        documents: w.docset.length,
+        pages,
+        empty: w.docset.filter((d) => !d.pages.length).length,
+      };
     },
     async IdentifyProduct(s) {
       const product = await ops.identifyProduct(s);
@@ -436,17 +486,29 @@ export function createActions(sv) {
         const runs = [];
         for (const phase of ["retrieval", "analysis"]) {
           const wave = todo.filter((p) => p.phase === phase);
-          if (wave.length) runs.push(...(await s.await(s.spawn(s.config.process, wave, (p) => p.heading))));
+          if (wave.length)
+            runs.push(...(await s.await(s.spawn(s.config.process, wave, (p) => p.heading))));
         }
-        const gaps = w.toc.filter((p) => p.gaps.length).map((p) => `${p.id} (${p.gaps.join(", ")})`);
+        const gaps = w.toc
+          .filter((p) => p.gaps.length)
+          .map((p) => `${p.id} (${p.gaps.join(", ")})`);
         s.output([`${runs.length} workers`, `${gaps.length} with gaps`]);
-        return { workers: runs.length, ended: runs.filter((r) => r.status === "done").length, gaps };
+        return {
+          workers: runs.length,
+          ended: runs.filter((r) => r.status === "done").length,
+          gaps,
+        };
       }
       const part = plannedParts(w)[0];
       if (part) await ops.extractPart(s, part);
       const left = plannedParts(w).length;
       s.output([`${w.toc.length - left} of ${w.toc.length} done`]);
-      return { written: part?.id, attempts: part?.attempts, left, gaps: w.toc.filter((p) => p.gaps.length).map((p) => p.id) };
+      return {
+        written: part?.id,
+        attempts: part?.attempts,
+        left,
+        gaps: w.toc.filter((p) => p.gaps.length).map((p) => p.id),
+      };
     },
 
     // ── PartExtraction sub-process (item = part) ──
@@ -455,7 +517,11 @@ export function createActions(sv) {
       part.attempts = 0;
       const hits = await ops.searchPassages(s, part);
       s.output([`${hits.length} passages`]);
-      return { passages: hits.length, lookedIn: part.phase === "analysis" ? ["written parts"] : part.lookedIn, hints: part.hints };
+      return {
+        passages: hits.length,
+        lookedIn: part.phase === "analysis" ? ["written parts"] : part.lookedIn,
+        hints: part.hints,
+      };
     },
     async ReadPassages(s) {
       await ops.readPassages(s, s.item);
@@ -465,14 +531,30 @@ export function createActions(sv) {
     async ExtractFacts(s) {
       const part = s.item;
       await ops.extractFacts(s, part);
-      s.output([`${part.facts.length} facts`, ...(part.gaps.length ? [`${part.gaps.length} unfilled`] : [])]);
-      return { filled: part.fields.length - part.gaps.length, of: part.fields.length, unfilled: part.gaps, attempt: part.attempts };
+      s.output([
+        `${part.facts.length} facts`,
+        ...(part.gaps.length ? [`${part.gaps.length} unfilled`] : []),
+      ]);
+      return {
+        filled: part.fields.length - part.gaps.length,
+        of: part.fields.length,
+        unfilled: part.gaps,
+        attempt: part.attempts,
+      };
     },
     async CheckCitations(s) {
       const part = s.item;
       const mismatches = ops.checkCitations(s, part);
-      s.output(mismatches.length ? [`${mismatches.length} mismatch`] : [`${part.facts.length} verified`]);
-      return { mismatches, attempts: part.attempts, maxAttempts: MAX_ATTEMPTS, quotes: part.facts.filter((f) => f.cite).length, verified: part.facts.filter((f) => f.verified).length };
+      s.output(
+        mismatches.length ? [`${mismatches.length} mismatch`] : [`${part.facts.length} verified`],
+      );
+      return {
+        mismatches,
+        attempts: part.attempts,
+        maxAttempts: MAX_ATTEMPTS,
+        quotes: part.facts.filter((f) => f.cite).length,
+        verified: part.facts.filter((f) => f.verified).length,
+      };
     },
     async Reformulate(s) {
       const part = s.item;
@@ -525,7 +607,10 @@ export function createActions(sv) {
     async CheckFaithfulness(s) {
       const f = await ops.auditFaithfulness(s, s.item);
       s.output([f.length ? `${f.length} findings` : "faithful"]);
-      return { sentences: sentences(s.item.text).filter(Boolean).length, findings: f.map((x) => x.kind) };
+      return {
+        sentences: sentences(s.item.text).filter(Boolean).length,
+        findings: f.map((x) => x.kind),
+      };
     },
   };
 }

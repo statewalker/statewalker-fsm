@@ -11,8 +11,16 @@ const ok = (facts: Record<string, unknown>) => ({ facts });
 // An intent names an existing section or part (the UI offers only those), so the lookups are not undefined.
 const section = (w: World, id: string) => w.template.sections.find((s) => s.id === id)!;
 const part = (w: World, id: string) => w.toc.find((p) => p.id === id)!;
-const match = <T extends { id: string; heading?: string }>(list: T[], text: string, name = (x: T) => x.heading as string) =>
-  list.find((x) => x.id === text.trim().toLowerCase() || name(x).toLowerCase().includes(text.trim().toLowerCase()));
+const match = <T extends { id: string; heading?: string }>(
+  list: T[],
+  text: string,
+  name = (x: T) => x.heading as string,
+) =>
+  list.find(
+    (x) =>
+      x.id === text.trim().toLowerCase() ||
+      name(x).toLowerCase().includes(text.trim().toLowerCase()),
+  );
 
 export const intents = {
   // ── ReviewTemplate ──
@@ -32,7 +40,11 @@ export const intents = {
   },
   approveTemplate(w: World) {
     w.template.approved = true;
-    return ok({ sections: w.template.sections.length, "open issues": w.template.issues.length, dropped: (w.template.dropped ?? []).join(", ") || "none" });
+    return ok({
+      sections: w.template.sections.length,
+      "open issues": w.template.issues.length,
+      dropped: (w.template.dropped ?? []).join(", ") || "none",
+    });
   },
   requestRedraft(w: World, note?: string) {
     if (note) w.template.notes.push(note);
@@ -48,7 +60,8 @@ export const intents = {
     Object.assign(r, { answer: r.suggested, assumed: true });
   },
   acceptAllSuggestions(w: World) {
-    for (const r of w.requirements) if (!r.answer) Object.assign(r, { answer: r.suggested, assumed: true });
+    for (const r of w.requirements)
+      if (!r.answer) Object.assign(r, { answer: r.suggested, assumed: true });
   },
   settleRequirements(w: World) {
     const open = w.requirements.filter((r) => !r.answer);
@@ -63,7 +76,9 @@ export const intents = {
   // ── ConfirmToc ──
   toggleSource(w: World, partId: string, docId: string) {
     const p = part(w, partId);
-    p.sources = p.sources.includes(docId) ? p.sources.filter((d) => d !== docId) : [...p.sources, docId];
+    p.sources = p.sources.includes(docId)
+      ? p.sources.filter((d) => d !== docId)
+      : [...p.sources, docId];
   },
   dropPart(w: World, partId: string) {
     w.toc = w.toc.filter((p) => p.id !== partId);

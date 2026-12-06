@@ -8,7 +8,13 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ViewChannel } from "../a2ui/channel";
 import { SurfaceView } from "../a2ui/react/surface-view";
@@ -18,7 +24,9 @@ const THEMES = ["zinc", "blue", "violet", "rose", "green", "orange"];
 
 function useTheme() {
   const q = new URLSearchParams(location.search);
-  const [theme, setTheme] = useState(THEMES.includes(q.get("theme") ?? "") ? (q.get("theme") as string) : "blue");
+  const [theme, setTheme] = useState(
+    THEMES.includes(q.get("theme") ?? "") ? (q.get("theme") as string) : "blue",
+  );
   const [dark, setDark] = useState(q.get("dark") === "1");
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -37,7 +45,15 @@ const isEditing = () => {
   return Boolean(el && (/INPUT|TEXTAREA|SELECT/.test(el.tagName) || el.isContentEditable));
 };
 
-export function App({ store, channel, disconnected }: { store: SurfaceStore; channel: ViewChannel; disconnected?: string }) {
+export function App({
+  store,
+  channel,
+  disconnected,
+}: {
+  store: SurfaceStore;
+  channel: ViewChannel;
+  disconnected?: string;
+}) {
   const surfaces = useSyncExternalStore(
     (fn) => store.subscribe(fn),
     () => store.all(),
@@ -104,7 +120,9 @@ export function App({ store, channel, disconnected }: { store: SurfaceStore; cha
           </Alert>
         )}
         <header className="flex items-start gap-3 border-b px-4 py-2">
-          <div className="min-w-0 flex-1">{top && <SurfaceView store={store} surface={top} sendAction={send} />}</div>
+          <div className="min-w-0 flex-1">
+            {top && <SurfaceView store={store} surface={top} sendAction={send} />}
+          </div>
           <div className="flex items-center gap-1">
             <Select value={theme} onValueChange={setTheme}>
               <SelectTrigger size="sm" className="w-24">
@@ -118,7 +136,12 @@ export function App({ store, channel, disconnected }: { store: SurfaceStore; cha
                 ))}
               </SelectContent>
             </Select>
-            <Button variant="ghost" size="icon-sm" aria-label="Dark mode" onClick={() => setDark(!dark)}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Dark mode"
+              onClick={() => setDark(!dark)}
+            >
               {dark ? <Sun /> : <Moon />}
             </Button>
           </div>

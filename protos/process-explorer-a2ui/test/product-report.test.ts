@@ -6,11 +6,19 @@ import { describe, test } from "vitest";
 import { loadProcess, runToEnd, uiLayerOf } from "../src/core/engine/load";
 import type { ProcessEngine, Run } from "../src/core/engine/runtime";
 import { productReport } from "../src-processes/product-report";
-import { templateIssues, unsupportedSentences, verifyCitations } from "../src-processes/product-report/handlers/actions";
-import { reportMarkdown, reportToPortableText } from "../src-processes/product-report/portable-text";
+import {
+  templateIssues,
+  unsupportedSentences,
+  verifyCitations,
+} from "../src-processes/product-report/handlers/actions";
+import {
+  reportMarkdown,
+  reportToPortableText,
+} from "../src-processes/product-report/portable-text";
 import type { World } from "../src-processes/product-report/world";
 
-const events = (run?: Run) => run!.log.filter((l) => l.kind === "event").map((l) => l.proposal!.event);
+const events = (run?: Run) =>
+  run!.log.filter((l) => l.kind === "event").map((l) => l.proposal!.event);
 
 /** The run's world, typed. */
 const world = (e: ProcessEngine) => e.world as World;
@@ -26,15 +34,32 @@ async function waitFor(predicate: () => unknown, what: string, ms = 2000) {
 describe("full runs on fake services", () => {
   test("L0: five stages, requirements assumed, A11y shipped as a gap", async () => {
     const e = await runToEnd(productReport, { level: 0 });
-    assert.deepEqual(events(e.root), ["examplesAnalysed", "templateReady", "sourcesMapped", "dataExtracted", "reportDelivered"]);
+    assert.deepEqual(events(e.root), [
+      "examplesAnalysed",
+      "templateReady",
+      "sourcesMapped",
+      "dataExtracted",
+      "reportDelivered",
+    ]);
     assert.ok(world(e).requirements.every((r) => r.assumed));
-    assert.deepEqual(world(e).toc.find((p) => p.id === "a11y")!.gaps, ["A11y policy", "WCAG classification"]);
+    assert.deepEqual(world(e).toc.find((p) => p.id === "a11y")!.gaps, [
+      "A11y policy",
+      "WCAG classification",
+    ]);
   });
 
   test("L1: template and citation loops; refinement stops at the pass limit", async () => {
     const e = await runToEnd(productReport, { level: 1 });
     const ev = events(e.root);
-    assert.deepEqual(ev.slice(0, 7), ["examplesFound", "examplesRead", "examplesAnalysed", "templateDrafted", "templateInvalid", "templateDrafted", "templateReady"]);
+    assert.deepEqual(ev.slice(0, 7), [
+      "examplesFound",
+      "examplesRead",
+      "examplesAnalysed",
+      "templateDrafted",
+      "templateInvalid",
+      "templateDrafted",
+      "templateReady",
+    ]);
     assert.deepEqual(
       ev.filter((x) => /findingsOpen|auditClean/.test(x)),
       ["findingsOpen", "findingsOpen", "auditClean"],
@@ -47,7 +72,15 @@ describe("full runs on fake services", () => {
   test("L2 with the autopilot: workers, every user stop, steering fills the gaps", async () => {
     const e = await runToEnd(productReport, { level: 2, layers: { autopilot: true } });
     const w = world(e);
-    for (const x of ["productAmbiguous", "requirementsSettled", "gapsFound", "retryRequested", "revisionRequested", "reportApproved", "reportDelivered"])
+    for (const x of [
+      "productAmbiguous",
+      "requirementsSettled",
+      "gapsFound",
+      "retryRequested",
+      "revisionRequested",
+      "reportApproved",
+      "reportDelivered",
+    ])
       assert.ok(events(e.root).includes(x), x);
     const workers = (key: string) => [...e.runs.values()].filter((r) => r.config.key === key);
     assert.equal(workers("ExampleAnalysis").length, 3);
@@ -73,7 +106,10 @@ describe("full runs on fake services", () => {
     review.intent("setGuidance", "views", "Rate the product.");
     review.intent("approveTemplate");
     await waitFor(() => e.root!.path.includes("DataAnalysis"), "DataAnalysis");
-    assert.ok(!ui.mounted.some((m) => m.widget.title === "Report template"), "stage widgets leave with their stage");
+    assert.ok(
+      !ui.mounted.some((m) => m.widget.title === "Report template"),
+      "stage widgets leave with their stage",
+    );
     e.stopAll();
   });
 });
@@ -81,14 +117,23 @@ describe("full runs on fake services", () => {
 describe("checks behind the event conditions", () => {
   test("a quote not on its page is a mismatch", () => {
     const facts = [{ field: "Net Growth", cite: ["d", 0, "net Growth of 24.1%"] }] as any;
-    assert.equal(verifyCitations(facts, [{ id: "d", pages: ["net Growth of 23.4%"] }] as any).length, 1);
+    assert.equal(
+      verifyCitations(facts, [{ id: "d", pages: ["net Growth of 23.4%"] }] as any).length,
+      1,
+    );
   });
   test("a sentence without [n] is unsupported; an initial does not end a sentence", () => {
     assert.deepEqual(unsupportedSentences("A [1]. B has none. C [2]."), ["B has none."]);
-    assert.deepEqual(unsupportedSentences("Partner A. Marlow leads [1]. With K. Vos [2], they adopt [3]."), []);
+    assert.deepEqual(
+      unsupportedSentences("Partner A. Marlow leads [1]. With K. Vos [2], they adopt [3]."),
+      [],
+    );
   });
   test("a section without guidance is an issue", () => {
-    assert.deepEqual(templateIssues([{ id: "x", heading: "X", kind: "prose", guidance: "" }] as any), [{ section: "x", missing: ["guidance"] }]);
+    assert.deepEqual(
+      templateIssues([{ id: "x", heading: "X", kind: "prose", guidance: "" }] as any),
+      [{ section: "x", missing: ["guidance"] }],
+    );
   });
 });
 
@@ -136,7 +181,10 @@ describe("report as Portable Text", () => {
     blocks[2].children[3].text = ". It is open to new users.";
     const md = reportMarkdown(blocks, docset);
     assert.match(md, /^# Product IV — product report/);
-    assert.match(md, /The product targets 600m units\[\^1\] with a 2027 release\[\^2\]\. It is open to new users\./);
+    assert.match(
+      md,
+      /The product targets 600m units\[\^1\] with a 2027 release\[\^2\]\. It is open to new users\./,
+    );
     assert.match(md, /\[\^2\]: Product IV — Spec\.pdf, p\. 1: "release 2027"/);
     assert.match(md, /_Not filled: A11y policy_|\*Not filled: A11y policy\*/);
   });

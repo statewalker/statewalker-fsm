@@ -4,7 +4,14 @@
 // stub that only writes to the console.
 
 import { useSyncExternalStore } from "react";
-import { type Data, eventsOf, findNode, instanceOf, type ProcessNode, type Step } from "@/process/model";
+import {
+  type Data,
+  eventsOf,
+  findNode,
+  instanceOf,
+  type ProcessNode,
+  type Step,
+} from "@/process/model";
 
 export type BreakpointKind = "state" | "event";
 
@@ -56,7 +63,10 @@ export function evaluate(expr: string, data: Data): unknown {
 
 export function breakpointHits(step: Step, bp: Breakpoint): boolean {
   if (!bp.enabled) return false;
-  const matches = bp.kind === "event" ? step.event === bp.target : step.entered.some((k) => k.split("#")[0] === bp.target);
+  const matches =
+    bp.kind === "event"
+      ? step.event === bp.target
+      : step.entered.some((k) => k.split("#")[0] === bp.target);
   if (!matches || !bp.condition.trim()) return matches;
   try {
     return Boolean(evaluate(bp.condition, step.data));
@@ -74,7 +84,8 @@ export function stepTarget(trace: Step[], cursor: number, mode: StepMode): numbe
     const d = trace[i].to.length;
     if (mode === "over" && d <= depth) return i;
     // out: the parent of the active leaf has been left
-    if (mode === "out" && (d < depth || trace[i].exited.includes(trace[cursor].to[depth - 2]))) return i;
+    if (mode === "out" && (d < depth || trace[i].exited.includes(trace[cursor].to[depth - 2])))
+      return i;
   }
   return last;
 }
@@ -85,8 +96,18 @@ export function stackAt(root: ProcessNode, trace: Step[], cursor: number): Frame
   return path
     .map((key, depth) => {
       let enteredAt = cursor;
-      while (enteredAt > 0 && !(trace[enteredAt].entered.includes(key) && trace[enteredAt].to[depth] === key)) enteredAt--;
-      return { key, label: findNode(root, key)?.label ?? key, item: instanceOf(key), depth, enteredAt };
+      while (
+        enteredAt > 0 &&
+        !(trace[enteredAt].entered.includes(key) && trace[enteredAt].to[depth] === key)
+      )
+        enteredAt--;
+      return {
+        key,
+        label: findNode(root, key)?.label ?? key,
+        item: instanceOf(key),
+        depth,
+        enteredAt,
+      };
     })
     .reverse();
 }
@@ -109,7 +130,12 @@ export class DebugSession {
       stopReason: "entry",
       breakpoints: [],
       watches: ["product?.name", "sections", "gaps.length"],
-      console: [{ kind: "info", text: `Paused on entry of ${process.label}. Type an expression over the process data.` }],
+      console: [
+        {
+          kind: "info",
+          text: `Paused on entry of ${process.label}. Type an expression over the process data.`,
+        },
+      ],
       skipped: [],
     };
   }
@@ -156,10 +182,18 @@ export class DebugSession {
     const dir = Math.sign(target - cursor);
     for (let i = cursor + dir; dir !== 0 && i !== target + dir; i += dir) {
       const bp = this.hitAt(i);
-      if (bp && i !== target) return this.set({ cursor: i, stopReason: `breakpoint: ${bp.kind} ${bp.target}` });
+      if (bp && i !== target)
+        return this.set({ cursor: i, stopReason: `breakpoint: ${bp.kind} ${bp.target}` });
     }
     const bp = this.hitAt(target);
-    this.set({ cursor: target, stopReason: bp ? `breakpoint: ${bp.kind} ${bp.target}` : target === this.trace.length - 1 ? "end" : reason });
+    this.set({
+      cursor: target,
+      stopReason: bp
+        ? `breakpoint: ${bp.kind} ${bp.target}`
+        : target === this.trace.length - 1
+          ? "end"
+          : reason,
+    });
   }
 
   stepCmd(mode: StepMode) {
@@ -212,30 +246,51 @@ export class DebugSession {
   toggleBreakpoint = (kind: BreakpointKind, target: string) => {
     const bp = this.findBreakpoint(kind, target);
     this.set({
-      breakpoints: bp ? this.state.breakpoints.filter((b) => b !== bp) : [...this.state.breakpoints, { id: `bp${++ids}`, kind, target, condition: "", enabled: true }],
+      breakpoints: bp
+        ? this.state.breakpoints.filter((b) => b !== bp)
+        : [
+            ...this.state.breakpoints,
+            { id: `bp${++ids}`, kind, target, condition: "", enabled: true },
+          ],
     });
   };
   updateBreakpoint = (id: string, patch: Partial<Pick<Breakpoint, "condition" | "enabled">>) => {
-    this.set({ breakpoints: this.state.breakpoints.map((b) => (b.id === id ? { ...b, ...patch } : b)) });
+    this.set({
+      breakpoints: this.state.breakpoints.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+    });
   };
-  removeBreakpoint = (id: string) => this.set({ breakpoints: this.state.breakpoints.filter((b) => b.id !== id) });
+  removeBreakpoint = (id: string) =>
+    this.set({ breakpoints: this.state.breakpoints.filter((b) => b.id !== id) });
 
   // ── watches, console, selection ──
-  addWatch = (expr: string) => expr.trim() && this.set({ watches: [...this.state.watches, expr.trim()] });
+  addWatch = (expr: string) =>
+    expr.trim() && this.set({ watches: [...this.state.watches, expr.trim()] });
   removeWatch = (i: number) => this.set({ watches: this.state.watches.filter((_, j) => j !== i) });
   eval = (expr: string) => {
     if (!expr.trim()) return;
     const r = this.watchValue(expr);
-    this.log({ kind: "input", text: expr }, r.error ? { kind: "error", text: r.error } : { kind: "output", text: JSON.stringify(r.value, null, 2) ?? "undefined" });
+    this.log(
+      { kind: "input", text: expr },
+      r.error
+        ? { kind: "error", text: r.error }
+        : { kind: "output", text: JSON.stringify(r.value, null, 2) ?? "undefined" },
+    );
   };
   clearConsole = () => this.set({ console: [] });
   select = (key: string | undefined) => this.set({ selected: key });
 
   // ── stubs: would change the run ──
-  sendEvent = (event: string) => this.log({ kind: "stub", text: `[stub] send "${event}" to ${this.step.to.at(-1) ?? "(finished)"}` });
-  moveToken = (key: string) => this.log({ kind: "stub", text: `[stub] move the active state to ${key}` });
+  sendEvent = (event: string) =>
+    this.log({
+      kind: "stub",
+      text: `[stub] send "${event}" to ${this.step.to.at(-1) ?? "(finished)"}`,
+    });
+  moveToken = (key: string) =>
+    this.log({ kind: "stub", text: `[stub] move the active state to ${key}` });
   toggleSkip = (i: number) => {
-    const skipped = this.state.skipped.includes(i) ? this.state.skipped.filter((j) => j !== i) : [...this.state.skipped, i];
+    const skipped = this.state.skipped.includes(i)
+      ? this.state.skipped.filter((j) => j !== i)
+      : [...this.state.skipped, i];
     this.set({ skipped });
     this.log({ kind: "stub", text: `[stub] replay without steps [${skipped.join(", ")}]` });
   };

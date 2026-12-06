@@ -9,10 +9,22 @@
 
 import type { Run } from "@/multi/model";
 import type { ProcessNode } from "@/process/model";
-import { createActionsLayer, createAutopilotLayer, createTriggersLayer, createUiLayer } from "../../../process-explorer-a2ui/src/core/engine/layers.ts";
-import { type Run as EngineRun, type Layer, ProcessEngine } from "../../../process-explorer-a2ui/src/core/engine/runtime.ts";
+import {
+  createActionsLayer,
+  createAutopilotLayer,
+  createTriggersLayer,
+  createUiLayer,
+} from "../../../process-explorer-a2ui/src/core/engine/layers.ts";
+import {
+  type Run as EngineRun,
+  type Layer,
+  ProcessEngine,
+} from "../../../process-explorer-a2ui/src/core/engine/runtime.ts";
 import type { ProcessPackage } from "../../../process-explorer-a2ui/src/core/engine/types.ts";
-import { createReplayLayer, Recorder } from "../../../process-explorer-a2ui/src/core/recording/recorder.ts";
+import {
+  createReplayLayer,
+  Recorder,
+} from "../../../process-explorer-a2ui/src/core/recording/recorder.ts";
 import { type LogLine, RunBuilder } from "./log";
 
 export interface ExecutionOptions {
@@ -53,18 +65,38 @@ export class Execution {
     const { pkg, level, pace, replay } = options;
     const h = pkg.handlers;
     const config = pkg.levels[level];
-    this.builder = new RunBuilder(`exec:${options.name}`, `${replay ? "Re-run" : "Execution"} · ${options.name}`, options.defs, config.root.key);
+    this.builder = new RunBuilder(
+      `exec:${options.name}`,
+      `${replay ? "Re-run" : "Execution"} · ${options.name}`,
+      options.defs,
+      config.root.key,
+    );
     const uiLayer = createUiLayer({ ui: h.ui, intents: h.intents });
     uiLayer.enabled = options.ui ?? false;
     const layers: Layer[] = [
-      createActionsLayer(h.actions(pkg.createServices({ delay: (units: number) => sleep(pace * units) }))),
+      createActionsLayer(
+        h.actions(pkg.createServices({ delay: (units: number) => sleep(pace * units) })),
+      ),
       createTriggersLayer(h.triggers),
       uiLayer,
-      createAutopilotLayer({ script: h.autopilot, intents: h.intents, delay: () => sleep(pace * 3), enabled: options.autopilot && !replay }),
+      createAutopilotLayer({
+        script: h.autopilot,
+        intents: h.intents,
+        delay: () => sleep(pace * 3),
+        enabled: options.autopilot && !replay,
+      }),
     ];
     this.engine = new ProcessEngine({ level: config, layers });
     this.recorder = new Recorder(this.engine, { onCommit: (run) => this.committed(run) });
-    if (replay) layers.push(createReplayLayer({ recorder: this.recorder, lines: replay.lines, intents: h.intents, delay: () => sleep(pace * 3) }));
+    if (replay)
+      layers.push(
+        createReplayLayer({
+          recorder: this.recorder,
+          lines: replay.lines,
+          intents: h.intents,
+          delay: () => sleep(pace * 3),
+        }),
+      );
     this.recorder.onLine((line) => {
       this.builder.add(line);
       this.changedSoon();
@@ -78,7 +110,17 @@ export class Execution {
     });
     // loaded as a debugger loads a program: paused, the start held until Continue or Step
     this.engine.pause();
-    this.recorder.start({ package: options.pkgKey, level, levelId: config.id, title: `${pkg.title} · ${config.name}`, pace, replayOf: replay?.name }, pkg.newWorld());
+    this.recorder.start(
+      {
+        package: options.pkgKey,
+        level,
+        levelId: config.id,
+        title: `${pkg.title} · ${config.name}`,
+        pace,
+        replayOf: replay?.name,
+      },
+      pkg.newWorld(),
+    );
   }
 
   get run(): Run {
@@ -129,7 +171,9 @@ export class Execution {
   /** Let one event through: the oldest held one, else the next any run proposes. */
   stepOne = () => {
     const runs = [...this.engine.runs.values()].filter((r) => r.status === "running");
-    const held = runs.filter((r) => r.pending.length).sort((a, b) => a.pending[0].at - b.pending[0].at)[0];
+    const held = runs
+      .filter((r) => r.pending.length)
+      .sort((a, b) => a.pending[0].at - b.pending[0].at)[0];
     if (held) held.step();
     else {
       this.stepRequested = true;
@@ -158,7 +202,13 @@ export class Execution {
 
   /** Events proposed and held by the paused engine. */
   held(): Held[] {
-    return [...this.engine.runs.values()].flatMap((r) => r.pending.map((p) => ({ instance: this.recorder.idOf(r) ?? r.id, event: p.event || "start", by: p.by })));
+    return [...this.engine.runs.values()].flatMap((r) =>
+      r.pending.map((p) => ({
+        instance: this.recorder.idOf(r) ?? r.id,
+        event: p.event || "start",
+        by: p.by,
+      })),
+    );
   }
   /** The engine run behind an instance id. */
   engineRun(instance: string): EngineRun | undefined {

@@ -4,7 +4,10 @@
 
 import type { Run } from "@/multi/model";
 import type { Change, Data, ProcessNode } from "@/process/model";
-import type { InstanceLine, LogLine } from "../../../process-explorer-a2ui/src/core/recording/log.ts";
+import type {
+  InstanceLine,
+  LogLine,
+} from "../../../process-explorer-a2ui/src/core/recording/log.ts";
 
 export {
   type ActionLine,
@@ -25,17 +28,36 @@ export class RunBuilder {
   private spawned: string[] = [];
 
   constructor(id: string, label: string, defs: Record<string, ProcessNode>, root: string) {
-    this.run = { id, label, defs, root, instances: {}, steps: [], initial: { paths: {}, data: {} }, snapshots: [], duration: 0 };
+    this.run = {
+      id,
+      label,
+      defs,
+      root,
+      instances: {},
+      steps: [],
+      initial: { paths: {}, data: {} },
+      snapshots: [],
+      duration: 0,
+    };
   }
 
   add(line: LogLine) {
     const { run } = this;
     if (line.type === "instance") {
       const at = run.steps.length;
-      run.instances[line.id] = { id: line.id, def: line.def, item: line.item, parent: line.parent, spawnedIn: line.spawnedIn, spawnedAt: at, endedAt: at };
+      run.instances[line.id] = {
+        id: line.id,
+        def: line.def,
+        item: line.item,
+        parent: line.parent,
+        spawnedIn: line.spawnedIn,
+        spawnedAt: at,
+        endedAt: at,
+      };
       this.paths[line.id] = [];
       this.data[line.id] = line.data;
-      if (line.id === run.root) run.initial = { paths: { [line.id]: [] }, data: { [line.id]: line.data } };
+      if (line.id === run.root)
+        run.initial = { paths: { [line.id]: [] }, data: { [line.id]: line.data } };
       else this.spawned.push(line.id);
     }
     if (line.type !== "step") return;
@@ -54,7 +76,12 @@ export class RunBuilder {
     this.data[line.instance] = after;
     run.instances[line.instance].endedAt = index;
     run.snapshots.push({ paths: { ...this.paths }, data: { ...this.data } });
-    const actor = line.by === "autopilot" || line.by === "debugger" ? "user" : line.by === "actions" ? "tool" : "system";
+    const actor =
+      line.by === "autopilot" || line.by === "debugger"
+        ? "user"
+        : line.by === "actions"
+          ? "tool"
+          : "system";
     run.steps.push({
       index,
       at: line.at,
@@ -75,7 +102,12 @@ export class RunBuilder {
 }
 
 /** The run a saved log describes, for the debugger. */
-export function runFromLog(id: string, label: string, defs: Record<string, ProcessNode>, lines: LogLine[]): Run {
+export function runFromLog(
+  id: string,
+  label: string,
+  defs: Record<string, ProcessNode>,
+  lines: LogLine[],
+): Run {
   const root = lines.find((l): l is InstanceLine => l.type === "instance" && !l.parent)?.id ?? "";
   const b = new RunBuilder(id, label, defs, root);
   for (const l of lines) b.add(l);

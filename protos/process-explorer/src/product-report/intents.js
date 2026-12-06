@@ -9,7 +9,12 @@ import { wordCount } from "./portable-text.js";
 const ok = (facts) => ({ facts });
 const section = (w, id) => w.template.sections.find((s) => s.id === id);
 const part = (w, id) => w.toc.find((p) => p.id === id);
-const match = (list, text, name = (x) => x.heading) => list.find((x) => x.id === text.trim().toLowerCase() || name(x).toLowerCase().includes(text.trim().toLowerCase()));
+const match = (list, text, name = (x) => x.heading) =>
+  list.find(
+    (x) =>
+      x.id === text.trim().toLowerCase() ||
+      name(x).toLowerCase().includes(text.trim().toLowerCase()),
+  );
 
 export const intents = {
   // ── ReviewTemplate ──
@@ -28,7 +33,11 @@ export const intents = {
   },
   approveTemplate(w) {
     w.template.approved = true;
-    return ok({ sections: w.template.sections.length, "open issues": w.template.issues.length, dropped: (w.template.dropped ?? []).join(", ") || "none" });
+    return ok({
+      sections: w.template.sections.length,
+      "open issues": w.template.issues.length,
+      dropped: (w.template.dropped ?? []).join(", ") || "none",
+    });
   },
   requestRedraft(w, note) {
     if (note) w.template.notes.push(note);
@@ -37,14 +46,18 @@ export const intents = {
 
   // ── Requirements ──
   answer(w, id, value) {
-    Object.assign(w.requirements.find((r) => r.id === id), { answer: value, assumed: false });
+    Object.assign(
+      w.requirements.find((r) => r.id === id),
+      { answer: value, assumed: false },
+    );
   },
   acceptSuggestion(w, id) {
     const r = w.requirements.find((x) => x.id === id);
     Object.assign(r, { answer: r.suggested, assumed: true });
   },
   acceptAllSuggestions(w) {
-    for (const r of w.requirements) if (!r.answer) Object.assign(r, { answer: r.suggested, assumed: true });
+    for (const r of w.requirements)
+      if (!r.answer) Object.assign(r, { answer: r.suggested, assumed: true });
   },
   settleRequirements(w) {
     const open = w.requirements.filter((r) => !r.answer);
@@ -59,7 +72,9 @@ export const intents = {
   // ── ConfirmToc ──
   toggleSource(w, partId, docId) {
     const p = part(w, partId);
-    p.sources = p.sources.includes(docId) ? p.sources.filter((d) => d !== docId) : [...p.sources, docId];
+    p.sources = p.sources.includes(docId)
+      ? p.sources.filter((d) => d !== docId)
+      : [...p.sources, docId];
   },
   dropPart(w, partId) {
     w.toc = w.toc.filter((p) => p.id !== partId);
@@ -79,7 +94,13 @@ export const intents = {
     return ok(Object.fromEntries(hinted.map((p) => [p.id, `look in ${p.hints.join(", ")}`])));
   },
   acceptGaps(w) {
-    return ok({ "accepted gaps": w.toc.filter((p) => p.gaps.length).map((p) => `${p.id} (${p.gaps.join(", ")})`).join("; ") || "none" });
+    return ok({
+      "accepted gaps":
+        w.toc
+          .filter((p) => p.gaps.length)
+          .map((p) => `${p.id} (${p.gaps.join(", ")})`)
+          .join("; ") || "none",
+    });
   },
 
   // ── ReviewReport ──

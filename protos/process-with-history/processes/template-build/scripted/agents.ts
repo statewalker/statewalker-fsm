@@ -42,7 +42,9 @@ export function describeMarkdown(file: string, text: string): ExampleDescription
     if (!current) return;
     const body = current.body.join("\n").trim();
     const fieldLines = current.body.filter((l) => /^\s*[-*]\s+\*\*[^*]+:\*\*/.test(l));
-    const fields = fieldLines.map((l) => (l.match(/\*\*([^*]+):\*\*/) as RegExpMatchArray)[1].trim());
+    const fields = fieldLines.map((l) =>
+      (l.match(/\*\*([^*]+):\*\*/) as RegExpMatchArray)[1].trim(),
+    );
     const r = body.match(/\*\*Rating:\*\*\s*([^(\n]+?)\s*(?:\(Scale:\s*([^)]+)\))?\s*$/m);
     const kind: OutlineEntry["kind"] = r ? "views" : fieldLines.length >= 2 ? "infobox" : "prose";
     if (r)
@@ -53,7 +55,9 @@ export function describeMarkdown(file: string, text: string): ExampleDescription
           .map((s) => s.trim())
           .filter(Boolean),
       };
-    const prose = body.replace(/^\s*[-*]\s+\*\*[^*]+:\*\*.*$/gm, "").replace(/\*\*Rating:\*\*.*$/m, "");
+    const prose = body
+      .replace(/^\s*[-*]\s+\*\*[^*]+:\*\*.*$/gm, "")
+      .replace(/\*\*Rating:\*\*.*$/m, "");
     const sentences = prose
       .split(/(?<=[.!?])\s+/)
       .map((s) => s.trim())
@@ -76,7 +80,9 @@ export function describeMarkdown(file: string, text: string): ExampleDescription
     } else current?.body.push(line);
   }
   flush();
-  const voice = /\b(we|our)\b/i.test(text) ? "first person plural (the house speaks as 'we'), formal" : "third person, formal";
+  const voice = /\b(we|our)\b/i.test(text)
+    ? "first person plural (the house speaks as 'we'), formal"
+    : "third person, formal";
   return { file, title, language: "en", outline, rating, voice };
 }
 
@@ -99,7 +105,11 @@ export function slug(heading: string): string {
     .replace(/^_|_$/g, "");
 }
 
-export function inferStructure(descriptions: ExampleDescription[], answers: Record<string, unknown>, faults: ScriptedFaults = {}) {
+export function inferStructure(
+  descriptions: ExampleDescription[],
+  answers: Record<string, unknown>,
+  faults: ScriptedFaults = {},
+) {
   const n = descriptions.length;
   type Seen = { entry: OutlineEntry; files: string[]; order: number };
   const seen = new Map<string, Seen>();
@@ -129,7 +139,10 @@ export function inferStructure(descriptions: ExampleDescription[], answers: Reco
   const questions: Structure["questions"] = [];
   const sections: StructureSection[] = [];
   const infoBoxes: Structure["infoBoxes"] = [];
-  if (n === 1) notes.push(`- [SINGLE-SOURCE] One example (${descriptions[0].file}): every element is that document's.`);
+  if (n === 1)
+    notes.push(
+      `- [SINGLE-SOURCE] One example (${descriptions[0].file}): every element is that document's.`,
+    );
   for (const [id, s] of [...seen.entries()].sort((a, b) => a[1].order - b[1].order)) {
     const files = s.files;
     if (files.length < n) {
@@ -159,7 +172,9 @@ export function inferStructure(descriptions: ExampleDescription[], answers: Reco
     const views = s.entry.kind === "views";
     const phase = views ? "analysis" : s.entry.judgement ? "both" : "retrieval";
     if (!views)
-      notes.push(`- [PHASE:${id}] ${phase}: ${s.entry.judgement ? "an example judges or compares there" : "description throughout"}.`);
+      notes.push(
+        `- [PHASE:${id}] ${phase}: ${s.entry.judgement ? "an example judges or compares there" : "description throughout"}.`,
+      );
     sections.push({
       id,
       heading: s.entry.heading,
@@ -196,7 +211,10 @@ export function templateFromStructure(s: Structure): TemplateJson {
   return {
     name: s.name,
     language: s.language,
-    layout: { mode: s.layout, flow: [...s.infoBoxes.map((b) => b.id), ...s.sections.map((x) => x.id)] },
+    layout: {
+      mode: s.layout,
+      flow: [...s.infoBoxes.map((b) => b.id), ...s.sections.map((x) => x.id)],
+    },
     sections: Object.fromEntries(
       s.sections.map((x) => [
         x.id,
@@ -205,18 +223,32 @@ export function templateFromStructure(s: Structure): TemplateJson {
           type: x.type,
           phase: x.phase,
           guidance: x.guidance,
-          ...(x.analysisGuidance ? { analysis: { guidance: x.analysisGuidance, max_words: Math.max(30, Math.round(x.words / 3)) } } : {}),
+          ...(x.analysisGuidance
+            ? {
+                analysis: {
+                  guidance: x.analysisGuidance,
+                  max_words: Math.max(30, Math.round(x.words / 3)),
+                },
+              }
+            : {}),
           length: { words: x.words },
         },
       ]),
     ),
-    info_boxes: Object.fromEntries(s.infoBoxes.map((b) => [b.id, { title: b.title, fields: b.fields }])),
+    info_boxes: Object.fromEntries(
+      s.infoBoxes.map((b) => [b.id, { title: b.title, fields: b.fields }]),
+    ),
     rating: s.rating,
     labels: { date: "Date", sources: "Sources" },
   };
 }
 
-export function styleGuideMarkdown(t: TemplateJson, s: Structure, voice: string, deskRules?: string): string {
+export function styleGuideMarkdown(
+  t: TemplateJson,
+  s: Structure,
+  voice: string,
+  deskRules?: string,
+): string {
   const out = [
     `# Style guide — ${t.name}`,
     "",
@@ -240,18 +272,28 @@ export function styleGuideMarkdown(t: TemplateJson, s: Structure, voice: string,
   out.push("## Must-include checklists", "");
   for (const x of s.sections) {
     out.push(`### ${x.heading}`, "");
-    for (const f of x.facts.length ? x.facts : ["the facts the examples give here"]) out.push(`- ${f}`);
+    for (const f of x.facts.length ? x.facts : ["the facts the examples give here"])
+      out.push(`- ${f}`);
     out.push("");
-    if (x.analysisGuidance && x.type === "prose") out.push(`### ${x.heading} (analysis)`, "", `- ${x.analysisGuidance}`, "");
+    if (x.analysisGuidance && x.type === "prose")
+      out.push(`### ${x.heading} (analysis)`, "", `- ${x.analysisGuidance}`, "");
   }
-  if (deskRules) out.push("## Desk rules", "", "The rules in `desk_rules.md` win where this guide differs.", "");
+  if (deskRules)
+    out.push("## Desk rules", "", "The rules in `desk_rules.md` win where this guide differs.", "");
   return `${out.join("\n").trimEnd()}\n`;
 }
 
 export function contentSchemaMarkdown(t: TemplateJson): string {
   const example = {
-    sections: Object.fromEntries(Object.keys(t.sections).map((id) => [id, { text: "…", sources: ["<document>#p<page>"] }])),
-    info_boxes: Object.fromEntries(Object.entries(t.info_boxes).map(([id, b]) => [id, Object.fromEntries(b.fields.map((f) => [f, "…"]))])),
+    sections: Object.fromEntries(
+      Object.keys(t.sections).map((id) => [id, { text: "…", sources: ["<document>#p<page>"] }]),
+    ),
+    info_boxes: Object.fromEntries(
+      Object.entries(t.info_boxes).map(([id, b]) => [
+        id,
+        Object.fromEntries(b.fields.map((f) => [f, "…"])),
+      ]),
+    ),
     ...(t.rating ? { rating: t.rating.scale[0] } : {}),
   };
   return [
@@ -271,7 +313,10 @@ export function contentSchemaMarkdown(t: TemplateJson): string {
 function writeNotes(ctx: ProcessContext, lines: string[], heading: string) {
   const previous = ctx.files.readText(P.notes);
   const block = [`## ${heading}`, "", ...lines, ""].join("\n");
-  ctx.files.writeText(P.notes, previous ? `${previous.trimEnd()}\n\n${block}` : `# Derivation notes\n\n${block}`);
+  ctx.files.writeText(
+    P.notes,
+    previous ? `${previous.trimEnd()}\n\n${block}` : `# Derivation notes\n\n${block}`,
+  );
 }
 
 export function DescribeExamples(ctx: ProcessContext) {
@@ -288,7 +333,11 @@ export function DescribeExamples(ctx: ProcessContext) {
 export function InferStructure(ctx: ProcessContext) {
   const faults = (ctx.vars.faults ?? {}) as ScriptedFaults;
   const answers = ctx.files.readJson<Record<string, unknown>>(P.answers);
-  const { structure, notes } = inferStructure(readDescriptions(ctx.files), answers && !isParseError(answers) ? answers : {}, faults);
+  const { structure, notes } = inferStructure(
+    readDescriptions(ctx.files),
+    answers && !isParseError(answers) ? answers : {},
+    faults,
+  );
   const review = ctx.files.readJson<Review>(P.review);
   if (ctx.event === "revisionRequested" && review && !isParseError(review) && review.feedback)
     notes.push(`- [REVISION] ${review.feedback}`);
@@ -296,7 +345,10 @@ export function InferStructure(ctx: ProcessContext) {
   writeNotes(ctx, notes, `Structure (round ${ctx.visits})`);
   ctx.result = {
     ok: true,
-    data: { status: "done", summary: `${structure.sections.length} sections, ${structure.questions.length} questions` },
+    data: {
+      status: "done",
+      summary: `${structure.sections.length} sections, ${structure.questions.length} questions`,
+    },
   };
 }
 
@@ -313,12 +365,18 @@ export function WriteStyleGuide(ctx: ProcessContext) {
   const t = ctx.files.readJson<TemplateJson>(P.template) as TemplateJson;
   const s = ctx.files.readJson<Structure>(P.structure) as Structure;
   const voice = readDescriptions(ctx.files)[0]?.voice ?? "formal";
-  ctx.files.writeText(P.styleGuide, styleGuideMarkdown(t, s, voice, ctx.files.readText(P.deskRules)));
+  ctx.files.writeText(
+    P.styleGuide,
+    styleGuideMarkdown(t, s, voice, ctx.files.readText(P.deskRules)),
+  );
   ctx.result = { ok: true, data: { status: "done" } };
 }
 
 export function WriteContentSchema(ctx: ProcessContext) {
-  ctx.files.writeText(P.contentSchema, contentSchemaMarkdown(ctx.files.readJson<TemplateJson>(P.template) as TemplateJson));
+  ctx.files.writeText(
+    P.contentSchema,
+    contentSchemaMarkdown(ctx.files.readJson<TemplateJson>(P.template) as TemplateJson),
+  );
   ctx.result = { ok: true, data: { status: "done" } };
 }
 

@@ -15,7 +15,9 @@ export async function* runGate({ files }: ProcessContext) {
     return;
   }
   const reason = a.failures.map((f) => `[${f.group}] ${f.message}`).join("; ");
-  yield a.attempts >= MAX_GATE_ATTEMPTS ? { event: "gateExhausted", reason } : { event: "gateFailed", reason };
+  yield a.attempts >= MAX_GATE_ATTEMPTS
+    ? { event: "gateExhausted", reason }
+    : { event: "gateFailed", reason };
 }
 
 export async function* repairPackage({ changes }: ProcessContext) {
@@ -26,10 +28,19 @@ export async function* repairPackage({ changes }: ProcessContext) {
 
 export async function* review({ files, changes }: ProcessContext) {
   const r = files.readJson<Review>(P.review);
-  if (!r || isParseError(r) || !written(changes, P.review)) yield { event: "failed", reason: "no review decision recorded" };
+  if (!r || isParseError(r) || !written(changes, P.review))
+    yield { event: "failed", reason: "no review decision recorded" };
   else if (r.decision === "approve") yield { event: "approved", reason: r.reviewer };
-  else if (r.decision === "revise" && r.revisions <= 2) yield { event: "revisionRequested", reason: r.feedback };
-  else yield { event: "failed", reason: r.decision === "revise" ? "more than two revisions asked" : `unknown decision "${r.decision}"` };
+  else if (r.decision === "revise" && r.revisions <= 2)
+    yield { event: "revisionRequested", reason: r.feedback };
+  else
+    yield {
+      event: "failed",
+      reason:
+        r.decision === "revise"
+          ? "more than two revisions asked"
+          : `unknown decision "${r.decision}"`,
+    };
 }
 
 export async function* handover({ files, changes }: ProcessContext) {

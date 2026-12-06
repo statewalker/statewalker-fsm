@@ -13,8 +13,11 @@ export const AGGREGATIONS = ["sum", "avg", "min", "max"] as const;
 export type Aggregation = (typeof AGGREGATIONS)[number];
 
 export function parseExpr(source: string): Expr {
-  const tokens = [...source.matchAll(/\s*(\d+(?:\.\d+)?|[A-Za-z_]\w*|[-+*/()])/gy)].map((m) => m[1]);
-  if (tokens.join("").length !== source.replace(/\s+/g, "").length) throw new Error(`unexpected character in "${source}"`);
+  const tokens = [...source.matchAll(/\s*(\d+(?:\.\d+)?|[A-Za-z_]\w*|[-+*/()])/gy)].map(
+    (m) => m[1],
+  );
+  if (tokens.join("").length !== source.replace(/\s+/g, "").length)
+    throw new Error(`unexpected character in "${source}"`);
   let i = 0;
   const peek = () => tokens[i];
   const next = () => tokens[i++];
@@ -33,7 +36,8 @@ export function parseExpr(source: string): Expr {
     if (/^\d/.test(t)) return { kind: "num", value: Number(t) };
     if (/^[A-Za-z_]/.test(t)) {
       if (peek() === "(") {
-        if (!(AGGREGATIONS as readonly string[]).includes(t)) throw new Error(`unknown function "${t}" in "${source}"`);
+        if (!(AGGREGATIONS as readonly string[]).includes(t))
+          throw new Error(`unknown function "${t}" in "${source}"`);
         next();
         const arg = additive();
         expect(")");
@@ -45,12 +49,14 @@ export function parseExpr(source: string): Expr {
   };
   const multiplicative = (): Expr => {
     let left = primary();
-    while (peek() === "*" || peek() === "/") left = { kind: "bin", op: next() as "*" | "/", left, right: primary() };
+    while (peek() === "*" || peek() === "/")
+      left = { kind: "bin", op: next() as "*" | "/", left, right: primary() };
     return left;
   };
   const additive = (): Expr => {
     let left = multiplicative();
-    while (peek() === "+" || peek() === "-") left = { kind: "bin", op: next() as "+" | "-", left, right: multiplicative() };
+    while (peek() === "+" || peek() === "-")
+      left = { kind: "bin", op: next() as "+" | "-", left, right: multiplicative() };
     return left;
   };
   const tree = additive();
@@ -59,7 +65,11 @@ export function parseExpr(source: string): Expr {
 }
 
 /** Identifiers used inside aggregations (row-level) and outside them (scalar-level). */
-export function identifiers(e: Expr, inAgg = false, out = { row: new Set<string>(), scalar: new Set<string>() }) {
+export function identifiers(
+  e: Expr,
+  inAgg = false,
+  out = { row: new Set<string>(), scalar: new Set<string>() },
+) {
   if (e.kind === "id") (inAgg ? out.row : out.scalar).add(e.name);
   else if (e.kind === "neg") identifiers(e.arg, inAgg, out);
   else if (e.kind === "bin") {
@@ -94,7 +104,9 @@ export function evaluate(e: Expr, env: Env): number | null {
     }
     case "agg": {
       if (!env.rows) throw new Error(`${e.fn}() needs a table`);
-      const values = env.rows.map((row) => evaluate(e.arg, row)).filter((v): v is number => v !== null);
+      const values = env.rows
+        .map((row) => evaluate(e.arg, row))
+        .filter((v): v is number => v !== null);
       if (!values.length) return null;
       if (e.fn === "sum") return values.reduce((a, b) => a + b, 0);
       if (e.fn === "avg") return values.reduce((a, b) => a + b, 0) / values.length;

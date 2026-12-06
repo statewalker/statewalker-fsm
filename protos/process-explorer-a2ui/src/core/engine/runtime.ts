@@ -41,14 +41,18 @@ export const humanize = (key?: string) =>
 /** A state's label: its `label`, else words of its key. */
 export const stateLabel = (config?: StateConfig) => config?.label ?? humanize(config?.key);
 
-const labelIndex = new WeakMap<StateConfig, { states: Map<string, string>; events: Map<string, string> }>();
+const labelIndex = new WeakMap<
+  StateConfig,
+  { states: Map<string, string>; events: Map<string, string> }
+>();
 function indexOf(root: StateConfig) {
   const known = labelIndex.get(root);
   if (known) return known;
   const index = { states: new Map<string, string>(), events: new Map<string, string>() };
   const walk = (c: StateConfig) => {
     index.states.set(c.key, stateLabel(c));
-    for (const [event, info] of Object.entries(c.events ?? {})) if (info.label) index.events.set(event, info.label);
+    for (const [event, info] of Object.entries(c.events ?? {}))
+      if (info.label) index.events.set(event, info.label);
     for (const child of c.states ?? []) walk(child);
   };
   walk(root);
@@ -57,13 +61,18 @@ function indexOf(root: StateConfig) {
 }
 
 /** Label of the state `key` anywhere in `root` ("" → "end"). */
-export const stateLabelOf = (root: StateConfig, key?: string) => (key ? (indexOf(root).states.get(key) ?? humanize(key)) : "end");
+export const stateLabelOf = (root: StateConfig, key?: string) =>
+  key ? (indexOf(root).states.get(key) ?? humanize(key)) : "end";
 
 /** Label of `event` in `root`: the `label` of its event record, else words of its key. */
-export const eventLabelOf = (root: StateConfig, event: string) => (event ? (indexOf(root).events.get(event) ?? humanize(event)) : "Start");
+export const eventLabelOf = (root: StateConfig, event: string) =>
+  event ? (indexOf(root).events.get(event) ?? humanize(event)) : "Start";
 
 /** The condition record of `event` leaving a state (looked up in its leaves when composite). */
-export function findEventInfo(config: StateConfig | undefined, event: string): EventInfo | undefined {
+export function findEventInfo(
+  config: StateConfig | undefined,
+  event: string,
+): EventInfo | undefined {
   if (!config) return undefined;
   if (config.events?.[event]) return config.events[event];
   for (const child of config.states ?? []) {
@@ -109,7 +118,11 @@ export function availableTransitions(root: StateConfig, path: string[]): Resolve
 }
 
 /** The chain of transitions `event` fires from `path`: inner rule first, then each bubble. */
-export function resolveChain(root: StateConfig, path: string[], event: string): Resolved | undefined {
+export function resolveChain(
+  root: StateConfig,
+  path: string[],
+  event: string,
+): Resolved | undefined {
   const chain: ChainStep[] = [];
   for (let level = path.length - 1; level >= 1; level--) {
     const parentPath = path.slice(0, level);
@@ -126,7 +139,13 @@ export function resolveChain(root: StateConfig, path: string[], event: string): 
       continue; // the leaf ignores it: keep looking upward
     }
     const [from, , to] = rule;
-    chain.push({ parentPath, from: from === "*" ? key : from, event, to, info: findEventInfo(configAt(root, [...parentPath, key]), event) });
+    chain.push({
+      parentPath,
+      from: from === "*" ? key : from,
+      event,
+      to,
+      info: findEventInfo(configAt(root, [...parentPath, key]), event),
+    });
     if (to !== "") break;
   }
   if (!chain.length) return undefined;
@@ -220,7 +239,13 @@ export class ProcessEngine {
     for (const run of this.runs.values()) run.stop();
   }
 
-  createRun(opts: { config: StateConfig; label: string; parent?: Run; parentState?: string; item?: unknown }) {
+  createRun(opts: {
+    config: StateConfig;
+    label: string;
+    parent?: Run;
+    parentState?: string;
+    item?: unknown;
+  }) {
     const run = new Run(this, opts);
     run.debugging = this.paused;
     this.runs.set(run.id, run);
@@ -312,7 +337,16 @@ export class Run {
   private resolveDone!: (run: Run) => void;
   private fsm?: any;
 
-  constructor(explorer: ProcessEngine, opts: { config: StateConfig; label: string; parent?: Run; parentState?: string; item?: unknown }) {
+  constructor(
+    explorer: ProcessEngine,
+    opts: {
+      config: StateConfig;
+      label: string;
+      parent?: Run;
+      parentState?: string;
+      item?: unknown;
+    },
+  ) {
     this.explorer = explorer;
     this.config = opts.config;
     this.label = opts.label;
@@ -343,14 +377,32 @@ export class Run {
       state.onEnter(() => this.enter(state));
       state.onExit(() => this.exit(state));
     });
-    this.fsm.onStateError((state: any, error: any) => this.note("error", `${state.key}: ${error?.message ?? error}`));
+    this.fsm.onStateError((state: any, error: any) =>
+      this.note("error", `${state.key}: ${error?.message ?? error}`),
+    );
     // Entering the first state is the run's first event: held like any other in debug mode, so a
     // process loaded paused has run nothing yet. Its step is the root's initial transition (the
     // arrow a chart draws into the first state).
     const initial = this.config.transitions?.find(([from]) => from === "") ?? ["", "", ""];
     const info = { source: "engine", label: "Start", condition: "the process is started" };
-    const step: ChainStep = { parentPath: [this.config.key], from: "", event: initial[1], to: initial[2], info };
-    const start: Proposal = { id: newId("p"), facts: {}, by: "engine", at: Date.now(), event: "", chain: [step], from: "", to: initial[2], info };
+    const step: ChainStep = {
+      parentPath: [this.config.key],
+      from: "",
+      event: initial[1],
+      to: initial[2],
+      info,
+    };
+    const start: Proposal = {
+      id: newId("p"),
+      facts: {},
+      by: "engine",
+      at: Date.now(),
+      event: "",
+      chain: [step],
+      from: "",
+      to: initial[2],
+      info,
+    };
     if (this.debugging && !this.stepping) {
       this.pending.push(start);
       this.explorer.changed();
@@ -381,7 +433,16 @@ export class Run {
   private enter(state: any) {
     const path: string[] = [];
     for (let s = state; s; s = s.parent) path.unshift(s.key);
-    const entry: Entry = { id: newId("e"), key: state.key, path, config: configAt(this.config, path), active: true, layers: new Map(), signals: [], listeners: new Set() };
+    const entry: Entry = {
+      id: newId("e"),
+      key: state.key,
+      path,
+      config: configAt(this.config, path),
+      active: true,
+      layers: new Map(),
+      signals: [],
+      listeners: new Set(),
+    };
     this.stack.push(entry);
     this.visited.set(state.key, (this.visited.get(state.key) ?? 0) + 1);
     this.note("enter", path.map((k) => this.stateLabel(k)).join(" › "));
@@ -429,13 +490,23 @@ export class Run {
     }
   }
 
-  private adopt(result: any, slot: { controller: AbortController; cleanups: Array<() => void> }, entry: Entry, layer: Layer) {
+  private adopt(
+    result: any,
+    slot: { controller: AbortController; cleanups: Array<() => void> },
+    entry: Entry,
+    layer: Layer,
+  ) {
     if (!result) return;
     if (typeof result === "function") slot.cleanups.push(result);
     else if (typeof result.then === "function")
       result.then(
-        (r: any) => (slot.controller.signal.aborted ? typeof r === "function" && r() : this.adopt(r, slot, entry, layer)),
-        (error: any) => error?.name !== "AbortError" && this.note("error", `${layer.id}/${entry.key}: ${error.message}`),
+        (r: any) =>
+          slot.controller.signal.aborted
+            ? typeof r === "function" && r()
+            : this.adopt(r, slot, entry, layer),
+        (error: any) =>
+          error?.name !== "AbortError" &&
+          this.note("error", `${layer.id}/${entry.key}: ${error.message}`),
       );
     else if (typeof result[Symbol.asyncIterator] === "function") {
       slot.cleanups.push(() => result.return?.());
@@ -443,11 +514,13 @@ export class Run {
         try {
           for await (const value of result) {
             if (slot.controller.signal.aborted) break;
-            const { event, facts } = typeof value === "string" ? { event: value, facts: undefined } : value;
+            const { event, facts } =
+              typeof value === "string" ? { event: value, facts: undefined } : value;
             this.propose(entry, event, facts, layer.id);
           }
         } catch (error: any) {
-          if (error?.name !== "AbortError") this.note("error", `${layer.id}/${entry.key}: ${error.message}`);
+          if (error?.name !== "AbortError")
+            this.note("error", `${layer.id}/${entry.key}: ${error.message}`);
         }
       })();
     }
@@ -484,13 +557,18 @@ export class Run {
       item: run.item,
       /** Aborted when the state is left. */
       abortSignal: signal,
-      emit: (event: string, facts?: Record<string, unknown>) => run.propose(entry, event, facts, layer.id),
+      emit: (event: string, facts?: Record<string, unknown>) =>
+        run.propose(entry, event, facts, layer.id),
       /** Post a signal to this state: { type, ...data }. Every handler of the state can receive it. */
       signal: (type: string, data: Record<string, any> = {}) => {
         if (!entry.active) return;
         const sig: Signal = { type, ...data, by: layer.id, at: Date.now() };
         entry.signals.push(sig);
-        run.note("signal", `${entry.key}: ${type}${data.name ? ` ${data.name}` : ""} (${layer.id})`, { signal: sig });
+        run.note(
+          "signal",
+          `${entry.key}: ${type}${data.name ? ` ${data.name}` : ""} (${layer.id})`,
+          { signal: sig },
+        );
         for (const fn of [...entry.listeners]) fn(sig);
       },
       /** Receive this state's signals, starting with those already posted. Returns the unsubscribe. */
@@ -515,7 +593,15 @@ export class Run {
       /** Start one sub-process per item and wait for all of them. Stopped if this state exits. */
       spawn: async (processKey: string, items: unknown[], labelOf: (item: any) => string) => {
         const config = explorer.level.processes[processKey];
-        const children = items.map((item) => explorer.createRun({ config, label: `${stateLabel(config)} · ${labelOf(item)}`, parent: run, parentState: entry.key, item }));
+        const children = items.map((item) =>
+          explorer.createRun({
+            config,
+            label: `${stateLabel(config)} · ${labelOf(item)}`,
+            parent: run,
+            parentState: entry.key,
+            item,
+          }),
+        );
         signal.addEventListener(
           "abort",
           () => {
@@ -539,7 +625,10 @@ export class Run {
     if (!entry?.active) return;
     const resolved = resolveChain(this.config, this.path, event);
     if (!resolved) {
-      this.note("ignored", `${this.eventLabel(event)} — no transition from ${this.stateLabel(this.leaf?.key)}`);
+      this.note(
+        "ignored",
+        `${this.eventLabel(event)} — no transition from ${this.stateLabel(this.leaf?.key)}`,
+      );
       return;
     }
     if (this.pending.some((p) => p.entry === entry && p.event === event)) return;
@@ -571,7 +660,14 @@ export class Run {
     const entry = this.leaf;
     const resolved = resolveChain(this.config, this.path, event);
     if (!entry || !resolved) return;
-    this.commit({ id: newId("p"), entry, facts: { "fired by": "debugger (forced)" }, by: "debugger", at: Date.now(), ...resolved });
+    this.commit({
+      id: newId("p"),
+      entry,
+      facts: { "fired by": "debugger (forced)" },
+      by: "debugger",
+      at: Date.now(),
+      ...resolved,
+    });
   }
 
   commit(proposal: Proposal) {
@@ -584,7 +680,12 @@ export class Run {
     }
     this.lastTaken = proposal;
     if (!proposal.event) this.note("start", `Start: ${this.stateLabel(proposal.to)}`, { proposal });
-    else this.note("event", `${this.eventLabel(proposal.event)}: ${this.stateLabel(proposal.from)} → ${this.stateLabel(proposal.to)}`, { proposal });
+    else
+      this.note(
+        "event",
+        `${this.eventLabel(proposal.event)}: ${this.stateLabel(proposal.from)} → ${this.stateLabel(proposal.to)}`,
+        { proposal },
+      );
     this.fsm.dispatch(proposal.event);
   }
 }

@@ -35,7 +35,12 @@ export interface StateChartProps {
   className?: string;
 }
 
-const ACTOR_STROKE: Record<Actor, string> = { system: "stroke-sky-500", agent: "stroke-violet-500", tool: "stroke-amber-500", user: "stroke-emerald-500" };
+const ACTOR_STROKE: Record<Actor, string> = {
+  system: "stroke-sky-500",
+  agent: "stroke-violet-500",
+  tool: "stroke-amber-500",
+  user: "stroke-emerald-500",
+};
 const ACTOR_TEXT: Record<Actor, string> = {
   system: "fill-sky-600 dark:fill-sky-300",
   agent: "fill-violet-600 dark:fill-violet-300",
@@ -53,7 +58,8 @@ const button = (fn: (() => void) | undefined, label: string) => ({
   onKeyDown: (e: { key: string }) => (e.key === "Enter" || e.key === " ") && fn?.(),
 });
 
-const clip = (text: string, px: number, charW = 6.4) => (text.length * charW <= px ? text : `${text.slice(0, Math.max(1, Math.floor(px / charW) - 1))}…`);
+const clip = (text: string, px: number, charW = 6.4) =>
+  text.length * charW <= px ? text : `${text.slice(0, Math.max(1, Math.floor(px / charW) - 1))}…`;
 
 function arrowHead(a: Point, b: Point) {
   const ang = Math.atan2(b.y - a.y, b.x - a.x);
@@ -90,10 +96,18 @@ function useOverlay(): Overlay {
     open,
     hover: (key, on) => {
       clearTimeout(timer.current);
-      if (on) setOpen((o) => (o?.pinned && o.key !== key ? o : o?.key === key ? o : { key, pinned: false }));
-      else timer.current = setTimeout(() => setOpen((o) => (o?.key === key && !o.pinned ? undefined : o)), 200);
+      if (on)
+        setOpen((o) =>
+          o?.pinned && o.key !== key ? o : o?.key === key ? o : { key, pinned: false },
+        );
+      else
+        timer.current = setTimeout(
+          () => setOpen((o) => (o?.key === key && !o.pinned ? undefined : o)),
+          200,
+        );
     },
-    click: (key) => setOpen((o) => (o?.key === key && o.pinned ? undefined : { key, pinned: true })),
+    click: (key) =>
+      setOpen((o) => (o?.key === key && o.pinned ? undefined : { key, pinned: true })),
     close: () => setOpen(undefined),
   };
 }
@@ -112,7 +126,19 @@ function pinnedEnds(ov: Overlay): { owner: string; from: string; to: string } | 
  * opens the overlay, clicking pins it and highlights both ends), the label over them, so no state
  * hides it; the label anchors the overlay.
  */
-function Edge({ e, hot, owner, p, part }: { e: LEdge; hot: boolean; owner: LNode; p: StateChartProps; part: "line" | "label" }) {
+function Edge({
+  e,
+  hot,
+  owner,
+  p,
+  part,
+}: {
+  e: LEdge;
+  hot: boolean;
+  owner: LNode;
+  p: StateChartProps;
+  part: "line" | "label";
+}) {
   const ov = useContext(OverlayCtx);
   const pts = e.points;
   const key = `${owner.node.key}:${e.from}|${e.to}`;
@@ -123,21 +149,43 @@ function Edge({ e, hot, owner, p, part }: { e: LEdge; hot: boolean; owner: LNode
     "data-arrow": key,
     onMouseEnter: () => ov.hover(key, true),
     onMouseLeave: () => ov.hover(key, false),
-    ...button(() => ov.click(key), `${name} from ${e.from || "start"} to ${e.to || "end"}: details`),
+    ...button(
+      () => ov.click(key),
+      `${name} from ${e.from || "start"} to ${e.to || "end"}: details`,
+    ),
   };
   if (part === "line") {
     const d = `M${pts.map((pt) => `${pt.x},${pt.y}`).join(" L")}`;
-    const tone = hot || open ? "stroke-sky-500" : e.kind === "back" ? "stroke-muted-foreground/70" : "stroke-muted-foreground";
+    const tone =
+      hot || open
+        ? "stroke-sky-500"
+        : e.kind === "back"
+          ? "stroke-muted-foreground/70"
+          : "stroke-muted-foreground";
     return (
       <g>
         <path
           d={d}
           fill="none"
-          className={cn(tone, e.kind === "shortcut" && "[stroke-dasharray:4_3]", pinned && "[stroke-dasharray:0.1_4] [stroke-linecap:round]")}
+          className={cn(
+            tone,
+            e.kind === "shortcut" && "[stroke-dasharray:4_3]",
+            pinned && "[stroke-dasharray:0.1_4] [stroke-linecap:round]",
+          )}
           strokeWidth={pinned ? 2.6 : hot || open ? 2.2 : 1.2}
         />
-        <polygon points={arrowHead(pts[pts.length - 2], pts[pts.length - 1])} className={hot || open ? "fill-sky-500" : "fill-muted-foreground"} />
-        <path d={d} fill="none" stroke="transparent" strokeWidth={10} pointerEvents="stroke" {...handlers} />
+        <polygon
+          points={arrowHead(pts[pts.length - 2], pts[pts.length - 1])}
+          className={hot || open ? "fill-sky-500" : "fill-muted-foreground"}
+        />
+        <path
+          d={d}
+          fill="none"
+          stroke="transparent"
+          strokeWidth={10}
+          pointerEvents="stroke"
+          {...handlers}
+        />
       </g>
     );
   }
@@ -156,7 +204,12 @@ function Edge({ e, hot, owner, p, part }: { e: LEdge; hot: boolean; owner: LNode
                 width={label.w}
                 height={13}
                 rx={6.5}
-                className={cn("fill-background", many ? "stroke-sky-500/60" : "stroke-border/70", open && "stroke-sky-500", pinned && "[stroke-dasharray:1_2]")}
+                className={cn(
+                  "fill-background",
+                  many ? "stroke-sky-500/60" : "stroke-border/70",
+                  open && "stroke-sky-500",
+                  pinned && "[stroke-dasharray:1_2]",
+                )}
               />
               <text
                 x={label.x}
@@ -164,7 +217,11 @@ function Edge({ e, hot, owner, p, part }: { e: LEdge; hot: boolean; owner: LNode
                 textAnchor="middle"
                 className={cn(
                   "font-mono text-[10px]",
-                  hot || open ? "fill-sky-600 dark:fill-sky-300" : taken ? "fill-foreground" : "fill-muted-foreground",
+                  hot || open
+                    ? "fill-sky-600 dark:fill-sky-300"
+                    : taken
+                      ? "fill-foreground"
+                      : "fill-muted-foreground",
                   many && "font-semibold",
                 )}
               >
@@ -183,7 +240,10 @@ function Edge({ e, hot, owner, p, part }: { e: LEdge; hot: boolean; owner: LNode
           sideOffset={6}
           collisionPadding={8}
           onOpenAutoFocus={(ev) => ev.preventDefault()}
-          onInteractOutside={(ev) => (ev.target as Element | null)?.closest?.(`[data-arrow="${CSS.escape(key)}"]`) && ev.preventDefault()}
+          onInteractOutside={(ev) =>
+            (ev.target as Element | null)?.closest?.(`[data-arrow="${CSS.escape(key)}"]`) &&
+            ev.preventDefault()
+          }
           onMouseEnter={() => ov.hover(key, true)}
           onMouseLeave={() => ov.hover(key, false)}
           className="z-50 max-h-[min(360px,var(--radix-popover-content-available-height))] max-w-sm overflow-y-auto rounded-md border bg-popover p-2 text-popover-foreground text-xs shadow-md"
@@ -198,15 +258,23 @@ function Edge({ e, hot, owner, p, part }: { e: LEdge; hot: boolean; owner: LNode
 /** The overlay of one arrow: its ends, then each event with why it fires and how often it was taken. */
 function EdgeDetails({ e, owner, p }: { e: LEdge; owner: LNode; p: StateChartProps }) {
   const kids = owner.node.children ?? [];
-  const name = (key: string, end: string) => (key ? (kids.find((c) => c.key === key)?.label ?? key) : end);
+  const name = (key: string, end: string) =>
+    key ? (kids.find((c) => c.key === key)?.label ?? key) : end;
   const source = kids.find((c) => c.key === e.from);
-  const KIND: Record<string, string> = { initial: "entry", next: "next state", shortcut: "shortcut", back: "back link", exit: "exit" };
+  const KIND: Record<string, string> = {
+    initial: "entry",
+    next: "next state",
+    shortcut: "shortcut",
+    back: "back link",
+    exit: "exit",
+  };
   return (
     <div className="flex flex-col gap-1.5">
       <div className="font-semibold">
         {name(e.from, "start")} → {name(e.to, "end")}
         <span className="ml-1.5 font-normal text-muted-foreground">
-          {e.from === e.to ? "loop" : KIND[e.kind]} · {e.events.length === 1 ? "1 event" : `${e.events.length} events`}
+          {e.from === e.to ? "loop" : KIND[e.kind]} ·{" "}
+          {e.events.length === 1 ? "1 event" : `${e.events.length} events`}
         </span>
       </div>
       {e.events.map((ev) => {
@@ -214,11 +282,16 @@ function EdgeDetails({ e, owner, p }: { e: LEdge; owner: LNode; p: StateChartPro
         const n = p.taken?.get(`${e.from}|${ev}`) ?? 0;
         const last = !!p.last && p.last.event === ev && p.last.exited.includes(e.from);
         return (
-          <div key={ev} className={cn("rounded px-1.5 py-1", last ? "bg-sky-500/10" : "bg-muted/50")}>
+          <div
+            key={ev}
+            className={cn("rounded px-1.5 py-1", last ? "bg-sky-500/10" : "bg-muted/50")}
+          >
             <div className="flex items-baseline gap-2">
               <span className="font-mono font-medium">{ev === "*" ? "* (default entry)" : ev}</span>
               {info?.label && <span className="text-muted-foreground">{info.label}</span>}
-              <span className="ml-auto shrink-0 text-muted-foreground">{last ? "taken last" : n ? `taken ×${n}` : p.taken ? "not taken yet" : ""}</span>
+              <span className="ml-auto shrink-0 text-muted-foreground">
+                {last ? "taken last" : n ? `taken ×${n}` : p.taken ? "not taken yet" : ""}
+              </span>
             </div>
             {info ? (
               <div className="mt-0.5 text-muted-foreground">
@@ -230,7 +303,11 @@ function EdgeDetails({ e, owner, p }: { e: LEdge; owner: LNode; p: StateChartPro
                 )}
               </div>
             ) : (
-              <div className="mt-0.5 text-muted-foreground">{e.from === "" ? `the first state when ${owner.node.label} is entered` : "no condition recorded"}</div>
+              <div className="mt-0.5 text-muted-foreground">
+                {e.from === ""
+                  ? `the first state when ${owner.node.label} is entered`
+                  : "no condition recorded"}
+              </div>
             )}
           </div>
         );
@@ -239,7 +316,17 @@ function EdgeDetails({ e, owner, p }: { e: LEdge; owner: LNode; p: StateChartPro
   );
 }
 
-function NodeG({ l, p, depth, ownerKey }: { l: LNode; p: StateChartProps; depth: number; ownerKey?: string }) {
+function NodeG({
+  l,
+  p,
+  depth,
+  ownerKey,
+}: {
+  l: LNode;
+  p: StateChartProps;
+  depth: number;
+  ownerKey?: string;
+}) {
   const ends = pinnedEnds(useContext(OverlayCtx));
   const { node } = l;
   const key = node.key;
@@ -253,7 +340,8 @@ function NodeG({ l, p, depth, ownerKey }: { l: LNode; p: StateChartProps; depth:
   /** the pinned arrow, when it is drawn in this composite (its initial dot and final ring may be its ends) */
   const mine = ends?.owner === key ? ends : undefined;
   const isEnd = !!ends && ends.owner === ownerKey && (ends.from === key || ends.to === key);
-  const lastHot = (e: LEdge) => !!p.last && p.last.exited.includes(e.from) && e.events.includes(p.last.event);
+  const lastHot = (e: LEdge) =>
+    !!p.last && p.last.exited.includes(e.from) && e.events.includes(p.last.event);
 
   return (
     <g transform={`translate(${l.x},${l.y})`} data-token={tokenHere ? "" : undefined}>
@@ -271,36 +359,89 @@ function NodeG({ l, p, depth, ownerKey }: { l: LNode; p: StateChartProps; depth:
         strokeWidth={onPath || p.selected === key ? 2 : 1.2}
         {...button(() => p.onSelect?.(key), `select ${node.label}`)}
       />
-      {l.collapsed && <rect x={3} y={3} width={l.w - 6} height={l.h - 6} rx={8} fill="none" className="stroke-border" strokeWidth={1} pointerEvents="none" />}
+      {l.collapsed && (
+        <rect
+          x={3}
+          y={3}
+          width={l.w - 6}
+          height={l.h - 6}
+          rx={8}
+          fill="none"
+          className="stroke-border"
+          strokeWidth={1}
+          pointerEvents="none"
+        />
+      )}
       {/* title */}
       <text
         x={bp ? 22 : 10}
         y={composite ? 17 : 19}
-        className={cn("pointer-events-none fill-foreground", composite ? "text-[10px] font-semibold tracking-wider uppercase" : "text-[12px] font-medium")}
+        className={cn(
+          "pointer-events-none fill-foreground",
+          composite
+            ? "text-[10px] font-semibold tracking-wider uppercase"
+            : "text-[12px] font-medium",
+        )}
       >
         {clip(composite ? node.label.toUpperCase() : node.label, l.w - 70)}
       </text>
       {node.actor && (
-        <text x={l.w - 8} y={composite ? 17 : 19} textAnchor="end" className={cn("pointer-events-none text-[9px] font-medium", ACTOR_TEXT[node.actor])}>
+        <text
+          x={l.w - 8}
+          y={composite ? 17 : 19}
+          textAnchor="end"
+          className={cn("pointer-events-none text-[9px] font-medium", ACTOR_TEXT[node.actor])}
+        >
           {node.actor}
         </text>
       )}
-      {node.actor && !composite && <line x1={10} x2={l.w - 10} y1={l.h - 1} y2={l.h - 1} className={ACTOR_STROKE[node.actor]} strokeWidth={2} strokeOpacity={0.5} />}
+      {node.actor && !composite && (
+        <line
+          x1={10}
+          x2={l.w - 10}
+          y1={l.h - 1}
+          y2={l.h - 1}
+          className={ACTOR_STROKE[node.actor]}
+          strokeWidth={2}
+          strokeOpacity={0.5}
+        />
+      )}
       {!composite && (
         <text x={10} y={36} className="pointer-events-none fill-muted-foreground text-[10px]">
-          {spawn ? "" : clip(l.collapsed ? `▸ ${node.children?.length} states` : (node.summary ?? ""), l.w - 40)}
+          {spawn
+            ? ""
+            : clip(
+                l.collapsed ? `▸ ${node.children?.length} states` : (node.summary ?? ""),
+                l.w - 40,
+              )}
         </text>
       )}
       {spawn && (
         <g {...button(() => p.onSpawnClick?.(key), `show the processes ${node.label} spawned`)}>
-          <rect x={8} y={27} width={l.w - 48} height={15} rx={4} className="fill-violet-500/15 stroke-violet-500/40" />
-          <text x={14} y={38} className="fill-violet-700 font-mono text-[9.5px] dark:fill-violet-300">
+          <rect
+            x={8}
+            y={27}
+            width={l.w - 48}
+            height={15}
+            rx={4}
+            className="fill-violet-500/15 stroke-violet-500/40"
+          />
+          <text
+            x={14}
+            y={38}
+            className="fill-violet-700 font-mono text-[9.5px] dark:fill-violet-300"
+          >
             ⑂ {clip(spawn, l.w - 64, 5.8)}
           </text>
         </g>
       )}
       {v > 0 && !composite && (
-        <text x={l.w - 8} y={l.h - 9} textAnchor="end" className="pointer-events-none fill-muted-foreground font-mono text-[9px]">
+        <text
+          x={l.w - 8}
+          y={l.h - 9}
+          textAnchor="end"
+          className="pointer-events-none fill-muted-foreground font-mono text-[9px]"
+        >
           ×{v}
         </text>
       )}
@@ -314,11 +455,29 @@ function NodeG({ l, p, depth, ownerKey }: { l: LNode; p: StateChartProps; depth:
           {...button(() => p.onToggleBreakpoint?.(key), `toggle breakpoint on ${node.label}`)}
         />
       )}
-      {composite && l.initial && <circle cx={l.initial.x} cy={l.initial.y} r={4.5} className={mine?.from === "" ? "fill-sky-500" : "fill-foreground"} />}
+      {composite && l.initial && (
+        <circle
+          cx={l.initial.x}
+          cy={l.initial.y}
+          r={4.5}
+          className={mine?.from === "" ? "fill-sky-500" : "fill-foreground"}
+        />
+      )}
       {composite && l.final && (
         <g>
-          <circle cx={l.final.x} cy={l.final.y} r={7} className={cn("fill-none", mine?.to === "" ? "stroke-sky-500" : "stroke-foreground")} strokeWidth={1.5} />
-          <circle cx={l.final.x} cy={l.final.y} r={3.5} className={mine?.to === "" ? "fill-sky-500" : "fill-foreground"} />
+          <circle
+            cx={l.final.x}
+            cy={l.final.y}
+            r={7}
+            className={cn("fill-none", mine?.to === "" ? "stroke-sky-500" : "stroke-foreground")}
+            strokeWidth={1.5}
+          />
+          <circle
+            cx={l.final.x}
+            cy={l.final.y}
+            r={3.5}
+            className={mine?.to === "" ? "fill-sky-500" : "fill-foreground"}
+          />
         </g>
       )}
       {l.edges.map((e) => (
@@ -348,7 +507,12 @@ function NodeG({ l, p, depth, ownerKey }: { l: LNode; p: StateChartProps; depth:
         <g transform={`translate(${l.w - 2},2)`} pointerEvents="none">
           <circle r={9} className="fill-amber-400/50">
             <animate attributeName="r" values="5;11;5" dur="1.6s" repeatCount="indefinite" />
-            <animate attributeName="opacity" values="0.9;0;0.9" dur="1.6s" repeatCount="indefinite" />
+            <animate
+              attributeName="opacity"
+              values="0.9;0;0.9"
+              dur="1.6s"
+              repeatCount="indefinite"
+            />
           </circle>
           <circle r={5} className="fill-amber-500 stroke-background" strokeWidth={2} />
         </g>
@@ -360,7 +524,12 @@ function NodeG({ l, p, depth, ownerKey }: { l: LNode; p: StateChartProps; depth:
 export function StateChart(p: StateChartProps) {
   const { def, activePath, focus = true, selected, expand } = p;
   const lay = useMemo(
-    () => layoutChart(def, expand ?? ((n) => !focus || n.key === def.key || activePath.includes(n.key) || n.key === selected)),
+    () =>
+      layoutChart(
+        def,
+        expand ??
+          ((n) => !focus || n.key === def.key || activePath.includes(n.key) || n.key === selected),
+      ),
     [def, focus, activePath, selected, expand],
   );
   const box = useRef<HTMLDivElement>(null);
@@ -381,7 +550,13 @@ export function StateChart(p: StateChartProps) {
   return (
     <OverlayCtx.Provider value={overlay}>
       <div ref={box} className={cn("h-full overflow-auto", p.className)}>
-        <svg width={lay.w + 24} height={lay.h + 24} className="block" role="img" aria-label={`${def.label} state chart`}>
+        <svg
+          width={lay.w + 24}
+          height={lay.h + 24}
+          className="block"
+          role="img"
+          aria-label={`${def.label} state chart`}
+        >
           <g transform="translate(12,12)">
             <NodeG l={lay} p={p} depth={0} />
           </g>

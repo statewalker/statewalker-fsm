@@ -51,7 +51,13 @@ function toNode(c: HfsmConfig, labelOf: (process: string) => string): ProcessNod
   if (procs.length === 1) node.spawns = procs[0];
   // several kinds of worker: one child per kind, each spawning its process, all running at once
   if (procs.length > 1)
-    node.children = procs.map((p) => ({ key: p, label: labelOf(p), actor: "system", summary: `The ${labelOf(p)} workers ${node.label} runs in parallel.`, spawns: p }));
+    node.children = procs.map((p) => ({
+      key: p,
+      label: labelOf(p),
+      actor: "system",
+      summary: `The ${labelOf(p)} workers ${node.label} runs in parallel.`,
+      spawns: p,
+    }));
   return node;
 }
 
@@ -60,7 +66,18 @@ export function definitionRun(id: string, label: string, level: HfsmLevel): Run 
   const labelOf = (p: string) => level.processes[p]?.label ?? words(p);
   const root = level.root.key;
   const defs: Record<string, ProcessNode> = { [root]: toNode(level.root, labelOf) };
-  for (const [key, c] of Object.entries(level.processes)) defs[key] = toNode({ ...c, key }, labelOf);
+  for (const [key, c] of Object.entries(level.processes))
+    defs[key] = toNode({ ...c, key }, labelOf);
   const initial = { paths: { [root]: [] }, data: { [root]: {} } };
-  return { id, label, defs, root, instances: { [root]: { id: root, def: root, spawnedAt: 0, endedAt: 0 } }, steps: [], initial, snapshots: [], duration: 0 };
+  return {
+    id,
+    label,
+    defs,
+    root,
+    instances: { [root]: { id: root, def: root, spawnedAt: 0, endedAt: 0 } },
+    steps: [],
+    initial,
+    snapshots: [],
+    duration: 0,
+  };
 }

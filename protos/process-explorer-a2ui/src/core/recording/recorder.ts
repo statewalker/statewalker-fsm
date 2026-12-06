@@ -93,7 +93,14 @@ export class Recorder {
     const id = this.ids.get(run);
     const leaf = run.leaf;
     if (!id || !leaf) return;
-    this.emit({ type: "action", at: this.now(), instance: id, path: leaf.path.slice(1), visit: run.visited.get(leaf.key) ?? 1, force: event });
+    this.emit({
+      type: "action",
+      at: this.now(),
+      instance: id,
+      path: leaf.path.slice(1),
+      visit: run.visited.get(leaf.key) ?? 1,
+      force: event,
+    });
     run.force(event);
   }
 
@@ -114,10 +121,15 @@ export class Recorder {
     return this.t0 === undefined ? 0 : Date.now() - this.t0;
   }
 
-  private adopt(run: Run, opts: { config: any; label: string; parent?: Run; parentState?: string; item?: unknown }) {
+  private adopt(
+    run: Run,
+    opts: { config: any; label: string; parent?: Run; parentState?: string; item?: unknown },
+  ) {
     const level = this.engine.level;
     const parent = opts.parent && this.ids.get(opts.parent);
-    const def = parent ? (Object.entries(level.processes).find(([, c]) => c === opts.config)?.[0] ?? opts.config.key) : level.root.key;
+    const def = parent
+      ? (Object.entries(level.processes).find(([, c]) => c === opts.config)?.[0] ?? opts.config.key)
+      : level.root.key;
     const item = parent ? opts.label.split(" · ").slice(1).join(" · ") || "item" : undefined;
     let id = parent ? `${def}#${item}` : def;
     for (let n = 2; this.byId.has(id); n++) id = `${def}#${item} (${n})`;
@@ -125,7 +137,16 @@ export class Recorder {
     this.byId.set(id, run);
     const data = this.dataOf(run);
     this.seen.set(id, new Map(Object.entries(data).map(([k, v]) => [k, JSON.stringify(v)])));
-    const line: InstanceLine = { type: "instance", at: this.now(), id, def, item, parent, spawnedIn: opts.parentState, data: json(data) };
+    const line: InstanceLine = {
+      type: "instance",
+      at: this.now(),
+      id,
+      def,
+      item,
+      parent,
+      spawnedIn: opts.parentState,
+      data: json(data),
+    };
     this.emit(line);
 
     const commit = run.commit.bind(run);
@@ -186,7 +207,17 @@ export class Recorder {
         seen.set(key, s);
         changes.push({ key, after: s === undefined ? undefined : JSON.parse(s) });
       }
-      this.emit({ type: "step", at: o.at, instance: o.id, event: o.proposal.event, by: o.proposal.by, facts: json(o.proposal.facts ?? {}), from: o.from, to, changes });
+      this.emit({
+        type: "step",
+        at: o.at,
+        instance: o.id,
+        event: o.proposal.event,
+        by: o.proposal.by,
+        facts: json(o.proposal.facts ?? {}),
+        from: o.from,
+        to,
+        changes,
+      });
     });
   }
 }
@@ -206,7 +237,8 @@ export function createReplayLayer({
   intents: Record<string, Intent>;
   delay?: () => Promise<void>;
 }): Layer {
-  const key = (instance: string, path: string[], visit: number) => `${instance}|${path.join("/")}|${visit}`;
+  const key = (instance: string, path: string[], visit: number) =>
+    `${instance}|${path.join("/")}|${visit}`;
   const byVisit = new Map<string, ActionLine[]>();
   for (const a of lines) {
     if (a.type !== "action") continue;
@@ -216,11 +248,14 @@ export function createReplayLayer({
   return {
     id: "replay",
     label: "Replay",
-    description: "Perform the logged user decisions and forced events, in the states and visits they were taken.",
+    description:
+      "Perform the logged user decisions and forced events, in the states and visits they were taken.",
     enabled: true,
     handlersFor: (s: any) => {
       const id = recorder.idOf(s.run);
-      const mine = id ? byVisit.get(key(id, s.path.slice(1), s.run.visited.get(s.key) ?? 1)) : undefined;
+      const mine = id
+        ? byVisit.get(key(id, s.path.slice(1), s.run.visited.get(s.key) ?? 1))
+        : undefined;
       return mine
         ? [
             async () => {

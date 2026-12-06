@@ -42,7 +42,9 @@ export class ScriptedInputProvider implements InputProvider {
 /** Unattended defaults: the first option of each question (or "yes"), approve, no files. */
 export const UNATTENDED: Record<string, ScriptedAnswer> = {
   questions: (r) => ({
-    answers: Object.fromEntries(((r.payload.questions as Question[]) ?? []).map((q) => [q.id, q.options?.[0] ?? "yes"])),
+    answers: Object.fromEntries(
+      ((r.payload.questions as Question[]) ?? []).map((q) => [q.id, q.options?.[0] ?? "yes"]),
+    ),
   }),
   approval: { decision: "approve" },
   files: () => undefined,
@@ -60,7 +62,9 @@ export class TerminalInputProvider implements InputProvider {
       console.log(`\n━━ Input needed: ${request.state} ━━\n${request.prompt}`);
       if (request.files?.length) console.log(`Files: ${request.files.join(", ")}`);
       if (request.kind === "files") {
-        const dir = (await rl.question("Directory to copy the files from (empty to give up): ")).trim();
+        const dir = (
+          await rl.question("Directory to copy the files from (empty to give up): ")
+        ).trim();
         return dir ? { respondent: "terminal", copyFrom: dir } : undefined;
       }
       if (request.kind === "questions") {
@@ -73,7 +77,12 @@ export class TerminalInputProvider implements InputProvider {
       }
       if (typeof request.payload.summary === "string") console.log(request.payload.summary);
       const d = (await rl.question("\n[a]pprove / [r]evise: ")).trim().toLowerCase();
-      if (d.startsWith("r")) return { respondent: "terminal", decision: "revise", feedback: (await rl.question("Feedback: ")).trim() };
+      if (d.startsWith("r"))
+        return {
+          respondent: "terminal",
+          decision: "revise",
+          feedback: (await rl.question("Feedback: ")).trim(),
+        };
       return { respondent: "terminal", decision: "approve" };
     } finally {
       rl.close();
@@ -104,11 +113,14 @@ export class AgentInputProvider implements InputProvider {
     const prompt = [
       `# Input requested by stage ${request.state}`,
       "",
-      request.role ?? "You stand in for the person who would answer this. Judge from the files only.",
+      request.role ??
+        "You stand in for the person who would answer this. Judge from the files only.",
       "",
       `Request: ${request.prompt}`,
       "",
-      request.files?.length ? `Read first (relative to the current directory): ${request.files.join(", ")}` : "",
+      request.files?.length
+        ? `Read first (relative to the current directory): ${request.files.join(", ")}`
+        : "",
       "",
       "Details:",
       "```json",

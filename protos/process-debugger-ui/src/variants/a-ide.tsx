@@ -4,7 +4,19 @@
 // Variables (Autos = what changed since the selected frame was entered), Watch, Call stack (the
 // active states), Breakpoints, and a bottom panel with the Debug console and the Event log.
 
-import { ArrowDownToLine, ArrowUpFromLine, Bug, ChevronDown, ChevronRight, Pause, Play, Redo2, RotateCcw, Square, Undo2 } from "lucide-react";
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Bug,
+  ChevronDown,
+  ChevronRight,
+  Pause,
+  Play,
+  Redo2,
+  RotateCcw,
+  Square,
+  Undo2,
+} from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { VariantProps } from "@/app/main";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
@@ -27,17 +39,33 @@ function sourceLines(node: ProcessNode, depth = 0): Line[] {
   if (initial) out.push({ kind: "initial", to: initial[2], depth: depth + 1 });
   for (const child of node.children ?? []) {
     out.push(...sourceLines(child, depth + 1));
-    for (const [from, event, to] of tr) if (from === child.key) out.push({ kind: "on", from, event, to: to || "exit", depth: depth + 2 });
+    for (const [from, event, to] of tr)
+      if (from === child.key)
+        out.push({ kind: "on", from, event, to: to || "exit", depth: depth + 2 });
   }
   return out;
 }
 
-function Section({ title, children, actions, defaultOpen = true }: { title: string; children: ReactNode; actions?: ReactNode; defaultOpen?: boolean }) {
+function Section({
+  title,
+  children,
+  actions,
+  defaultOpen = true,
+}: {
+  title: string;
+  children: ReactNode;
+  actions?: ReactNode;
+  defaultOpen?: boolean;
+}) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div className="border-b">
       <div className="flex h-6 items-center gap-1 px-1 text-[11px] font-bold tracking-wide uppercase">
-        <button type="button" className="flex flex-1 items-center gap-1" onClick={() => setOpen(!open)}>
+        <button
+          type="button"
+          className="flex flex-1 items-center gap-1"
+          onClick={() => setOpen(!open)}
+        >
           {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
           {title}
         </button>
@@ -66,7 +94,12 @@ function ToolButton({
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <button type="button" disabled={disabled} onClick={onClick} className={cn("rounded p-1 hover:bg-accent disabled:opacity-30", className)}>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onClick}
+          className={cn("rounded p-1 hover:bg-accent disabled:opacity-30", className)}
+        >
           {children}
         </button>
       </TooltipTrigger>
@@ -92,13 +125,28 @@ export function DebugToolbar({ session }: { session: DebugSession }) {
           <Play className="size-4 text-sky-500" />
         </ToolButton>
       )}
-      <ToolButton label="Step over (next event at this level)" keys="F10" onClick={session.stepOver} disabled={last}>
+      <ToolButton
+        label="Step over (next event at this level)"
+        keys="F10"
+        onClick={session.stepOver}
+        disabled={last}
+      >
         <Redo2 className="size-4 text-sky-500" />
       </ToolButton>
-      <ToolButton label="Step into (next event)" keys="F11" onClick={session.stepInto} disabled={last}>
+      <ToolButton
+        label="Step into (next event)"
+        keys="F11"
+        onClick={session.stepInto}
+        disabled={last}
+      >
         <ArrowDownToLine className="size-4 text-sky-500" />
       </ToolButton>
-      <ToolButton label="Step out (until the parent state is left)" keys="⇧F11" onClick={session.stepOut} disabled={last}>
+      <ToolButton
+        label="Step out (until the parent state is left)"
+        keys="⇧F11"
+        onClick={session.stepOut}
+        disabled={last}
+      >
         <ArrowUpFromLine className="size-4 text-sky-500" />
       </ToolButton>
       <ToolButton label="Step back" keys="F9" onClick={session.stepBack} disabled={cursor === 0}>
@@ -150,7 +198,10 @@ function SourceView({ session }: { session: DebugSession }) {
           const visits = upTo.filter((s) => s.entered.some((e) => baseKey(e) === k)).length;
           body = (
             <>
-              <span className="text-pink-600 dark:text-pink-400">{line.root ? "process" : "state"}</span> <span className="text-sky-700 dark:text-sky-300">{k}</span>{" "}
+              <span className="text-pink-600 dark:text-pink-400">
+                {line.root ? "process" : "state"}
+              </span>{" "}
+              <span className="text-sky-700 dark:text-sky-300">{k}</span>{" "}
               <span className="text-emerald-700 dark:text-emerald-400">"{line.node.label}"</span>
               {line.node.perItem && (
                 <>
@@ -173,17 +224,22 @@ function SourceView({ session }: { session: DebugSession }) {
         } else if (line.kind === "initial") {
           body = (
             <>
-              <span className="text-pink-600 dark:text-pink-400">initial</span> <span className="text-muted-foreground">→</span> {line.to}
+              <span className="text-pink-600 dark:text-pink-400">initial</span>{" "}
+              <span className="text-muted-foreground">→</span> {line.to}
             </>
           );
         } else {
           bpKind = "event";
           bpTarget = line.event;
-          const fired = upTo.filter((s) => s.event === line.event && s.exited.some((e) => baseKey(e) === line.from)).length;
-          isLastEvent = step.event === line.event && step.exited.some((e) => baseKey(e) === line.from);
+          const fired = upTo.filter(
+            (s) => s.event === line.event && s.exited.some((e) => baseKey(e) === line.from),
+          ).length;
+          isLastEvent =
+            step.event === line.event && step.exited.some((e) => baseKey(e) === line.from);
           body = (
             <>
-              <span className="text-pink-600 dark:text-pink-400">on</span> <span className="text-amber-700 dark:text-amber-300">{line.event}</span>{" "}
+              <span className="text-pink-600 dark:text-pink-400">on</span>{" "}
+              <span className="text-amber-700 dark:text-amber-300">{line.event}</span>{" "}
               <span className="text-muted-foreground">→</span> {line.to}
             </>
           );
@@ -209,19 +265,39 @@ function SourceView({ session }: { session: DebugSession }) {
               className="flex w-14 shrink-0 items-center justify-end gap-1 pr-2 text-right text-muted-foreground/70"
               title={bpKind ? `toggle ${bpKind} breakpoint` : undefined}
             >
-              <span className={cn("size-2.5 rounded-full", bp ? (bp.enabled ? "bg-red-500" : "border border-red-500") : bpKind && "group-hover:bg-red-500/30")} />
+              <span
+                className={cn(
+                  "size-2.5 rounded-full",
+                  bp
+                    ? bp.enabled
+                      ? "bg-red-500"
+                      : "border border-red-500"
+                    : bpKind && "group-hover:bg-red-500/30",
+                )}
+              />
               <span className="w-6 text-[11px]">{n}</span>
             </button>
-            <span className="w-4 shrink-0 text-amber-500">{isCurrent ? "➜" : isFrame ? "↳" : ""}</span>
+            <span className="w-4 shrink-0 text-amber-500">
+              {isCurrent ? "➜" : isFrame ? "↳" : ""}
+            </span>
             <span className="whitespace-pre">{"  ".repeat(line.depth)}</span>
             <span className="whitespace-nowrap">{body}</span>
-            {inline && <span className="ml-4 rounded bg-muted px-1.5 text-[11px] whitespace-nowrap text-muted-foreground italic">{inline}</span>}
-            {bp?.condition && <span className="ml-2 text-[11px] text-red-500">if {bp.condition}</span>}
+            {inline && (
+              <span className="ml-4 rounded bg-muted px-1.5 text-[11px] whitespace-nowrap text-muted-foreground italic">
+                {inline}
+              </span>
+            )}
+            {bp?.condition && (
+              <span className="ml-2 text-[11px] text-red-500">if {bp.condition}</span>
+            )}
           </div>
         );
       })}
       {breakpoints.length === 0 && (
-        <p className="mt-4 px-16 text-xs text-muted-foreground">Click the gutter left of a line number to set a breakpoint on a state (entry) or a transition (event).</p>
+        <p className="mt-4 px-16 text-xs text-muted-foreground">
+          Click the gutter left of a line number to set a breakpoint on a state (entry) or a
+          transition (event).
+        </p>
       )}
     </div>
   );
@@ -234,7 +310,11 @@ function EventLog({ session }: { session: DebugSession }) {
       <table className="w-full">
         <tbody>
           {session.trace.slice(0, cursor + 1).map((s) => (
-            <tr key={s.index} className={cn("cursor-pointer hover:bg-accent", s.index === cursor && "bg-accent")} onClick={() => session.jumpTo(s.index)}>
+            <tr
+              key={s.index}
+              className={cn("cursor-pointer hover:bg-accent", s.index === cursor && "bg-accent")}
+              onClick={() => session.jumpTo(s.index)}
+            >
               <td className="w-10 pl-2 text-muted-foreground">#{s.index}</td>
               <td className="w-16">{(s.at / 1000).toFixed(1)}s</td>
               <td className="w-16">
@@ -262,8 +342,13 @@ export function IdeVariant({ session }: VariantProps) {
   // Autos: the data changed since the selected frame was entered
   const autos = useMemo(() => {
     const from = frame?.enteredAt ?? cursor;
-    const keys = new Set(session.trace.slice(from, cursor + 1).flatMap((s) => s.changes.map((c) => c.key)));
-    return [...keys].map((k) => ({ k, v: session.watchValue(k.replace(/\.(\w+)/g, "?.$1")).value }));
+    const keys = new Set(
+      session.trace.slice(from, cursor + 1).flatMap((s) => s.changes.map((c) => c.key)),
+    );
+    return [...keys].map((k) => ({
+      k,
+      v: session.watchValue(k.replace(/\.(\w+)/g, "?.$1")).value,
+    }));
   }, [session, frame, cursor]);
   const changed = new Set(step.changes.map((c) => c.key));
 
@@ -274,7 +359,9 @@ export function IdeVariant({ session }: VariantProps) {
         <div className="relative flex h-9 shrink-0 items-center border-b bg-sidebar px-3 text-xs">
           <Bug className="mr-2 size-4 text-orange-500" />
           <span className="font-medium">RUN AND DEBUG</span>
-          <span className="ml-2 rounded border px-1.5 py-0.5 text-muted-foreground">▶ Product report · run 2026-11-30 14:02</span>
+          <span className="ml-2 rounded border px-1.5 py-0.5 text-muted-foreground">
+            ▶ Product report · run 2026-11-30 14:02
+          </span>
           <div className="absolute left-1/2 -translate-x-1/2">
             <DebugToolbar session={session} />
           </div>
@@ -283,17 +370,28 @@ export function IdeVariant({ session }: VariantProps) {
           <ResizablePanel defaultSize="26%" minSize="16%" className="bg-sidebar">
             <div className="h-full overflow-auto">
               <Section title="Variables">
-                <div className="px-2 text-[11px] font-semibold text-muted-foreground">Autos · since {frame ? `${frame.label} was entered` : "start"}</div>
+                <div className="px-2 text-[11px] font-semibold text-muted-foreground">
+                  Autos · since {frame ? `${frame.label} was entered` : "start"}
+                </div>
                 {autos.length ? (
                   autos.map(({ k, v }) => (
-                    <div key={k} className={cn("flex gap-1 px-3 font-mono text-xs leading-5", changed.has(k) && "bg-amber-400/20")}>
-                      <span className="text-purple-700 dark:text-purple-300">{k}</span>: <span className="truncate">{short(v)}</span>
+                    <div
+                      key={k}
+                      className={cn(
+                        "flex gap-1 px-3 font-mono text-xs leading-5",
+                        changed.has(k) && "bg-amber-400/20",
+                      )}
+                    >
+                      <span className="text-purple-700 dark:text-purple-300">{k}</span>:{" "}
+                      <span className="truncate">{short(v)}</span>
                     </div>
                   ))
                 ) : (
                   <div className="px-3 text-xs text-muted-foreground">nothing changed yet</div>
                 )}
-                <div className="mt-1 px-2 text-[11px] font-semibold text-muted-foreground">Process data</div>
+                <div className="mt-1 px-2 text-[11px] font-semibold text-muted-foreground">
+                  Process data
+                </div>
                 <DataTree data={step.data} changed={changed} />
               </Section>
               <Section title="Watch">
@@ -301,9 +399,17 @@ export function IdeVariant({ session }: VariantProps) {
               </Section>
               <Section
                 title="Call stack"
-                actions={<span className="mr-1 text-[10px] font-normal text-muted-foreground normal-case">{running ? "RUNNING" : `PAUSED ON ${stopReason.toUpperCase()}`}</span>}
+                actions={
+                  <span className="mr-1 text-[10px] font-normal text-muted-foreground normal-case">
+                    {running ? "RUNNING" : `PAUSED ON ${stopReason.toUpperCase()}`}
+                  </span>
+                }
               >
-                <CallStack session={session} selected={selected} onSelect={(k) => session.select(k === frames[0]?.key ? undefined : k)} />
+                <CallStack
+                  session={session}
+                  selected={selected}
+                  onSelect={(k) => session.select(k === frames[0]?.key ? undefined : k)}
+                />
               </Section>
               <Section title="Breakpoints">
                 <BreakpointList session={session} />
@@ -344,20 +450,34 @@ export function IdeVariant({ session }: VariantProps) {
                         key={t}
                         type="button"
                         onClick={() => setBottom(t)}
-                        className={cn("h-full border-b-2 border-transparent", bottom === t ? "border-sky-500 text-foreground" : "text-muted-foreground")}
+                        className={cn(
+                          "h-full border-b-2 border-transparent",
+                          bottom === t ? "border-sky-500 text-foreground" : "text-muted-foreground",
+                        )}
                       >
                         {t === "console" ? "Debug console" : `Event log (${cursor + 1})`}
                       </button>
                     ))}
                   </div>
-                  <div className="min-h-0 flex-1">{bottom === "console" ? <ConsoleView session={session} /> : <EventLog session={session} />}</div>
+                  <div className="min-h-0 flex-1">
+                    {bottom === "console" ? (
+                      <ConsoleView session={session} />
+                    ) : (
+                      <EventLog session={session} />
+                    )}
+                  </div>
                 </div>
               </ResizablePanel>
             </ResizablePanelGroup>
           </ResizablePanel>
         </ResizablePanelGroup>
         {/* status bar: orange while debugging, like VS Code */}
-        <div className={cn("flex h-6 shrink-0 items-center gap-4 px-3 text-[11px] text-white", running ? "bg-sky-600" : "bg-orange-600")}>
+        <div
+          className={cn(
+            "flex h-6 shrink-0 items-center gap-4 px-3 text-[11px] text-white",
+            running ? "bg-sky-600" : "bg-orange-600",
+          )}
+        >
           <span>⚙ {running ? "Running…" : `Paused: ${stopReason}`}</span>
           <span>
             Step {cursor} / {session.trace.length - 1}

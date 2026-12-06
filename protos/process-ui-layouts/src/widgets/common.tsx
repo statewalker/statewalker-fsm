@@ -8,7 +8,9 @@ import { type Any, store } from "@/process/store";
 export type CiteTarget = { doc: string; page: number; quote: string };
 
 /** Default: focus the document viewer on the cited page. Layouts wrap this to also reveal it. */
-export const CiteContext = createContext<(c: CiteTarget) => void>((c) => store.intent("focus", c.doc, c.page, c.quote));
+export const CiteContext = createContext<(c: CiteTarget) => void>((c) =>
+  store.intent("focus", c.doc, c.page, c.quote),
+);
 export const useCite = () => useContext(CiteContext);
 
 const TONE: Record<string, string> = {
@@ -19,11 +21,33 @@ const TONE: Record<string, string> = {
   muted: "",
 };
 const STATUS_TONE: Record<string, keyof typeof TONE> = {
-  planned: "muted", listed: "muted", searching: "busy", reading: "busy", extracting: "busy", checking: "busy", writing: "busy",
-  analysing: "busy", read: "busy", filled: "ok", analysed: "ok", indexed: "ok", done: "ok", gap: "warn", running: "busy", stopped: "warn",
+  planned: "muted",
+  listed: "muted",
+  searching: "busy",
+  reading: "busy",
+  extracting: "busy",
+  checking: "busy",
+  writing: "busy",
+  analysing: "busy",
+  read: "busy",
+  filled: "ok",
+  analysed: "ok",
+  indexed: "ok",
+  done: "ok",
+  gap: "warn",
+  running: "busy",
+  stopped: "warn",
 };
 
-export function Pill({ tone = "muted", className, children }: { tone?: keyof typeof TONE; className?: string; children: ReactNode }) {
+export function Pill({
+  tone = "muted",
+  className,
+  children,
+}: {
+  tone?: keyof typeof TONE;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
     <Badge variant="outline" className={cn("font-normal", TONE[tone], className)}>
       {children}
@@ -31,7 +55,9 @@ export function Pill({ tone = "muted", className, children }: { tone?: keyof typ
   );
 }
 
-export const StatusPill = ({ status }: { status: string }) => <Pill tone={STATUS_TONE[status] ?? "muted"}>{status}</Pill>;
+export const StatusPill = ({ status }: { status: string }) => (
+  <Pill tone={STATUS_TONE[status] ?? "muted"}>{status}</Pill>
+);
 
 export const docName = (w: Any, id: string) => {
   const d = w.docset.find((x: Any) => x.id === id);
@@ -41,14 +67,26 @@ export const docName = (w: Any, id: string) => {
 export function DocChip({ id }: { id: string }) {
   const cite = useCite();
   return (
-    <button type="button" onClick={() => cite({ doc: id, page: 0, quote: "" })} className="inline-flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:text-foreground">
+    <button
+      type="button"
+      onClick={() => cite({ doc: id, page: 0, quote: "" })}
+      className="inline-flex items-center gap-1 rounded-md border bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:text-foreground"
+    >
       {id} · {docName(store.world, id)}
     </button>
   );
 }
 
 /** Part text with its [n] markers turned into citation buttons. */
-export function CitedText({ text, facts, className }: { text: string; facts: Any[]; className?: string }) {
+export function CitedText({
+  text,
+  facts,
+  className,
+}: {
+  text: string;
+  facts: Any[];
+  className?: string;
+}) {
   const cite = useCite();
   const parts = (text ?? "").split(/(\[\d+\])/);
   return (
@@ -58,7 +96,13 @@ export function CitedText({ text, facts, className }: { text: string; facts: Any
         const c = m && facts[Number(m[1]) - 1]?.cite;
         if (!c) return <Fragment key={i}>{p}</Fragment>;
         return (
-          <button key={i} type="button" title={`${c[0]} p.${c[1] + 1}: “${c[2]}”`} onClick={() => cite({ doc: c[0], page: c[1], quote: c[2] })} className="mx-px align-super text-[10px] font-semibold text-primary hover:underline">
+          <button
+            key={i}
+            type="button"
+            title={`${c[0]} p.${c[1] + 1}: “${c[2]}”`}
+            onClick={() => cite({ doc: c[0], page: c[1], quote: c[2] })}
+            className="mx-px align-super text-[10px] font-semibold text-primary hover:underline"
+          >
             {m[1]}
           </button>
         );
@@ -70,7 +114,9 @@ export function CitedText({ text, facts, className }: { text: string; facts: Any
 export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
   return (
     <div className="mt-4 mb-2 flex items-center justify-between first:mt-0">
-      <h4 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{children}</h4>
+      <h4 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        {children}
+      </h4>
       {right}
     </div>
   );

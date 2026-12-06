@@ -3,7 +3,14 @@
 import { FileText, Quote } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { type Any, store, useProcess } from "@/process/store";
 import { CitedText, DocChip, Pill, SectionTitle, StatusPill, useCite } from "./common";
@@ -25,9 +32,15 @@ export function ExamplesView() {
           {w.examples.map((e: Any) => (
             <TableRow key={e.id}>
               <TableCell className="font-medium">{e.title}</TableCell>
-              <TableCell><StatusPill status={e.status} /></TableCell>
+              <TableCell>
+                <StatusPill status={e.status} />
+              </TableCell>
               <TableCell className="whitespace-normal">
-                <div className="flex flex-wrap gap-1">{e.sections.map((s: Any, i: number) => <Pill key={i}>{s.heading}</Pill>)}</div>
+                <div className="flex flex-wrap gap-1">
+                  {e.sections.map((s: Any, i: number) => (
+                    <Pill key={i}>{s.heading}</Pill>
+                  ))}
+                </div>
               </TableCell>
             </TableRow>
           ))}
@@ -51,7 +64,8 @@ export function ExamplesView() {
 
 export function TemplateView() {
   const t = useProcess().world?.template;
-  if (!t?.sections.length) return <p className="text-sm text-muted-foreground">No template drafted yet.</p>;
+  if (!t?.sections.length)
+    return <p className="text-sm text-muted-foreground">No template drafted yet.</p>;
   const issue = (id: string) => t.issues.find((i: Any) => i.section === id);
   return (
     <div>
@@ -73,8 +87,12 @@ export function TemplateView() {
           {t.sections.map((s: Any) => (
             <TableRow key={s.id} className={cn(issue(s.id) && "bg-state-warn/10")}>
               <TableCell className="font-medium">{s.heading}</TableCell>
-              <TableCell><Pill>{s.kind}</Pill></TableCell>
-              <TableCell className="whitespace-normal text-muted-foreground">{s.guidance || <span className="text-state-warn">missing</span>}</TableCell>
+              <TableCell>
+                <Pill>{s.kind}</Pill>
+              </TableCell>
+              <TableCell className="whitespace-normal text-muted-foreground">
+                {s.guidance || <span className="text-state-warn">missing</span>}
+              </TableCell>
               <TableCell className="text-right tabular-nums">{s.length}</TableCell>
             </TableRow>
           ))}
@@ -101,10 +119,14 @@ export function DocsetView() {
         <TableBody>
           {w.docset.map((d: Any) => (
             <TableRow key={d.id}>
-              <TableCell><DocChip id={d.id} /></TableCell>
+              <TableCell>
+                <DocChip id={d.id} />
+              </TableCell>
               <TableCell className="text-muted-foreground">{d.product}</TableCell>
               <TableCell className="text-right tabular-nums">{d.pages.length}</TableCell>
-              <TableCell><StatusPill status={d.indexed ? "indexed" : "listed"} /></TableCell>
+              <TableCell>
+                <StatusPill status={d.indexed ? "indexed" : "listed"} />
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -118,7 +140,8 @@ export function DocsetView() {
                 {k}: {String(v)}
               </Pill>
             ))}
-            <span className="text-muted-foreground">→</span> <b>{w.product.name}</b> <span className="text-muted-foreground">({Math.round(w.product.share * 100)}%)</span>
+            <span className="text-muted-foreground">→</span> <b>{w.product.name}</b>{" "}
+            <span className="text-muted-foreground">({Math.round(w.product.share * 100)}%)</span>
           </div>
         </>
       )}
@@ -138,10 +161,30 @@ export function TocView({ compact = false }: { compact?: boolean }) {
             <span className="font-medium">{p.heading}</span>
             <StatusPill status={p.status} />
             {p.attempts > 1 && <Pill tone="warn">{p.attempts} attempts</Pill>}
-            {p.gaps.map((g: string) => <Pill key={g} tone="warn">gap: {g}</Pill>)}
-            {!compact && <span className="ml-auto flex flex-wrap gap-1">{p.phase === "analysis" ? <span className="text-xs text-muted-foreground italic">reads the other parts</span> : p.sources.map((d: string) => <DocChip key={d} id={d} />)}</span>}
+            {p.gaps.map((g: string) => (
+              <Pill key={g} tone="warn">
+                gap: {g}
+              </Pill>
+            ))}
+            {!compact && (
+              <span className="ml-auto flex flex-wrap gap-1">
+                {p.phase === "analysis" ? (
+                  <span className="text-xs text-muted-foreground italic">
+                    reads the other parts
+                  </span>
+                ) : (
+                  p.sources.map((d: string) => <DocChip key={d} id={d} />)
+                )}
+              </span>
+            )}
           </div>
-          {!compact && p.text && <CitedText text={p.text} facts={p.facts} className="mt-1 text-sm text-muted-foreground" />}
+          {!compact && p.text && (
+            <CitedText
+              text={p.text}
+              facts={p.facts}
+              className="mt-1 text-sm text-muted-foreground"
+            />
+          )}
         </div>
       ))}
     </div>
@@ -156,7 +199,10 @@ export function PartView({ run }: { run: Any }) {
   return (
     <div className="space-y-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <b>{p.heading}</b> <StatusPill status={p.status} /> <span className="text-muted-foreground">attempt {p.attempts} · looked in {p.lookedIn.join(", ") || "—"}</span>
+        <b>{p.heading}</b> <StatusPill status={p.status} />{" "}
+        <span className="text-muted-foreground">
+          attempt {p.attempts} · looked in {p.lookedIn.join(", ") || "—"}
+        </span>
       </div>
       {p.facts.length > 0 && (
         <Table>
@@ -175,14 +221,24 @@ export function PartView({ run }: { run: Any }) {
                 <TableCell className="whitespace-normal">{f.value}</TableCell>
                 <TableCell className="whitespace-normal">
                   {f.cite ? (
-                    <button type="button" className="text-left text-primary hover:underline" onClick={() => cite({ doc: f.cite[0], page: f.cite[1], quote: f.cite[2] })}>
+                    <button
+                      type="button"
+                      className="text-left text-primary hover:underline"
+                      onClick={() => cite({ doc: f.cite[0], page: f.cite[1], quote: f.cite[2] })}
+                    >
                       “{f.cite[2]}”
                     </button>
                   ) : (
                     "—"
                   )}
                 </TableCell>
-                <TableCell>{f.verified === undefined ? null : f.verified ? <Pill tone="ok">on page</Pill> : <Pill tone="warn">not on page</Pill>}</TableCell>
+                <TableCell>
+                  {f.verified === undefined ? null : f.verified ? (
+                    <Pill tone="ok">on page</Pill>
+                  ) : (
+                    <Pill tone="warn">not on page</Pill>
+                  )}
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -196,7 +252,8 @@ export function PartView({ run }: { run: Any }) {
 /** The docset document in focus, its pages, the cited quote highlighted. */
 export function DocumentViewer() {
   const w = useProcess().world;
-  if (!w?.docset.length) return <p className="text-sm text-muted-foreground">No document read yet.</p>;
+  if (!w?.docset.length)
+    return <p className="text-sm text-muted-foreground">No document read yet.</p>;
   const f = w.focus ?? {};
   const doc = w.docset.find((d: Any) => d.id === f.doc) ?? w.docset[0];
   const mark = (text: string, i: number) => {
@@ -208,7 +265,9 @@ export function DocumentViewer() {
           {text}
           <Alert className="mt-2 border-state-warn/40 text-state-warn">
             <Quote />
-            <AlertDescription className="text-state-warn">Quote not on this page: “{f.quote}”</AlertDescription>
+            <AlertDescription className="text-state-warn">
+              Quote not on this page: “{f.quote}”
+            </AlertDescription>
           </Alert>
         </>
       );
@@ -235,7 +294,13 @@ export function DocumentViewer() {
         <FileText className="size-4" /> {doc.title}
       </div>
       {doc.pages.map((t: string, i: number) => (
-        <div key={i} className={cn("rounded-md border p-3 text-sm leading-relaxed", doc.id === f.doc && i === f.page && "border-primary/50 bg-primary/5")}>
+        <div
+          key={i}
+          className={cn(
+            "rounded-md border p-3 text-sm leading-relaxed",
+            doc.id === f.doc && i === f.page && "border-primary/50 bg-primary/5",
+          )}
+        >
           <span className="mr-2 font-mono text-xs text-muted-foreground">p.{i + 1}</span>
           {mark(t, i)}
         </div>

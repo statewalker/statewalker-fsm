@@ -30,7 +30,13 @@ export const MAX_QUESTION_ROUNDS = 3;
 
 export type ValueType = "number" | "text";
 export type ScalarSpec = { key: string; label: string; unit?: string; type: ValueType };
-export type ColumnSpec = { key: string; label: string; unit?: string; type: ValueType; formula?: string };
+export type ColumnSpec = {
+  key: string;
+  label: string;
+  unit?: string;
+  type: ValueType;
+  formula?: string;
+};
 export type TabSpec = {
   id: string;
   title: string;
@@ -39,7 +45,13 @@ export type TabSpec = {
   scalars?: ScalarSpec[];
   columns?: ColumnSpec[];
 };
-export type SummarySpec = { key: string; label: string; tab: string; formula: string; unit?: string };
+export type SummarySpec = {
+  key: string;
+  label: string;
+  tab: string;
+  formula: string;
+  unit?: string;
+};
 export type Template = { name: string; tabs: TabSpec[]; summary?: SummarySpec[] };
 
 export function isParseError(value: unknown): value is { __error: string } {
@@ -66,10 +78,12 @@ export function validateTemplate(t: Template): string[] {
     ids.add(tab.id);
     if (!tab.title) p.push(`${where}: title is missing`);
     if (tab.kind === "scalars") {
-      if (!Array.isArray(tab.scalars) || !tab.scalars.length) p.push(`${where}: scalars is missing or empty`);
+      if (!Array.isArray(tab.scalars) || !tab.scalars.length)
+        p.push(`${where}: scalars is missing or empty`);
       for (const s of tab.scalars ?? []) {
         if (!KEY.test(s.key ?? "")) p.push(`${where}: scalar key "${s.key}" must be snake_case`);
-        if (s.type !== "number" && s.type !== "text") p.push(`${where}: scalar "${s.key}" type must be number or text`);
+        if (s.type !== "number" && s.type !== "text")
+          p.push(`${where}: scalar "${s.key}" type must be number or text`);
       }
     } else if (tab.kind === "table") {
       const cols = Array.isArray(tab.columns) ? tab.columns : [];
@@ -79,8 +93,17 @@ export function validateTemplate(t: Template): string[] {
       if (!rowCol || rowCol.formula) p.push(`${where}: row must name an input column`);
       for (const c of cols) {
         if (!KEY.test(c.key ?? "")) p.push(`${where}: column key "${c.key}" must be snake_case`);
-        if (c.type !== "number" && c.type !== "text") p.push(`${where}: column "${c.key}" type must be number or text`);
-        if (c.formula) p.push(...checkFormula(c.formula, `${where} column "${c.key}"`, { scalar: keys, row: new Set() }, cols));
+        if (c.type !== "number" && c.type !== "text")
+          p.push(`${where}: column "${c.key}" type must be number or text`);
+        if (c.formula)
+          p.push(
+            ...checkFormula(
+              c.formula,
+              `${where} column "${c.key}"`,
+              { scalar: keys, row: new Set() },
+              cols,
+            ),
+          );
       }
     } else p.push(`${where}: kind must be scalars or table`);
   }
@@ -104,11 +127,21 @@ export function validateTemplate(t: Template): string[] {
   return p;
 }
 
-function checkFormula(formula: string, where: string, known: { scalar: Set<string>; row: Set<string> }, cols: ColumnSpec[]): string[] {
+function checkFormula(
+  formula: string,
+  where: string,
+  known: { scalar: Set<string>; row: Set<string> },
+  cols: ColumnSpec[],
+): string[] {
   try {
     const ids = identifiers(parseExpr(formula));
-    const unknown = [...[...ids.scalar].filter((n) => !known.scalar.has(n)), ...[...ids.row].filter((n) => !known.row.has(n))];
-    const text = [...ids.scalar, ...ids.row].filter((n) => cols.find((c) => c.key === n)?.type === "text");
+    const unknown = [
+      ...[...ids.scalar].filter((n) => !known.scalar.has(n)),
+      ...[...ids.row].filter((n) => !known.row.has(n)),
+    ];
+    const text = [...ids.scalar, ...ids.row].filter(
+      (n) => cols.find((c) => c.key === n)?.type === "text",
+    );
     return [
       ...(unknown.length ? [`${where}: formula names unknown ${unknown.join(", ")}`] : []),
       ...(text.length ? [`${where}: formula uses text columns ${text.join(", ")}`] : []),
@@ -126,9 +159,16 @@ export function inputColumns(tab: TabSpec): ColumnSpec[] {
 // ---- parts (one per tab) ----
 
 export type Source = { file: string; quote: string };
-export type Cell = { value: number | string; source: Source; note?: string } | { value: null; searched: string; note?: string };
+export type Cell =
+  | { value: number | string; source: Source; note?: string }
+  | { value: null; searched: string; note?: string };
 export type Question = { id: string; question: string; options?: string[] };
-export type Part = { tab: string; scalars?: Record<string, Cell>; rows?: Record<string, Cell>[]; questions?: Question[] };
+export type Part = {
+  tab: string;
+  scalars?: Record<string, Cell>;
+  rows?: Record<string, Cell>[];
+  questions?: Question[];
+};
 
 export function readPart(files: Files, tab: string): Part | undefined {
   const p = files.readJson<Part>(Q.tab(tab));
@@ -138,7 +178,9 @@ export function readPart(files: Files, tab: string): Part | undefined {
 function checkCell(cell: Cell | undefined, type: ValueType, where: string): string[] {
   if (!cell || typeof cell !== "object" || !("value" in cell)) return [`${where} is missing`];
   if (cell.value === null)
-    return typeof (cell as { searched?: unknown }).searched === "string" ? [] : [`${where} is null without "searched"`];
+    return typeof (cell as { searched?: unknown }).searched === "string"
+      ? []
+      : [`${where} is null without "searched"`];
   const p: string[] = [];
   if (type === "number" && typeof cell.value !== "number") p.push(`${where} must be a number`);
   if (type === "text" && typeof cell.value !== "string") p.push(`${where} must be text`);
@@ -155,15 +197,18 @@ export function validatePart(t: Template, tabId: string, part: Part | undefined)
   const p: string[] = [];
   if (part.tab !== tabId) p.push(`"tab" must be "${tabId}"`);
   if (tab.kind === "scalars") {
-    for (const s of tab.scalars ?? []) p.push(...checkCell(part.scalars?.[s.key], s.type, `scalar "${s.key}"`));
+    for (const s of tab.scalars ?? [])
+      p.push(...checkCell(part.scalars?.[s.key], s.type, `scalar "${s.key}"`));
   } else {
     if (!Array.isArray(part.rows) || !part.rows.length) p.push("rows is missing or empty");
     for (const [i, row] of (part.rows ?? []).entries()) {
-      for (const c of inputColumns(tab)) p.push(...checkCell(row[c.key], c.type, `row ${i + 1} "${c.key}"`));
+      for (const c of inputColumns(tab))
+        p.push(...checkCell(row[c.key], c.type, `row ${i + 1} "${c.key}"`));
       if (row[tab.row ?? ""]?.value === null) p.push(`row ${i + 1} has no "${tab.row}"`);
     }
   }
-  for (const q of part.questions ?? []) if (!q?.id || !q?.question) p.push("a question lacks id or question");
+  for (const q of part.questions ?? [])
+    if (!q?.id || !q?.question) p.push("a question lacks id or question");
   return p;
 }
 
@@ -173,15 +218,27 @@ export function readAnswers(files: Files): Record<string, unknown> {
 }
 
 /** Questions of the given parts that answers.json does not answer. */
-export function openQuestions(parts: (Part | undefined)[], answers: Record<string, unknown>): (Question & { tab: string })[] {
+export function openQuestions(
+  parts: (Part | undefined)[],
+  answers: Record<string, unknown>,
+): (Question & { tab: string })[] {
   return parts.flatMap((part) =>
-    (part?.questions ?? []).filter((q) => answers[q.id] === undefined || answers[q.id] === "").map((q) => ({ ...q, tab: part?.tab ?? "" })),
+    (part?.questions ?? [])
+      .filter((q) => answers[q.id] === undefined || answers[q.id] === "")
+      .map((q) => ({ ...q, tab: part?.tab ?? "" })),
   );
 }
 
 // ---- results of compute and audit ----
 
-export type Fill = { deliverable: string; tabs: number; filled: number; blank: string[]; passedOver: string[]; formulaErrors: string[] };
+export type Fill = {
+  deliverable: string;
+  tabs: number;
+  filled: number;
+  blank: string[];
+  passedOver: string[];
+  formulaErrors: string[];
+};
 export type Verdict = "match" | "mismatch" | "source_not_found" | "unsourced" | "empty";
 export type ProvenanceResult = {
   id: string;
@@ -195,7 +252,14 @@ export type ProvenanceResult = {
 };
 export type Provenance = { results: ProvenanceResult[]; summary: Record<Verdict, number> };
 export type RulingKind = "match" | "mismatch" | "missed" | "absent_in_source";
-export type Ruling = { id: string; ruling: RulingKind; note?: string; value?: number | string; file?: string; quote?: string };
+export type Ruling = {
+  id: string;
+  ruling: RulingKind;
+  note?: string;
+  value?: number | string;
+  file?: string;
+  quote?: string;
+};
 export type AuditResults = { rulings: Ruling[] };
 
 export const FINDINGS: RulingKind[] = ["mismatch", "missed"];
@@ -212,11 +276,19 @@ export function written(changes: Changes, path: string): boolean {
 }
 
 export function changedFiles(changes: Changes, prefix: string): string[] {
-  return changes.files.filter((f) => f.change !== "removed" && f.path.startsWith(`${prefix}/`)).map((f) => f.path);
+  return changes.files
+    .filter((f) => f.change !== "removed" && f.path.startsWith(`${prefix}/`))
+    .map((f) => f.path);
 }
 
 /** Retry through the self-loop while attempts remain (`max` in all), then give up. */
-export function retryOr(ctx: ProcessContext, retryEvent: string, giveUpEvent: string, reason: string, max = 2): TriggerEvent {
+export function retryOr(
+  ctx: ProcessContext,
+  retryEvent: string,
+  giveUpEvent: string,
+  reason: string,
+  max = 2,
+): TriggerEvent {
   return ctx.attempt < max ? { event: retryEvent, reason } : { event: giveUpEvent, reason };
 }
 
@@ -234,13 +306,19 @@ export function exampleResidue(markdown: string): string[] {
   const paren = title.match(/\(([^)]+)\)/)?.[1];
   if (paren) out.add(paren.trim());
   for (const table of tables(markdown)) {
-    const valueCols = table.header.map((h, i) => (/^(value|field|unit|metric|tab|formula)$/i.test(h) ? -1 : i));
+    const valueCols = table.header.map((h, i) =>
+      /^(value|field|unit|metric|tab|formula)$/i.test(h) ? -1 : i,
+    );
     const isFieldTable = /^field$/i.test(table.header[0] ?? "");
     for (const row of table.rows)
       row.forEach((cell, i) => {
         if (isFieldTable ? /^value$/i.test(table.header[i] ?? "") : valueCols[i] >= 0) {
           const c = cell.trim();
-          if (/^\d[\d,]*\.\d+$|^\d{3,}$/.test(c) || (/[A-Za-z]/.test(c) && c.length >= 4 && !/[=()]/.test(c))) out.add(c);
+          if (
+            /^\d[\d,]*\.\d+$|^\d{3,}$/.test(c) ||
+            (/[A-Za-z]/.test(c) && c.length >= 4 && !/[=()]/.test(c))
+          )
+            out.add(c);
         }
       });
   }

@@ -46,20 +46,31 @@ function pathTo(node: ProcessNode, key: string): string[] | undefined {
 }
 
 type Status = "running" | "done" | "waiting";
-const STATUS_DOT: Record<Status, string> = { running: "bg-amber-500 animate-pulse", done: "bg-emerald-500", waiting: "bg-muted-foreground/50" };
+const STATUS_DOT: Record<Status, string> = {
+  running: "bg-amber-500 animate-pulse",
+  done: "bg-emerald-500",
+  waiting: "bg-muted-foreground/50",
+};
 
 function useHelpers(session: MultiSession) {
   const { run, cursor } = useMulti(session);
   const snap = session.snapshot();
-  const status = (i: Instance): Status => ((snap.paths[i.id] ?? []).length > 0 ? "running" : cursor >= 0 && cursor >= i.endedAt && i.endedAt > i.spawnedAt ? "done" : "waiting");
+  const status = (i: Instance): Status =>
+    (snap.paths[i.id] ?? []).length > 0
+      ? "running"
+      : cursor >= 0 && cursor >= i.endedAt && i.endedAt > i.spawnedAt
+        ? "done"
+        : "waiting";
   const visitsOf = (inst: string, key: string) => {
     let n = 0;
-    for (let i = 0; i <= cursor; i++) if (run.steps[i].instance === inst && run.steps[i].entered.includes(key)) n++;
+    for (let i = 0; i <= cursor; i++)
+      if (run.steps[i].instance === inst && run.steps[i].entered.includes(key)) n++;
     return n;
   };
   const alive = (i: Instance) => session.alive(i);
   /** the instances the spawning state `node` (under `parentKey`) spawned from any of `scope` */
-  const spawnedIn = (scope: Instance[], node: ProcessNode, parentKey?: string) => spawnedBy(run, alive, scope, node, parentKey);
+  const spawnedIn = (scope: Instance[], node: ProcessNode, parentKey?: string) =>
+    spawnedBy(run, alive, scope, node, parentKey);
   return { run, cursor, snap, status, visitsOf, alive, spawnedIn };
 }
 
@@ -85,12 +96,15 @@ function StateTree({ session }: { session: MultiSession }) {
   openChain(pick.instance, pick.path.slice(0, -1));
   for (const i of chainOf(run, pick.instance)) {
     auto.add(`p:${i.id}`);
-    if (i.parent && i.spawnedIn) openChain(i.parent, pathTo(run.defs[run.instances[i.parent].def], i.spawnedIn) ?? []);
+    if (i.parent && i.spawnedIn)
+      openChain(i.parent, pathTo(run.defs[run.instances[i.parent].def], i.spawnedIn) ?? []);
   }
   const isOpen = (id: string) => toggled.get(id) ?? auto.has(id);
   const toggle = (id: string) => setToggled((m) => new Map(m).set(id, !isOpen(id)));
 
-  const selectedId = pick.path.length ? `${pick.instance}|${pick.path.join("/")}` : `p:${pick.instance}`;
+  const selectedId = pick.path.length
+    ? `${pick.instance}|${pick.path.join("/")}`
+    : `p:${pick.instance}`;
   // a new pick re-opens what a manual collapse hid on its way, and scrolls to it
   // biome-ignore lint/correctness/useExhaustiveDependencies: on a new pick only
   useEffect(() => {
@@ -107,7 +121,12 @@ function StateTree({ session }: { session: MultiSession }) {
 
   const chevron = (id: string, show: boolean) =>
     show ? (
-      <button type="button" aria-label="toggle" className="text-muted-foreground hover:text-foreground" onClick={() => toggle(id)}>
+      <button
+        type="button"
+        aria-label="toggle"
+        className="text-muted-foreground hover:text-foreground"
+        onClick={() => toggle(id)}
+      >
         {isOpen(id) ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
       </button>
     ) : (
@@ -123,18 +142,35 @@ function StateTree({ session }: { session: MultiSession }) {
       <li key={id}>
         <div
           data-id={id}
-          className={cn("flex min-w-0 items-center gap-1.5 rounded-md py-0.5 pr-1 text-[13px] hover:bg-accent", selectedId === id && "bg-accent font-medium ring-1 ring-sky-500")}
+          className={cn(
+            "flex min-w-0 items-center gap-1.5 rounded-md py-0.5 pr-1 text-[13px] hover:bg-accent",
+            selectedId === id && "bg-accent font-medium ring-1 ring-sky-500",
+          )}
           style={{ paddingLeft: depth * 12 + 2 }}
         >
           {chevron(id, true)}
           <span className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[st])} title={st} />
-          <button type="button" className="min-w-0 truncate text-left" onClick={() => session.select(inst.id)}>
+          <button
+            type="button"
+            className="min-w-0 truncate text-left"
+            onClick={() => session.select(inst.id)}
+          >
             {def.label}
-            {inst.item && <span className="ml-1 font-mono text-[11px] text-muted-foreground">{inst.item}</span>}
+            {inst.item && (
+              <span className="ml-1 font-mono text-[11px] text-muted-foreground">{inst.item}</span>
+            )}
           </button>
-          <span className="ml-auto truncate pl-2 font-mono text-[11px] text-muted-foreground">{leaf ? findNode(def, leaf)?.label : st}</span>
+          <span className="ml-auto truncate pl-2 font-mono text-[11px] text-muted-foreground">
+            {leaf ? findNode(def, leaf)?.label : st}
+          </span>
         </div>
-        {isOpen(id) && <ul>{(expandedDef(run, inst.def).children ?? []).map((c) => stateRow(inst.id, [c.key], [inst], inst.def, c, depth + 1, false))}</ul>}
+        {isOpen(id) && (
+          <ul>
+            {(expandedDef(run, inst.def).children ?? []).map((c) =>
+              stateRow(inst.id, [c.key], [inst], inst.def, c, depth + 1, false),
+            )}
+          </ul>
+        )}
       </li>
     );
   };
@@ -143,7 +179,15 @@ function StateTree({ session }: { session: MultiSession }) {
    * A state under process `owner`, reached by `path`; `scope` = the instances it covers (one, or
    * every instance spawned below a spawning state), `def` = the definition that owns it.
    */
-  const stateRow = (owner: string, path: string[], scope: Instance[], def: string, node: ProcessNode, depth: number, sub: boolean) => {
+  const stateRow = (
+    owner: string,
+    path: string[],
+    scope: Instance[],
+    def: string,
+    node: ProcessNode,
+    depth: number,
+    sub: boolean,
+  ) => {
     const id = `${owner}|${path.join("/")}`;
     const key = node.key;
     const activeIn = scope.filter((i) => (snap.paths[i.id] ?? []).includes(key)).length;
@@ -169,13 +213,24 @@ function StateTree({ session }: { session: MultiSession }) {
             type="button"
             aria-label="toggle breakpoint"
             onClick={() => session.toggleBreakpoint("state", def, key)}
-            className={cn("size-2.5 shrink-0 rounded-full", bp ? (bp.enabled ? "bg-red-500" : "border border-red-500") : "bg-red-500/30 opacity-0 group-hover:opacity-100")}
+            className={cn(
+              "size-2.5 shrink-0 rounded-full",
+              bp
+                ? bp.enabled
+                  ? "bg-red-500"
+                  : "border border-red-500"
+                : "bg-red-500/30 opacity-0 group-hover:opacity-100",
+            )}
           />
           <button
             type="button"
             className={cn(
               "min-w-0 truncate text-left",
-              activeIn ? "font-semibold text-amber-700 dark:text-amber-300" : visits ? "text-foreground" : "text-muted-foreground",
+              activeIn
+                ? "font-semibold text-amber-700 dark:text-amber-300"
+                : visits
+                  ? "text-foreground"
+                  : "text-muted-foreground",
               !activeIn && node.actor === "user" && "text-emerald-700 dark:text-emerald-400",
             )}
             onClick={() => session.select(owner, path)}
@@ -189,20 +244,35 @@ function StateTree({ session }: { session: MultiSession }) {
               title={`spawns ${run.defs[node.spawns]?.label}: done / spawned`}
             >
               <GitFork className="size-3" />
-              {kids.length ? `${kids.filter((k) => status(k) === "done").length}/${kids.length}` : ""}
+              {kids.length
+                ? `${kids.filter((k) => status(k) === "done").length}/${kids.length}`
+                : ""}
             </span>
           )}
           <span className="ml-auto truncate pl-2 font-mono text-[11px] text-muted-foreground">
-            {activeIn ? (many ? `active in ${activeIn}` : "active") : visits ? `×${visits}` : many && !scope.length ? "none spawned" : ""}
+            {activeIn
+              ? many
+                ? `active in ${activeIn}`
+                : "active"
+              : visits
+                ? `×${visits}`
+                : many && !scope.length
+                  ? "none spawned"
+                  : ""}
           </span>
         </div>
         {expandable && isOpen(id) && (
           <ul>
             {(node.children ?? []).map((c) =>
-              node.spawns ? stateRow(owner, [...path, c.key], kids, node.spawns as string, c, depth + 1, true) : stateRow(owner, [...path, c.key], scope, def, c, depth + 1, sub),
+              node.spawns
+                ? stateRow(owner, [...path, c.key], kids, node.spawns as string, c, depth + 1, true)
+                : stateRow(owner, [...path, c.key], scope, def, c, depth + 1, sub),
             )}
             {kids.length > 0 && (
-              <li className="py-0.5 text-[10px] text-muted-foreground uppercase" style={{ paddingLeft: (depth + 1) * 12 + 22 }}>
+              <li
+                className="py-0.5 text-[10px] text-muted-foreground uppercase"
+                style={{ paddingLeft: (depth + 1) * 12 + 22 }}
+              >
                 spawned processes
               </li>
             )}
@@ -241,16 +311,24 @@ function ProcessInfo({ session, inst }: { session: MultiSession; inst: Instance 
       {parent && inst.spawnedIn && (
         <p>
           spawned by{" "}
-          <button type="button" className="text-sky-600 hover:underline" onClick={() => session.select(parent.id, pathTo(run.defs[parent.def], inst.spawnedIn as string))}>
+          <button
+            type="button"
+            className="text-sky-600 hover:underline"
+            onClick={() =>
+              session.select(parent.id, pathTo(run.defs[parent.def], inst.spawnedIn as string))
+            }
+          >
             {run.defs[parent.def].label}
-            {parent.item ? ` ${parent.item}` : ""} › {findNode(run.defs[parent.def], inst.spawnedIn)?.label}
+            {parent.item ? ` ${parent.item}` : ""} ›{" "}
+            {findNode(run.defs[parent.def], inst.spawnedIn)?.label}
           </button>{" "}
           at <span className="font-mono">#{inst.spawnedAt}</span>
         </p>
       )}
       <p className="text-muted-foreground">
         {events} events so far
-        {st === "done" && ` · finished at #${inst.endedAt} after ${fmtMs(run.steps[inst.endedAt].at - run.steps[inst.spawnedAt].at)}`}
+        {st === "done" &&
+          ` · finished at #${inst.endedAt} after ${fmtMs(run.steps[inst.endedAt].at - run.steps[inst.spawnedAt].at)}`}
       </p>
     </div>
   );
@@ -258,7 +336,8 @@ function ProcessInfo({ session, inst }: { session: MultiSession; inst: Instance 
 
 function StateInfo({ session, pick }: { session: MultiSession; pick: Pick }) {
   const { run, cursor, snap, status, alive, spawnedIn } = useHelpers(session);
-  if (!pick.path.length) return <ProcessInfo session={session} inst={run.instances[pick.instance]} />;
+  if (!pick.path.length)
+    return <ProcessInfo session={session} inst={run.instances[pick.instance]} />;
   const r = resolvePath(run, alive, pick.instance, pick.path);
   const node = r.node;
   const key = node.key;
@@ -266,7 +345,10 @@ function StateInfo({ session, pick }: { session: MultiSession; pick: Pick }) {
   const bp = session.findBreakpoint("state", r.def, key);
   const events = eventsOf(def, key);
   const ids = new Set(r.instances.map((i) => i.id));
-  const fired = (e: string) => run.steps.slice(0, cursor + 1).filter((s) => ids.has(s.instance) && s.event === e && s.exited.includes(key)).length;
+  const fired = (e: string) =>
+    run.steps
+      .slice(0, cursor + 1)
+      .filter((s) => ids.has(s.instance) && s.event === e && s.exited.includes(key)).length;
   const kids = node.spawns ? spawnedIn(r.instances, node, pick.path.at(-2)) : [];
   const now = cursor >= 0 ? run.steps[cursor].at : 0;
   const one = r.instances.length === 1 ? r.instances[0] : undefined;
@@ -293,21 +375,42 @@ function StateInfo({ session, pick }: { session: MultiSession; pick: Pick }) {
       <p className="text-muted-foreground">{node.summary}</p>
       {/* per instance: status and visits */}
       <div className="space-y-0.5">
-        {!r.instances.length && <p className="text-muted-foreground">No {def.label} process spawned here yet: this is its definition.</p>}
+        {!r.instances.length && (
+          <p className="text-muted-foreground">
+            No {def.label} process spawned here yet: this is its definition.
+          </p>
+        )}
         {r.instances.map((inst) => {
-          const entries = run.steps.filter((s) => s.instance === inst.id && s.entered.includes(key));
+          const entries = run.steps.filter(
+            (s) => s.instance === inst.id && s.entered.includes(key),
+          );
           const active = (snap.paths[inst.id] ?? []).includes(key);
           const enteredAt = active ? entries.filter((s) => s.index <= cursor).at(-1) : undefined;
           return (
             <div key={inst.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
               {!one && (
-                <button type="button" className="flex w-28 items-center gap-1 truncate text-left hover:underline" onClick={() => session.select(inst.id)}>
-                  <span className={cn("size-1.5 shrink-0 rounded-full", STATUS_DOT[status(inst)])} />
+                <button
+                  type="button"
+                  className="flex w-28 items-center gap-1 truncate text-left hover:underline"
+                  onClick={() => session.select(inst.id)}
+                >
+                  <span
+                    className={cn("size-1.5 shrink-0 rounded-full", STATUS_DOT[status(inst)])}
+                  />
                   {inst.item ?? run.defs[inst.def].label}
                 </button>
               )}
-              <span className={cn("rounded px-1.5 py-0.5", active ? "bg-amber-500/15 text-amber-800 dark:text-amber-200" : "bg-muted")}>
-                {active && enteredAt ? `active since #${enteredAt.index} · ${fmtMs(now - enteredAt.at)}` : entries.some((s) => s.index <= cursor) ? "visited" : "not visited yet"}
+              <span
+                className={cn(
+                  "rounded px-1.5 py-0.5",
+                  active ? "bg-amber-500/15 text-amber-800 dark:text-amber-200" : "bg-muted",
+                )}
+              >
+                {active && enteredAt
+                  ? `active since #${enteredAt.index} · ${fmtMs(now - enteredAt.at)}`
+                  : entries.some((s) => s.index <= cursor)
+                    ? "visited"
+                    : "not visited yet"}
               </span>
               <span className="flex items-center gap-1">
                 {entries.map((s) => (
@@ -315,7 +418,11 @@ function StateInfo({ session, pick }: { session: MultiSession; pick: Pick }) {
                     type="button"
                     key={s.index}
                     onClick={() => session.jumpTo(s.index)}
-                    className={cn("rounded border px-1 font-mono hover:bg-accent", s.index > cursor && "opacity-40", s.index === enteredAt?.index && "border-amber-500")}
+                    className={cn(
+                      "rounded border px-1 font-mono hover:bg-accent",
+                      s.index > cursor && "opacity-40",
+                      s.index === enteredAt?.index && "border-amber-500",
+                    )}
                   >
                     #{s.index}
                   </button>
@@ -325,8 +432,13 @@ function StateInfo({ session, pick }: { session: MultiSession; pick: Pick }) {
           );
         })}
       </div>
-      <button type="button" className={cn("rounded border px-1.5", bp && "border-red-500 text-red-600")} onClick={() => session.toggleBreakpoint("state", r.def, key)}>
-        {bp ? "● break on entry" : "○ break on entry"} {!one && <span className="text-muted-foreground">(every {def.label})</span>}
+      <button
+        type="button"
+        className={cn("rounded border px-1.5", bp && "border-red-500 text-red-600")}
+        onClick={() => session.toggleBreakpoint("state", r.def, key)}
+      >
+        {bp ? "● break on entry" : "○ break on entry"}{" "}
+        {!one && <span className="text-muted-foreground">(every {def.label})</span>}
       </button>
       {bp && (
         <input
@@ -350,7 +462,9 @@ function StateInfo({ session, pick }: { session: MultiSession; pick: Pick }) {
               <div key={e.event} className="flex flex-wrap items-baseline gap-x-2">
                 <span className="rounded bg-muted px-1.5 font-mono">
                   {e.event} → {e.to || "end"}
-                  {fired(e.event) > 0 && <span className="ml-1 text-muted-foreground">×{fired(e.event)}</span>}
+                  {fired(e.event) > 0 && (
+                    <span className="ml-1 text-muted-foreground">×{fired(e.event)}</span>
+                  )}
                 </span>
                 {why && (
                   <span className="text-muted-foreground">
@@ -369,7 +483,12 @@ function StateInfo({ session, pick }: { session: MultiSession; pick: Pick }) {
             <GitFork className="size-3" /> spawns {run.defs[node.spawns]?.label}:
           </span>
           {kids.map((k) => (
-            <button type="button" key={k.id} onClick={() => session.select(k.id)} className="flex items-center gap-1 rounded border px-1.5 hover:bg-accent">
+            <button
+              type="button"
+              key={k.id}
+              onClick={() => session.select(k.id)}
+              className="flex items-center gap-1 rounded border px-1.5 hover:bg-accent"
+            >
               <span className={cn("size-1.5 rounded-full", STATUS_DOT[status(k)])} />
               {k.item}
             </button>
@@ -404,7 +523,9 @@ function SubStateChart({ session, pick }: { session: MultiSession; pick: Pick })
   const visits = useMemo(() => {
     const ids = new Set(scopeKey.split(","));
     const m = new Map<string, number>();
-    for (let i = 0; i <= cursor; i++) if (ids.has(run.steps[i].instance)) for (const k of run.steps[i].entered) m.set(k, (m.get(k) ?? 0) + 1);
+    for (let i = 0; i <= cursor; i++)
+      if (ids.has(run.steps[i].instance))
+        for (const k of run.steps[i].entered) m.set(k, (m.get(k) ?? 0) + 1);
     return m;
   }, [run, cursor, scopeKey]);
   // times each sub-state transition was taken: a step that left `from` by `event`; an entry arrow,
@@ -418,29 +539,40 @@ function SubStateChart({ session, pick }: { session: MultiSession; pick: Pick })
       const st = run.steps[i];
       if (!ids.has(st.instance)) continue;
       for (const k of st.exited) m.set(`${k}|${st.event}`, (m.get(`${k}|${st.event}`) ?? 0) + 1);
-      if (rootLike ? st.from.length === 0 && st.to.length > 0 : st.entered.includes(container.key)) entries++;
+      if (rootLike ? st.from.length === 0 && st.to.length > 0 : st.entered.includes(container.key))
+        entries++;
     }
-    for (const [from, event] of container.transitions ?? []) if (from === "") m.set(`|${event}`, entries);
+    for (const [from, event] of container.transitions ?? [])
+      if (from === "") m.set(`|${event}`, entries);
     return m;
   }, [run, cursor, scopeKey, container, rootLike]);
   const expand = useMemo(() => (n: ProcessNode) => n.key === container.key, [container.key]);
   const ids = new Set(scope.instances.map((i) => i.id));
   const step = cursor >= 0 ? run.steps[cursor] : undefined;
   const active = [...new Set(scope.instances.flatMap((i) => snap.paths[i.id] ?? []))];
-  const bps = new Set(breakpoints.filter((b) => b.kind === "state" && b.def === scope.def && b.enabled).map((b) => b.target));
+  const bps = new Set(
+    breakpoints
+      .filter((b) => b.kind === "state" && b.def === scope.def && b.enabled)
+      .map((b) => b.target),
+  );
   const many = scope.instances.length !== 1;
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-6 shrink-0 items-center border-b px-2 text-[11px] text-muted-foreground">
-        {container.spawns ? `${container.label} spawns ${run.defs[container.spawns]?.label}: its states` : `Sub-states of ${container.label}`}
-        {many && ` · ${scope.instances.length} instances${scope.instances.length ? ", a token for each active one" : ""}`}
+        {container.spawns
+          ? `${container.label} spawns ${run.defs[container.spawns]?.label}: its states`
+          : `Sub-states of ${container.label}`}
+        {many &&
+          ` · ${scope.instances.length} instances${scope.instances.length ? ", a token for each active one" : ""}`}
       </div>
       <div className="min-h-0 flex-1">
         <StateChart
           def={container}
           activePath={active}
-          last={step && ids.has(step.instance) ? { exited: step.exited, event: step.event } : undefined}
+          last={
+            step && ids.has(step.instance) ? { exited: step.exited, event: step.event } : undefined
+          }
           visits={visits}
           taken={taken}
           breakpoints={bps}
@@ -451,10 +583,19 @@ function SubStateChart({ session, pick }: { session: MultiSession; pick: Pick })
             const own = key === container.key;
             const node = own ? container : (container.children ?? []).find((c) => c.key === key);
             const childDef = run.defs[node?.spawns ?? ""];
-            const n = own ? scope.instances.length : node ? spawnedIn(scope.instances, node, container.key).length : 0;
+            const n = own
+              ? scope.instances.length
+              : node
+                ? spawnedIn(scope.instances, node, container.key).length
+                : 0;
             return n ? `${n} × ${childDef?.label}` : `spawns ${childDef?.label}`;
           }}
-          onSelect={(k) => session.select(pick.instance, k === container.key ? containerPath : [...containerPath, k])}
+          onSelect={(k) =>
+            session.select(
+              pick.instance,
+              k === container.key ? containerPath : [...containerPath, k],
+            )
+          }
           onToggleBreakpoint={(k) => session.toggleBreakpoint("state", scope.def, k)}
           onSpawnClick={(k) => session.select(pick.instance, [...containerPath, k])}
         />
@@ -467,7 +608,11 @@ export function StateView({ session }: { session: MultiSession }) {
   const { pinned } = useMulti(session);
   const pick = picked(session);
   // a leaf has no sub-states: no chart panel, its info takes the whole height
-  const subStates = (resolvePath(session.run, (i) => session.alive(i), pick.instance, pick.path).node.children ?? []).length > 0;
+  const subStates =
+    (
+      resolvePath(session.run, (i) => session.alive(i), pick.instance, pick.path).node.children ??
+      []
+    ).length > 0;
   return (
     <ResizablePanelGroup orientation="horizontal">
       <ResizablePanel defaultSize="38%" minSize="20%">
@@ -475,7 +620,11 @@ export function StateView({ session }: { session: MultiSession }) {
           <div className="flex h-6 shrink-0 items-center gap-2 border-b px-2 text-[11px] text-muted-foreground">
             processes and states
             {pinned && (
-              <button type="button" className="ml-auto text-sky-600 hover:underline" onClick={() => session.pin(undefined)}>
+              <button
+                type="button"
+                className="ml-auto text-sky-600 hover:underline"
+                onClick={() => session.pin(undefined)}
+              >
                 follow execution
               </button>
             )}

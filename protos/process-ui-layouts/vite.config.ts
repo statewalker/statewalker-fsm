@@ -7,7 +7,10 @@ import { viteSingleFile } from "vite-plugin-singlefile";
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), viteSingleFile()],
-  resolve: { alias: { "@": path.resolve(import.meta.dirname, "src") }, dedupe: ["react", "react-dom"] },
+  resolve: {
+    alias: { "@": path.resolve(import.meta.dirname, "src") },
+    dedupe: ["react", "react-dom"],
+  },
   // The process (engine + product-report package) is imported from the sibling explorer prototype.
   // A fixed, non-default port: 5173 is shared with other Vite apps, and a service worker one of
   // them registered on localhost:5173 intercepts this app's requests (503s under /__cellb/).

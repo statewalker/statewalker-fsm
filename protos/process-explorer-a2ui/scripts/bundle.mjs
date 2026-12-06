@@ -29,11 +29,15 @@ export async function bundlePage({ input, dev = false }) {
   // Inline in <script>: "</script" would close it, and "<!--" … "<script" would put the parser in a
   // state where the real "</script>" no longer does. "\x3C" is "<" in strings, templates and regexes.
   const js = bundle.output[0].code.replace(/<(?=\/script|!--|script)/gi, "\\x3C");
-  const css = execFileSync(`${root}node_modules/.bin/tailwindcss`, ["-i", `${root}src/styles.css`, ...(dev ? [] : ["--minify"])], {
-    cwd: root,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  });
+  const css = execFileSync(
+    `${root}node_modules/.bin/tailwindcss`,
+    ["-i", `${root}src/styles.css`, ...(dev ? [] : ["--minify"])],
+    {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    },
+  );
   return readFileSync(`${root}src/app/index.html`, "utf8")
     .replace("/*CSS*/", () => css)
     .replace("/*JS*/", () => js);

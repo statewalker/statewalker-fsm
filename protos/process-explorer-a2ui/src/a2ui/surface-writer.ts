@@ -4,8 +4,10 @@
 
 import type { Component, ServerMessage, UiNode } from "./protocol";
 
-const isNode = (v: unknown): v is UiNode => typeof v === "object" && v !== null && typeof (v as UiNode).component === "string";
-const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isNode = (v: unknown): v is UiNode =>
+  typeof v === "object" && v !== null && typeof (v as UiNode).component === "string";
+const isPlain = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** The tree as the protocol's flat list; the root's id is "root". Node-valued props become ids. */
 export function flatten(root: UiNode): Component[] {
@@ -15,7 +17,8 @@ export function flatten(root: UiNode): Component[] {
     if (used.has(id)) throw new Error(`duplicate component id "${id}"`);
     used.add(id);
     const comp: Component = { id, component: node.component };
-    for (const [k, v] of Object.entries(node)) if (k !== "component" && k !== "id") comp[k] = map(v, `${id}/${k}`, k === "children");
+    for (const [k, v] of Object.entries(node))
+      if (k !== "component" && k !== "id") comp[k] = map(v, `${id}/${k}`, k === "children");
     out.push(comp);
     return id;
   };
@@ -25,7 +28,8 @@ export function flatten(root: UiNode): Component[] {
       const items = isChildren ? v.filter(Boolean) : v;
       return items.map((x, i) => map(x, `${base}${i}`));
     }
-    if (isPlain(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, map(x, `${base}.${k}`)]));
+    if (isPlain(v))
+      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, map(x, `${base}.${k}`)]));
     return v;
   };
   visit(root, "root");
@@ -52,7 +56,8 @@ export class SurfaceWriter {
       this.last.set(c.id, json);
       return true;
     });
-    if (changed.length) this.send({ updateComponents: { surfaceId: this.surfaceId, components: changed } });
+    if (changed.length)
+      this.send({ updateComponents: { surfaceId: this.surfaceId, components: changed } });
   }
 
   setData(path: string, value: unknown) {

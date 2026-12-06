@@ -2,7 +2,13 @@
 // .process/chart.html on every state change, with the active stack highlighted, the visited
 // states marked, and the event timeline beside it. The page reloads itself while the run lasts.
 
-import { buildCharts, buildStatechartCss, buildStatechartsPanel, getGraphParamsProvider, StateChartIndex } from "@statewalker/fsm-charts";
+import {
+  buildCharts,
+  buildStatechartCss,
+  buildStatechartsPanel,
+  getGraphParamsProvider,
+  StateChartIndex,
+} from "@statewalker/fsm-charts";
 import * as lodash from "lodash-es";
 import type { Layer, ProcessStateConfig, RuntimeApi } from "../types.ts";
 
@@ -21,7 +27,11 @@ export function buildChartModel(config: ProcessStateConfig): ChartModel {
   });
   const lines: string[] = [];
   buildStatechartsPanel({ statechart, newId, println: (line: string) => lines.push(line) });
-  return { html: lines.join("\n"), css: buildStatechartCss({ prefix: "#chart" }), index: new StateChartIndex({ statechart }) };
+  return {
+    html: lines.join("\n"),
+    css: buildStatechartCss({ prefix: "#chart" }),
+    index: new StateChartIndex({ statechart }),
+  };
 }
 
 /** A standalone page of the chart; `active` is the stack, `visited` every stack seen. */
@@ -31,7 +41,9 @@ export function chartPage(
 ): string {
   const ids = (stack: string[]) => model.index.getStatesIds(...stack);
   const activeIds = ids(opts.active);
-  const visitedIds = [...new Set(opts.visited.flatMap(ids))].filter((id) => !activeIds.includes(id));
+  const visitedIds = [...new Set(opts.visited.flatMap(ids))].filter(
+    (id) => !activeIds.includes(id),
+  );
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>${esc(opts.title)}</title>
 ${opts.live ? '<meta http-equiv="refresh" content="2">' : ""}
@@ -55,7 +67,10 @@ ${JSON.stringify(activeIds)}.forEach(id=>mark(id,"active"));
 }
 
 function esc(s: string): string {
-  return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
+  return s.replace(
+    /[&<>"]/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string,
+  );
 }
 
 export class ChartLayer implements Layer {
@@ -71,14 +86,19 @@ export class ChartLayer implements Layer {
     const visited: string[][] = [];
     const timeline: string[] = [];
     const write = (live: boolean) =>
-      rt.workspace.writeText(this.path, chartPage(model, { title: rt.process.config.key, active, visited, timeline, live }));
+      rt.workspace.writeText(
+        this.path,
+        chartPage(model, { title: rt.process.config.key, active, visited, timeline, live }),
+      );
     rt.on("state:enter", ({ stack }) => {
       active = stack;
       visited.push(stack);
       write(true);
     });
     rt.on("transition", ({ key, event, reason }) => {
-      timeline.push(`${new Date().toISOString().slice(11, 19)} ${key} ⇒ ${event}${reason ? ` — ${reason}` : ""}`);
+      timeline.push(
+        `${new Date().toISOString().slice(11, 19)} ${key} ⇒ ${event}${reason ? ` — ${reason}` : ""}`,
+      );
       write(true);
     });
     rt.on("process:end", ({ status }) => {

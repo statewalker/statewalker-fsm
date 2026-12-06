@@ -12,7 +12,11 @@ const RING = 8;
 const INITIAL = "<initial>";
 const FINAL = "<final>";
 
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const esc = (s) =>
+  String(s ?? "").replace(
+    /[&<>"]/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
+  );
 const layouts = new WeakMap();
 
 function layout(config, root) {
@@ -24,8 +28,18 @@ function layout(config, root) {
     direction: "lr",
     padding: [18, 18],
     transitions: config.transitions ?? [],
-    getStateParams: (key) => (key === INITIAL || key === FINAL ? { width: PSEUDO, height: PSEUDO, key, text: key } : { width: NODE_W, height: NODE_H, key, text: key }),
-    getTransitionParams: (from, event, to) => ({ width: from === INITIAL ? 4 : Math.max(34, eventLabelOf(root, event).length * 6.6 + 16), height: 20, from, event, to, text: event }),
+    getStateParams: (key) =>
+      key === INITIAL || key === FINAL
+        ? { width: PSEUDO, height: PSEUDO, key, text: key }
+        : { width: NODE_W, height: NODE_H, key, text: key },
+    getTransitionParams: (from, event, to) => ({
+      width: from === INITIAL ? 4 : Math.max(34, eventLabelOf(root, event).length * 6.6 + 16),
+      height: 20,
+      from,
+      event,
+      to,
+      text: event,
+    }),
   });
   layouts.set(config, g);
   return g;
@@ -45,12 +59,16 @@ function curve(points) {
   return d;
 }
 
-const keyOf = (from, event, to) => `${from === INITIAL ? "" : from}|${event}|${to === FINAL ? "" : to}`;
+const keyOf = (from, event, to) =>
+  `${from === INITIAL ? "" : from}|${event}|${to === FINAL ? "" : to}`;
 
 /** The breakpoint toggle of a state (path within the run's config). */
 export function bpToggle(breakpoints, path, run) {
   const on = breakpoints.has(path);
-  const hit = run.debugging && run.explorer.lastBreak?.runId === run.id && run.explorer.lastBreak.path.join("/") === path;
+  const hit =
+    run.debugging &&
+    run.explorer.lastBreak?.runId === run.id &&
+    run.explorer.lastBreak.path.join("/") === path;
   return `<button class="bp ${on ? "on" : ""} ${hit ? "hit" : ""}" data-act="bp" data-path="${esc(path)}" title="${on ? "Remove the breakpoint" : "Breakpoint: pause the process when it enters this state"}"></button>`;
 }
 
@@ -83,18 +101,48 @@ export function renderChart(run, chartPath, opts) {
   const lit = opts.showLights;
 
   const steps = (list) => list.flatMap((t) => t.chain.map((step) => ({ ...step, owner: t })));
-  const candidates = new Map(lit ? steps(run.candidates()).filter((s) => s.parentPath.join("/") === pathStr).map((s) => [keyOf(s.from, s.event, s.to), s]) : []);
-  const pending = new Map(lit ? steps(run.pending).filter((s) => s.parentPath.join("/") === pathStr).map((s) => [keyOf(s.from, s.event, s.to), s.owner]) : []);
-  const last = new Set(lit && run.lastTaken ? run.lastTaken.chain.filter((s) => s.parentPath.join("/") === pathStr).map((s) => keyOf(s.from, s.event, s.to)) : []);
+  const candidates = new Map(
+    lit
+      ? steps(run.candidates())
+          .filter((s) => s.parentPath.join("/") === pathStr)
+          .map((s) => [keyOf(s.from, s.event, s.to), s])
+      : [],
+  );
+  const pending = new Map(
+    lit
+      ? steps(run.pending)
+          .filter((s) => s.parentPath.join("/") === pathStr)
+          .map((s) => [keyOf(s.from, s.event, s.to), s.owner])
+      : [],
+  );
+  const last = new Set(
+    lit && run.lastTaken
+      ? run.lastTaken.chain
+          .filter((s) => s.parentPath.join("/") === pathStr)
+          .map((s) => keyOf(s.from, s.event, s.to))
+      : [],
+  );
 
   const out = [];
-  out.push(`<svg class="chart" viewBox="0 0 ${g.width} ${g.height}" width="${g.width}" height="${g.height}" xmlns="http://www.w3.org/2000/svg">`);
-  out.push(`<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>`);
+  out.push(
+    `<svg class="chart" viewBox="0 0 ${g.width} ${g.height}" width="${g.width}" height="${g.height}" xmlns="http://www.w3.org/2000/svg">`,
+  );
+  out.push(
+    `<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>`,
+  );
 
   for (const e of g.edges) {
     const k = keyOf(e.from, e.event, e.to);
     const taken = run.taken.get(`${pathStr}|${k}`) ?? 0;
-    const cls = ["edge", pending.has(k) && "pending", candidates.has(k) && "candidate", last.has(k) && "last", taken && "taken"].filter(Boolean).join(" ");
+    const cls = [
+      "edge",
+      pending.has(k) && "pending",
+      candidates.has(k) && "candidate",
+      last.has(k) && "last",
+      taken && "taken",
+    ]
+      .filter(Boolean)
+      .join(" ");
     out.push(`<path class="${cls}" d="${curve(e.points)}" marker-end="url(#arr)"/>`);
   }
   for (const e of g.edges) {
@@ -103,7 +151,15 @@ export function renderChart(run, chartPath, opts) {
     const p = pending.get(k);
     const cand = candidates.get(k);
     const taken = run.taken.get(`${pathStr}|${k}`) ?? 0;
-    const cls = ["elabel", p && "pending", cand && "candidate", last.has(k) && "last", taken && "taken"].filter(Boolean).join(" ");
+    const cls = [
+      "elabel",
+      p && "pending",
+      cand && "candidate",
+      last.has(k) && "last",
+      taken && "taken",
+    ]
+      .filter(Boolean)
+      .join(" ");
     const label = run.eventLabel(e.event);
     const title = `${label} (${e.event})${cand?.info?.condition ? `: ${cand.info.condition}` : ""}`;
     const top = e.y - e.height;
@@ -119,7 +175,11 @@ export function renderChart(run, chartPath, opts) {
     if (n.key === INITIAL || n.key === FINAL) {
       const cx = n.x + PSEUDO / 2;
       const cy = top + PSEUDO / 2;
-      out.push(n.key === INITIAL ? `<circle class="pseudo" cx="${cx}" cy="${cy}" r="6"/>` : `<circle class="pseudo-final" cx="${cx}" cy="${cy}" r="7"/><circle class="pseudo" cx="${cx}" cy="${cy}" r="4"/>`);
+      out.push(
+        n.key === INITIAL
+          ? `<circle class="pseudo" cx="${cx}" cy="${cy}" r="6"/>`
+          : `<circle class="pseudo-final" cx="${cx}" cy="${cy}" r="7"/><circle class="pseudo" cx="${cx}" cy="${cy}" r="4"/>`,
+      );
       continue;
     }
     const state = config.states?.find((s) => s.key === n.key) ?? { key: n.key };

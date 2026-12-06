@@ -41,7 +41,12 @@ export function recorder() {
       });
     },
   };
-  return { entered, transitions, layer, events: () => transitions.map((t) => `${t.key}:${t.event}`) };
+  return {
+    entered,
+    transitions,
+    layer,
+    events: () => transitions.map((t) => `${t.key}:${t.event}`),
+  };
 }
 
 const loaded = new Map<string, Promise<ProcessDefinition>>();
@@ -69,7 +74,12 @@ export async function run(dir: string, options: RunOptions) {
     agent: options.agent ?? "scripted",
     vars: { ...options.vars, ...(options.faults ? { faults: options.faults } : {}) },
     // Providers registered later take precedence: a test's own layers come last.
-    layers: [inputProviderLayer(new ScriptedInputProvider(options.answers ?? {})), journalLayer(), rec.layer, ...(options.layers ?? [])],
+    layers: [
+      inputProviderLayer(new ScriptedInputProvider(options.answers ?? {})),
+      journalLayer(),
+      rec.layer,
+      ...(options.layers ?? []),
+    ],
   });
   return { result, ws: new Workspace(workspace), workspace, ...rec };
 }

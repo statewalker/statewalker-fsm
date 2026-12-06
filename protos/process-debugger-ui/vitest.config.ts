@@ -12,7 +12,11 @@ export default defineConfig({
       enforce: "pre",
       resolveId(source, importer) {
         if (!source.startsWith("@/")) return null;
-        return this.resolve((importer?.startsWith(a2ui) ? `${a2ui}src/` : src) + source.slice(2), importer, { skipSelf: true });
+        return this.resolve(
+          (importer?.startsWith(a2ui) ? `${a2ui}src/` : src) + source.slice(2),
+          importer,
+          { skipSelf: true },
+        );
       },
     },
   ],

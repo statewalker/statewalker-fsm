@@ -66,13 +66,31 @@ function Toolbar() {
   };
   return (
     <div className="pt-toolbar">
-      {[["normal", "¶"], ["h1", "H1"], ["h2", "H2"]].map(([style, label]) => (
-        <button key={style} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => send({ type: "style.toggle", style })}>
+      {[
+        ["normal", "¶"],
+        ["h1", "H1"],
+        ["h2", "H2"],
+      ].map(([style, label]) => (
+        <button
+          key={style}
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => send({ type: "style.toggle", style })}
+        >
           {label}
         </button>
       ))}
-      {[["strong", "B"], ["em", "I"]].map(([decorator, label]) => (
-        <button key={decorator} type="button" className={decorator} onMouseDown={(e) => e.preventDefault()} onClick={() => send({ type: "decorator.toggle", decorator })}>
+      {[
+        ["strong", "B"],
+        ["em", "I"],
+      ].map(([decorator, label]) => (
+        <button
+          key={decorator}
+          type="button"
+          className={decorator}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => send({ type: "decorator.toggle", decorator })}
+        >
           {label}
         </button>
       ))}
@@ -83,20 +101,33 @@ function Toolbar() {
 function ReportDocument({ blocks, editable, docset, onEdit }) {
   const [value, setValue] = useState(blocks);
   const [tab, setTab] = useState("document");
-  const tabs = [["document", "Document"], ["structure", "Portable Text"], ["markdown", "Markdown"]];
+  const tabs = [
+    ["document", "Document"],
+    ["structure", "Portable Text"],
+    ["markdown", "Markdown"],
+  ];
   return (
     <div className="pt-report">
       <div className="pt-tabs">
         {tabs.map(([id, label]) => (
-          <button key={id} type="button" className={tab === id ? "on" : ""} onClick={() => setTab(id)}>
+          <button
+            key={id}
+            type="button"
+            className={tab === id ? "on" : ""}
+            onClick={() => setTab(id)}
+          >
             {label}
           </button>
         ))}
-        <span className="pt-mode">{editable ? "editing — changes go into the delivered file" : "read-only"}</span>
+        <span className="pt-mode">
+          {editable ? "editing — changes go into the delivered file" : "read-only"}
+        </span>
       </div>
       {/* The editor stays mounted on every tab so its selection and history survive. */}
       <div hidden={tab !== "document"}>
-        <EditorProvider initialConfig={{ schemaDefinition, initialValue: blocks, readOnly: !editable }}>
+        <EditorProvider
+          initialConfig={{ schemaDefinition, initialValue: blocks, readOnly: !editable }}
+        >
           <ReadOnlySync readOnly={!editable} />
           <NodePlugin nodes={nodes} />
           <EventListenerPlugin
@@ -125,7 +156,15 @@ export function reportEditorHost(el) {
       if (!r) return root.render(null);
       const editable = mount?.run?.leaf?.key === EDIT_STATE;
       // A new assembly (version) is a new document: remount the editor with it.
-      root.render(<ReportDocument key={r.version} blocks={r.blocks} editable={editable} docset={world.docset} onEdit={(blocks) => intent("editReport", blocks)} />);
+      root.render(
+        <ReportDocument
+          key={r.version}
+          blocks={r.blocks}
+          editable={editable}
+          docset={world.docset}
+          onEdit={(blocks) => intent("editReport", blocks)}
+        />,
+      );
     },
     destroy: () => root.unmount(),
   };

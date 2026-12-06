@@ -89,7 +89,8 @@ export const fromJsonl = (text: string): LogLine[] =>
 export function compareLogs(a: LogLine[], b: LogLine[]): string | undefined {
   const seq = (lines: LogLine[]) => {
     const m = new Map<string, string[]>();
-    for (const l of lines) if (l.type === "step") m.set(l.instance, [...(m.get(l.instance) ?? []), l.event || "start"]);
+    for (const l of lines)
+      if (l.type === "step") m.set(l.instance, [...(m.get(l.instance) ?? []), l.event || "start"]);
     return m;
   };
   const [x, y] = [seq(a), seq(b)];

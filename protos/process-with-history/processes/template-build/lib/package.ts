@@ -95,10 +95,20 @@ export type TemplateJson = {
 
 export type GateFailure = { group: string; message: string };
 /** .report/template/anchors.json */
-export type Anchors = { gatePassed: boolean; attempts: number; failures: GateFailure[]; checkedAt: string };
+export type Anchors = {
+  gatePassed: boolean;
+  attempts: number;
+  failures: GateFailure[];
+  checkedAt: string;
+};
 
 /** .report/work/review.json */
-export type Review = { decision: "approve" | "revise"; feedback?: string; reviewer?: string; revisions: number };
+export type Review = {
+  decision: "approve" | "revise";
+  feedback?: string;
+  reviewer?: string;
+  revisions: number;
+};
 
 export function isParseError(value: unknown): value is { __error: string } {
   return typeof value === "object" && value !== null && "__error" in value;
@@ -113,7 +123,10 @@ export function normalizeHeading(h: string): string {
 }
 
 /** Open questions: listed in structure.json with no answer in answers.json. */
-export function openQuestions(structure: Structure | undefined, answers: Record<string, unknown> | undefined): Question[] {
+export function openQuestions(
+  structure: Structure | undefined,
+  answers: Record<string, unknown> | undefined,
+): Question[] {
   const qs = structure?.questions ?? [];
   return qs.filter((q) => {
     const a = answers?.[q.id];

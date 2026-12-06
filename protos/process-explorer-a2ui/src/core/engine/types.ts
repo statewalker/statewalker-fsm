@@ -67,7 +67,9 @@ export interface WidgetDef {
   render(ctx: WidgetContext): UiNode;
 }
 
-export type IntentResult = { facts?: Record<string, unknown>; error?: string; reply?: string } | undefined;
+export type IntentResult =
+  | { facts?: Record<string, unknown>; error?: string; reply?: string }
+  | undefined;
 // biome-ignore lint/suspicious/noConfusingVoidType: an edit intent returns nothing; a decision returns { facts }
 export type Intent = (world: World, ...args: never[]) => IntentResult | void;
 
@@ -92,10 +94,20 @@ export interface ProcessPackage {
     // biome-ignore lint/suspicious/noExplicitAny: action maps take the package's services
     actions(services: any): Record<string, (scope: any) => Promise<unknown>>;
     // biome-ignore lint/suspicious/noExplicitAny: a trigger reads a signal and the scope
-    triggers: Record<string, (signal: any, scope: any) => { event: string; facts?: Record<string, unknown> } | undefined>;
+    triggers: Record<
+      string,
+      (signal: any, scope: any) => { event: string; facts?: Record<string, unknown> } | undefined
+    >;
     intents: Record<string, Intent>;
     // biome-ignore lint/suspicious/noExplicitAny: autopilot scripts act through intents
-    autopilot: Record<string, (ctx: { world: World; visit: number; act: (name: string, ...args: any[]) => IntentResult }) => void>;
+    autopilot: Record<
+      string,
+      (ctx: {
+        world: World;
+        visit: number;
+        act: (name: string, ...args: any[]) => IntentResult;
+      }) => void
+    >;
     /** State key → widgets shown while that state is active. */
     ui: Record<string, WidgetDef[]>;
     /** State key → the layout of the workspace while that state is active (the root's also once

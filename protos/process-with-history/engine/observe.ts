@@ -18,7 +18,8 @@ export function snapshot(io: IoSpec | undefined, workspace: Workspace, vars: Var
     }
   }
   const variables = new Map<string, string>();
-  for (const spec of io?.variables ?? []) variables.set(spec.name, JSON.stringify(vars[spec.name] ?? null));
+  for (const spec of io?.variables ?? [])
+    variables.set(spec.name, JSON.stringify(vars[spec.name] ?? null));
   return { files, variables };
 }
 
@@ -34,7 +35,8 @@ export function diff(before: Snapshot, after: Snapshot): Changes {
   }
   for (const [name, value] of after.variables) {
     const old = before.variables.get(name) ?? "null";
-    if (old !== value) changes.variables.push({ name, before: JSON.parse(old), after: JSON.parse(value) });
+    if (old !== value)
+      changes.variables.push({ name, before: JSON.parse(old), after: JSON.parse(value) });
   }
   return changes;
 }
@@ -52,7 +54,8 @@ export function missingInputs(io: IoSpec | undefined, workspace: Workspace, vars
     if (spec.required && workspace.glob(spec.path).length === 0) missing.push(spec.path);
   }
   for (const spec of io?.variables ?? []) {
-    if (spec.required && (vars[spec.name] === undefined || vars[spec.name] === null)) missing.push(`$${spec.name}`);
+    if (spec.required && (vars[spec.name] === undefined || vars[spec.name] === null))
+      missing.push(`$${spec.name}`);
   }
   return missing;
 }

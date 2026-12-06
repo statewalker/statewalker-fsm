@@ -2,7 +2,15 @@
 // Portable Text Editor, with Document / Portable Text / Markdown views. Editable only while the
 // process waits at Review report; each edit goes back through the `editReport` intent, so the
 // delivered markdown is what the user left. Citation annotations open their source.
-import { defineAnnotation, defineDecorator, defineSchema, defineTextBlock, EditorProvider, PortableTextEditable, useEditor } from "@portabletext/editor";
+import {
+  defineAnnotation,
+  defineDecorator,
+  defineSchema,
+  defineTextBlock,
+  EditorProvider,
+  PortableTextEditable,
+  useEditor,
+} from "@portabletext/editor";
 import { EventListenerPlugin, NodePlugin } from "@portabletext/editor/plugins";
 import { Bold, Heading1, Heading2, Italic, Pilcrow } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -10,7 +18,10 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { type Any, store, useProcess } from "@/process/store";
-import { REPORT_SCHEMA, reportMarkdown } from "../../../process-explorer/src/product-report/portable-text.js";
+import {
+  REPORT_SCHEMA,
+  reportMarkdown,
+} from "../../../process-explorer/src/product-report/portable-text.js";
 import { type CiteTarget, useCite } from "./common";
 
 const schemaDefinition = defineSchema(REPORT_SCHEMA as Any);
@@ -31,7 +42,11 @@ const nodes = [
   defineAnnotation({
     type: "citation",
     render: ({ annotation: a, children }: Any) => (
-      <span className="pt-cite" title={`${a.doc} p.${a.page + 1}: “${a.quote}”`} onClick={() => CITE.open({ doc: a.doc, page: a.page, quote: a.quote })}>
+      <span
+        className="pt-cite"
+        title={`${a.doc} p.${a.page + 1}: “${a.quote}”`}
+        onClick={() => CITE.open({ doc: a.doc, page: a.page, quote: a.quote })}
+      >
         {children}
       </span>
     ),
@@ -60,7 +75,15 @@ function Toolbar() {
   return (
     <div className="sticky top-0 z-10 mb-2 flex gap-1 rounded-md border bg-background/95 p-1 backdrop-blur">
       {items.map(([event, icon, title]) => (
-        <Button key={title} variant="ghost" size="icon" className="size-7" title={title} onMouseDown={(e) => e.preventDefault()} onClick={() => send(event)}>
+        <Button
+          key={title}
+          variant="ghost"
+          size="icon"
+          className="size-7"
+          title={title}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => send(event)}
+        >
           {icon}
         </Button>
       ))}
@@ -79,13 +102,22 @@ function Editor({ blocks, editable }: { blocks: Any[]; editable: boolean }) {
         }}
       />
       {editable && <Toolbar />}
-      <PortableTextEditable className={cn("pt-doc", editable && "rounded-md ring-1 ring-primary/30 px-3 py-1")} spellCheck={editable} />
+      <PortableTextEditable
+        className={cn("pt-doc", editable && "rounded-md ring-1 ring-primary/30 px-3 py-1")}
+        spellCheck={editable}
+      />
     </EditorProvider>
   );
 }
 
 /** The report as a document. `views` adds the Portable Text / Markdown tabs. */
-export function ReportDocument({ views = true, className }: { views?: boolean; className?: string }) {
+export function ReportDocument({
+  views = true,
+  className,
+}: {
+  views?: boolean;
+  className?: string;
+}) {
   const s = useProcess();
   CITE.open = useCite();
   const r = s.world?.report;
@@ -104,7 +136,8 @@ export function ReportDocument({ views = true, className }: { views?: boolean; c
           <TabsTrigger value="markdown">Markdown</TabsTrigger>
         </TabsList>
         <span className="text-xs text-muted-foreground">
-          v{r.version} · {r.words} words{r.edits ? ` · ${r.edits} edit(s)` : ""} · {editable ? "editing" : "read-only"}
+          v{r.version} · {r.words} words{r.edits ? ` · ${r.edits} edit(s)` : ""} ·{" "}
+          {editable ? "editing" : "read-only"}
         </span>
       </div>
       {/* forceMount keeps the editor (selection, history) alive on the other tabs */}
@@ -112,10 +145,14 @@ export function ReportDocument({ views = true, className }: { views?: boolean; c
         {editor}
       </TabsContent>
       <TabsContent value="structure">
-        <pre className="max-h-[60vh] overflow-auto rounded-md bg-muted p-3 font-mono text-xs">{JSON.stringify(r.blocks, null, 1)}</pre>
+        <pre className="max-h-[60vh] overflow-auto rounded-md bg-muted p-3 font-mono text-xs">
+          {JSON.stringify(r.blocks, null, 1)}
+        </pre>
       </TabsContent>
       <TabsContent value="markdown">
-        <pre className="max-h-[60vh] overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap">{reportMarkdown(r.blocks, s.world.docset)}</pre>
+        <pre className="max-h-[60vh] overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap">
+          {reportMarkdown(r.blocks, s.world.docset)}
+        </pre>
       </TabsContent>
     </Tabs>
   );

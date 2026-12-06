@@ -44,7 +44,8 @@ export function createTriggersLayer(triggers) {
   return {
     id: "triggers",
     label: "Triggers",
-    description: "Turn signals (an action's result, a user's decision) into events, with the facts behind them.",
+    description:
+      "Turn signals (an action's result, a user's decision) into events, with the facts behind them.",
     enabled: true,
     handlersFor: (s) =>
       triggers[s.key]
@@ -65,7 +66,8 @@ export function createUiLayer({ ui, intents }) {
   const layer = {
     id: "ui",
     label: "UI",
-    description: "Show each state's widgets and forms while the state is active; user input becomes intents.",
+    description:
+      "Show each state's widgets and forms while the state is active; user input becomes intents.",
     enabled: true,
     mounted: [], // { id, run, stateKey, title, stop, render(mount), intent(name, ...args) }
     handlersFor: (s) =>
@@ -93,12 +95,18 @@ export function createUiLayer({ ui, intents }) {
 }
 
 /** Autopilot: a scripted user acting through the same intents as the UI. */
-export function createAutopilotLayer({ script, intents, delay = () => Promise.resolve(), enabled = true }) {
+export function createAutopilotLayer({
+  script,
+  intents,
+  delay = () => Promise.resolve(),
+  enabled = true,
+}) {
   const visits = new WeakMap(); // world → { stateKey: count }
   return {
     id: "autopilot",
     label: "Autopilot",
-    description: "Automatic execution: a scripted user answers every user stop through the intents.",
+    description:
+      "Automatic execution: a scripted user answers every user stop through the intents.",
     enabled,
     handlersFor: (s) =>
       script[s.key]
@@ -108,7 +116,11 @@ export function createAutopilotLayer({ script, intents, delay = () => Promise.re
               const count = visits.get(s.world) ?? {};
               visits.set(s.world, count);
               count[s.key] = (count[s.key] ?? 0) + 1;
-              script[s.key]({ world: s.world, visit: count[s.key], act: (name, ...args) => performIntent(s, intents, name, args) });
+              script[s.key]({
+                world: s.world,
+                visit: count[s.key],
+                act: (name, ...args) => performIntent(s, intents, name, args),
+              });
             },
           ]
         : [],
@@ -120,7 +132,8 @@ export function createVizLayer() {
   return {
     id: "viz",
     label: "Process chart",
-    description: "Draw the FSM as nested state panels, light the active states, show each state's data.",
+    description:
+      "Draw the FSM as nested state panels, light the active states, show each state's data.",
     enabled: true,
     handlersFor: (s) => [
       () => {
@@ -133,4 +146,3 @@ export function createVizLayer() {
     ],
   };
 }
-

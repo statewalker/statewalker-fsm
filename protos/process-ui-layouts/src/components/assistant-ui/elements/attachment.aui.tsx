@@ -1,40 +1,11 @@
 "use client";
 
-import {
-  type PropsWithChildren,
-  useState,
-  type FC,
-  isValidElement,
-} from "react";
-import {
-  XIcon,
-  PlusIcon,
-  FileText,
-  Loader2Icon,
-  AlertCircleIcon,
-} from "lucide-react";
-import {
-  AttachmentPrimitive,
-  ComposerPrimitive,
-  MessagePrimitive,
-} from "@assistant-ui/react";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import {
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import {
-  Avatar,
-  AvatarImage,
-  AvatarFallback,
-} from "@/components/ui/avatar";
+import { type PropsWithChildren, useState, type FC, isValidElement } from "react";
+import { XIcon, PlusIcon, FileText, Loader2Icon, AlertCircleIcon } from "lucide-react";
+import { AttachmentPrimitive, ComposerPrimitive, MessagePrimitive } from "@assistant-ui/react";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Dialog, DialogTitle, DialogContent, DialogTrigger } from "@/components/ui/dialog";
+import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { TooltipIconButton } from "@/components/assistant-ui/elements/tooltip-icon-button";
 import { useAttachmentState } from "./attachment-state";
 import { cn } from "@/lib/utils";
@@ -70,29 +41,16 @@ type AttachmentPreviewDialogProps = PropsWithChildren<{
   name: string;
 }>;
 
-const AttachmentPreviewDialog: FC<AttachmentPreviewDialogProps> = ({
-  children,
-  src,
-  name,
-}) => {
+const AttachmentPreviewDialog: FC<AttachmentPreviewDialogProps> = ({ children, src, name }) => {
   if (!src) return children;
 
   return (
     <Dialog>
-      <DialogTrigger
-        className="aui-attachment-preview-trigger cursor-zoom-in"
-        asChild
-      >
-        {isValidElement(children) ? (
-          children
-        ) : (
-          <button type="button">{children}</button>
-        )}
+      <DialogTrigger className="aui-attachment-preview-trigger cursor-zoom-in" asChild>
+        {isValidElement(children) ? children : <button type="button">{children}</button>}
       </DialogTrigger>
       <DialogContent className="aui-attachment-preview-dialog-content [&>button]:bg-foreground/60 [&>button]:hover:bg-foreground/80 [&_svg]:text-background p-2 sm:max-w-3xl [&>button]:rounded-full [&>button]:p-1 [&>button]:opacity-100 [&>button]:ring-0!">
-        <DialogTitle className="aui-sr-only sr-only">
-          Preview {name}
-        </DialogTitle>
+        <DialogTitle className="aui-sr-only sr-only">Preview {name}</DialogTitle>
         <div className="aui-attachment-preview bg-background relative mx-auto flex max-h-[80dvh] w-full items-center justify-center overflow-hidden rounded-sm">
           <AttachmentPreview src={src} name={name} />
         </div>
@@ -117,16 +75,8 @@ const AttachmentThumb: FC<{ src: string | undefined }> = ({ src }) => {
 };
 
 const AttachmentUI: FC = () => {
-  const {
-    isComposer,
-    src,
-    isImage,
-    name,
-    typeLabel,
-    isUploading,
-    isError,
-    errorMessage,
-  } = useAttachmentState();
+  const { isComposer, src, isImage, name, typeLabel, isUploading, isError, errorMessage } =
+    useAttachmentState();
 
   return (
     <TooltipProvider>
@@ -134,11 +84,8 @@ const AttachmentUI: FC = () => {
         <AttachmentPrimitive.Root
           className={cn(
             "aui-attachment-root relative",
-            isComposer &&
-              "animate-in fade-in-0 zoom-in-95 duration-200 motion-reduce:animate-none",
-            isImage &&
-              !isComposer &&
-              "aui-attachment-root-message only:*:first:size-24",
+            isComposer && "animate-in fade-in-0 zoom-in-95 duration-200 motion-reduce:animate-none",
+            isImage && !isComposer && "aui-attachment-root-message only:*:first:size-24",
           )}
         >
           <AttachmentPreviewDialog src={src} name={name}>
@@ -147,8 +94,7 @@ const AttachmentUI: FC = () => {
                 className={cn(
                   "aui-attachment-tile bg-muted hover:after:bg-foreground/10 focus-visible:ring-ring/50 relative size-14 overflow-hidden rounded-[calc(var(--composer-radius,1rem)-var(--composer-padding,8px))] transition-transform outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-black/10 after:transition-colors after:ring-inset focus-visible:ring-1 motion-reduce:transition-none dark:after:ring-white/10",
                   src ? "cursor-zoom-in active:scale-[0.96]" : "cursor-default",
-                  isError &&
-                    "after:ring-destructive/60 dark:after:ring-destructive/60",
+                  isError && "after:ring-destructive/60 dark:after:ring-destructive/60",
                 )}
                 role={src ? "button" : "group"}
                 tabIndex={0}
@@ -199,9 +145,7 @@ const AttachmentUI: FC = () => {
         </AttachmentPrimitive.Root>
         <TooltipContent side="top">
           <AttachmentPrimitive.Name />
-          {errorMessage && (
-            <p className="aui-attachment-error-message">{errorMessage}</p>
-          )}
+          {errorMessage && <p className="aui-attachment-error-message">{errorMessage}</p>}
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>
@@ -225,9 +169,7 @@ const AttachmentRemove: FC<{ name: string }> = ({ name }) => {
 export const UserMessageAttachments: FC = () => {
   return (
     <div className="aui-user-message-attachments-end col-span-full col-start-1 row-start-1 flex w-full flex-row justify-end gap-2 empty:hidden">
-      <MessagePrimitive.Attachments>
-        {() => <AttachmentUI />}
-      </MessagePrimitive.Attachments>
+      <MessagePrimitive.Attachments>{() => <AttachmentUI />}</MessagePrimitive.Attachments>
     </div>
   );
 };
@@ -235,9 +177,7 @@ export const UserMessageAttachments: FC = () => {
 export const ComposerAttachments: FC = () => {
   return (
     <div className="aui-composer-attachments flex w-full flex-row items-center gap-2 overflow-x-auto empty:hidden">
-      <ComposerPrimitive.Attachments>
-        {() => <AttachmentUI />}
-      </ComposerPrimitive.Attachments>
+      <ComposerPrimitive.Attachments>{() => <AttachmentUI />}</ComposerPrimitive.Attachments>
     </div>
   );
 };
