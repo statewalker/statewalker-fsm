@@ -15,10 +15,14 @@ the reverse (`test/boundary.test.ts` fails on any import from `src/` that leaves
 ```
 src/core/engine/        FSM runtime + layers (actions, triggers, ui, autopilot, viz). No UI at all.
   types.ts              the package contract: Level, StateConfig, WidgetDef, ProcessPackage
+src/core/recording/     the execution log of a run: log.ts (JSONL lines, compareLogs), recorder.ts
+                        (Recorder: attached to an engine, writes instances, steps, decisions, layer
+                        switches and forced events; createReplayLayer: performs a log's decisions)
 src/core/debugger/      the explorer backend: knows any package, never the DOM
   views.ts              engine state → A2UI trees: toolbar, debugger, chart, inspector, workspace
   explorer-backend.ts   takes a catalog of packages, owns the engine of the launched one, streams
-                        the five surfaces, handles dbg.* and intent actions
+                        the five surfaces, handles dbg.* and intent actions; records every run
+                        (its `log`), a new log at each (re)start
 src/a2ui/               the protocol and both of its ends
   protocol.ts           createSurface · updateComponents · updateDataModel · deleteSurface · action
   ui.ts                 the catalog as typed builders (what a surface may contain)

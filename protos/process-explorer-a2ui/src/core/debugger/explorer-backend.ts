@@ -7,6 +7,7 @@
 //              chart and inspector exist only while the "Process chart" layer is on.
 //   actions    dbg.*   process choice, execution control, selection, breakpoints, layers, model edits
 //              intent  a process widget's control: routed to its mount's intent
+//   log        every run is recorded (core/recording): `log` holds the lines of the current one
 
 import type { BackendChannel } from "../../a2ui/channel";
 import type { ClientAction } from "../../a2ui/protocol";
@@ -14,6 +15,8 @@ import { SurfaceWriter } from "../../a2ui/surface-writer";
 import { type LayerFlags, loadProcess, uiLayerOf } from "../engine/load";
 import type { ProcessEngine } from "../engine/runtime";
 import type { ProcessPackage } from "../engine/types";
+import type { LogLine } from "../recording/log";
+import { Recorder } from "../recording/recorder";
 import { chartView, debuggerView, inspectorView, modelJson, PRESETS, pausedRuns, toolbarView, type ViewContext, type ViewState, workspaceView } from "./views";
 
 /** The packages the explorer can launch, by key (the key is what `?process=` names). */
@@ -45,6 +48,7 @@ export class ExplorerBackend {
   private offEngine?: () => void;
   private offActions: () => void;
   private process: string;
+  private recorder?: Recorder;
 
   constructor(
     private catalog: Catalog,
@@ -75,8 +79,14 @@ export class ExplorerBackend {
     this.load(this.pkg.levels.length - 1);
   }
 
+  /** The log of the current run (empty before the first start). */
+  get log(): LogLine[] {
+    return this.recorder?.lines ?? [];
+  }
+
   dispose() {
     clearTimeout(this.timer);
+    this.recorder?.dispose();
     this.offEngine?.();
     this.offActions();
     this.engine.stopAll();
@@ -88,6 +98,8 @@ export class ExplorerBackend {
   }
 
   load(level: number) {
+    this.recorder?.dispose();
+    this.recorder = undefined;
     this.offEngine?.();
     this.engine?.stopAll();
     this.view.level = level;
@@ -110,7 +122,13 @@ export class ExplorerBackend {
     this.view.flash = "";
     for (const id of [...this.view.toggles.keys()]) if (!id.startsWith("sec:")) this.view.toggles.delete(id); // keep folded sections
     this.engine.pause();
-    this.engine.start(this.pkg.newWorld());
+    this.recorder?.dispose();
+    this.recorder = new Recorder(this.engine);
+    const level = this.pkg.levels[this.view.level];
+    this.recorder.start(
+      { package: this.process, level: this.view.level, levelId: level.id, title: `${this.pkg.title} · ${level.name}`, pace: this.view.pace },
+      this.pkg.newWorld(),
+    );
   }
 
   private schedule() {
@@ -158,7 +176,10 @@ export class ExplorerBackend {
   }
 
   private setLayers(flags: LayerFlags) {
-    for (const [id, enabled] of Object.entries(flags)) this.engine.setLayer(id, Boolean(enabled));
+    for (const [id, enabled] of Object.entries(flags)) {
+      if (this.recorder) this.recorder.setLayer(id, Boolean(enabled));
+      else this.engine.setLayer(id, Boolean(enabled));
+    }
     this.layerFlags = Object.fromEntries(this.engine.layers.map((l) => [l.id, l.enabled]));
   }
 
@@ -220,7 +241,8 @@ export class ExplorerBackend {
         break;
       }
       case "dbg.force":
-        run?.force(str(c.event));
+        if (run && this.recorder) this.recorder.force(run, str(c.event));
+        else run?.force(str(c.event));
         break;
       case "dbg.resume":
         run?.resume();
