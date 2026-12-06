@@ -1,6 +1,6 @@
 // PROTOTYPE tests of the generic engine and its layers, on a tiny process unrelated to reports.
 import assert from "node:assert/strict";
-import { describe, test } from "node:test";
+import { describe, test } from "vitest";
 import { loadProcess, runToEnd } from "../src/engine/load.js";
 import { eventLabelOf, humanize, stateLabelOf } from "../src/engine/runtime.js";
 

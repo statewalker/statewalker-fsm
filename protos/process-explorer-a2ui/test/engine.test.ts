@@ -256,7 +256,7 @@ describe("workspace layout", () => {
     e.pause();
     e.start(pkg.newWorld());
     const layout = () =>
-      (workspaceView({ engine: e, pkg, processes: [], process: "", view: { pace: 0, level: 0, tab: "state", flash: "", toggles: new Map() } }) as { text?: string }).text;
+      (workspaceView({ engine: e, pkg }) as { text?: string }).text;
     e.root!.step(); // Start
     await waitFor(() => leaf(e) === "Pick", "Pick");
     assert.equal(layout(), "root: main");

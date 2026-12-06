@@ -1,6 +1,6 @@
 // PROTOTYPE tests of the product-report package on the generic engine.
 import assert from "node:assert/strict";
-import { describe, test } from "node:test";
+import { describe, test } from "vitest";
 import { loadProcess, runToEnd } from "../src/engine/load.js";
 import { templateIssues, unsupportedSentences, verifyCitations } from "../src/product-report/actions.js";
 import { productReport } from "../src/product-report/index.js";
