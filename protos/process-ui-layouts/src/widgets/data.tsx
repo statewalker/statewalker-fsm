@@ -2,7 +2,6 @@
 // template, docset, table of contents, one part's extraction, and the document viewer.
 import { FileText, Quote } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table,
   TableBody,
@@ -11,6 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { type Any, store, useProcess } from "@/process/store";
 import { CitedText, DocChip, Pill, SectionTitle, StatusPill, useCite } from "./common";

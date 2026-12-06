@@ -1,7 +1,6 @@
 "use client";
 
-import { memo, useState, useEffect, useCallback, useRef, type PropsWithChildren } from "react";
-import { createPortal } from "react-dom";
+import type { ImageMessagePart, ImageMessagePartComponent } from "@assistant-ui/react";
 import { cva, type VariantProps } from "class-variance-authority";
 import {
   CopyIcon,
@@ -13,7 +12,8 @@ import {
   ShieldAlertIcon,
   XIcon,
 } from "lucide-react";
-import type { ImageMessagePart, ImageMessagePartComponent } from "@assistant-ui/react";
+import { memo, type PropsWithChildren, useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { hostOf, safeHref } from "../utils/href";
 
@@ -611,13 +611,13 @@ Image.ContentFilterError = ImageContentFilterError;
 
 export {
   Image,
-  ImageRoot,
-  ImagePreview,
-  ImageSource,
-  ImageFilename,
-  ImageZoom,
   ImageActions,
-  ImageGenerating,
   ImageContentFilterError,
+  ImageFilename,
+  ImageGenerating,
+  ImagePreview,
+  ImageRoot,
+  ImageSource,
+  ImageZoom,
   imageVariants,
 };

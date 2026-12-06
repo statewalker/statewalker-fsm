@@ -1,19 +1,19 @@
 "use client";
 
+import { cva, type VariantProps } from "class-variance-authority";
+import { BrainIcon, ChevronDownIcon } from "lucide-react";
 import {
   createContext,
   forwardRef,
+  type ReactNode,
   useCallback,
   useContext,
   useEffect,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
-import { useIsomorphicLayoutEffect } from "../utils/useIsomorphicLayoutEffect";
-import { cva, type VariantProps } from "class-variance-authority";
-import { BrainIcon, ChevronDownIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useIsomorphicLayoutEffect } from "../utils/useIsomorphicLayoutEffect";
 import {
   CollapsibleRoot as Collapsible,
   CollapsibleContent,
@@ -318,10 +318,10 @@ function ReasoningText({ className, children, ...props }: React.ComponentProps<"
 }
 
 export {
-  ReasoningRoot,
-  ReasoningTrigger,
   ReasoningContent,
-  ReasoningText,
   ReasoningFade,
+  ReasoningRoot,
+  ReasoningText,
+  ReasoningTrigger,
   reasoningVariants,
 };

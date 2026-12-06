@@ -4,6 +4,7 @@
 // The selection follows the run until the user picks a state. Chat and document are side sheets.
 import { Bot, Crosshair, FileText, Hand, ScrollText } from "lucide-react";
 import { useState } from "react";
+import { ChatWelcome, ProcessChatProvider } from "@/chat/process-chat";
 import { Thread } from "@/components/assistant-ui/elements/thread.aui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,6 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { type Any, STAGES, store, useProcess } from "@/process/store";
-import { ChatWelcome, ProcessChatProvider } from "@/chat/process-chat";
 import { CiteContext, Pill, SectionTitle } from "@/widgets/common";
 import { DocumentViewer, PartView, TocView } from "@/widgets/data";
 import {
@@ -176,12 +176,12 @@ export function Inspector({ state, onWorker }: { state: string; onWorker: (r: An
   );
 }
 
-type Sheet = "chat" | "document" | "source" | { worker: Any } | undefined;
+type OpenSheet = "chat" | "document" | "source" | { worker: Any } | undefined;
 
 export function ProcessLayout() {
   const s = useProcess();
   const [picked, setPicked] = useState<string>();
-  const [sheet, setSheet] = useState<Sheet>();
+  const [sheet, setSheet] = useState<OpenSheet>();
   const following = !picked;
   const state = picked ?? s.path.at(-1) ?? (s.status === "done" ? "Deliver" : STAGES[0].key);
   const stage = stageOf(state) ?? STAGES[0].key;

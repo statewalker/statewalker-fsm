@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentProps, type RefObject } from "react";
 import { PauseIcon, PlayIcon } from "lucide-react";
+import { type ComponentProps, type RefObject, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { cn } from "@/lib/utils";
-import { field, inkButton, mono, paper } from "./surfaces";
 import { canPreload } from "../utils/href";
+import { field, inkButton, mono, paper } from "./surfaces";
 
 export interface AudioPlayerProps extends Omit<ComponentProps<"div">, "children"> {
   src: string;

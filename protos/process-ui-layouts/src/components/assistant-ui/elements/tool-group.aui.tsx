@@ -1,17 +1,17 @@
 "use client";
 
+import { useScrollLock } from "@assistant-ui/react";
+import { cva, type VariantProps } from "class-variance-authority";
+import { ChevronDownIcon, LoaderIcon } from "lucide-react";
 import {
+  type FC,
   memo,
+  type PropsWithChildren,
+  type ReactNode,
   useCallback,
   useRef,
   useState,
-  type FC,
-  type PropsWithChildren,
-  type ReactNode,
 } from "react";
-import { ChevronDownIcon, LoaderIcon } from "lucide-react";
-import { cva, type VariantProps } from "class-variance-authority";
-import { useScrollLock } from "@assistant-ui/react";
 import { cn } from "@/lib/utils";
 import {
   CollapsibleRoot as Collapsible,
@@ -218,4 +218,4 @@ ToolGroup.Root = ToolGroupRoot;
 ToolGroup.Trigger = ToolGroupTrigger;
 ToolGroup.Content = ToolGroupContent;
 
-export { ToolGroup, ToolGroupRoot, ToolGroupTrigger, ToolGroupContent, toolGroupVariants };
+export { ToolGroup, ToolGroupContent, ToolGroupRoot, ToolGroupTrigger, toolGroupVariants };

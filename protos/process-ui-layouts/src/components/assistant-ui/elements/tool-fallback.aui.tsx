@@ -1,14 +1,18 @@
 "use client";
 
 import {
-  forwardRef,
-  memo,
-  useCallback,
-  useImperativeHandle,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+  type ToolApprovalAnswer,
+  type ToolApprovalOption,
+  type ToolApprovalQuestion,
+  type ToolCallMessagePart,
+  type ToolCallMessagePartComponent,
+  type ToolCallMessagePartProps,
+  type ToolCallMessagePartStatus,
+  toolApprovalAcceptsText,
+  useAuiState,
+  useScrollLock,
+  useToolCallElapsed,
+} from "@assistant-ui/react";
 import {
   AlertCircleIcon,
   CheckIcon,
@@ -18,26 +22,22 @@ import {
   XCircleIcon,
 } from "lucide-react";
 import {
-  toolApprovalAcceptsText,
-  useAuiState,
-  useScrollLock,
-  useToolCallElapsed,
-  type ToolApprovalAnswer,
-  type ToolApprovalOption,
-  type ToolApprovalQuestion,
-  type ToolCallMessagePart,
-  type ToolCallMessagePartProps,
-  type ToolCallMessagePartStatus,
-  type ToolCallMessagePartComponent,
-} from "@assistant-ui/react";
+  forwardRef,
+  memo,
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import {
   CollapsibleRoot as Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "./collapsible-root";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 
 const ANIMATION_DURATION = 200;
 
@@ -1198,11 +1198,11 @@ export {
   formatUnknownValue,
   offersInterruptAction,
   ToolFallback,
+  ToolFallbackApproval,
+  ToolFallbackArgs,
+  ToolFallbackContent,
+  ToolFallbackError,
+  ToolFallbackResult,
   ToolFallbackRoot,
   ToolFallbackTrigger,
-  ToolFallbackContent,
-  ToolFallbackArgs,
-  ToolFallbackResult,
-  ToolFallbackError,
-  ToolFallbackApproval,
 };

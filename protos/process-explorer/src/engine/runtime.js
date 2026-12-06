@@ -85,7 +85,7 @@ export function availableTransitions(root, path) {
     const parentPath = path.slice(0, level);
     const parent = configAt(root, parentPath);
     const key = path[level];
-    for (const [from, event, to] of parent.transitions ?? []) {
+    for (const [from, event] of parent.transitions ?? []) {
       if (from !== key && from !== "*") continue;
       if (event === "*" || event === "") continue;
       if (byEvent.has(event)) continue;
@@ -465,9 +465,15 @@ export class Run {
             item,
           }),
         );
-        signal.addEventListener("abort", () => children.forEach((c) => c.stop()), { once: true });
+        signal.addEventListener(
+          "abort",
+          () => {
+            for (const c of children) c.stop();
+          },
+          { once: true },
+        );
         explorer.changed();
-        children.forEach((c) => c.start());
+        for (const c of children) c.start();
         return Promise.all(children.map((c) => c.done));
       },
     };

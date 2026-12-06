@@ -1,6 +1,55 @@
 "use client";
 
 import {
+  ActionBarMorePrimitive,
+  ActionBarPrimitive,
+  type AssistantState,
+  AuiIf,
+  BranchPickerPrimitive,
+  ComposerPrimitive,
+  ErrorPrimitive,
+  type FileMessagePartComponent,
+  groupPartByType,
+  type ImageMessagePartComponent,
+  MessagePrimitive,
+  SuggestionPrimitive,
+  type TextMessagePartComponent,
+  ThreadPrimitive,
+  type ToolCallMessagePartComponent,
+  useAuiState,
+} from "@assistant-ui/react";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  AudioLinesIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  DownloadIcon,
+  Loader2Icon,
+  MicIcon,
+  MoreHorizontalIcon,
+  PencilIcon,
+  PhoneIcon,
+  PlayIcon,
+  RefreshCwIcon,
+  SquareIcon,
+  ThumbsDownIcon,
+  ThumbsUpIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
+import {
+  type ComponentType,
+  createContext,
+  type FC,
+  type PropsWithChildren,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import {
   ComposerAddAttachment,
   ComposerAttachments,
   UserMessageAttachments,
@@ -26,55 +75,6 @@ import { TooltipIconButton } from "@/components/assistant-ui/elements/tooltip-ic
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import {
-  ActionBarMorePrimitive,
-  ActionBarPrimitive,
-  AuiIf,
-  type AssistantState,
-  BranchPickerPrimitive,
-  ComposerPrimitive,
-  ErrorPrimitive,
-  groupPartByType,
-  MessagePrimitive,
-  SuggestionPrimitive,
-  ThreadPrimitive,
-  type FileMessagePartComponent,
-  type ImageMessagePartComponent,
-  type TextMessagePartComponent,
-  type ToolCallMessagePartComponent,
-  useAuiState,
-} from "@assistant-ui/react";
-import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  AudioLinesIcon,
-  CheckIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  CopyIcon,
-  DownloadIcon,
-  MicIcon,
-  MoreHorizontalIcon,
-  PencilIcon,
-  PhoneIcon,
-  RefreshCwIcon,
-  TriangleAlertIcon,
-  Loader2Icon,
-  SquareIcon,
-  PlayIcon,
-  ThumbsDownIcon,
-  ThumbsUpIcon,
-} from "lucide-react";
-import {
-  createContext,
-  useContext,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ComponentType,
-  type FC,
-  type PropsWithChildren,
-} from "react";
 
 export type ThreadGroupPart = MessagePrimitive.GroupedParts.GroupPart;
 

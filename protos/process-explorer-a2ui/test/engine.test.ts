@@ -1,5 +1,4 @@
 // biome-ignore-all lint/suspicious/noExplicitAny: test handlers use the open-ended scope
-// biome-ignore-all lint/correctness/noComponentHookFactories: PascalCase keys here are state keys, not components
 // biome-ignore-all lint/style/noNonNullAssertion: the runs exist once started
 // PROTOTYPE tests of the generic engine and its layers, on a tiny process unrelated to reports.
 import assert from "node:assert/strict";

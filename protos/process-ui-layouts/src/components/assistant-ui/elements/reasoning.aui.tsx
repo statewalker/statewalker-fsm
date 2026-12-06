@@ -1,22 +1,22 @@
 "use client";
 
-import { forwardRef, memo, useCallback, useRef } from "react";
 import {
-  useScrollLock,
-  useAuiState,
-  type ReasoningMessagePartComponent,
   type ReasoningGroupComponent,
+  type ReasoningMessagePartComponent,
+  useAuiState,
+  useScrollLock,
 } from "@assistant-ui/react";
+import { forwardRef, memo, useCallback, useRef } from "react";
 import { MarkdownText } from "@/components/assistant-ui/elements/markdown-text";
 import {
   ANIMATION_DURATION,
-  ReasoningRoot as ReasoningRootBase,
-  ReasoningTrigger,
   ReasoningContent,
-  ReasoningText,
   ReasoningFade,
-  reasoningVariants,
+  ReasoningRoot as ReasoningRootBase,
   type ReasoningRootProps,
+  ReasoningText,
+  ReasoningTrigger,
+  reasoningVariants,
 } from "./reasoning";
 
 export type { ReasoningRootProps } from "./reasoning";
@@ -105,11 +105,11 @@ ReasoningGroup.displayName = "ReasoningGroup";
 
 export {
   Reasoning,
+  ReasoningContent,
+  ReasoningFade,
   ReasoningGroup,
   ReasoningRoot,
-  ReasoningTrigger,
-  ReasoningContent,
   ReasoningText,
-  ReasoningFade,
+  ReasoningTrigger,
   reasoningVariants,
 };

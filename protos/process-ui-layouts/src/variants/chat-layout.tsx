@@ -3,6 +3,7 @@
 // inline or by typing. Bigger things (full report, a cited page, one worker) open in a side sheet.
 import { FileText, ScrollText } from "lucide-react";
 import { useState } from "react";
+import { ChatWelcome, ProcessChatProvider } from "@/chat/process-chat";
 import { Thread } from "@/components/assistant-ui/elements/thread.aui";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,7 +14,6 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { type Any, store, useProcess } from "@/process/store";
-import { ChatWelcome, ProcessChatProvider } from "@/chat/process-chat";
 import { CiteContext } from "@/widgets/common";
 import { DocumentViewer, PartView } from "@/widgets/data";
 import { StageStepper } from "@/widgets/process";

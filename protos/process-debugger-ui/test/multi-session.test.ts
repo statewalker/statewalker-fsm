@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFINITIONS } from "@/live/catalog";
-import { RUNS } from "@/multi/product-report-runs";
 import { expandedDef, resolvePath } from "@/multi/model";
+import { RUNS } from "@/multi/product-report-runs";
 import { MultiSession } from "@/multi/session";
 import { walk } from "@/process/model";
 
