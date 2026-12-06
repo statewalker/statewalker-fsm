@@ -1,0 +1,155 @@
+# FSM process engine
+
+The language of the process engine built on `@statewalker/fsm`: processes as hierarchical state
+machines, run with their history, debugged, and answered by people and agents. Decided in
+[What are the process engine's terms?](https://github.com/statewalker/statewalker-root/issues/587).
+Documents outside this project write **FSM process** for a process, because the root uses
+"process" for its `process` subject and for operating-system processes.
+
+## Processes and runs
+
+**Process**:
+An authored definition: a chart of states with the state handlers, triggers and prompts that give
+it behaviour.
+_Avoid_: definition (alone), workflow, process package, model
+
+**Run**:
+One execution of a process, with its own run data and run history.
+_Avoid_: process (for an execution), execution, session, workspace
+
+**Instance**:
+One running state machine inside a run: the run's root instance, or a child instance. What
+`@statewalker/fsm` calls an `FsmProcess` is an instance.
+_Avoid_: process (for a machine), worker
+
+**Sub-process**:
+A process that a state of another process starts.
+
+**Child instance**:
+An instance of a sub-process, spawned by a state for one item; the children of a state run in
+parallel and stop when the state exits.
+_Avoid_: worker, child run
+
+**Item**:
+The piece of run data one child instance works on.
+
+**Run data**:
+What a run reads and writes: its files and its variables, plus each child instance's item.
+_Avoid_: world, workspace, context
+
+## States and steps
+
+**State**:
+A node of a process's chart, either a **composite** (it holds states) or a **leaf**.
+_Avoid_: stage, step, level, node (for the chart's states)
+
+**Visit**:
+One entry into a state; a loop revisits a state, and visits are counted.
+_Avoid_: attempt (for the count of entries)
+
+**Step**:
+One committed event in a run's history, numbered from the start of the run.
+_Avoid_: stage, commit (for the history entry)
+
+**Step record**:
+What a step leaves behind: the request, prompt, reply, input request and answer, result, changes
+and event of the leaf that produced it.
+_Avoid_: stage record
+
+## Behaviour
+
+**State handler**:
+Code attached to a state that starts when the state is entered and stops when it is exited.
+_Avoid_: handler (alone), action (for the code)
+
+**Layer**:
+A named, switchable set of state handlers, such as actions, UI, autopilot, agent, viz, recorder
+and dump.
+_Avoid_: plugin, handler set
+
+**Trigger**:
+The state handler that decides which event leaves a leaf, with its facts.
+
+**Facts**:
+The evidence a trigger gives for the event it proposes.
+_Avoid_: reason (for the evidence), observations
+
+**Proposal**:
+An event a trigger offers before it reaches the instance.
+
+**Gate**:
+The single point where a proposal is held, stepped, forced or broken on, and then committed to the
+instance.
+_Avoid_: event gate (for step checks)
+
+**Commit**:
+Handing a proposal through the gate to the instance, which then moves.
+
+**Forced event**:
+An event committed by a debugger or a person without a trigger proposing it.
+
+**Step checks**:
+The checks the engine makes around a leaf: required inputs present, declared outputs changed,
+only declared events proposed; a failed check routes the run to its failure state.
+_Avoid_: gate (for these checks), validation (for the run-time checks)
+
+## History
+
+**Run history**:
+The ordered steps of a run.
+_Avoid_: journal, execution log, dumps (for the history as a whole)
+
+**Snapshot**:
+An instance's state after a step: its stack of active states, counters and variables.
+_Avoid_: dump, state (for the whole saved state)
+
+**Restore**:
+Rebuilding a run at one of its steps from that step's snapshot.
+_Avoid_: resume (for the rebuild), checkout
+
+**Replay**:
+Re-executing a run from its start, performing its recorded decisions again.
+_Avoid_: restore, rerun
+
+**Alternative**:
+A run branched from a step of another run, with other inputs, answerers or process.
+_Avoid_: branch (for the run), fork
+
+**Migration**:
+Carrying a snapshot to a changed process.
+_Avoid_: upgrade
+
+## People and agents
+
+**Input request**:
+A typed, recorded question an instance waits on: questions, an approval, or files.
+_Avoid_: ask, stop, prompt (for the request)
+
+**Answerer**:
+Whoever answers an input request: a person, an agent, a scripted stand-in, or the autopilot.
+_Avoid_: provider, input provider, actor (for the one answering)
+
+**Answer**:
+The response to an input request.
+_Avoid_: input response, reply
+
+**Autopilot**:
+The scripted answerer that acts through the same intents a person would.
+
+**Intent**:
+A named action a view or an answerer performs on run data.
+_Avoid_: command (the root's Command), action (for the user's act)
+
+**Agent state**:
+A state whose work an agent does from the state's prompt.
+_Avoid_: agent session, agent stage
+
+**Agent adapter**:
+The port that runs an agent state's agent: a harness session, a command-line agent, or a scripted
+stand-in.
+_Avoid_: agent CLI (for the port), agent layer (for the port)
+
+## Words this project does not use
+
+Root and harness terms keep their meanings elsewhere, so the engine never uses them for its own
+concepts: **Task**, **Job**, **Handler** (alone), **Script** (for a process's code) and **Session**.
