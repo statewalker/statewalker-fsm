@@ -202,8 +202,8 @@ src/multi/        model.ts (multi-process runs: instances, merged steps, snapsho
                   product-report-runs.ts (4 process definitions, 3 scenario runs), session.ts (F's session),
                   hfsm.ts (an HFSM config level → a run with no steps)
 src/live/         catalog.ts (process-explorer-a2ui packages, their levels as descriptions),
-                  execution.ts (the package engine, recorded), log.ts (log lines, run builder,
-                  comparison), store.ts (runs/ through the dev server), process-ui.ts (the process
+                  execution.ts (the package engine, recorded by a2ui's Recorder), log.ts (the
+                  run builder over a2ui's log lines, src/core/recording/), store.ts (runs/ through the dev server), process-ui.ts (the process
                   UI as an A2UI surface on a port), process-ui-window.ts (the window's channel)
 src/chart/        layout.ts (nested chart layout, edge routing), state-chart.tsx (SVG renderer)
 src/debugger/     session.ts (commands, breakpoints, stack), panels.tsx (watch, breakpoints,
