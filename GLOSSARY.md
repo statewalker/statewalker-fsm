@@ -45,8 +45,8 @@ engine loads.
 _Avoid_: package (for the bundle), artifact
 
 **Definition hash**:
-The content hash of a process bundle; a run pins the definition hashes of its root process and of
-every process it can spawn when it starts.
+The content hash of a process bundle; a run pins, when it starts, the definition hashes of its root
+process and of every process reachable from the root by spawning.
 _Avoid_: version (for the hash), revision
 
 **Child instance**:
