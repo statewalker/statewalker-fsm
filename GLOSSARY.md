@@ -132,7 +132,7 @@ _Avoid_: journal, execution log, dumps (for the history as a whole)
 
 **Run repository**:
 The git repository a run's folder is: one per root process's run, holding every instance's
-folder and the shared data, committed as a whole.
+folder and the shared data, saved as a whole by run commits.
 _Avoid_: workspace, repo (for the run's storage)
 
 **Instance folder**:
@@ -140,19 +140,24 @@ The subfolder of a run repository that one instance owns, laid out alike for the
 every child instance: its log chunks, its snapshot and its own data files.
 
 **Log chunk**:
-One file of an instance's log, named by the time it starts; each commit closes the current chunks
-and new entries start new ones.
+One file of an instance's log, named by the time it starts; each run commit closes the current
+chunks and new entries start new ones.
 _Avoid_: journal, log file (for one chunk)
 
 **Log timeout**:
-The longest time log entries wait before a commit saves them when no data file has changed.
+The longest time log entries wait before a run commit saves them when no data file has changed.
+
+**Run commit**:
+A commit of the run repository, saving every instance's snapshot, data files and closed log chunks;
+made when data files change or when the log timeout passes.
+_Avoid_: commit (alone: the gate's Commit), checkpoint
 
 **Snapshot**:
 An instance's state after a step: its stack of active states, counters, variables and state data.
 _Avoid_: dump, state (for the whole saved state)
 
 **Restore**:
-Rebuilding a run at any moment of its history: the last commit before it, then its logged entries
+Rebuilding a run at any moment of its history: the last run commit before it, then its logged entries
 replayed up to that moment.
 _Avoid_: resume (for the rebuild), checkout
 
@@ -183,7 +188,8 @@ envelope (id, version, kind, addressee, deadline, display blocks, file reference
 _Avoid_: ask, stop, prompt (for the request), form
 
 **Write**:
-A change a client sends to state data, naming the version it was based on; the first write is
+A change a client or an instance sends to state data or to shared data, naming the version it was
+based on; the first write is
 accepted and bumps the version, later writes on the old version are refused.
 _Avoid_: submit (for the change), patch, update
 
