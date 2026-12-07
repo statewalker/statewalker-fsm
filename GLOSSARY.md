@@ -240,3 +240,18 @@ on subscribe, each changed object with its version after, and writes back; the d
 extends it.
 _Avoid_: view protocol, debug protocol (for the base protocol)
 
+**Observed object**:
+What a client follows through the client protocol, each with an address and a version: a run's
+status and instances, an instance's active states and status, or an active state's state data.
+_Avoid_: model, resource, entity
+
+**Scope**:
+What a client subscribes to: a whole run, one instance with its children, or one active state of
+an instance.
+_Avoid_: topic, channel, subscription (for what is followed)
+
+**Writable field**:
+A field of state data that clients may write, listed in the state data with the JSON Schema of the
+values it accepts; the field an input request's answer is written to is one.
+_Avoid_: input (for the field), editable field
+
