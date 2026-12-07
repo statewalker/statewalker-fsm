@@ -140,9 +140,14 @@ The subfolder of a run repository that one instance owns, laid out alike for the
 every child instance: its log chunks, its snapshot and its own data files.
 
 **Log chunk**:
-One file of an instance's log, named by the time it starts; each run commit closes the current
-chunks and new entries start new ones.
+One file of an instance's log, named by the stamp of its first entry; each run commit closes the
+current chunks and new entries start new ones.
 _Avoid_: journal, log file (for one chunk)
+
+**Stamp**:
+The id of a history entry, unique and ordered across the run and taken from the time the entry
+was written, so a reader can continue right after any entry; a step's stamp is not its step number.
+_Avoid_: timestamp (for the id), sequence number (for the stamp)
 
 **Log timeout**:
 The longest time log entries wait before a run commit saves them when no data file has changed.
@@ -209,12 +214,13 @@ A named write a view or an answerer performs on state data.
 _Avoid_: command (the root's Command), action (for the user's act)
 
 **Agent state**:
-A state whose work an agent does from the state's prompt.
+A state whose work an agent does from the state's prompt; a process needs none, since state
+handlers alone can show state data and take answers to input requests.
 _Avoid_: agent session, agent stage
 
 **Agent adapter**:
-The port that runs an agent state's agent: a harness session, a command-line agent, or a scripted
-stand-in.
+The port that runs an agent state's agent: a harness session, a command-line agent, an agent
+framework's agent (such as Flue), or a scripted stand-in.
 _Avoid_: agent CLI (for the port), agent layer (for the port)
 
 ## Words this project does not use
