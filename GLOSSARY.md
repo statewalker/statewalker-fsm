@@ -89,7 +89,8 @@ _Avoid_: stage record
 ## Behaviour
 
 **State handler**:
-Code attached to a state that starts when the state is entered and stops when it is exited.
+Code attached to a state that starts when the state is entered and stops when it is exited; a
+process may run on code alone, showing data to people and taking their input, with no agent.
 _Avoid_: handler (alone), action (for the code)
 
 **Layer**:
@@ -140,9 +141,14 @@ The subfolder of a run repository that one instance owns, laid out alike for the
 every child instance: its log chunks, its snapshot and its own data files.
 
 **Log chunk**:
-One file of an instance's log, named by the time it starts; each run commit closes the current
+One file of an instance's log, named by the stamp of its first entry; each run commit closes the current
 chunks and new entries start new ones.
 _Avoid_: journal, log file (for one chunk)
+
+**Stamp**:
+The id of a history entry: the time it was written, strictly increasing across the run, so a
+reader can resume right after any entry.
+_Avoid_: timestamp (for the id), sequence number
 
 **Log timeout**:
 The longest time log entries wait before a run commit saves them when no data file has changed.
@@ -213,8 +219,8 @@ A state whose work an agent does from the state's prompt.
 _Avoid_: agent session, agent stage
 
 **Agent adapter**:
-The port that runs an agent state's agent: a harness session, a command-line agent, or a scripted
-stand-in.
+The port that runs an agent state's agent: a harness session, a command-line agent, a Flue agent,
+or a scripted stand-in.
 _Avoid_: agent CLI (for the port), agent layer (for the port)
 
 ## Words this project does not use
