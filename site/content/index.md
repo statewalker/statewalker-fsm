@@ -22,6 +22,23 @@ import { trafficLight } from "@site/lib/machines.ts";
 display(liveMachine(trafficLight, { invalidation }).element);
 ```
 
+## Two layers: pick your altitude
+
+Event-driven control flow (UI wizards, connection lifecycles, long-running workflows) is
+painful to express with ad-hoc booleans and callbacks. StateWalker lets you write that flow
+declaratively as a nested state tree and hands the hard parts to the engine: descending into
+sub-states, bubbling unhandled events up to a parent, running enter and exit hooks in the right
+order, and serializing the whole machine so a process can be paused, persisted and resumed.
+
+- [The `FsmProcess` engine](/documentation/core-library/getting-started/) is the low-level
+  machine you drive by hand with `dispatch(event)` and lifecycle hooks. Use it when you want
+  full control.
+- [The `startProcess` runner](/documentation/core-library/runner/) attaches per-state handlers
+  through a single `load` callback and binds the machine into a shared context object. Most
+  consumers use this.
+
+New here? Read the [introduction](/introduction/), then the [quick start](/introduction/quick-start/).
+
 ## Four packages, each usable alone
 
 | Package | What it does |

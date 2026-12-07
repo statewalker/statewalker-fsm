@@ -21,8 +21,10 @@ the site always shows the code on its branch, with no build of the packages firs
 
 | Path | What |
 | --- | --- |
-| `lib/live.ts` | `liveMachine(config)`: a `FsmProcessSync` drawn by fsm-viewer, a button per event the current state accepts, and the engine's trace |
+| `lib/live.ts` | `liveMachine(config)`: a `FsmProcessSync` drawn by fsm-viewer, a button per event the current state accepts, and the engine's trace; `setup` attaches a page's own handlers, `descriptions` shows the active state's description |
 | `lib/machines.ts` | the configurations of `packages/fsm/examples`, which are Node scripts a page cannot import; `lib/machines.test.ts` fails when they drift apart |
+| `lib/demo-machines.ts` | the machines of the pages ported from the old Observable Framework site (light bulb, self-driving traffic light, coffee machine, the builder's examples) |
+| `lib/demos.ts` | what those demos draw beside the chart: a light bulb, a traffic light, the multi-layer schema (`public/components/fsm-multilayer.svg`) and download links |
 | `design/` | the kit's shadcn/ui base design with a teal theme (`theme.css`), the chart styles (`fsm.css`) and the site's mark (`components/SiteTitle.astro`) |
 
 ## Publishing
