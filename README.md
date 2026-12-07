@@ -24,7 +24,8 @@ packages/
   fsm-validator  (no deps)
 ```
 
-All four are public. Package sources live in `packages/*/src`, tests in
+All four are public. Their site, with the examples running in the page, is
+[fsm.statewalker.com](https://fsm.statewalker.com) (`site/`, see [`site/README.md`](site/README.md)). Package sources live in `packages/*/src`, tests in
 `packages/*/test`. Each package builds with tsdown to `dist/` and publishes both `dist/`
 and `src/`.
 
