@@ -23,7 +23,31 @@ One running state machine inside a run: the run's root instance, or a child inst
 _Avoid_: process (for a machine), worker
 
 **Sub-process**:
-A process that a state of another process starts.
+A process that a state of another process spawns, by name and with parameters; it is a process of
+the same library and the same format, not a part of its parent.
+_Avoid_: nested process, child process (for the definition)
+
+**Process library**:
+The folder holding every process side by side, one folder each, all in the same format.
+_Avoid_: catalog, registry, repository (for the folder)
+
+**Manifest**:
+A process's `process.json`: its name, version, description and the JSON Schema of its parameters.
+
+**Parameters**:
+The values a parent passes when it spawns a sub-process, checked against the sub-process's
+manifest and given to each child instance as initial variables.
+_Avoid_: arguments, inputs (for these values)
+
+**Process bundle**:
+The built form of one process: its chart, its prompts and one module with its code, which the
+engine loads.
+_Avoid_: package (for the bundle), artifact
+
+**Definition hash**:
+The content hash of a process bundle; a run pins, when it starts, the definition hashes of its root
+process and of every process reachable from the root by spawning.
+_Avoid_: version (for the hash), revision
 
 **Child instance**:
 An instance of a sub-process, spawned by a state for one item; the children of a state run in
