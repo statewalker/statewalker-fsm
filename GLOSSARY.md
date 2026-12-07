@@ -246,11 +246,12 @@ status and instances, an instance's active states and status, or an active state
 _Avoid_: model, resource, entity
 
 **Scope**:
-What a client subscribes to: a whole run, one instance with its children, or one state.
+What a client subscribes to: a whole run, one instance with its children, or one active state of
+an instance.
 _Avoid_: topic, channel, subscription (for what is followed)
 
 **Writable field**:
 A field of state data that clients may write, listed in the state data with the JSON Schema of the
-values it accepts; an input request's answer is one.
+values it accepts; the field an input request's answer is written to is one.
 _Avoid_: input (for the field), editable field
 
