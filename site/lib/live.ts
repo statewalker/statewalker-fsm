@@ -7,7 +7,7 @@ import {
   getStateTransitions,
   setProcessTracer,
 } from "@statewalker/fsm";
-import { renderStateCharts } from "@statewalker/fsm-viewer";
+import { prepareStateDescriptions, renderStateCharts } from "@statewalker/fsm-viewer";
 import * as lodash from "lodash-es";
 
 export interface LiveMachineOptions {
@@ -17,6 +17,17 @@ export interface LiveMachineOptions {
   invalidation?: Promise<void>;
   /** The machine's name in the controls' accessible labels (default: the root key). */
   label?: string;
+  /**
+   * Called with the process before its first event, to attach `onStateCreate` handlers of the
+   * page's own (a light bulb's lamp, a timer); `send` dispatches as the buttons do.
+   */
+  setup?: (process: FsmProcessSync, send: (event: string) => boolean) => void;
+  /**
+   * State descriptions: an element whose headings read `[StateKey] Title` (a root heading for
+   * the machine's key, one heading below it per state). The description of the deepest active
+   * state that has one is shown under the chart.
+   */
+  descriptions?: HTMLElement;
 }
 
 export interface LiveMachine {
@@ -27,7 +38,7 @@ export interface LiveMachine {
 }
 
 export function liveMachine(config: FsmStateConfig, options: LiveMachineOptions = {}): LiveMachine {
-  const { direction = "lr", invalidation, label = config.key } = options;
+  const { direction = "lr", invalidation, label = config.key, setup, descriptions } = options;
   const process = new FsmProcessSync(config);
 
   const element = document.createElement("div");
@@ -64,6 +75,13 @@ export function liveMachine(config: FsmStateConfig, options: LiveMachineOptions 
   charts.style.setProperty("--transition-label-color", "#4b5563");
   chart.append(charts);
 
+  const describe = descriptions
+    ? prepareStateDescriptions({ element: descriptions, rootStateKey: config.key })
+    : undefined;
+  const description = document.createElement("div");
+  description.className = "fsm-description";
+  description.setAttribute("aria-live", "polite");
+
   const send = (event: string) => {
     const enabled = getStateTransitions(process.state).some(([, e]) => e === event || e === "*");
     if (!enabled) return false;
@@ -86,6 +104,15 @@ export function liveMachine(config: FsmStateConfig, options: LiveMachineOptions 
           ]
         : []),
     );
+    if (describe) {
+      let view: Node | undefined;
+      for (let s = process.state; s && !view; s = s.parent) {
+        const keys: string[] = [];
+        for (let p: typeof s | undefined = s; p; p = p.parent) keys.unshift(p.key);
+        view = describe(keys);
+      }
+      description.replaceChildren(...(view ? [view] : []));
+    }
     const names = [
       ...new Set(
         getStateTransitions(process.state)
@@ -104,10 +131,11 @@ export function liveMachine(config: FsmStateConfig, options: LiveMachineOptions 
     );
   }
 
+  setup?.(process, send);
   process.dispatch("");
   update();
   invalidation?.then(() => process.shutdown());
 
-  element.append(chart, status, events, log);
+  element.append(chart, status, ...(describe ? [description] : []), events, log);
   return { element, process, send };
 }

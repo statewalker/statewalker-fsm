@@ -1,0 +1,256 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://statewalker.com/schemas/fsm-state.json",
+  "title": "StateWalker FSM State Definition",
+  "description": "JSON Schema for StateWalker Hierarchical Finite State Machine (HFSM) state definitions",
+  "type": "object",
+  "required": ["key"],
+  "properties": {
+    "key": {
+      "type": "string",
+      "pattern": "^[A-Z][a-zA-Z0-9]*$",
+      "description": "Unique identifier for the state (mandatory). Should follow PascalCase naming convention and be action-oriented.",
+      "examples": ["ProcessingOrder", "WaitingForInput", "HandleError", "Telephone", "On", "Off"]
+    },
+    "name": {
+      "type": "string",
+      "description": "Human-readable name for the state. Provides a friendly display name that can include spaces and special characters.",
+      "examples": [
+        "Processing Order",
+        "Waiting for User Input",
+        "Handle Error Condition",
+        "Telephone System"
+      ]
+    },
+    "description": {
+      "type": "string",
+      "description": "Detailed description of the state, its purpose, behavior, and role within the overall process workflow.",
+      "examples": [
+        "This state handles the initial validation and processing of customer orders before payment",
+        "Waiting state where the telephone system is ready to receive incoming calls or fax transmissions",
+        "Error handling state that provides recovery mechanisms and logging for system failures"
+      ]
+    },
+    "outcome": {
+      "type": "string",
+      "description": "Expected outcome after this stage completes. Describes what should be achieved when this state finishes execution. Should reference corresponding events that will be emitted.",
+      "examples": [
+        "Order validated and ready for processing",
+        "User authentication completed successfully",
+        "Payment transaction processed with confirmation",
+        "Document uploaded and virus-scanned"
+      ]
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-zA-Z0-9]*$",
+        "description": "Event name following camelCase naming convention"
+      },
+      "description": "Events generated when this state completes (mandatory for leaf states). Lists all possible events this state can emit based on its outcomes. Each event should correspond to a transition defined in the parent state.",
+      "examples": [
+        ["success", "failure"],
+        ["validated", "rejected", "requiresReview"],
+        ["completed", "timeout", "error"],
+        ["resolved", "notResolved"]
+      ]
+    },
+    "actors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Actors participating in this process stage (optional). Lists entities or roles that perform actions in this state.",
+      "examples": [
+        ["User", "System", "Administrator"],
+        ["Customer", "PaymentGateway"],
+        ["Technician", "AutomatedSystem"],
+        ["Reviewer", "ContentModerator"]
+      ]
+    },
+    "object": {
+      "type": "string",
+      "description": "Primary object being acted upon in this stage (optional). Identifies the main entity or resource that this state operates on.",
+      "examples": ["Order", "UserAccount", "PaymentTransaction", "DocumentRequest", "SupportTicket"]
+    },
+    "transitions": {
+      "type": "array",
+      "description": "Array of transition rules between direct sub-states. Each transition is a triple: [sourceState, event, targetState]. Transitions are only possible between direct sub-states of this parent state.",
+      "items": {
+        "$ref": "#/$defs/transition"
+      },
+      "examples": [
+        [["", "*", "Off"], ["Off", "switch", "On"], ["On", "switch", "Off"]],
+        [["Start", "begin", "Processing"], ["Processing", "complete", "Completed"]]
+      ]
+    },
+    "states": {
+      "type": "array",
+      "description": "Array of nested sub-states with identical structure. Enables hierarchical state decomposition for complex workflows. Each sub-state follows the same FSMState interface recursively.",
+      "items": {
+        "$ref": "#"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "transition": {
+      "type": "array",
+      "description": "A transition triple defining state machine behavior: [sourceState, event, targetState]",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": [
+        {
+          "$ref": "#/$defs/stateReference",
+          "description": "Source state - where the transition starts from"
+        },
+        {
+          "$ref": "#/$defs/eventReference",
+          "description": "Event that triggers the transition"
+        },
+        {
+          "$ref": "#/$defs/stateReference",
+          "description": "Target state - where the transition leads to"
+        }
+      ],
+      "examples": [
+        ["", "*", "Off"],
+        ["Off", "switch", "On"],
+        ["*", "error", "HandleError"],
+        ["Ringing", "timeout", "FaxReceiving"],
+        ["EditingReview", "done", ""]
+      ]
+    },
+    "stateReference": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "",
+          "description": "Empty string for initial state (source) or termination state (target)"
+        },
+        {
+          "type": "string",
+          "const": "*",
+          "description": "Wildcard matching any state - useful for global transitions like error handling"
+        },
+        {
+          "type": "string",
+          "pattern": "^[A-Z][a-zA-Z0-9]*$",
+          "description": "Specific state key following PascalCase naming convention (first letter capitalized)"
+        }
+      ]
+    },
+    "eventReference": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "*",
+          "description": "Wildcard matching any event"
+        },
+        {
+          "type": "string",
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "description": "Specific event name following camelCase naming convention"
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "key": "LightBulb",
+      "name": "Light Bulb Control",
+      "description": "Simple binary state machine that models a light bulb that can be toggled between on and off states",
+      "outcome": "Light state changed according to user input",
+      "events": ["toggled"],
+      "actors": ["User"],
+      "object": "LightBulb",
+      "transitions": [["", "*", "Off"], ["Off", "toggle", "On"], ["On", "toggle", "Off"]]
+    },
+    {
+      "key": "Telephone",
+      "name": "Telephone System",
+      "description": "Complete telephone system with integrated fax functionality, handling calls and automatic fax detection",
+      "outcome": "Communication session established or terminated",
+      "actors": ["User", "System"],
+      "object": "TelephoneDevice",
+      "transitions": [
+        ["", "*", "Off"],
+        ["Off", "switch", "On"],
+        ["On", "switch", "Off"],
+        ["On", "error", "Off"],
+        ["*", "unplug", ""]
+      ],
+      "states": [
+        {
+          "key": "On",
+          "name": "Telephone Active",
+          "description": "Active state where the telephone is powered on and ready to handle calls and fax operations",
+          "outcome": "Ready to handle incoming or outgoing communications",
+          "events": ["switch", "unplug"],
+          "transitions": [
+            ["", "*", "Waiting"],
+            ["Waiting", "signal", "Ringing"],
+            ["Ringing", "hangUp", "Talking"],
+            ["Talking", "hangOut", "Waiting"],
+            ["Ringing", "timeout", "FaxReceiving"],
+            ["FaxReceiving", "done", "Waiting"]
+          ],
+          "states": [
+            {
+              "key": "Waiting",
+              "description": "Idle state waiting for incoming call or user action",
+              "outcome": "Ready to receive calls or fax transmissions",
+              "events": ["signal"],
+              "object": "PhoneLine"
+            },
+            {
+              "key": "Ringing",
+              "description": "Incoming call detected, alerting user",
+              "outcome": "User notified of incoming call",
+              "events": ["hangUp", "timeout"],
+              "actors": ["User", "Caller"],
+              "object": "IncomingCall"
+            },
+            {
+              "key": "Talking",
+              "description": "Active voice conversation in progress",
+              "outcome": "Voice communication established",
+              "events": ["hangOut"],
+              "actors": ["User", "Caller"],
+              "object": "VoiceCall"
+            },
+            {
+              "key": "FaxReceiving",
+              "description": "Receiving fax transmission automatically",
+              "outcome": "Fax document received and stored",
+              "events": ["done", "error"],
+              "actors": ["System"],
+              "object": "FaxDocument"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "OrderProcessing",
+      "name": "Order Processing Workflow",
+      "description": "Complete e-commerce order processing workflow with validation, payment processing, and fulfillment stages including comprehensive error handling",
+      "outcome": "Customer order fulfilled successfully or handled appropriately",
+      "actors": ["Customer", "System", "PaymentGateway", "FulfillmentTeam"],
+      "object": "CustomerOrder",
+      "transitions": [
+        ["", "*", "ValidatingOrder"],
+        ["ValidatingOrder", "valid", "ProcessingPayment"],
+        ["ValidatingOrder", "invalid", "OrderRejected"],
+        ["ProcessingPayment", "success", "FulfillmentProcessing"],
+        ["ProcessingPayment", "failed", "PaymentFailed"],
+        ["FulfillmentProcessing", "shipped", "OrderCompleted"],
+        ["*", "cancel", "OrderCancelled"],
+        ["*", "error", "ErrorHandling"],
+        ["ErrorHandling", "retry", "ValidatingOrder"],
+        ["ErrorHandling", "abort", "OrderFailed"]
+      ]
+    }
+  ]
+}
