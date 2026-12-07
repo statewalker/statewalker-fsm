@@ -100,7 +100,7 @@ The ordered steps of a run.
 _Avoid_: journal, execution log, dumps (for the history as a whole)
 
 **Snapshot**:
-An instance's state after a step: its stack of active states, counters and variables.
+An instance's state after a step: its stack of active states, counters, variables and state data.
 _Avoid_: dump, state (for the whole saved state)
 
 **Restore**:
@@ -128,7 +128,7 @@ _Avoid_: form, surface, widget (for the data)
 
 **Input request**:
 The part of state data that asks for something: a JSON Schema of the answer inside the engine's
-envelope (id, version, kind, addressee, deadline, display blocks, file references).
+envelope (id, version, kind, addressee, deadline, display blocks, file references, refusals).
 _Avoid_: ask, stop, prompt (for the request), form
 
 **Write**:
