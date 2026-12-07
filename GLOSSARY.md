@@ -121,23 +121,34 @@ _Avoid_: upgrade
 
 ## People and agents
 
+**State data**:
+The observable data an active state owns: what it shows people and what it asks of them; stored in
+the snapshot, so a restored state shows the same thing again, in any number of clients at once.
+_Avoid_: form, surface, widget (for the data)
+
 **Input request**:
-A typed, recorded question an instance waits on: questions, an approval, or files.
-_Avoid_: ask, stop, prompt (for the request)
+The part of state data that asks for something: a JSON Schema of the answer inside the engine's
+envelope (id, version, kind, addressee, deadline, display blocks, file references).
+_Avoid_: ask, stop, prompt (for the request), form
+
+**Write**:
+A change a client sends to state data, naming the version it was based on; the first write is
+accepted and bumps the version, later writes on the old version are refused.
+_Avoid_: submit (for the change), patch, update
 
 **Answerer**:
 Whoever answers an input request: a person, an agent, a scripted stand-in, or the autopilot.
 _Avoid_: provider, input provider, actor (for the one answering)
 
 **Answer**:
-The response to an input request.
+The first write accepted for an input request.
 _Avoid_: input response, reply
 
 **Autopilot**:
 The scripted answerer that acts through the same intents a person would.
 
 **Intent**:
-A named action a view or an answerer performs on run data.
+A named write a view or an answerer performs on state data.
 _Avoid_: command (the root's Command), action (for the user's act)
 
 **Agent state**:
@@ -153,3 +164,16 @@ _Avoid_: agent CLI (for the port), agent layer (for the port)
 
 Root and harness terms keep their meanings elsewhere, so the engine never uses them for its own
 concepts: **Task**, **Job**, **Handler** (alone), **Script** (for a process's code) and **Session**.
+
+## Clients
+
+**Client**:
+Anything connected to a run: a browser or mobile view, a CLI, an agent, a debugger.
+_Avoid_: viewer, frontend, UI (for the connected party)
+
+**Client protocol**:
+The messages between the engine and its clients over a MessagePort or a Duplex stream: state data
+on subscribe, each changed object with its version after, and writes back; the debug protocol
+extends it.
+_Avoid_: view protocol, debug protocol (for the base protocol)
+
