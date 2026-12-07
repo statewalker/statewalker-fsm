@@ -58,8 +58,14 @@ _Avoid_: worker, child run
 The piece of run data one child instance works on.
 
 **Run data**:
-What a run reads and writes: its files and its variables, plus each child instance's item.
+What a run reads and writes: each instance's own files and variables, each child instance's item,
+and the run's shared data.
 _Avoid_: world, workspace, context
+
+**Shared data**:
+The files of a run that every instance of the run may read and write, changed only by versioned
+writes.
+_Avoid_: global data, world
 
 ## States and steps
 
@@ -120,23 +126,44 @@ _Avoid_: gate (for these checks), validation (for the run-time checks)
 ## History
 
 **Run history**:
-The ordered steps of a run.
+The ordered entries of a run (start, steps, writes, input requests, answers, end), kept in its log
+chunks and its run repository.
 _Avoid_: journal, execution log, dumps (for the history as a whole)
+
+**Run repository**:
+The git repository a run's folder is: one per root process's run, holding every instance's
+folder and the shared data, committed as a whole.
+_Avoid_: workspace, repo (for the run's storage)
+
+**Instance folder**:
+The subfolder of a run repository that one instance owns, laid out alike for the root instance and
+every child instance: its log chunks, its snapshot and its own data files.
+
+**Log chunk**:
+One file of an instance's log, named by the time it starts; each commit closes the current chunks
+and new entries start new ones.
+_Avoid_: journal, log file (for one chunk)
+
+**Log timeout**:
+The longest time log entries wait before a commit saves them when no data file has changed.
 
 **Snapshot**:
 An instance's state after a step: its stack of active states, counters, variables and state data.
 _Avoid_: dump, state (for the whole saved state)
 
 **Restore**:
-Rebuilding a run at one of its steps from that step's snapshot.
+Rebuilding a run at any moment of its history: the last commit before it, then its logged entries
+replayed up to that moment.
 _Avoid_: resume (for the rebuild), checkout
 
 **Replay**:
-Re-executing a run from its start, performing its recorded decisions again.
+Re-executing a run from a snapshot, feeding back its recorded writes and non-deterministic
+results (agent outputs, answers, timer times) instead of producing them again.
 _Avoid_: restore, rerun
 
 **Alternative**:
-A run branched from a step of another run, with other inputs, answerers or process.
+A run branched from a moment of another run, as a branch of its run repository, with other
+inputs, answerers, live agents or process.
 _Avoid_: branch (for the run), fork
 
 **Migration**:
