@@ -189,8 +189,8 @@ _Avoid_: ask, stop, prompt (for the request), form
 
 **Write**:
 A change a client or an instance sends to state data or to shared data, naming the version it was
-based on; the first write is
-accepted and bumps the version, later writes on the old version are refused.
+based on; the first write is accepted and bumps the version, later writes on the old version are
+refused.
 _Avoid_: submit (for the change), patch, update
 
 **Answerer**:
