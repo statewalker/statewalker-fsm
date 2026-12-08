@@ -19,14 +19,16 @@ await process.dispatch("");
 await process.dispatch("toggle");
 ```
 
+Output, with no printer attached (see [below](#indented-prefixed-output) for indentation):
+
 ```
 <LightBulb event="">
-  <Off event="">
-  </Off> <!-- event="toggle" -->
-  <On event="toggle">
+<Off event="">
+</Off> <!-- event="toggle" -->
+<On event="toggle">
 ```
 
-Call the returned disposer to stop tracing. Attach the tracer *before* you start dispatching so the initial transitions are captured.
+Calling the returned disposer stops tracing states created after the call; states already created keep their tracers. Attach the tracer *before* you start dispatching so the initial transitions are captured.
 
 ## Trace a single state
 
@@ -55,11 +57,11 @@ setProcessPrinter(process, {
 setProcessTracer(process);   // now traces through the printer
 ```
 
-`setProcessPrinter` stores the printer in a weak map keyed by the process, so it is garbage-collected with the process and you never thread a logger through your handlers. The tracer picks it up automatically via `getPrinter(state)`, which returns the state's own printer if set, otherwise the process's, otherwise `console.log`.
+`setProcessPrinter` stores the printer in a weak map keyed by the process, so it is garbage-collected with the process and you never thread a logger through your handlers. The tracer picks it up automatically via `getPrinter(state)`, which returns the process's printer, otherwise `console.log`.
 
 ## Passing your own sink
 
-Every tracer accepts an explicit `print` argument that overrides the printer lookup — handy for capturing trace output into an array in a test:
+Every tracer accepts an explicit `print` argument that overrides the printer lookup, handy for capturing trace output into an array in a test:
 
 ```ts
 const lines: string[] = [];

@@ -3,11 +3,9 @@ title: Installation
 description: "Add @statewalker/fsm to a project from npm or a CDN, check that it resolves, and see what it exports."
 ---
 
-*Get `@statewalker/fsm` running in your project.*
-
 ## Installing via npm
 
-The recommended way to use StateWalker is through npm. This gives you the full library with type definitions and keeps it under your project's dependency management:
+Install from npm (types included):
 
 ```bash
 npm install @statewalker/fsm
@@ -27,14 +25,20 @@ When you are prototyping or building a plain HTML page, you can skip the build s
 </script>
 ```
 
-Any npm CDN that serves ES modules works — for example `https://cdn.jsdelivr.net/npm/@statewalker/fsm`. This loads the module directly in the browser with no bundler.
+Any npm CDN that serves ES modules works, for example jsDelivr:
+
+```js
+import { FsmProcess } from "https://cdn.jsdelivr.net/npm/@statewalker/fsm";
+```
+
+This loads the module directly in the browser with no bundler.
 
 ## Verifying the installation
 
-Before building anything, confirm the package resolves. Create a small file that imports the engine and runs a one-state machine:
+Before building anything, confirm the package resolves. Create a small file that imports the engine and runs a one-state machine (the `.mjs` extension makes Node read it as an ES module, whatever your `package.json` says):
 
-```typescript
-// test.js
+```js
+// test.mjs
 import { FsmProcess } from "@statewalker/fsm";
 
 const process = new FsmProcess({ key: "Ready" });
@@ -47,7 +51,7 @@ await process.dispatch("");
 Run it with Node:
 
 ```bash
-node test.js
+node test.mjs
 ```
 
 When you see `Entered: Ready` in the console, StateWalker is installed and working.
@@ -56,9 +60,9 @@ When you see `Entered: Ready` in the console, StateWalker is installed and worki
 
 Everything is exported from the package root. The three things you will reach for most:
 
-- `FsmProcess` — the state machine engine. You construct it with a config and drive it with `dispatch(event)`.
-- `startProcess` — the [ergonomic runner](/documentation/core-library/runner/) that installs per-state behaviour for you.
-- `setProcessTracer` — a one-line way to [trace](/documentation/core-library/tracing/) the machine as it moves.
+- `FsmProcess`: the state machine engine. You construct it with a config and drive it with `dispatch(event)`.
+- `startProcess`: the [runner](/documentation/core-library/runner/) that installs per-state behaviour for you.
+- `setProcessTracer`: a one-line way to [trace](/documentation/core-library/tracing/) the machine as it moves.
 
 The configuration you pass to `FsmProcess` is fully typed. The core shape is just three fields:
 
@@ -83,4 +87,4 @@ A state needs only a `key`; `transitions` and nested `states` are optional. Type
 
 ## Next steps
 
-Now that the package is installed, build your first machine in the [Quick Start](/introduction/quick-start/), or go straight to [Getting Started](/documentation/core-library/getting-started/) for a step-by-step tour of the engine API.
+Now that the package is installed, build your first machine in the [quick start](/introduction/quick-start/), or read [the engine, step by step](/documentation/core-library/engine/) for a tour of the engine API.

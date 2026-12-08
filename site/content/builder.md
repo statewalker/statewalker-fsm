@@ -82,7 +82,7 @@ import { downloadLink } from "@site/lib/demos.ts";
 
 if (config) {
   const json = serializeProcessConfig(config);
-  display(html`<pre class="fsm-log" tabindex="0" aria-label="The JSON configuration">${json}</pre>`);
+  display(html`<pre class="fsm-log fsm-report" tabindex="0" aria-label="The JSON configuration">${json}</pre>`);
   display(html`<p>${downloadLink(json, "config.json", "Download the JSON configuration", { type: "application/json", invalidation })}</p>`);
 } else {
   display(html`<p>Fix the YAML above to get its JSON.</p>`);

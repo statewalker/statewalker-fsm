@@ -33,6 +33,7 @@ const light = trafficLightView();
 const machine = liveMachine(selfDrivingTrafficLight, {
   invalidation,
   label: "the self-driving traffic light",
+  aside: light.element,
   setup: (process, send) =>
     process.onStateCreate((state) => {
       state.onEnter(() => {
@@ -42,7 +43,6 @@ const machine = liveMachine(selfDrivingTrafficLight, {
       });
     }),
 });
-display(light.element);
 display(machine.element);
 ```
 
@@ -51,7 +51,9 @@ display(machine.element);
 A plain cycle: each color advances to the next on the same `next` event.
 
 ```ts
-const config = {
+import type { FsmStateConfig } from "@statewalker/fsm";
+
+const config: FsmStateConfig = {
   key: "TrafficLight",
   transitions: [
     ["", "*", "Red"],
@@ -62,22 +64,22 @@ const config = {
 };
 ```
 
-### Self-driving states with `startProcess`
+### Self-driving states with startProcess
 
 No one dispatches `next` from outside: each state emits it after holding for a while. The [runner](/documentation/core-library/runner/) makes this natural: a `load` handler can return a **generator**, and every value it yields is dispatched back into the machine. The generator is stopped when the state exits, so the timer never leaks.
 
 ```ts
 import { startProcess } from "@statewalker/fsm";
 
-const HOLD = { Red: 2500, Green: 2000, Yellow: 1000 };
+const HOLD: Record<string, number> = { Red: 2500, Green: 2000, Yellow: 1000 };
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 await startProcess({}, config, (stateKey) => {
   const hold = HOLD[stateKey];
   if (!hold) return [];
 
-  // On entry, wait, then yield "next" — which drives the transition.
+  // On entry, wait, then yield "next", which drives the transition.
   return [async function* () {
     await wait(hold);
     yield "next";
@@ -103,5 +105,5 @@ await process.dispatch("");
 
 ### Next
 
-- [Coffee machine](/demo/coffee-machine/): nested states and events that bubble up the hierarchy.
+- [Coffee machine](/examples/coffee-machine/): nested states and events that bubble up the hierarchy.
 - [The startProcess runner](/documentation/core-library/runner/): the full generator contract.

@@ -1,5 +1,5 @@
 ---
-title: Concepts
+title: Concepts overview
 description: "The active state stack, initial and final states, wildcards, event bubbling, the async and sync engines and the runners."
 ---
 
@@ -49,7 +49,17 @@ the form:
 import { liveMachine } from "@site/lib/live.ts";
 import { wizard } from "@site/lib/machines.ts";
 
-display(liveMachine(wizard, { invalidation }).element);
+// `saved` is Saving's own event, as in the script: the page raises it after a pause and offers
+// no button for it.
+const savesItself = (process, send) =>
+  process.onStateCreate((state) => {
+    if (state.key !== "Saving") return;
+    state.onEnter(() => {
+      const id = setTimeout(() => send("saved"), 800);
+      state.onExit(() => clearTimeout(id));
+    });
+  });
+display(liveMachine(wizard, { invalidation, hidden: ["saved"], setup: savesItself }).element);
 ```
 
 ## Two engines, one traversal
@@ -61,6 +71,13 @@ display(liveMachine(wizard, { invalidation }).element);
 
 Both engines are built from the same pure traversal steps, so they visit states in the same
 order, and a dump taken from one can be restored into the other. Use the async flavour when a
-handler awaits I/O, the sync one otherwise. The [`@statewalker/fsm`](/packages/fsm/)
-reference has the details: handlers, generators that yield events, dump and restore, and the
-constraints.
+handler awaits I/O, the sync one otherwise.
+
+## Read on
+
+- [States, events and transitions](/documentation/concepts/): the configuration format in detail.
+- [Hierarchy and lifecycle](/documentation/concepts/hierarchy/): initial children, shared
+  sub-machines and the order of enter and exit hooks.
+- [The startProcess runner](/documentation/core-library/runner/) and the
+  [API reference](/documentation/core-library/api/): handlers, generators that yield events, dump
+  and restore.
