@@ -240,6 +240,35 @@ The port that runs an agent state's agent: a harness session, a command-line age
 framework's agent (such as Flue), or a scripted stand-in.
 _Avoid_: agent CLI (for the port), agent layer (for the port)
 
+## Time and ending
+
+**Timer**:
+A stored, pending firing of an event at an absolute time, armed by a state and dropped when that
+state exits; a timer that comes due fires like any other event, late if nothing was running.
+_Avoid_: sleep, delay, scheduled callback
+
+**Deadline**:
+The timer of an input request; when it passes, the request expires or is answered with its default.
+_Avoid_: timeout (for a request), due date
+
+**Clock**:
+Where the engine reads the current time and is woken for the earliest timer; what it gives is
+recorded, so replay never waits.
+_Avoid_: scheduler, timer service
+
+**Cancel**:
+Ending a run or an instance gracefully on request: the active path may handle it, otherwise its
+states exit innermost first, children before their parent, and it ends cancelled.
+_Avoid_: abort, stop (for ending a run)
+
+**Terminate**:
+Ending a run or an instance at once, without running any exits; it ends terminated.
+_Avoid_: kill, abort
+
+**Grace period**:
+How long a cancel may take before it becomes a terminate.
+_Avoid_: cancel timeout
+
 ## Words this project does not use
 
 Root and harness terms keep their meanings elsewhere, so the engine never uses them for its own
