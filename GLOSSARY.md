@@ -183,19 +183,30 @@ _Avoid_: upgrade
 ## People and agents
 
 **State data**:
-The observable data an active state owns: what it shows people and what it asks of them; stored in
-the snapshot, so a restored state shows the same thing again, in any number of clients at once.
+The view objects an active state publishes on entry and removes on exit: what it shows people and
+what it asks of them; stored in the snapshot, so a restored state shows the same thing again, in
+any number of clients at once. View object, field and action are `@statewalker/shared-views` terms.
 _Avoid_: form, surface, widget (for the data)
 
 **Input request**:
-The part of state data that asks for something: a JSON Schema of the answer inside the engine's
-envelope (id, version, kind, addressee, deadline, display blocks, file references, refusals).
+A view object of state data that asks for something: a JSON Schema of the answer inside the
+engine's envelope (id, kind, message, default, display blocks, addressee, deadline and what happens
+when it passes, status, answer, who answered and when).
 _Avoid_: ask, stop, prompt (for the request), form
 
+**Request kind**:
+The shape of an input request, which tells views how to show it: questions, approval, choice,
+files, or edit-document.
+_Avoid_: request type, form type
+
+**Display block**:
+A piece of what state data shows: markdown, progress, a file, or a citation.
+_Avoid_: widget, card (for the block)
+
 **Write**:
-A change a client or an instance sends to state data or to shared data, naming the version it was
-based on; the first write is accepted and bumps the version, later writes on the old version are
-refused.
+A change a client or an instance makes to a field of state data or of shared data; the field's
+policy decides whether the last writer wins or the first write against a version, and a refused
+write goes back only to its writer.
 _Avoid_: submit (for the change), patch, update
 
 **Answerer**:
@@ -203,15 +214,21 @@ Whoever answers an input request: a person, an agent, a scripted stand-in, or th
 _Avoid_: provider, input provider, actor (for the one answering)
 
 **Answer**:
-The first write accepted for an input request.
+The first accepted write that accepts an input request, carrying the value.
 _Avoid_: input response, reply
 
-**Autopilot**:
-The scripted answerer that acts through the same intents a person would.
+**Decline**:
+The first accepted write that turns an input request down, carrying a reason; it ends the request
+as an answer does.
+_Avoid_: reject, refuse, cancel (for the answerer's act)
 
-**Intent**:
-A named write a view or an answerer performs on state data.
-_Avoid_: command (the root's Command), action (for the user's act)
+**Autopilot**:
+The scripted answerer that acts through the same actions a person would.
+
+**Action**:
+A named act a view or an answerer runs on state data, such as a submit; a `@statewalker/shared-views`
+action of the view object.
+_Avoid_: intent, command (the root's Command)
 
 **Agent state**:
 A state whose work an agent does from the state's prompt; a process needs none, since state
@@ -235,14 +252,14 @@ Anything connected to a run: a browser or mobile view, a CLI, an agent, a debugg
 _Avoid_: viewer, frontend, UI (for the connected party)
 
 **Client protocol**:
-The messages between the engine and its clients over a MessagePort or a Duplex stream: state data
-on subscribe, each changed object with its version after, and writes back; the debug protocol
-extends it.
+The A2UI profile of `@statewalker/shared-views` between the engine and its clients, the only wire:
+each view object a surface, its changes data-model updates, writes and actions back; the debug
+protocol extends it.
 _Avoid_: view protocol, debug protocol (for the base protocol)
 
 **Observed object**:
-What a client follows through the client protocol, each with an address and a version: a run's
-status and instances, an instance's active states and status, or an active state's state data.
+A run's status and instances, an instance's active states and status, or an active state's state
+data, each published to clients as a view object with an address and a version.
 _Avoid_: model, resource, entity
 
 **Scope**:
@@ -251,7 +268,6 @@ an instance.
 _Avoid_: topic, channel, subscription (for what is followed)
 
 **Writable field**:
-A field of state data that clients may write, listed in the state data with the JSON Schema of the
-values it accepts; the field an input request's answer is written to is one.
+A field of state data that clients may write, with the JSON Schema of the values it accepts and its
+policy; the field an input request's answer is written to is one.
 _Avoid_: input (for the field), editable field
-
