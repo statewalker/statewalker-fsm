@@ -322,5 +322,22 @@ A read-only question over the run history as facts, such as which steps entered 
 instances were alive at a stamp, asked by debuggers and agents.
 _Avoid_: search, filter (for the question)
 
+**Timeline**:
+The instances of a run and their states over time, one track per instance, up to the cursor.
+_Avoid_: flame chart (for the view's content), lanes
+
+**Run tree**:
+Every instance of a run with its states, the active path of each marked; where a debugger picks
+what to look at.
+_Avoid_: call stack, stack
+
+**State chart**:
+The sub-states of one state and their transitions, with a token for each active instance.
+_Avoid_: diagram, graph (for one state's chart)
+
+**Token**:
+An instance's position on a state chart: the sub-state it is in.
+_Avoid_: marker, cursor (for the position on a chart)
+
 Debuggers do not use DAP's **stack** and **frame** for the engine's own concepts: an instance's
 active states are its active path.
