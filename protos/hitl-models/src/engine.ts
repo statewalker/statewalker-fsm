@@ -20,7 +20,7 @@ import {
 } from "./models.ts";
 import type { AnswerSchema, Rule } from "./schema.ts";
 
-type Event = string | undefined | void;
+type Event = string | undefined;
 export type ActionHandler = (
   input: Record<string, unknown>,
   by: Answerer,
