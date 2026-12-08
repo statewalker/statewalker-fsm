@@ -1,11 +1,11 @@
 ---
 title: Quick start
-description: "Build a light bulb that toggles between Off and On: a configuration, the startProcess runner and the FsmProcess engine."
+description: "Build a light bulb with the startProcess runner, then a media player whose states nest and whose events bubble up."
 ---
 
-Let's build a light bulb that toggles between `Off` and `On`. It is about the smallest machine that still shows every core idea: a configuration of states and transitions, an engine that runs it, and per-state behaviour that fires as the machine moves.
+Let's build a light bulb that toggles between `Off` and `On`. It is about the smallest machine that still shows every core idea: a configuration of states and transitions, a runner that runs it, and per-state behaviour that fires as the machine moves. Then we nest states inside a media player.
 
-By the end you will have a running state machine in a dozen lines, and you will know where to go next for hierarchy, serialization, and the higher-level runner.
+If you have not installed the package yet, see [Installation](/introduction/installation/): `npm install @statewalker/fsm`.
 
 ## The machine, live
 
@@ -19,6 +19,7 @@ import { lightBulb } from "@site/lib/demo-machines.ts";
 const bulb = lightBulbView();
 const machine = liveMachine(lightBulb, {
   invalidation,
+  aside: bulb.element,
   setup: (process) =>
     process.onStateCreate((state) => {
       state.onEnter(() => {
@@ -27,16 +28,17 @@ const machine = liveMachine(lightBulb, {
       });
     }),
 });
-display(bulb.element);
 display(machine.element);
 ```
 
-## Step 1 — Describe the machine
+## Step 1: describe the machine
 
 A machine is a plain object. Give the root a `key`, then list the transitions as `[from, event, to]` triples. The empty string `""` marks the *initial* transition (which state to enter first); `"*"` is a wildcard that matches any state or event.
 
 ```ts
-const config = {
+import type { FsmStateConfig } from "@statewalker/fsm";
+
+const config: FsmStateConfig = {
   key: "LightBulb",
   transitions: [
     ["", "*", "Off"],        // start in Off
@@ -46,11 +48,11 @@ const config = {
 };
 ```
 
-That is the entire model. There is no code in it yet — it is data you could serialize, diff, or generate. See [States, Events & Transitions](/documentation/concepts/) for the full semantics.
+That is the entire model. There is no code in it yet: it is data you could serialize, diff, or generate. The `FsmStateConfig` type makes TypeScript read each transition as a triple. See [States, events and transitions](/documentation/concepts/) for the full semantics.
 
-## Step 2 — Run it with `startProcess`
+## Step 2: run it with startProcess
 
-The `startProcess` runner is the ergonomic way to attach behaviour. You give it a shared `context` object, the `config`, and a `load` callback. Each time the machine enters a state, `load(stateKey)` returns the handlers to run for that state. A handler receives the context and may return a cleanup function that runs on exit.
+The `startProcess` runner attaches behaviour to states. You give it a shared `context` object, the `config`, and a `load` callback. Each time the machine enters a state, `load(stateKey, event)` returns the handlers to run for that state. A handler receives the context and may return a cleanup function that runs on exit.
 
 ```ts
 import { startProcess } from "@statewalker/fsm";
@@ -73,56 +75,90 @@ const handle = await startProcess(
 );
 
 // The machine has entered "Off". Drive it from your own code:
-const dispatch = /* your UI wiring */ null;
+await handle.dispatch("toggle"); // Off → On
 ```
 
-Inside a handler you dispatch events through the context. `startProcess` binds a dispatch function under a well-known key so any handler can move the machine forward:
+Inside a handler, you dispatch events through the context: `startProcess` binds a dispatch function under the `KEY_DISPATCH` key, so any handler can move the machine forward. Here a button toggles the light:
 
 ```ts
-import { KEY_DISPATCH } from "@statewalker/fsm";
+import { KEY_DISPATCH, startProcess } from "@statewalker/fsm";
 
-// `load` is called with (stateKey, event); it returns handlers. The shared
-// context — carrying KEY_DISPATCH — is passed to each returned handler, not to load.
-(stateKey) => [
+const button = document.querySelector("button")!;
+const context: Record<string, any> = {};
+await startProcess(context, config, () => [
   (context) => {
-    const dispatch = context[KEY_DISPATCH]; // (event) => Promise<void>
-    // e.g. wire a button: button.onclick = () => dispatch("toggle");
+    button.onclick = () => context[KEY_DISPATCH]("toggle");
+    return () => { button.onclick = null; };
   },
-];
+]);
 ```
 
-When you are done, `handle.shutdown()` unwinds every active state, running each state's cleanup in reverse order.
+When you are done, `handle.shutdown()` unwinds every active state, running each state's cleanup in reverse order. The [startProcess runner](/documentation/core-library/runner/) page covers the full handler contract, including *generators* that yield events to drive the machine themselves.
 
-The [startProcess Runner](/documentation/core-library/runner/) page covers the full handler contract, including *generators* that yield events to drive the machine reactively.
+## Step 3: nest states
 
-## Step 3 — Or drive the engine directly
+States can contain states. This media player has a composite `Active` state with `Playing` and `Paused` inside it, and one `stop` rule on the root:
 
-If you want full control, skip the runner and use `FsmProcess`. You register a single `onStateCreate` callback and attach `onEnter` / `onExit` hooks yourself:
+```ts cell echo
+import type { FsmStateConfig } from "@statewalker/fsm";
 
-```ts
-import { FsmProcess } from "@statewalker/fsm";
-
-const process = new FsmProcess(config);
-
-process.onStateCreate((state) => {
-  state.onEnter(() => console.log("→", state.key));
-  state.onExit(() => console.log("←", state.key));
-});
-
-await process.dispatch("");        // enter the initial state (Off)
-await process.dispatch("toggle");  // Off → On
-await process.dispatch("toggle");  // On → Off
+const player: FsmStateConfig = {
+  key: "Player",
+  transitions: [
+    ["", "*", "Idle"],
+    ["Idle", "play", "Active"],
+    ["*", "stop", "Idle"],
+  ],
+  states: [
+    {
+      key: "Active",
+      transitions: [
+        ["", "*", "Playing"],
+        ["Playing", "pause", "Paused"],
+        ["Paused", "play", "Playing"],
+      ],
+    },
+  ],
+};
 ```
 
-The live widget above attaches the same kind of hook, on the synchronous engine (`FsmProcessSync`), so the page can redraw as soon as each event returns. The [Getting Started](/documentation/core-library/getting-started/) guide walks through the engine step by step.
+The synchronous runner, `startProcessSync`, takes the same arguments and has settled by the time `dispatch` returns. This cell runs four events and records each state entered and left:
+
+```ts cell echo
+import { KEY_STATES, startProcessSync } from "@statewalker/fsm";
+
+const lines: string[] = [];
+const context: Record<string, unknown> = {};
+const handle = startProcessSync(context, player, (key) => [
+  () => {
+    lines.push(`enter ${key}`);
+    return () => lines.push(`exit ${key}`);
+  },
+]);
+for (const event of ["play", "pause", "play", "stop"]) {
+  handle.dispatch(event);
+  lines.push(`after "${event}": ${(context[KEY_STATES] as string[]).join(" › ")}`);
+}
+display(html`<pre class="fsm-log" tabindex="0">${lines.join("\n")}</pre>`);
+```
+
+`stop` has no rule in `Playing` or `Active`, so it bubbles up to the root's `* → Idle` rule, and `Playing`, then `Active`, exit on the way. The same configuration, driven from the buttons:
+
+```ts cell
+import { liveMachine } from "@site/lib/live.ts";
+
+display(liveMachine(player, { invalidation }).element);
+```
 
 ## What you built
 
-A finite state machine whose behaviour is defined declaratively and whose transitions are explicit. The same `config` runs in the browser, Node.js, Bun, or Deno — it has no DOM or platform assumptions. Adding a state means adding a `key` and a transition, not threading a new flag through existing code.
+A finite state machine whose behaviour is defined declaratively and whose transitions are explicit. The same `config` runs in the browser, Node.js, Bun or Deno: it has no DOM or platform assumptions. Adding a state means adding a `key` and a transition, not threading a new flag through existing code.
+
+If you want full control, skip the runner and drive the `FsmProcess` engine yourself: [the engine, step by step](/documentation/core-library/engine/) builds the same light bulb with it.
 
 ## Next steps
 
-- [States, Events & Transitions](/documentation/concepts/) — the model in depth: wildcards, initial and final transitions.
-- [Hierarchy & Lifecycle](/documentation/concepts/hierarchy/) — nest states and control enter/exit ordering.
-- [The startProcess Runner](/documentation/core-library/runner/) — the full handler contract and event-yielding generators.
-- [Examples](/examples/) — a traffic light and a hierarchical coffee machine.
+- [Concepts overview](/concepts/): the state stack, bubbling, the two engines and the runners.
+- [Hierarchy and lifecycle](/documentation/concepts/hierarchy/): nest states and control enter and exit ordering.
+- [The startProcess runner](/documentation/core-library/runner/): the full handler contract and event-yielding generators.
+- [Examples](/examples/): nine machines that run in the page, from a light bulb to an order workflow.

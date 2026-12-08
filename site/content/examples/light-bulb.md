@@ -1,13 +1,16 @@
 ---
 title: Light bulb
-description: "The smallest useful machine: two states and a toggle event, run with the engine and with the runner."
+description: "Code, statechart and documentation driven by one process: a light bulb whose page follows its state."
 ---
 
-The smallest machine worth writing: two states, `Off` and `On`, and a single `toggle` event that flips between them. It is the "hello world" of state machines — just enough to see the engine, its lifecycle hooks, and nothing else.
+One process drives three things on this page: code that changes the page, the statechart, and a
+description that follows the active state. The machine is the smallest worth writing: two
+states, `Off` and `On`, and a `toggle` event that flips between them.
 
 ## Try it
 
-Press **toggle** to dispatch the `toggle` event. The statechart highlights the active state; the trace records each state entered and left.
+Press **toggle**: the handlers light the bulb, the chart highlights the active state, the
+description below it changes with the state, and the trace logs each state entered and left.
 
 ```ts cell
 import { liveMachine } from "@site/lib/live.ts";
@@ -15,21 +18,43 @@ import { lightBulbView } from "@site/lib/demos.ts";
 import { lightBulb } from "@site/lib/demo-machines.ts";
 
 const bulb = lightBulbView();
+// State-specific handlers performing real actions on the page.
+const handlers: Record<string, () => void | (() => void)> = {
+  On: () => bulb.set(true),
+  Off: () => bulb.set(false),
+};
+const descriptions = html`<div>
+  <h2>[LightBulb] Light bulb</h2>
+  <p>This statechart describes the behaviour of a light bulb with two main states: "On" and "Off".</p>
+  <h3>[On] The light is on!</h3>
+  <p>The light is on! Don't forget to switch it off when you leave the room.</p>
+  <h3>[Off] The light is off</h3>
+  <p>The light is switched off. Press <code>toggle</code> to switch it on.</p>
+</div>`;
 const machine = liveMachine(lightBulb, {
   invalidation,
+  descriptions,
+  aside: bulb.element,
   setup: (process) =>
     process.onStateCreate((state) => {
-      state.onEnter(() => bulb.set(state.key === "On"));
+      const handler = handlers[state.key];
+      if (!handler) return;
+      let cleanup: void | (() => void);
+      state.onEnter(() => {
+        cleanup = handler();
+      });
+      state.onExit(() => cleanup?.());
     }),
 });
-display(bulb.element);
 display(machine.element);
 ```
 
-## The configuration
+## Configuration and handlers
 
 ```ts
-const config = {
+import { FsmProcess, type FsmStateConfig } from "@statewalker/fsm";
+
+const config: FsmStateConfig = {
   key: "LightBulb",
   transitions: [
     ["", "*", "Off"],        // initial: enter Off
@@ -37,48 +62,20 @@ const config = {
     ["On", "toggle", "Off"], // On  + toggle → Off
   ],
 };
-```
-
-The first triple is the initial transition: `""` as the source means "on start, go here," and `"*"` matches any event. The other two are the toggle cycle.
-
-## Wiring behaviour with the engine
-
-Register one `onStateCreate` callback. It fires for every state the machine creates; attach that state's `onEnter` / `onExit` hooks inside it.
-
-```ts
-import { FsmProcess } from "@statewalker/fsm";
 
 const process = new FsmProcess(config);
-
 process.onStateCreate((state) => {
-  state.onEnter(() => console.log("→", state.key));
+  state.onEnter(() => console.log(`<${state.key} event="${state.process.event}">`));
+  state.onExit(() => console.log(`</${state.key}> <!-- event="${state.process.event}" -->`));
 });
-
-await process.dispatch("");        // enter Off
-await process.dispatch("toggle");  // Off → On
-await process.dispatch("toggle");  // On → Off
+await process.dispatch(""); // enter Off
 ```
 
-That is the whole example. `dispatch("")` enters the initial state; each `dispatch("toggle")` flips it.
-
-## The same thing with `startProcess`
-
-If you would rather not manage `onStateCreate` yourself, the [runner](/documentation/core-library/runner/) does the wiring. You return the handlers for each state from a single `load` callback:
-
-```ts
-import { startProcess, KEY_DISPATCH } from "@statewalker/fsm";
-
-const context = {};
-await startProcess(context, config, (stateKey) => {
-  if (stateKey === "On")  return [() => console.log("💡 on")];
-  if (stateKey === "Off") return [() => console.log("· off")];
-  return [];
-});
-
-await context[KEY_DISPATCH]("toggle");   // 💡 on
-```
+The descriptions are plain HTML: each heading reads `[StateKey] Title`, and the page shows the
+text under the heading of the deepest active state.
 
 ## Next
 
-- [Traffic Light](/examples/traffic-light/) — a machine that advances itself with timed events.
-- [Getting Started](/documentation/core-library/getting-started/) — the engine, step by step.
+- [Quick start](/introduction/quick-start/): the same light bulb, built step by step with the `startProcess` runner.
+- [The engine, step by step](/documentation/core-library/engine/): the same light bulb with the `FsmProcess` engine.
+- [Coffee machine](/examples/coffee-machine/): a hierarchical machine with the same parts.

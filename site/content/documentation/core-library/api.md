@@ -3,7 +3,7 @@ title: API reference
 description: "The exported surface of @statewalker/fsm: configuration, FsmProcess, FsmState, startProcess, transition queries and tracing."
 ---
 
-Everything below is exported from the package root:
+The main exports of the package root. The [package README](/packages/fsm/) lists all of them.
 
 ```ts
 import {
@@ -14,7 +14,7 @@ import {
 } from "@statewalker/fsm";
 ```
 
-There are two entry points: the low-level [`FsmProcess`](#fsmprocess) engine and the higher-level [`startProcess`](#startprocess) runner built on top of it. Types are exported alongside their values.
+There are two entry points: the low-level [`FsmProcess`](#fsmprocess) engine and the higher-level [`startProcess`](#startprocess) runner built on top of it. Each has a synchronous twin ([below](#synchronous-engine-and-runner)). Types are exported alongside their values.
 
 ---
 
@@ -87,10 +87,10 @@ One live node in the active-state stack. Created by the engine on entry, discard
 Each returns a disposer.
 
 - **`onEnter(handler: (state) => void | Promise<void>)`** — run when the state is entered. Async handlers are awaited before the machine proceeds.
-- **`onExit(handler: (state) => void | Promise<void>)`** — run when the state exits. Registered inner-first, so unwinding runs inner-to-outer.
+- **`onExit(handler: (state) => void | Promise<void>)`** — run when the state exits. Several `onExit` handlers on one state run in reverse registration order.
 - **`onStateError(handler: (state, error) => void | Promise<void>)`** — handle an error thrown by another handler on this state; also bubbles to the process.
-- **`dump(handler: (state, dump) => void | Promise<void>)`** — contribute to this state's snapshot by filling `dump.data`.
-- **`restore(handler: (state, dump) => void | Promise<void>)`** — rehydrate from this state's snapshot by reading `dump.data`.
+- **`dump(handler: (state, data, ...args) => void | Promise<void>)`** — write this state's fields into `data`, the state's entry in the snapshot; `args` are those given to `process.dump(...args)`.
+- **`restore(handler: (state, data, ...args) => void | Promise<void>)`** — read this state's fields back from `data`.
 
 > There is no `getData` / `setData` on `FsmState`. Per-state data that must survive a dump lives in the `dump` / `restore` handlers' `data` bag; transient per-activation data lives in your handler closures.
 
@@ -140,13 +140,31 @@ A handler runs on entry with the shared context. Its **return value** wires up t
 
 ```ts
 interface ProcessHandle {
+  dispatch(event: string): Promise<void>; // guarded, like KEY_DISPATCH
   shutdown(): Promise<void>;
   dump(...args): Promise<FsmProcessDump>;
   restore(dump, ...args): Promise<void>;
 }
 ```
 
-The caller's remote control: stop and snapshot/rehydrate the machine without holding the underlying `FsmProcess`.
+The caller's handle: dispatch events, stop the machine, and snapshot or rehydrate it without holding the underlying `FsmProcess`.
+
+---
+
+## Synchronous engine and runner
+
+The same API without promises, for handlers that never await. Everything has happened by the time a call returns.
+
+- **`FsmProcessSync`**, **`FsmStateSync`** — the engine and its states; `dispatch`, `shutdown`, `dump` and `restore` return their results directly.
+- **`startProcessSync(context, config, load, startEvent = "")`** — the runner; `load(state, event)` returns `StageHandlerSync[]`, handlers that return nothing, a cleanup function or a sync generator. It returns a **`ProcessHandleSync`** with `dispatch`, `shutdown`, `dump` and `restore`.
+
+A dump taken from one engine restores into the other. The [concepts overview](/concepts/#two-engines-one-traversal) compares the two.
+
+### Other exports
+
+- **`whenIdle(): Promise<void>`** on `FsmProcess` — resolves once no dispatch or shutdown is running.
+- **`eventFilter?: (event: string) => boolean`** on both engines — checked as each queued event is taken; a rejected event is dropped. The runners set it to `isStateTransitionEnabled`.
+- **`STATUS_*`** — the traversal's status constants, as found in a dump's `status`.
 
 ---
 
@@ -161,9 +179,9 @@ Read-only helpers over the graph — for a UI that needs to know which events ca
 
 ## Tracing
 
-See [Tracing & Logging](/documentation/core-library/tracing/) for the full guide.
+See [Tracing and logging](/documentation/core-library/tracing/) for the full guide.
 
 - **`setProcessTracer(process, print?)`** — trace every state: emits `<key event="…">` on enter and `</key>` on exit, so nested states read as nested tags. Returns a disposer.
 - **`setStateTracer(state, print?)`** — trace a single state's lifecycle.
 - **`setProcessPrinter(process, config?)`** — attach a printer that indents each line by state depth. `PrinterConfig` accepts `prefix`, `print` (defaults to `console.log`), and `lineNumbers`.
-- **`getProcessPrinter(process)` / `getPrinter(state)`** — retrieve the attached printer.
+- **`getProcessPrinter(process)` / `getPrinter(state)`** — retrieve the process's printer, or `console.log` when none is attached.

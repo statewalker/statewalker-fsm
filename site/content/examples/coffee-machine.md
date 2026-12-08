@@ -56,7 +56,9 @@ display(liveMachine(coffeeMachine, { invalidation, direction, descriptions }).el
 ## The configuration
 
 ```ts
-const config = {
+import type { FsmStateConfig } from "@statewalker/fsm";
+
+const config: FsmStateConfig = {
   key: "CoffeeMachine",
   transitions: [
     ["", "*", "WaitForSelection"],

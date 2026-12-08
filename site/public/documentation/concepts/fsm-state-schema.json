@@ -9,7 +9,7 @@
     "key": {
       "type": "string",
       "pattern": "^[A-Z][a-zA-Z0-9]*$",
-      "description": "Unique identifier for the state (mandatory). Should follow PascalCase naming convention and be action-oriented.",
+      "description": "Unique identifier for the state (mandatory), unique among its siblings. PascalCase, as @statewalker/fsm-validator expects (its rule L2 warns otherwise).",
       "examples": ["ProcessingOrder", "WaitingForInput", "HandleError", "Telephone", "On", "Off"]
     },
     "name": {
@@ -42,30 +42,39 @@
       ]
     },
     "events": {
-      "type": "array",
-      "items": {
-        "type": "string",
-        "pattern": "^[a-z][a-zA-Z0-9]*$",
-        "description": "Event name following camelCase naming convention"
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-zA-Z0-9]*$"
       },
-      "description": "Events generated when this state completes (mandatory for leaf states). Lists all possible events this state can emit based on its outcomes. Each event should correspond to a transition defined in the parent state.",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Events this state can raise, each mapped to when and how it occurs (mandatory for leaf states: validator rule S8). Event names are camelCase (rule L6). Each event should be handled by a transition of the parent state or an ancestor (rule M1).",
       "examples": [
-        ["success", "failure"],
-        ["validated", "rejected", "requiresReview"],
-        ["completed", "timeout", "error"],
-        ["resolved", "notResolved"]
+        {
+          "success": "the operation completed",
+          "failure": "the operation failed"
+        },
+        {
+          "validated": "all fields are valid",
+          "rejected": "a field is invalid",
+          "requiresReview": "the amount is above the approval limit"
+        },
+        {
+          "resolved": "the issue is fixed",
+          "notResolved": "the issue needs a specialist"
+        }
       ]
     },
-    "actors": {
+    "roles": {
       "type": "array",
       "items": {
         "type": "string"
       },
-      "description": "Actors participating in this process stage (optional). Lists entities or roles that perform actions in this state.",
+      "description": "Roles taking part in this state (optional): the people or systems that perform its actions.",
       "examples": [
         ["User", "System", "Administrator"],
         ["Customer", "PaymentGateway"],
-        ["Technician", "AutomatedSystem"],
         ["Reviewer", "ContentModerator"]
       ]
     },
@@ -162,8 +171,10 @@
       "name": "Light Bulb Control",
       "description": "Simple binary state machine that models a light bulb that can be toggled between on and off states",
       "outcome": "Light state changed according to user input",
-      "events": ["toggled"],
-      "actors": ["User"],
+      "events": {
+        "toggled": "the light changes state"
+      },
+      "roles": ["User"],
       "object": "LightBulb",
       "transitions": [["", "*", "Off"], ["Off", "toggle", "On"], ["On", "toggle", "Off"]]
     },
@@ -172,7 +183,7 @@
       "name": "Telephone System",
       "description": "Complete telephone system with integrated fax functionality, handling calls and automatic fax detection",
       "outcome": "Communication session established or terminated",
-      "actors": ["User", "System"],
+      "roles": ["User", "System"],
       "object": "TelephoneDevice",
       "transitions": [
         ["", "*", "Off"],
@@ -187,12 +198,15 @@
           "name": "Telephone Active",
           "description": "Active state where the telephone is powered on and ready to handle calls and fax operations",
           "outcome": "Ready to handle incoming or outgoing communications",
-          "events": ["switch", "unplug"],
+          "events": {
+            "switch": "the user presses the power switch",
+            "unplug": "the cable is pulled out"
+          },
           "transitions": [
             ["", "*", "Waiting"],
             ["Waiting", "signal", "Ringing"],
-            ["Ringing", "hangUp", "Talking"],
-            ["Talking", "hangOut", "Waiting"],
+            ["Ringing", "pickUp", "Talking"],
+            ["Talking", "hangUp", "Waiting"],
             ["Ringing", "timeout", "FaxReceiving"],
             ["FaxReceiving", "done", "Waiting"]
           ],
@@ -201,31 +215,41 @@
               "key": "Waiting",
               "description": "Idle state waiting for incoming call or user action",
               "outcome": "Ready to receive calls or fax transmissions",
-              "events": ["signal"],
+              "events": {
+                "signal": "an incoming call is detected"
+              },
               "object": "PhoneLine"
             },
             {
               "key": "Ringing",
               "description": "Incoming call detected, alerting user",
               "outcome": "User notified of incoming call",
-              "events": ["hangUp", "timeout"],
-              "actors": ["User", "Caller"],
+              "events": {
+                "pickUp": "the user picks up the receiver",
+                "timeout": "nobody picks up before the ring limit"
+              },
+              "roles": ["User", "Caller"],
               "object": "IncomingCall"
             },
             {
               "key": "Talking",
               "description": "Active voice conversation in progress",
               "outcome": "Voice communication established",
-              "events": ["hangOut"],
-              "actors": ["User", "Caller"],
+              "events": {
+                "hangUp": "the user puts the receiver down"
+              },
+              "roles": ["User", "Caller"],
               "object": "VoiceCall"
             },
             {
               "key": "FaxReceiving",
               "description": "Receiving fax transmission automatically",
               "outcome": "Fax document received and stored",
-              "events": ["done", "error"],
-              "actors": ["System"],
+              "events": {
+                "done": "the fax is received",
+                "error": "the fax transmission fails"
+              },
+              "roles": ["System"],
               "object": "FaxDocument"
             }
           ]
@@ -237,7 +261,7 @@
       "name": "Order Processing Workflow",
       "description": "Complete e-commerce order processing workflow with validation, payment processing, and fulfillment stages including comprehensive error handling",
       "outcome": "Customer order fulfilled successfully or handled appropriately",
-      "actors": ["Customer", "System", "PaymentGateway", "FulfillmentTeam"],
+      "roles": ["Customer", "System", "PaymentGateway", "FulfillmentTeam"],
       "object": "CustomerOrder",
       "transitions": [
         ["", "*", "ValidatingOrder"],

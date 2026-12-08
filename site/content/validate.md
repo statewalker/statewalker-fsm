@@ -52,7 +52,7 @@ try {
   const result = validate(JSON.parse(source));
   const report = buildReport(result, ruleDefinitions);
   output = html`<p><strong>${result.valid ? "Valid" : "Not valid"}</strong>: ${result.errors.length} errors, ${result.warnings.length} warnings, ${result.review.length} to review.</p>
-  <pre class="fsm-log" tabindex="0" aria-label="Validation report">${formatReport(report)}</pre>`;
+  <pre class="fsm-log fsm-report" tabindex="0" aria-label="Validation report">${formatReport(report)}</pre>`;
 } catch (error) {
   output = html`<p role="alert">Not JSON: ${(error as Error).message}</p>`;
 }

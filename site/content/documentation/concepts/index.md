@@ -3,22 +3,8 @@ title: States, events and transitions
 description: "The model of hierarchical finite state machines: states, transitions, events, initial and final transitions, and wildcards."
 ---
 
-
-:::note[See also]
-- [Hierarchy & Lifecycle](/documentation/concepts/hierarchy/) -- nesting, the active-state stack, enter/exit ordering
-- [Configuration Schema](/documentation/concepts/fsm-state-schema/) -- formal process definitions
-- [Naming Conventions](/documentation/concepts/naming-conventions/) -- guidelines how to declare states
-- [FSM States Validation Rules](/documentation/concepts/fsm-state-validation/) -- detailed rules and guidelines for validating Hierarchical Finite State Machine configurations
-:::
-
-Formalism of Hierarchical Finite State Machines (FSMs) allows to describe the behavior of dynamic systems as a set of states and transitions between them, triggered by events.
-
-Key elements in this model are:
-- *[States](#states)* define phases of the process or lifecycle stages.
-- *[Transitions](#transitions)* are simple rules defining how the machine moves from one state to another based on events.
-- *[Events](#transitions-events)* triggers transitions between states.
-
-The next sections of this document describe individual notions in more details.
+A hierarchical state machine describes a process as states, events and the transitions between
+them. States can nest. A transition names a source state, an event and a target state.
 
 ## States
 
@@ -29,7 +15,7 @@ All states have exactly the same structure as their parents and children with th
 * `transitions` (optional): An array of triples, defining the source state, event, and the target state. The `*` symbol used for wildcard states or events.
 * `states` (optional): a list of sub-state *definitions*; each has exactly the same structure with `key`, `transitions` and optional `states` fields. A definition here is visible to this state's transitions **and to every descendant scope that does not redefine the key**, so a sub-machine can be defined once and referenced from several places — see [State Definition Resolution](/documentation/concepts/fsm-state-schema/).
 
-The formal definition for the format of states and transitions can be found in this document: [TypeScript / JSON Schema](/documentation/concepts/fsm-state-schema/) -- formal process definitions.
+The [configuration schema](/documentation/concepts/fsm-state-schema/) gives the format as a TypeScript type and a JSON Schema.
 
 ### State Examples
 
@@ -46,8 +32,8 @@ The example below illustrates how to describe the behavior of an old telephone w
     transitions:
     - ["", "*", "Waiting"]
     - ["Waiting", "signal", "Ringing"]
-    - ["Ringing", "hangUp", "Talking"]
-    - ["Talking", "hangOut", "Waiting"]
+    - ["Ringing", "pickUp", "Talking"]
+    - ["Talking", "hangUp", "Waiting"]
     - ["Ringing", "timeout", "FaxReceiving"]
     - ["FaxReceiving", "done", "Waiting"]
 ```
@@ -55,11 +41,9 @@ The example below illustrates how to describe the behavior of an old telephone w
 <details>
 <summary style="cursor: pointer;">Textual process description</summary>
 
-This FSM models a telephone system that begins in the "Off" state and can be switched on to enter the "On" state, which contains a complete sub-workflow for handling calls and fax operations. The top-level behavior is straightforward: the telephone can be switched between Off and On states, and from any state it can be unplugged, which terminates the entire system by transitioning to an empty state.
-
-When the telephone is switched on, it enters a hierarchical state system that begins in the "Waiting" mode, representing the idle state where the phone is ready to receive incoming calls. Upon receiving a signal, the system transitions to "Ringing" to indicate an incoming call. At this point, the system has two possible paths: if someone answers the call by triggering the "hangUp" event, the telephone moves to the "Talking" state for active conversation, and when the conversation ends with a "hangOut" event, it returns to the waiting state to be ready for the next call.
-
-The system also demonstrates intelligent call handling through an automated fax detection mechanism. If the ringing phone is not answered within a certain timeframe, indicated by the "timeout" event, the system automatically assumes the incoming call is a fax transmission and transitions to the "FaxReceiving" state. Once the fax transmission is complete, marked by the "done" event, the telephone returns to its waiting state, ready to handle the next incoming call or fax. This design reflects the common behavior of older telephone systems that included built-in fax machines capable of automatically detecting and handling fax transmissions without user intervention.
+The phone starts `Off`; `switch` toggles it. `unplug` from anywhere ends the machine. When `On`,
+it waits for a `signal` and rings. Picking up (`pickUp`) goes to `Talking`, and `hangUp` ends the
+call; if nobody picks up, `timeout` receives a fax, and `done` goes back to `Waiting`.
 
 </details>
 

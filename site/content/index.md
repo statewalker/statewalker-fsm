@@ -1,9 +1,9 @@
 ---
-title: StateWalker FSM
+title: Hierarchical state machines for TypeScript
 description: Hierarchical finite state machines in TypeScript, with a runtime you can pause and resume, a validator, statecharts and a live viewer.
 kind: landing
 tagline: Declare a tree of nested states, attach behaviour to each one, drive it with events, and save the whole running machine as plain data.
-cta: { text: Get started, link: /getting-started/ }
+cta: { text: Get started, link: /introduction/ }
 links:
   - { text: See the examples, link: /examples/ }
   - { text: Try the playground, link: /playground/ }
@@ -30,14 +30,15 @@ declaratively as a nested state tree and hands the hard parts to the engine: des
 sub-states, bubbling unhandled events up to a parent, running enter and exit hooks in the right
 order, and serializing the whole machine so a process can be paused, persisted and resumed.
 
-- [The `FsmProcess` engine](/documentation/core-library/getting-started/) is the low-level
+- [The `FsmProcess` engine](/documentation/core-library/engine/) is the low-level
   machine you drive by hand with `dispatch(event)` and lifecycle hooks. Use it when you want
   full control.
 - [The `startProcess` runner](/documentation/core-library/runner/) attaches per-state handlers
   through a single `load` callback and binds the machine into a shared context object. Most
   consumers use this.
 
-New here? Read the [introduction](/introduction/), then the [quick start](/introduction/quick-start/).
+New here? Start with the [introduction](/introduction/): it leads to the
+[installation](/introduction/installation/) and the [quick start](/introduction/quick-start/).
 
 ## Four packages, each usable alone
 

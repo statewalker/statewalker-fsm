@@ -9,7 +9,17 @@ Three steps (`Name`, `Email`, `Confirm`) inside a `Form`, then `Saving`, which p
 import { liveMachine } from "@site/lib/live.ts";
 import { wizard } from "@site/lib/machines.ts";
 
-display(liveMachine(wizard, { invalidation }).element);
+// `saved` is Saving's own event, as in the script: the page raises it after a pause and offers
+// no button for it.
+const savesItself = (process, send) =>
+  process.onStateCreate((state) => {
+    if (state.key !== "Saving") return;
+    state.onEnter(() => {
+      const id = setTimeout(() => send("saved"), 800);
+      state.onExit(() => clearTimeout(id));
+    });
+  });
+display(liveMachine(wizard, { invalidation, hidden: ["saved"], setup: savesItself }).element);
 ```
 
 ## The script

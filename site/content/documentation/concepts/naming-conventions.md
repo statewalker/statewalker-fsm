@@ -3,16 +3,9 @@ title: Naming conventions
 description: "Common patterns for naming states, events and processes, with examples and anti-patterns."
 ---
 
-
-:::note[See also]
-- [FSM Main Concepts](/documentation/concepts/) -- description of main concepts for Hierarchical Finite State Machines
-- [TypeScript / JSON Schema](/documentation/concepts/fsm-state-schema/) -- formal process definitions
-- [FSM States Validation Rules](/documentation/concepts/fsm-state-validation/) -- detailed rules and guidelines for validating Hierarchical Finite State Machine configurations
-:::
-
-Thoughtful naming strategies form the cornerstone of maintainable finite state machines, transforming technical specifications into self-documenting workflows that communicate intent clearly to both developers and stakeholders. As state machine complexity grows, consistent nomenclature becomes essential for team collaboration, reducing the mental overhead required to understand system behavior and preventing miscommunication during development and maintenance phases.
-
-Rather than imposing rigid rules, these conventions provide adaptable frameworks that respect domain-specific terminology while maintaining readability across different business contexts. When applied systematically, well-chosen names enable state machines to function as living documentation that accurately reflects business processes, making them valuable tools for implementation, communication, and long-term system evolution.
+These are the naming patterns the [validator](/documentation/concepts/fsm-state-validation/)
+checks and the examples follow: PascalCase states, camelCase events. They are defaults, not
+rules; use your domain's terms where they differ.
 
 ## State Naming Guidelines
 
@@ -22,7 +15,7 @@ States often represent an action or a condition of an entity. Use descriptive, a
 
 ```typescript
 // GOOD: Clear action-oriented names
-"SendMessage", "HandleError", "ValidateInput"
+"SendingMessage", "HandlingError", "ValidatingInput"
 "ProcessingOrder", "LoadingData", "ConnectingToServer"
 
 // AVOID: Generic or vague names
@@ -31,7 +24,7 @@ States often represent an action or a condition of an entity. Use descriptive, a
 
 ### Choose Consistent Verb Patterns
 
-Stick to a single tense pattern across all state names, typically present participle (-ing verbs) to indicate ongoing activities.
+Imperative names (`SendMessage`) and present participles (`SendingMessage`) both work; use one pattern within a machine. This page uses the -ing form for activities.
 
 ```typescript
 // GOOD: Consistent present participle pattern
@@ -50,7 +43,7 @@ Use PascalCase for all state names to maintain consistency.
 
 ```typescript
 // GOOD: Correct PascalCase
-"SendMessage", "HandleError", "ProcessingOrder"
+"SendingMessage", "HandlingError", "ProcessingOrder"
 
 // AVOID: Other cases
 "send_message", "HANDLE_ERROR", "processing-order"
@@ -120,12 +113,12 @@ Use past tense for system-generated events or completed actions.
 
 ### Group Related Events
 
-Use prefixes to organize related events when needed.
+Use a common prefix for related events when needed. Event names stay camelCase, with no dots: the validator expects `/^[a-z][a-zA-Z0-9]*$/`.
 
 ```typescript
 // GOOD: Organized event groups
-"api.requestSent", "api.responseReceived", "api.errorOccurred"
-"ui.buttonClicked", "ui.formSubmitted", "ui.modalOpened"
+"apiRequestSent", "apiResponseReceived", "apiErrorOccurred"
+"uiButtonClicked", "uiFormSubmitted", "uiModalOpened"
 ```
 
 ## Process Naming Guidelines

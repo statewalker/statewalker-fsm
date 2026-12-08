@@ -28,6 +28,13 @@ export interface LiveMachineOptions {
    * state that has one is shown under the chart.
    */
   descriptions?: HTMLElement;
+  /**
+   * Events the page raises itself (a state's own internal event, such as the wizard's `saved`):
+   * no button is offered for them.
+   */
+  hidden?: string[];
+  /** Shown in the row of event buttons, before them: what the machine drives (a lamp). */
+  aside?: HTMLElement;
 }
 
 export interface LiveMachine {
@@ -38,7 +45,15 @@ export interface LiveMachine {
 }
 
 export function liveMachine(config: FsmStateConfig, options: LiveMachineOptions = {}): LiveMachine {
-  const { direction = "lr", invalidation, label = config.key, setup, descriptions } = options;
+  const {
+    direction = "lr",
+    invalidation,
+    label = config.key,
+    setup,
+    descriptions,
+    hidden = [],
+    aside,
+  } = options;
   const process = new FsmProcessSync(config);
 
   const element = document.createElement("div");
@@ -64,7 +79,12 @@ export function liveMachine(config: FsmStateConfig, options: LiveMachineOptions 
 
   let line = 1;
   setProcessTracer(process, (...args: unknown[]) => {
-    log.append(`${String(line++).padStart(3, " ")} ${args.join("")}\n`);
+    // The first enter carries the empty start event: `event=""` reads as a fault, so drop it.
+    const text = args
+      .join("")
+      .replace(/ <!-- event="" -->$/, "")
+      .replace(/ event=""(?=>)/, "");
+    log.append(`${String(line++).padStart(3, " ")} ${text}\n`);
     log.scrollTop = log.scrollHeight;
   });
 
@@ -117,10 +137,11 @@ export function liveMachine(config: FsmStateConfig, options: LiveMachineOptions 
       ...new Set(
         getStateTransitions(process.state)
           .map(([, e]) => e)
-          .filter((e) => e !== "" && e !== "*"),
+          .filter((e) => e !== "" && e !== "*" && !hidden.includes(e)),
       ),
     ];
     events.replaceChildren(
+      ...(aside ? [aside] : []),
       ...names.map((name) => {
         const button = document.createElement("button");
         button.type = "button";

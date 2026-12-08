@@ -3,13 +3,10 @@ title: Validation rules
 description: "Rules and checklists for validating hierarchical state machine configurations."
 ---
 
-:::note[See also]
-- [FSM Main Concepts](/documentation/concepts/) -- description of main concepts for Hierarchical Finite State Machines
-- [TypeScript / JSON Schema](/documentation/concepts/fsm-state-schema/) -- formal process definitions
-- [Naming Conventions](/documentation/concepts/naming-conventions/) -- guidelines how to declare states
-:::
-
-To ensure that FSM state definitions are correct, valid, and executable, all HFSM configurations must comply with the following formalized validation rules:
+A configuration should pass these rules. [`@statewalker/fsm-validator`](/packages/fsm-validator/)
+checks them, and [Validate a configuration](/validate/) runs it in the page. The examples use the
+validator's fields: `events` maps each event a state can raise to when it occurs, and `roles`
+lists who takes part (see the [configuration schema](/documentation/concepts/fsm-state-schema/)).
 
 ## 1. Initial Transition Rule
 **Rule**: Every state that declares `states:` **must** include an initial transition: `["", "*", <InitialSubState>]`.
@@ -26,10 +23,12 @@ transitions:
 states:
   - key: Off
     description: Light is turned off
-    events: [toggle]
+    events:
+      toggle: the user presses the switch
   - key: On
     description: Light is turned on
-    events: [toggle]
+    events:
+      toggle: the user presses the switch
 ```
 
 **INCORRECT:**
@@ -59,10 +58,12 @@ transitions:
 states:
   - key: Off
     description: Light is turned off
-    events: [toggle]
+    events:
+      toggle: the user presses the switch
   - key: On
     description: Light is turned on
-    events: [toggle]
+    events:
+      toggle: the user presses the switch
 ```
 
 **INCORRECT:**
@@ -98,13 +99,17 @@ states:
     states:
       - key: Diagnose
         description: Identify the issue
-        events: [resolved, notResolved]
+        events:
+          resolved: the issue is fixed
+          notResolved: the issue needs a specialist
       - key: Escalate
         description: Escalate to L2
-        events: [resolved]
+        events:
+          resolved: the issue is fixed
   - key: Closed
     description: Ticket is closed
-    events: [done]
+    events:
+      done: the ticket is archived
 ```
 
 ## 4. Reachability Requirement
@@ -149,7 +154,7 @@ This constrains *which states a transition may connect*, not *where those states
 **Validation**: Sibling state relationships must have exactly one authoritative declaration point. A scope that instantiates a shared definition is not declaring a sibling relationship — see Rule 2.
 
 ## 9. Determinism with Wildcards
-**Rule**: If you use `*` (wildcard) transitions, ensure they do not make the machine ambiguous with overlapping specific events at the same priority level.
+**Rule**: Wildcard (`*`) transitions must not make the machine ambiguous with overlapping specific events at the same priority level.
 
 **Validation**: Wildcard usage must not create transition conflicts or ambiguous behavior.
 
@@ -173,23 +178,40 @@ transitions:
   - [PaymentProcessing, paymentCompleted, InventoryManagement]
   - [InventoryManagement, allocated, Shipping]
   - [Shipping, shipped, ""]
+  - [OrderValidation, validationFailed, Cancelled]
+  - [PaymentProcessing, paymentFailed, Cancelled]
+  - [InventoryManagement, outOfStock, Cancelled]
+  - [Shipping, shippingFailed, Cancelled]
+  - [Cancelled, closed, ""]
 states:
   - key: OrderValidation
     description: Validate order details and customer information
-    events: [validated, validationFailed]
+    events:
+      validated: the order details are valid
+      validationFailed: an order detail is invalid
   - key: PaymentProcessing
     description: Process payment and handle billing
-    events: [paymentCompleted, paymentFailed]
+    events:
+      paymentCompleted: the payment is accepted
+      paymentFailed: the payment is refused
   - key: InventoryManagement
     description: Allocate inventory for the order
-    events: [allocated, outOfStock]
+    events:
+      allocated: the items are reserved in stock
+      outOfStock: an item is out of stock
   - key: Shipping
     description: Ship the order to customer
-    events: [shipped, shippingFailed]
+    events:
+      shipped: the carrier picks the parcel up
+      shippingFailed: the carrier refuses the parcel
+  - key: Cancelled
+    description: Tell the customer the order cannot be fulfilled
+    events:
+      closed: the customer is notified
 ```
 
 ### 10.2 Cycle Break Event Validation
-**Rule**: Pay special attention to states with cycles to ensure there are events breaking these cycles (to avoid infinite loops).
+**Rule**: A cycle of states needs events that break it, or the machine can loop forever.
 
 **Validation**: Every cyclical pattern must have at least one exit condition that generates an event leading outside the cycle. All cycles must include:
 
@@ -218,16 +240,22 @@ transitions:
 states:
   - key: UnderReview
     description: Document being reviewed by approvers
-    events: [approved, requiresRevision]
+    events:
+      approved: the reviewers approve the document
+      requiresRevision: the reviewers ask for changes
   - key: RequiresRevision
     description: Document needs revisions from author
-    events: [revised, maxRevisionsExceeded]
+    events:
+      revised: the author submits a revision
+      maxRevisionsExceeded: the revision limit is reached
   - key: Approved
     description: Document approved and ready for publishing
-    events: [published]
+    events:
+      published: the document is published
   - key: Rejected
     description: Document rejected after max revisions
-    events: [archived]
+    events:
+      archived: the document is archived
 ```
 
 ### 10.3 Branching and Decision Point Validation
@@ -262,22 +290,31 @@ transitions:
 states:
   - key: ValidateCredentials
     description: Check username and password
-    events: [validCredentials, invalidCredentials]
+    events:
+      validCredentials: the username and password match
+      invalidCredentials: the username or password is wrong
   - key: CheckAccountStatus
     description: Verify account is active and valid
-    events: [activeAccount, suspendedAccount, expiredAccount]
+    events:
+      activeAccount: the account is active
+      suspendedAccount: the account is suspended
+      expiredAccount: the account has expired
   - key: GrantAccess
     description: Grant access to the system
-    events: [accessGranted]
+    events:
+      accessGranted: the session is opened
   - key: AuthenticationFailed
     description: Authentication has failed
-    events: [loginFailed]
+    events:
+      loginFailed: the failure is shown to the user
   - key: AccountSuspended
     description: Account is suspended
-    events: [notifyUser]
+    events:
+      notifyUser: the user is told the account is suspended
   - key: AccountExpired
     description: Account has expired
-    events: [redirectRenewal]
+    events:
+      redirectRenewal: the user is sent to the renewal page
 ```
 
 ### 10.4 Sub-process Integration Validation
@@ -311,19 +348,26 @@ transitions:
 states:
   - key: ValidateOrder
     description: Validate order details
-    events: [orderValid, orderInvalid]              # Both events have transitions
+    events:  # Both events have transitions
+      orderValid: every order field is valid
+      orderInvalid: an order field is invalid
   - key: ProcessPayment
     description: Process customer payment
-    events: [paymentSuccess, paymentFailed]         # Both events have transitions
+    events:  # Both events have transitions
+      paymentSuccess: the payment is accepted
+      paymentFailed: the payment is refused
   - key: FulfillOrder
     description: Fulfill the validated order
-    events: [orderFulfilled]                        # Event has transition
+    events:  # Event has transition
+      orderFulfilled: the order is shipped
   - key: RejectOrder
     description: Reject invalid order
-    events: [orderRejected]                         # Event has transition
+    events:  # Event has transition
+      orderRejected: the customer is told the order is rejected
   - key: NotifyFailure
     description: Notify about payment failure
-    events: [notificationSent]                      # Event has transition
+    events:  # Event has transition
+      notificationSent: the customer is told about the failure
 ```
 
 **INCORRECT:**
@@ -336,7 +380,9 @@ transitions:
 states:
   - key: ValidateOrder
     description: Validate order details
-    events: [orderValid, orderInvalid]              # AVOID: orderInvalid has no transition
+    events:  # AVOID: orderInvalid has no transition
+      orderValid: every order field is valid
+      orderInvalid: an order field is invalid
 ```
 
 **Shared definitions.** A shared state definition's `events:` is the **union** across all its callers, and no single scope handles all of them. Satisfy this rule **per referencing scope** instead: each event in the definition's `events:` must be handled by at least one scope that references it, and every scope that references it must handle at least one. Requiring every scope to handle every event would make sharing impossible (see [State Definition Resolution](/documentation/concepts/fsm-state-schema/)).
@@ -358,16 +404,20 @@ transitions:
 states:
   - key: Login
     description: User login attempt
-    events: [loginSuccess, loginFailed]             # Events match transitions
+    events:  # Events match transitions
+      loginSuccess: the credentials are accepted
+      loginFailed: the failure is shown to the user
   - key: RetryLogin
     description: Allow user to retry login
-    events: [retry, giveUp]                         # Events match transitions
+    events:  # Events match transitions
+      retry: the user tries again
+      giveUp: the user gives up
   - key: Dashboard
     description: User dashboard
-    events: []
+    events: {}
   - key: LoginCancelled
     description: Login process cancelled
-    events: []
+    events: {}
 ```
 
 **INCORRECT:**
@@ -380,7 +430,9 @@ transitions:
 states:
   - key: Login
     description: User login attempt
-    events: [loginSuccess, loginFailed]             # Missing unauthorizedAccess event
+    events:  # Missing unauthorizedAccess event
+      loginSuccess: the credentials are accepted
+      loginFailed: the failure is shown to the user
 ```
 
 ### 11.3 Hierarchical Event Inheritance
@@ -393,9 +445,10 @@ states:
 key: DocumentWorkflow
 transitions:
   - ["", "*", Editing]
-  - [Editing, documentCompleted, Review]           # Parent handles child's exit event
+  - [Editing, valid, Review]                       # Parent handles the event Editing exits with
   - [Review, approved, Published]
   - [Review, rejected, Editing]
+  - [Published, archived, ""]
 states:
   - key: Editing
     description: Document editing phase
@@ -403,21 +456,28 @@ states:
       - ["", "*", Draft]
       - [Draft, save, Draft]
       - [Draft, submit, Validation]
-      - [Validation, valid, ""]                    # Exit to parent with documentCompleted
+      - [Validation, valid, ""]                    # Exit to the parent with valid
       - [Validation, invalid, Draft]
     states:
       - key: Draft
         description: Drafting the document
-        events: [save, submit]
+        events:
+          save: the author saves the draft
+          submit: the author submits the draft
       - key: Validation
         description: Validate document before submission
-        events: [valid, invalid, documentCompleted] # documentCompleted for parent
+        events:  # valid is also handled by the parent
+          valid: the document passes validation
+          invalid: the document fails validation
   - key: Review
     description: Document review phase
-    events: [approved, rejected]
+    events:
+      approved: the reviewers approve the document
+      rejected: the reviewers reject the document
   - key: Published
     description: Document is published
-    events: []
+    events:
+      archived: the document is withdrawn
 ```
 
 ### 11.4 Exit Event Propagation
@@ -430,25 +490,36 @@ states:
 key: TaskExecution
 transitions:
   - ["", "*", Execute]
-  - [Execute, taskCompleted, Cleanup]              # Parent handles exit event
-  - [Execute, taskFailed, ErrorHandling]           # Parent handles exit event
+  - [Execute, success, Cleanup]                    # Parent handles the exit event
+  - [Execute, failure, HandleError]                # Parent handles the exit event
   - [Cleanup, cleanupDone, ""]
-  - [ErrorHandling, errorResolved, ""]
+  - [HandleError, errorResolved, ""]
 states:
   - key: Execute
     description: Execute the task
     transitions:
       - ["", "*", Prepare]
       - [Prepare, ready, Run]
-      - [Run, success, ""]                         # Exit with taskCompleted
-      - [Run, failure, ""]                         # Exit with taskFailed
+      - [Run, success, ""]                         # Exit with success
+      - [Run, failure, ""]                         # Exit with failure
     states:
       - key: Prepare
         description: Prepare for execution
-        events: [ready]
+        events:
+          ready: the inputs are prepared
       - key: Run
         description: Run the task
-        events: [success, failure, taskCompleted, taskFailed] # Include exit events
+        events:  # Include exit events
+          success: the task succeeds
+          failure: the task fails
+  - key: Cleanup
+    description: Release what the task used
+    events:
+      cleanupDone: the resources are released
+  - key: HandleError
+    description: Report the failure
+    events:
+      errorResolved: the failure is reported
 ```
 
 ## Event-Transition Consistency Validation Checklist
@@ -506,7 +577,7 @@ Before finalizing any HFSM definition, verify the following:
 
 ### Field Validation
 - Each state has a clear `description` and `outcome` (recommended)
-- `actors` and `object` fields are properly defined where applicable
+- `roles` and `object` fields are properly defined where applicable
 - `events` field is present for all leaf states — those driving no `states:` and no `transitions:` (mandatory)
 
 ### Semantic Validation
@@ -518,7 +589,7 @@ Before finalizing any HFSM definition, verify the following:
 - **Semantic Compatibility**: Transitions to the same target state only happen when the originating step outcomes are semantically compatible
 
 ### Event-State Compatibility Rule
-**Rule**: Ensure that transitions to the same target state only happen when the originating step outcomes are semantically compatible.
+**Rule**: Transitions to the same target state should come only from semantically compatible outcomes.
 
 **WRONG:**
 ```yaml
@@ -535,18 +606,7 @@ transitions:
   - [CreateAccount, accountCreated, HandleRequest]  # Compatible outcomes
 ```
 
-## Validation Implementation
-
-When implementing HFSM validation, incorporate these programmatic checks:
-
-1. **Structural Integrity**: Verify parent-child relationships and transition declarations
-2. **Event Flow Validation**: Ensure events emitted by states correspond to valid transitions
-3. **Reachability Analysis**: Perform graph traversal to verify all states are accessible
-4. **Semantic Consistency**: Validate that event semantics align with state outcomes
-5. **Naming Convention Compliance**: Check camelCase for events, PascalCase for states
-6. **Cycle Detection and Validation**: Identify cycles and verify proper exit conditions
-7. **Hierarchical Complexity Analysis**: Ensure appropriate decomposition of complex processes
-8. **Decision Logic Validation**: Verify complete and non-ambiguous branching conditions
+## The validator
 
 [`@statewalker/fsm-validator`](/packages/fsm-validator/) implements these checks as 25
 lexical, structural and semantic rules; [Validate a configuration](/validate/) runs it in the

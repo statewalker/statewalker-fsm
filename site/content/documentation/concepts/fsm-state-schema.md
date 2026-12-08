@@ -3,15 +3,9 @@ title: Configuration schema
 description: "The formal shape of a state configuration in TypeScript and JSON Schema, and how state definitions are resolved."
 ---
 
-
-:::note[See also]
-- [FSM Main Concepts](/documentation/concepts/) -- description of main concepts for Hierarchical Finite State Machines
-- [Naming Conventions](/documentation/concepts/naming-conventions/) -- guidelines how to declare states
-- [FSM States Validation Rules](/documentation/concepts/fsm-state-validation/) -- detailed rules and guidelines for validating Hierarchical Finite State Machine configurations
-:::
-
-This document contains formal definitions for HFSM processes formats in TypeScript and JSON Schema formats.
-
+The configuration format as a TypeScript type and a JSON Schema. The engine reads `key`,
+`transitions` and `states`; the [validator](/documentation/concepts/fsm-state-validation/) also
+reads the descriptive fields (`events`, `description`, `outcome`, `roles`, `object`).
 
 ## TypeScript Declaration
 
@@ -78,6 +72,18 @@ type FsmStateConfig = {
   states?: FsmStateConfig[];
 } & {
   /**
+   * Fields the engine ignores and @statewalker/fsm-validator reads.
+   * `events` maps each event this state can raise to when it occurs
+   * (mandatory for leaf states in the validator's rule S8).
+   */
+  name?: string;
+  description?: string;
+  outcome?: string;
+  events?: Record<EventKey, string>; // { toggle: "the user presses the switch" }
+  roles?: string[];
+  object?: string;
+} & {
+  /**
    * The index signature lets you attach arbitrary metadata — a display name,
    * a description, documentation for a viewer or an LLM generator, etc.
    * The engine ignores these fields; they simply travel with the config.
@@ -110,8 +116,8 @@ const telephoneExample: FsmStateConfig = {
       transitions: [
         ["", "*", "Waiting"],
         ["Waiting", "signal", "Ringing"],
-        ["Ringing", "hangUp", "Talking"],
-        ["Talking", "hangOut", "Waiting"],
+        ["Ringing", "pickUp", "Talking"],
+        ["Talking", "hangUp", "Waiting"],
         ["Ringing", "timeout", "FaxReceiving"],
         ["FaxReceiving", "done", "Waiting"]
       ]
@@ -181,7 +187,7 @@ A state may therefore be *referenced* in a scope that does not *define* it. See 
 This section contains a formal [JSON Schema](https://json-schema.org/) definition for FSM data
 structures. [Download the schema file](/documentation/concepts/fsm-state-schema.json).
 
-```json src="site/public/documentation/concepts/fsm-state-schema.json"
+```json wrap src="site/public/documentation/concepts/fsm-state-schema.json"
 ```
 
 ## Process Generation Prompt

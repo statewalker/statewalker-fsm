@@ -23,7 +23,7 @@ You provide three things and get back a handle:
 
 ## Handlers and their return values
 
-`load` returns an array of *stage handlers*. Each handler runs on entry with the shared context, and its **return value** decides what happens on exit — setup and teardown live in one function.
+`load` returns an array of *stage handlers*. Each handler runs on entry with the shared context, and its **return value** decides what happens on exit, so setup and teardown live in one function.
 
 A handler may return:
 
@@ -64,7 +64,7 @@ Handlers don't get a reference to the `FsmProcess`. Instead the runner binds its
 ```ts
 import { KEY_DISPATCH, KEY_TERMINATE, KEY_STATES, KEY_EVENT } from "@statewalker/fsm";
 
-(stateKey, context) => [
+(stateKey, event) => [
   (ctx) => {
     const dispatch = ctx[KEY_DISPATCH];   // (event) => Promise<void>, guarded
     const states  = ctx[KEY_STATES];      // ["Root", …, currentLeaf]
@@ -81,9 +81,9 @@ import { KEY_DISPATCH, KEY_TERMINATE, KEY_STATES, KEY_EVENT } from "@statewalker
 ## A complete example
 
 ```ts
-import { startProcess, KEY_DISPATCH } from "@statewalker/fsm";
+import { startProcess, KEY_DISPATCH, type FsmStateConfig } from "@statewalker/fsm";
 
-const config = {
+const config: FsmStateConfig = {
   key: "LightBulb",
   transitions: [
     ["", "*", "Off"],
@@ -92,7 +92,7 @@ const config = {
   ],
 };
 
-const context = {};
+const context: Record<string, any> = {};
 
 const handle = await startProcess(context, config, (stateKey) => {
   if (stateKey === "On")  return [() => console.log("💡 on")];
@@ -100,10 +100,9 @@ const handle = await startProcess(context, config, (stateKey) => {
   return [];
 });
 
-// Drive it:
-const dispatch = context[KEY_DISPATCH];
-await dispatch("toggle");   // → 💡 on
-await dispatch("toggle");   // → · off
+// Drive it through the handle, or through the context as a handler would:
+await handle.dispatch("toggle");          // → 💡 on
+await context[KEY_DISPATCH]("toggle");    // → · off
 
 // Stop it — unwinds every active state, running cleanups inner-to-outer:
 await handle.shutdown();
@@ -111,12 +110,13 @@ await handle.shutdown();
 
 ## The handle
 
-`startProcess` returns a `ProcessHandle` — your remote control, independent of the underlying process:
+`startProcess` returns a `ProcessHandle`, which drives the machine without the underlying process:
 
-- `shutdown()` — exit every active state and end the machine.
-- `dump(...args)` — snapshot the machine. See [Serialization](/documentation/core-library/serialization/).
-- `restore(dump, ...args)` — rehydrate a snapshot.
+- `dispatch(event)`: dispatch an event, guarded like `KEY_DISPATCH`.
+- `shutdown()`: exit every active state and end the machine.
+- `dump(...args)`: snapshot the machine. See [Serialization](/documentation/core-library/serialization/).
+- `restore(dump, ...args)`: rehydrate a snapshot.
 
 ## When to drop to the engine
 
-Reach for [`FsmProcess`](/documentation/core-library/getting-started/) directly when you need something the `load` contract doesn't express — custom error routing per state, driving several independent handler registries over one machine, or building your own runner. Everything `startProcess` does, it does through the public engine API.
+Reach for [`FsmProcess`](/documentation/core-library/engine/) directly when you need something the `load` contract doesn't express: custom error routing per state, driving several independent handler registries over one machine, or building your own runner. Everything `startProcess` does, it does through the public engine API.

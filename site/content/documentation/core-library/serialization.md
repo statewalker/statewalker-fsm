@@ -3,7 +3,7 @@ title: Serialization
 description: "Dump a running machine to a plain object and restore it later, with per-state data."
 ---
 
-A running machine is not just "which state am I in" — it is the whole stack of active states from the root down to the current leaf, plus any data those states recorded while active. StateWalker can snapshot all of it to a plain object and rebuild it later, so a process can be paused, persisted to disk or a database, and resumed exactly where it left off.
+A running machine is not just "which state am I in": it is the whole stack of active states from the root down to the current leaf, plus any data those states recorded while active. StateWalker can snapshot all of it to a plain object and rebuild it later, so a process can be paused, persisted to disk or a database, and resumed exactly where it left off.
 
 ## Dump and restore
 
