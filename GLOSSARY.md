@@ -251,11 +251,17 @@ concepts: **Task**, **Job**, **Handler** (alone), **Script** (for a process's co
 Anything connected to a run: a browser or mobile view, a CLI, an agent, a debugger.
 _Avoid_: viewer, frontend, UI (for the connected party)
 
+**Engine API**:
+The observable engine objects (runs, instances, state data, history, files, the debug objects) and
+their operations, offered in process and over a connection to programs that inspect or control
+the engine: the DAP adapter, an agent's debugging tools, scripts.
+_Avoid_: debug protocol (for the whole API), backend API
+
 **Client protocol**:
-The A2UI profile of `@statewalker/shared-views` between the engine and its clients, the only wire:
-each view object a surface, its changes data-model updates, writes and actions back; the debug
-protocol extends it.
-_Avoid_: view protocol, debug protocol (for the base protocol)
+The A2UI profile of `@statewalker/shared-views` above the engine API, the only wire to UI clients:
+each view object a surface, its changes data-model updates, writes and actions back. Whoever
+answers an input request, person or agent, answers through it.
+_Avoid_: view protocol, debug protocol (for the UI wire)
 
 **Observed object**:
 A run's status and instances, an instance's active states and status, or an active state's state
@@ -271,3 +277,50 @@ _Avoid_: topic, channel, subscription (for what is followed)
 A field of state data that clients may write, with the JSON Schema of the values it accepts and its
 policy; the field an input request's answer is written to is one.
 _Avoid_: input (for the field), editable field
+
+## Debugging
+
+**Debug session**:
+One debugger's view of a run: its cursor, focused instance or process, watches and history window;
+seen only by that debugger.
+_Avoid_: debugger (for the session), inspector
+
+**Run control**:
+The run's shared debugging state: running or paused, its breakpoints and held events, with the
+actions continue, pause, step and force; every attached debugger sees why the run stopped.
+_Avoid_: debug session (for the shared part)
+
+**Breakpoint**:
+A condition that pauses a run: on entering a state, on an event, on spawning a child process, on a
+change of a data key, or on a failed gate or step check; scoped to a process by name, with an
+optional condition and hit count.
+_Avoid_: stop, trap
+
+**Held event**:
+A proposal waiting at the gate of a paused run.
+_Avoid_: pending event, queued event
+
+**Cursor**:
+The step a debug session is looking at; moving it only reads the run history.
+_Avoid_: position, playhead, frame
+
+**Watch**:
+An expression a debug session evaluates against the data at its cursor.
+_Avoid_: probe, expression (alone)
+
+**Token move**:
+A debugger's change that makes a chosen state active; recorded in the run history with its actor,
+as forced events and data edits are.
+_Avoid_: jump, goto, set state
+
+**Restart from here**:
+The action that starts an alternative at the cursor's step; the run itself never rewinds.
+_Avoid_: rewind, step back (for changing the run)
+
+**History query**:
+A read-only question over the run history as facts, such as which steps entered a state or which
+instances were alive at a stamp, asked by debuggers and agents.
+_Avoid_: search, filter (for the question)
+
+Debuggers do not use DAP's **stack** and **frame** for the engine's own concepts: an instance's
+active states are its active path.
