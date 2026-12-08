@@ -158,7 +158,7 @@ made when data files change or when the log timeout passes.
 _Avoid_: commit (alone: the gate's Commit), checkpoint
 
 **Snapshot**:
-An instance's state after a step: its stack of active states, counters, variables and state data.
+An instance's state after a step: its active path (its active states), counters, variables and state data.
 _Avoid_: dump, state (for the whole saved state)
 
 **Restore**:
@@ -243,7 +243,7 @@ _Avoid_: agent CLI (for the port), agent layer (for the port)
 ## Words this project does not use
 
 Root and harness terms keep their meanings elsewhere, so the engine never uses them for its own
-concepts: **Task**, **Job**, **Handler** (alone), **Script** (for a process's code) and **Session**.
+concepts: **Task**, **Job**, **Handler** (alone), **Script** (for a process's code) and **Session** (alone; a debug session is a debugger's, as DAP names it).
 
 ## Clients
 
@@ -292,7 +292,7 @@ _Avoid_: debug session (for the shared part)
 
 **Breakpoint**:
 A condition that pauses a run: on entering a state, on an event, on spawning a child process, on a
-change of a data key, or on a failed gate or step check; scoped to a process by name, with an
+change of a data key, or on a failed step check; scoped to a process by name, with an
 optional condition and hit count.
 _Avoid_: stop, trap
 
