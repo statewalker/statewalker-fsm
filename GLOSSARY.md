@@ -325,7 +325,7 @@ _Avoid_: user, principal (for the one acting)
 **Act**:
 One of the operations the engine checks before doing it: starting a process, reading, answering,
 debugging, controlling, changing, restoring, migrating, cancelling or terminating a run.
-_Avoid_: permission (for the operation), action (a view object's act)
+_Avoid_: permission (for the operation), action (a view object's operation)
 
 **Access policy**:
 The host's answer to whether an actor may perform an act on a process or a run, and whether the
