@@ -280,8 +280,8 @@ handlers alone can show state data and take answers to input requests.
 _Avoid_: agent session, agent stage
 
 **Agent adapter**:
-The port that runs an agent state's agent; its adapters are a harness session, a command-line agent, an agent
-framework's agent (such as Flue), or a scripted stand-in.
+The port that runs an agent state's agent; its adapters are a harness session, a command-line
+agent, an agent framework's agent (such as Flue), or a scripted stand-in.
 _Avoid_: agent CLI (for the port), agent layer (for the port)
 
 **Agent call**:
