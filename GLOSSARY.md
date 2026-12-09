@@ -280,7 +280,7 @@ handlers alone can show state data and take answers to input requests.
 _Avoid_: agent session, agent stage
 
 **Agent adapter**:
-An adapter that runs an agent state's agent: a harness session, a command-line agent, an agent
+The port that runs an agent state's agent; its adapters are a harness session, a command-line agent, an agent
 framework's agent (such as Flue), or a scripted stand-in.
 _Avoid_: agent CLI (for the port), agent layer (for the port)
 
@@ -397,21 +397,37 @@ _Avoid_: server (for the host), environment, platform (for the host)
 
 **Port**:
 An interface the engine needs from its host: run store, clock, process loader and access policy
-(required); agent adapters, upload check, notifier and connections (optional).
-_Avoid_: plugin, service, binding (the platform's word)
+(required); agent adapter, upload check, notifier and connector (optional).
+_Avoid_: plugin, service (for a port), binding (the platform's word)
 
 **Adapter**:
 One runtime's implementation of a port; every adapter passes its port's conformance suite.
 _Avoid_: driver, provider
 
+**Run store**:
+The port where a host keeps its run repositories, the staged uploads and the run index: a FilesApi
+on Node and in the browser, the Durable Object's storage on workerd.
+_Avoid_: database, persistence (for the port)
+
+**Process loader**:
+The port that turns a process bundle, named by its definition hash, into its modules: `import()` on
+Node and in the browser, a Worker Loader on workerd.
+_Avoid_: module loader, registry
+
+**Connector**:
+The optional port through which a host hands the engine each client's connection, as a MessagePort
+or a Duplex, so the engine serves A2UI and the engine API on it; in-process clients need none.
+_Avoid_: connection (a client's link), transport (for the port)
+
 **Run index**:
-The engine's record of every run (status, pinned hashes, owner, open requests), one small file per
-run in the run store, rewritten at each run commit; it answers lists of runs.
+The engine's record of every run (status, pinned closure, owner, open input requests), which answers
+lists of runs: one small file per run in the run store, rewritten at each run commit, or the run
+directory on workerd.
 _Avoid_: run database, registry
 
 **Run directory**:
-The run index where each run is its own Durable Object: one object per host keeping the runs'
-records.
+The run index on workerd: one Durable Object per host keeping the records of the runs, each of which
+is its own Durable Object.
 _Avoid_: run registry, catalog
 
 **Run lock**:
