@@ -32,7 +32,8 @@ The folder holding every process side by side, one folder each, all in the same 
 _Avoid_: catalog, registry, repository (for the folder)
 
 **Manifest**:
-A process's `process.json`: its name, version, description and the JSON Schema of its parameters.
+A process's `process.json`: its name, version, description and the JSON Schema of its parameters;
+in a process bundle, also the bundle format version.
 
 **Parameters**:
 The values a parent passes when it spawns a sub-process, checked against the sub-process's
@@ -40,8 +41,8 @@ manifest and given to each child instance as initial variables.
 _Avoid_: arguments, inputs (for these values)
 
 **Process bundle**:
-The built form of one process: its chart, its prompts and one module with its code, which the
-engine loads.
+The built form of one process: its manifest, its chart, its prompts and one module with its code,
+which the engine loads.
 _Avoid_: package (for the bundle), artifact
 
 **Definition hash**:
@@ -347,13 +348,14 @@ records its answerer's actor.
 _Avoid_: user, principal (for the one acting)
 
 **Act**:
-One of the operations the engine checks before doing it: starting a process, reading, answering,
-debugging, controlling, changing, restoring, migrating, cancelling or terminating a run.
+One of the operations the engine checks before doing it: publishing process bundles, starting a
+process, reading, answering, debugging, controlling, changing, restoring, migrating, cancelling or
+terminating a run.
 _Avoid_: permission (for the operation), action (a view object's operation)
 
 **Access policy**:
-The host's answer to whether an actor may perform an act on a process or a run, and whether the
-actor holds a role a request is addressed to; the engine owns no users or roles.
+The host's answer to whether an actor may perform an act on a host, a process or a run, and
+whether the actor holds a role a request is addressed to; the engine owns no users or roles.
 _Avoid_: ACL, permission system
 
 **Owner**:
@@ -401,7 +403,7 @@ An interface the engine needs from its host: run store, clock, process loader an
 _Avoid_: plugin, service (for a port), binding (the platform's word)
 
 **Adapter**:
-One runtime's implementation of a port; every adapter passes its port's conformance suite.
+One runtime's implementation of a port; every adapter passes its port suite.
 _Avoid_: driver, provider
 
 **Run store**:
@@ -439,6 +441,39 @@ _Avoid_: owner (the actor who started the run), mutex
 The optional port that tells an addressee an input request is waiting or its deadline is near
 (email, chat, push).
 _Avoid_: answerer channel, alerting
+
+## Testing and releases
+
+**Conformance suite**:
+The engine's runtime-neutral tests, exported with the engine so each runtime runs them with its own
+runner: the engine scenarios and the port suites.
+_Avoid_: test kit, compliance tests
+
+**Engine scenario**:
+One test of the conformance suite: a process folder, a script of client acts and the results
+expected (active paths, history entries, surfaces, refusals), run with a test clock and scripted
+stand-ins against any set of adapters.
+_Avoid_: test case (alone), fixture (for the scenario)
+
+**Port suite**:
+The tests one port's adapters must pass on their runtime.
+_Avoid_: adapter tests, contract tests
+
+**Publish**:
+To add built process bundles, addressed by their definition hashes, to a host; publishing only ever
+adds, so runs keep their pinned closures.
+_Avoid_: deploy, install (for bundles)
+
+**Layout version**:
+The version of a run repository's layout, kept in the run's `run.json`; the engine brings an older
+layout up to date on load (not a migration: the pinned closure is unchanged) and refuses an unknown
+one.
+_Avoid_: schema version, format (alone)
+
+**Bundle format version**:
+The version of the process bundle format, which the build writes into the manifest of each process
+bundle; the engine refuses an unknown one.
+_Avoid_: bundle version (a bundle is named by its definition hash)
 
 ## Words this project does not use
 
