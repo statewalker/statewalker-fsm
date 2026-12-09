@@ -176,9 +176,29 @@ A run branched from a moment of another run, as a branch of its run repository, 
 inputs, answerers, live agents or process.
 _Avoid_: branch (for the run), fork
 
+**Pinned closure**:
+The definition hashes a run executes; it changes only by a migration.
+_Avoid_: deployed version, current version
+
 **Migration**:
-Carrying a snapshot to a changed process.
-_Avoid_: upgrade
+Carrying a whole run, on request and at a quiet point between steps, from its pinned closure to
+changed processes; recorded as one history entry with a full snapshot.
+_Avoid_: upgrade, patch
+
+**Migration script**:
+The process author's code that carries a run from one version of a process to the next, renaming
+states and events and changing data.
+_Avoid_: upgrade script
+
+**Automatic remap**:
+Moving an active leaf whose key appears once in the changed process to that place, when no
+migration script placed it.
+_Avoid_: auto-migration
+
+**Dry run**:
+A migration tried on a copy of the run, reporting what would change and what is wrong, before the
+migration may be applied.
+_Avoid_: preview, simulation
 
 ## People and agents
 
