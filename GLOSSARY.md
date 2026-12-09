@@ -360,6 +360,34 @@ _Avoid_: ACL, permission system
 The actor who started a run, offered to the access policy as an attribute of the run.
 _Avoid_: creator, initiator
 
+## Files
+
+**Run URI**:
+A `run:` name of a file in a run repository, `run:<instance path>/<file path>`, read at the latest
+run commit or, with `?at=<stamp>`, as it was at that history entry; it never names anything outside
+the run.
+_Avoid_: file URL, path (alone)
+
+**File reference**:
+A file's run URI with its name, size, type and hash, which is all a surface, an answer or a display
+block holds of a file.
+_Avoid_: attachment, asset
+
+**Upload**:
+A file a client sends for an input request, held outside the run repository until an accepted answer
+names it and it is committed with the answer step; one no accepted answer names expires.
+_Avoid_: attachment, draft file
+
+**Transfer stream**:
+The byte stream of one download or one upload, opened beside the A2UI messages on the same
+connection; file bytes never travel in A2UI messages.
+_Avoid_: blob (git's word), file channel
+
+**Upload check**:
+A host's check of an upload's bytes (a virus scan, for example), run before the upload is accepted,
+which may refuse it.
+_Avoid_: scanner (for the check), validator
+
 ## Words this project does not use
 
 Root and harness terms keep their meanings elsewhere, so the engine never uses them for its own
