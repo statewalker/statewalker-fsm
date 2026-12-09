@@ -231,7 +231,7 @@ _Avoid_: submit (for the change), patch, update
 
 **Answerer**:
 Whoever answers an input request: a person, an answerer agent, or the autopilot.
-_Avoid_: provider, input provider, actor (for the one answering)
+_Avoid_: provider, input provider
 
 **Answer**:
 The first accepted write that accepts an input request, carrying the value.
@@ -246,7 +246,7 @@ _Avoid_: reject, refuse, cancel (for the answerer's act)
 The scripted answerer that acts through the same actions a person would.
 
 **Action**:
-A named act a view or an answerer runs on state data, such as a submit; a `@statewalker/shared-views`
+A named operation a view or an answerer runs on state data, such as a submit; a `@statewalker/shared-views`
 action of the view object.
 _Avoid_: intent, command (the root's Command)
 
@@ -318,7 +318,8 @@ _Avoid_: cancel timeout
 
 **Actor**:
 Who performs an act on the engine: a person, an agent or a service, as the host identifies it;
-every accepted act is recorded with its actor.
+every accepted act is recorded with its actor, and an answer
+records its answerer's actor.
 _Avoid_: user, principal (for the one acting)
 
 **Act**:
