@@ -210,7 +210,7 @@ write goes back only to its writer.
 _Avoid_: submit (for the change), patch, update
 
 **Answerer**:
-Whoever answers an input request: a person, an agent, a scripted stand-in, or the autopilot.
+Whoever answers an input request: a person, an answerer agent, or the autopilot.
 _Avoid_: provider, input provider, actor (for the one answering)
 
 **Answer**:
@@ -239,6 +239,31 @@ _Avoid_: agent session, agent stage
 The port that runs an agent state's agent: a harness session, a command-line agent, an agent
 framework's agent (such as Flue), or a scripted stand-in.
 _Avoid_: agent CLI (for the port), agent layer (for the port)
+
+**Agent call**:
+One invocation of an agent adapter for an agent state: its prompt, the tool set defined for the call, and
+its result, recorded so replay never calls the agent again.
+_Avoid_: LLM call, agent run (Run is the engine's)
+
+**Engine tool**:
+A tool the engine itself can offer an agent call, such as asking a person through an input request
+or reading run data; a call gets only the tools its tool set lists.
+_Avoid_: built-in tool, process tool
+
+**Tool set**:
+The tools listed for one agent call: engine tools, the host's tools and the agent's own, as the
+state or process defines them.
+_Avoid_: toolbox, allowed tools (for the whole set)
+
+**Answerer agent**:
+An agent that answers an input request in someone's place, reading and writing it through the
+client protocol as a person would.
+_Avoid_: agent state (for the answerer), bot
+
+**Scripted stand-in**:
+A function that plays an agent call's part with fixed results, for tests and offline runs; the
+scripted answerer is the autopilot.
+_Avoid_: mock agent, fake agent
 
 ## Time and ending
 
