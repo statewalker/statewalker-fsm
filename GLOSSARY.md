@@ -200,6 +200,30 @@ A migration tried on a copy of the run, reporting what would change and what is 
 migration may be applied.
 _Avoid_: preview, simulation
 
+**Continuation**:
+A run carried on as a new run from its final snapshot and data, on the same pinned closure, the two
+linked both ways; how a process that loops for months keeps each run's history bounded.
+_Avoid_: compaction, squash, continue-as-new (for the term)
+
+**Frozen instance**:
+A finished instance: its final snapshot written and its log chunks closed, never rewritten again.
+_Avoid_: archived instance, closed instance
+
+**Archive**:
+A finished run moved by the host off the store where live runs are kept, and brought back on
+request.
+_Avoid_: backup, compaction
+
+**Spawn limit**:
+The most child instances a spawning state, or a whole run, may have; spawning past it is a failed
+step check.
+_Avoid_: quota, cap (for this limit)
+
+**Concurrency limit**:
+The most children of one spawning state that run at once; the others wait their turn in spawn
+order.
+_Avoid_: throttle, parallelism (for the limit)
+
 ## People and agents
 
 **State data**:
