@@ -363,8 +363,9 @@ _Avoid_: creator, initiator
 ## Files
 
 **Run URI**:
-A `run:` name of a file in a run repository, `run:<instance path>/<file path>`, read at the current
-commit or, with `?at=<stamp>`, as it was at that step; it never names anything outside the run.
+A `run:` name of a file in a run repository, `run:<instance path>/<file path>`, read at the latest
+run commit or, with `?at=<stamp>`, as it was at that history entry; it never names anything outside
+the run.
 _Avoid_: file URL, path (alone)
 
 **File reference**:
