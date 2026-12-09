@@ -348,8 +348,8 @@ _Avoid_: user, principal (for the one acting)
 
 **Act**:
 One of the operations the engine checks before doing it: publishing process bundles, starting a
-process, reading, answering,
-debugging, controlling, changing, restoring, migrating, cancelling or terminating a run.
+process, reading, answering, debugging, controlling, changing, restoring, migrating, cancelling or
+terminating a run.
 _Avoid_: permission (for the operation), action (a view object's operation)
 
 **Access policy**:
