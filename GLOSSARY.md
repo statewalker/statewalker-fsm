@@ -51,7 +51,7 @@ _Avoid_: version (for the hash), revision
 
 **Child instance**:
 An instance of a sub-process, spawned by a state for one item; the children of a state run in
-parallel and stop when the state exits.
+parallel, up to the state's concurrency limit, and stop when the state exits.
 _Avoid_: worker, child run
 
 **Item**:
@@ -119,8 +119,8 @@ Handing a proposal through the gate to the instance, which then moves.
 An event committed by a debugger or a person without a trigger proposing it.
 
 **Step checks**:
-The checks the engine makes around a leaf: required inputs present, declared outputs changed,
-only declared events proposed; a failed check routes the run to its failure state.
+The checks the engine makes around a leaf's work or a spawn: required inputs present, declared
+outputs changed, only declared events proposed, children within the spawn limit; a failed check routes the run to its failure state.
 _Avoid_: gate (for these checks), validation (for the run-time checks)
 
 ## History
