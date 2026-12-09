@@ -314,6 +314,27 @@ _Avoid_: kill, abort
 How long a cancel may take before it becomes a terminate.
 _Avoid_: cancel timeout
 
+## Access
+
+**Actor**:
+Who performs an act on the engine: a person, an agent or a service, as the host identifies it;
+every accepted act is recorded with its actor.
+_Avoid_: user, principal (for the one acting)
+
+**Act**:
+One of the operations the engine checks before doing it: starting a process, reading, answering,
+debugging, controlling, changing, restoring, migrating, cancelling or terminating a run.
+_Avoid_: permission (for the operation), action (a view object's act)
+
+**Access policy**:
+The host's answer to whether an actor may perform an act on a process or a run, and whether the
+actor holds a role a request is addressed to; the engine owns no users or roles.
+_Avoid_: ACL, permission system
+
+**Owner**:
+The actor who started a run, offered to the access policy as an attribute of the run.
+_Avoid_: creator, initiator
+
 ## Words this project does not use
 
 Root and harness terms keep their meanings elsewhere, so the engine never uses them for its own
