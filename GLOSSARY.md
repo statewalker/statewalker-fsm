@@ -32,7 +32,8 @@ The folder holding every process side by side, one folder each, all in the same 
 _Avoid_: catalog, registry, repository (for the folder)
 
 **Manifest**:
-A process's `process.json`: its name, version, description and the JSON Schema of its parameters.
+A process's `process.json`: its name, version, description and the JSON Schema of its parameters;
+in a process bundle, also the bundle format version.
 
 **Parameters**:
 The values a parent passes when it spawns a sub-process, checked against the sub-process's
@@ -40,8 +41,8 @@ manifest and given to each child instance as initial variables.
 _Avoid_: arguments, inputs (for these values)
 
 **Process bundle**:
-The built form of one process: its chart, its prompts and one module with its code, which the
-engine loads.
+The built form of one process: its manifest, its chart, its prompts and one module with its code,
+which the engine loads.
 _Avoid_: package (for the bundle), artifact
 
 **Definition hash**:
@@ -353,7 +354,7 @@ terminating a run.
 _Avoid_: permission (for the operation), action (a view object's operation)
 
 **Access policy**:
-The host's answer to whether an actor may perform an act on a process or a run, and whether the
+The host's answer to whether an actor may perform an act on a host, a process or a run, and whether the
 actor holds a role a request is addressed to; the engine owns no users or roles.
 _Avoid_: ACL, permission system
 
@@ -464,13 +465,14 @@ adds, so runs keep their pinned closures.
 _Avoid_: deploy, install (for bundles)
 
 **Layout version**:
-The version of a run repository's layout, kept in the run's `run.json`; the engine upgrades an older
-layout on load and refuses an unknown one.
+The version of a run repository's layout, kept in the run's `run.json`; the engine brings an older
+layout up to date on load (not a migration: the pinned closure is unchanged) and refuses an unknown
+one.
 _Avoid_: schema version, format (alone)
 
 **Bundle format version**:
-The version of the process bundle format, kept in each bundle's manifest; the engine refuses an
-unknown one.
+The version of the process bundle format, which the build writes into the manifest of each process
+bundle; the engine refuses an unknown one.
 _Avoid_: bundle version (a bundle is named by its definition hash)
 
 ## Words this project does not use
