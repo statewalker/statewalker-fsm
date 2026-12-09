@@ -280,8 +280,8 @@ handlers alone can show state data and take answers to input requests.
 _Avoid_: agent session, agent stage
 
 **Agent adapter**:
-The port that runs an agent state's agent: a harness session, a command-line agent, an agent
-framework's agent (such as Flue), or a scripted stand-in.
+The port that runs an agent state's agent; its adapters are a harness session, a command-line
+agent, an agent framework's agent (such as Flue), or a scripted stand-in.
 _Avoid_: agent CLI (for the port), agent layer (for the port)
 
 **Agent call**:
@@ -387,6 +387,58 @@ _Avoid_: blob (git's word), file channel
 A host's check of an upload's bytes (a virus scan, for example), run before the upload is accepted,
 which may refuse it.
 _Avoid_: scanner (for the check), validator
+
+## Hosts
+
+**Host**:
+What runs the engine and gives it its ports: a Node process, a page's Worker, or a Durable Object
+on workerd, CellB or CellD.
+_Avoid_: server (for the host), environment, platform (for the host)
+
+**Port**:
+An interface the engine needs from its host: run store, clock, process loader and access policy
+(required); agent adapter, upload check, notifier and connector (optional).
+_Avoid_: plugin, service (for a port), binding (the platform's word)
+
+**Adapter**:
+One runtime's implementation of a port; every adapter passes its port's conformance suite.
+_Avoid_: driver, provider
+
+**Run store**:
+The port where a host keeps its run repositories, the staged uploads and the run index: a FilesApi
+on Node and in the browser, each run's Durable Object storage on workerd.
+_Avoid_: database, persistence (for the port)
+
+**Process loader**:
+The port that turns a process bundle, named by its definition hash, into its modules: `import()` on
+Node and in the browser, a Worker Loader on workerd.
+_Avoid_: module loader, registry
+
+**Connector**:
+The optional port through which a host hands the engine each client's connection, as a MessagePort
+or a Duplex, so the engine serves A2UI and the engine API on it; in-process clients need none.
+_Avoid_: connection (a client's link), transport (for the port)
+
+**Run index**:
+The engine's record of every run (status, pinned closure, owner, open input requests), which answers
+lists of runs: one small file per run in the run store, rewritten at each run commit, or the run
+directory on workerd.
+_Avoid_: run database, registry
+
+**Run directory**:
+The run index on workerd: one Durable Object per host keeping the records of the runs, each of which
+is its own Durable Object.
+_Avoid_: run registry, catalog
+
+**Run lock**:
+What makes one engine at a time advance a run: the run's Durable Object, a renewed lease file on
+Node, or a Web Lock in the browser; an engine that finds a run locked may read it, never advance it.
+_Avoid_: owner (the actor who started the run), mutex
+
+**Notifier**:
+The optional port that tells an addressee an input request is waiting or its deadline is near
+(email, chat, push).
+_Avoid_: answerer channel, alerting
 
 ## Words this project does not use
 
