@@ -406,7 +406,7 @@ _Avoid_: driver, provider
 
 **Run store**:
 The port where a host keeps its run repositories, the staged uploads and the run index: a FilesApi
-on Node and in the browser, the Durable Object's storage on workerd.
+on Node and in the browser, each run's Durable Object storage on workerd.
 _Avoid_: database, persistence (for the port)
 
 **Process loader**:
