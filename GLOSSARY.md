@@ -240,6 +240,26 @@ The port that runs an agent state's agent: a harness session, a command-line age
 framework's agent (such as Flue), or a scripted stand-in.
 _Avoid_: agent CLI (for the port), agent layer (for the port)
 
+**Agent call**:
+One run of an agent adapter for an agent state: its prompt, the tool set defined for the call, and
+its result, recorded so replay never calls the agent again.
+_Avoid_: LLM call, agent run (Run is the engine's)
+
+**Engine tool**:
+A tool the engine itself can offer an agent call, such as asking a person through an input request
+or reading run data; a call gets only the tools its tool set lists.
+_Avoid_: built-in tool, process tool
+
+**Answerer agent**:
+An agent that answers an input request in someone's place, reading and writing it through the
+client protocol as a person would.
+_Avoid_: agent state (for the answerer), bot
+
+**Scripted stand-in**:
+A function that plays an agent call's or an answerer's part with fixed behaviour, for tests and
+offline runs.
+_Avoid_: mock agent, fake agent
+
 ## Time and ending
 
 **Timer**:
