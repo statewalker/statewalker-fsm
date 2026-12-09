@@ -347,7 +347,8 @@ records its answerer's actor.
 _Avoid_: user, principal (for the one acting)
 
 **Act**:
-One of the operations the engine checks before doing it: starting a process, reading, answering,
+One of the operations the engine checks before doing it: publishing process bundles, starting a
+process, reading, answering,
 debugging, controlling, changing, restoring, migrating, cancelling or terminating a run.
 _Avoid_: permission (for the operation), action (a view object's operation)
 
@@ -401,7 +402,7 @@ An interface the engine needs from its host: run store, clock, process loader an
 _Avoid_: plugin, service (for a port), binding (the platform's word)
 
 **Adapter**:
-One runtime's implementation of a port; every adapter passes its port's conformance suite.
+One runtime's implementation of a port; every adapter passes its port suite.
 _Avoid_: driver, provider
 
 **Run store**:
@@ -439,6 +440,38 @@ _Avoid_: owner (the actor who started the run), mutex
 The optional port that tells an addressee an input request is waiting or its deadline is near
 (email, chat, push).
 _Avoid_: answerer channel, alerting
+
+## Testing and releases
+
+**Conformance suite**:
+The engine's runtime-neutral tests, exported with the engine so each runtime runs them with its own
+runner: the engine scenarios and the port suites.
+_Avoid_: test kit, compliance tests
+
+**Engine scenario**:
+One test of the conformance suite: a process folder, a script of client acts and the results
+expected (active paths, history entries, surfaces, refusals), run with a test clock and scripted
+stand-ins against any set of adapters.
+_Avoid_: test case (alone), fixture (for the scenario)
+
+**Port suite**:
+The tests one port's adapters must pass on their runtime.
+_Avoid_: adapter tests, contract tests
+
+**Publish**:
+To add built process bundles, addressed by their definition hashes, to a host; publishing only ever
+adds, so runs keep their pinned closures.
+_Avoid_: deploy, install (for bundles)
+
+**Layout version**:
+The version of a run repository's layout, kept in the run's `run.json`; the engine upgrades an older
+layout on load and refuses an unknown one.
+_Avoid_: schema version, format (alone)
+
+**Bundle format version**:
+The version of the process bundle format, kept in each bundle's manifest; the engine refuses an
+unknown one.
+_Avoid_: bundle version (a bundle is named by its definition hash)
 
 ## Words this project does not use
 
