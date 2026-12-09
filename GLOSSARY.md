@@ -354,8 +354,8 @@ terminating a run.
 _Avoid_: permission (for the operation), action (a view object's operation)
 
 **Access policy**:
-The host's answer to whether an actor may perform an act on a host, a process or a run, and whether the
-actor holds a role a request is addressed to; the engine owns no users or roles.
+The host's answer to whether an actor may perform an act on a host, a process or a run, and
+whether the actor holds a role a request is addressed to; the engine owns no users or roles.
 _Avoid_: ACL, permission system
 
 **Owner**:
