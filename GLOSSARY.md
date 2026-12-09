@@ -210,7 +210,7 @@ write goes back only to its writer.
 _Avoid_: submit (for the change), patch, update
 
 **Answerer**:
-Whoever answers an input request: a person, an agent, a scripted stand-in, or the autopilot.
+Whoever answers an input request: a person, an answerer agent, or the autopilot.
 _Avoid_: provider, input provider, actor (for the one answering)
 
 **Answer**:
