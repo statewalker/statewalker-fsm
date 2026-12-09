@@ -231,7 +231,7 @@ _Avoid_: submit (for the change), patch, update
 
 **Answerer**:
 Whoever answers an input request: a person, an answerer agent, or the autopilot.
-_Avoid_: provider, input provider, actor (for the one answering)
+_Avoid_: provider, input provider
 
 **Answer**:
 The first accepted write that accepts an input request, carrying the value.
@@ -246,7 +246,7 @@ _Avoid_: reject, refuse, cancel (for the answerer's act)
 The scripted answerer that acts through the same actions a person would.
 
 **Action**:
-A named act a view or an answerer runs on state data, such as a submit; a `@statewalker/shared-views`
+A named operation a view or an answerer runs on state data, such as a submit; a `@statewalker/shared-views`
 action of the view object.
 _Avoid_: intent, command (the root's Command)
 
@@ -313,6 +313,28 @@ _Avoid_: kill, abort
 **Grace period**:
 How long a cancel may take before it becomes a terminate.
 _Avoid_: cancel timeout
+
+## Access
+
+**Actor**:
+Who performs an act on the engine: a person, an agent or a service, as the host identifies it;
+every accepted act is recorded with its actor, and an answer
+records its answerer's actor.
+_Avoid_: user, principal (for the one acting)
+
+**Act**:
+One of the operations the engine checks before doing it: starting a process, reading, answering,
+debugging, controlling, changing, restoring, migrating, cancelling or terminating a run.
+_Avoid_: permission (for the operation), action (a view object's operation)
+
+**Access policy**:
+The host's answer to whether an actor may perform an act on a process or a run, and whether the
+actor holds a role a request is addressed to; the engine owns no users or roles.
+_Avoid_: ACL, permission system
+
+**Owner**:
+The actor who started a run, offered to the access policy as an attribute of the run.
+_Avoid_: creator, initiator
 
 ## Words this project does not use
 
