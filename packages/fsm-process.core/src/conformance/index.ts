@@ -15,6 +15,7 @@ import { breakpointScenarios } from "./breakpoint-scenarios.ts";
 import { changeScenarios } from "./change-scenarios.ts";
 import { controlScenarios } from "./control-scenarios.ts";
 import { engineScenarios } from "./engine-scenarios.ts";
+import { explorerScenarios } from "./explorer-scenarios.ts";
 import { filesScenarios } from "./files-scenarios.ts";
 import { historyScenarios } from "./history-scenarios.ts";
 import { hitlScenarios } from "./hitl-scenarios.ts";
@@ -93,4 +94,5 @@ export const scenarios: Scenario[] = [
   ...controlScenarios,
   ...breakpointScenarios,
   ...changeScenarios,
+  ...explorerScenarios,
 ];

@@ -8,6 +8,7 @@ import {
   type Actor,
   type AuditRecord,
   createEngine,
+  type Engine,
   filesProcessLibrary,
   manualClock,
 } from "../core/index.ts";
@@ -37,6 +38,7 @@ export function grantsPolicy(grants: Record<string, Array<Act | "*">>): AccessPo
 
 export type ApiSetup = {
   api: EngineApi;
+  engine: Engine;
   history: History;
   bundles: ProcessBundle[];
   clock: ReturnType<typeof manualClock>;
@@ -71,7 +73,7 @@ export async function apiSetup(
     extensions: [history.extension],
   });
   const api = createEngineApi({ engine, history, library });
-  return { api, history, bundles: built.bundles, clock, audit };
+  return { api, engine, history, bundles: built.bundles, clock, audit };
 }
 
 /** Waits (macrotask turns) until `ready()` holds. */
