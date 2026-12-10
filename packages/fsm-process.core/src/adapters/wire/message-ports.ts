@@ -1,7 +1,12 @@
+import type { Explorer } from "../../explorer/index.ts";
 import type { Actor, StateViews } from "../../hitl/index.ts";
+import { type FileService, serveFileTransfers } from "./file-transfers.ts";
 
 /** The message that hands a views port to the engine's side: the port travels in `ports[0]`. */
 export type ViewsRequest = { "fsm-process": "views"; run: string };
+
+/** The message that hands an explorer port to the engine's side (`ports[0]`). */
+export type ExplorerRequest = { "fsm-process": "explorer" };
 
 /** Where the engine's side hears requests: a Worker's global scope, a MessagePort. */
 export type MessageSource = {
@@ -20,21 +25,54 @@ const isViewsRequest = (data: unknown): data is ViewsRequest =>
   (data as ViewsRequest)["fsm-process"] === "views" &&
   typeof (data as ViewsRequest).run === "string";
 
+const isExplorerRequest = (data: unknown): data is ExplorerRequest =>
+  typeof data === "object" &&
+  data !== null &&
+  (data as ExplorerRequest)["fsm-process"] === "explorer";
+
+export type ServeViewsOptions = {
+  /** Also serves the run's file transfers on each views port, once its views listen. */
+  files?: FileService;
+};
+
 /**
  * The engine's side of the browser setup (in its page Worker): connects every views port the page
  * sends ({@link connectViews}) to the run's views, as `actor` (the host's user: the page is the
- * same person). Returns a stop that ends the listening and closes the connections.
+ * same person), with the run's file transfers on the same port when `files` is given. Returns a
+ * stop that ends the listening and closes the connections.
  */
-export function serveViews(source: MessageSource, views: StateViews, actor: Actor): () => void {
+export function serveViews(
+  source: MessageSource,
+  views: StateViews,
+  actor: Actor,
+  options: ServeViewsOptions = {},
+): () => void {
   const connections = new Set<Promise<() => void>>();
   const listener = (event: MessageEvent) => {
     if (!isViewsRequest(event.data)) return;
     const port = event.ports[0];
     if (!port) return;
-    const connected = views.connect(event.data.run, actor, port).catch(() => {
-      port.close();
-      return () => {};
-    });
+    const { run } = event.data;
+    const connected = views
+      .connect(run, actor, port)
+      .then((stopViews) => {
+        if (!options.files) return stopViews;
+        // Only once the views listen: a port started earlier would drop the client's hello.
+        const stopFiles = serveFileTransfers(port, {
+          files: options.files,
+          actor,
+          run,
+          addressOf: (surface) => views.addressOf(run, surface),
+        });
+        return () => {
+          stopFiles();
+          stopViews();
+        };
+      })
+      .catch(() => {
+        port.close();
+        return () => {};
+      });
     connections.add(connected);
   };
   source.addEventListener("message", listener);
@@ -52,5 +90,32 @@ export function serveViews(source: MessageSource, views: StateViews, actor: Acto
 export function connectViews(target: MessageSink, run: string): MessagePort {
   const { port1, port2 } = new MessageChannel();
   target.postMessage({ "fsm-process": "views", run } satisfies ViewsRequest, [port2]);
+  return port1;
+}
+
+/**
+ * The engine's side of the explorer (in its page Worker): connects every explorer port the page
+ * sends ({@link connectExplorer}) as `actor`. Returns a stop that ends the listening and the
+ * connections.
+ */
+export function serveExplorer(source: MessageSource, explorer: Explorer, actor: Actor) {
+  const stops = new Set<() => void>();
+  const listener = (event: MessageEvent) => {
+    if (!isExplorerRequest(event.data)) return;
+    const port = event.ports[0];
+    if (port) stops.add(explorer.connect(actor, port));
+  };
+  source.addEventListener("message", listener);
+  return () => {
+    source.removeEventListener("message", listener);
+    for (const stop of stops) stop();
+    stops.clear();
+  };
+}
+
+/** The page's side: a port onto the explorer served by the engine's Worker ({@link serveExplorer}). */
+export function connectExplorer(target: MessageSink): MessagePort {
+  const { port1, port2 } = new MessageChannel();
+  target.postMessage({ "fsm-process": "explorer" } satisfies ExplorerRequest, [port2]);
   return port1;
 }

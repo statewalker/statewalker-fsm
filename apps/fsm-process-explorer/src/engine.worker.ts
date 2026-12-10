@@ -1,8 +1,7 @@
 // The engine of the explorer, in a page Worker (statewalker-root#665's browser host): runs on
 // OPFS, the page-lifetime clock and one Web Lock per run; the sample library is published at
-// start. The page reaches it over MessagePorts it posts here:
-//   { "fsm-process": "explorer" }      ports[0]: the explorer's surfaces (createExplorer)
-//   { "fsm-process": "views", run }    ports[0]: a run's state views, then its file transfers
+// start. The page reaches the explorer (connectExplorer) and each run's state views and file
+// transfers (connectViews) over MessagePorts it posts here.
 import {
   type Actor,
   createEngine,
@@ -12,19 +11,23 @@ import {
   createStateViews,
   filesProcessLibrary,
   opfsRunStore,
-  type ProcessBundle,
   requestSurfaces,
-  serveFileTransfers,
+  serveExplorer,
+  serveViews,
   singleUserPolicy,
   systemClock,
   webLocksRunLock,
   webrunVcs,
 } from "@statewalker/fsm-process.core";
+import { bufferedSource } from "./buffered-source.ts";
+import { decodeLibrary, LIBRARY_FILE } from "./library-file.ts";
 
 /** The one person of a local explorer. */
 const me: Actor = { kind: "person", id: "me" };
+/** The page's requests, kept until the engine serves them. */
+const requests = bufferedSource(self);
 
-const ready = (async () => {
+const started = (async () => {
   const runStore = await opfsRunStore();
   const library = filesProcessLibrary(runStore.files);
   const history = createHistory(runStore, { vcs: webrunVcs() });
@@ -63,34 +66,11 @@ const ready = (async () => {
       }
     },
   });
-  const url = new URL("./library.json", self.location.href);
-  const bundles = (await (await fetch(url)).json()) as ProcessBundle[];
-  await api.publish(me, bundles);
-  return { api, engine, history, views, explorer: createExplorer({ api, engine }) };
+  const response = await fetch(new URL(LIBRARY_FILE, self.location.href));
+  await api.publish(me, decodeLibrary(await response.text()));
+  serveExplorer(requests, createExplorer({ api, engine }), me);
+  serveViews(requests, views, me, {
+    files: { openFile: history.openFile, uploadFile: engine.uploadFile },
+  });
 })();
-
-type Request = { "fsm-process"?: string; run?: unknown };
-
-self.addEventListener("message", async (event: MessageEvent) => {
-  const data = event.data as Request | undefined;
-  const port = event.ports[0];
-  if (!port || !data) return;
-  const host = await ready;
-  if (data["fsm-process"] === "explorer") {
-    host.explorer.connect(me, port);
-  } else if (data["fsm-process"] === "views" && typeof data.run === "string") {
-    const run = data.run;
-    try {
-      // The views listen first: a port started earlier would drop the page's hello.
-      await host.views.connect(run, me, port);
-      serveFileTransfers(port, {
-        files: { openFile: host.history.openFile, uploadFile: host.engine.uploadFile },
-        actor: me,
-        run,
-        addressOf: (surface) => host.views.addressOf(run, surface),
-      });
-    } catch {
-      port.close();
-    }
-  }
-});
+started.catch((error) => console.error("the engine did not start", error));

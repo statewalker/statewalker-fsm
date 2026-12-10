@@ -5,10 +5,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Browser, chromium, expect, type Page } from "playwright/test";
+import { type Browser, expect as baseExpect, chromium, type Page } from "playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from "vitest";
 // @ts-expect-error: a plain ES module without declarations
 import { build, serve } from "../build.mjs";
+
+// The first run of a context starts the engine cold (OPFS, the library's publish): room for it.
+const expect = baseExpect.configure({ timeout: 15_000 });
 
 let browser: Browser;
 let server: Server;
@@ -36,7 +39,10 @@ beforeEach(async () => {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(url);
 });
-afterEach(async () => {
+afterEach(async (ctx) => {
+  if (ctx.task.result?.state === "fail" && process.env.E2E_SHOTS) {
+    await page.screenshot({ path: `${process.env.E2E_SHOTS}/${ctx.task.name.slice(0, 40)}.png` });
+  }
   await page.context().close();
   if (errors.length) throw new Error(`page errors: ${errors.join("\n")}`);
 });

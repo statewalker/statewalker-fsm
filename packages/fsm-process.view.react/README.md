@@ -22,16 +22,20 @@ Requests are answered through the run's own state views: `RunView` asks the host
 connection to them (`ExplorerHost.connectRun(run)`), and renders their surfaces with
 shared-views-react, files included (uploads and sandboxed previews, through `transferFiles`).
 
+The surface ids, component names, actions and data shapes come from the engine's explorer
+contract (`EXPLORER_SURFACES`, `EXPLORER_COMPONENTS`, `EXPLORER_ACTIONS`, `ExplorerModels` in
+`@statewalker/fsm-process.core`); this package defines none of them.
+
 ## Usage
 
 ```tsx
 import { ClientStub } from "@statewalker/shared-views";
 import { Explorer, transferFiles, type ExplorerHost } from "@statewalker/fsm-process.view.react";
 
-const client = new ClientStub("page").connect(explorerPort); // explorer.connect(actor, port) on the engine's side
+const client = new ClientStub("page").connect(connectExplorer(worker)); // serveExplorer in the Worker
 const host: ExplorerHost = {
   connectRun(run) {
-    const port = runViewsPort(run); // views.connect + serveFileTransfers on the engine's side
+    const port = connectViews(worker, run); // serveViews(self, views, actor, { files }) in the Worker
     const transfers = transferFiles(port);
     return { port, files: transfers.files, close: () => transfers.close() };
   },
@@ -42,8 +46,8 @@ const host: ExplorerHost = {
 - `Explorer` lays out the four surfaces; `explorerRegistry()` gives the registry (basic components
   and the panels) for apps that place the panels themselves (`explorerComponents`, `ViewsSurface`).
 - `StateChart` draws a chart with an active path on its own.
-- The engine's side must let a run's views listen before it starts the port for file transfers:
-  a port started earlier drops the client's hello.
+- The engine's side must let a run's views listen before it starts the port for file transfers
+  (a port started earlier drops the client's hello): `serveViews` with `files` does.
 
 ## Tests
 

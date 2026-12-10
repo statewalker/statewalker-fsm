@@ -2,14 +2,20 @@
 // (fsm-process.core, "The explorer"). Each reads its surface's data model and runs the surface's
 // actions through the client stub, as every A2UI action goes.
 
+import {
+  EXPLORER_ACTIONS as A,
+  EXPLORER_COMPONENTS,
+  type ExplorerModels,
+} from "@statewalker/fsm-process.core";
 import { ClientStub } from "@statewalker/shared-views";
 import { bindable, type ComponentProps, ViewsSurfaces } from "@statewalker/shared-views-react";
 import { useContext, useEffect, useState } from "react";
 import { ExplorerHostContext } from "./host.ts";
 import { StateChart } from "./state-chart.tsx";
 
-type Row = Record<string, unknown>;
-const rowsOf = (v: unknown): Row[] => (Array.isArray(v) ? (v as Row[]) : []);
+type Models = ExplorerModels;
+/** A list of the surface's data model (absent or not a list: none). */
+const listOf = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 const text = (v: unknown) => (v === undefined || v === null ? "" : String(v));
 const time = (v: unknown) => (typeof v === "number" ? new Date(v).toLocaleString() : "");
 
@@ -21,7 +27,7 @@ function runAction(p: ComponentProps, name: string, context: Record<string, unkn
 
 /** The processes the person may start, each with a Start button (action `choose`). */
 export function ProcessLibrary(p: ComponentProps) {
-  const processes = rowsOf(p.props.processes);
+  const processes = listOf<Models["library"]["processes"][number]>(p.props.processes);
   if (!processes.length) return <p className="fsm-empty">No process you may start.</p>;
   return (
     <ul className="fsm-processes">
@@ -30,7 +36,7 @@ export function ProcessLibrary(p: ComponentProps) {
           <strong>{text(proc.name)}</strong>{" "}
           <span className="fsm-version">v{text(proc.version)}</span>
           <p>{text(proc.description)}</p>
-          <button type="button" onClick={() => void runAction(p, "choose", { process: proc.name })}>
+          <button type="button" onClick={() => void runAction(p, A.choose, { process: proc.name })}>
             Start {text(proc.name)}
           </button>
         </li>
@@ -41,7 +47,7 @@ export function ProcessLibrary(p: ComponentProps) {
 
 /** The runs with their status and open requests; Open shows one (action `open`). */
 export function RunList(p: ComponentProps) {
-  const runs = rowsOf(p.props.runs);
+  const runs = listOf<Models["runs"]["runs"][number]>(p.props.runs);
   if (!runs.length) return <p className="fsm-empty">No runs yet.</p>;
   return (
     <table className="fsm-runs">
@@ -57,7 +63,7 @@ export function RunList(p: ComponentProps) {
       </thead>
       <tbody>
         {runs.map((run) => {
-          const requests = rowsOf(run.requests);
+          const requests = listOf<Models["runs"]["runs"][number]["requests"][number]>(run.requests);
           return (
             <tr
               key={text(run.run)}
@@ -83,7 +89,7 @@ export function RunList(p: ComponentProps) {
                 <button
                   type="button"
                   aria-label={`Open run ${text(run.run)}`}
-                  onClick={() => void runAction(p, "open", { run: run.run })}
+                  onClick={() => void runAction(p, A.open, { run: run.run })}
                 >
                   Open
                 </button>
@@ -118,9 +124,9 @@ function statesAlong(chart: ChartState | undefined, path: string[]): ChartState[
 /** One run: process-centred by default (where each instance stands and what it asks), with the
  * graph view (each process's chart, its active path highlighted) as the second view. */
 export function RunView(p: ComponentProps) {
-  const run = (p.props.run ?? {}) as Row;
-  const instances = rowsOf(p.props.instances);
-  const requests = rowsOf(p.props.requests);
+  const run = (p.props.run ?? {}) as Partial<Models["run"]["run"]>;
+  const instances = listOf<Models["run"]["instances"][number]>(p.props.instances);
+  const requests = listOf<Models["run"]["requests"][number]>(p.props.requests);
   const charts = (p.props.charts ?? {}) as Record<string, ChartState>;
   const [view, setView] = useState<"process" | "graph">("process");
   if (!run.run) return null;
@@ -135,7 +141,7 @@ export function RunView(p: ComponentProps) {
           {text(run.status)}
         </span>
         {live ? (
-          <button type="button" onClick={() => void runAction(p, "cancel")}>
+          <button type="button" onClick={() => void runAction(p, A.cancel)}>
             Cancel the run
           </button>
         ) : null}
@@ -162,7 +168,7 @@ export function RunView(p: ComponentProps) {
         <section className="fsm-process-view" role="tabpanel" aria-label="Process">
           {instances.map((instance) => {
             const chart = charts[text(instance.hash)];
-            const path = (instance.path as string[] | undefined) ?? [];
+            const path = instance.path ?? [];
             const depth = text(instance.instance).split(".").length - 1;
             return (
               <div
@@ -202,7 +208,7 @@ export function RunView(p: ComponentProps) {
                 </figcaption>
                 <StateChart
                   chart={chart as never}
-                  path={(instance.path as string[] | undefined) ?? []}
+                  path={instance.path ?? []}
                 />
               </figure>
             ) : null;
@@ -224,7 +230,7 @@ export function RunRequests({
 }: {
   run: string;
   live: boolean;
-  requests: Row[];
+  requests: Models["run"]["requests"];
 }) {
   const host = useContext(ExplorerHostContext);
   const [client, setClient] = useState<{ stub: ClientStub; files?: unknown }>();
@@ -262,30 +268,31 @@ export function RunRequests({
 const list = bindable({ type: "array" });
 const object = bindable({ type: "object" });
 
-/** The panels as catalog entries (their JSON schemas let web_core resolve their bindings). */
+/** The panels as catalog entries, by the contract's component names (their JSON schemas let
+ * web_core resolve their bindings). */
 export const explorerComponents = {
-  ProcessLibrary: {
+  [EXPLORER_COMPONENTS.library]: {
     render: ProcessLibrary,
     schema: {
       type: "object",
-      properties: { component: { const: "ProcessLibrary" }, processes: list },
+      properties: { component: { const: EXPLORER_COMPONENTS.library }, processes: list },
       required: ["component", "processes"],
     },
   },
-  RunList: {
+  [EXPLORER_COMPONENTS.runs]: {
     render: RunList,
     schema: {
       type: "object",
-      properties: { component: { const: "RunList" }, runs: list },
+      properties: { component: { const: EXPLORER_COMPONENTS.runs }, runs: list },
       required: ["component", "runs"],
     },
   },
-  RunView: {
+  [EXPLORER_COMPONENTS.run]: {
     render: RunView,
     schema: {
       type: "object",
       properties: {
-        component: { const: "RunView" },
+        component: { const: EXPLORER_COMPONENTS.run },
         run: object,
         instances: list,
         requests: list,

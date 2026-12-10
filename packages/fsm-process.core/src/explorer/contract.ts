@@ -1,0 +1,92 @@
+// The explorer's surface contract (decided on statewalker-root#667): the surfaces' ids, their
+// custom components, their actions and inputs, and the shapes of their data models. The engine's
+// projection (explorer.ts) and every renderer (fsm-process.view.react) import it from here; a
+// change to the contract is made in this file only.
+import type { RunInfo } from "../debug/index.ts";
+
+/** The surfaces' ids. */
+export const EXPLORER_SURFACES = {
+  library: "library",
+  start: "start",
+  runs: "runs",
+  run: "run",
+} as const;
+
+/** The custom catalog components the surfaces use (the Start form uses basic components only). */
+export const EXPLORER_COMPONENTS = {
+  library: "ProcessLibrary",
+  runs: "RunList",
+  run: "RunView",
+} as const;
+
+/** The actions, by surface. */
+export const EXPLORER_ACTIONS = {
+  /** On `library`, input {@link ChooseInput}: opens the process's Start form. */
+  choose: "choose",
+  /** On `start`, a submit: starts a run from the form's drafts and opens it. */
+  start: "start",
+  /** On `runs`, input {@link OpenInput}: shows one run. */
+  open: "open",
+  /** On `run`: cancels the run shown. */
+  cancel: "cancel",
+} as const;
+
+export type ChooseInput = { process: string };
+export type OpenInput = { run: string };
+
+/** Where the Start form holds a parameter's draft. */
+export const draftPath = (parameter: string) =>
+  `/draft/${parameter.replace(/~/g, "~0").replace(/\//g, "~1")}`;
+
+/** `library` `/processes`: a process the actor may start. */
+export type LibraryProcess = {
+  name: string;
+  /** Its newest definition hash. */
+  hash: string;
+  hashes: string[];
+  version: number;
+  description: string;
+};
+
+/** `start` `/process`: the process of the form. */
+export type StartProcess = Pick<LibraryProcess, "name" | "hash" | "version" | "description">;
+
+/** An open request of a run. */
+export type OpenRequest = {
+  instance: string;
+  state: string;
+  visit: number;
+  key: string;
+  kind: string;
+  message: string;
+  /** The id of its surface on the run's state views. */
+  surface: string;
+};
+
+/** `runs` `/runs`: a run the actor may read, with its open requests. */
+export type RunListEntry = RunInfo & { requests: OpenRequest[] };
+
+/** `run` `/instances`: an instance of the run shown. */
+export type RunInstance = {
+  instance: string;
+  process: string;
+  hash: string;
+  status: string;
+  /** Its active path, from its chart's own key down. */
+  path: string[];
+  parent?: { instance: string; state: string; visit: number };
+};
+
+/** The data models of the surfaces, by surface. */
+export type ExplorerModels = {
+  library: { processes: LibraryProcess[] };
+  start: { process: StartProcess; draft: Record<string, unknown> };
+  runs: { runs: RunListEntry[] };
+  run: {
+    run: RunInfo;
+    instances: RunInstance[];
+    requests: OpenRequest[];
+    /** Each process's chart (`process.fsm.json`), by definition hash. */
+    charts: Record<string, unknown>;
+  };
+};

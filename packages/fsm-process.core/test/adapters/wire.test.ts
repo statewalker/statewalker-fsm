@@ -1,6 +1,13 @@
 // serveViews / connectViews: the views requests between the page and the engine's Worker.
 import { describe, expect, it } from "vitest";
-import { connectViews, serveViews } from "../../src/adapters/wire/index.ts";
+import {
+  connectExplorer,
+  connectViews,
+  fileTransfersClient,
+  serveExplorer,
+  serveViews,
+} from "../../src/adapters/wire/index.ts";
+import type { Explorer } from "../../src/explorer/index.ts";
 import type { StateViews } from "../../src/hitl/index.ts";
 
 const me = { kind: "person" as const, id: "me" };
@@ -45,6 +52,72 @@ describe("serveViews and connectViews", () => {
     connectViews(page, "r2");
     await tick();
     expect(recorded.calls.map((c) => c.run)).toEqual(["r1"]);
+    worker.close();
+  });
+});
+
+describe("serveViews with files", () => {
+  it("serves the run's file transfers on the views port once its views listen", async () => {
+    const { port1: worker, port2: page } = new MessageChannel();
+    const opened: string[] = [];
+    const files = {
+      async openFile(run: string, uri: string) {
+        opened.push(`${run} ${uri}`);
+        const content = new TextEncoder().encode("hi");
+        return {
+          reference: { uri, name: "a.txt", size: 2, type: "text/plain", hash: "" },
+          content: (async function* () {
+            yield content;
+          })(),
+        };
+      },
+      async uploadFile() {
+        throw new Error("not here");
+      },
+    };
+    const views = {
+      async connect() {
+        await tick();
+        return () => {};
+      },
+      addressOf: () => undefined,
+    } as unknown as StateViews;
+    serveViews(worker, views, me, { files: files as never });
+    worker.start();
+    const port = connectViews(page, "r1");
+    const client = fileTransfersClient(port);
+    const { content } = await client.openFile("run:root/data/a.txt");
+    let text = "";
+    for await (const chunk of content) text += new TextDecoder().decode(chunk);
+    expect(text).toBe("hi");
+    expect(opened).toEqual(["r1 run:root/data/a.txt"]);
+    client.close();
+    worker.close();
+  });
+});
+
+describe("serveExplorer and connectExplorer", () => {
+  it("connects each explorer port the page sends, as the host's actor; stop ends them", async () => {
+    const { port1: worker, port2: page } = new MessageChannel();
+    const connected: unknown[] = [];
+    let stopped = 0;
+    const explorer = {
+      connect(actor: unknown, port: MessagePort) {
+        connected.push({ actor, port: port instanceof MessagePort });
+        return () => stopped++;
+      },
+    } as unknown as Explorer;
+    const stop = serveExplorer(worker, explorer, me);
+    worker.start();
+    connectExplorer(page);
+    page.postMessage({ "fsm-process": "views", run: "r1" });
+    await tick();
+    expect(connected).toEqual([{ actor: me, port: true }]);
+    stop();
+    expect(stopped).toBe(1);
+    connectExplorer(page);
+    await tick();
+    expect(connected).toHaveLength(1);
     worker.close();
   });
 });

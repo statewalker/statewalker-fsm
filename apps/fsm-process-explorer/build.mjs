@@ -1,8 +1,8 @@
-// Builds the explorer into dist/ (or `--outdir`): the sample library as library.json, the page
+// Builds the explorer into dist/ (or `--outdir`): the sample library's file (src/library-file.ts), the page
 // and the engine's Worker bundled by esbuild, every workspace and statewalker-shared package read
 // from its sources (the `source` export condition). `--serve [port]` then serves it on
 // localhost (OPFS and Web Locks need a secure context, which localhost is).
-import { cp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -30,9 +30,8 @@ export async function build({ outdir = join(here, "dist"), minify = false } = {}
     },
     logLevel: "error",
   });
-  const { libraryBundles } = await import(`${pathToFileURL(tool).href}?${Date.now()}`);
-  const bundles = await libraryBundles(join(here, "processes"));
-  await writeFile(join(outdir, "library.json"), JSON.stringify(bundles));
+  const { writeLibrary } = await import(`${pathToFileURL(tool).href}?${Date.now()}`);
+  await writeLibrary(join(here, "processes"), outdir);
 
   // The page and the engine's Worker.
   await esbuild.build({

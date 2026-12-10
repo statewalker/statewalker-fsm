@@ -10,8 +10,10 @@ published.
   run starts, history and state views, the engine API and the explorer (`createExplorer`). The
   sample library (`processes/`) is built at build time into `library.json` and published at start.
 - **The page** (`src/main.tsx`) renders `Explorer` from `@statewalker/fsm-process.view.react`:
-  the explorer's surfaces over one MessagePort (`{ "fsm-process": "explorer" }`), and each run's
-  state views and file transfers over another (`connectViews`). It reuses `fsm-viewer` and
+  the explorer's surfaces over one MessagePort (`connectExplorer` / `serveExplorer`), and each
+  run's state views and file transfers over another (`connectViews` / `serveViews` with `files`).
+  The Worker keeps the page's requests until its engine is ready (`src/buffered-source.ts`).
+- **The library file** (`library.json`) is written and read only by `src/library-file.ts`. It reuses `fsm-viewer` and
   `fsm-charts` through the graph view.
 
 ## Run it
@@ -28,7 +30,10 @@ sources (the `source` export condition); fsm-viewer's workspace dependencies com
 Playwright's Chromium (`pnpm exec playwright install chromium`). CI runs them in
 `.github/workflows/explorer-e2e.yml`.
 
-## End-to-end tests
+## Tests
+
+`test/units.test.ts`: the buffered source and the library file.
+
 
 `test/e2e.test.ts`, each test in its own browser context (its own OPFS): the library and a Start
 form (a required parameter refused, then an enum and a boolean); requests of every kind (questions

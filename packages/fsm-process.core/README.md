@@ -532,6 +532,13 @@ a publish, `close()` waits for reads in flight.
 | `runs` | `/runs`: `RunInfo` plus `requests` (the open ones: `instance`, `state`, `visit`, `key`, `kind`, `message`, `surface`) per run the actor may read, newest first (component `RunList`) | `open { run }` |
 | `run` | `/run` (`RunInfo`), `/instances` (`instance`, `process`, `hash`, `status`, `path`, `parent?`), `/requests`, `/charts` (each process's chart by hash) (component `RunView`) | `cancel` |
 
+The contract (surface ids, components, actions and their inputs, the data models' types,
+`draftPath`) has one definition, `explorer/contract.ts` (`EXPLORER_SURFACES`, `EXPLORER_COMPONENTS`,
+`EXPLORER_ACTIONS`, `ExplorerModels`): the projection and every renderer import it. In the browser,
+`serveExplorer(self, explorer, actor)` (Worker) and `connectExplorer(worker)` (page) carry the
+explorer's port, as `serveViews` / `connectViews` carry a run's views; `serveViews(self, views,
+actor, { files })` also serves the run's file transfers on each views port once its views listen.
+
 Subscribers write only the Start form's drafts. Requests are answered through the run's state views
 (`views.connect`), whose surface ids `/runs/…/requests/…/surface` names. `ProcessLibrary`,
 `RunList` and `RunView` are rendered by `@statewalker/fsm-process.view.react`.

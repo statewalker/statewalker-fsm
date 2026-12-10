@@ -33,6 +33,17 @@ import {
 import type { Actor, Engine, EngineEvents, JsonSchema, RequestProperty } from "../core/index.ts";
 import type { ActorApi, EngineApi, ProcessDefinition } from "../debug/index.ts";
 import { requestSurfaces } from "../views/index.ts";
+import {
+  EXPLORER_ACTIONS as A,
+  draftPath,
+  EXPLORER_COMPONENTS,
+  EXPLORER_SURFACES,
+  type LibraryProcess,
+  type OpenRequest,
+  type RunInstance,
+  type RunListEntry,
+  type StartProcess,
+} from "./contract.ts";
 
 export type ExplorerOptions = {
   api: EngineApi;
@@ -54,13 +65,6 @@ export type Explorer = {
 
 /** The writer id of the explorer's own writes. */
 const ENGINE = "engine";
-/** Ids of the explorer's surfaces. */
-export const EXPLORER_SURFACES = {
-  library: "library",
-  start: "start",
-  runs: "runs",
-  run: "run",
-} as const;
 
 /** The engine events after which what a connection shows may have changed. */
 const REFRESHING = [
@@ -94,7 +98,6 @@ class StartForm extends Projection {
 
 const LIST: FieldSchema = { type: "array" };
 const OBJECT: FieldSchema = { type: "object" };
-const pointer = (key: string) => key.replace(/~/g, "~0").replace(/\//g, "~1");
 
 /** Whether the request forms' drafts hold a parameter as it is (a scalar or an enum). */
 const isScalar = (p: JsonSchema) =>
@@ -116,7 +119,7 @@ function viewTypes(): Record<string, ViewType<Projection>> {
         ui.card("root", "body"),
         ui.column("body", ["title", "list"]),
         ui.text("title", "## Processes"),
-        { id: "list", component: "ProcessLibrary", processes: bind("/processes") },
+        { id: "list", component: EXPLORER_COMPONENTS.library, processes: bind("/processes") },
       ]),
     }),
     "explorer.runs": defineViewType<Projection>({
@@ -126,7 +129,7 @@ function viewTypes(): Record<string, ViewType<Projection>> {
         ui.card("root", "body"),
         ui.column("body", ["title", "list"]),
         ui.text("title", "## Runs"),
-        { id: "list", component: "RunList", runs: bind("/runs") },
+        { id: "list", component: EXPLORER_COMPONENTS.runs, runs: bind("/runs") },
       ]),
     }),
     "explorer.run": defineViewType<Projection>({
@@ -143,7 +146,7 @@ function viewTypes(): Record<string, ViewType<Projection>> {
           ui.card("root", "view"),
           {
             id: "view",
-            component: "RunView",
+            component: EXPLORER_COMPONENTS.run,
             run: bind("/run"),
             instances: bind("/instances"),
             requests: bind("/requests"),
@@ -161,16 +164,14 @@ function startType(type: string, form: StartForm): ViewType<Projection> {
     type,
     create: (id) => new StartForm(id),
     a2ui: {
-      fields: Object.fromEntries(
-        form.parameters.map(({ key, field }) => [`/draft/${pointer(key)}`, field]),
-      ),
+      fields: Object.fromEntries(form.parameters.map(({ key, field }) => [draftPath(key), field])),
       data: (f) => ({
         process: {
           name: f.definition.name,
           hash: f.definition.hash,
           version: f.definition.version,
           description: f.definition.description,
-        },
+        } satisfies StartProcess,
       }),
       components: (f) => startComponents(f),
     },
@@ -185,7 +186,7 @@ function startComponents(form: StartForm): A2uiComponent[] {
   const inputs: A2uiComponent[] = [];
   for (const { key, property, json } of form.parameters) {
     const id = ui.id(`input_${key}`);
-    const path = `/draft/${pointer(key)}`;
+    const path = draftPath(key);
     const label = property.title ?? key;
     ids.push(id);
     if (json) {
@@ -229,8 +230,8 @@ function startComponents(form: StartForm): A2uiComponent[] {
     ui.text("heading", `## Start ${definition.name}`),
     ui.text("description", definition.description),
     ...inputs,
-    ...ui.button("start", "Start", "start", { primary: true }),
-    ui.notice("startError", "/meta/actions/start/error"),
+    ...ui.button("start", "Start", A.start, { primary: true }),
+    ui.notice("startError", `/meta/actions/${A.start}/error`),
   ];
 }
 
@@ -284,16 +285,16 @@ class Connection {
     const library = new Projection(EXPLORER_SURFACES.library);
     library.type = "explorer.library";
     library.project("processes", LIST, []);
-    library.defineAction("choose", "Choose");
+    library.defineAction(A.choose, "Choose");
     const runs = new Projection(EXPLORER_SURFACES.runs);
     runs.type = "explorer.runs";
     runs.project("runs", LIST, []);
-    runs.defineAction("open", "Open");
+    runs.defineAction(A.open, "Open");
     this.hub.publish(library);
     this.hub.publish(runs);
-    this.handle("explorer.library", "choose", ({ input }) => this.choose(input));
-    this.handle("explorer.runs", "open", ({ input }) => this.open(input));
-    this.handle("explorer.run", "cancel", ({ input }) => this.cancel(input));
+    this.handle("explorer.library", A.choose, ({ input }) => this.choose(input));
+    this.handle("explorer.runs", A.open, ({ input }) => this.open(input));
+    this.handle("explorer.run", A.cancel, ({ input }) => this.cancel(input));
   }
 
   private handle(type: string, action: string, run: ActionHandler) {
@@ -334,7 +335,7 @@ class Connection {
   }
 
   private async read() {
-    const processes = [];
+    const processes: LibraryProcess[] = [];
     for (const entry of await this.api.processes()) {
       const newest = entry.hashes[entry.hashes.length - 1];
       const def = await this.api.definition(newest).catch(() => undefined);
@@ -349,7 +350,7 @@ class Connection {
     }
     this.write(EXPLORER_SURFACES.library, "processes", processes);
 
-    const runs = [];
+    const runs: RunListEntry[] = [];
     for (const info of await this.api.runs()) {
       const requests = info.live ? await this.requests(info.run) : [];
       runs.push({ ...info, requests });
@@ -360,7 +361,7 @@ class Connection {
   }
 
   /** A live run's open requests. */
-  private async requests(run: string) {
+  private async requests(run: string): Promise<OpenRequest[]> {
     const items = await this.api.stateData(run).catch(() => []);
     return items.flatMap(({ instance, record }) =>
       record.type === "request" && record.request.status === "open"
@@ -381,14 +382,16 @@ class Connection {
 
   private async readRun(run: string) {
     const info = await this.api.run(run);
-    const instances = (await this.api.instances(run)).map((s) => ({
-      instance: s.instance,
-      process: s.process,
-      hash: s.hash,
-      status: s.status,
-      path: s.machine.path,
-      ...(s.parent ? { parent: s.parent } : {}),
-    }));
+    const instances = (await this.api.instances(run)).map(
+      (s): RunInstance => ({
+        instance: s.instance,
+        process: s.process,
+        hash: s.hash,
+        status: s.status,
+        path: s.machine.path,
+        ...(s.parent ? { parent: s.parent } : {}),
+      }),
+    );
     for (const hash of new Set(instances.map((i) => i.hash))) {
       if (this.charts.has(hash)) continue;
       const def = await this.api.definition(hash, { run }).catch(() => undefined);
@@ -429,10 +432,10 @@ class Connection {
       form.defineDraft(field, schema, initial, required.has(key));
       form.parameters.push({ key, property, field, json });
     }
-    form.defineAction("start", "Start", { submit: true });
+    form.defineAction(A.start, "Start", { submit: true });
     form.type = `explorer.start/${definition.hash}`;
     this.types[form.type] ??= startType(form.type, form);
-    this.handle(form.type, "start", ({ object }) => this.start(object as StartForm));
+    this.handle(form.type, A.start, ({ object }) => this.start(object as StartForm));
     this.hub.remove(form.id);
     this.hub.publish(form);
     return undefined;
@@ -459,7 +462,7 @@ class Connection {
       view.project("instances", LIST, []);
       view.project("requests", LIST, []);
       view.project("charts", OBJECT, {});
-      view.defineAction("cancel", "Cancel the run");
+      view.defineAction(A.cancel, "Cancel the run");
       this.hub.publish(view);
     }
     await this.readRun(run);

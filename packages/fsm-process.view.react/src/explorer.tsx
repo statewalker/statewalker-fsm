@@ -1,5 +1,6 @@
 // The explorer: the library with its Start form, the runs, and one run, each a surface of the
 // engine's explorer connection rendered by the panels registered with shared-views-react.
+import { EXPLORER_SURFACES } from "@statewalker/fsm-process.core";
 import type { ClientStub } from "@statewalker/shared-views";
 import {
   type ComponentRegistry,
@@ -31,14 +32,14 @@ export function Explorer({ client, host, registry }: ExplorerProps) {
     <ExplorerHostContext.Provider value={host}>
       <div className="fsm-explorer">
         <aside className="fsm-explorer-library" aria-label="Library">
-          <ViewsSurface mirror={mirror} surfaceId="library" />
-          <ViewsSurface mirror={mirror} surfaceId="start" />
+          <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.library} />
+          <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.start} />
         </aside>
         <section className="fsm-explorer-runs" aria-label="Runs">
-          <ViewsSurface mirror={mirror} surfaceId="runs" />
+          <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.runs} />
         </section>
         <main className="fsm-explorer-run" aria-label="Run">
-          <ViewsSurface mirror={mirror} surfaceId="run" />
+          <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.run} />
         </main>
       </div>
     </ExplorerHostContext.Provider>
