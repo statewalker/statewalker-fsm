@@ -1,0 +1,46 @@
+// The events of the engine's bus. Each is emitted, and awaited, as it happens: a listener (the
+// history writer) has handled it before the run moves on.
+import type { Actor } from "./ports.ts";
+
+export type EngineEvents = {
+  /** An instance started (the root instance of a new run). */
+  "instance.started": {
+    run: string;
+    instance: string;
+    process: string;
+    hash: string;
+    variables: Record<string, unknown>;
+    actor: Actor;
+  };
+  /** The gate committed an event: the instance moved from one active path to another. */
+  step: {
+    run: string;
+    instance: string;
+    /** Numbered from the start of the run. */
+    step: number;
+    event: string;
+    facts?: Record<string, unknown>;
+    /** `trigger`: proposed by a trigger; `check`: a failed step check; `forced`: by an actor. */
+    source: "trigger" | "check" | "forced";
+    from: string[];
+    to: string[];
+    actor?: Actor;
+  };
+  /** An instance ended. */
+  "instance.ended": {
+    run: string;
+    instance: string;
+    status: "completed" | "failed";
+    event: string;
+  };
+  /** A proposal was dropped: its visit had ended, or the instance had. */
+  "proposal.dropped": { run: string; instance: string; event: string; reason: string };
+  /** A line a state handler or trigger logged. */
+  log: {
+    run: string;
+    instance: string;
+    state: string[];
+    message: string;
+    data?: Record<string, unknown>;
+  };
+};

@@ -1,7 +1,9 @@
 // The Vitest wrapper of the runner-neutral conformance suite: every scenario becomes a test.
 import { readFileSync } from "node:fs";
+import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import { type Scenario, scenarios } from "../src/conformance/index.ts";
+import { filesRunStore } from "../src/core/index.ts";
 import { nodeBundler } from "../src/node/index.ts";
 
 describe("conformance suite", () => {
@@ -17,6 +19,8 @@ describe("conformance suite", () => {
   });
 
   for (const scenario of scenarios) {
-    it(scenario.name, () => scenario.run({ bundler: nodeBundler() }));
+    it(scenario.name, () =>
+      scenario.run({ bundler: nodeBundler(), runStore: () => filesRunStore(new MemFilesApi()) }),
+    );
   }
 });

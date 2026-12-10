@@ -1,0 +1,184 @@
+import { readText } from "@statewalker/webrun-files";
+import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { describe, expect, it } from "vitest";
+import { filesRunStore, manualClock } from "../../src/core/index.ts";
+import { createHistory, createStamper, type HistoryEntry } from "../../src/history/index.ts";
+
+const actor = { kind: "person" as const, id: "me" };
+
+function steps(stamp: () => string, count: number, first = 1): HistoryEntry[] {
+  return Array.from({ length: count }, (_, i) => ({
+    stamp: stamp(),
+    type: "step" as const,
+    instance: "root",
+    step: first + i,
+    event: "next",
+    source: "trigger" as const,
+    from: ["P", "A"],
+    to: ["P", "A"],
+  }));
+}
+
+async function collect(iterable: AsyncIterable<HistoryEntry>): Promise<HistoryEntry[]> {
+  const out: HistoryEntry[] = [];
+  for await (const entry of iterable) out.push(entry);
+  return out;
+}
+
+function setup(options: { chunkEntries?: number; chunkBytes?: number } = {}) {
+  const files = new MemFilesApi();
+  const history = createHistory(filesRunStore(files), options);
+  const stamp = createStamper(manualClock(Date.UTC(2026, 0, 1)));
+  return { files, history, stamp };
+}
+
+describe("history log", () => {
+  it("appends each entry to the current chunk at once, as JSONL named by its first stamp", async () => {
+    const { files, history, stamp } = setup();
+    const writer = history.writer("r1", "root");
+    const [a, b] = steps(stamp, 2);
+    await writer.append(a);
+    const chunk = `/r1/root/log/${a.stamp}.jsonl`;
+    const read = () => readText(files, chunk);
+    expect(await read()).toBe(`${JSON.stringify(a)}\n`);
+    await writer.append(b);
+    expect(await read()).toBe(`${JSON.stringify(a)}\n${JSON.stringify(b)}\n`);
+  });
+
+  it("starts a new chunk at the entry limit and reads across chunks in order", async () => {
+    const { files, history, stamp } = setup({ chunkEntries: 3 });
+    const all = steps(stamp, 7);
+    await history.writer("r1", "root").consume(
+      (async function* () {
+        yield* all;
+      })(),
+    );
+    const names: string[] = [];
+    for await (const f of files.list("/r1/root/log")) names.push(f.name);
+    expect(names).toEqual([all[0], all[3], all[6]].map((e) => `${e.stamp}.jsonl`));
+    expect(await collect(history.entries("r1", "root"))).toEqual(all);
+  });
+
+  it("starts a new chunk at the byte limit", async () => {
+    const { files, history, stamp } = setup({ chunkBytes: 300 });
+    const writer = history.writer("r1", "root");
+    for (const entry of steps(stamp, 5)) await writer.append(entry);
+    const names: string[] = [];
+    for await (const f of files.list("/r1/root/log")) names.push(f.name);
+    expect(names.length).toBeGreaterThan(1);
+    expect((await collect(history.entries("r1", "root"))).length).toBe(5);
+  });
+
+  it("continues right after `since`, also from the middle of a chunk", async () => {
+    const { history, stamp } = setup({ chunkEntries: 2 });
+    const all = steps(stamp, 5);
+    await history.writer("r1", "root").consume(
+      (async function* () {
+        yield* all;
+      })(),
+    );
+    expect(await collect(history.entries("r1", "root", all[2].stamp))).toEqual(all.slice(3));
+    expect(await collect(history.entries("r1", "root", all[1].stamp))).toEqual(all.slice(2));
+    expect(await collect(history.entries("r1", "root", all[4].stamp))).toEqual([]);
+  });
+
+  it("follows a live instance until its end entry", async () => {
+    const { history, stamp } = setup({ chunkEntries: 2 });
+    const writer = history.writer("r1", "root");
+    const [a, b, c] = steps(stamp, 3);
+    await writer.append(a);
+    const followed = collect(history.entries("r1", "root", undefined, { follow: true }));
+    await writer.append(b);
+    await writer.append(c);
+    const end: HistoryEntry = {
+      stamp: stamp(),
+      type: "end",
+      instance: "root",
+      status: "completed",
+      event: "next",
+    };
+    await writer.append(end);
+    expect(await followed).toEqual([a, b, c, end]);
+  });
+
+  it("stops following when the signal aborts", async () => {
+    const { history, stamp } = setup();
+    const writer = history.writer("r1", "root");
+    const [a] = steps(stamp, 1);
+    await writer.append({
+      stamp: a.stamp,
+      type: "start",
+      instance: "root",
+      process: "P",
+      hash: "h",
+      variables: {},
+      actor,
+    });
+    const controller = new AbortController();
+    const followed = collect(
+      history.entries("r1", "root", undefined, { follow: true, signal: controller.signal }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    controller.abort();
+    expect((await followed).map((e) => e.type)).toEqual(["start"]);
+  });
+
+  it("appends through the run store's append when it has one, instead of rewriting", async () => {
+    const files = new MemFilesApi();
+    const calls: string[] = [];
+    const store = {
+      files: {
+        ...files,
+        read: files.read.bind(files),
+        list: files.list.bind(files),
+        exists: files.exists.bind(files),
+        remove: files.remove.bind(files),
+        write: async (path: string, content: Iterable<Uint8Array>) => {
+          calls.push(`write ${path}`);
+          await files.write(path, content);
+        },
+      },
+      async append(path: string, bytes: Uint8Array) {
+        calls.push(`append ${path}`);
+        const old = (await files.exists(path)) ? await readText(files, path) : "";
+        await files.write(path, [new TextEncoder().encode(old + new TextDecoder().decode(bytes))]);
+      },
+    };
+    const history = createHistory(store);
+    const stamp = createStamper(manualClock(Date.UTC(2026, 0, 1)));
+    const all = steps(stamp, 3);
+    const writer = history.writer("r1", "root");
+    for (const entry of all) await writer.append(entry);
+    const chunk = `/r1/root/log/${all[0].stamp}.jsonl`;
+    expect(calls).toEqual([`append ${chunk}`, `append ${chunk}`, `append ${chunk}`]);
+    expect(await collect(history.entries("r1", "root"))).toEqual(all);
+  });
+
+  it("does not read a line that is still being appended", async () => {
+    const { files, history, stamp } = setup();
+    const [a, b] = steps(stamp, 2);
+    const half = JSON.stringify(b).slice(0, 20);
+    await files.write(`/r1/root/log/${a.stamp}.jsonl`, [
+      new TextEncoder().encode(`${JSON.stringify(a)}\n${half}`),
+    ]);
+    expect(await collect(history.entries("r1", "root"))).toEqual([a]);
+  });
+
+  it("returns at once when following from the stamp of an instance's end entry", async () => {
+    const { history, stamp } = setup();
+    const writer = history.writer("r1", "root");
+    const end: HistoryEntry = {
+      stamp: stamp(),
+      type: "end",
+      instance: "root",
+      status: "completed",
+      event: "done",
+    };
+    await writer.append(end);
+    const signal = AbortSignal.timeout(1000);
+    expect(
+      await collect(history.entries("r1", "root", end.stamp, { follow: true, signal })),
+    ).toEqual([]);
+    expect(signal.aborted).toBe(false);
+  });
+});

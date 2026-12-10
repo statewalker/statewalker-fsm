@@ -4,22 +4,23 @@ The FSM process engine: it builds and runs **processes** written as folders of a
 library**. Specified in
 [statewalker-root#650](https://github.com/statewalker/statewalker-root/issues/650); terms are those
 of statewalker-fsm's `GLOSSARY.md` (on the `protos` branch). The package is **private** until the
-engine's first release; what it holds so far is the `definitions` module and the package's
-foundations.
+engine's first release. What it holds so far: the `definitions` module (build and load), and
+`core` and `history` running a code-only process to its end.
 
 ## Entries
 
 | Entry | Holds | Runs on |
 |---|---|---|
-| `@statewalker/fsm-process.core` | the portable engine (today: `definitions`) | every runtime, no `node:` imports |
+| `@statewalker/fsm-process.core` | the portable engine and its portable adapters | every runtime, no `node:` imports |
 | `@statewalker/fsm-process.core/node` | `nodeBundler()` (native esbuild), `readLibrary(dir)` | Node |
-| `@statewalker/fsm-process.core/conformance` | `scenarios`: runner-neutral engine scenarios | every runtime; no test framework |
+| `@statewalker/fsm-process.core/conformance` | `scenarios` (engine scenarios) and one port suite per port | every runtime; no test framework |
 
 A host runs the conformance suite with its own runner, passing its ports:
 
 ```ts
 import { scenarios } from "@statewalker/fsm-process.core/conformance";
-for (const s of scenarios) test(s.name, () => s.run({ bundler }));
+for (const s of scenarios) test(s.name, () => s.run({ bundler, runStore: () => myRunStore() }));
+// and each adapter against its port's suite: clockSuite, accessPolicySuite, processLoaderSuite, runStoreSuite
 ```
 
 ## Modules
@@ -83,3 +84,63 @@ and `scripted`. The **definition hash** is the SHA-256 of the canonical JSON of 
 (without `hash` and `provenance`), chart, prompts and module: it changes when any definition file
 changes and not otherwise. `loadBundle` checks only a known bundle format, that the chart parses
 and that the hash matches.
+
+## Run a process
+
+```ts
+import {
+  createEngine, createHistory, filesRunStore, importLoader, manualClock, singleUserPolicy,
+} from "@statewalker/fsm-process.core";
+import { MemFilesApi } from "@statewalker/webrun-files-mem";
+
+const runStore = filesRunStore(new MemFilesApi()); // any FilesApi
+const history = createHistory(runStore);
+const engine = createEngine({
+  runStore,
+  clock: manualClock(Date.now()),
+  loader: importLoader(async (hash) => bundlesByHash.get(hash)),
+  policy: singleUserPolicy(me),
+  extensions: [history.extension],
+});
+const run = await engine.start({ process: hash, actor: me, parameters: { doc: "x" } });
+const { status } = await run.finished; // "completed" | "failed"
+for await (const entry of history.entries(run.id, "root")) console.log(entry);
+```
+
+**Ports.** The engine refuses to start without its four required ports: the **run store** (a
+FilesApi, with an optional `append` that log chunks use when present), the **clock** (`now()`,
+one `setAlarm(at)`), the **process loader** (a bundle by its definition hash: `importLoader`
+imports its module through a `data:` URL) and the **access policy** (`can`, `hasRole`; standalone
+use selects `singleUserPolicy()` explicitly). Portable adapters: `filesRunStore`, `manualClock`,
+`importLoader`, `singleUserPolicy`.
+
+**Core.** Entering a state starts a **visit**: every layer's handler named after the state, then,
+for a leaf, its **trigger**. A visit runs detached from the state machine (`@statewalker/fsm`'s
+`FsmProcess`), so a long handler never blocks a commit; its `signal` aborts when the state exits
+and a returned cleanup runs. Triggers are generators (`yield "done"`, `yield { event, facts }`) or
+functions calling `ctx.propose(…)`. Every proposal goes through the **gate**, which commits one at
+a time; `run.control` holds, releases, steps and forces (a forced event records its actor). A
+proposal of a visit that has ended, or a second one of the same visit, is dropped.
+
+**Step checks** are always on. A leaf's required inputs must exist on entry; at commit, the event
+must be declared by the leaf or an ancestor and lead somewhere, and every declared output (not
+`required: false`) must have changed during the visit. A handler or trigger that throws fails too.
+A failed check commits the engine event `failed` with facts `{ check, message, proposed? }`; the
+chart routes it like any event (`["*", "failed", "Failed"]`). An instance that ends on `failed`
+ends `failed`.
+
+**State context** (`StateContext`, also `TriggerContext`): `state` (key, path, description,
+outcome, inputs, outputs, events), `visit`, `files` (the instance's own files), `variables`,
+`signal`, `propose`, `log`, `now`. It never exposes the run or the engine.
+
+**Event bus.** `engine.bus` (typed `EngineEvents`: `instance.started`, `step`, `instance.ended`,
+`proposal.dropped`, `log`) is the only extension point besides layers. `emit` awaits every
+listener, so the history is written before the run moves on.
+
+**History.** `createHistory(runStore).extension` writes each instance's `start`, `step` and `end`
+entries, stamped (`20261210T081608123Z-000000`: the UTC time and a counter, unique and ordered
+across the run), as JSONL to log chunks `/<run>/<instance>/log/<first stamp>.jsonl`, appending
+each at once. A chunk closes at 1 MiB or 10,000 entries. `entries(run, instance, since?, { follow,
+signal })` reads across chunks, continues right after `since`, and follows a live instance until
+its `end` entry.
+

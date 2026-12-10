@@ -1,3 +1,10 @@
-// Core: the gate, step checks, the state context, the event bus and the ports. Depends only on @statewalker/fsm; no I/O of its own.
-// Filled by later tickets of the spec statewalker/statewalker-root#650; see modules.json for what it may import.
-export {};
+// Core: the gate, step checks, the state context, the event bus and the ports. Depends only on
+// @statewalker/fsm and definitions; no I/O of its own (it reaches storage only through ports).
+export * from "./adapters.ts";
+export * from "./bus.ts";
+export type * from "./context.ts";
+export * from "./engine.ts";
+export type * from "./events.ts";
+export { Gate, type GateTarget, type HeldProposal, type PendingProposal } from "./gate.ts";
+export { type CommittedStep, FAILED, type InstanceEnd, type StepCheck } from "./instance.ts";
+export * from "./ports.ts";
