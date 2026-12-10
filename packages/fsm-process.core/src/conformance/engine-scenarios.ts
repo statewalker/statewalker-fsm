@@ -61,6 +61,11 @@ export async function setup(
     jobs?: Record<string, JobExecutor>;
     /** Whether the engines hold only the hot set of a run (the engine's default: true). */
     hotSet?: boolean;
+    /**
+     * Wraps the run store each engine of the scenario sees (the replay's copies too), e.g. to make
+     * some of its writes fail. The scenario's own `runStore` stays the host's.
+     */
+    store?: (store: RunStore) => RunStore;
   } = {},
 ): Promise<Setup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
@@ -71,11 +76,12 @@ export async function setup(
   const clock = manualClock(START);
   const loader = host.loader?.(byHash) ?? importLoader(async (hash) => byHash.get(hash));
   const engines = (
-    runStore: RunStore,
+    given: RunStore,
     clock: Clock,
     jobs = options.jobs,
     wrap: (loader: ProcessLoader) => ProcessLoader = (l) => l,
   ) => {
+    const runStore = options.store?.(given) ?? given;
     const history = createHistory(runStore, { vcs: webrunVcs({ reflog: false }) });
     const views = options.views ? createStateViews({ surfaces: requestSurfaces }) : undefined;
     const engine = createEngine({
