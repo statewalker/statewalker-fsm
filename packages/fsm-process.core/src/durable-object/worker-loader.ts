@@ -58,6 +58,15 @@ export type WorkerLoaderProcessLoaderOptions = {
   globalOutbound?: unknown;
 };
 
+/**
+ * PROTOTYPE (statewalker-fsm#107, candidate b): how a call that waits on an open request or a
+ * child's end behaves. `mode: "park"`: the host answers `{ parked }` at once, the loaded call
+ * returns, and the engine waits locally; then it continues the loaded call (while it still holds
+ * its session, for `holdMs`) or runs the trigger again (replay). `mode: "hold"`: as before.
+ */
+export const PARK_CONFIG = { mode: "park" as "park" | "hold", holdMs: 0, graceMs: 20, noAbort: true };
+export const PARK_METRICS = { runs: 0, parks: 0, resumes: 0, reruns: 0, skippedYields: 0 };
+
 /** The shim's names for the module's exports. */
 type Description = { triggers: string[]; handlers: Record<string, string[]> };
 
@@ -105,8 +114,29 @@ function applyDiff(variables: Record<string, unknown>, diff: VariablesDiff) {
 }
 
 /** The host a call's shim reaches the engine's context through. */
-function hostOf(ctx: StateContext) {
+const PARKED = Symbol("parked");
+function hostOf(ctx: StateContext, spawned: Child[] = []) {
   const children = new Map<string, Child>();
+  let spawnCall = 0;
+  let parkedOn: Promise<unknown> | undefined;
+  // Answers at once when `p` settles within the grace time; else parks on it.
+  const park = async (p: Promise<unknown>) => {
+    const settled = p.then(
+      (value) => ({ value }),
+      (error) => ({ error }),
+    );
+    settled.catch(() => {});
+    const r = await Promise.race([
+      settled,
+      new Promise<undefined>((r) => setTimeout(() => r(undefined), PARK_CONFIG.graceMs)),
+    ]);
+    if (!r) {
+      parkedOn = p;
+      return PARKED;
+    }
+    if ("error" in r) throw r.error;
+    return r.value;
+  };
   const apply = (diff: VariablesDiff) => applyDiff(ctx.variables, diff);
   const calls: Record<string, (...args: never[]) => unknown> = {
     propose: (p: Parameters<StateContext["propose"]>[0]) => ctx.propose(p),
@@ -120,7 +150,10 @@ function hostOf(ctx: StateContext) {
     "shared.write": (path: string, content: string, options?: { version?: string }) =>
       ctx.shared.write(path, content, options),
     spawn: async (process: string, parameters?: Record<string, unknown>, item?: unknown) => {
-      const child = await ctx.spawn(process, parameters, item);
+      // A re-run of the call within the same visit gets back the children it spawned, call by
+      // call (the engine counts a visit's spawns; only a restored visit starts again from 0).
+      const n = spawnCall++;
+      const child = spawned[n] ?? (spawned[n] = await ctx.spawn(process, parameters, item));
       children.set(child.instance, child);
       return { instance: child.instance, process: child.process };
     },
@@ -130,11 +163,19 @@ function hostOf(ctx: StateContext) {
       return child.finished;
     },
     ask: (id: string, overrides?: Parameters<StateContext["ask"]>[1]) => ctx.ask(id, overrides),
+    "ask.park": (id: string, overrides?: Parameters<StateContext["ask"]>[1]) =>
+      park(ctx.ask(id, overrides)),
+    "childFinished.park": (instance: string) => {
+      const child = children.get(instance);
+      if (!child) throw new Error(`no child ${instance} spawned by this call`);
+      return park(child.finished);
+    },
     action: (name: string, options?: Parameters<StateContext["action"]>[1]) =>
       ctx.action(name, options),
   };
   return {
     apply,
+    parkedOn: () => parkedOn,
     host: {
       /**
        * Every call carries the variables' diff since the shim's last call. It answers
@@ -146,7 +187,9 @@ function hostOf(ctx: StateContext) {
         try {
           const fn = calls[name];
           if (!fn) throw new Error(`unknown context call ${name}`);
-          return { value: await (fn as (...a: unknown[]) => unknown)(...args) };
+          const value = await (fn as (...a: unknown[]) => unknown)(...args);
+          if (value === PARKED) return { parked: true };
+          return { value };
         } catch (error) {
           return { error: errorData(error) };
         }
@@ -187,54 +230,143 @@ function describeContext(ctx: StateContext) {
     item: ctx.item,
     variables: ctx.variables,
     now: ctx.now(),
+    noAbort: PARK_CONFIG.noAbort,
   };
+}
+
+type Stage = {
+  vars?: VariablesDiff;
+  parked?: boolean;
+  done?: boolean;
+  value?: unknown;
+  cleanup?: FunctionStub<() => Promise<VariablesDiff>>;
+  session?: Session;
+};
+type Session = {
+  next(): Promise<Stage>;
+  abort(): Promise<void>;
+  resume(outcome: { value?: unknown; error?: Record<string, unknown> }): Promise<Stage>;
+  return(): Promise<{ vars?: VariablesDiff }>;
+  [Symbol.dispose]?(): void;
+};
+
+/**
+ * Runs a trigger or handler in the loaded worker, yielding its proposals; returns its cleanup.
+ * A call parked on an open request ends: the engine waits for the answer here (no RPC in
+ * flight, no stub held unless `holdMs`), then continues the held session or runs the call again,
+ * skipping the proposals already yielded (replay).
+ */
+async function* drive(
+  entry: Entrypoint,
+  kind: "trigger" | "handler",
+  layer: string | null,
+  key: string,
+  ctx: StateContext,
+): AsyncGenerator<unknown, Stage["cleanup"]> {
+  let delivered = 0;
+  const spawned: Child[] = [];
+  for (let attempt = 0; ; attempt++) {
+    const { apply, host, parkedOn } = hostOf(ctx, spawned);
+    PARK_METRICS.runs++;
+    if (attempt) PARK_METRICS.reruns++;
+    let stage = (await entry.run(kind, layer, key, describeContext(ctx), host)) as Stage;
+    let session = stage.session;
+    const onAbort = () => void session?.abort().catch(() => {});
+    ctx.signal.addEventListener("abort", onAbort, { once: true });
+    let skip = delivered;
+    let finished = false;
+    try {
+      for (;;) {
+        apply(stage.vars);
+        if (stage.parked) {
+          PARK_METRICS.parks++;
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          if (!PARK_CONFIG.holdMs) {
+            dispose(session);
+            session = undefined;
+          } else {
+            timer = setTimeout(() => {
+              dispose(session);
+              session = undefined;
+            }, PARK_CONFIG.holdMs);
+          }
+          const waited = parkedOn() as Promise<unknown>;
+          const outcome = await new Promise<
+            { value?: unknown; error?: Record<string, unknown> } | undefined
+          >((resolve) => {
+            waited.then(
+              (value) => resolve({ value }),
+              (error) => resolve({ error: errorData(error) }),
+            );
+            if (ctx.signal.aborted) resolve(undefined);
+            ctx.signal.addEventListener("abort", () => resolve(undefined), { once: true });
+          });
+          if (timer) clearTimeout(timer);
+          if (!outcome) return undefined; // The visit ended while parked.
+          if (session) {
+            PARK_METRICS.resumes++;
+            stage = await session.resume(outcome);
+            continue;
+          }
+          break; // Run it again.
+        }
+        if (stage.done) {
+          finished = true;
+          if (stage.value !== undefined && skip <= 0) yield stage.value;
+          return stage.cleanup;
+        }
+        if (skip > 0) {
+          skip--;
+          PARK_METRICS.skippedYields++;
+        } else {
+          delivered++;
+          yield stage.value;
+        }
+        stage = await (session as Session).next();
+      }
+    } finally {
+      if (session && !finished && !stage.parked) {
+        try {
+          apply((await session.return()).vars);
+        } catch {
+          // The loaded worker is gone: nothing to stop.
+        }
+      }
+      ctx.signal.removeEventListener("abort", onAbort);
+      dispose(session);
+    }
+  }
 }
 
 function moduleOf(entry: Entrypoint, description: Description): ProcessModule {
   const trigger =
     (key: string): Trigger =>
-    (ctx) => {
-      const { apply, host } = hostOf(ctx);
-      const call = entry.run("trigger", null, key, describeContext(ctx), host);
-      // Always an async iterable to the engine: it pulls the remote generator, and stops it.
-      return {
-        async *[Symbol.asyncIterator]() {
-          const result = await call;
-          apply(result.vars);
-          const iter = result.iter;
-          if (!iter) {
-            if (result.value) yield result.value as string;
-            return;
-          }
-          try {
-            for (;;) {
-              const next = await iter.next();
-              apply(next.vars);
-              if (next.done) return;
-              yield next.value as string;
-            }
-          } finally {
-            try {
-              apply((await iter.return()).vars);
-            } catch {
-              // The loaded worker is gone: nothing to stop.
-            }
-            dispose(iter);
-          }
-        },
-      };
-    };
+    (ctx) => ({
+      [Symbol.asyncIterator]: () => {
+        const it = drive(entry, "trigger", null, key, ctx);
+        return {
+          async next() {
+            const r = await it.next();
+            return r.done ? { done: true, value: undefined } : { done: false, value: r.value as string };
+          },
+          async return() {
+            await it.return(undefined);
+            return { done: true, value: undefined };
+          },
+        };
+      },
+    });
   const handler =
     (layer: string, key: string): StateHandler =>
     async (ctx) => {
-      const { apply, host } = hostOf(ctx);
-      const result = await entry.run("handler", layer, key, describeContext(ctx), host);
-      apply(result.vars);
-      const cleanup = result.cleanup;
+      const it = drive(entry, "handler", layer, key, ctx);
+      let r = await it.next();
+      while (!r.done) r = await it.next();
+      const cleanup = r.value;
       if (!cleanup) return;
       return async () => {
         try {
-          apply(await cleanup());
+          applyDiff(ctx.variables, await cleanup());
         } finally {
           dispose(cleanup);
         }
@@ -336,28 +468,21 @@ function differ(vars) {
   };
 }
 
-class RemoteIterator extends RpcTarget {
-  constructor(it, flush, diff, done) {
+const PARK = Symbol("park");
+class Session extends RpcTarget {
+  constructor(advance, settle, stop, release, abortNow) {
     super();
-    this.it = it;
-    this.flush = flush;
-    this.diff = diff;
-    this.done = done;
+    this.abortNow = abortNow;
+    this.advance = advance;
+    this.settle = settle;
+    this.stop = stop;
+    this.release = release;
   }
-  async next() {
-    const r = await this.it.next();
-    await this.flush();
-    return { done: !!r.done, value: r.value, vars: this.diff() };
-  }
-  async return() {
-    try {
-      await this.it.return?.();
-      await this.flush();
-      return { vars: this.diff() };
-    } finally {
-      this.done();
-    }
-  }
+  next() { return this.advance(); }
+  abort() { this.abortNow(); }
+  resume(outcome) { this.settle(outcome); return this.advance(); }
+  async return() { try { return await this.stop(); } finally { this.release(); } }
+  [Symbol.dispose]() { this.release(); }
 }
 
 export default class extends WorkerEntrypoint {
@@ -395,6 +520,30 @@ export default class extends WorkerEntrypoint {
         throw Object.assign(new Error(message), { name: errorName }, props);
       });
     const send = (name, ...args) => track(call(name, ...args));
+    // Parking: an open request answers { parked }; the code's await stays pending here, and the
+    // call's current stage ends as parked. resume() settles it (only while this call lives).
+    let parkSignal;
+    let parkPromise = new Promise((r) => { parkSignal = r; });
+    let settle = () => {};
+    const parkable = (name, ...args) =>
+      host.call(diff(), name, ...args).then((r) => {
+        if (r.parked) {
+          return new Promise((res, rej) => {
+            settle = (o) => {
+              settle = () => {};
+              if (!o.error) return res(o.value);
+              const { name: errorName, message, ...props } = o.error;
+              rej(Object.assign(new Error(message), { name: errorName }, props));
+            };
+            const signal = parkSignal;
+            parkPromise = new Promise((r) => { parkSignal = r; });
+            signal(PARK);
+          });
+        }
+        if (!r.error) return r.value;
+        const { name: errorName, message, ...props } = r.error;
+        throw Object.assign(new Error(message), { name: errorName }, props);
+      });
     // Calls that may wait long (a child's end): results do not wait for them, the stubs do.
     const lingering = new Set();
     const linger = (p) => {
@@ -444,52 +593,69 @@ export default class extends WorkerEntrypoint {
           process: c.process,
           // Asked for only when read, and never waited for by a result.
           get finished() {
-            finished ??= linger(call("childFinished", c.instance));
+            finished ??= parkable("childFinished.park", c.instance);
             return finished;
           },
         };
       },
-      ask: (id, o) => send("ask", id, o),
+      ask: (id, o) => parkable("ask.park", id, o),
       action: (n, o) => send("action", n, o),
       now: () => d.now + (Date.now() - started),
     };
-    track(host.setAbort(() => aborted.abort()));
+    if (!d.noAbort) track(host.setAbort(() => aborted.abort()));
 
+    let keepHost = false; // a handler's cleanup still calls the host
+    let produce; // the next promise of the code: its result, or its generator's next
+    let shape;
+    let stop = async () => ({ vars: diff() });
     if (kind === "handler") {
       const fn = handlers[layer]?.[key];
       if (typeof fn !== "function") throw new Error("no handler " + layer + "/" + key);
-      const r = await fn(ctx);
-      await flush();
-      if (typeof r !== "function") {
-        aborted.signal.addEventListener("abort", release, { once: true });
-        return { vars: diff() };
-      }
-      return {
-        vars: diff(),
-        cleanup: async () => {
-          try {
-            await r();
-            await flush();
-            return diff();
-          } finally {
-            release();
-          }
-        },
+      let once = Promise.resolve(fn(ctx));
+      produce = () => once;
+      shape = (r) => {
+        if (typeof r !== "function") {
+          aborted.signal.addEventListener("abort", release, { once: true });
+          return { done: true };
+        }
+        keepHost = true;
+        return {
+          done: true,
+          cleanup: async () => {
+            try { await r(); await flush(); return diff(); } finally { release(); }
+          },
+        };
       };
+    } else {
+      const fn = triggers[key];
+      if (typeof fn !== "function") throw new Error("no trigger " + key);
+      const r = fn(ctx);
+      if (isIterable(r)) {
+        const it = Symbol.asyncIterator in r ? r[Symbol.asyncIterator]() : r[Symbol.iterator]();
+        produce = () => Promise.resolve(it.next());
+        shape = (n) => (n.done ? (release(), { done: true }) : { done: false, value: n.value });
+        stop = async () => { await it.return?.(); await flush(); return { vars: diff() }; };
+      } else {
+        const once = Promise.resolve(r);
+        produce = () => once;
+        shape = (value) => {
+          aborted.signal.addEventListener("abort", release, { once: true });
+          return { done: true, value };
+        };
+      }
     }
-
-    const fn = triggers[key];
-    if (typeof fn !== "function") throw new Error("no trigger " + key);
-    const r = fn(ctx);
-    if (isIterable(r)) {
-      const it = Symbol.asyncIterator in r ? r[Symbol.asyncIterator]() : r[Symbol.iterator]();
+    let current;
+    const advance = async () => {
+      current ??= produce();
+      const r = await Promise.race([current, parkPromise]);
+      if (r === PARK) return { parked: true, vars: diff() };
+      current = undefined;
       await flush();
-      return { vars: diff(), iter: new RemoteIterator(it, flush, diff, release) };
-    }
-    const value = await r;
-    await flush();
-    aborted.signal.addEventListener("abort", release, { once: true });
-    return { vars: diff(), value };
+      const out = shape(r);
+      return { ...out, vars: diff() };
+    };
+    const first = await advance();
+    return { ...first, session: new Session(advance, (o) => settle(o), stop, () => { if (!keepHost) release(); }, () => aborted.abort()) };
   }
 }
 `;

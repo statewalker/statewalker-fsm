@@ -23,6 +23,8 @@ import {
   SQL_LAYOUT_VERSION,
   sqlRunStore,
   type WorkerLoaderLike,
+  PARK_CONFIG,
+  PARK_METRICS,
   workerLoaderProcessLoader,
 } from "../../src/durable-object/index.ts";
 import { type FullFiles, filesContract } from "../durable-object/files-contract.ts";
@@ -314,6 +316,13 @@ export default {
           ...(request.method === "GET" ? {} : { body }),
         }),
       );
+    }
+    if (url.pathname === "/park") {
+      // PROTOTYPE: set the parking config, answer it and the metrics (then reset them).
+      Object.assign(PARK_CONFIG, body ? JSON.parse(body) : {});
+      const out = { config: { ...PARK_CONFIG }, metrics: { ...PARK_METRICS } };
+      for (const k of Object.keys(PARK_METRICS)) (PARK_METRICS as Record<string, number>)[k] = 0;
+      return Response.json(out);
     }
     const runPath = url.pathname.match(/^\/runs\/([^/]+)\/[^/]+$/);
     if (runPath) {

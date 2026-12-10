@@ -34,6 +34,8 @@ export {
 } from "./websockets.ts";
 export {
   SHIM,
+  PARK_CONFIG,
+  PARK_METRICS,
   type WorkerCodeLike,
   type WorkerLoaderLike,
   type WorkerLoaderProcessLoaderOptions,
