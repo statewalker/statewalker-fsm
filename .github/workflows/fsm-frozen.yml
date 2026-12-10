@@ -1,0 +1,26 @@
+name: fsm frozen
+
+# Fails a pull request that changes packages/fsm/ (@statewalker/fsm). The human's condition on
+# statewalker/statewalker-root#687: the fully-persistent runs work changes only
+# @statewalker/fsm-process.core. Only the human lifts it for one pull request, by adding the
+# `fsm-change-approved` label (the check re-runs on label changes).
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  fsm-frozen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: No change under packages/fsm/
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          ALLOW: ${{ contains(github.event.pull_request.labels.*.name, 'fsm-change-approved') && 'allow' || '' }}
+        run: git diff --name-only "$BASE...$HEAD" | scripts/check-frozen-paths.sh $ALLOW
