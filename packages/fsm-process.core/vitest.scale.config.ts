@@ -9,6 +9,11 @@ export default mergeConfig(
     test: {
       include: ["test/scale/**/*.scale.test.ts"],
       fileParallelism: false,
+      // One process of its own, its heap capped under the memory budget: V8 grows a heap lazily up
+      // to what the machine allows, so an uncapped peak measures the runner's memory, not the
+      // engine's. Past the cap the process fails, as a run past the budget should.
+      pool: "forks",
+      execArgv: ["--max-old-space-size=384"],
     },
   }),
 );
