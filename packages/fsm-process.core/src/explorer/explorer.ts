@@ -30,7 +30,14 @@ import {
   ViewObject,
   type ViewType,
 } from "@statewalker/shared-views";
-import type { Actor, Engine, EngineEvents, JsonSchema, RequestProperty } from "../core/index.ts";
+import type {
+  Actor,
+  Engine,
+  EngineEvents,
+  InstanceSnapshot,
+  JsonSchema,
+  RequestProperty,
+} from "../core/index.ts";
 import type { ActorApi, EngineApi, ProcessDefinition } from "../debug/index.ts";
 import { requestSurfaces } from "../views/index.ts";
 import {
@@ -385,16 +392,7 @@ class Connection {
 
   private async readRun(run: string) {
     const info = await this.api.run(run);
-    const instances = (await this.api.instances(run)).map(
-      (s): RunInstance => ({
-        instance: s.instance,
-        process: s.process,
-        hash: s.hash,
-        status: s.status,
-        path: s.machine.path,
-        ...(s.parent ? { parent: s.parent } : {}),
-      }),
-    );
+    const instances = (await this.api.instances(run)).map(runInstanceOf);
     for (const hash of new Set(instances.map((i) => i.hash))) {
       if (this.charts.has(hash)) continue;
       const def = await this.api.definition(hash, { run }).catch(() => undefined);
@@ -540,5 +538,32 @@ export function createExplorer(options: ExplorerOptions): Explorer {
       for (const { stop } of [...connections]) stop();
       await Promise.all([...closing]);
     },
+  };
+}
+
+/**
+ * A run's instance as the explorer shows it: its status, active path and parent, and the cleanups
+ * that failed for good (statewalker-root#695), with their errors.
+ */
+export function runInstanceOf(s: InstanceSnapshot): RunInstance {
+  const failed = (s.cleanups ?? []).filter((c) => c.failed);
+  return {
+    instance: s.instance,
+    process: s.process,
+    hash: s.hash,
+    status: s.status,
+    path: s.machine.path,
+    ...(s.parent ? { parent: s.parent } : {}),
+    ...(failed.length
+      ? {
+          failedCleanups: failed.map((c) => ({
+            state: c.state,
+            visit: c.visit,
+            key: c.key,
+            kind: c.kind,
+            error: c.error ?? "",
+          })),
+        }
+      : {}),
   };
 }

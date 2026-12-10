@@ -142,6 +142,27 @@ describe("validateLibrary", () => {
       const files = withFile(validLibrary(), "Review/prompts/Missing.md", "x\n");
       expect(errorRules(files)).toEqual(["P3"]);
     });
+    it("fails on an exit handler for no state, accepts one for a state", () => {
+      const missing = withFile(
+        validLibrary(),
+        "Check/exits/x.ts",
+        `export function Missing() {}\n`,
+      );
+      expect(errorRules(missing)).toEqual(["P3"]);
+      expect(
+        errorRules(withFile(validLibrary(), "Check/exits/x.ts", `export function Run() {}\n`)),
+      ).toEqual([]);
+    });
+    it("takes any name for a cleanup kind, but a built-in one", () => {
+      const own = withFile(validLibrary(), "Check/cleanups/k.ts", `export function unlock() {}\n`);
+      expect(errorRules(own)).toEqual([]);
+      const builtIn = withFile(
+        validLibrary(),
+        "Check/cleanups/k.ts",
+        `export function removeFolder() {}\n`,
+      );
+      expect(errorRules(builtIn)).toEqual(["P3"]);
+    });
     it("fails on two triggers for one state", () => {
       const files = withFile(
         validLibrary(),

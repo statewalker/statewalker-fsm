@@ -28,7 +28,7 @@ import {
 import { checkedBlocks, resolveBlocks } from "./blocks.ts";
 import type {
   Child,
-  Cleanup,
+  ExitContext,
   Proposal,
   SharedData,
   StateContext,
@@ -36,6 +36,23 @@ import type {
   StateFiles,
   StateInfo,
 } from "./context.ts";
+import {
+  type CleanupRecord,
+  copyTransition,
+  exitsOf,
+  failedAttempt,
+  isSettled,
+  keptCleanups,
+  newCleanup,
+  pathOf,
+  pendingCleanups,
+  putCleanup,
+  readCleanups,
+  readTransition,
+  storedCleanups,
+  type TransitionRecord,
+} from "./exit-records.ts";
+import { exitContext, runCleanup } from "./exits.ts";
 import type { FormChangeKind } from "./forms.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
 import { dataFolder } from "./layout.ts";
@@ -58,6 +75,7 @@ import {
   timerKind,
   triggerWakeTimer,
 } from "./timers.ts";
+import { planTransition, unwindingOps } from "./transition.ts";
 import {
   isDelivered,
   markDelivered,
@@ -170,6 +188,13 @@ export type InstanceState = {
   cancel?: CancelRecord;
   /** The agent calls of the active visits (absent when there is none). */
   agentCalls?: AgentCallMark[];
+  /** The cleanups the active visits recorded (`ctx.onExit`; absent when none): exit-records.ts. */
+  cleanups?: CleanupRecord[];
+  /**
+   * The transition under way (exit-records.ts): stored before its first exit, finished on resume
+   * before anything else. `machine.path` is then the path between its exits.
+   */
+  transition?: TransitionRecord;
   /** Why each state was last left, when with a reason (absent when there is none). */
   reasons?: Record<string, string>;
   /**
@@ -244,6 +269,10 @@ export type InstanceOptions = {
   onAgentCall?(state: string, visit: number, record: AgentCallRecord): Promise<void>;
   /** Called (awaited) when a leaf visit read its outputs baseline, before its handlers run. */
   onOutputs?(baseline: OutputsBaseline): Promise<void>;
+  /** Called (awaited, in order) when a visit recorded, changed or ran a cleanup. */
+  onCleanup?(record: CleanupRecord): Promise<void>;
+  /** Called (awaited) when a transition with exits begins, and after each of its exits. */
+  onTransition?(transition: TransitionRecord): Promise<void>;
 };
 
 type Visit = {
@@ -252,7 +281,6 @@ type Visit = {
   active: boolean;
   committed: boolean;
   controller: AbortController;
-  cleanups: Cleanup[];
   /** The spawn calls made so far. */
   spawned: number;
   /** Declared outputs as they were on its first start (outputs.ts), to check they changed. */
@@ -319,6 +347,19 @@ function instanceFiles(
       if (removed) await onWrite(path, null);
       return removed;
     },
+    async removeFolder(path) {
+      const folder = full(path.replace(/\/+$/, ""));
+      if (!(await files.exists(folder))) return;
+      const found: string[] = [];
+      for await (const entry of files.list(folder, { recursive: true })) {
+        if (entry.kind === "file") found.push(entry.path);
+      }
+      // Each file is removed and reported on its own: the history replays file removals.
+      for (const target of found.sort()) {
+        if (await files.remove(target)) await onWrite(target.slice(base.length + 1), null);
+      }
+      await files.remove(folder);
+    },
   };
 }
 
@@ -354,6 +395,18 @@ export class Instance {
   private cancelRecord: CancelRecord | undefined;
   /** The ids of the timers fired whose firing is not committed yet. */
   private readonly firing = new Set<string>();
+  /** The cleanups the active visits recorded, in the order first recorded (exit-records.ts). */
+  private readonly cleanups: CleanupRecord[] = [];
+  /** Retries of cleanups a failed attempt left pending, one at a time. */
+  private retrying: Promise<void> = Promise.resolve();
+  /** The transition under way, from its store before its first exit to its step (or end). */
+  private transition: TransitionRecord | undefined;
+  /** Set once a terminate began: no commit goes on, every state unwinds, it ends `terminated`. */
+  private terminating = false;
+  /** The exit in flight, if any: a terminate waits for it before it unwinds the rest. */
+  private exiting: Promise<void> | undefined;
+  /** The cleanup records reported so far, in order (`onCleanup`). */
+  private reporting: Promise<void> = Promise.resolve();
   /** The trigger records of the active visits, by state key (restored ones until re-entered). */
   private readonly records = new Map<string, TriggerRecord>();
   /** Each variable's JSON when the triggers last saw it: what a write changed. */
@@ -466,6 +519,9 @@ export class Instance {
     const stateData = this.data.list();
     const triggers = this.ended ? undefined : storedRecords(this.activeRecords());
     const agentCalls = [...this.agentCalls.values()].map((m) => ({ ...m }));
+    const over = this.endStatus !== undefined;
+    const cleanups = storedCleanups(this.cleanups);
+    const transition = !over && this.transition ? copyTransition(this.transition) : undefined;
     const reasons = { ...this.reasons };
     const outputs: OutputsBaseline[] = [];
     for (const v of this.visits.values()) {
@@ -477,7 +533,7 @@ export class Instance {
       status: this.endStatus ?? "running",
       machine: {
         ...(this.fsm.event !== undefined ? { event: this.fsm.event } : {}),
-        path: this.activePath(),
+        path: transition ? pathOf(transition) : this.activePath(),
       },
       visits: Object.fromEntries(this.counts),
       variables: structuredClone(this.options.variables),
@@ -485,6 +541,8 @@ export class Instance {
       ...(triggers ? { triggers } : {}),
       ...(this.cancelRecord ? { cancel: structuredClone(this.cancelRecord) } : {}),
       ...(agentCalls.length ? { agentCalls } : {}),
+      ...(cleanups ? { cleanups } : {}),
+      ...(transition ? { transition } : {}),
       ...(Object.keys(reasons).length ? { reasons } : {}),
       ...(outputs.length ? { outputs } : {}),
     };
@@ -512,6 +570,7 @@ export class Instance {
     for (const [key, count] of Object.entries(state.visits)) this.counts.set(key, count);
     this.data.restore(state.stateData ?? []);
     for (const record of readRecords(state.triggers)) this.records.set(record.state, record);
+    this.cleanups.push(...readCleanups(state.cleanups));
     if (state.cancel) {
       this.cancelRecord = structuredClone(state.cancel);
       this.graceUntil = state.cancel.graceUntil;
@@ -523,27 +582,39 @@ export class Instance {
     for (const b of state.outputs ?? []) {
       this.baselines.set(callKey(b.state, b.visit), { ...b.entry });
     }
+    // A transition under way: the machine stands where it began; the states it already exited
+    // get no visit (their exits are not run again).
+    const transition = state.transition ? readTransition(state.transition) : undefined;
+    const active = new Set(transition ? pathOf(transition) : state.machine.path);
     // Restored states are created (onStateCreate) but not entered: their visits start below.
     await this.fsm.restore({
       // At rest, a running machine always stands on a leaf.
       status: STATUS_LEAF,
       ...(state.machine.event !== undefined ? { event: state.machine.event } : {}),
-      stack: state.machine.path.map((key) => ({ key, data: {} })),
+      stack: (transition?.from ?? state.machine.path).map((key) => ({ key, data: {} })),
     });
     const states: FsmState[] = [];
     for (let s: FsmState | undefined = this.fsm.state; s; s = s.parent) states.unshift(s);
     this.rememberVariables();
-    const visits = states.map((fsmState) => {
-      const chain = this.chains.get(fsmState) as ProcessState[];
-      const info = this.stateInfo(fsmState, chain);
-      return this.newVisit(fsmState, chain, info, this.counts.get(info.key) ?? 1);
-    });
+    const visits = states
+      .filter((fsmState) => active.has(fsmState.key))
+      .map((fsmState) => {
+        const chain = this.chains.get(fsmState) as ProcessState[];
+        const info = this.stateInfo(fsmState, chain);
+        return this.newVisit(fsmState, chain, info, this.counts.get(info.key) ?? 1);
+      });
+    if (transition) {
+      this.transition = transition;
+      return this.finishTransition(transition, visits);
+    }
     for (const visit of visits) this.checkTimers(visit);
     this.options.onTimers?.();
     // Re-arming: an armed trigger keeps its record and cursor, and is evaluated once its visit's
     // handlers ran again (on the data they make so, not on what an unfinished visit left).
     for (const visit of visits) if (visit.record.armed) visit.trigger = this.triggerOf(visit);
     this.run(visits);
+    // A cleanup a failed attempt left pending is tried again on load.
+    await this.retryCleanups();
   }
 
   /** Whether a pending proposal may still commit: its visit is the active one and uncommitted. */
@@ -619,15 +690,61 @@ export class Instance {
     }
     if (visit && pending.seen !== undefined) visit.record.seen = structuredClone(pending.seen);
     const from = this.activePath();
+    // Worked out only when an active state has exit work: otherwise nothing is stored.
+    const plan = this.hasExitWork(from)
+      ? await planTransition(this.options.process.bundle.chart, from, this.fsm.event, event)
+      : { ops: [], alive: true };
+    // A terminate that began meanwhile unwinds the instance: this commit stops here.
+    if (this.terminating) return false;
+    const transition: TransitionRecord = {
+      event,
+      source,
+      ...(facts ? { facts: structuredClone(facts) } : {}),
+      ...(pending.actor ? { actor: structuredClone(pending.actor) } : {}),
+      from,
+      ops: plan.ops,
+      done: 0,
+    };
+    // Stored before its first exit, when an exit has work: a run stopped during it finishes it
+    // on resume. Without exit work nothing is stored: a run stopped before the step proposes it
+    // again, as the run was before the commit.
+    if (this.hasExitWork(exitsOf(transition))) {
+      this.transition = transition;
+      await this.options.onTransition?.(copyTransition(transition));
+    }
+    await this.applyTransition(transition, []);
+    return true;
+  }
+
+  /** Whether any of the active `states` has exit work: an exit handler, or cleanups to run. */
+  private hasExitWork(states: string[]): boolean {
+    const exits = this.options.process.module.exits ?? {};
+    for (const visit of this.visits.values()) {
+      if (!visit.active || !states.includes(visit.info.key)) continue;
+      if (typeof exits[visit.info.key] === "function") return true;
+      if (pendingCleanups(this.cleanups, visit.info.key, visit.number).length) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Applies a transition: the machine dispatches its event (each exit runs the visit's exit and
+   * moves the stored transition on; the states entered get new visits), then the step is
+   * reported and the transition cleared. `kept`: visits a resume restored that stay active (their
+   * handlers run again once the step is reported).
+   */
+  private async applyTransition(t: TransitionRecord, kept: Visit[]) {
+    const { event, facts, source, actor, from } = t;
     const { alive, visits, started } = await this.dispatch(event);
     // Terminated during the dispatch: nothing more is reported.
-    if (this.endStatus === "terminated") return true;
+    if (this.terminating) return;
     await this.armEntered(started);
     exitReasons(
       this.reasons,
       { from, to: this.activePath(), visits, ...(facts ? { facts } : {}) },
       Object.fromEntries(this.counts),
     );
+    if (this.transition === t) this.transition = undefined;
     await this.options.onStep({
       event,
       visits,
@@ -635,13 +752,27 @@ export class Instance {
       source,
       from,
       to: this.activePath(),
-      ...(pending.actor ? { actor: pending.actor } : {}),
+      ...(actor ? { actor } : {}),
     });
     this.variablesChanged();
     this.options.onTimers?.();
-    this.run(started);
+    this.run([...kept.filter((v) => v.active), ...started]);
     if (!alive) await this.end(event);
-    return true;
+    else await this.retryCleanups();
+  }
+
+  /**
+   * Finishes a transition a resumed snapshot holds, before anything else: an unwinding (a cancel
+   * the chart did not handle, a terminate) goes on, or the event is dispatched again from where
+   * the transition began (the states it already exited have no visit, so their exits do not run
+   * again; the cleanups they did are marked done).
+   */
+  private async finishTransition(t: TransitionRecord, visits: Visit[]) {
+    for (const visit of visits) this.checkTimers(visit);
+    this.options.onTimers?.();
+    if (t.end === "terminated") return this.terminate();
+    if (t.end === "cancelled") return this.stop();
+    await this.applyTransition(t, visits);
   }
 
   /**
@@ -746,6 +877,8 @@ export class Instance {
 
   private async end(event: string) {
     if (this.ended) return;
+    // Its cleanups left pending are tried until done or failed: the run still ends.
+    await this.retryCleanups(true);
     this.ended = true;
     this.firing.clear();
     this.graceUntil = undefined;
@@ -779,8 +912,9 @@ export class Instance {
 
   /**
    * Stops a cancelled instance (between commits) whose chart did not handle `cancel`: its open
-   * requests are withdrawn, its timers dropped, its active states exit innermost first (their
-   * cleanups run), and it ends `cancelled`.
+   * requests are withdrawn, its timers dropped, its active states unwind innermost first (their
+   * exits run), and it ends `cancelled`. The unwinding is stored first: a run stopped during it
+   * goes on with it on resume.
    */
   async stop(): Promise<void> {
     if (this.ended) return;
@@ -791,30 +925,65 @@ export class Instance {
     };
     await this.data.withdraw();
     await this.fsm.whenIdle();
+    await this.beginUnwinding(CANCEL, "cancelled");
     await this.fsm.shutdown(CANCEL);
     await this.fsm.whenIdle();
+    this.transition = undefined;
     await this.end(CANCEL);
   }
 
+  /** Stores the unwinding of every active state (unless one is already under way). */
+  private async beginUnwinding(event: string, end: "cancelled" | "terminated") {
+    if (this.transition?.end === end) return;
+    // In the middle of a commit's exits, the path between them.
+    const from = this.transition ? pathOf(this.transition) : this.activePath();
+    if (!from.length) return;
+    // A terminate is stored even without exit work: a reload must not resume the instance.
+    if (end === "cancelled" && !this.hasExitWork(from)) return;
+    this.transition = { event, source: "forced", from, ops: unwindingOps(from), done: 0, end };
+    await this.options.onTransition?.(copyTransition(this.transition));
+  }
+
   /**
-   * Ends the instance at once, without exits: its visits stop (their signals abort; their
-   * cleanups do not run), its state data and timers go, and it ends `terminated`. Does not wait
-   * for the gate: a commit in progress is not reported.
+   * Begins a terminate: no commit goes on from now, and the unwinding of every active state is
+   * stored (a run stopped before its end goes on with it on resume). The engine begins the
+   * terminate of every instance of the run before it unwinds any.
+   */
+  async beginTerminate(): Promise<void> {
+    if (this.ended || this.terminating) return;
+    this.terminating = true;
+    // An exit in flight (a commit's) finishes first: the unwinding goes on from where it stopped.
+    await this.exiting;
+    await this.beginUnwinding(TERMINATE, "terminated");
+  }
+
+  /**
+   * Terminates the instance: every active state unwinds, leaf first, running its exit handler and
+   * cleanups like a `finally`; its state data and timers go, and it ends `terminated`. Does not
+   * wait for the gate: a commit in progress is not reported (its remaining exits find their
+   * visits gone).
    */
   async terminate(): Promise<void> {
     if (this.ended) return;
+    await this.beginTerminate();
     this.ended = true;
-    this.endStatus = "terminated";
-    const visits = [...this.visits.values()];
-    this.visits.clear();
-    for (const visit of visits) {
-      visit.active = false;
-      visit.controller.abort();
-    }
     this.firing.clear();
     this.graceUntil = undefined;
     this.options.onTimers?.();
-    for (const visit of visits) await this.data.end(visit.info.key, visit.number);
+    // The deepest first: each visit's chain is its depth.
+    const unwinding = [...this.visits.entries()].sort(
+      ([, a], [, b]) => b.chain.length - a.chain.length,
+    );
+    for (const [state] of unwinding) await this.exit(state, true);
+    for (const visit of this.visits.values()) {
+      visit.active = false;
+      visit.controller.abort();
+    }
+    this.visits.clear();
+    // Its cleanups left pending are tried until done or failed: the run still ends.
+    await this.retryCleanups(true);
+    this.transition = undefined;
+    this.endStatus = "terminated";
     await this.options.onEnd({ status: "terminated", event: TERMINATE });
   }
 
@@ -972,7 +1141,7 @@ export class Instance {
   }
 
   private enter(state: FsmState, chain: ProcessState[]) {
-    if (this.ended) return;
+    if (this.ended || this.terminating) return;
     const info = this.stateInfo(state, chain);
     const number = (this.counts.get(info.key) ?? 0) + 1;
     this.counts.set(info.key, number);
@@ -1005,7 +1174,6 @@ export class Instance {
       active: true,
       committed: false,
       controller: new AbortController(),
-      cleanups: [],
       spawned: 0,
       chain,
     };
@@ -1013,7 +1181,22 @@ export class Instance {
     return visit;
   }
 
-  private async exit(state: FsmState) {
+  /**
+   * Exits a state's visit. Once a terminate began, only its unwinding exits (`unwinding`): a
+   * commit under way exits nothing more.
+   */
+  private async exit(state: FsmState, unwinding = false) {
+    if (this.terminating && !unwinding) return;
+    const exiting = this.exitVisit(state);
+    this.exiting = exiting;
+    try {
+      await exiting;
+    } finally {
+      if (this.exiting === exiting) this.exiting = undefined;
+    }
+  }
+
+  private async exitVisit(state: FsmState) {
     const visit = this.visits.get(state);
     if (!visit) return;
     this.visits.delete(state);
@@ -1026,20 +1209,157 @@ export class Instance {
     this.agentCalls.delete(callKey(visit.info.key, visit.number));
     await this.data.end(visit.info.key, visit.number);
     visit.cleaning = true;
-    for (const cleanup of visit.cleanups.reverse()) {
+    try {
+      await this.runExits(visit);
+    } finally {
+      visit.cleaning = false;
+    }
+    // The stored transition moves on: this exit is done (a checkpoint follows).
+    const t = this.transition;
+    if (t && exitsOf(t)[t.done] === visit.info.key) {
+      t.done++;
+      await this.options.onTransition?.(copyTransition(t));
+    }
+  }
+
+  /**
+   * Runs what a visit's exit runs (exits.ts): its state's exit handler, then the cleanups it
+   * recorded, newest first, each reported done once it ran. A failure is logged; the rest still
+   * run. The visit's records are gone after.
+   */
+  private async runExits(visit: Visit) {
+    await this.reporting;
+    const { key } = visit.info;
+    const ctx = exitContext(this.context(visit));
+    const { module } = this.options.process;
+    const handler = module.exits?.[key];
+    if (typeof handler === "function") {
       try {
-        await cleanup();
+        await handler(ctx);
+        this.variablesChanged();
       } catch (error) {
-        this.options.log(visit.info.path, "a cleanup failed", { error: String(error) });
+        this.options.log(visit.info.path, "an exit handler failed", { error: String(error) });
       }
     }
-    visit.cleaning = false;
+    for (const record of pendingCleanups(this.cleanups, key, visit.number)) {
+      await this.tryCleanup(record, ctx, visit.info.path);
+    }
+    this.dropDoneCleanups();
+  }
+
+  /**
+   * Runs one cleanup once: done when it ran; otherwise it stays pending with its attempt counted,
+   * and is `failed` after the last one (exit-records.ts). Either way it is recorded.
+   */
+  private async tryCleanup(record: CleanupRecord, ctx: ExitContext, path: string[]) {
+    try {
+      await runCleanup(record, this.options.process.module, ctx);
+      this.variablesChanged();
+      await this.recordCleanup({ ...record, done: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.options.log(path, "a cleanup failed", { error: `${record.key}: ${message}` });
+      await this.recordCleanup(failedAttempt(record, message));
+    }
+  }
+
+  /** The records of exited visits that are done are gone; pending and failed ones stay. */
+  private dropDoneCleanups() {
+    const active = new Set(
+      [...this.visits.values()].filter((v) => v.active).map((v) => callKey(v.info.key, v.number)),
+    );
+    const kept = keptCleanups(this.cleanups, (state, visit) => active.has(callKey(state, visit)));
+    this.cleanups.splice(0, this.cleanups.length, ...kept);
+  }
+
+  /** The cleanups of exited visits still to run (a failed attempt left them pending). */
+  private retriable(): CleanupRecord[] {
+    const active = new Set(
+      [...this.visits.values()].filter((v) => v.active).map((v) => callKey(v.info.key, v.number)),
+    );
+    return this.cleanups
+      .filter((r) => !isSettled(r) && !active.has(callKey(r.state, r.visit)))
+      .reverse();
+  }
+
+  /**
+   * Retries, once each, the cleanups a failed attempt left pending (after a step, on load). With
+   * `untilSettled` (the instance ends), until each is done or failed: an end leaves none pending.
+   */
+  private retryCleanups(untilSettled = false): Promise<void> {
+    const next = this.retrying.then(async () => {
+      do {
+        const records = this.retriable();
+        if (!records.length) break;
+        for (const record of records) {
+          const info = this.stateInfoOf(record.state);
+          await this.tryCleanup(record, this.retryContext(info, record.visit), info.path);
+        }
+        this.dropDoneCleanups();
+      } while (untilSettled);
+    });
+    this.retrying = next.catch(() => {});
+    return next;
+  }
+
+  /** A state's info by its key, from the chart (its visit may have ended long ago). */
+  private stateInfoOf(key: string): StateInfo {
+    const chart = this.options.process.bundle.chart;
+    const find = (chain: ProcessState[]): ProcessState[] | undefined => {
+      const config = chain[chain.length - 1];
+      if (config.key === key) return chain;
+      for (const child of config.states ?? []) {
+        const found = find([...chain, child]);
+        if (found) return found;
+      }
+      return undefined;
+    };
+    const chain = find([chart]) ?? [chart, { key }];
+    const config = chain[chain.length - 1];
+    return {
+      key,
+      path: chain.map((c) => c.key),
+      events: (config.events ?? {}) as Record<string, ChartEvent>,
+      isLeaf: isLeaf(config),
+    };
+  }
+
+  /** The exit context of a retry: the visit has exited; its cleanup may still write. */
+  private retryContext(info: StateInfo, visit: number): ExitContext {
+    return {
+      state: info,
+      visit,
+      files: this.files,
+      variables: this.options.variables,
+      item: this.options.item,
+      shared: {
+        read: (path) => this.options.shared.read(path),
+        write: async (path, content, options) => {
+          const version = await this.options.shared.write(path, content, options);
+          this.variablesChanged();
+          return version;
+        },
+      },
+      log: (message, data) => this.options.log(info.path, message, data),
+      now: () => this.options.now(),
+    };
+  }
+
+  /** Stores a cleanup record (new, changed or done) and reports it, in order; awaits the report. */
+  private recordCleanup(record: CleanupRecord): Promise<void> {
+    if (!putCleanup(this.cleanups, record)) return this.reporting;
+    const copy = structuredClone(record);
+    const next = this.reporting.then(() => this.options.onCleanup?.(copy));
+    this.reporting = next.catch((error) => {
+      this.options.log([this.id], "a cleanup record was not stored", { error: String(error) });
+    });
+    return this.reporting;
   }
 
   private context(visit: Visit): StateContext {
     // Code still running once its visit exited (but for its cleanups) writes nothing more.
     const open = () => {
-      if (this.ended || (!visit.active && !visit.cleaning)) {
+      if (!visit.cleaning && (this.ended || !visit.active)) {
         throw new Error(`${visit.info.key} exited: it writes nothing more`);
       }
     };
@@ -1052,6 +1372,10 @@ export class Instance {
       remove: async (path) => {
         open();
         return this.files.remove(path);
+      },
+      removeFolder: async (path) => {
+        open();
+        return this.files.removeFolder(path);
       },
     };
     const shared: SharedData = {
@@ -1072,7 +1396,6 @@ export class Instance {
       variables: this.options.variables,
       item: this.options.item,
       shared,
-      signal: visit.controller.signal,
       spawn: async (process, parameters = {}, item = undefined) => {
         const ref = { state: visit.info.key, visit: visit.number };
         try {
@@ -1103,6 +1426,10 @@ export class Instance {
         if (!visit.active) throw new Error(`${visit.info.key} exited`);
         const label = options.label ?? name;
         return this.data.offer(visit.info.key, visit.number, name, label, options.on ?? "actions");
+      },
+      onExit: (key, kind, params) => {
+        if (this.ended || !visit.active) throw new Error(`${visit.info.key} exited`);
+        void this.recordCleanup(newCleanup(visit.info.key, visit.number, key, kind, params));
       },
       log: (message, data) => this.options.log(visit.info.path, message, data),
       now: () => this.options.now(),
@@ -1431,19 +1758,12 @@ export class Instance {
         if (!visit.active) return;
         const handler = handlers[layer]?.[visit.info.key];
         if (!handler) continue;
-        const cleanup = await handler(ctx);
+        const result: unknown = await handler(ctx);
         this.variablesChanged();
-        if (typeof cleanup === "function") {
-          if (visit.active) visit.cleanups.push(cleanup);
-          else {
-            // Its state already exited: the cleanup runs now, and may still write.
-            visit.cleaning = true;
-            try {
-              await cleanup();
-            } finally {
-              visit.cleaning = false;
-            }
-          }
+        if (typeof result === "function") {
+          throw new Error(
+            "it returned a function: a handler returns nothing, and records what its state's exit undoes with ctx.onExit",
+          );
         }
       }
     } catch (error) {
@@ -1476,6 +1796,7 @@ export class Instance {
         instance: this.id,
         process: this.options.process,
         ctx,
+        signal: visit.controller.signal,
         ...(this.options.binding ? { binding: this.options.binding } : {}),
         store: this.options.files,
         folder: dataFolder(this.options.run, this.id),

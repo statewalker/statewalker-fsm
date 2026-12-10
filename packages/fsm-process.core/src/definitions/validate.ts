@@ -1,5 +1,6 @@
 import { validate as validateChart } from "@statewalker/fsm-validator";
 import { indexStates, normalizeChart, toValidatorConfig } from "./chart.ts";
+import { BUILT_IN_CLEANUP_KINDS } from "./cleanup-kinds.ts";
 import { manifestProblems } from "./manifest.ts";
 import { normalizeAsks, type StateSurfaces, surfaceProblems } from "./requests.ts";
 import { checkSchema } from "./schema.ts";
@@ -201,6 +202,18 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
         continue;
       }
       for (const exported of exportNames(text)) {
+        if (folder === "cleanups") {
+          // A cleanup kind is named freely, but never after a built-in one (the engine's own).
+          if (BUILT_IN_CLEANUP_KINDS.includes(exported)) {
+            add(
+              "P3",
+              name,
+              [sourcePath(name, path)],
+              `exports "${exported}", a built-in cleanup kind`,
+            );
+          }
+          continue;
+        }
         if (!stateKeys.has(exported)) {
           add("P3", name, [sourcePath(name, path)], `exports "${exported}", which names no state`);
           continue;

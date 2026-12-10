@@ -236,6 +236,7 @@ export function createAgents(options: AgentsOptions): AgentStates {
         return visit.recorded.failure ? { failure: visit.recorded.failure } : { replayed: true };
       }
       const { ctx, process } = visit;
+      const exited = visit.signal;
       const state = ctx.state;
       const processName = process.bundle.manifest.name;
       const agent = agentOptionsOf(process.bundle.chart, state.path);
@@ -277,9 +278,9 @@ export function createAgents(options: AgentsOptions): AgentStates {
       };
 
       // The call's signal: the visit's, and the agent's timeout.
-      const signals = [ctx.signal];
+      const signals = [exited];
       if (typeof timeout === "number" && timeout > 0) signals.push(AbortSignal.timeout(timeout));
-      const signal = signals.length > 1 ? AbortSignal.any(signals) : ctx.signal;
+      const signal = signals.length > 1 ? AbortSignal.any(signals) : exited;
 
       const tools: AgentTool[] = [];
       const ownTools: string[] = [];
@@ -345,7 +346,7 @@ export function createAgents(options: AgentsOptions): AgentStates {
         });
         if (!result) error = "the agent returned no result";
       } catch (e) {
-        if (ctx.signal.aborted) {
+        if (exited.aborted) {
           // The state exited: nothing is recorded, and the call's changes are undone.
           await undoAll();
           return undefined;
@@ -354,7 +355,7 @@ export function createAgents(options: AgentsOptions): AgentStates {
           ? `the agent timed out after ${timeout} ms`
           : `the agent failed: ${message(e)}`;
       }
-      if (ctx.signal.aborted) {
+      if (exited.aborted) {
         await undoAll();
         return undefined;
       }

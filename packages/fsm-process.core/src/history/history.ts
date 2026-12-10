@@ -9,6 +9,8 @@ import {
   answerRecord,
   closeRecord,
   compareInstances,
+  copyCleanup,
+  copyTransition,
   createStamper,
   dataPath,
   draftRecord,
@@ -23,13 +25,18 @@ import {
   INSTANCES,
   type InstanceSnapshot,
   instancesFolder,
+  keptCleanups,
   mediaTypeOf,
   parseRunPath,
   parseRunUri,
+  pathOf,
+  putCleanup,
   RUN_RECORD,
   type RunHandle,
   type RunStore,
+  readCleanup,
   readRecords,
+  readTransition,
   recordsKey,
   runFilePath,
   runFolder,
@@ -48,6 +55,7 @@ import type {
   HistoryEntry,
   StartEntry,
   StepEntry,
+  TransitionEntry,
   UnstampedEntry,
   VariableChanges,
   WriteEntry,
@@ -247,6 +255,7 @@ const RUN_EVENTS = [
   "instance.started",
   "agent.call",
   "outputs.read",
+  "cleanup",
   "trigger.evaluated",
   "step",
   "instance.ended",
@@ -396,6 +405,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       }
       if (
         stamped.type === "step" ||
+        stamped.type === "transition" ||
         stamped.type === "write" ||
         stamped.type === "agent" ||
         stamped.type === "edit"
@@ -405,7 +415,8 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           ? variableChanges(state.variables.get(entry.instance) ?? {}, now)
           : undefined;
         if (change && now) {
-          (stamped as StepEntry | WriteEntry | AgentEntry | EditEntry).variables = change;
+          (stamped as StepEntry | TransitionEntry | WriteEntry | AgentEntry | EditEntry).variables =
+            change;
           state.variables.set(entry.instance, now);
         }
       }
@@ -635,6 +646,14 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     });
     on("outputs.read", async ({ run, instance, ...baseline }) => {
       await record(run, outputsEntry(instance, baseline));
+    });
+    on("cleanup", async ({ run, instance, record: cleanup }) => {
+      await record(run, { type: "cleanup", instance, record: copyCleanup(cleanup) });
+    });
+    on("transition", async ({ run, instance, transition }) => {
+      await record(run, { type: "transition", instance, transition: copyTransition(transition) });
+      // A checkpoint before the first exit and after each one (statewalker-root#695).
+      await checkpoint(run);
     });
     on("step", async ({ run, ...rest }) => {
       await record(run, { type: "step", ...rest });
@@ -1005,6 +1024,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         break;
       case "step":
         snapshot.step = entry.step;
+        delete snapshot.transition;
         snapshot.machine = {
           ...(entry.event ? { event: entry.event } : {}),
           path: [...entry.to],
@@ -1013,6 +1033,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         applyVariableChanges(snapshot.variables, entry.variables);
         dropEndedData(snapshot);
         dropEndedOutputs(snapshot);
+        dropEndedCleanups(snapshot);
         foldReasons(snapshot, entry);
         break;
       case "end":
@@ -1021,6 +1042,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         delete snapshot.stateData;
         delete snapshot.agentCalls;
         delete snapshot.triggers;
+        // Failed cleanups stay visible after the end; nothing else is left.
+        dropEndedCleanups(snapshot);
+        delete snapshot.transition;
         clearOutputs(snapshot);
         break;
       case "close": {
@@ -1044,6 +1068,22 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       case "outputs":
         foldOutputs(snapshot, entry);
         break;
+      case "transition": {
+        const transition = readTransition(entry.transition);
+        snapshot.transition = transition;
+        snapshot.machine = { ...snapshot.machine, path: pathOf(transition) };
+        applyVariableChanges(snapshot.variables, entry.variables);
+        dropEndedData(snapshot);
+        dropEndedOutputs(snapshot);
+        dropEndedCleanups(snapshot);
+        break;
+      }
+      case "cleanup": {
+        const cleanups = snapshot.cleanups ?? [];
+        putCleanup(cleanups, readCleanup(entry.record));
+        snapshot.cleanups = cleanups;
+        break;
+      }
       case "agent": {
         applyVariableChanges(snapshot.variables, entry.variables);
         const marks = (snapshot.agentCalls ?? []).filter(
@@ -1136,6 +1176,20 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     if (i >= 0) data[i] = record;
     else data.push(record);
     snapshot.stateData = data;
+  }
+
+  /**
+   * After a step: the cleanups of visits no longer active are gone once done; pending ones (a
+   * failed attempt) and failed ones stay (core's exit-records.ts).
+   */
+  function dropEndedCleanups(snapshot: SnapshotRecord) {
+    const path = new Set(snapshot.machine.path);
+    const kept = keptCleanups(
+      snapshot.cleanups ?? [],
+      (state, visit) => path.has(state) && snapshot.visits[state] === visit,
+    );
+    if (kept.length) snapshot.cleanups = kept;
+    else delete snapshot.cleanups;
   }
 
   /** After a step: the records of visits no longer active are gone (their states exited). */

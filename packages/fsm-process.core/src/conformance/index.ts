@@ -18,6 +18,7 @@ import { checkpointScenarios } from "./checkpoint-scenarios.ts";
 import { controlScenarios } from "./control-scenarios.ts";
 import { debugStateScenarios } from "./debug-state-scenarios.ts";
 import { engineScenarios } from "./engine-scenarios.ts";
+import { exitScenarios } from "./exit-scenarios.ts";
 import { explorerScenarios } from "./explorer-scenarios.ts";
 import { filesScenarios } from "./files-scenarios.ts";
 import { historyScenarios } from "./history-scenarios.ts";
@@ -142,6 +143,7 @@ export const scenarios: Scenario[] = [
   ...hitlScenarios,
   ...timerScenarios,
   ...triggerScenarios,
+  ...exitScenarios,
   ...agentScenarios,
   ...filesScenarios,
   ...apiScenarios,
