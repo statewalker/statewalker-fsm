@@ -1,6 +1,7 @@
 // The files history writes beside the logs, read and written only here: a run folder's `run.json`
 // (the run record), each instance's `snapshot.json`, and the run's entry in the run index. Their
 // shapes are records.ts's, their paths core/layout.ts's; their JSON encoding is this module's.
+// When they are written, and what the working copies mean, is checkpoint.ts's.
 import {
   parseRunPath,
   RUN_INDEX,
@@ -52,43 +53,65 @@ async function readText(files: RunFiles, path: string): Promise<string | undefin
   return text + decoder.decode();
 }
 
+/**
+ * A record file read and decoded; undefined when absent. A torn read (a writer rewriting it at
+ * that moment) is tried again `retries` times, then thrown.
+ */
+async function readRecordFile<T>(
+  files: RunFiles,
+  path: string,
+  decodeText: (text: string) => T,
+  retries: number,
+): Promise<T | undefined> {
+  for (let attempt = 0; ; attempt++) {
+    const text = await readText(files, path);
+    if (text === undefined) return undefined;
+    try {
+      return decodeText(text);
+    } catch (error) {
+      if (attempt >= retries) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  }
+}
+
 /** Writes a run's record into its run folder. */
 export const writeRunRecord = (files: RunFiles, run: string, record: RunRecord) =>
   files.write(runFilePath(run, RUN_RECORD), [encodeRecordFile(record)]);
 
-/** A run's record as its folder holds it (its last run commit's); undefined when absent. */
-export async function readRunRecord(files: RunFiles, run: string): Promise<RunRecord | undefined> {
-  const text = await readText(files, runFilePath(run, RUN_RECORD));
-  return text === undefined ? undefined : decodeRunRecord(text);
-}
+/**
+ * A run's record as its folder holds it (its last checkpoint's); undefined when absent. A torn
+ * read is tried again (`retries`, 20 by default), then thrown.
+ */
+export const readRunRecord = (
+  files: RunFiles,
+  run: string,
+  options: { retries?: number } = {},
+): Promise<RunRecord | undefined> =>
+  readRecordFile(files, runFilePath(run, RUN_RECORD), decodeRunRecord, options.retries ?? 20);
 
 /** Writes an instance's snapshot into its run folder. */
 export const writeSnapshot = (files: RunFiles, run: string, snapshot: SnapshotRecord) =>
   files.write(runFilePath(run, snapshotPath(snapshot.instance)), [encodeRecordFile(snapshot)]);
+
+/** An instance's snapshot as its run folder holds it; undefined when absent; throws when torn. */
+export const readSnapshot = (
+  files: RunFiles,
+  run: string,
+  instance: string,
+): Promise<SnapshotRecord | undefined> =>
+  readRecordFile(files, runFilePath(run, snapshotPath(instance)), decodeSnapshot, 0);
 
 /** Writes a run's entry in the run index. */
 export const writeIndexEntry = (files: RunFiles, entry: RunIndexEntry) =>
   files.write(runIndexPath(entry.run), [encodeRecordFile(entry)]);
 
 /**
- * A run's entry in the run index; undefined when absent. A torn read (another writer rewriting it
- * at a run commit) is tried again.
+ * A run's entry in the run index; undefined when absent. A torn read (another writer rewriting it)
+ * is tried again.
  */
-export async function readIndexEntry(
-  files: RunFiles,
-  run: string,
-): Promise<RunIndexEntry | undefined> {
-  for (let attempt = 0; ; attempt++) {
-    const text = await readText(files, runIndexPath(run));
-    if (text === undefined) return undefined;
-    try {
-      return decodeIndexEntry(text);
-    } catch (error) {
-      if (attempt >= 20) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-  }
-}
+export const readIndexEntry = (files: RunFiles, run: string): Promise<RunIndexEntry | undefined> =>
+  readRecordFile(files, runIndexPath(run), decodeIndexEntry, 20);
 
 /** The runs of the run index, by id (their entries' file names). */
 export async function listIndexedRuns(files: RunFiles): Promise<string[]> {

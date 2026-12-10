@@ -132,7 +132,8 @@ stored bytes on their own and are not read.
 | Format | Owner | Functions |
 |---|---|---|
 | Run repository layout | `core/layout.ts` | `RUNS_ROOT`, `runFolder`, `runFilePath`, `runRelativePath`, `parseRunPath`, `RUN_RECORD`, `snapshotPath`, `instancesFolder`, `logFolder`, `chunkName`, `chunkStamp`, `chunkPath`, `chunkFile`, `dataFile`, `inputsFile`, `instanceFilePath`, `dataPath`, `dataFolder`, `inputsFolder`, `sharedPath`, `sharedFolder`, `RUN_INDEX`, `runIndexPath`, `runOfIndexFile`, `isRunId`, `isInstancePath` |
-| Run records | `history/run-files.ts` | `run.json`, `snapshot.json`, run index entries: `readRunRecord`/`writeRunRecord`, `decodeRunRecord`, `decodeSnapshot`/`writeSnapshot`, `readIndexEntry`/`writeIndexEntry`/`listIndexedRuns`, `indexEntryOf`, `isHistoryPath` |
+| Run records | `history/run-files.ts` | `run.json`, `snapshot.json`, run index entries: `readRunRecord`/`writeRunRecord`, `decodeRunRecord`, `decodeSnapshot`/`readSnapshot`/`writeSnapshot`, `readIndexEntry`/`writeIndexEntry`/`listIndexedRuns`, `indexEntryOf`, `isHistoryPath` |
+| Run checkpoint | `history/checkpoint.ts` | the working `run.json` and `snapshot.json`s of a run folder, the run at its last leaf entry: `writeCheckpoint` (snapshots, then `run.json`), `readCheckpoint` (a torn one is ignored), `uncommitted` (what the next run commit takes, rebuilt from the folder) |
 | Run commit message | `history/run-files.ts` | `commitMessage`, `commitStamp` |
 | Log chunks | `history/log.ts` | `HistoryLog`, `listChunks`, `cutChunk` |
 | Run URIs and file references | `core/run-uri.ts` | `parseRunUri`, `formatRunUri`, `runUriPath`, `dataUri`, `inputsUri`, `fileNameOf`, `fileReference` |
