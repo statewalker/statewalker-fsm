@@ -100,7 +100,14 @@ describe("the debugger's panels", () => {
     // behind the live edge: pick the first step in the history
     const first = await within(panel("history")).findAllByRole("button", { name: /^Go to step/ });
     fireEvent.click(first[0]);
-    await waitFor(() => expect(bar.textContent).toMatch(/behind the live edge/i), opts);
+    await waitFor(
+      () => expect(bar.textContent).toMatch(/behind the live edge, at \d\d:\d\d:\d\d\.\d{3}/i),
+      opts,
+    );
+    // the entries show their time of day; the flame chart draws the cursor
+    expect(panel("history").querySelector(".fsm-time")?.textContent).toMatch(
+      /^\d\d:\d\d:\d\d\.\d{3}$/,
+    );
     await waitFor(() => expect(panel("data").textContent).toMatch(/Prep/), opts);
     const before = (await e.api.history(me, "r1")).entries.length;
     fireEvent.click(within(bar).getByRole("button", { name: "Step into" }));

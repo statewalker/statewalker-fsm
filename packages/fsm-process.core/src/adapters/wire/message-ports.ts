@@ -9,8 +9,18 @@ export type ViewsRequest = { "fsm-process": "views"; run: string };
 /** The message that hands an explorer port to the engine's side (`ports[0]`). */
 export type ExplorerRequest = { "fsm-process": "explorer" };
 
-/** The message that hands a debugger port to the engine's side (`ports[0]`), with its target. */
-export type DebuggerRequest = { "fsm-process": "debugger"; target: DebuggerTarget };
+/**
+ * The message that hands a debugger port to the engine's side (`ports[0]`), with its target and
+ * the id a later {@link DebuggerCloseRequest} names it by.
+ */
+export type DebuggerRequest = { "fsm-process": "debugger"; target: DebuggerTarget; id: string };
+
+/** The message that ends the debugger connection of that id (its session detached if it was the
+ * last connection that attached it). */
+export type DebuggerCloseRequest = { "fsm-process": "debugger-close"; id: string };
+
+/** A debugger connection of the page: its port, and the close that ends it on both sides. */
+export type DebuggerConnection = { port: MessagePort; close(): void };
 
 /** Where the engine's side hears requests: a Worker's global scope, a MessagePort. */
 export type MessageSource = {
@@ -39,12 +49,19 @@ const isDebuggerRequest = (data: unknown): data is DebuggerRequest => {
   const { target } = data as DebuggerRequest;
   return (
     (data as DebuggerRequest)["fsm-process"] === "debugger" &&
+    typeof (data as DebuggerRequest).id === "string" &&
     typeof target === "object" &&
     target !== null &&
     (typeof (target as { run?: unknown }).run === "string" ||
       typeof (target as { process?: unknown }).process === "string")
   );
 };
+
+const isDebuggerClose = (data: unknown): data is DebuggerCloseRequest =>
+  typeof data === "object" &&
+  data !== null &&
+  (data as DebuggerCloseRequest)["fsm-process"] === "debugger-close" &&
+  typeof (data as DebuggerCloseRequest).id === "string";
 
 export type ServeViewsOptions = {
   /** Also serves the run's file transfers on each views port, once its views listen. */
@@ -139,16 +156,33 @@ export function connectExplorer(target: MessageSink): MessagePort {
 /**
  * The engine's side of the debugger (in its page Worker): connects every debugger port the page
  * sends ({@link connectDebugger}) to its target, as `actor`. A connection the views refuse closes
- * its port. Returns a stop that ends the listening and the connections.
+ * its port; a {@link DebuggerCloseRequest} ends its connection. Returns a stop that ends the
+ * listening and the connections.
  */
 export function serveDebugger(source: MessageSource, views: DebuggerViews, actor: Actor) {
-  const connections = new Set<Promise<() => void>>();
+  const connections = new Map<string, Promise<() => void>>();
+  /** Closes that came before their connection's request (a buffered source replays both). */
+  const closed = new Set<string>();
   const listener = (event: MessageEvent) => {
+    if (isDebuggerClose(event.data)) {
+      const { id } = event.data;
+      const connected = connections.get(id);
+      connections.delete(id);
+      if (connected) void connected.then((stop) => stop());
+      else closed.add(id);
+      return;
+    }
     if (!isDebuggerRequest(event.data)) return;
     const port = event.ports[0];
     if (!port) return;
-    connections.add(
-      views.connect(event.data.target, actor, port).catch(() => {
+    const { id, target } = event.data;
+    if (closed.delete(id) || connections.has(id)) {
+      port.close();
+      return;
+    }
+    connections.set(
+      id,
+      views.connect(target, actor, port).catch(() => {
         port.close();
         return () => {};
       }),
@@ -157,17 +191,36 @@ export function serveDebugger(source: MessageSource, views: DebuggerViews, actor
   source.addEventListener("message", listener);
   return () => {
     source.removeEventListener("message", listener);
-    for (const connected of connections) void connected.then((stop) => stop());
+    for (const connected of connections.values()) void connected.then((stop) => stop());
     connections.clear();
   };
 }
 
-/** The page's side: a port onto a debugger of `target` served by the engine's Worker
- * ({@link serveDebugger}), for an A2UI client. */
-export function connectDebugger(target: MessageSink, debugTarget: DebuggerTarget): MessagePort {
+/**
+ * The page's side: a port onto a debugger of `debugTarget` served by the engine's Worker
+ * ({@link serveDebugger}), for an A2UI client, and the close that ends the connection there.
+ */
+export function connectDebugger(
+  target: MessageSink,
+  debugTarget: DebuggerTarget,
+): DebuggerConnection {
   const { port1, port2 } = new MessageChannel();
-  target.postMessage({ "fsm-process": "debugger", target: debugTarget } satisfies DebuggerRequest, [
-    port2,
-  ]);
-  return port1;
+  const id = crypto.randomUUID();
+  target.postMessage(
+    { "fsm-process": "debugger", target: debugTarget, id } satisfies DebuggerRequest,
+    [port2],
+  );
+  let open = true;
+  return {
+    port: port1,
+    close() {
+      if (!open) return;
+      open = false;
+      target.postMessage(
+        { "fsm-process": "debugger-close", id } satisfies DebuggerCloseRequest,
+        [],
+      );
+      port1.close();
+    },
+  };
 }

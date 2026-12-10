@@ -2,7 +2,7 @@
 // it and the variables it changed; a step moves the cursor there; Live returns to the live edge.
 import { DEBUGGER_ACTIONS, type HistoryEntry } from "@statewalker/fsm-process.core";
 import type { ComponentProps } from "@statewalker/shared-views-react";
-import { act, listOf, PanelShell, stampTime, text, usePanelModel } from "./common.tsx";
+import { act, listOf, PanelShell, stampClock, text, usePanelModel } from "./common.tsx";
 
 const A = DEBUGGER_ACTIONS.history;
 
@@ -75,7 +75,7 @@ export function HistoryList(p: ComponentProps) {
               aria-current={e.stamp === at ? "step" : undefined}
               className={e.stamp === at ? "fsm-entry fsm-at" : "fsm-entry"}
             >
-              <span className="fsm-time">{stampTime(e.stamp)}</span>{" "}
+              <span className="fsm-time">{stampClock(e.stamp)}</span>{" "}
               <span className="fsm-instance">{e.instance}</span>{" "}
               <span className="fsm-summary">{summary(e)}</span>
               {path ? (

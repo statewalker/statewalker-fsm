@@ -76,3 +76,15 @@ export async function cursorBack(
   // At the live edge the run stands after its last step: back is the one before it.
   return cursor === undefined ? found.at(-2) : found.at(-1);
 }
+
+/** The stamp of the run's last entry; undefined when it has none. */
+export async function lastEntry(read: PageReader): Promise<string | undefined> {
+  let since: string | undefined;
+  let last: string | undefined;
+  for (;;) {
+    const page = await read({ ...(since !== undefined ? { since } : {}), limit: PAGE });
+    last = page.entries.at(-1)?.stamp ?? last;
+    if (!page.next) return last;
+    since = page.next;
+  }
+}

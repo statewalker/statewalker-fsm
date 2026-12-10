@@ -3,7 +3,14 @@
 import { DEBUGGER_ACTIONS } from "@statewalker/fsm-process.core";
 import type { ComponentProps } from "@statewalker/shared-views-react";
 import { useContext, useEffect } from "react";
-import { act, DebuggerHostContext, PanelShell, stampTime, text, usePanelModel } from "./common.tsx";
+import {
+  act,
+  DebuggerHostContext,
+  PanelShell,
+  stampClock,
+  text,
+  usePanelModel,
+} from "./common.tsx";
 
 const A = DEBUGGER_ACTIONS.toolbar;
 
@@ -36,9 +43,9 @@ export function RunToolbar(p: ComponentProps) {
   const status = control?.status;
   const stopped = control?.stopped;
   const mode = !live
-    ? `finished: read-only${behind ? `, at ${stampTime(context.cursor)}` : ""}`
+    ? `finished: read-only${behind ? `, at ${stampClock(context.cursor)}` : ""}`
     : behind
-      ? `behind the live edge, at ${stampTime(context.cursor)}`
+      ? `behind the live edge, at ${stampClock(context.cursor)}`
       : `live, ${text(status)}`;
   return (
     <PanelShell panel="toolbar" context={context}>

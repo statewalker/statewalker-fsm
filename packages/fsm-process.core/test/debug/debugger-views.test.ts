@@ -309,4 +309,83 @@ describe("debugger surfaces", () => {
     expect((await api.control(alice, run)).status).toBe("paused");
     c.close();
   });
+
+  it("refuse to join a session of another run; detach only the sessions they attached", async () => {
+    const { api, views } = await setup();
+    await api.start(alice, { process: "Steps", runId: "r1", paused: true });
+    await api.start(alice, { process: "Steps", runId: "r2", paused: true });
+    const other = await api.attach(alice, "r2");
+    await expect(
+      views.connect({ run: "r1", session: other.id }, alice, new MessageChannel().port1),
+    ).rejects.toMatchObject({ name: "RangeError" });
+    // a session attached elsewhere, joined and left: still there
+    const joined = await connect(views, { run: "r2", session: other.id });
+    joined.close();
+    await new Promise((r) => setTimeout(r, 20));
+    expect((await api.session(alice, other.id)).id).toBe(other.id);
+    // a session these views attached, left by its last connection: detached
+    const own = await connect(views, { run: "r1" });
+    const id = own.model("tree").context.session as string;
+    own.close();
+    await until(
+      async () =>
+        (await api.session(alice, id).catch((e: Error) => e.name)) === "UnknownSessionError",
+      "the detach",
+    );
+  });
+
+  it("step over and out behind the live edge follow the instance in focus", async () => {
+    const { api, views } = await setup();
+    await api.start(alice, { process: "Steps", runId: "r1" });
+    await until(async () => (await api.run(alice, "r1")).status === "completed", "the end");
+    const c = await connect(views, { run: "r1" });
+    const steps = (await api.history(alice, "r1")).entries.filter((e) => e.type === "step");
+    // steps: start → Prep, go → Inner/A, a → B, b → Final, fin → end
+    const at = (i: number) => steps[i].stamp;
+    await c.act("history", "seek", { stamp: at(1) });
+    await until(() => c.model("toolbar").context.cursor === at(1), "at A");
+    await c.act("toolbar", "step", { kind: "over" });
+    await until(() => c.model("toolbar").context.cursor === at(2), "over to B");
+    await c.act("toolbar", "step", { kind: "out" });
+    await until(() => c.model("toolbar").context.cursor === at(3), "out of Inner");
+    await c.act("toolbar", "back", { kind: "over" });
+    await until(() => c.model("toolbar").context.cursor === at(2), "back over");
+    c.close();
+  });
+
+  it("restart from the cursor, force an event, and change the history window", async () => {
+    const { api, views } = await setup();
+    await api.start(alice, { process: "Steps", runId: "r1", paused: true });
+    await heldIn(api, alice, "r1");
+    const c = await connect(views, { run: "r1" });
+    // force: the held proposal's event, committed by the debugger
+    expect((await c.act("held", "force", { event: "go" })).accepted).toBe(true);
+    await until(
+      () => JSON.stringify(rootPath(c)) === JSON.stringify(["Steps", "Main", "Inner", "A"]),
+      "the forced event",
+    );
+    expect(await c.act("held", "force", {})).toMatchObject({ accepted: false });
+    // restart from here
+    const restarted = await c.act("toolbar", "restart", { runId: "r2" });
+    expect(restarted, JSON.stringify(restarted)).toMatchObject({ accepted: true });
+    expect((await api.run(alice, "r2")).alternativeOf?.run).toBe("r1");
+    // the window
+    expect((await c.act("history", "window", { limit: 1 })).accepted).toBe(true);
+    await until(() => c.model("history").entries.length === 1, "a window of one entry");
+    expect(c.model("history").window).toEqual({ limit: 1 });
+    c.close();
+  });
+
+  it("start a definition without pausing it", async () => {
+    const { api, views } = await setup();
+    const c = await connect(views, { process: "Steps" });
+    await c.act("toolbar", "start", {});
+    await until(() => typeof c.model("toolbar").started === "string", "the run");
+    const run = c.model("toolbar").started as string;
+    await until(
+      async () => (await api.run(alice, run)).status === "completed",
+      "it runs to its end",
+    );
+    c.close();
+  });
 });
