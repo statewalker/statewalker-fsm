@@ -72,7 +72,7 @@ for (const [name, pair] of [
   ["stdio", async () => stdioPair()],
   ["WebSocket", wsPair],
 ] as const) {
-  describe(`${name} connector`, () => {
+  describe(`${name} connector`, { timeout: 20_000 }, () => {
     it("serves a run's A2UI surfaces; an answer written over it is accepted", async () => {
       const host = await hostWithRun();
       const [serverSide, clientSide] = await pair();

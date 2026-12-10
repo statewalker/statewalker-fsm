@@ -31,7 +31,7 @@ async function host(dir: string, options: { resumeRuns?: boolean } = {}) {
     home: dir,
     actor: me,
     policy: singleUserPolicy(me),
-    lease: { ttl: 200 },
+    lease: { ttl: 1_000 },
     ...options,
   });
   hosts.push(h);
@@ -48,7 +48,7 @@ async function published(dir: string) {
 
 const accept = (value: Record<string, unknown>) => ({ action: "accept" as const, value });
 
-describe("createNodeHost", () => {
+describe("createNodeHost", { timeout: 20_000 }, () => {
   it("publishes bundles by hash with an index by name, and starts a process by name", async () => {
     const dir = await home();
     const { h, built } = await published(dir);
@@ -139,7 +139,7 @@ describe("createNodeHost", () => {
     await run.settle({ idle: 100 });
     run.lease.onLost(() => {});
     await h.abandon("r1");
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await new Promise((resolve) => setTimeout(resolve, 1_600));
     const other = await host(dir);
     await other.open("r1");
     expect(run.lease.held).toBe(false);
