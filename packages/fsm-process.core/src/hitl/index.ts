@@ -35,6 +35,7 @@ export {
   draftPropertyOf,
   parseSurfaceId,
   REQUEST_PATHS,
+  requestAddressOf,
   requestDraftPath,
   surfaceIdOf,
 } from "./surface-model.ts";

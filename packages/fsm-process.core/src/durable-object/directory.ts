@@ -18,6 +18,7 @@ import {
   type RunFiles,
   readBundleFiles,
   readLibraryEntry,
+  runIndexFile,
   writeBundle,
 } from "../core/index.ts";
 import type { ProcessBundle } from "../definitions/index.ts";
@@ -119,7 +120,7 @@ export class RunDirectory {
     }
     if (!NAME.test(name)) return new Response("bad name", { status: 400 });
     // The run index, file by file, as a run object's mount reads and writes it.
-    const path = `${RUN_INDEX}/${name}`;
+    const path = runIndexFile(name);
     switch (method) {
       case "GET": {
         const text = await readText(this.store, path);

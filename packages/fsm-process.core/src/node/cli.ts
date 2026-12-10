@@ -11,6 +11,7 @@ import { type Actor, type AnswerWrite, type InstanceEnd, singleUserPolicy } from
 import type { RunControlState } from "../debug/index.ts";
 import { type BuildIssue, buildLibrary, validateLibrary } from "../definitions/index.ts";
 import type { HistoryEntry } from "../history/index.ts";
+import { requestAddressOf } from "../hitl/index.ts";
 import { serveConnection, stdioTransport, type Transport } from "./connectors.ts";
 import { createNodeHost, type HostedRun, type NodeHost, RunLockedError } from "./host.ts";
 import { readLease } from "./lease.ts";
@@ -299,7 +300,7 @@ async function inspect(
       for (const record of instance.stateData ?? []) {
         if (record.type === "request" && record.request.status === "open") {
           io.stdout(
-            `  open: ${instance.instance}/${record.state}/${record.key}  ${record.request.message}\n`,
+            `  open: ${requestAddressOf(instance.instance, record)}  ${record.request.message}\n`,
           );
         }
       }
