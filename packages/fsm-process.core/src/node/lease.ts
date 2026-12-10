@@ -208,6 +208,7 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
       }
 
       let held = true;
+      let released = false;
       let writing = true;
       const lostHandlers = new Set<() => void>();
       const lose = () => {
@@ -260,7 +261,11 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
           return () => lostHandlers.delete(handler);
         },
         async release() {
-          if (!held) return;
+          // Also after the lease was lost (a stall past the renewal margin): while the file is
+          // still this lease, nobody else holds the run, and leaving it would lock the run out
+          // until it expires.
+          if (released) return;
+          released = true;
           held = false;
           clearInterval(timer);
           await renewing;

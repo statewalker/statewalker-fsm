@@ -169,4 +169,31 @@ describe("leaseRunLock on disk", () => {
     expect(lease?.held).toBe(false);
     expect(lost).toBe(1);
   });
+
+  it("a host releasing a lease it lost to a stall removes it while it is still its own, so another host takes the run at once", async () => {
+    const dir = await tempDir();
+    const lease = await leaseRunLock(nodeRunStore(dir), { ttl }).acquire("r1");
+    // A stall past the renewal margin, short of the expiry: the lease is lost, not yet expired.
+    const until = Date.now() + ttl * 0.85;
+    while (Date.now() < until) {}
+    expect(lease?.held).toBe(false);
+    await lease?.release();
+    expect(await readdir(join(dir, "locks"))).toEqual([]);
+    const next = await leaseRunLock(nodeRunStore(dir), { ttl }).acquire("r1");
+    expect(next?.held).toBe(true);
+    await next?.release();
+  });
+
+  it("releasing a lost lease leaves another host's lease alone", async () => {
+    const dir = await tempDir();
+    const lease = await leaseRunLock(nodeRunStore(dir), { ttl }).acquire("r1");
+    const until = Date.now() + ttl * 1.2;
+    while (Date.now() < until) {}
+    expect(lease?.held).toBe(false);
+    const other = await leaseRunLock(nodeRunStore(dir), { ttl }).acquire("r1");
+    expect(other?.held).toBe(true);
+    await lease?.release();
+    expect(await readdir(join(dir, "locks"))).toEqual(["r1.lease"]);
+    await other?.release();
+  });
 });
