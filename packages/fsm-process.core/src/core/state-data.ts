@@ -175,6 +175,10 @@ export class StateData {
       if (record.type === "request") {
         entry.answered = deferred();
         this.settleAnswer(entry);
+        // A request closed unanswered rejects its ask again, as when it closed.
+        const { status } = record.request;
+        if (status === "expired") entry.answered.reject(new RequestExpiredError(record.key));
+        if (status === "withdrawn") entry.answered.reject(new RequestWithdrawnError(record.key));
       }
       this.entries.set(this.id(record.state, record.key), entry);
     }

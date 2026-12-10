@@ -798,7 +798,15 @@ export class Instance {
         const cleanup = await handler(ctx);
         if (typeof cleanup === "function") {
           if (visit.active) visit.cleanups.push(cleanup);
-          else await cleanup();
+          else {
+            // Its state already exited: the cleanup runs now, and may still write.
+            visit.cleaning = true;
+            try {
+              await cleanup();
+            } finally {
+              visit.cleaning = false;
+            }
+          }
         }
       }
     } catch (error) {

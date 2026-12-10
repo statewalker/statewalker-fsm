@@ -177,10 +177,15 @@ describe("terminate", () => {
 });
 
 /** `Spread` spawns two `Child`ren that wait forever (logging their exit); `skip` leaves it. */
-function fanLibrary(options: { childHandles?: boolean } = {}) {
+function fanLibrary(options: { childHandles?: boolean; concurrency?: number } = {}) {
   const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
   return {
-    "Fan/process.json": json({ name: "Fan", version: 1, description: "Fan out." }),
+    "Fan/process.json": json({
+      name: "Fan",
+      version: 1,
+      description: "Fan out.",
+      ...(options.concurrency ? { limits: { concurrency: options.concurrency } } : {}),
+    }),
     "Fan/process.fsm.json": json({
       key: "Fan",
       description: "Fan out.",
@@ -239,8 +244,8 @@ function fanLibrary(options: { childHandles?: boolean } = {}) {
 }
 
 /** The engine over the fan library, starting Fan. */
-async function fanEngine() {
-  const setup = await engineFor(fanLibrary());
+async function fanEngine(options: { concurrency?: number } = {}) {
+  const setup = await engineFor(fanLibrary(options));
   const fan = [...setup.bundles.values()].find((b) => b.manifest.name === "Fan");
   return { ...setup, hash: fan?.manifest.hash as string };
 }
@@ -283,6 +288,25 @@ describe("children", () => {
     expect(logs).toContain("root.1: exit Wait");
   });
 
+  it("a cancelled run never starts the children waiting their turn", async () => {
+    const { engine, hash } = await fanEngine({ concurrency: 1 });
+    const steps: string[] = [];
+    engine.bus.on("step", (s) => {
+      steps.push(`${s.instance}:${s.step}`);
+    });
+    const run = await engine.start({ process: hash, actor: user });
+    await until(() => run.snapshot().length === 3 && run.snapshot()[1].machine.path.length > 0);
+    expect(await run.cancel({ actor: user })).toEqual({ status: "cancelled", event: "cancel" });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(run.snapshot().map((s) => [s.instance, s.status])).toEqual([
+      ["root", "cancelled"],
+      ["root.1", "cancelled"],
+      ["root.2", "cancelled"],
+    ]);
+    expect(steps.filter((s) => s.startsWith("root.2"))).toEqual([]);
+    expect(engine.snapshot(run.id)).toBeUndefined();
+  });
+
   it("a terminated run ends its children too", async () => {
     const { engine, hash } = await fanEngine();
     const run = await engine.start({ process: hash, actor: user });
@@ -291,6 +315,44 @@ describe("children", () => {
     );
     await run.terminate({ actor: user });
     expect(run.snapshot().map((s) => s.status)).toEqual(["terminated", "terminated", "terminated"]);
+  });
+});
+
+describe("cleanups", () => {
+  it("a cleanup returned after its state exited may still write", async () => {
+    const files = library(
+      [
+        {
+          key: "Work",
+          outputs: { variables: [{ name: "w", required: false }] },
+          events: { done: "Done." },
+        },
+      ],
+      [
+        ["", "*", "Work"],
+        ["Work", "done", ""],
+      ],
+      {
+        "handlers/main/work.ts": [
+          `export async function Work(ctx: any) {`,
+          `  await new Promise((r) => ctx.signal.addEventListener("abort", r));`,
+          `  return () => ctx.files.write("cleaned.txt", "yes");`,
+          `}`,
+          ``,
+        ].join("\n"),
+        "triggers/work.ts": `export function Work() {}\n`,
+      },
+    );
+    const { engine, hash } = await engineFor(files);
+    const written: string[] = [];
+    engine.bus.on("data.written", (e) => {
+      written.push(e.path);
+    });
+    const run = await engine.start({ process: hash, actor: user });
+    await run.control.force("done", { actor: user });
+    await run.finished;
+    await until(() => written.length === 1);
+    expect(written).toEqual(["cleaned.txt"]);
   });
 });
 

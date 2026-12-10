@@ -313,3 +313,54 @@ describe("timers of a resumed run", () => {
     ]);
   });
 });
+
+describe("an expired request asked again by a resumed visit", () => {
+  it("rejects again instead of waiting forever", async () => {
+    const files = library(
+      [
+        {
+          key: "Review",
+          events: { approve: "Approved.", expired: "Nobody answered." },
+          asks: {
+            ok: { kind: "approval", message: "Approve?", deadline: "1h" },
+            again: { kind: "approval", message: "Approve late?" },
+          },
+        },
+      ],
+      [
+        ["", "*", "Review"],
+        ["Review", "approve", ""],
+        ["Review", "expired", ""],
+      ],
+      {
+        "triggers/review.ts": [
+          `export async function Review(ctx: any) {`,
+          `  try {`,
+          `    await ctx.ask("ok");`,
+          `    return "approve";`,
+          `  } catch {`,
+          `    await ctx.ask("again");`,
+          `    return "expired";`,
+          `  }`,
+          `}`,
+          ``,
+        ].join("\n"),
+      },
+    );
+    const first = await engineFor(files, { policy: everyone });
+    const run = await first.engine.start({ process: first.hash, actor: user, runId: "r1" });
+    const data = first.engine.data(run.id);
+    await until(() => (data?.list().length ?? 0) === 1);
+    first.clock.advance(60 * MIN);
+    await until(() => (data?.list().length ?? 0) === 2);
+    const snapshot = run.snapshot();
+    const second = first.make();
+    const resumed = await second.engine.resume({ run: "r1", owner: user, snapshot });
+    const answer = { action: "accept" as const, value: { decision: "approve" } };
+    const address = { instance: "root", state: "Review", key: "again" };
+    expect(await second.engine.data("r1")?.answer(address, answer, user)).toEqual({
+      accepted: true,
+    });
+    expect(await resumed.finished).toEqual({ status: "completed", event: "expired" });
+  });
+});

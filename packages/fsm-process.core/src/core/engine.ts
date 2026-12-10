@@ -514,6 +514,8 @@ export function createEngine(options: EngineOptions): Engine {
     const startWaiting = (group: Group) => {
       while (group.open && group.waiting.length && group.running < group.concurrency) {
         const member = members.get(group.waiting.shift() as string) as Member;
+        // A waiting child that was cancelled (or terminated) has ended: it never starts.
+        if (member.status !== "waiting") continue;
         group.running++;
         void enter(member);
       }
@@ -626,6 +628,11 @@ export function createEngine(options: EngineOptions): Engine {
     /** Stops `m` unless its chart handled `cancel`: its children first, then its states exit. */
     async function stopTree(m: Member): Promise<void> {
       if (m.status === "ended") return;
+      if (m.status === "waiting" && m.parent) {
+        // It never starts: out of its turn at once, before a sibling's end could start it.
+        const group = groups.get(groupKey(m.parent.instance, m.parent));
+        if (group) group.waiting = group.waiting.filter((id) => id !== m.id);
+      }
       const children = childrenOf(m);
       await Promise.all(children.map(stopTree));
       if (m.status === "running" && m.instance.cancelled?.handled) return;
