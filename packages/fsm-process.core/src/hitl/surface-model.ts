@@ -3,6 +3,10 @@
 import { pointer, unpointer } from "../core/index.ts";
 
 /** The surface id of a record of state data: `<instance>/<state>/<visit>/<key>`. */
+/** The address people give an open request by (the CLI's `open:` lines, a host's `answer`): `instance/state/key`. */
+export const requestAddressOf = (instance: string, record: { state: string; key: string }) =>
+  `${instance}/${record.state}/${record.key}`;
+
 export const surfaceIdOf = (
   instance: string,
   record: { state: string; visit: number; key: string },

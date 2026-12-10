@@ -14,6 +14,7 @@ export {
   type BundleLoadErrorCode,
   type BundleManifest,
   bundleFiles,
+  decodeBundleManifest,
   definitionHash,
   loadBundle,
   type ProcessBundle,

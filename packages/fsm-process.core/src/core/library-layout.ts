@@ -3,7 +3,12 @@
 //
 //   /bundles/<hash>/…                    a published bundle's files (bundleFiles)
 //   /index/processes/<name>.json         {"name", "hashes": [oldest … newest]}
-import { BUNDLE_FILES, bundleFiles, type ProcessBundle } from "../definitions/index.ts";
+import {
+  BUNDLE_FILES,
+  bundleFiles,
+  decodeBundleManifest,
+  type ProcessBundle,
+} from "../definitions/index.ts";
 import type { RunFiles } from "./ports.ts";
 
 /** A process name and its published definition hashes, the oldest first. */
@@ -69,8 +74,9 @@ export async function readBundleFiles(
 export async function readBundleName(files: RunFiles, hash: string): Promise<string | undefined> {
   if (!(await isPublished(files, hash))) return undefined;
   const text = await readText(files, `${bundleFolder(hash)}/${BUNDLE_FILES.manifest}`);
-  const manifest = JSON.parse(text ?? "{}");
-  return typeof manifest.name === "string" ? manifest.name : undefined;
+  if (text === undefined) return undefined;
+  const { name } = decodeBundleManifest(text);
+  return typeof name === "string" ? name : undefined;
 }
 
 /** A name's index entry; undefined when the name was never published. */

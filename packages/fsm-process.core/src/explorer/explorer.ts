@@ -39,6 +39,7 @@ import type {
   RequestProperty,
 } from "../core/index.ts";
 import type { ActorApi, EngineApi, ProcessDefinition } from "../debug/index.ts";
+import { surfaceIdOf } from "../hitl/index.ts";
 import { requestSurfaces } from "../views/index.ts";
 import {
   EXPLORER_ACTIONS as A,
@@ -383,7 +384,7 @@ class Connection {
               key: record.key,
               kind: record.request.kind,
               message: record.request.message,
-              surface: `${instance}/${record.state}/${record.visit}/${record.key}`,
+              surface: surfaceIdOf(instance, record),
             },
           ]
         : [],
