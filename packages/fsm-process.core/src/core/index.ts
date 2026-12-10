@@ -34,6 +34,7 @@ export {
   FAILED,
   type InstanceEnd,
   type InstanceState,
+  type OutputsBaseline,
   RunChangeError,
   SpawnError,
   type StepCheck,

@@ -2,6 +2,7 @@
 // history writer) has handled it before the run moves on.
 import type { AgentBinding, AgentCallRecord } from "./agent-states.ts";
 import type { StateDataRecord } from "./context.ts";
+import type { OutputsBaseline } from "./instance.ts";
 import type { Actor } from "./ports.ts";
 
 export type EngineEvents = {
@@ -33,6 +34,8 @@ export type EngineEvents = {
     visit: number;
     record: AgentCallRecord;
   };
+  /** A leaf visit read its declared outputs on entry, before its handlers ran. */
+  "outputs.read": { run: string; instance: string } & OutputsBaseline;
   /** The gate committed an event: the instance moved from one active path to another. */
   step: {
     run: string;

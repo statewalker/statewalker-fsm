@@ -115,4 +115,49 @@ describe("data writes and live snapshots", () => {
     expect(atStep).toEqual(["P", "Loop"]);
     expect(engine.snapshot("r1")).toBeUndefined();
   });
+  // statewalker/statewalker-fsm#99: the outputs a visit wrote before the stop count as changed.
+  it("a visit resumed after its handler wrote its outputs passes the outputs check", async () => {
+    const files = library(
+      [{ key: "Draft", outputs: { files: [{ path: "draft.md" }] }, events: { drafted: "D." } }],
+      [
+        ["", "*", "Draft"],
+        ["Draft", "drafted", ""],
+        ["Draft", "failed", ""],
+      ],
+      {
+        "handlers/a/draft.ts": `export async function Draft(ctx: any) {\n  await ctx.files.write("draft.md", "x");\n}\n`,
+        "triggers/draft.ts": `export function Draft() {\n  return "drafted";\n}\n`,
+      },
+    );
+    const first = await engineFor(files);
+    const run = await first.engine.start({ process: first.hash, actor: user, runId: "r1" });
+    run.control.hold();
+    await until(() => run.control.held.length === 1);
+    const snapshot = run.snapshot();
+    expect(snapshot[0].outputs).toEqual([
+      { state: "Draft", visit: 1, entry: { "file:draft.md": null } },
+    ]);
+    const resumed = await first.make().engine.resume({ run: "r1", owner: user, snapshot });
+    expect(await resumed.finished).toMatchObject({ status: "completed", event: "drafted" });
+  });
+
+  it("a resumed visit that does not write its outputs still fails the outputs check", async () => {
+    const files = library(
+      [{ key: "Draft", outputs: { files: [{ path: "draft.md" }] }, events: { drafted: "D." } }],
+      [
+        ["", "*", "Draft"],
+        ["Draft", "drafted", ""],
+        ["Draft", "failed", ""],
+      ],
+      { "triggers/draft.ts": `export function Draft() {\n  return "drafted";\n}\n` },
+    );
+    const first = await engineFor(files);
+    const run = await first.engine.start({ process: first.hash, actor: user, runId: "r1" });
+    run.control.hold();
+    await until(() => run.control.held.length === 1);
+    const resumed = await first
+      .make()
+      .engine.resume({ run: "r1", owner: user, snapshot: run.snapshot() });
+    expect(await resumed.finished).toMatchObject({ status: "failed", event: "failed" });
+  });
 });

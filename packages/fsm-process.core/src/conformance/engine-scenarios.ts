@@ -288,6 +288,13 @@ export const engineScenarios: Scenario[] = [
           to: ["Linear", "Draft"],
         },
         {
+          type: "outputs",
+          instance: "root",
+          state: "Draft",
+          visit: 1,
+          entry: { "file:draft.md": null },
+        },
+        {
           type: "write",
           instance: "root",
           path: "draft.md",
@@ -379,6 +386,13 @@ export const engineScenarios: Scenario[] = [
           source: "check",
           from: ["Failing", "Work"],
           to: ["Failing", "Failed"],
+        },
+        {
+          type: "outputs",
+          instance: "root",
+          state: "Failed",
+          visit: 1,
+          entry: { "variable:failure": null },
         },
         {
           type: "step",

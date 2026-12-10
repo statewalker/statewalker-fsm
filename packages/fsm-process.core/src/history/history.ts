@@ -446,6 +446,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       rec.changed.add(instance);
       rec.dataChanged = true;
     });
+    engine.bus.on("outputs.read", async ({ run, ...rest }) => {
+      await record(run, { type: "outputs", ...rest });
+    });
     engine.bus.on("step", async ({ run, ...rest }) => {
       await record(run, { type: "step", ...rest });
       const state = recording(run);
@@ -673,6 +676,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         Object.assign(snapshot.visits, entry.visits);
         applyVariableChanges(snapshot.variables, entry.variables);
         dropEndedData(snapshot);
+        dropEndedOutputs(snapshot);
         foldReasons(snapshot, entry);
         break;
       case "end":
@@ -681,6 +685,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         delete snapshot.stateData;
         delete snapshot.agentCalls;
         delete snapshot.timers;
+        delete snapshot.outputs;
         break;
       case "close": {
         const record = findData(snapshot, entry.state, entry.id);
@@ -694,6 +699,12 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           handled: entry.handled,
         };
         break;
+      case "outputs": {
+        const { state, visit, entry: baseline } = entry;
+        const kept = (snapshot.outputs ?? []).filter((b) => b.state !== state);
+        snapshot.outputs = [...kept, { state, visit, entry: { ...baseline } }];
+        break;
+      }
       case "agent": {
         applyVariableChanges(snapshot.variables, entry.variables);
         const marks = (snapshot.agentCalls ?? []).filter(
@@ -804,6 +815,16 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     );
     if (kept.length) snapshot.stateData = kept;
     else delete snapshot.stateData;
+  }
+
+  function dropEndedOutputs(snapshot: SnapshotRecord) {
+    if (!snapshot.outputs) return;
+    const path = new Set(snapshot.machine.path);
+    const kept = snapshot.outputs.filter(
+      (b) => path.has(b.state) && snapshot.visits[b.state] === b.visit,
+    );
+    if (kept.length) snapshot.outputs = kept;
+    else delete snapshot.outputs;
   }
 
   async function resume(run: string): Promise<RunHandle> {

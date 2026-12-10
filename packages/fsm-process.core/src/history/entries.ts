@@ -172,6 +172,17 @@ export type AgentEntry = Base &
   };
 
 /**
+ * A leaf visit's declared outputs as they were on entry (OutputsBaseline), logged before its
+ * handlers run: a resumed visit compares against them.
+ */
+export type OutputsEntry = Base & {
+  type: "outputs";
+  state: string;
+  visit: number;
+  entry: Record<string, string | null>;
+};
+
+/**
  * A debugger edited the instance's data (`run.change`): the variables it changed, and the files
  * it wrote or removed (each one also a `write` entry, just before this one).
  */
@@ -197,6 +208,7 @@ export type HistoryEntry =
   | CancelEntry
   | TerminateEntry
   | AgentEntry
+  | OutputsEntry
   | EditEntry;
 
 /** An entry before it is stamped. */

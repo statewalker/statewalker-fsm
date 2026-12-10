@@ -608,6 +608,7 @@ export function createEngine(options: EngineOptions): Engine {
         ...(hook ? { agents: hook } : {}),
         onAgentCall: (state, visit, record) =>
           bus.emit("agent.call", { run, instance: id, state, visit, record }),
+        onOutputs: (baseline) => bus.emit("outputs.read", { run, instance: id, ...baseline }),
         onVisitEnd: (ref) => {
           const group = groups.get(groupKey(id, ref));
           if (!group) return;
