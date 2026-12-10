@@ -38,7 +38,7 @@ import { mountedRunStore } from "./mounted.ts";
 import { type SqlRunStore, sqlRunStore } from "./sql-store.ts";
 import type { DurableObjectStateLike, HibernatableWebSocketLike } from "./types.ts";
 import { type Channel, type HibernatingConnections, hibernatingConnections } from "./websockets.ts";
-import { type WorkerLoaderLike, workerLoaderProcessLoader } from "./worker-loader.ts";
+import { Suspensions, type WorkerLoaderLike, workerLoaderProcessLoader } from "./worker-loader.ts";
 
 /** A WebSocket pair as the runtime makes one: the client's end and the object's. */
 export type WebSocketPairLike = { 0: unknown; 1: HibernatableWebSocketLike };
@@ -72,6 +72,9 @@ export type RunObjectOptions = {
    * in ms (default 50): the object stays in its event while the run's writes settle.
    */
   quietFor?: number;
+  /** #107 prototype: what the object does once quiet with only long waits in flight. */
+  suspend?(run: string | undefined): "replay" | "abort" | undefined;
+  abortLater?: boolean;
 };
 
 /** The run's status as its `run.json` holds it at its last commit. */
@@ -105,6 +108,7 @@ export class RunObject {
   readonly views: StateViews;
   readonly engine: Engine;
   readonly connections: HibernatingConnections;
+  readonly suspensions = new Suspensions();
   /** The run this object holds, once started or found in its storage. */
   runId?: string;
   handle?: RunHandle;
@@ -132,6 +136,7 @@ export class RunObject {
       loader: workerLoaderProcessLoader({
         loader: options.loader,
         source: (hash) => this.directory.bundle(hash),
+        suspensions: this.suspensions,
         ...(options.compatibilityDate ? { compatibilityDate: options.compatibilityDate } : {}),
       }),
       policy: options.policy,
@@ -209,6 +214,28 @@ export class RunObject {
 
   /** Resolves once the run did nothing for `quietFor` ms (at most 10 s): its writes settled. */
   async quiet(): Promise<void> {
+    await this.quietOnly();
+    const mode = this.options.suspend?.(this.runId);
+    if (!mode || !this.suspensions.waiting) return;
+    if (mode === "replay") {
+      // Only long waits left: answer them { suspended }, and let the calls into the loaded
+      // worker end.
+      this.suspensions.suspendAll();
+      const end = Date.now() + 2_000;
+      while (Date.now() < end && this.suspensions.inFlight > 0) await tick(5);
+      await this.quietOnly();
+    }
+    if (mode === "abort") {
+      // Only long waits left: reset the object; the next event resumes the run from storage.
+      this.aborts++;
+      const abort = (this.ctx as unknown as { abort(reason?: string): void }).abort.bind(this.ctx);
+      if (this.options.abortLater) setTimeout(() => abort("#107 suspended"), 0);
+      else abort("#107 suspended");
+    }
+  }
+  aborts = 0;
+
+  private async quietOnly(): Promise<void> {
     const quietFor = this.options.quietFor ?? 50;
     const end = Date.now() + 10_000;
     while (Date.now() < end && Date.now() - this.lastEvent < quietFor) await tick(quietFor / 2);

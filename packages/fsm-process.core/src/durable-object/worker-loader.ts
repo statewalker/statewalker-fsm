@@ -56,7 +56,56 @@ export type WorkerLoaderProcessLoaderOptions = {
   compatibilityDate?: string;
   /** The loaded workers' outbound network: `null` (the default) blocks it. */
   globalOutbound?: unknown;
+  /** #107 prototype: long waits (ask, a child's end, an action run) that may be suspended. */
+  suspensions?: Suspensions;
 };
+
+/**
+ * #107 prototype. The long waits of loaded code (ask, childFinished, action) and the calls in
+ * flight into loaded workers. `suspendAll` answers every long wait with `{ suspended }`: the shim
+ * drops the call, the engine side waits for the wait's promise in memory, then runs the
+ * trigger/handler again (its ask then returns the answered request).
+ */
+export class Suspensions {
+  private waits = new Set<() => void>();
+  inFlight = 0;
+  suspended = 0;
+  reruns = 0;
+  get waiting() {
+    return this.waits.size;
+  }
+  wait<T>(p: Promise<T>): Promise<{ value: T } | { suspended: true }> {
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const settle = (f: () => void) => {
+        if (done) return;
+        done = true;
+        this.waits.delete(suspend);
+        f();
+      };
+      const suspend = () => settle(() => resolve({ suspended: true }));
+      this.waits.add(suspend);
+      p.then(
+        (value) => settle(() => resolve({ value })),
+        (error) => settle(() => reject(error)),
+      );
+    });
+  }
+  suspendAll() {
+    const all = [...this.waits];
+    this.suspended += all.length;
+    for (const s of all) s();
+    return all.length;
+  }
+  async counted<T>(p: Promise<T>): Promise<T> {
+    this.inFlight++;
+    try {
+      return await p;
+    } finally {
+      this.inFlight--;
+    }
+  }
+}
 
 /** The shim's names for the module's exports. */
 type Description = { triggers: string[]; handlers: Record<string, string[]> };
@@ -68,7 +117,7 @@ type VariablesDiff = { set: Record<string, unknown>; del: string[] } | undefined
 type FunctionStub<F extends (...args: never[]) => unknown> = F & { [Symbol.dispose]?(): void };
 
 type RemoteIterator = {
-  next(): Promise<{ done: boolean; value?: unknown; vars?: VariablesDiff }>;
+  next(): Promise<{ done: boolean; value?: unknown; vars?: VariablesDiff; suspended?: boolean }>;
   return(): Promise<{ vars?: VariablesDiff }>;
   [Symbol.dispose]?(): void;
 };
@@ -84,6 +133,7 @@ type Entrypoint = {
   ): Promise<{
     vars?: VariablesDiff;
     value?: unknown;
+    suspended?: boolean;
     iter?: RemoteIterator;
     cleanup?: FunctionStub<() => Promise<VariablesDiff>>;
   }>;
@@ -105,8 +155,12 @@ function applyDiff(variables: Record<string, unknown>, diff: VariablesDiff) {
 }
 
 /** The host a call's shim reaches the engine's context through. */
-function hostOf(ctx: StateContext) {
+function hostOf(ctx: StateContext, suspensions?: Suspensions) {
   const children = new Map<string, Child>();
+  /** What a suspended call waits for: the run goes on when it settles. */
+  let wake: Promise<unknown> | undefined;
+  let heldAbort: { dispose(): void } | undefined;
+  const long = new Set(["ask", "childFinished", "action"]);
   const apply = (diff: VariablesDiff) => applyDiff(ctx.variables, diff);
   const calls: Record<string, (...args: never[]) => unknown> = {
     propose: (p: Parameters<StateContext["propose"]>[0]) => ctx.propose(p),
@@ -146,7 +200,16 @@ function hostOf(ctx: StateContext) {
         try {
           const fn = calls[name];
           if (!fn) throw new Error(`unknown context call ${name}`);
-          return { value: await (fn as (...a: unknown[]) => unknown)(...args) };
+          const p = Promise.resolve((fn as (...a: unknown[]) => unknown)(...args));
+          if (suspensions && long.has(name)) {
+            const r = await suspensions.wait(p);
+            if ("suspended" in r) {
+              wake = p.catch(() => {});
+              return { suspended: true };
+            }
+            return { value: r.value };
+          }
+          return { value: await p };
         } catch (error) {
           return { error: errorData(error) };
         }
@@ -159,9 +222,32 @@ function hostOf(ctx: StateContext) {
             .catch(() => {})
             .finally(() => dispose(held));
         };
+        heldAbort = {
+          dispose() {
+            ctx.signal.removeEventListener("abort", fire);
+            dispose(held);
+          },
+        };
         if (ctx.signal.aborted) fire();
         else ctx.signal.addEventListener("abort", fire, { once: true });
       },
+    },
+    dropAbort() {
+      heldAbort?.dispose();
+    },
+    /** After a suspension: drops the abort stub, and resolves true once the run may go on (false: the visit ended). */
+    resumeWhen(): Promise<boolean> {
+      heldAbort?.dispose();
+      const w = wake ?? Promise.resolve();
+      if (ctx.signal.aborted) return Promise.resolve(false);
+      return new Promise((resolve) => {
+        const stop = () => resolve(false);
+        ctx.signal.addEventListener("abort", stop, { once: true });
+        w.then(() => {
+          ctx.signal.removeEventListener("abort", stop);
+          resolve(!ctx.signal.aborted);
+        });
+      });
     },
   };
 }
@@ -190,36 +276,59 @@ function describeContext(ctx: StateContext) {
   };
 }
 
-function moduleOf(entry: Entrypoint, description: Description): ProcessModule {
+function moduleOf(
+  entry: Entrypoint,
+  description: Description,
+  s?: Suspensions,
+): ProcessModule {
+  const counted = <T>(p: Promise<T>) => (s ? s.counted(p) : p);
   const trigger =
     (key: string): Trigger =>
     (ctx) => {
-      const { apply, host } = hostOf(ctx);
-      const call = entry.run("trigger", null, key, describeContext(ctx), host);
       // Always an async iterable to the engine: it pulls the remote generator, and stops it.
       return {
         async *[Symbol.asyncIterator]() {
-          const result = await call;
-          apply(result.vars);
-          const iter = result.iter;
-          if (!iter) {
-            if (result.value) yield result.value as string;
-            return;
-          }
-          try {
-            for (;;) {
-              const next = await iter.next();
-              apply(next.vars);
-              if (next.done) return;
-              yield next.value as string;
+          for (let attempt = 0; ; attempt++) {
+            if (attempt && s) s.reruns++;
+            const { apply, host, resumeWhen, dropAbort } = hostOf(ctx, s);
+            const result = await counted(
+              entry.run("trigger", null, key, describeContext(ctx), host),
+            );
+            apply(result.vars);
+            if (result.suspended) {
+              if (await resumeWhen()) continue;
+              return;
             }
-          } finally {
+            const iter = result.iter;
+            if (!iter) {
+              dropAbort();
+              if (result.value) yield result.value as string;
+              return;
+            }
+            let suspended = false;
             try {
-              apply((await iter.return()).vars);
-            } catch {
-              // The loaded worker is gone: nothing to stop.
+              for (;;) {
+                const next = await counted(iter.next());
+                apply(next.vars);
+                if (next.suspended) {
+                  suspended = true;
+                  break;
+                }
+                if (next.done) return;
+                yield next.value as string;
+              }
+            } finally {
+              if (!suspended) {
+                try {
+                  apply((await iter.return()).vars);
+                } catch {
+                  // The loaded worker is gone: nothing to stop.
+                }
+              }
+              dispose(iter);
             }
-            dispose(iter);
+            // Suspended inside the generator: it runs again from its start once woken.
+            if (!(await resumeWhen())) return;
           }
         },
       };
@@ -227,10 +336,20 @@ function moduleOf(entry: Entrypoint, description: Description): ProcessModule {
   const handler =
     (layer: string, key: string): StateHandler =>
     async (ctx) => {
-      const { apply, host } = hostOf(ctx);
-      const result = await entry.run("handler", layer, key, describeContext(ctx), host);
-      apply(result.vars);
+      let result: Awaited<ReturnType<Entrypoint["run"]>>;
+      let apply: (diff: VariablesDiff) => void;
+      let h: ReturnType<typeof hostOf>;
+      for (let attempt = 0; ; attempt++) {
+        if (attempt && s) s.reruns++;
+        h = hostOf(ctx, s);
+        apply = h.apply;
+        result = await counted(entry.run("handler", layer, key, describeContext(ctx), h.host));
+        apply(result.vars);
+        if (!result.suspended) break;
+        if (!(await h.resumeWhen())) return;
+      }
       const cleanup = result.cleanup;
+      if (!cleanup) h.dropAbort();
       if (!cleanup) return;
       return async () => {
         try {
@@ -280,7 +399,7 @@ export function workerLoaderProcessLoader(
     }));
     const entry = worker.getEntrypoint() as Entrypoint;
     const description = await entry.describe();
-    return { bundle, module: moduleOf(entry, description) };
+    return { bundle, module: moduleOf(entry, description, options.suspensions) };
   };
   return {
     load(hash) {
@@ -337,16 +456,22 @@ function differ(vars) {
 }
 
 class RemoteIterator extends RpcTarget {
-  constructor(it, flush, diff, done) {
+  constructor(it, flush, diff, done, orSuspended) {
     super();
     this.it = it;
     this.flush = flush;
     this.diff = diff;
     this.done = done;
+    this.orSuspended = orSuspended;
   }
   async next() {
-    const r = await this.it.next();
-    await this.flush();
+    const o = await this.orSuspended(async () => {
+      const r = await this.it.next();
+      await this.flush();
+      return r;
+    });
+    if (o.suspended) return { done: false, suspended: true, vars: this.diff() };
+    const r = o.value;
     return { done: !!r.done, value: r.value, vars: this.diff() };
   }
   async return() {
@@ -377,6 +502,14 @@ export default class extends WorkerEntrypoint {
     // Parameters are disposed when this call returns: keep what code may still call later.
     const host = { call: hostParam.call.dup(), setAbort: hostParam.setAbort.dup() };
     const aborted = new AbortController();
+    // #107: the engine answered a long wait with { suspended }: this call ends now, its code is dropped.
+    let onSuspend;
+    const suspendedP = new Promise((r) => (onSuspend = r));
+    let isSuspended = false;
+    const dropStubs = () => {
+      try { host.call[Symbol.dispose](); } catch {}
+      try { host.setAbort[Symbol.dispose](); } catch {}
+    };
     const vars = d.variables;
     const diff = differ(vars);
     const pending = new Set();
@@ -386,10 +519,25 @@ export default class extends WorkerEntrypoint {
       return p;
     };
     const flush = async () => {
-      while (pending.size) await Promise.allSettled([...pending]);
+      while (pending.size && !isSuspended)
+        await Promise.race([Promise.allSettled([...pending]), suspendedP]);
+    };
+    // Runs fn, or ends with { suspended } when a long wait is suspended first.
+    const orSuspended = async (fn) => {
+      const r = await Promise.race([fn().then((value) => ({ value })), suspendedP]);
+      if (r.suspended) {
+        released = true;
+        dropStubs();
+      }
+      return r;
     };
     const call = (name, ...args) =>
       host.call(diff(), name, ...args).then((r) => {
+        if (r.suspended) {
+          isSuspended = true;
+          onSuspend({ suspended: true });
+          return new Promise(() => {});
+        }
         if (!r.error) return r.value;
         const { name: errorName, message, ...props } = r.error;
         throw Object.assign(new Error(message), { name: errorName }, props);
@@ -405,7 +553,7 @@ export default class extends WorkerEntrypoint {
     const fire = (name, ...args) => {
       send(name, ...args);
     };
-    let released = false;
+    var released = false;
     const release = () => {
       if (released) return;
       released = true;
@@ -458,10 +606,15 @@ export default class extends WorkerEntrypoint {
     if (kind === "handler") {
       const fn = handlers[layer]?.[key];
       if (typeof fn !== "function") throw new Error("no handler " + layer + "/" + key);
-      const r = await fn(ctx);
-      await flush();
+      const o = await orSuspended(async () => {
+        const r = await fn(ctx);
+        await flush();
+        return r;
+      });
+      if (o.suspended) return { vars: diff(), suspended: true };
+      const r = o.value;
       if (typeof r !== "function") {
-        aborted.signal.addEventListener("abort", release, { once: true });
+        release(); // #107: nothing lingers once a handler returned
         return { vars: diff() };
       }
       return {
@@ -484,11 +637,23 @@ export default class extends WorkerEntrypoint {
     if (isIterable(r)) {
       const it = Symbol.asyncIterator in r ? r[Symbol.asyncIterator]() : r[Symbol.iterator]();
       await flush();
-      return { vars: diff(), iter: new RemoteIterator(it, flush, diff, release) };
+      if (isSuspended) {
+        dropStubs();
+        return { vars: diff(), suspended: true };
+      }
+      return {
+        vars: diff(),
+        iter: new RemoteIterator(it, flush, diff, release, orSuspended),
+      };
     }
-    const value = await r;
-    await flush();
-    aborted.signal.addEventListener("abort", release, { once: true });
+    const o = await orSuspended(async () => {
+      const value = await r;
+      await flush();
+      return value;
+    });
+    if (o.suspended) return { vars: diff(), suspended: true };
+    const value = o.value;
+    release(); // #107: nothing lingers once a trigger returned
     return { vars: diff(), value };
   }
 }

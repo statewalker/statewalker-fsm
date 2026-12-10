@@ -59,7 +59,7 @@ async function bundleService(request: { json(): Promise<unknown> }) {
 }
 
 /** Starts the test worker in workerd. */
-export async function startWorkerd(): Promise<Workerd> {
+export async function startWorkerd(extra: Record<string, unknown> = {}): Promise<Workerd> {
   bundled ??= bundleWorker();
   const mf = new Miniflare({
     name: "fsm-process",
@@ -73,6 +73,7 @@ export async function startWorkerd(): Promise<Workerd> {
     workerLoaders: { LOADER: {} },
     // esbuild cannot run in workerd: the worker's bundler calls the Node one.
     serviceBindings: { BUNDLER: bundleService },
+    ...extra,
   });
   const url = await mf.ready;
   return {

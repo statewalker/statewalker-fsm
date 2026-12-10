@@ -256,6 +256,7 @@ export class FsmDirectory {
 /** A run's object: the test host's class, forwarding to RunObject. */
 export class FsmRun {
   readonly run: RunObject;
+  readonly created = Date.now();
   constructor(ctx: DurableObjectStateLike, env: Env) {
     this.run = new RunObject(ctx, {
       policy: singleUserPolicy(me),
@@ -265,6 +266,10 @@ export class FsmRun {
         const id = request.headers.get("x-actor") ?? "me";
         return { kind: "person", id };
       },
+      abortLater: true,
+      // #107 prototype: runs named b-* are not suspended, x-* abort the object, others replay.
+      suspend: (run) =>
+        run?.startsWith("b-") ? undefined : run?.startsWith("x-") ? "abort" : "replay",
       api(channel, actor) {
         channel.addEventListener("message", (event) => {
           channel.postMessage({ echo: event.data, actor: actor.id });
@@ -272,7 +277,22 @@ export class FsmRun {
       },
     });
   }
-  fetch(request: Request) {
+  async fetch(request: Request) {
+    if (new URL(request.url).pathname.endsWith("/info")) {
+      const r = this.run as unknown as Record<string, unknown> & { suspensions: Record<string, unknown> };
+      return Response.json({
+        created: this.created,
+        aborts: r.aborts,
+        waiting: (r.suspensions as unknown as { waiting: number }).waiting,
+        inFlight: r.suspensions.inFlight,
+        suspended: r.suspensions.suspended,
+        reruns: r.suspensions.reruns,
+      });
+    }
+    if (new URL(request.url).pathname.endsWith("/snapshot")) {
+      await (this.run as unknown as { ready: Promise<void> }).ready;
+      return Response.json(this.run.handle?.snapshot() ?? null);
+    }
     return this.run.fetch(request);
   }
   alarm() {
