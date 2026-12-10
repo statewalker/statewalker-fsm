@@ -26,7 +26,12 @@ import {
   RunLockedError,
   systemClock,
 } from "../core/index.ts";
-import { createEngineApi, type EngineApi } from "../debug/index.ts";
+import {
+  createEngineApi,
+  type EngineApi,
+  resumeRunning,
+  resumeWithRunControl,
+} from "../debug/index.ts";
 import type { ProcessBundle } from "../definitions/index.ts";
 import { createHistory, type History } from "../history/index.ts";
 import { createStateViews, REQUEST_PATHS, type StateViews, surfaceIdOf } from "../hitl/index.ts";
@@ -51,7 +56,10 @@ export type NodeHostOptions = {
   limits?: EngineLimits;
   /** A run commit happens at the next step once this many ms passed since the last. */
   logTimeout?: number;
-  /** The scan at start: resume every unfinished run whose lease is free (a long-lived host). */
+  /**
+   * The scan at start: resume every unfinished run whose lease is free (a long-lived host), each
+   * as a debugger left it, through the engine API's `open` as the host's actor (`resumeRunning`).
+   */
   resumeRuns?: boolean;
 };
 
@@ -112,7 +120,10 @@ export type NodeHost = {
       paused?: boolean;
     },
   ): Promise<HostedRun>;
-  /** Takes a stopped run's lease and resumes it; `RunLockedError` while another host holds it. */
+  /**
+   * Takes a stopped run's lease and resumes it; `RunLockedError` while another host holds it.
+   * Without `paused`, as a debugger left it: paused when one held it, its breakpoints armed.
+   */
   open(run: string, options?: { paused?: boolean }): Promise<HostedRun>;
   /** The runs this host advances. */
   runs(): HostedRun[];
@@ -330,7 +341,15 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
       if (existing) return existing;
       const lease = await take(run);
       try {
-        return await host(await history.resume(run, { paused: paused === true }), lease);
+        let hostedRun: HostedRun | undefined;
+        await resumeWithRunControl(engine, run, {
+          ...(paused !== undefined ? { paused } : {}),
+          resume: async (hold) => {
+            hostedRun = await host(await history.resume(run, { paused: hold }), lease);
+            return hostedRun.handle;
+          },
+        });
+        return hostedRun as HostedRun;
       } catch (error) {
         await lease.release();
         throw error;
@@ -346,14 +365,8 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
     },
   };
 
-  if (options.resumeRuns) {
-    for (const entry of await history.runs({ status: "running" })) {
-      try {
-        await self.open(entry.run);
-      } catch {
-        // Held by another host, or ended since its last commit: not this host's to advance.
-      }
-    }
-  }
+  // Through the engine API, as the host's actor: each run as a debugger left it. A run another
+  // host holds, or one that ended since its last commit, is not this host's to advance.
+  if (options.resumeRuns) await resumeRunning(api, actor);
   return self;
 }
