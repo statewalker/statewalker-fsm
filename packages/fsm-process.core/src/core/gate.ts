@@ -63,6 +63,14 @@ export class Gate {
     } = {},
   ) {}
 
+  /** The commits queued or under way (not the held proposals). */
+  private inFlight = 0;
+
+  /** True while a commit is queued or under way: a run with one is not waiting. */
+  get isBusy(): boolean {
+    return this.inFlight > 0;
+  }
+
   /** True while proposals wait instead of committing. */
   get isHeld(): boolean {
     return this.holding;
@@ -188,6 +196,7 @@ export class Gate {
    */
   private enqueue(item: Item, now: boolean): Promise<boolean> {
     const { target, proposal } = item;
+    this.inFlight++;
     const next = this.chain.then(async () => {
       if (!now && target.isLive(proposal)) {
         if (this.holding || this.interceptor?.(target.id, proposal)) {
@@ -199,7 +208,10 @@ export class Gate {
       if (!committed) this.drop(target, proposal);
       return committed;
     });
-    this.chain = next.catch((error) => this.options.onError?.(error));
-    return next;
+    const done = next.finally(() => {
+      this.inFlight--;
+    });
+    this.chain = done.catch((error) => this.options.onError?.(error));
+    return done;
   }
 }

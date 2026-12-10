@@ -833,33 +833,33 @@ export function createEngine(options: EngineOptions): Engine {
     const childrenOf = (m: Member) =>
       [...members.values()].filter((c) => c.parent?.instance === m.id && c.status !== "ended");
 
-    /** Cancels and stops under way: while any is, no instance of the run waits for its data. */
+    /**
+     * The engine's own cancels and stops under way (offering `cancel`, stopping an instance): while
+     * any is, no instance of the run waits for its data. Waiting for a child that handled `cancel`
+     * (its compensation) is not counted: that child may wait as long as its data says.
+     */
     let stopping = 0;
-
-    /** Cancels `top` and its descendants: `cancel` offered the deepest first, then stopped. */
-    async function cancelTree(top: Member, actor?: Actor) {
+    const stoppingWhile = async <T>(task: () => Promise<T>): Promise<T> => {
       stopping++;
       try {
-        for (const m of treeOf(top)) {
-          if (m.status === "running") await gate.run(() => m.instance.offerCancel(actor));
-        }
-        await stopTree(top);
+        return await task();
       } finally {
         stopping--;
       }
+    };
+
+    /** Cancels `top` and its descendants: `cancel` offered the deepest first, then stopped. */
+    async function cancelTree(top: Member, actor?: Actor) {
+      await stoppingWhile(async () => {
+        for (const m of treeOf(top)) {
+          if (m.status === "running") await gate.run(() => m.instance.offerCancel(actor));
+        }
+      });
+      await stopTree(top);
     }
 
     /** Stops `m` unless its chart handled `cancel`: its children first, then its states exit. */
     async function stopTree(m: Member): Promise<void> {
-      stopping++;
-      try {
-        await stopMember(m);
-      } finally {
-        stopping--;
-      }
-    }
-
-    async function stopMember(m: Member): Promise<void> {
       if (m.status === "ended") return;
       if (m.status === "waiting" && m.parent) {
         // It never starts: out of its turn at once, before a sibling's end could start it.
@@ -870,7 +870,7 @@ export function createEngine(options: EngineOptions): Engine {
       await Promise.all(children.map(stopTree));
       if (m.status === "running" && m.instance.cancelled?.handled) return;
       await Promise.all(children.map((c) => c.finished));
-      await gate.run(() => m.instance.stop());
+      await stoppingWhile(() => gate.run(() => m.instance.stop()));
     }
 
     let cancelling = false;
@@ -1048,7 +1048,7 @@ export function createEngine(options: EngineOptions): Engine {
     live.set(run, snapshot);
     waiting.set(run, () =>
       // A cancel the engine started (a spawning state's exit, a run's cancel) is not waiting.
-      stopping > 0
+      stopping > 0 || gate.isBusy
         ? []
         : [...members.values()]
             .filter((m) => m.status === "running" && m.instance.waitsForData())
