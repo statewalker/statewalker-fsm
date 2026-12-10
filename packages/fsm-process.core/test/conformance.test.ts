@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { type Scenario, scenarios } from "../src/conformance/index.ts";
 import { filesRunStore } from "../src/core/index.ts";
 import { nodeBundler } from "../src/node/index.ts";
+import { frameProblem } from "./hitl/support.ts";
 
 describe("conformance suite", () => {
   it("exports scenarios with unique names", () => {
@@ -63,6 +64,7 @@ describe("conformance suite on Node, run repositories checked by native git", ()
     it(scenario.name, async () => {
       await scenario.run({
         bundler: nodeBundler(),
+        checkFrame: frameProblem,
         runStore: async () => {
           const root = await mkdtemp(join(tmpdir(), "fsm-conformance-"));
           roots.push(root);

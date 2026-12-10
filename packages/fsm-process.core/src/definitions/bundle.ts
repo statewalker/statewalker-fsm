@@ -1,5 +1,6 @@
 import { canonicalJson, sha256Hex } from "./hash.ts";
 import { KNOWN_BUNDLE_FORMATS } from "./manifest.ts";
+import type { StateSurfaces } from "./requests.ts";
 import type { ProcessManifest, ProcessState } from "./types.ts";
 
 /** Where a bundle's definition came from; kept beside the hash, never part of it. */
@@ -28,6 +29,8 @@ export type ProcessBundle = {
   prompts: Record<string, string>;
   /** One ES module exporting `triggers`, `handlers` (by layer) and `scripted`. */
   module: string;
+  /** Hand-written surfaces by state (`surfaces/<State>.json`); absent when there are none. */
+  surfaces?: Record<string, StateSurfaces>;
 };
 
 /** The files of a bundle in its stored form. */
@@ -36,12 +39,14 @@ export const BUNDLE_FILES = {
   chart: "process.fsm.json",
   module: "process.js",
   prompts: "prompts/",
+  surfaces: "surfaces/",
 } as const;
 
 /**
  * The definition hash of a bundle: SHA-256 over the canonical JSON of its manifest (without
- * `hash` and `provenance`), chart, prompts and module. The manifest's `inputs` make every source
- * file count, even those the bundler leaves no trace of.
+ * `hash` and `provenance`), chart, prompts, module and hand-written surfaces (when there are
+ * any). The manifest's `inputs` make every source file count, even those the bundler leaves no
+ * trace of.
  */
 export async function definitionHash(bundle: ProcessBundle): Promise<string> {
   const { hash: _hash, provenance: _provenance, ...manifest } = bundle.manifest;
@@ -51,6 +56,9 @@ export async function definitionHash(bundle: ProcessBundle): Promise<string> {
       chart: bundle.chart,
       prompts: bundle.prompts,
       module: bundle.module,
+      ...(bundle.surfaces && Object.keys(bundle.surfaces).length
+        ? { surfaces: bundle.surfaces }
+        : {}),
     }),
   );
 }
@@ -64,6 +72,9 @@ export function bundleFiles(bundle: ProcessBundle): Record<string, string> {
   };
   for (const [name, text] of Object.entries(bundle.prompts)) {
     files[`${BUNDLE_FILES.prompts}${name}.md`] = text;
+  }
+  for (const [state, surfaces] of Object.entries(bundle.surfaces ?? {})) {
+    files[`${BUNDLE_FILES.surfaces}${state}.json`] = `${JSON.stringify(surfaces, null, 2)}\n`;
   }
   return files;
 }
@@ -121,7 +132,22 @@ export async function loadBundle(
       prompts[path.slice(BUNDLE_FILES.prompts.length, -3)] = text;
     }
   }
-  const bundle: ProcessBundle = { manifest, chart, prompts, module };
+  const surfaces: Record<string, StateSurfaces> = {};
+  for (const [path, text] of Object.entries(files)) {
+    if (!path.startsWith(BUNDLE_FILES.surfaces) || !path.endsWith(".json")) continue;
+    try {
+      surfaces[path.slice(BUNDLE_FILES.surfaces.length, -5)] = JSON.parse(text);
+    } catch (e) {
+      throw new BundleLoadError("chart", `${path} does not parse: ${(e as Error).message}`);
+    }
+  }
+  const bundle: ProcessBundle = {
+    manifest,
+    chart,
+    prompts,
+    module,
+    ...(Object.keys(surfaces).length ? { surfaces } : {}),
+  };
   const actual = await definitionHash(bundle);
   if (actual !== manifest.hash) {
     throw new BundleLoadError(

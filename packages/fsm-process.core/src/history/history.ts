@@ -2,6 +2,8 @@
 // engine runs (start, steps, writes, end, each with the variables it changed) and makes the run
 // commits of each run repository; its reader gives entries back, restores a run at any stamp and
 // resumes a stopped one.
+
+import type { Actor, AnswerWrite, StateDataRecord } from "../core/index.ts";
 import {
   compareInstances,
   type Engine,
@@ -288,6 +290,59 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       }
       state.dataChanged = true;
     });
+    engine.bus.on("state.data", async ({ run, instance, change, record: data, actor, action }) => {
+      const { state, visit } = data;
+      if (change === "shown" && data.type === "view") {
+        const actions = data.actions
+          ? Object.fromEntries(
+              Object.entries(data.actions).map(([name, a]) => [name, { label: a.label }]),
+            )
+          : undefined;
+        await record(run, {
+          type: "show",
+          instance,
+          state,
+          visit,
+          key: data.key,
+          blocks: data.blocks,
+          ...(actions ? { actions } : {}),
+        });
+      } else if (change === "opened" && data.type === "request") {
+        await record(run, { type: "request", instance, state, visit, request: data.request });
+      } else if (change === "answered" && data.type === "request") {
+        const { answer, answeredBy, answeredAt } = data.request;
+        await record(run, {
+          type: "answer",
+          instance,
+          state,
+          visit,
+          id: data.key,
+          answer: answer as AnswerWrite,
+          actor: (actor ?? answeredBy) as Actor,
+          at: answeredAt as number,
+        });
+      } else if (change === "ran" && data.type === "view" && action) {
+        const ran = data.actions?.[action]?.run;
+        if (!ran) return;
+        await record(run, {
+          type: "action",
+          instance,
+          state,
+          visit,
+          key: data.key,
+          name: action,
+          input: ran.input,
+          actor: ran.actor,
+          at: ran.at,
+        });
+      }
+      const rec = recording(run);
+      rec.changed.add(instance);
+      // An answer, a show and an action run are worth a commit at the next step; an open request
+      // is committed at once: the run now waits for someone, maybe for long.
+      rec.dataChanged = true;
+      if (change === "opened") await commit(run, `asked ${data.state}/${data.key}`);
+    });
     engine.bus.on("step", async ({ run, ...rest }) => {
       await record(run, { type: "step", ...rest });
       const state = recording(run);
@@ -428,15 +483,93 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         };
         Object.assign(snapshot.visits, entry.visits);
         applyVariableChanges(snapshot.variables, entry.variables);
+        dropEndedData(snapshot);
         break;
       case "end":
         snapshot.status = entry.status;
         snapshot.machine = { ...snapshot.machine, path: [] };
+        delete snapshot.stateData;
         break;
+      case "show": {
+        const { state, visit, key, blocks, actions } = entry;
+        const before = findData(snapshot, state, key);
+        const ran = before?.type === "view" && before.visit === visit ? before.actions : undefined;
+        const record: StateDataRecord = {
+          type: "view",
+          state,
+          visit,
+          key,
+          blocks: structuredClone(blocks),
+          ...(actions
+            ? {
+                actions: Object.fromEntries(
+                  Object.entries(actions).map(([name, a]) => [
+                    name,
+                    { label: a.label, ...(ran?.[name]?.run ? { run: ran[name].run } : {}) },
+                  ]),
+                ),
+              }
+            : {}),
+        };
+        putData(snapshot, record);
+        break;
+      }
+      case "request":
+        putData(snapshot, {
+          type: "request",
+          state: entry.state,
+          visit: entry.visit,
+          key: entry.request.id,
+          request: structuredClone(entry.request),
+        });
+        break;
+      case "answer": {
+        const record = findData(snapshot, entry.state, entry.id);
+        if (record?.type !== "request") break;
+        Object.assign(record.request, {
+          status: entry.answer.action === "accept" ? "answered" : "declined",
+          answer: structuredClone(entry.answer),
+          answeredBy: structuredClone(entry.actor),
+          answeredAt: entry.at,
+        });
+        break;
+      }
+      case "action": {
+        const record = findData(snapshot, entry.state, entry.key);
+        const offered = record?.type === "view" ? record.actions?.[entry.name] : undefined;
+        if (offered) {
+          offered.run = { input: structuredClone(entry.input), actor: entry.actor, at: entry.at };
+        }
+        break;
+      }
       case "start":
         snapshot.variables = structuredClone(entry.variables);
         break;
     }
+  }
+
+  function findData(snapshot: SnapshotRecord, state: string, key: string) {
+    return snapshot.stateData?.find((r) => r.state === state && r.key === key);
+  }
+
+  /** Puts a record in place of the one at its state and key, or last. */
+  function putData(snapshot: SnapshotRecord, record: StateDataRecord) {
+    const data = snapshot.stateData ?? [];
+    const i = data.findIndex((r) => r.state === record.state && r.key === record.key);
+    if (i >= 0) data[i] = record;
+    else data.push(record);
+    snapshot.stateData = data;
+  }
+
+  /** After a step: the records of visits no longer active are gone (their states exited). */
+  function dropEndedData(snapshot: SnapshotRecord) {
+    if (!snapshot.stateData) return;
+    const path = new Set(snapshot.machine.path);
+    const kept = snapshot.stateData.filter(
+      (r) => path.has(r.state) && snapshot.visits[r.state] === r.visit,
+    );
+    if (kept.length) snapshot.stateData = kept;
+    else delete snapshot.stateData;
   }
 
   async function resume(run: string): Promise<RunHandle> {

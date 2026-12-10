@@ -1,5 +1,6 @@
 // The events of the engine's bus. Each is emitted, and awaited, as it happens: a listener (the
 // history writer) has handled it before the run moves on.
+import type { StateDataRecord } from "./context.ts";
 import type { Actor } from "./ports.ts";
 
 export type EngineEvents = {
@@ -64,6 +65,27 @@ export type EngineEvents = {
   "run.committed": { run: string; commit: string; stamp: string };
   /** A proposal was dropped: its visit had ended, or the instance had. */
   "proposal.dropped": { run: string; instance: string; event: string; reason: string };
+  /**
+   * A visit's state data changed: a view shown (or its actions changed), a request opened, a
+   * request answered or declined (by `actor`), an action run (by `actor`). `record` is whole.
+   */
+  "state.data": {
+    run: string;
+    instance: string;
+    change: "shown" | "opened" | "answered" | "ran";
+    record: StateDataRecord;
+    actor?: Actor;
+    /** For `ran`: the action that ran. */
+    action?: string;
+  };
+  /** A visit's state data was removed: its state exited. */
+  "state.data.removed": {
+    run: string;
+    instance: string;
+    state: string;
+    visit: number;
+    key: string;
+  };
   /** A line a state handler or trigger logged. */
   log: {
     run: string;

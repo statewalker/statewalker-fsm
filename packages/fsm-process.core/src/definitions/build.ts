@@ -107,6 +107,7 @@ async function bundleProcess(
     chart: process.chart,
     prompts: process.prompts,
     module,
+    ...(Object.keys(process.surfaces).length ? { surfaces: process.surfaces } : {}),
   };
   manifest.hash = await definitionHash(bundle);
   return bundle;

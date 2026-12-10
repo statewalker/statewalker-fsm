@@ -1,5 +1,11 @@
 // Core: the gate, step checks, the state context, the event bus and the ports. Depends only on
 // @statewalker/fsm and definitions; no I/O of its own (it reaches storage only through ports).
+
+export type {
+  AnswerProperty,
+  AnswerSchema,
+  SurfaceComponent,
+} from "../definitions/index.ts";
 export * from "./adapters.ts";
 export * from "./bus.ts";
 export type * from "./context.ts";
@@ -18,3 +24,11 @@ export {
 } from "./instance.ts";
 export * from "./layout.ts";
 export * from "./ports.ts";
+export {
+  answerProblem,
+  type DataAddress,
+  type DataOutcome,
+  type DataRefusal,
+  type StateDataItem,
+  toBlocks,
+} from "./state-data.ts";

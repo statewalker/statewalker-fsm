@@ -10,6 +10,7 @@ import type {
   Proposal,
   SharedData,
   StateContext,
+  StateDataRecord,
   StateFiles,
   StateInfo,
   Trigger,
@@ -17,6 +18,7 @@ import type {
 import type { Gate, PendingProposal } from "./gate.ts";
 import { dataFolder } from "./layout.ts";
 import type { Actor, LoadedProcess, RunFiles } from "./ports.ts";
+import { openRequest, StateData } from "./state-data.ts";
 
 /** The engine event a failed step check commits; a chart routes it like any event. */
 export const FAILED = "failed";
@@ -24,7 +26,7 @@ export const FAILED = "failed";
 /** The engine event a failed child sends to the state that spawned it. */
 export const CHILD_FAILED = "childFailed";
 
-export type StepCheck = "inputs" | "outputs" | "events" | "error" | "spawn" | "child";
+export type StepCheck = "inputs" | "outputs" | "events" | "error" | "spawn" | "child" | "ask";
 
 /** A visit of a state of an instance: what a child instance's parent is. */
 export type VisitRef = { state: string; visit: number };
@@ -61,6 +63,8 @@ export type InstanceState = {
   /** The number of visits of each state so far. */
   visits: Record<string, number>;
   variables: Record<string, unknown>;
+  /** The state data of the active visits (absent when there is none). */
+  stateData?: StateDataRecord[];
 };
 
 export type InstanceOptions = {
@@ -97,6 +101,15 @@ export type InstanceOptions = {
   ): Promise<Child>;
   /** Called when a visit ends (its state exited). */
   onVisitEnd?(visit: VisitRef): void;
+  /** Called (awaited) for each change of the state data. */
+  onData?(
+    change: "shown" | "opened" | "answered" | "ran",
+    record: StateDataRecord,
+    actor?: Actor,
+    action?: string,
+  ): Promise<void>;
+  /** Called (awaited) when a record of the state data is removed (its visit ended). */
+  onDataRemoved?(record: StateDataRecord): Promise<void>;
 };
 
 type Visit = {
@@ -183,6 +196,8 @@ export class Instance {
   private readonly options: InstanceOptions;
   private readonly fsm: FsmProcess;
   private readonly files: StateFiles;
+  /** The state data of the active visits. */
+  readonly data: StateData;
   private readonly chains = new WeakMap<FsmState, ProcessState[]>();
   private readonly visits = new Map<FsmState, Visit>();
   private readonly counts = new Map<string, number>();
@@ -195,6 +210,15 @@ export class Instance {
     this.options = options;
     this.id = options.id;
     this.files = instanceFiles(options.files, dataFolder(options.run, options.id), options.onWrite);
+    this.data = new StateData({
+      now: () => options.now(),
+      onChange: async (change, record, actor, action) => {
+        await options.onData?.(change, record, actor, action);
+      },
+      onRemoved: async (record) => {
+        await options.onDataRemoved?.(record);
+      },
+    });
     const chart = options.process.bundle.chart;
     this.fsm = new FsmProcess(chart);
     this.fsm.onStateCreate((state) => {
@@ -250,6 +274,7 @@ export class Instance {
 
   /** The instance as a snapshot holds it. */
   state(): InstanceState {
+    const stateData = this.data.records();
     return {
       status: this.endStatus ?? "running",
       machine: {
@@ -258,6 +283,7 @@ export class Instance {
       },
       visits: Object.fromEntries(this.counts),
       variables: structuredClone(this.options.variables),
+      ...(stateData.length ? { stateData } : {}),
     };
   }
 
@@ -270,6 +296,7 @@ export class Instance {
       throw new Error(`instance ${this.id} has ended: it cannot be resumed`);
     }
     for (const [key, count] of Object.entries(state.visits)) this.counts.set(key, count);
+    this.data.restore(state.stateData ?? []);
     // Restored states are created (onStateCreate) but not entered: their visits start below.
     await this.fsm.restore({
       // At rest, a running machine always stands on a leaf.
@@ -391,6 +418,7 @@ export class Instance {
     visit.active = false;
     visit.controller.abort();
     this.options.onVisitEnd?.({ state: visit.info.key, visit: visit.number });
+    await this.data.end(visit.info.key, visit.number);
     for (const cleanup of visit.cleanups.reverse()) {
       try {
         await cleanup();
@@ -419,6 +447,28 @@ export class Instance {
         }
       },
       propose: (proposal) => this.propose(visit, toProposal(proposal), "trigger"),
+      show: (key, content) => {
+        if (!visit.active) return;
+        void this.data.show(visit.info.key, visit.number, key, content).catch((error) => {
+          this.options.log(visit.info.path, "show failed", { error: String(error) });
+        });
+      },
+      ask: async (id, overrides) => {
+        const config = visit.chain[visit.chain.length - 1];
+        const spec = config.asks?.[id];
+        if (!spec) {
+          const message = `${visit.info.key} asks "${id}", which it does not declare in its asks`;
+          this.fail(visit, "ask", message);
+          throw new Error(message);
+        }
+        if (!visit.active) throw new Error(`${visit.info.key} exited`);
+        return this.data.ask(visit.info.key, visit.number, () => openRequest(id, spec, overrides));
+      },
+      action: async (name, options = {}) => {
+        if (!visit.active) throw new Error(`${visit.info.key} exited`);
+        const label = options.label ?? name;
+        return this.data.action(visit.info.key, visit.number, name, label, options.on ?? "actions");
+      },
       log: (message, data) => this.options.log(visit.info.path, message, data),
       now: () => this.options.now(),
     };

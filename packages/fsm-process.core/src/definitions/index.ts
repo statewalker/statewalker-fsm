@@ -29,6 +29,23 @@ export {
 export { indexStates, normalizeChart, normalizeEvent, type StateNode } from "./chart.ts";
 export { canonicalJson, sha256Hex } from "./hash.ts";
 export { BUNDLE_FORMAT, KNOWN_BUNDLE_FORMATS, manifestProblems } from "./manifest.ts";
+export {
+  type Addressee,
+  ANSWERER_KINDS,
+  type AnswererKind,
+  type AnswerProperty,
+  type AnswerSchema,
+  type AskSpec,
+  answerSchemaProblems,
+  type ChoiceOption,
+  normalizeAsk,
+  normalizeAsks,
+  OTHER_CHOICE,
+  REQUEST_KINDS,
+  type RequestKind,
+  type StateSurfaces,
+  type SurfaceComponent,
+} from "./requests.ts";
 export { type BuildRuleId, buildRules } from "./rules.ts";
 export { checkSchema } from "./schema.ts";
 export type * from "./types.ts";

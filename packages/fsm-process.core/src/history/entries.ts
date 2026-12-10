@@ -1,5 +1,5 @@
 // History entries: one ordered list per run, each entry stamped. Stored one JSON object per line.
-import type { Actor } from "../core/index.ts";
+import type { Actor, AnswerWrite, DisplayBlock, InputRequest } from "../core/index.ts";
 
 type Base = {
   /** Unique and ordered across the run: see stamps.ts. */
@@ -67,7 +67,59 @@ export type EndEntry = Base & {
   event: string;
 };
 
-export type HistoryEntry = StartEntry | StepEntry | WriteEntry | EndEntry;
+/** A view of a visit's state data shown, or changed (its blocks, the actions it offers). */
+export type ShowEntry = Base & {
+  type: "show";
+  state: string;
+  visit: number;
+  key: string;
+  blocks: DisplayBlock[];
+  actions?: Record<string, { label: string }>;
+};
+
+/** An input request opened: its envelope as it opened. */
+export type RequestEntry = Base & {
+  type: "request";
+  state: string;
+  visit: number;
+  request: InputRequest;
+};
+
+/** An input request answered or declined: the accepted answer write, by its actor. */
+export type AnswerEntry = Base & {
+  type: "answer";
+  state: string;
+  visit: number;
+  /** The request's id. */
+  id: string;
+  answer: AnswerWrite;
+  actor: Actor;
+  /** Milliseconds since the epoch, from the engine's clock. */
+  at: number;
+};
+
+/** An action offered on a view ran, by its actor. */
+export type ActionEntry = Base & {
+  type: "action";
+  state: string;
+  visit: number;
+  /** The view's key. */
+  key: string;
+  name: string;
+  input: Record<string, unknown>;
+  actor: Actor;
+  at: number;
+};
+
+export type HistoryEntry =
+  | StartEntry
+  | StepEntry
+  | WriteEntry
+  | EndEntry
+  | ShowEntry
+  | RequestEntry
+  | AnswerEntry
+  | ActionEntry;
 
 /** An entry before it is stamped. */
 export type UnstampedEntry = HistoryEntry extends infer E

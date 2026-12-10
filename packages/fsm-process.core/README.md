@@ -5,8 +5,9 @@ library**. Specified in
 [statewalker-root#650](https://github.com/statewalker/statewalker-root/issues/650); terms are those
 of statewalker-fsm's `GLOSSARY.md` (on the `protos` branch). The package is **private** until the
 engine's first release. What it holds so far: the `definitions` module (build and load), `core`
-and `history` running a code-only process to its end, and run repositories on webrun-vcs
-(`adapters/vcs`) with restore at any stamp and resume.
+and `history` running a process to its end, run repositories on webrun-vcs (`adapters/vcs`) with
+restore at any stamp and resume, sub-processes and shared data, and asking people (`hitl` and
+`views`: state data served through `@statewalker/shared-views`' A2UI profile).
 
 ## Entries
 
@@ -21,6 +22,7 @@ A host runs the conformance suite with its own runner, passing its ports:
 ```ts
 import { scenarios } from "@statewalker/fsm-process.core/conformance";
 for (const s of scenarios) test(s.name, () => s.run({ bundler, runStore: () => myRunStore() }));
+// optional: checkFrame(direction, frame) checks the A2UI frames of the hitl scenarios (web_core)
 // and each adapter against its port's suite: clockSuite, accessPolicySuite, processLoaderSuite, runStoreSuite
 ```
 
@@ -45,6 +47,7 @@ A library holds one folder per process, `<Name>/`:
 | `handlers/<layer>/*.ts` | state handlers by layer, exports named after states |
 | `scripted/*.ts` | scripted stand-ins, exports named after states |
 | `prompts/<State>.md`, `prompts/_*.md` | prompts of states, and shared ones |
+| `surfaces/<State>.json` | hand-written A2UI surfaces of a state's requests: `{ "<request id>": [components] }`, one with id `root` |
 | `lib/` | the process's own code |
 
 Other files (`examples/`, a `README.md`) are not part of the definition.
@@ -53,6 +56,16 @@ Other files (`examples/`, a `README.md`) are not part of the definition.
 sentence is shorthand for `{ "description": sentence }`. **Spawns**: a state lists the processes
 it may spawn, `"spawns": ["Child", { "process": "Other", "parameters": { … } }]`; parameters
 written in the chart are checked against the child's schema at build time.
+
+**Asks**: a state declares the input requests it may ask, `"asks": { "<id>": { kind, message,
+schema?, default?, addressee?, options?, other? } }` (rule H1). Kinds: `questions` (a `schema`),
+`approval` (its schema is `{ decision: "approve" | "reject", comment? }`), `choice` (`options`,
+strings or `{ value, label }`; `other: true` adds the value `other` with free text in `other`).
+An answer schema is the subset Claude structured outputs and MCP elicitation accept: an object
+of `string` (`enum`, `format` uri/email/date/date-time, `minLength`/`maxLength`), `number`,
+`integer` (`minimum`/`maximum`) and `boolean` properties, with `title`, `description`,
+`default` and `required`. The addressee is `{ kinds?: ["person" | "agent" | "autopilot"], roles? }`.
+`files` and `edit-document` are not run yet.
 
 Process code imports only its own files and `import type` from `@statewalker/fsm-process.core`.
 
@@ -181,7 +194,7 @@ after `since`, and follows a live instance until its `end` entry.
   run.json                      { layout, run, process, hash, pinned, owner, status, startedAt, endedAt?, stamp, shared? }
   instances/<instance>/         `root` for the root instance, `root.1` for its first child
     log/<first stamp>.jsonl
-    snapshot.json               { instance, process, hash, stamp, step, status, machine: { path, event? }, visits, variables, parent?, item? }
+    snapshot.json               { instance, process, hash, stamp, step, status, machine: { path, event? }, visits, variables, parent?, item?, stateData? }
     data/…                      the instance's own files
   shared/…                      the run's shared data; run.json's `shared` holds each file's version
 /index/runs/<run>.json          the run index: one small file per run
@@ -205,3 +218,50 @@ ends: the engine rebuilds each instance from its snapshot and restarts the visit
 states (their handlers run again, as the same visit). A run repository of an unknown layout is
 refused (`UnknownLayoutError`). `history.runs({ status?, pinned?, owner? })` lists runs from the
 run index.
+
+## Ask a person
+
+A state's handlers and trigger get three calls on its **state data**, kept per visit in the
+instance's snapshot (`stateData`) and removed when the state exits:
+
+- `ctx.show(key, content)`: content (Markdown, a block or blocks) shown under `key`;
+- `ctx.ask(id, { message?, default?, display? })`: opens the request the state declares as
+  `asks[id]` and resolves with its answer, `{ action: "accept", value } | { action: "decline",
+  reason }` plus `answeredBy` and `answeredAt`. Asking an undeclared id fails the visit (`check:
+  "ask"`). A visit that runs again after a resume gets back its request, answered or still open;
+- `ctx.action(name, { label?, on? })`: offers an action on the view `on` (default `actions`) and
+  resolves with its first run `{ input, actor, at }`; later runs are refused `disabled`.
+
+The **envelope** of a request: `id, kind, message, schema, default?, options?, other?, display?,
+addressee?, status` (`open`, `answered`, `declined`; `expired`, `withdrawn` later), `answer` (the
+accepted answer write), `answeredBy` (the actor), `answeredAt` (the engine's clock).
+
+`engine.data(run)` gives a live run's state data and the acts on it: `list()`, `answer(address,
+write, actor)`, `run(address, action, input, actor)`, `mayAnswer(address, actor)`; an address is
+`{ instance, state, key }`. An answer needs `run.answer` and the addressee (the actor's kind among
+its kinds; one of its roles by `hasRole`), else `not-writable`; it is refused `gone` (no such
+request, or its state exited), `stale` (already answered: the first answer wins), `invalid` (it
+does not fit the schema). The history records `show`, `request`, `answer` and `action` entries,
+answers and action runs with their actor; restore folds them, and opening a request makes a run
+commit (the run now waits for someone).
+
+**State views** (`hitl`, `views`): `createStateViews({ surfaces: requestSurfaces })` is an
+extension; `views.connect(run, actor, port)` serves a run's state data to an actor the host
+identified, over any MessagePort-like port, as A2UI surfaces (one per record, id
+`<instance>/<state>/<visit>/<key>`). The server names the client (its `hello.clientId` is
+replaced). A request's surface binds `/request` (the envelope, read-only), `/draft/<property>`
+(shared drafts: a ChoicePicker holds a list of one string), `/decline/reason`, and `/answer`:
+agents write the answer whole there; people fill the drafts and press Submit or Decline (the
+`submit` and `decline` actions). Every answer goes through `engine.data(run)`. A subscriber needs
+`run.read` to see the run's surfaces; one that may not answer a request sees its inputs read-only.
+A state's `surfaces/<State>.json` replaces the generated form, bound to the same paths.
+
+## @statewalker/shared-views from source
+
+`@statewalker/shared-views` is not on npm until statewalker-root#669. Until then it comes from
+statewalker-shared's sources, pinned at a commit of its `main` in the catalog
+(`pnpm-workspace.yaml`: `github:statewalker/statewalker-shared#<commit>&path:/packages/shared-views`),
+its `workspace:` dependency on shared-baseclass pinned to npm by an override, and read from its
+`src` (a git checkout has no `dist`) through `tsconfig.json` `paths` and the vitest alias. To move
+to a newer commit, change the commit in the catalog and run `pnpm install`. At the release, both
+become npm ranges and the `paths` and alias go.

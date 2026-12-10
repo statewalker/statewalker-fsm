@@ -2,7 +2,7 @@
 // instance and the child instances spawned from it, all committing through the run's one gate.
 import { checkSchema } from "../definitions/index.ts";
 import { EventBus } from "./bus.ts";
-import type { Child, ChildEnd, SharedData } from "./context.ts";
+import type { AnswerWrite, Child, ChildEnd, SharedData } from "./context.ts";
 import type { EngineEvents } from "./events.ts";
 import { Gate, type HeldProposal } from "./gate.ts";
 import {
@@ -14,6 +14,7 @@ import {
 } from "./instance.ts";
 import { compareInstances, sharedFolder } from "./layout.ts";
 import { type Actor, type LoadedProcess, missingPorts, type Ports } from "./ports.ts";
+import type { DataAddress, DataOutcome, StateDataItem } from "./state-data.ts";
 
 /** Plugs into the engine through its bus and ports (the history writer is one). */
 export type Extension = (engine: Engine) => void;
@@ -134,6 +135,34 @@ export type RunHandle = {
   readonly finished: Promise<InstanceEnd>;
 };
 
+/**
+ * The state data of a live run: what its active states show, ask and offer, and the acts on it.
+ * Every act is checked with the access policy: `run.answer`, and for an answer the addressee.
+ */
+export type RunData = {
+  /** Every record of the run's active visits: the root's first, then its children's. */
+  list(): StateDataItem[];
+  /**
+   * Answers an open request. Refused `not-writable` (the actor may not answer it), `gone` (no
+   * such request, or its state exited), `stale` (already answered), `invalid` (does not fit).
+   */
+  answer(address: DataAddress, write: AnswerWrite, actor: Actor): Promise<DataOutcome>;
+  /** Runs an action offered on a view: `run.answer` needed; refused `disabled` once it ran. */
+  run(
+    address: DataAddress,
+    action: string,
+    input: Record<string, unknown>,
+    actor: Actor,
+  ): Promise<DataOutcome>;
+  /** Whether the actor may answer the request at `address`: `run.answer` and the addressee. */
+  mayAnswer(address: DataAddress, actor: Actor): Promise<boolean>;
+  /**
+   * Why an answer would be refused now, access aside: `gone`, `stale` (answered, or an answer to
+   * it is being made: answers claim their request when they are called) or `invalid`.
+   */
+  check(address: DataAddress, write: AnswerWrite): DataOutcome | undefined;
+};
+
 export type Engine = {
   readonly ports: Ports;
   readonly bus: EventBus<EngineEvents>;
@@ -142,6 +171,8 @@ export type Engine = {
   snapshot(run: string): InstanceSnapshot[] | undefined;
   /** Continues a run from its snapshot (a run another engine advanced, then stopped). */
   resume(options: ResumeOptions): Promise<RunHandle>;
+  /** The state data of a run this engine advances; undefined once it ended, or for another run. */
+  data(run: string): RunData | undefined;
 };
 
 const encoder = new TextEncoder();
@@ -198,6 +229,7 @@ export function createEngine(options: EngineOptions): Engine {
   const bus = new EventBus<EngineEvents>();
   /** The runs this engine advances, until they end: their snapshots. */
   const live = new Map<string, () => InstanceSnapshot[]>();
+  const runData = new Map<string, RunData>();
 
   /** The pinned closure: the root and every process it can reach, loaded by definition hash. */
   async function loadClosure(root: string): Promise<Map<string, LoadedProcess>> {
@@ -350,6 +382,23 @@ export function createEngine(options: EngineOptions): Engine {
         onWrite: (path, content) => bus.emit("data.written", { run, instance: id, path, content }),
         spawn: (ref, call, name, parameters, childItem) =>
           spawn(member, ref, call, name, parameters, childItem),
+        onData: (change, record, actor, action) =>
+          bus.emit("state.data", {
+            run,
+            instance: id,
+            change,
+            record,
+            ...(actor ? { actor } : {}),
+            ...(action ? { action } : {}),
+          }),
+        onDataRemoved: (record) =>
+          bus.emit("state.data.removed", {
+            run,
+            instance: id,
+            state: record.state,
+            visit: record.visit,
+            key: record.key,
+          }),
         onVisitEnd: (ref) => {
           const group = groups.get(groupKey(id, ref));
           if (group) {
@@ -406,7 +455,10 @@ export function createEngine(options: EngineOptions): Engine {
       const name = member.process.bundle.manifest.name;
       member.settle({ instance: member.id, process: name, ...end });
       // The run stays live while any instance runs: children may outlive the root.
-      if (![...members.values()].some((m) => m.status === "running")) live.delete(run);
+      if (![...members.values()].some((m) => m.status === "running")) {
+        live.delete(run);
+        runData.delete(run);
+      }
       if (!member.parent) {
         settle?.resolve(end);
         return;
@@ -494,6 +546,65 @@ export function createEngine(options: EngineOptions): Engine {
             ...(m.item !== undefined ? { item: structuredClone(m.item) } : {}),
           },
       );
+
+    const runningMember = (instance: string) => {
+      const member = members.get(instance);
+      return member?.status === "running" ? member : undefined;
+    };
+    const target = { run, process: rootProcess.bundle.manifest.name };
+    const mayAnswer = async (address: DataAddress, actor: Actor) => {
+      if (!(await policy.can(actor, "run.answer", target))) return false;
+      const record = runningMember(address.instance)?.instance.data.get(address.state, address.key);
+      const addressee = record?.type === "request" ? record.request.addressee : undefined;
+      if (addressee?.kinds && !addressee.kinds.includes(actor.kind as never)) return false;
+      if (addressee?.roles?.length) {
+        for (const role of addressee.roles) if (await policy.hasRole(actor, role, run)) return true;
+        return false;
+      }
+      return true;
+    };
+    const notWritable = (actor: Actor): DataOutcome => ({
+      accepted: false,
+      refusal: "not-writable",
+      detail: `${actor.kind}:${actor.id} may not answer it`,
+    });
+    const gone = (address: DataAddress): DataOutcome => ({
+      accepted: false,
+      refusal: "gone",
+      detail: `no state ${address.state} in ${address.instance}`,
+    });
+    runData.set(run, {
+      list: () =>
+        [...members.values()].flatMap((m) =>
+          m.status === "running"
+            ? m.instance.data.records().map((record) => ({ instance: m.id, record }))
+            : [],
+        ),
+      async answer(address, write, actor) {
+        const member = runningMember(address.instance);
+        if (!member) return gone(address);
+        // Claimed at once, so the first answer called wins, whoever checks access faster.
+        const claim = member.instance.data.claim(address.state, address.key, write);
+        if ("refused" in claim) return claim.refused;
+        if (!(await mayAnswer(address, actor))) {
+          claim.release();
+          return notWritable(actor);
+        }
+        return claim.apply(actor);
+      },
+      check(address, write) {
+        const member = runningMember(address.instance);
+        if (!member) return gone(address);
+        return member.instance.data.check(address.state, address.key, write);
+      },
+      async run(address, action, input, actor) {
+        if (!(await policy.can(actor, "run.answer", target))) return notWritable(actor);
+        const member = runningMember(address.instance);
+        if (!member) return gone(address);
+        return member.instance.data.run(address.state, address.key, action, input, actor);
+      },
+      mayAnswer,
+    });
 
     const root = createMember("root", options.hash, options.variables);
     live.set(run, snapshot);
@@ -652,6 +763,7 @@ export function createEngine(options: EngineOptions): Engine {
     start,
     resume,
     snapshot: (run) => live.get(run)?.(),
+    data: (run) => runData.get(run),
   };
   for (const extension of options.extensions ?? []) extension(engine);
   return engine;

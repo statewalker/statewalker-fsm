@@ -9,6 +9,8 @@ export const buildRules = {
   P5: "Declared paths stay in the run folder",
   P6: "Process code imports only its own files and the engine's contract types (no engine imports)",
   P7: "Process code imports no node: modules",
+  H1: "A state's asks are well formed: a kind this engine runs, a message, an answer schema in the subset Claude structured outputs and MCP elicitation accept, a default that fits it, a valid addressee",
+  H2: "Hand-written surfaces (surfaces/<State>.json) name a state, map its asks to A2UI components with a root",
   B1: "Spawned processes exist in the library",
   B2: "Parameters passed to a sub-process match its parameter schema",
   B3: "The spawn graph has no cycles",

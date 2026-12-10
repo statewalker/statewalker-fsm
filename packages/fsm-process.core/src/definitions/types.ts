@@ -1,3 +1,5 @@
+import type { AskSpec, StateSurfaces } from "./requests.ts";
+
 /** The files of a process library, keyed by their path relative to the library folder (`<Name>/process.json`). */
 export type LibraryFiles = Record<string, string>;
 
@@ -30,6 +32,8 @@ export type ProcessState = {
   inputs?: DataSpecs;
   outputs?: DataSpecs;
   spawns?: SpawnSpec[];
+  /** The input requests the state may ask, by id. */
+  asks?: Record<string, AskSpec>;
 } & Record<string, unknown>;
 
 export type ProcessLimits = {
@@ -94,6 +98,8 @@ export type ParsedProcess = {
   prompts: Record<string, string>;
   /** Code files (`triggers/`, `handlers/<layer>/`, `scripted/`, `lib/`), path relative to the process folder. */
   sources: Record<string, string>;
+  /** Hand-written surfaces (`surfaces/<State>.json`), by state. */
+  surfaces: Record<string, StateSurfaces>;
   /** Every file of the definition, path relative to the process folder: what the hash covers. */
   definitionFiles: Record<string, string>;
   /** Names of the processes this one may spawn (chart and code), sorted. */
