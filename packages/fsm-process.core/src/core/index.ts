@@ -37,8 +37,10 @@ export {
   type AgentOutcome,
   agentExecutor,
   agentJobKey,
+  agentTurnKey,
 } from "./agent-jobs.ts";
 export * from "./agent-states.ts";
+export * from "./agent-transcript.ts";
 export { blockProblem, mediaTypeOf } from "./blocks.ts";
 export * from "./bus.ts";
 export type * from "./context.ts";

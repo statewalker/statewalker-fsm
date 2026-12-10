@@ -20,6 +20,7 @@ import {
   dataFolder,
   EngineConfigError,
   type EngineEvents,
+  jobStore,
 } from "../core/index.ts";
 import type { AgentEntry, HistoryEntry } from "../history/index.ts";
 import type { StateViews } from "../hitl/index.ts";
@@ -512,6 +513,129 @@ export const agentScenarios: Scenario[] = [
       );
       const answers = (await readEntries(s.history, "r1")).filter((e) => e.type === "answer");
       check(answers.length === 1, `the person was asked once: ${json(answers)}`);
+    },
+  },
+  {
+    name: "agents: a call its asks split into turns keeps one call's rules: undeclared writes undone, usage summed, asks numbered on",
+    replay: true,
+    async run(host) {
+      const text: AgentTool["inputSchema"] = {
+        type: "object",
+        properties: { answer: { type: "string", title: "Answer" } },
+        required: ["answer"],
+      };
+      const scripted = scriptedAdapter({
+        standIns: {
+          ...happy,
+          async *Draft(call, { signal }) {
+            const ask = call.tools.find((t) => t.name === "ask") as AgentTool;
+            const answerOf = async (message: string) =>
+              (
+                (await ask.run({ message, schema: text }, { signal })) as {
+                  value: { answer: string };
+                }
+              ).value.answer;
+            await write(call, "/scratch.txt", "notes\n");
+            yield { type: "usage", usage: { inputTokens: 5 } };
+            const angle = await answerOf("Which angle?");
+            yield { type: "usage", usage: { inputTokens: 7 } };
+            const tone = await answerOf("Which tone?");
+            yield { type: "usage", usage: { inputTokens: 11 } };
+            await write(call, "/draft.md", `# Tides: ${angle}, ${tone}\n`);
+            yield { type: "result", outputs: { title: "Tides" } };
+          },
+        },
+      });
+      const { s, run } = await start(host, { adapters: { scripted } });
+      const data = s.engine.data("r1");
+      const answer = async (message: string, value: string) => {
+        await eventually(
+          () =>
+            !!data
+              ?.list()
+              .some(
+                (i) =>
+                  i.record.type === "request" &&
+                  i.record.request.message === message &&
+                  i.record.request.status === "open",
+              ),
+          `the ask "${message}"`,
+        );
+        const item = data
+          ?.list()
+          .find((i) => i.record.type === "request" && i.record.request.message === message);
+        await data?.answer(
+          { instance: "root", state: "Draft", key: item?.record.key as string },
+          { action: "accept", value: { answer: value } },
+          user,
+        );
+        return item?.record.key;
+      };
+      const first = await answer("Which angle?", "the moon");
+      const second = await answer("Which tone?", "calm");
+      check(
+        first === "agent-ask-1" && second === "agent-ask-2",
+        `the asks are numbered across turns: ${first}, ${second}`,
+      );
+      const end = await run.finished;
+      check(end.event === "approved", `the run ends approved: ${json(end)}`);
+      check(
+        (await readText(s, "draft.md")) === "# Tides: the moon, calm\n",
+        `the call has both answers: ${json(await readText(s, "draft.md"))}`,
+      );
+      check(
+        (await readText(s, "scratch.txt")) === undefined,
+        "a file the call wrote before its ask, not a declared output, is not kept",
+      );
+      const drafts = (await agentEntries(s)).filter((e) => e.state === "Draft");
+      check(drafts.length === 1, `the call is recorded once: ${json(drafts)}`);
+      check(
+        drafts[0].usage?.inputTokens === 23,
+        `the usage of every turn is summed: ${json(drafts[0].usage)}`,
+      );
+    },
+  },
+  {
+    name: "agents: an adapter that does not resume holds its ask in the call, in one turn",
+    // Not in the replay mode: this is the limit the mode would show, a reload while the call holds
+    // its ask finds the call interrupted (recovery `fail`). Adapters that resume pass it (above).
+    async run(host) {
+      const scripted = scriptedAdapter({
+        standIns: {
+          ...happy,
+          async Draft(call, { signal }) {
+            const ask = call.tools.find((t) => t.name === "ask") as AgentTool;
+            const asked = (await ask.run({ message: "Which angle?" }, { signal })) as {
+              value: { answer: string };
+            };
+            await write(call, "/draft.md", `# Tides: ${asked.value.answer}\n`);
+            return { outputs: { title: "Tides" } };
+          },
+        },
+      });
+      const holding: AgentAdapter = { run: (call, options) => scripted.run(call, options) };
+      const { s, run } = await start(host, { adapters: { holding } });
+      const data = s.engine.data("r1");
+      await eventually(
+        () => !!data?.list().some((i) => i.record.type === "request"),
+        "the ask's request",
+      );
+      await data?.answer(
+        { instance: "root", state: "Draft", key: "agent-ask-1" },
+        { action: "accept", value: { answer: "the moon" } },
+        user,
+      );
+      const end = await run.finished;
+      check(end.event === "approved", `the run ends approved: ${json(end)}`);
+      check(
+        (await readText(s, "draft.md")) === "# Tides: the moon\n",
+        "the held ask gave its answer to the call",
+      );
+      const keys = (await jobStore(s.runStore.files, "r1", "root").list()).map((r) => r.key);
+      check(
+        json(keys.filter((k) => k.startsWith("agent.Draft"))) === json(["agent.Draft.1"]),
+        `the call took one turn: ${json(keys)}`,
+      );
     },
   },
   {

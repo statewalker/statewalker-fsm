@@ -4,8 +4,10 @@
 // told. Nothing waits for a person here: handlers open forms and offer actions, and read them back
 // as data; triggers observe them (statewalker-root#694).
 //
-// The one exception, until agent calls become jobs (statewalker-root#696): an agent state's tool
-// may ask a person mid-call, and its call waits until that form closes (`ask`).
+// Agent calls ask through forms too: an adapter that resumes from a transcript ends its turn on an
+// open form (`request`), and the visit waits until it closes (`whenClosed`), a wait a reload
+// restores (statewalker-fsm#152). Other adapters' calls still hold their ask until it closes
+// (`ask`), which a reload fails.
 import type { AskSpec } from "../definitions/index.ts";
 import type {
   ActionState,
@@ -239,6 +241,33 @@ export class VisitForms {
     });
     if (!record) throw new Error(`${state} exited`);
     return answerOf(record);
+  }
+
+  /**
+   * An agent tool's ask that does not wait: opens `request` for the visit (or finds the one it
+   * opened before); its answer once closed, undefined while open; throws when it closed unanswered.
+   */
+  async request(state: string, visit: number, request: InputRequest): Promise<Answer | undefined> {
+    const { change } = this.records.open(state, visit, request.id, () => structuredClone(request));
+    if (change) await this.publish(change);
+    const current = this.records.get(state, request.id);
+    return current && !isOpen(current) ? answerOf(current) : undefined;
+  }
+
+  /**
+   * Resolves once the form `key` of `state` is closed (with its record), or with undefined when its
+   * visit ended or it is not there. Resolves at once when it is closed already.
+   */
+  whenClosed(state: string, key: string): Promise<StateDataRecord | undefined> {
+    const current = this.records.get(state, key);
+    if (!current) return Promise.resolve(undefined);
+    if (!isOpen(current)) return Promise.resolve(structuredClone(current));
+    const id = `${state}\u0000${key}`;
+    return new Promise((resolve) => {
+      const set = this.waiting.get(id) ?? new Set();
+      set.add(resolve);
+      this.waiting.set(id, set);
+    });
   }
 
   private settle(state: string, key: string, record?: StateDataRecord) {
