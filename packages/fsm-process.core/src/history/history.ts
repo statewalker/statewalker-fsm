@@ -355,7 +355,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           snapshot = startedSnapshot(entry);
         }
         if (entry.type === "write" && entry.shared) writes.push(entry);
-        else fold(snapshot, entry, overlay);
+        fold(snapshot, entry, overlay);
         if (entry.stamp > last) last = entry.stamp;
       }
       if (snapshot) instances.push(snapshot);
@@ -363,9 +363,6 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     // Shared writes of every instance, in the run's order: the last one makes each file.
     writes.sort((a, b) => (a.stamp < b.stamp ? -1 : 1));
     for (const entry of writes) {
-      const snapshot = instances.find((i) => i.instance === entry.instance) as SnapshotRecord;
-      snapshot.stamp = entry.stamp;
-      applyVariableChanges(snapshot.variables, entry.variables);
       sharedOverlay.set(entry.path, entry.content);
       if (entry.content === null) delete shared[entry.path];
       else shared[entry.path] = entry.stamp;
@@ -419,7 +416,8 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     snapshot.stamp = entry.stamp;
     switch (entry.type) {
       case "write":
-        files.set(`${entry.instance}/${entry.path}`, entry.content);
+        // Shared files are folded across instances, in the run's order (see restore).
+        if (!entry.shared) files.set(`${entry.instance}/${entry.path}`, entry.content);
         applyVariableChanges(snapshot.variables, entry.variables);
         break;
       case "step":
@@ -448,7 +446,24 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       throw new Error(`run ${run} has ended (${state.run.status}): it cannot be resumed`);
     }
     recordings.set(run, newRecording(attached.ports.clock, state));
+    // Failed children whose parent committed no childFailed for them after their end.
+    const undelivered: string[] = [];
+    for (const child of state.instances) {
+      if (child.status !== "failed" || !child.parent) continue;
+      let delivered = false;
+      for await (const e of log.entries(run, child.parent.instance, child.stamp)) {
+        if (
+          e.type === "step" &&
+          (e.facts as { child?: string } | undefined)?.child === child.instance
+        ) {
+          delivered = true;
+          break;
+        }
+      }
+      if (!delivered) undelivered.push(child.instance);
+    }
     return attached.resume({
+      undelivered,
       run,
       owner: state.run.owner,
       snapshot: state.instances.map(({ stamp: _stamp, ...rest }) => rest as InstanceSnapshot),

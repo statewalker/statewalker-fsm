@@ -113,6 +113,11 @@ export type ResumeOptions = {
   snapshot: InstanceSnapshot[];
   /** The version of each file of the run's shared data. */
   shared?: Record<string, string>;
+  /**
+   * Failed children whose failure their parent had not received (no `childFailed` committed for
+   * them): it is proposed again. The others are not: their parent already handled them.
+   */
+  undelivered?: string[];
   layers?: string[];
 };
 
@@ -142,12 +147,16 @@ export type Engine = {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/** A path inside a folder: relative, without `..` or backslashes. */
-function relativePath(path: string): string {
-  if (!path || path.startsWith("/") || path.includes("\\") || path.split("/").includes("..")) {
+/**
+ * A path inside the shared folder, normalized (`./a//b` is `a/b`), so that every alias of a file
+ * shares its version. Absolute paths, `..` and backslashes are refused.
+ */
+function sharedPath(path: string): string {
+  const parts = path.split("/").filter((p) => p !== "" && p !== ".");
+  if (path.startsWith("/") || path.includes("\\") || parts.includes("..") || !parts.length) {
     throw new Error(`"${path}" is not a path inside the run's shared data`);
   }
-  return path;
+  return parts.join("/");
 }
 
 type ParentRef = { instance: string; state: string; visit: number };
@@ -211,7 +220,11 @@ export function createEngine(options: EngineOptions): Engine {
     variables: Record<string, unknown>;
     layers?: string[];
     /** The run's instances and shared versions to resume from; a new run starts when absent. */
-    resume?: { snapshot: InstanceSnapshot[]; shared: Record<string, string> };
+    resume?: {
+      snapshot: InstanceSnapshot[];
+      shared: Record<string, string>;
+      undelivered: string[];
+    };
   };
 
   async function launch(options: Launch): Promise<RunHandle> {
@@ -247,9 +260,10 @@ export function createEngine(options: EngineOptions): Engine {
     let sharedQueue: Promise<unknown> = Promise.resolve();
     let localVersion = 0;
     const sharedFor = (instance: string): SharedData => {
-      const full = (path: string) => `${sharedFolder(run)}/${relativePath(path)}`;
+      const full = (path: string) => `${sharedFolder(run)}/${path}`;
       return {
-        async read(path) {
+        async read(given) {
+          const path = sharedPath(given);
           const target = full(path);
           if (!(await runStore.files.exists(target))) return undefined;
           let content = "";
@@ -258,7 +272,13 @@ export function createEngine(options: EngineOptions): Engine {
           }
           return { content: content + decoder.decode(), version: versions.get(path) ?? "" };
         },
-        write(path, content, written = {}) {
+        write(given, content, written = {}) {
+          let path: string;
+          try {
+            path = sharedPath(given);
+          } catch (error) {
+            return Promise.reject(error);
+          }
           const target = full(path);
           const next = sharedQueue.then(async () => {
             const exists = await runStore.files.exists(target);
@@ -478,7 +498,7 @@ export function createEngine(options: EngineOptions): Engine {
     const root = createMember("root", options.hash, options.variables);
     live.set(run, snapshot);
     if (options.resume) {
-      await resumeMembers(options.resume.snapshot);
+      await resumeMembers(options.resume.snapshot, options.resume.undelivered);
     } else {
       await bus.emit("instance.started", {
         run,
@@ -508,8 +528,18 @@ export function createEngine(options: EngineOptions): Engine {
      * Rebuilds the run's instances from their snapshots, then restarts them: active visits run
      * again (their spawn calls get back the children spawned before), waiting children wait.
      */
-    async function resumeMembers(snapshots: InstanceSnapshot[]) {
+    async function resumeMembers(snapshots: InstanceSnapshot[], undelivered: string[]) {
       const sorted = [...snapshots].sort((a, b) => compareInstances(a.instance, b.instance));
+      const byId = new Map(sorted.map((s) => [s.instance, s]));
+      /** Whether the visit that spawned a child is still active in its parent. */
+      const spawningVisitActive = (ref: ParentRef) => {
+        const parent = byId.get(ref.instance);
+        return (
+          parent?.status === "running" &&
+          parent.machine.path.includes(ref.state) &&
+          parent.visits[ref.state] === ref.visit
+        );
+      };
       const running: Array<[Member, InstanceSnapshot]> = [];
       for (const s of sorted) {
         const member =
@@ -533,8 +563,11 @@ export function createEngine(options: EngineOptions): Engine {
           } else if (s.machine.path.length) {
             group.running++;
             running.push([member, s]);
-          } else {
+          } else if (spawningVisitActive(s.parent)) {
             group.waiting.push(s.instance);
+          } else {
+            // Its spawning visit ended before its turn came: it never starts.
+            group.open = false;
           }
         } else {
           running.push([member, s]);
@@ -546,7 +579,7 @@ export function createEngine(options: EngineOptions): Engine {
       }
       for (const member of members.values()) {
         const parent = member.parent && members.get(member.parent.instance);
-        if (parent && member.frozen?.status === "failed") {
+        if (parent && member.frozen?.status === "failed" && undelivered.includes(member.id)) {
           parent.instance.childFailed(member.parent as ParentRef, {
             child: member.id,
             process: member.frozen.process,
@@ -605,7 +638,11 @@ export function createEngine(options: EngineOptions): Engine {
       hash: root.hash,
       variables: structuredClone(root.variables),
       layers: options.layers,
-      resume: { snapshot: options.snapshot, shared: options.shared ?? {} },
+      resume: {
+        snapshot: options.snapshot,
+        shared: options.shared ?? {},
+        undelivered: options.undelivered ?? [],
+      },
     });
   }
 

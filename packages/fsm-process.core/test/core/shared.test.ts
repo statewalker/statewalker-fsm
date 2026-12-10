@@ -116,4 +116,50 @@ describe("shared data", () => {
     ]);
     expect(variables.version).toMatch(/^\d/);
   });
+
+  it("an alias of a path is the same file, with the same version", async () => {
+    const { variables } = await runWriter([
+      `const v1 = await ctx.shared.write("a.txt", "zero");`,
+      `const alias = await ctx.shared.read("./a.txt");`,
+      `await ctx.shared.write("a.txt", "first", { version: v1 });`,
+      `const late = await attempt(() => ctx.shared.write("./a.txt", "second", { version: v1 }));`,
+      `ctx.variables.result = {`,
+      `  same: alias.version === v1,`,
+      `  late,`,
+      `  content: (await ctx.shared.read("a.txt")).content,`,
+      `};`,
+    ]);
+    expect(variables).toEqual({
+      same: true,
+      late: { error: "SharedWriteError", code: "stale" },
+      content: "first",
+    });
+  });
+
+  it("restore keeps an instance's variables in its own order around shared writes", async () => {
+    const files = writer([
+      `ctx.variables.result = 2;`,
+      `await ctx.shared.write("a.txt", "one");`,
+      `ctx.variables.result = 3;`,
+      `await ctx.files.write("own.txt", "o");`,
+    ]);
+    const history = { current: undefined as ReturnType<typeof createHistory> | undefined };
+    const setup = await engineFor(files, {
+      extensions: (store) => {
+        history.current = createHistory(store, { vcs: webrunVcs() });
+        return [history.current.extension];
+      },
+    });
+    const run = await setup.engine.start({ process: setup.hash, actor: user, runId: "r1" });
+    await run.finished;
+    const h = history.current as ReturnType<typeof createHistory>;
+    for await (const e of h.entries("r1", "root")) {
+      const state = await h.restore("r1", e.stamp);
+      expect(state.instances[0].stamp).toBe(e.stamp);
+      if (e.type === "write" && e.path === "own.txt") {
+        expect(state.instances[0].variables.result).toBe(3);
+        expect(await state.readShared("a.txt")).toBe("one");
+      }
+    }
+  });
 });
