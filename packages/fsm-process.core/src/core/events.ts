@@ -1,5 +1,6 @@
 // The events of the engine's bus. Each is emitted, and awaited, as it happens: a listener (the
 // history writer) has handled it before the run moves on.
+import type { AgentBinding, AgentCallRecord } from "./agent-states.ts";
 import type { StateDataRecord } from "./context.ts";
 import type { Actor } from "./ports.ts";
 
@@ -21,6 +22,16 @@ export type EngineEvents = {
     item?: unknown;
     /** The root's: the pinned closure, the definition hashes of every process the run can reach. */
     pinned?: string[];
+    /** The root's: the run's binding of agent adapters, when it has one. */
+    agents?: AgentBinding;
+  };
+  /** An agent state's visit recorded an agent call. */
+  "agent.call": {
+    run: string;
+    instance: string;
+    state: string;
+    visit: number;
+    record: AgentCallRecord;
   };
   /** The gate committed an event: the instance moved from one active path to another. */
   step: {

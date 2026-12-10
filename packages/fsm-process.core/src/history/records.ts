@@ -1,6 +1,6 @@
 // What a run repository stores beside its logs: `run.json`, each instance's `snapshot.json`, and
 // the run index entry (outside the repository). Their shapes are the layout version's.
-import type { Actor, InstanceSnapshot } from "../core/index.ts";
+import type { Actor, AgentBinding, InstanceSnapshot } from "../core/index.ts";
 
 /** The run repository layout this version writes and reads. */
 export const LAYOUT_VERSION = 1;
@@ -35,6 +35,8 @@ export type RunRecord = {
   stamp: string;
   /** The version of each file of the run's shared data: the stamp of its last write. */
   shared?: Record<string, string>;
+  /** The run's binding of agent adapters, when it started with one. */
+  agents?: AgentBinding;
 };
 
 /** `snapshot.json`: one instance at a run commit. */

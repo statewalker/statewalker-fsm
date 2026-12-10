@@ -1,0 +1,414 @@
+// Agent states over agent adapters: the engine's agent-states hook. For a visit it picks the
+// adapter (the run's binding, the state's `agent` options, the host's default), builds the prompt,
+// the tool set and a FilesApi view, streams the call, keeps only the declared outputs, records the
+// call and the files it changed, and shows its progress while it works. No retries: a failure is a
+// failed step check. A visit that recorded its call before (a resumed run) is not called again.
+import type {
+  AgentCallRecord,
+  AgentEventSummary,
+  AgentStates,
+  AgentUsage,
+  AgentVisit,
+  ProcessState,
+  RunFiles,
+} from "../core/index.ts";
+import type { AgentAdapter, AgentCall, AgentEvent, AgentOptions, AgentTool } from "./port.ts";
+import { buildPrompt, outputSchema } from "./prompt.ts";
+import { ENGINE_TOOLS, type EngineToolName, engineTools } from "./tools.ts";
+
+export type AgentsOptions = {
+  /** The adapters, by the name runs and charts bind them with. */
+  adapters: Record<string, AgentAdapter>;
+  /** The adapter of agent states nothing else binds; the only adapter when there is one. */
+  default?: string;
+  /** The host's tools, by name: a tool set lists them by that name. */
+  tools?: Record<string, AgentTool>;
+  /** Model aliases: a state's `agent.model` is resolved through them. */
+  models?: Record<string, string>;
+  /** The agent's view of the run; the instance's data folder when absent. */
+  files?(visit: AgentVisit): RunFiles;
+  /** How many latest lines the progress block shows (5). */
+  progressLines?: number;
+};
+
+/** The key of the progress view an agent state shows while its agent works. */
+export const PROGRESS_KEY = "agent-progress";
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+/** A FilesApi view of `folder` in `store`: its paths are absolute inside the view. */
+export function scopedFiles(store: RunFiles, folder: string): RunFiles {
+  const full = (path: string) => {
+    const parts = path.split("/").filter((p) => p && p !== ".");
+    if (parts.includes("..") || path.includes("\\")) {
+      throw new Error(`"${path}" is not a path inside the agent's files`);
+    }
+    return parts.length ? `${folder}/${parts.join("/")}` : folder;
+  };
+  const inner = (path: string) =>
+    path.startsWith(folder) ? path.slice(folder.length) || "/" : path;
+  return {
+    read: (path, options) => store.read(full(path), options),
+    write: (path, content) => store.write(full(path), content),
+    exists: (path) => store.exists(full(path)),
+    remove: (path) => store.remove(full(path)),
+    async *list(path, options) {
+      const target = full(path);
+      if (!(await store.exists(target))) return;
+      for await (const entry of store.list(target, options)) {
+        yield { ...entry, path: inner(entry.path) };
+      }
+    },
+  };
+}
+
+async function readText(files: RunFiles, path: string): Promise<string> {
+  let text = "";
+  for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
+  return text + decoder.decode();
+}
+
+const relative = (path: string) =>
+  path
+    .split("/")
+    .filter((p) => p && p !== ".")
+    .join("/");
+
+async function textOf(files: RunFiles, path: string): Promise<string | undefined> {
+  return (await files.exists(`/${path}`)) ? readText(files, `/${path}`) : undefined;
+}
+
+/**
+ * The view an adapter gets: it remembers, for every path the call writes or removes, the text it
+ * had before (only the call's own changes are recorded or undone, never another visit's), and
+ * refuses writes once the call has ended.
+ */
+function trackedFiles(files: RunFiles) {
+  const touched = new Map<string, string | undefined>();
+  let closed = false;
+  const open = async (path: string) => {
+    if (closed) throw new Error("the agent call has ended: its files are closed");
+    const key = relative(path);
+    if (!touched.has(key)) touched.set(key, await textOf(files, key));
+  };
+  const view: RunFiles = {
+    read: (path, options) => files.read(path, options),
+    list: (path, options) => files.list(path, options),
+    exists: (path) => files.exists(path),
+    async write(path, content) {
+      await open(path);
+      return files.write(path, content);
+    },
+    async remove(path) {
+      await open(path);
+      return files.remove(path);
+    },
+  };
+  return {
+    view,
+    touched,
+    close() {
+      closed = true;
+    },
+  };
+}
+
+/** Puts a file back as it was (`undefined`: it did not exist). */
+async function restoreFile(files: RunFiles, path: string, was: string | undefined) {
+  if (was === undefined) await files.remove(`/${path}`);
+  else await files.write(`/${path}`, [encoder.encode(was)]);
+}
+
+/** The state's config at each level of its path, as @statewalker/fsm resolves keys. */
+function chainOf(chart: ProcessState, path: string[]): ProcessState[] {
+  const chain: ProcessState[] = [chart];
+  for (const key of path.slice(1)) {
+    let found: ProcessState | undefined;
+    for (let i = chain.length - 1; i >= 0 && !found; i--) {
+      found = chain[i].states?.find((s: ProcessState) => s.key === key);
+    }
+    chain.push(found ?? { key });
+  }
+  return chain;
+}
+
+/** The state's agent options: every `agent` along its path, nearer ones winning. */
+function agentOptionsOf(chart: ProcessState, path: string[]): AgentOptions {
+  const options: AgentOptions = {};
+  for (const config of chainOf(chart, path)) {
+    const agent = config.agent;
+    if (agent && typeof agent === "object") Object.assign(options, agent);
+  }
+  return options;
+}
+
+const addUsage = (sum: AgentUsage, more: AgentUsage | undefined) => {
+  for (const [key, value] of Object.entries(more ?? {})) {
+    if (typeof value === "number") sum[key] = (sum[key] ?? 0) + value;
+  }
+};
+
+/** The events as history keeps them: consecutive text merged, tool calls by name and input. */
+export function summarise(events: AgentEvent[]): AgentEventSummary[] {
+  const out: AgentEventSummary[] = [];
+  for (const event of events) {
+    if (event.type === "text") {
+      const last = out[out.length - 1];
+      if (last?.type === "text") last.text += event.text;
+      else out.push({ type: "text", text: event.text });
+    } else if (event.type === "tool") {
+      out.push({
+        type: "tool",
+        name: event.name,
+        ...(event.input !== undefined ? { input: event.input } : {}),
+        ...(event.error ? { error: event.error } : {}),
+      });
+    }
+  }
+  return out;
+}
+
+/** Why a path matches no declared output file path. */
+const declaredPath = (paths: string[], path: string) =>
+  paths.some((p) => p.replace(/^\.?\/+/, "") === path);
+
+const message = (error: unknown) => (error as Error)?.message ?? String(error);
+
+/** The engine's agent-states hook over the host's adapters. */
+export function createAgents(options: AgentsOptions): AgentStates {
+  const names = Object.keys(options.adapters);
+  const hostDefault = options.default ?? (names.length === 1 ? names[0] : undefined);
+  const lines = options.progressLines ?? 5;
+
+  return {
+    async run(visit) {
+      if (visit.recorded) {
+        return visit.recorded.failure ? { failure: visit.recorded.failure } : { replayed: true };
+      }
+      const { ctx, process } = visit;
+      const state = ctx.state;
+      const processName = process.bundle.manifest.name;
+      const agent = agentOptionsOf(process.bundle.chart, state.path);
+      const binding = visit.binding ?? {};
+      const adapterName =
+        binding.states?.[`${processName}/${state.key}`] ??
+        binding.states?.[state.key] ??
+        binding.processes?.[processName] ??
+        (typeof agent.adapter === "string" ? agent.adapter : undefined) ??
+        binding.default ??
+        hostDefault;
+      if (!adapterName) return { failure: `no agent adapter is bound to ${state.key}` };
+      const adapter = options.adapters[adapterName];
+      if (!adapter) {
+        return { failure: `no agent adapter "${adapterName}" is registered for ${state.key}` };
+      }
+      const {
+        adapter: _adapter,
+        tools: toolNames,
+        timeout,
+        ...agentRest
+      } = agent as AgentOptions & { adapter?: unknown; tools?: unknown; timeout?: unknown };
+      const model =
+        typeof agentRest.model === "string"
+          ? (options.models?.[agentRest.model] ?? agentRest.model)
+          : undefined;
+
+      const present: Record<string, boolean> = {};
+      for (const f of state.inputs?.files ?? []) present[f.path] = await ctx.files.exists(f.path);
+      const prompt = buildPrompt({
+        state,
+        instructions: process.bundle.prompts[state.key] ?? "",
+        variables: ctx.variables,
+        present,
+        ...(ctx.previousReason ? { previousReason: ctx.previousReason } : {}),
+      });
+      const store = options.files?.(visit) ?? scopedFiles(visit.store, visit.folder);
+      const tracked = trackedFiles(store);
+      const files = tracked.view;
+      /** Undoes every change the call made: an aborted call leaves nothing behind. */
+      const undoAll = async () => {
+        tracked.close();
+        for (const [path, was] of tracked.touched) {
+          if ((await textOf(store, path)) !== was) await restoreFile(store, path, was);
+        }
+      };
+
+      // The call's signal: the visit's, and the agent's timeout.
+      const signals = [ctx.signal];
+      if (typeof timeout === "number" && timeout > 0) signals.push(AbortSignal.timeout(timeout));
+      const signal = signals.length > 1 ? AbortSignal.any(signals) : ctx.signal;
+
+      const tools: AgentTool[] = [];
+      const ownTools: string[] = [];
+      const offered = engineTools(visit, files);
+      for (const name of Array.isArray(toolNames) ? (toolNames as unknown[]) : []) {
+        if (typeof name !== "string") continue;
+        if ((ENGINE_TOOLS as readonly string[]).includes(name)) {
+          tools.push(offered[name as EngineToolName]);
+        } else if (options.tools?.[name]) tools.push(options.tools[name]);
+        else ownTools.push(name);
+      }
+
+      const number = 1;
+      const call: AgentCall = {
+        prompt,
+        ...(process.bundle.prompts._system ? { system: process.bundle.prompts._system } : {}),
+        outputs: outputSchema(state.outputs),
+        files,
+        tools,
+        ownTools,
+        agent: { ...agentRest, ...(model ? { model } : {}) },
+        source: {
+          run: visit.run,
+          instance: visit.instance,
+          process: processName,
+          hash: process.bundle.manifest.hash,
+          state: state.key,
+          visit: ctx.visit,
+          call: number,
+        },
+      };
+
+      // The progress block, updated as events come.
+      const progress = { lines: [] as string[], tools: 0, usage: {} as AgentUsage };
+      const show = (status: string) => {
+        const usage = Object.entries(progress.usage)
+          .map(([k, v]) => `${k} ${v}`)
+          .join(", ");
+        const text = [
+          `**${status}** (${adapterName}${model ? `, ${model}` : ""})`,
+          ...(progress.lines.length ? ["", ...progress.lines.map((l) => `> ${l}`)] : []),
+          "",
+          `Tool calls: ${progress.tools}${usage ? ` · ${usage}` : ""}`,
+        ].join("\n");
+        ctx.show(PROGRESS_KEY, text);
+      };
+      show("Working");
+
+      const events: AgentEvent[] = [];
+      let result: Extract<AgentEvent, { type: "result" }> | undefined;
+      let error: string | undefined;
+      try {
+        result = await consume(adapter.run(call, { signal }), signal, (event) => {
+          events.push(event);
+          if (event.type === "text") {
+            const added = event.text.split("\n").filter((l) => l.trim());
+            progress.lines = [...progress.lines, ...added].slice(-lines);
+          } else if (event.type === "tool") {
+            progress.tools++;
+            progress.lines = [...progress.lines, `tool ${event.name}`].slice(-lines);
+          } else if (event.type === "usage") addUsage(progress.usage, event.usage);
+          show("Working");
+        });
+        if (!result) error = "the agent returned no result";
+      } catch (e) {
+        if (ctx.signal.aborted) {
+          // The state exited: nothing is recorded, and the call's changes are undone.
+          await undoAll();
+          return undefined;
+        }
+        error = signal.aborted
+          ? `the agent timed out after ${timeout} ms`
+          : `the agent failed: ${message(e)}`;
+      }
+      if (ctx.signal.aborted) {
+        await undoAll();
+        return undefined;
+      }
+
+      // Files the call changed: declared outputs are recorded, every other change is undone.
+      tracked.close();
+      const outputPaths = (state.outputs?.files ?? []).map((f) => f.path);
+      for (const [path, was] of tracked.touched) {
+        const now = await textOf(store, path);
+        if (was === now) continue;
+        if (declaredPath(outputPaths, path)) {
+          await visit.wrote(path, now ?? null);
+        } else {
+          await restoreFile(store, path, was);
+          ctx.log(`an agent change to ${path} was not kept: it is not a declared output`);
+        }
+      }
+
+      // Outputs: only the declared ones are kept.
+      const kept: Record<string, unknown> = {};
+      if (result && !error) {
+        const declared = state.outputs?.variables ?? [];
+        const outputs = result.outputs && typeof result.outputs === "object" ? result.outputs : {};
+        for (const [name, value] of Object.entries(outputs)) {
+          if (declared.some((v) => v.name === name)) kept[name] = value;
+          else ctx.log(`an agent output ${name} was not kept: it is not declared`);
+        }
+        const missing = [
+          ...declared.filter((v) => v.required !== false && !(v.name in kept)).map((v) => v.name),
+        ];
+        for (const f of state.outputs?.files ?? []) {
+          if (f.required !== false && !(await store.exists(`/${relative(f.path)}`))) {
+            missing.push(f.path);
+          }
+        }
+        if (missing.length) error = `the agent left outputs missing: ${missing.join(", ")}`;
+        else Object.assign(ctx.variables, structuredClone(kept));
+      }
+
+      const usage: AgentUsage = {};
+      addUsage(usage, result?.usage ?? progress.usage);
+      const record: AgentCallRecord = {
+        call: number,
+        adapter: adapterName,
+        ...(model ? { model } : {}),
+        prompt,
+        events: summarise(events),
+        ...(result && !error ? { outputs: kept } : {}),
+        ...(result?.summary ? { summary: result.summary } : {}),
+        ...(Object.keys(usage).length ? { usage } : {}),
+        ...(error ? { error } : {}),
+      };
+      await visit.record(record);
+      progress.usage = usage;
+      show(error ? `Failed: ${error}` : `Done${result?.summary ? `: ${result.summary}` : ""}`);
+      return error ? { failure: error } : undefined;
+    },
+  };
+}
+
+/**
+ * Reads a call's stream to its result, racing every read against the signal: an adapter that
+ * ignores its signal cannot hold the step. Events after the result are ignored.
+ */
+export async function consume(
+  stream: AsyncIterable<AgentEvent>,
+  signal: AbortSignal,
+  onEvent: (event: AgentEvent) => void,
+): Promise<Extract<AgentEvent, { type: "result" }> | undefined> {
+  const iterator = stream[Symbol.asyncIterator]();
+  let onAbort: () => void = () => {};
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason ?? new Error("aborted"));
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
+  aborted.catch(() => {});
+  try {
+    while (true) {
+      const next = iterator.next();
+      next.catch(() => {});
+      const step = await Promise.race([next, aborted]);
+      if (step.done) return undefined;
+      const event = step.value;
+      if (event.type === "result") return event;
+      try {
+        onEvent(event);
+      } catch {
+        // A progress update never fails the call.
+      }
+    }
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+    // Lets a generator adapter clean up (kill its child); never awaited: it may wait on a read.
+    void Promise.resolve()
+      .then(() => iterator.return?.())
+      .catch(() => {});
+  }
+}

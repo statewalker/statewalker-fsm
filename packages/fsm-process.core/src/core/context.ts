@@ -79,6 +79,11 @@ export type StateContext = {
   readonly state: StateInfo;
   /** The visit of this state: 1 on the first entry, counted per instance. */
   readonly visit: number;
+  /**
+   * Why this state's previous visit was left, when it was left with a reason (a proposal's
+   * `facts.reason`, or a failed check's message): what a retry should fix.
+   */
+  readonly previousReason?: string;
   /** The instance's own files. */
   readonly files: StateFiles;
   /** The instance's variables; handlers change them in place. */

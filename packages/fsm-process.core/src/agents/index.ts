@@ -1,3 +1,15 @@
-// Agents: agent states, the prompt builder and the agent-adapter port.
-// Filled by later tickets of the spec statewalker/statewalker-root#650; see modules.json for what it may import.
-export {};
+// Agents: agent states over the agent-adapter port, the prompt builder, the engine tools,
+// scripted stand-ins and answerer agents. See modules.json for what it may import.
+export {
+  type AgentsOptions,
+  consume,
+  createAgents,
+  PROGRESS_KEY,
+  scopedFiles,
+  summarise,
+} from "./agents.ts";
+export { type AnswererOptions, answerer, answerPrompt } from "./answerer.ts";
+export * from "./port.ts";
+export { buildPrompt, outputSchema, type PromptInput } from "./prompt.ts";
+export { type ScriptedOptions, type StandIn, scriptedAdapter } from "./scripted.ts";
+export { ENGINE_TOOLS, type EngineToolName, engineTools } from "./tools.ts";

@@ -6,8 +6,9 @@ library**. Specified in
 of statewalker-fsm's `GLOSSARY.md` (on the `protos` branch). The package is **private** until the
 engine's first release. What it holds so far: the `definitions` module (build and load), `core`
 and `history` running a process to its end, run repositories on webrun-vcs (`adapters/vcs`) with
-restore at any stamp and resume, sub-processes and shared data, and asking people (`hitl` and
-`views`: state data served through `@statewalker/shared-views`' A2UI profile).
+restore at any stamp and resume, sub-processes and shared data, asking people (`hitl` and
+`views`: state data served through `@statewalker/shared-views`' A2UI profile), and agent states
+(`agents`: the agent-adapter port, scripted stand-ins and answerer agents).
 
 ## Entries
 
@@ -423,6 +424,96 @@ const client = new ClientStub("page").connect(connectViews(worker, runId));
   suites of the browser adapters and an end-to-end page-Worker run. CI runs it on pull requests
   touching the engine (`.github/workflows/engine-browser.yml`). Locally it needs Playwright's
   Chromium (`pnpm exec playwright install chromium`).
+
+## Agent states
+
+A state with a prompt, `prompts/<State>.md`, is an **agent state**. After its handlers, and before
+its trigger, the engine makes one **agent call** through an **agent adapter**. The trigger then
+checks the real results.
+
+```ts
+import { createAgents, scriptedAdapter } from "@statewalker/fsm-process.core";
+
+const agents = createAgents({
+  adapters: { scripted: scriptedAdapter({ standIns }), claude: cliAdapter },
+  default: "scripted",
+  tools: { search: searchTool },      // host tools, listed by name in a tool set
+  models: { fast: "claude-haiku-5-5" }, // model aliases
+});
+const engine = createEngine({ runStore, clock, loader, policy, agents });
+await engine.start({ process, actor, agents: { default: "claude", states: { Review: "scripted" } } });
+```
+
+- **Without `agents`**, an agent state fails at its start: the step check `agent` gives the reason.
+- **The adapter** is chosen, in order, by:
+  1. the run's binding: `states["<Process>/<State>"]`, then `states["<State>"]`, then `processes["<Process>"]`;
+  2. the state's `agent.adapter`;
+  3. the binding's `default`;
+  4. the hook's `default` (or its only adapter).
+
+  A run keeps its binding in `run.json`, so a resumed run uses the same adapters.
+- **Agent options** come from a state's `agent` in the chart (`model`, `tools`, `timeout` in ms, and
+  options for the adapter). Every `agent` along the state's path applies, the nearer one winning, so
+  the root state sets them for the process. A model alias resolves through `models`.
+- **The prompt** is built from:
+  - the state's description and outcome;
+  - its declared inputs, with whether each file is present and each variable's value;
+  - its declared outputs;
+  - the reason the state's previous visit was rejected;
+  - `prompts/<State>.md`.
+
+  `prompts/_system.md` is passed as `system`.
+- **The previous rejection reason** is the latest reason since the state's previous visit ended. A
+  reason is a step's `facts.reason`, or a failed check's message. Handlers and triggers read it as
+  `ctx.previousReason`.
+
+**The port** (`AgentAdapter`): `run(call, { signal })` streams `text`, `tool` and `usage` events,
+ending with one `result` (`outputs`, `summary`, `usage`). The call carries:
+- the prompt and the system prompt;
+- the outputs, as a JSON Schema;
+- a FilesApi view of the run, by default the instance's data folder (`files` in `createAgents`
+  scopes it otherwise);
+- the call's `tools`, and `ownTools`: the agent's own tool names;
+- the agent options;
+- the call's `source`: run, instance, process, state and visit.
+
+The signal aborts when the state exits, on cancel, or at the timeout. `eventStream(start, signal)`
+turns a push source (a child process's output, RPC notifications) into such a stream.
+`agentAdapterSuite` (conformance entry) is the port's suite: every adapter passes it.
+
+**What is kept.**
+- Only declared output variables are kept.
+- The call's own file changes (made through `call.files`; another visit's writes are never
+  touched) are kept for declared output files, recorded as writes and committed with the step;
+  every other change is undone. An aborted call's changes are all undone, and its files refuse
+  writes once it has ended. An adapter writes through `call.files` (a CLI adapter syncs its
+  directory back through it).
+- An adapter error, a stream without a result, a missing required output, or a timeout is a failed
+  step check `agent`. There are no retries.
+
+**Recording and replay.** Each call is an `agent` history entry: the prompt, the summarised events,
+the outputs kept, the usage, the adapter and the model, or the error.
+- Restore folds a call's outputs and files from history, so replay never calls an agent.
+- A snapshot keeps the calls of active visits. A resumed visit with a recorded call is not called
+  again.
+
+**Tool sets.** A state's `agent.tools` lists the call's tools by name:
+- engine tools: `ask` publishes an input request on the state (`agent-ask-<n>`) and waits for its
+  answer; `read_data` reads the instance's variables and files and the run's shared data;
+- the host's tools;
+- any other name, which is passed to the adapter in `ownTools`.
+
+**Progress.** While its agent works, an agent state shows the view `agent-progress`: its latest
+lines, tool calls and running usage.
+
+**Scripted stand-ins.** `scriptedAdapter({ standIns, loader })` plays calls with functions keyed by
+`<Process>/<State>` or `<State>`. With a `loader`, it also uses the bundle's `scripted/` exports. A
+stand-in returns a result, or yields events, and may use `call.files` and `call.tools`.
+
+**Answerer agents.** `answerer({ views, run, actor, adapter })` connects an agent to a run's state
+views as its own actor. It answers every open request it may answer: the adapter gets the request
+as its prompt, and the answer schema as its outputs. It writes `/answer` through the A2UI profile,
+so the engine records the agent in `answeredBy`.
 
 ## @statewalker/shared-views from source
 

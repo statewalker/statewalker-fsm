@@ -1,0 +1,120 @@
+// The prompt builder: an agent state's prompt from its description, outcome, declared inputs (with
+// whether each file is there and each variable's value), declared outputs, the previous rejection
+// reason and its prompt file; the outputs as a JSON Schema.
+import { describe, expect, it } from "vitest";
+import { buildPrompt, outputSchema } from "../../src/agents/index.ts";
+import type { StateInfo } from "../../src/core/index.ts";
+
+const state: StateInfo = {
+  key: "Draft",
+  path: ["Paper", "Write", "Draft"],
+  description: "Write the first draft.",
+  outcome: "draft.md holds a draft.",
+  inputs: {
+    files: [
+      { path: "notes.md", required: true, description: "The notes." },
+      { path: "style.md", description: "The style guide." },
+    ],
+    variables: [{ name: "topic", required: true, description: "What it is about." }],
+  },
+  outputs: {
+    files: [{ path: "draft.md", description: "The draft." }],
+    variables: [
+      { name: "title", description: "The draft's title." },
+      { name: "words", required: false, description: "Its length." },
+    ],
+  },
+  events: {},
+  isLeaf: true,
+};
+
+describe("buildPrompt", () => {
+  it("states the work, the inputs, the outputs and the instructions", () => {
+    const prompt = buildPrompt({
+      state,
+      instructions: "Write in short sentences.\n",
+      variables: { topic: "tides" },
+      present: { "notes.md": true, "style.md": false },
+    });
+    expect(prompt).toBe(
+      [
+        "# Paper › Write › Draft",
+        "",
+        "Write the first draft.",
+        "",
+        "Expected outcome: draft.md holds a draft.",
+        "",
+        "Every path below is relative to the folder of files you are given.",
+        "",
+        "## Inputs",
+        "",
+        "- `notes.md` (required; present) — The notes.",
+        "- `style.md` (optional; absent) — The style guide.",
+        '- variable `topic` = "tides" — What it is about.',
+        "",
+        "## Outputs",
+        "",
+        "- `draft.md` — The draft.",
+        "- variable `title`, returned in your result's outputs — The draft's title.",
+        "- variable `words` (optional), returned in your result's outputs — Its length.",
+        "",
+        "Change no other file: other changes are not kept.",
+        "",
+        "## Instructions",
+        "",
+        "Write in short sentences.",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("says what to fix when the previous visit was rejected", () => {
+    const prompt = buildPrompt({
+      state: { ...state, inputs: undefined, outputs: undefined },
+      instructions: "Write it.",
+      variables: {},
+      present: {},
+      previousReason: "declared outputs did not change: draft.md",
+    });
+    expect(prompt).toContain(
+      [
+        "## Inputs",
+        "",
+        "- none",
+        "",
+        "## Outputs",
+        "",
+        "- none",
+        "",
+        "Change no other file: other changes are not kept.",
+        "",
+        "## Your previous attempt was rejected",
+        "",
+        "declared outputs did not change: draft.md",
+        "",
+        "Fix exactly this.",
+        "",
+        "## Instructions",
+      ].join("\n"),
+    );
+  });
+});
+
+describe("outputSchema", () => {
+  it("is an object schema of the declared output variables, the required ones required", () => {
+    expect(outputSchema(state.outputs)).toEqual({
+      type: "object",
+      properties: {
+        title: { description: "The draft's title." },
+        words: { description: "Its length." },
+      },
+      required: ["title"],
+      additionalProperties: false,
+    });
+    expect(outputSchema(undefined)).toEqual({
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    });
+  });
+});

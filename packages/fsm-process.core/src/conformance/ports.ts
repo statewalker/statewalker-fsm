@@ -1,5 +1,6 @@
 // Port suites: the tests every adapter of a port passes on its runtime. Runner-neutral: a test
 // throws a ConformanceError when the adapter fails it.
+import type { AgentAdapter, AgentCall, AgentEvent } from "../agents/index.ts";
 import type {
   AccessPolicy,
   Actor,
@@ -10,7 +11,7 @@ import type {
   RunStore,
 } from "../core/index.ts";
 import { type Bundler, buildLibrary, type ProcessBundle } from "../definitions/index.ts";
-import { check, json, oneLeafProcess } from "./util.ts";
+import { ConformanceError, check, json, oneLeafProcess } from "./util.ts";
 
 export type PortTest<S> = { name: string; run(subject: S): Promise<void> };
 export type PortSuite<S> = { port: string; tests: PortTest<S>[] };
@@ -241,6 +242,105 @@ export const runLockSuite: PortSuite<RunLockSubject> = {
           "the old holder's release must not free a lease it lost",
         );
         await next.release();
+      },
+    },
+  ],
+};
+
+/**
+ * An agent adapter under test. `call(signal)` gives a call it answers with the outputs
+ * `{ answer: "42" }` (a scripted stand-in, a fake command, …); `slowCall()` one it works on until
+ * aborted.
+ */
+export type AgentAdapterSubject = {
+  adapter: AgentAdapter;
+  call(): AgentCall;
+  slowCall(): AgentCall;
+};
+
+/** Reads a stream to its end; throws what it throws. */
+async function drain(stream: AsyncIterable<AgentEvent>): Promise<AgentEvent[]> {
+  const events: AgentEvent[] = [];
+  for await (const event of stream) events.push(event);
+  return events;
+}
+
+/** `promise`, or a ConformanceError after `ms`. */
+function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ConformanceError(`${what} took over ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+export const agentAdapterSuite: PortSuite<AgentAdapterSubject> = {
+  port: "agent adapter",
+  tests: [
+    {
+      name: "agent adapter: a call streams its events and ends with one result, the last event",
+      async run({ adapter, call }) {
+        const events = await within(
+          drain(adapter.run(call(), { signal: new AbortController().signal })),
+          30_000,
+          "the call",
+        );
+        const results = events.filter((e) => e.type === "result");
+        check(results.length === 1, `exactly one result: ${json(events)}`);
+        const last = events[events.length - 1];
+        check(last.type === "result", `the result is the last event: ${json(events)}`);
+        check(
+          last.type === "result" && json(last.outputs) === json({ answer: "42" }),
+          `the result has the outputs: ${json(last)}`,
+        );
+        for (const e of events) {
+          check(
+            ["text", "tool", "usage", "result"].includes(e.type),
+            `only the port's event types: ${json(e)}`,
+          );
+        }
+      },
+    },
+    {
+      name: "agent adapter: an aborted call ends promptly, with an error and no result",
+      async run({ adapter, slowCall }) {
+        const controller = new AbortController();
+        const events: AgentEvent[] = [];
+        const reading = (async () => {
+          for await (const e of adapter.run(slowCall(), { signal: controller.signal })) {
+            events.push(e);
+          }
+        })();
+        setTimeout(() => controller.abort(new Error("stop")), 20);
+        let failed = false;
+        await within(
+          reading.catch(() => {
+            failed = true;
+          }),
+          5_000,
+          "ending after the abort",
+        );
+        check(failed, "the aborted stream throws");
+        check(
+          !events.some((e) => e.type === "result"),
+          `no result after an abort: ${json(events)}`,
+        );
+      },
+    },
+    {
+      name: "agent adapter: a call whose signal is already aborted ends at once",
+      async run({ adapter, call }) {
+        const controller = new AbortController();
+        controller.abort(new Error("stop"));
+        let failed = false;
+        await within(
+          drain(adapter.run(call(), { signal: controller.signal })).catch(() => {
+            failed = true;
+          }),
+          5_000,
+          "ending an aborted call",
+        );
+        check(failed, "an aborted call throws");
       },
     },
   ],

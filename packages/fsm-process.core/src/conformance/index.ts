@@ -3,6 +3,7 @@
 // imports no test framework.
 import type { RunStore } from "../core/index.ts";
 import { type Bundler, buildLibrary, bundleFiles, loadBundle } from "../definitions/index.ts";
+import { agentScenarios } from "./agent-scenarios.ts";
 import { engineScenarios } from "./engine-scenarios.ts";
 import { historyScenarios } from "./history-scenarios.ts";
 import { hitlScenarios } from "./hitl-scenarios.ts";
@@ -69,4 +70,5 @@ export const scenarios: Scenario[] = [
   ...spawnScenarios,
   ...hitlScenarios,
   ...timerScenarios,
+  ...agentScenarios,
 ];

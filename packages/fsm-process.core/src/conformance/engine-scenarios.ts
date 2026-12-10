@@ -5,6 +5,7 @@ import { webrunVcs } from "../adapters/vcs/index.ts";
 import {
   type AccessPolicy,
   type Actor,
+  type AgentStates,
   createEngine,
   type Engine,
   type EngineLimits,
@@ -40,7 +41,12 @@ export type Setup = {
 export async function setup(
   host: ScenarioHost,
   files: Record<string, string>,
-  options: { limits?: EngineLimits; policy?: AccessPolicy; views?: boolean } = {},
+  options: {
+    limits?: EngineLimits;
+    policy?: AccessPolicy;
+    views?: boolean;
+    agents?: AgentStates;
+  } = {},
 ): Promise<Setup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
   check(built.valid, `the library must build: ${json(built.issues)}`);
@@ -59,6 +65,7 @@ export async function setup(
       policy: options.policy ?? singleUserPolicy(user),
       extensions: [history.extension, ...(views ? [views.extension] : [])],
       ...(options.limits ? { limits: options.limits } : {}),
+      ...(options.agents ? { agents: options.agents } : {}),
     });
     return { engine, history, ...(views ? { views } : {}) };
   };

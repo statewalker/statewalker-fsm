@@ -1,6 +1,7 @@
 // The engine: runs processes through the gate on the four required ports. A run is a root
 // instance and the child instances spawned from it, all committing through the run's one gate.
 import { checkSchema } from "../definitions/index.ts";
+import type { AgentBinding, AgentStates } from "./agent-states.ts";
 import { EventBus } from "./bus.ts";
 import type { AnswerWrite, Child, ChildEnd, SharedData } from "./context.ts";
 import type { EngineEvents } from "./events.ts";
@@ -45,6 +46,8 @@ export type EngineOptions = Ports & {
   limits?: EngineLimits;
   /** Milliseconds a cancelled run has to end before it is terminated ({@link DEFAULT_CANCEL_GRACE}). */
   cancelGrace?: number;
+  /** The agent-states hook (the agents module gives one); without it, agent states fail. */
+  agents?: AgentStates;
 };
 
 /** A write to the run's shared data refused: the file is no longer at the version written on. */
@@ -84,6 +87,8 @@ export type StartOptions = {
   runId?: string;
   /** The handler layers that run, in order; all of the bundle's when absent. */
   layers?: string[];
+  /** Which agent adapters run the run's agent states. */
+  agents?: AgentBinding;
 };
 
 /** The gate controls of a run, for debugging: hold, release, step and force. */
@@ -129,6 +134,8 @@ export type ResumeOptions = {
    */
   undelivered?: string[];
   layers?: string[];
+  /** The run's binding of agent adapters, as it started with it. */
+  agents?: AgentBinding;
 };
 
 /** A started run, as its host sees it. */
@@ -252,6 +259,7 @@ export function createEngine(options: EngineOptions): Engine {
   const ports: Ports = { runStore, clock, loader, policy };
   const limits: Required<EngineLimits> = { ...DEFAULT_LIMITS, ...options.limits };
   const cancelGrace = options.cancelGrace ?? DEFAULT_CANCEL_GRACE;
+  const hook = options.agents;
   const bus = new EventBus<EngineEvents>();
   /** The runs this engine advances, until they end: their snapshots. */
   const live = new Map<string, () => InstanceSnapshot[]>();
@@ -312,6 +320,7 @@ export function createEngine(options: EngineOptions): Engine {
     hash: string;
     variables: Record<string, unknown>;
     layers?: string[];
+    agents?: AgentBinding;
     /** The run's instances and shared versions to resume from; a new run starts when absent. */
     resume?: {
       snapshot: InstanceSnapshot[];
@@ -463,6 +472,10 @@ export function createEngine(options: EngineOptions): Engine {
         onTimers: () => reschedule(),
         onCancel: (record) => bus.emit("instance.cancel", { run, instance: id, ...record }),
         onGraceOver: () => void terminateRun(undefined, "grace").catch((e) => settle?.reject(e)),
+        ...(options.agents ? { binding: options.agents } : {}),
+        ...(hook ? { agents: hook } : {}),
+        onAgentCall: (state, visit, record) =>
+          bus.emit("agent.call", { run, instance: id, state, visit, record }),
         onVisitEnd: (ref) => {
           const group = groups.get(groupKey(id, ref));
           if (!group) return;
@@ -763,6 +776,7 @@ export function createEngine(options: EngineOptions): Engine {
         variables: structuredClone(options.variables),
         actor: options.owner,
         pinned: [...closure.keys()],
+        ...(options.agents ? { agents: structuredClone(options.agents) } : {}),
       });
       root.status = "running";
       await root.instance.start((visits) =>
@@ -907,6 +921,7 @@ export function createEngine(options: EngineOptions): Engine {
       hash: start.process,
       variables: structuredClone(start.parameters ?? {}),
       layers: start.layers,
+      ...(start.agents ? { agents: start.agents } : {}),
     });
   }
 
@@ -922,6 +937,7 @@ export function createEngine(options: EngineOptions): Engine {
       hash: root.hash,
       variables: structuredClone(root.variables),
       layers: options.layers,
+      ...(options.agents ? { agents: options.agents } : {}),
       resume: {
         snapshot: options.snapshot,
         shared: options.shared ?? {},

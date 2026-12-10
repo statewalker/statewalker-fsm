@@ -9,6 +9,14 @@ import {
   type ProcessState,
   parseDuration,
 } from "../definitions/index.ts";
+import {
+  type AgentBinding,
+  type AgentCallMark,
+  type AgentCallRecord,
+  type AgentStates,
+  exitReasons,
+  isAgentState,
+} from "./agent-states.ts";
 import type {
   Child,
   Cleanup,
@@ -60,7 +68,8 @@ export type StepCheck =
   | "child"
   | "ask"
   | "timer"
-  | "timeout";
+  | "timeout"
+  | "agent";
 
 /** A visit of a state of an instance: what a child instance's parent is. */
 export type VisitRef = { state: string; visit: number };
@@ -106,6 +115,10 @@ export type InstanceState = {
   timers?: Timer[];
   /** The cancel it received: it ends `cancelled` (unless it fails). */
   cancel?: CancelRecord;
+  /** The agent calls of the active visits (absent when there is none). */
+  agentCalls?: AgentCallMark[];
+  /** Why each state was last left, when with a reason (absent when there is none). */
+  reasons?: Record<string, string>;
 };
 
 export type InstanceOptions = {
@@ -157,6 +170,12 @@ export type InstanceOptions = {
   onCancel?(record: CancelRecord): Promise<void>;
   /** Called when the grace period of a cancel it received passed (its `cancel` timer). */
   onGraceOver?(): void;
+  /** The agent-states hook; without it, agent states fail at their start. */
+  agents?: AgentStates;
+  /** The run's binding of agent adapters. */
+  binding?: AgentBinding;
+  /** Called (awaited) for each agent call recorded. */
+  onAgentCall?(state: string, visit: number, record: AgentCallRecord): Promise<void>;
 };
 
 type Visit = {
@@ -177,6 +196,9 @@ type Visit = {
   /** True while its cleanups run (after it exited): they may still write. */
   cleaning?: boolean;
 };
+
+/** The key of a visit's agent calls. */
+const callKey = (state: string, visit: number) => `${state}\u0000${visit}`;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -252,6 +274,10 @@ export class Instance {
   private readonly chains = new WeakMap<FsmState, ProcessState[]>();
   private readonly visits = new Map<FsmState, Visit>();
   private readonly counts = new Map<string, number>();
+  /** The agent calls of the active visits, by `<state>\u0000<visit>`. */
+  private readonly agentCalls = new Map<string, AgentCallMark>();
+  /** Why each state was last left, when with a reason. */
+  private readonly reasons: Record<string, string> = {};
   private ended = false;
   private endStatus: InstanceEnd["status"] | undefined;
   private cancelRecord: CancelRecord | undefined;
@@ -340,6 +366,8 @@ export class Instance {
   state(): InstanceState {
     const stateData = this.data.records();
     const timers = [...this.timers.values()].sort(byFireAt);
+    const agentCalls = [...this.agentCalls.values()].map((m) => ({ ...m }));
+    const reasons = { ...this.reasons };
     return {
       status: this.endStatus ?? "running",
       machine: {
@@ -351,6 +379,8 @@ export class Instance {
       ...(stateData.length ? { stateData } : {}),
       ...(timers.length ? { timers: structuredClone(timers) } : {}),
       ...(this.cancelRecord ? { cancel: structuredClone(this.cancelRecord) } : {}),
+      ...(agentCalls.length ? { agentCalls } : {}),
+      ...(Object.keys(reasons).length ? { reasons } : {}),
     };
   }
 
@@ -366,6 +396,10 @@ export class Instance {
     this.data.restore(state.stateData ?? []);
     for (const timer of state.timers ?? []) this.timers.set(timer.id, structuredClone(timer));
     if (state.cancel) this.cancelRecord = structuredClone(state.cancel);
+    for (const mark of state.agentCalls ?? []) {
+      this.agentCalls.set(callKey(mark.state, mark.visit), { ...mark });
+    }
+    Object.assign(this.reasons, state.reasons);
     // Restored states are created (onStateCreate) but not entered: their visits start below.
     await this.fsm.restore({
       // At rest, a running machine always stands on a leaf.
@@ -447,6 +481,11 @@ export class Instance {
     const { alive, visits, started } = await this.dispatch(event);
     // Terminated during the dispatch: nothing more is reported.
     if (this.endStatus === "terminated") return true;
+    exitReasons(
+      this.reasons,
+      { from, to: this.activePath(), visits, ...(facts ? { facts } : {}) },
+      Object.fromEntries(this.counts),
+    );
     await this.options.onStep({
       event,
       visits,
@@ -655,6 +694,7 @@ export class Instance {
     );
     visit.controller.abort();
     this.options.onVisitEnd?.({ state: visit.info.key, visit: visit.number });
+    this.agentCalls.delete(callKey(visit.info.key, visit.number));
     await this.data.end(visit.info.key, visit.number);
     visit.cleaning = true;
     for (const cleanup of visit.cleanups.reverse()) {
@@ -695,6 +735,7 @@ export class Instance {
     return {
       state: visit.info,
       visit: visit.number,
+      ...(this.reasons[visit.info.key] ? { previousReason: this.reasons[visit.info.key] } : {}),
       files,
       variables: this.options.variables,
       item: this.options.item,
@@ -780,6 +821,11 @@ export class Instance {
   private async runVisit(visit: Visit) {
     const ctx = this.context(visit);
     if (visit.timerProblems) return this.fail(visit, "timer", visit.timerProblems.join("; "));
+    const agentState = isAgentState(this.options.process, visit.info.key);
+    if (agentState && !this.options.agents) {
+      const message = `${visit.info.key} is an agent state, and the engine has no agent adapter`;
+      return this.fail(visit, "agent", message);
+    }
     if (visit.info.isLeaf) {
       const missing = await this.missingInputs(visit.info.inputs);
       if (missing.length) {
@@ -812,6 +858,11 @@ export class Instance {
     } catch (error) {
       return this.fail(visit, "error", `a handler failed: ${(error as Error)?.message ?? error}`);
     }
+    if (agentState && visit.active) {
+      const { failure, replayed } = await this.runAgent(visit, ctx);
+      if (failure) return this.fail(visit, "agent", failure);
+      if (replayed) visit.outputsOnEntry = undefined;
+    }
     if (!visit.info.isLeaf || !visit.active) return;
     const trigger = triggers[visit.info.key] as Trigger | undefined;
     if (!trigger) return;
@@ -830,6 +881,46 @@ export class Instance {
       if (visit.active) {
         this.fail(visit, "error", `the trigger failed: ${(error as Error)?.message ?? error}`);
       }
+    }
+  }
+
+  /** Does an agent state's work through the hook; returns why it failed, if it did. */
+  private async runAgent(
+    visit: Visit,
+    ctx: StateContext,
+  ): Promise<{ failure?: string; replayed?: boolean }> {
+    const agents = this.options.agents as AgentStates;
+    const key = callKey(visit.info.key, visit.number);
+    const recorded = this.agentCalls.get(key);
+    try {
+      const result = await agents.run({
+        run: this.options.run,
+        instance: this.id,
+        process: this.options.process,
+        ctx,
+        ...(this.options.binding ? { binding: this.options.binding } : {}),
+        store: this.options.files,
+        folder: dataFolder(this.options.run, this.id),
+        ...(recorded ? { recorded: { ...recorded } } : {}),
+        wrote: (path, content) => this.options.onWrite(dataPath(path), content),
+        ask: async (request) => {
+          if (!visit.active) throw new Error(`${visit.info.key} exited`);
+          return this.data.ask(visit.info.key, visit.number, () => structuredClone(request));
+        },
+        record: async (call) => {
+          if (!visit.active) return;
+          this.agentCalls.set(key, {
+            state: visit.info.key,
+            visit: visit.number,
+            calls: call.call,
+            ...(call.error ? { failure: call.error } : {}),
+          });
+          await this.options.onAgentCall?.(visit.info.key, visit.number, structuredClone(call));
+        },
+      });
+      return result ?? {};
+    } catch (error) {
+      return { failure: `the agent state failed: ${(error as Error)?.message ?? error}` };
     }
   }
 
