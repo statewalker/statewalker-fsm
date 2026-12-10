@@ -197,4 +197,51 @@ describe("the explorer", () => {
     await page.reload();
     await expect(runs().locator("tr.fsm-run")).toContainText("cancelled");
   });
+
+  it("resumes the runs left running by a reload, so their requests can be answered", async () => {
+    await startExpense();
+    await page.reload();
+    const row = runs().locator("tr.fsm-run");
+    await expect(row).toContainText("running");
+    await row.getByRole("button", { name: /^Open run/ }).click();
+    // The Worker resumed it at start: it is live again, its open request answerable.
+    await expect(run().getByRole("button", { name: "Cancel the run" })).toBeVisible();
+    await requests().getByLabel(/Title/).fill("Train to Basel");
+    await requests()
+      .getByLabel(/Amount/)
+      .fill("42.5");
+    await requests().getByRole("radio", { name: "travel" }).check();
+    await requests().getByRole("button", { name: "Submit" }).click();
+    const process = run().getByRole("tabpanel", { name: "Process" });
+    await expect(process.getByLabel("Active states")).toContainText("Attach");
+  });
+
+  it("skips a run another tab advances, and resumes it once that tab is gone", async () => {
+    await startExpense();
+    // A second tab of the same origin: the first tab's Worker holds the run's Web Lock.
+    const other = await page.context().newPage();
+    other.on("pageerror", (e) => errors.push(e.message));
+    await other.goto(url);
+    const otherRun = () => other.getByRole("main", { name: "Run" });
+    const otherRow = other.getByRole("region", { name: "Runs" }).locator("tr.fsm-run");
+    await expect(otherRow).toContainText("running");
+    await otherRow.getByRole("button", { name: /^Open run/ }).click();
+    await expect(otherRun().getByTestId("run-status")).toHaveText("running");
+    // Listed, not advanced here: no requests to answer, no cancel.
+    await expect(otherRun().getByRole("button", { name: "Cancel the run" })).toHaveCount(0);
+    await expect(otherRun().getByRole("region", { name: "Requests" })).toHaveCount(0);
+    // The first tab still advances it.
+    await expect(run().getByRole("button", { name: "Cancel the run" })).toBeVisible();
+
+    // Closing the first tab frees the lock: the second tab's next start resumes the run.
+    await page.close();
+    page = other;
+    await page.reload();
+    await runs()
+      .locator("tr.fsm-run")
+      .getByRole("button", { name: /^Open run/ })
+      .click();
+    await expect(run().getByRole("button", { name: "Cancel the run" })).toBeVisible();
+    await expect(requests().getByLabel(/Title/)).toBeVisible();
+  });
 });

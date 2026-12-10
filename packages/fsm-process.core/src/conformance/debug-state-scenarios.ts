@@ -2,8 +2,8 @@
 // its Debug sessions (cursor, focus, picked state, watches, window) are kept in the run store,
 // beside the run and never in its history, and come back when a debugger attaches again, also
 // on another host after the first one stopped (statewalker/statewalker-fsm#118, point 1).
-import type { AccessPolicy } from "../core/index.ts";
-import type { EngineApi } from "../debug/index.ts";
+import { type AccessPolicy, RunLockedError } from "../core/index.ts";
+import { type EngineApi, resumeRunning } from "../debug/index.ts";
 import { type ApiSetup, alice, apiSetup, bob, grantsPolicy, until } from "./api-scenarios.ts";
 import { heldIn, stepsLibrary } from "./control-scenarios.ts";
 import type { Scenario, ScenarioHost } from "./index.ts";
@@ -233,6 +233,47 @@ export const debugStateScenarios: Scenario[] = [
       check(refused === "UnknownSessionError", `bob cannot read alice's session: ${refused}`);
       await second.api.continue(alice, "r1");
       await ended(second.api);
+    },
+  },
+  {
+    name: "Host start: resumeRunning opens every running run it does not advance, skipping locked ones",
+    async run(host) {
+      const first = await pausedRun(host);
+      await first.api.start(alice, { process: "Steps", runId: "r2", paused: true });
+      await heldIn(first.api, alice, "r2");
+      await first.api.start(alice, { process: "Steps", runId: "r3" });
+      await until(async () => (await first.api.run(alice, "r3")).status === "completed", "r3");
+      await first.history.settled("r2");
+      await first.history.settled("r3");
+      // The next host: another holder keeps r2's lease.
+      const second = await apiSetup(host, stepsLibrary(), policy, {
+        runStore: first.runStore,
+        resume:
+          (history) =>
+          async (_actor, run, { paused, prepare }) => {
+            if (run === "r2") throw new RunLockedError(run);
+            await prepare();
+            return history.resume(run, { paused: paused === true });
+          },
+      });
+      const resumed = await resumeRunning(second.api, alice);
+      check(
+        json(resumed) === json({ opened: ["r1"], locked: ["r2"], failed: [] }),
+        `r1 opened, r2 locked, r3 ended: ${json(resumed)}`,
+      );
+      const r1 = await second.api.run(alice, "r1");
+      const r2 = await second.api.run(alice, "r2");
+      check(r1.live && !r2.live, `r1 is advanced here, r2 is not: ${json({ r1, r2 })}`);
+      // Opened as the debugger left it: paused.
+      await heldIn(second.api, alice, "r1");
+      // Again: r1 is already advanced here, r2 still locked.
+      const again = await resumeRunning(second.api, alice);
+      check(
+        json(again) === json({ opened: [], locked: ["r2"], failed: [] }),
+        `nothing more to open: ${json(again)}`,
+      );
+      await second.api.continue(alice, "r1");
+      await until(async () => (await second.api.run(alice, "r1")).status === "completed", "r1");
     },
   },
 ];
