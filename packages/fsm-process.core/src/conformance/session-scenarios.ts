@@ -144,15 +144,16 @@ export const sessionScenarios: Scenario[] = [
         watches: ["variables.n", "variables.n >= 2", "state", "variables.n +"],
         cursor: steps[1].stamp,
       });
-      const at1 = session.watches.map((w) => [w.expression, w.values]);
+      const at1 = session.watches.map((w) => [w.expression, w.values] as const);
+      const failure = at1[3][1][0].error;
       check(
         json(at1) ===
           json([
             ["variables.n", [{ instance: "root", value: 1 }]],
             ["variables.n >= 2", [{ instance: "root", value: false }]],
             ["state", [{ instance: "root", value: "Count" }]],
-            ["variables.n +", [{ instance: "root", error: at1[3][1][0].error }]],
-          ]) && typeof at1[3][1][0].error === "string",
+            ["variables.n +", [{ instance: "root", error: failure }]],
+          ]) && typeof failure === "string",
         `the watches at the first "again": ${json(at1)}`,
       );
       const at2 = await api.updateSession(alice, session.id, { cursor: steps[2].stamp });
