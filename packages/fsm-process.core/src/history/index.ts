@@ -13,6 +13,7 @@ export {
   type RunState,
 } from "./history.ts";
 export { HistoryLog, type LogOptions, type LogWriter, type ReadOptions } from "./log.ts";
+export type { HistoryPage, PageQuery } from "./pages.ts";
 export * from "./records.ts";
 export type * from "./repository.ts";
 export { listIndexedRuns, readIndexEntry, readRunRecord } from "./run-files.ts";

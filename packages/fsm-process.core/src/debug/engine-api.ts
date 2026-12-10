@@ -675,12 +675,11 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     async history(actor, run, query = {}) {
       await onRun(actor, "run.read", run);
       if (query.instance !== undefined) checkInstance(query.instance);
-      const instances = query.instance ? [query.instance] : await instancesOf(run);
-      const entries = await mergedEntries(run, instances, query.since);
-      const limit = query.limit ?? Number.POSITIVE_INFINITY;
-      if (entries.length <= limit) return { entries };
-      const page = entries.slice(0, limit);
-      return { entries: page, next: page[page.length - 1].stamp };
+      return history.page(run, {
+        ...(query.instance ? { instances: [query.instance] } : {}),
+        ...(query.since !== undefined ? { since: query.since } : {}),
+        ...(query.limit !== undefined ? { limit: query.limit } : {}),
+      });
     },
     async instances(actor, run) {
       await onRun(actor, "run.read", run);

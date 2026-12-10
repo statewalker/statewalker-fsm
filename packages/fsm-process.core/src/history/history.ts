@@ -63,6 +63,7 @@ import type {
 } from "./entries.ts";
 import { HistoryLog, type LogOptions, type LogWriter, type ReadOptions } from "./log.ts";
 import { clearOutputs, dropEndedOutputs, foldOutputs, outputsEntry } from "./outputs.ts";
+import { type HistoryPage, type PageQuery, readPage } from "./pages.ts";
 import {
   checkLayout,
   LAYOUT_VERSION,
@@ -152,6 +153,11 @@ export type History = {
    * forced event: those never rest.
    */
   settled(run: string): Promise<void>;
+  /**
+   * A page of the run's history: the entries of its instances (or those asked) after `since`,
+   * merged by stamp, up to `limit`. Reads only as far as the page needs.
+   */
+  page(run: string, query?: PageQuery): Promise<HistoryPage>;
   /** The runs of the run index matching `query`. */
   runs(query?: RunQuery): Promise<RunIndexEntry[]>;
   /** A run's `run.json` as its last checkpoint wrote it; undefined when there is no such run. */
@@ -272,26 +278,6 @@ const RUN_EVENTS = [
   "log",
 ] as const;
 
-/**
- * Whether an instance of a live run waits for something: the run's records show it (an open
- * request, an action offered, a running child), or the engine says its leaf's trigger waits for
- * its data or the clock (`forData`: evaluated once its handlers finished, nothing pending).
- */
-function waits(instance: InstanceSnapshot, all: InstanceSnapshot[], forData: string[]): boolean {
-  if (instance.status !== "running" || !instance.machine.path.length) return true;
-  if (forData.includes(instance.instance)) return true;
-  const records = instance.stateData ?? [];
-  if (records.some((r) => r.type === "request" && r.request.status === "open")) return true;
-  if (
-    records.some(
-      (r) => r.type === "view" && Object.values(r.actions ?? {}).some((a) => a.run === undefined),
-    )
-  ) {
-    return true;
-  }
-  return all.some((c) => c.parent?.instance === instance.instance && c.status === "running");
-}
-
 export function createHistory(runStore: RunStore, options: HistoryOptions = {}): History {
   const log = new HistoryLog(runStore, options);
   const logTimeout = options.logTimeout ?? DEFAULT_LOG_TIMEOUT;
@@ -367,8 +353,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       (engine.data(run)?.list() ?? []).some(
         ({ record }) => record.type === "request" && record.request.status === "open",
       );
-    const liveSnapshot = (run: string, instance: string) =>
-      engine.snapshot(run)?.find((s) => s.instance === instance);
+    const liveSnapshot = (run: string, instance: string) => engine.instance(run, instance);
 
     const recording = (run: string): Recording => {
       let state = recordings.get(run);
@@ -438,10 +423,11 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     const save = async (run: string, state: Recording, instances: Set<string>) => {
       const stamp = state.lastStamp;
       const record = state.record as RunRecord;
-      const live = engine.snapshot(run) ?? [];
-      const changed = live
-        .filter((s) => instances.has(s.instance))
-        .map((s): SnapshotRecord => ({ ...s, stamp }));
+      const changed: SnapshotRecord[] = [];
+      for (const instance of [...instances].sort(compareInstances)) {
+        const live = engine.instance(run, instance);
+        if (live) changed.push({ ...live, stamp });
+      }
       state.unsaved.clear();
       record.stamp = stamp;
       const written = await writeCheckpoint(runStore.files, run, record, changed);
@@ -1259,13 +1245,11 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         await queue;
       }
       await new Promise((resolve) => setTimeout(resolve, 0));
-      const live = engine.snapshot(run);
       const held = (handle?.control.held.length ?? 0) > 0;
       const rec = recordings.get(run);
       const quiet =
         !busy.has(run) && (rec === undefined || rec.queue === queue) && !engine.isBusy(run);
-      const forData = engine.waitingForData(run);
-      if (quiet && (!live || held || live.every((s) => waits(s, live, forData)))) {
+      if (quiet && (!handle || held || engine.rests(run))) {
         offHeld?.();
         watchers.get(run)?.delete(woken);
         return;
@@ -1289,8 +1273,48 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     return found.sort((a, b) => (a.run < b.run ? -1 : a.run > b.run ? 1 : 0));
   }
 
+  /** The instances of a run with a folder in the run store (logged or committed). */
+  async function instanceFolders(run: string): Promise<string[]> {
+    const folder = instancesFolder(run);
+    const out: string[] = [];
+    if (!(await runStore.files.exists(folder))) return out;
+    for await (const f of runStore.files.list(folder)) if (f.kind === "directory") out.push(f.name);
+    return out.sort(compareInstances);
+  }
+
+  /**
+   * The last stamp of each ended instance a page read through to its end, by run. An ended
+   * instance writes nothing more, so a page after that stamp skips its log.
+   */
+  const endedAt = new Map<string, Map<string, string>>();
+
+  async function page(run: string, query: PageQuery = {}): Promise<HistoryPage> {
+    let ended = endedAt.get(run);
+    if (!ended) {
+      ended = new Map();
+      endedAt.set(run, ended);
+    }
+    const since = query.since;
+    const known = ended;
+    const instances = (query.instances ?? (await instanceFolders(run))).filter((instance) => {
+      const last = known.get(instance);
+      return since === undefined || last === undefined || last > since;
+    });
+    return readPage(
+      instances,
+      async function* (instance, after) {
+        for await (const entry of log.entries(run, instance, after)) {
+          if (entry.type === "end") known.set(instance, entry.stamp);
+          yield entry;
+        }
+      },
+      query,
+    );
+  }
+
   const history: History = {
     extension,
+    page,
     record: (run) => readRunRecord(runStore.files, run),
     alternative(alternative) {
       if (!attached) throw new Error("this history is not plugged into an engine");

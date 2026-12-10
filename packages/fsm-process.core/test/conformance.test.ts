@@ -11,6 +11,9 @@ import { filesRunStore } from "../src/core/index.ts";
 import { nodeBundler, nodeRunStore } from "../src/node/index.ts";
 import { frameProblem } from "./hitl/support.ts";
 
+/** The scale scenarios take seconds even at a tenth of their size. */
+const timeoutOf = (scenario: Scenario) => (scenario.name.startsWith("scale:") ? 60_000 : undefined);
+
 describe("conformance suite", () => {
   it("exports scenarios with unique names", () => {
     expect(scenarios.length).toBeGreaterThan(0);
@@ -23,9 +26,18 @@ describe("conformance suite", () => {
     expect(manifest.modules.conformance.dependencies).not.toContain("vitest");
   });
 
+  // The scale scenarios run at full size on the Node run store (scale.test.ts), against the
+  // budgets; here, in memory, at a tenth of it, for correctness.
   for (const scenario of scenarios) {
-    it(scenario.name, () =>
-      scenario.run({ bundler: nodeBundler(), runStore: () => filesRunStore(new MemFilesApi()) }),
+    it(
+      scenario.name,
+      () =>
+        scenario.run({
+          bundler: nodeBundler(),
+          runStore: () => filesRunStore(new MemFilesApi()),
+          scale: 0.1,
+        }),
+      timeoutOf(scenario),
     );
   }
 });
@@ -41,7 +53,12 @@ describe("conformance suite in the replay-everything mode", () => {
       () =>
         runScenario(
           scenario,
-          { bundler: nodeBundler(), runStore: () => filesRunStore(new MemFilesApi()) },
+          {
+            bundler: nodeBundler(),
+            runStore: () => filesRunStore(new MemFilesApi()),
+            // Every checkpoint reloads the run: the scale scenarios at a hundredth of their size.
+            scale: 0.01,
+          },
           { replay: true },
         ),
       REPLAY_TIMEOUT,
@@ -79,54 +96,61 @@ describe("conformance suite on the Node adapters, run repositories checked by na
   });
 
   for (const scenario of scenarios) {
-    it(scenario.name, async () => {
-      await scenario.run({
-        bundler: nodeBundler(),
-        checkFrame: frameProblem,
-        runStore: async () => {
-          const root = await mkdtemp(join(tmpdir(), "fsm-conformance-"));
-          roots.push(root);
-          return nodeRunStore(root);
-        },
-      });
-      let checked = 0;
-      for (const root of roots) {
-        const runs = join(root, "runs");
-        const names = await readdir(runs).catch(() => [] as string[]);
-        for (const run of names) {
-          checked++;
-          const dir = join(runs, run);
-          const fsck = git(dir, "fsck", "--strict");
-          expect(fsck.stderr, `${run}: git fsck`).toBe("");
-          expect(fsck.status, `${run}: git fsck`).toBe(0);
-          // The git log is the run's commits, newest first; each names the last history entry it
-          // covers, and the newest covers the whole history.
-          const subjects = git(dir, "log", "--format=%s", "main").stdout.trim().split("\n");
-          const commitStamps = subjects.map((s) => s.split(" ")[0]);
-          const entries = await historyEntries(dir);
-          const stamps = entries.map((e) => e.stamp);
-          for (const stamp of commitStamps) expect(stamps, `${run}: ${stamp}`).toContain(stamp);
-          expect(commitStamps, `${run}: newest first`).toEqual(
-            [...new Set(commitStamps)].sort().reverse(),
-          );
-          // An ended run's head covers its history; a running one's last checkpoint (the working
-          // run.json) covers every leaf entry, and is never older than its head.
-          const working = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
-          if (working.status !== "running") {
-            expect(commitStamps[0], `${run}: the head covers the history`).toBe(
-              stamps[stamps.length - 1],
+    it(
+      scenario.name,
+      async () => {
+        await scenario.run({
+          bundler: nodeBundler(),
+          checkFrame: frameProblem,
+          scale: 0.1,
+          runStore: async () => {
+            const root = await mkdtemp(join(tmpdir(), "fsm-conformance-"));
+            roots.push(root);
+            return nodeRunStore(root);
+          },
+        });
+        let checked = 0;
+        for (const root of roots) {
+          const runs = join(root, "runs");
+          const names = await readdir(runs).catch(() => [] as string[]);
+          for (const run of names) {
+            checked++;
+            const dir = join(runs, run);
+            const fsck = git(dir, "fsck", "--strict");
+            expect(fsck.stderr, `${run}: git fsck`).toBe("");
+            expect(fsck.status, `${run}: git fsck`).toBe(0);
+            // The git log is the run's commits, newest first; each names the last history entry it
+            // covers, and the newest covers the whole history.
+            const subjects = git(dir, "log", "--format=%s", "main").stdout.trim().split("\n");
+            const commitStamps = subjects.map((s) => s.split(" ")[0]);
+            const entries = await historyEntries(dir);
+            const stamps = entries.map((e) => e.stamp);
+            for (const stamp of commitStamps) expect(stamps, `${run}: ${stamp}`).toContain(stamp);
+            expect(commitStamps, `${run}: newest first`).toEqual(
+              [...new Set(commitStamps)].sort().reverse(),
             );
-          } else {
-            expect(working.stamp >= commitStamps[0], `${run}: the checkpoint is newer`).toBe(true);
-            const steps = entries.filter((e) => e.type === "step").map((e) => e.stamp);
-            expect(
-              steps.filter((stamp) => stamp > working.stamp),
-              `${run}: the last checkpoint covers every leaf entry`,
-            ).toEqual([]);
+            // An ended run's head covers its history; a running one's last checkpoint (the working
+            // run.json) covers every leaf entry, and is never older than its head.
+            const working = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
+            if (working.status !== "running") {
+              expect(commitStamps[0], `${run}: the head covers the history`).toBe(
+                stamps[stamps.length - 1],
+              );
+            } else {
+              expect(working.stamp >= commitStamps[0], `${run}: the checkpoint is newer`).toBe(
+                true,
+              );
+              const steps = entries.filter((e) => e.type === "step").map((e) => e.stamp);
+              expect(
+                steps.filter((stamp) => stamp > working.stamp),
+                `${run}: the last checkpoint covers every leaf entry`,
+              ).toEqual([]);
+            }
           }
         }
-      }
-      if (/^(engine|history):/.test(scenario.name)) expect(checked).toBeGreaterThan(0);
-    });
+        if (/^(engine|history):/.test(scenario.name)) expect(checked).toBeGreaterThan(0);
+      },
+      timeoutOf(scenario),
+    );
   }
 });

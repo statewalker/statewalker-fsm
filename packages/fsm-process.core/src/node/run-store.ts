@@ -23,8 +23,14 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
     files,
     async append(path, bytes) {
       const full = onDisk(path);
-      await mkdir(dirname(full), { recursive: true });
-      await appendFile(full, bytes);
+      try {
+        await appendFile(full, bytes);
+      } catch (error) {
+        // A chunk's first entry: its folder may not exist yet (one mkdir per chunk, not per entry).
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        await mkdir(dirname(full), { recursive: true });
+        await appendFile(full, bytes);
+      }
     },
   };
 }

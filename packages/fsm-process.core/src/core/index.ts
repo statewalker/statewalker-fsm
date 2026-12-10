@@ -40,6 +40,7 @@ export {
 } from "./agent-jobs.ts";
 export * from "./agent-states.ts";
 export { blockProblem, mediaTypeOf } from "./blocks.ts";
+export * from "./budgets.ts";
 export * from "./bus.ts";
 export type * from "./context.ts";
 export {

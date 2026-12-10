@@ -58,6 +58,8 @@ export async function setup(
     fileCeilings?: FileCeilings;
     /** The host's job executors, by kind. */
     jobs?: Record<string, JobExecutor>;
+    /** Whether the engines hold only the hot set of a run (the engine's default: true). */
+    hotSet?: boolean;
   } = {},
 ): Promise<Setup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
@@ -81,6 +83,7 @@ export async function setup(
       ...(options.uploadCheck ? { uploadCheck: options.uploadCheck } : {}),
       ...(options.fileCeilings ? { fileCeilings: options.fileCeilings } : {}),
       ...(jobs ? { jobs } : {}),
+      ...(options.hotSet !== undefined ? { hotSet: options.hotSet } : {}),
     });
     return { engine, history, ...(views ? { views } : {}) };
   };

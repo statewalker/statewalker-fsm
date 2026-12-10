@@ -2,16 +2,12 @@
 // session's window; Timeline is the visits of states computed from the history (when each began
 // and ended, how long it lasted), for the visits the window overlaps. Computed engine-side from
 // the entries, never stored. Grouping at scale belongs to statewalker-root#664.
-import type { HistoryEntry } from "../history/index.ts";
+import type { HistoryEntry, HistoryPage } from "../history/index.ts";
 import { stampTime } from "../history/index.ts";
 import type { SessionWindow } from "./sessions.ts";
 
-export type HistoryPage = {
-  /** The entries of every instance (or the one asked), ordered by stamp. */
-  entries: HistoryEntry[];
-  /** The stamp to read on from, when the limit cut the page. */
-  next?: string;
-};
+// A page of entries is the history module's (one definition).
+export type { HistoryPage };
 
 /** One visit of a state, as a bar of the timeline. */
 export type TimelineVisit = {
