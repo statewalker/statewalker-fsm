@@ -242,6 +242,12 @@ export const runLockSuite: PortSuite<RunLockSubject> = {
           "the old holder's release must not free a lease it lost",
         );
         await next.release();
+      },
+    },
+  ],
+};
+
+/**
  * An agent adapter under test. `call(signal)` gives a call it answers with the outputs
  * `{ answer: "42" }` (a scripted stand-in, a fake command, …); `slowCall()` one it works on until
  * aborted.
