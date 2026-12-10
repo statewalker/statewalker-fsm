@@ -70,7 +70,7 @@ export async function answerer(options: AnswererOptions): Promise<() => void> {
     if (taken.has(surfaceId) || controller.signal.aborted) return;
     const model = client.serverModel(surfaceId) as { request?: InputRequest } | undefined;
     const request = model?.request;
-    if (!request || request.status !== "open") return;
+    if (request?.status !== "open") return;
     if (!client.policy(surfaceId, "/answer")) return; // Not addressed to it.
     if (options.accept && !options.accept(request)) return;
     taken.add(surfaceId);
