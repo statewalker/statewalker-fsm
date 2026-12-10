@@ -1,0 +1,49 @@
+# FSM process debugger (private app)
+
+Developers debug runs in a browser
+([statewalker-root#668](https://github.com/statewalker/statewalker-root/issues/668)): one debugger
+of panels, each projecting one engine object through a catalog component of
+`@statewalker/fsm-process.view.react` (the timeline as a flame chart, the run tree, the state chart
+with tokens, the history list, and the data, watches, breakpoints, held events and query console
+panels). Not published.
+
+- **The engine runs in a page Worker** (`src/engine.worker.ts`), as the explorer's does: OPFS run
+  store, page-lifetime clock, one Web Lock per run, the sample library (`processes/`) published at
+  start, runs left running resumed. It serves the explorer's surfaces (the page lists their runs
+  and processes as targets) and the debugger's (`serveDebugger`, one connection per target).
+- **The page** (`src/main.tsx`) picks a target (a run, or a process definition) and shows its
+  panels in F's layout (statewalker-root#618): the timeline on top; the run tree and state chart,
+  or the event log, below left; data, watches, breakpoints, held events and the console below
+  right. "A panel per tab" places each panel in a tab of its own, over its own connection to the
+  one Debug session, as a workbench's tabs or docks would; every panel follows the picked state.
+- **Commands**: at the live edge they drive Run control; behind it, and in a finished run
+  (read-only), they move the cursor. A definition opens without a run and starts paused or not.
+- **Reused, not copied**, from `apps/fsm-process-explorer`: the library file's codec
+  (`src/library-file.ts`, its one owner), the buffered Worker source, the library's build script
+  and the static server. The Worker's engine host set-up (OPFS, history, Web Lock leases, the
+  engine API's start and resume) is still a copy of the explorer's: one shared module is
+  statewalker/statewalker-fsm#172. The address's hash (`#run=…` or `#process=…`, `&layout=tabs`)
+  is read and written only by `src/targets.ts`.
+
+Samples: `Steps` (nested states, each moving on at once) and `Batch` (spawns 120 `Item`s: the run
+tree at scale, its items grouped per spawning state, and a grouped timeline).
+
+## Run it
+
+```sh
+pnpm dev            # builds into dist/ and serves it on http://localhost:5174
+pnpm build          # minified build into dist/
+pnpm test:e2e       # builds into a temporary folder and drives it in Chromium (Playwright)
+```
+
+As for the explorer, fsm-viewer's workspace dependencies come from their `dist`
+(`pnpm --filter "@statewalker/fsm-viewer..." run build`), and the end-to-end tests need
+Playwright's Chromium. CI runs them in `.github/workflows/debugger-e2e.yml`.
+
+## Tests
+
+`test/e2e.test.ts`, each test in its own browser context: a definition opened without a run and
+started paused; Run control at the live edge, the cursor behind it (the event log, step, back),
+live again, to the end; a breakpoint, a watch and the console; a finished run read-only after a
+reload; the grouped run tree at scale (120 items, a page of 100 members, the next page, the
+grouped timeline); each panel in a tab of its own following the picked state.
