@@ -134,6 +134,10 @@ stored bytes on their own and are not read.
 | Request surfaces | `hitl/surface-model.ts` | surface ids and the data-model paths of a request or view surface: `surfaceIdOf`/`parseSurfaceId`, `REQUEST_PATHS`, `BLOCKS_PATH`, `requestDraftPath`/`draftPropertyOf` |
 | JSON Pointer segments | `core/json-pointer.ts` | `pointer`/`unpointer` |
 | Run lease file | `node/lease.ts` | `<run store>/locks/<run>.lease`: `leaseRunLock`, `readLease` |
+| Git worktree links | `adapters/vcs/worktree-link.ts` | an alternative's `.git` file and its admin folder in the original's `.git/worktrees/`: `readWorktreeLink`, `writeWorktreeLink` |
+| Alternative branches | `history/alternatives.ts` | `alternatives/<alt>`: `alternativeBranch` |
+| Connection channels | `adapters/wire/channels.ts` | `a2ui:<run>`, `api`: `channelName`, `parseChannel`, `channelMeta`, `channelNameOf` |
+| Debug focus | `debug/sessions.ts` | an instance path or `process:<name>`: `processFocus`, `focusedProcess` |
 
 ## The process format
 
