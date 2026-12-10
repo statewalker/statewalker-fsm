@@ -79,6 +79,7 @@ it("a reloaded run commits what was checkpointed but not committed before the re
   expect(await read("instances/root/data/out.txt")).toBe("visit 10");
   const chunks = await repo.list(commits[0], "instances/root/log");
   let lines = 0;
-  for (const c of chunks) lines += ((await read(`instances/root/log/${c}`)) ?? "").split("\n").length - 1;
+  for (const c of chunks)
+    lines += ((await read(`instances/root/log/${c}`)) ?? "").split("\n").length - 1;
   expect(lines).toBeGreaterThan(15);
 });

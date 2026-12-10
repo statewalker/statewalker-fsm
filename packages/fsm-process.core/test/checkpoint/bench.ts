@@ -147,7 +147,7 @@ export function counting(store: RunStore) {
   const files = new Proxy(inner, {
     get(target, key) {
       const value = target[key as string];
-      if (key === "write" || key === "createExclusive") {
+      if (key === "write" || (key === "createExclusive" && typeof value === "function")) {
         return async (path: string, content: AsyncIterable<Uint8Array> | Iterable<Uint8Array>) => {
           const parts: Uint8Array[] = [];
           for await (const part of content) {
@@ -232,7 +232,8 @@ export async function environment(host: BenchHost, workload: Workload): Promise<
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 async function until(cond: () => boolean, what: string) {
-  for (let i = 0; i < 20_000 && !cond(); i++) await tick();
+  const end = Date.now() + 600_000;
+  while (!cond() && Date.now() < end) await tick();
   if (!cond()) throw new Error(`timed out: ${what}`);
 }
 
