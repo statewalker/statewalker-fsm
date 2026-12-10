@@ -1,7 +1,8 @@
 // The four required ports of the engine. A host gives one adapter of each; the engine refuses to
 // start without them. Portable adapters: ./adapters.ts.
 import type { ProcessBundle } from "../definitions/index.ts";
-import type { StateHandler, Trigger } from "./context.ts";
+import type { StateHandler } from "./context.ts";
+import type { LoadedTrigger } from "./triggers.ts";
 
 /**
  * Who performs an act, as the host identifies it: a person, an agent, a service (an agent call
@@ -114,7 +115,8 @@ export type RunLock = {
 
 /** The code of a process bundle: what its generated entry exports. */
 export type ProcessModule = {
-  triggers: Record<string, Trigger>;
+  /** The exports of `triggers/`, as the engine evaluates them. */
+  triggers: Record<string, LoadedTrigger>;
   handlers: Record<string, Record<string, StateHandler>>;
   scripted: Record<string, unknown>;
 };

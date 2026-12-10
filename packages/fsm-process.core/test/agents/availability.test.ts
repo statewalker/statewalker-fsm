@@ -28,8 +28,8 @@ function lib(agent?: Record<string, unknown>) {
     ],
     {
       "prompts/Draft.md": "Draft it.\n",
-      "triggers/plain.ts": `export function Plain() { return "next"; }\n`,
-      "triggers/draft.ts": `export function Draft() { return "drafted"; }\n`,
+      "triggers/plain.ts": `export const Plain = { watch: [], observe: () => "next" };\n`,
+      "triggers/draft.ts": `export const Draft = { watch: [], observe: () => "drafted" };\n`,
     },
   );
 }
@@ -87,7 +87,7 @@ describe("createAgents: refusing a run at start", () => {
         ["", "*", "Plain"],
         ["Plain", "next", ""],
       ],
-      { "triggers/plain.ts": `export function Plain() { return "next"; }\n` },
+      { "triggers/plain.ts": `export const Plain = { watch: [], observe: () => "next" };\n` },
     );
     const agents = createAgents({ adapters: { cli: noSpawn }, default: "cli" });
     const { engine, hash } = await engineFor(files, { agents });

@@ -36,10 +36,11 @@ const refused = async (p: Promise<unknown>) => {
 function filesLibrary() {
   return library(
     [
-      { key: "Write", events: { next: "Next." } },
+      { key: "Write", events: { next: "Next." }, outputs: { files: [{ path: "doc.md" }] } },
       {
         key: "Collect",
         events: { done: "Collected." },
+        outputs: { files: [{ path: "report.md" }], variables: [{ name: "answer" }] },
         asks: { scans: { kind: "files", message: "Upload the scans" } },
       },
     ],
@@ -49,10 +50,9 @@ function filesLibrary() {
       ["Collect", "done", ""],
     ],
     {
-      "triggers/files.ts": [
+      "handlers/main/files.ts": [
         `export async function Write(ctx: any) {`,
         `  await ctx.files.write("doc.md", "v" + ctx.visit);`,
-        `  return "next";`,
         `}`,
         `export async function Collect(ctx: any) {`,
         `  await ctx.files.write("doc.md", "v2");`,
@@ -61,8 +61,15 @@ function filesLibrary() {
         `  await ctx.files.write("report.md", "the report");`,
         `  ctx.show("out", [{ kind: "file", path: "report.md" }]);`,
         `  ctx.variables.answer = await asked;`,
-        `  return "done";`,
         `}`,
+        ``,
+      ].join("\n"),
+      "triggers/files.ts": [
+        `export const Write = { watch: [], observe: () => "next" };`,
+        `export const Collect = {`,
+        `  watch: ["form:scans"],`,
+        `  observe: (d: any) => (d.get("form:scans")?.status === "answered" ? "done" : undefined),`,
+        `};`,
         ``,
       ].join("\n"),
     },

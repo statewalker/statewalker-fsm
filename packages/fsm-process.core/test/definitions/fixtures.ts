@@ -73,16 +73,14 @@ export function validLibrary(): Files {
     }),
     "Review/process.fsm.json": json(reviewChart()),
     "Review/triggers/review.ts": [
-      `import type { TriggerContext } from "@statewalker/fsm-process.core";`,
+      `import { observe } from "@statewalker/fsm-process.core/triggers";`,
       `import { exists } from "../lib/files.ts";`,
       ``,
-      `export async function* Draft(ctx: TriggerContext) {`,
-      `  if (await exists(ctx, "draft.md")) yield "drafted";`,
-      `}`,
+      `export const Draft = observe({ watch: ["file:/draft.md"] }, (d) =>`,
+      `  exists(d, "draft.md") ? "drafted" : undefined,`,
+      `);`,
       ``,
-      `export async function* Checking(ctx: TriggerContext) {`,
-      `  ctx.propose({ event: "checked" });`,
-      `}`,
+      `export const Checking = observe({ watch: [] }, () => ({ event: "checked" }));`,
       ``,
     ].join("\n"),
     "Review/handlers/actions/draft.ts": [
@@ -92,8 +90,8 @@ export function validLibrary(): Files {
       ``,
     ].join("\n"),
     "Review/lib/files.ts": [
-      `export async function exists(ctx: any, path: string): Promise<boolean> {`,
-      `  return (await ctx.files.read(path)) !== undefined;`,
+      `export function exists(d: any, path: string): boolean {`,
+      `  return d.get("file:/" + path) !== undefined;`,
       `}`,
       ``,
     ].join("\n"),
@@ -111,7 +109,7 @@ export function validLibrary(): Files {
       },
     }),
     "Check/process.fsm.json": json(checkChart()),
-    "Check/triggers/run.ts": `export async function* Run() {\n  yield "done";\n}\n`,
+    "Check/triggers/run.ts": `export const Run = { watch: [], observe: () => "done" };\n`,
   };
 }
 

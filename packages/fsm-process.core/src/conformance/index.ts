@@ -26,6 +26,7 @@ import { replayScenarios } from "./replay-scenarios.ts";
 import { sessionScenarios } from "./session-scenarios.ts";
 import { spawnScenarios } from "./spawn-scenarios.ts";
 import { timerScenarios } from "./timer-scenarios.ts";
+import { triggerScenarios } from "./trigger-scenarios.ts";
 import { check, json, oneLeafProcess } from "./util.ts";
 
 // The identity check of the checkpoint scenarios, for a host's own tests and measurements.
@@ -139,6 +140,7 @@ export const scenarios: Scenario[] = [
   ...spawnScenarios,
   ...hitlScenarios,
   ...timerScenarios,
+  ...triggerScenarios,
   ...agentScenarios,
   ...filesScenarios,
   ...apiScenarios,

@@ -19,7 +19,10 @@ describe("resume of a run with children", () => {
   it("does not start the waiting children of a spawning visit that ended", async () => {
     // A failing first child moves Fan to Recover, which waits: Spread's exit cancels root.2,
     // which was running, and root.3 and root.4, which never start.
-    const files = { ...fanLibrary(), "Fan/triggers/recover.ts": `export function Recover() {}\n` };
+    const files = {
+      ...fanLibrary(),
+      "Fan/triggers/recover.ts": `export const Recover = { watch: [], observe: () => undefined };\n`,
+    };
     const first = await setup(host, files, { limits: { concurrency: 1 } });
     const run = await first.engine.start({
       process: first.hashes.get("Fan") as string,
@@ -77,9 +80,9 @@ describe("resume of a run with children", () => {
     files["Fan/handlers/actions/spread.ts"] =
       `export async function Spread(ctx: any) {\n  void ctx.spawn("Child", { prefix: "r" }, "bad");\n}\n`;
     files["Fan/triggers/spread.ts"] = [
-      `export function Failed() {\n  return "failed";\n}`,
-      `export function Wait() {}`,
-      `export function Noted() {}`,
+      `export const Failed = { watch: [], observe: () => "failed" };`,
+      `export const Wait = { watch: [], observe: () => undefined };`,
+      `export const Noted = { watch: [], observe: () => undefined };`,
       ``,
     ].join("\n");
     const first = await setup(host, files);
@@ -139,8 +142,8 @@ describe("resume of a run with children", () => {
         ],
       }),
       // Triggers that never propose: only the snapshot moves this run.
-      "Parent/triggers/parent.ts": `export function Spread() {}\nexport function Done() {}\n`,
-      "Child/triggers/work.ts": `export function Work() {}\n`,
+      "Parent/triggers/parent.ts": `export const Spread = { watch: [], observe: () => undefined };\nexport const Done = { watch: [], observe: () => undefined };\n`,
+      "Child/triggers/work.ts": `export const Work = { watch: [], observe: () => undefined };\n`,
     };
     const s = await setup(host, files);
     const parent = s.hashes.get("Parent") as string;

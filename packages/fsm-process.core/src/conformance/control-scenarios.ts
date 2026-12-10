@@ -40,7 +40,7 @@ export function chartLibrary(
 
 /** A trigger file proposing `event` at once. */
 const proposes = (state: string, event: string) =>
-  `export async function* ${state}() {\n  yield "${event}";\n}\n`;
+  `import { observe } from "@statewalker/fsm-process.core/triggers";\nexport const ${state} = observe({ watch: [] }, () => "${event}");\n`;
 
 /**
  * `Steps`: Main holds Prep → Inner → Final; Inner holds A → B. Every leaf proposes at once:
@@ -199,12 +199,18 @@ export const controlScenarios: Scenario[] = [
               ["Last", "fin", ""],
             ],
             states: [
-              { key: "Spawn", spawns: ["Kid"], events: { next: "Spawned." } },
+              {
+                key: "Spawn",
+                spawns: ["Kid"],
+                outputs: { variables: [{ name: "spawned", description: "The child is spawned." }] },
+                events: { next: "Spawned." },
+              },
               { key: "Last", events: { fin: "Finished." } },
             ],
           },
           {
-            "triggers/spawn.ts": `export async function* Spawn(ctx: any) {\n  ctx.spawn("Kid");\n  yield "next";\n}\n`,
+            "handlers/main/spawn.ts": `export async function Spawn(ctx: any) {\n  await ctx.spawn("Kid");\n}\n`,
+            "triggers/spawn.ts": `import { observe } from "@statewalker/fsm-process.core/triggers";\nexport const Spawn = observe({ watch: [] }, () => ({ event: "next", assign: { spawned: true } }));\n`,
             "triggers/last.ts": proposes("Last", "fin"),
           },
         ),
@@ -266,7 +272,7 @@ export const controlScenarios: Scenario[] = [
           ],
           states: [{ key: "Wait", after: { "10m": "late" }, events: { late: "Ten minutes." } }],
         },
-        { "triggers/wait.ts": `export function Wait() {}\n` },
+        { "triggers/wait.ts": `export const Wait = { watch: [], observe: () => undefined };\n` },
       );
       const { api, bundles, clock } = await apiSetup(host, files);
       await api.publish(alice, bundles);

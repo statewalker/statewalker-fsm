@@ -69,9 +69,9 @@ export function exportNames(text: string): string[] {
 }
 
 /**
- * The events each exported function proposes literally: `yield "e"`, `yield { event: "e" }`,
- * `propose("e")` and `propose({ event: "e" })`. A function's body runs to the next top-level
- * `export`.
+ * The events each exported trigger proposes literally: `return "e"`, `=> "e"`, `? "e"`,
+ * `{ event: "e" }`, and a folder watch's `added: "e"` and `removed: "e"`. A trigger's code runs to
+ * the next top-level `export`.
  */
 export function proposedEvents(text: string): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
@@ -80,7 +80,7 @@ export function proposedEvents(text: string): Map<string, Set<string>> {
     const body = text.slice(m.index ?? 0, starts[i + 1]?.index ?? text.length);
     const events = new Set<string>();
     for (const e of body.matchAll(
-      /(?:\byield\s+|\bpropose\(\s*)(?:\{\s*event\s*:\s*)?["'`](\w+)["'`]/g,
+      /(?:\breturn\s+|=>\s*|\?\s*|\b(?:event|added|removed)\s*:\s*)["'`](\w+)["'`]/g,
     )) {
       events.add(e[1]);
     }

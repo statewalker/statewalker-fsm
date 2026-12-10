@@ -30,14 +30,21 @@ describe("conformance suite", () => {
   }
 });
 
+// The mode reloads the run at every checkpoint and runs every handler and trigger again: a long
+// scenario takes seconds, near Vitest's 5 s default (statewalker/statewalker-fsm#140).
+const REPLAY_TIMEOUT = 30_000;
+
 describe("conformance suite in the replay-everything mode", () => {
   for (const scenario of scenarios.filter((s) => s.replay)) {
-    it(scenario.name, () =>
-      runScenario(
-        scenario,
-        { bundler: nodeBundler(), runStore: () => filesRunStore(new MemFilesApi()) },
-        { replay: true },
-      ),
+    it(
+      scenario.name,
+      () =>
+        runScenario(
+          scenario,
+          { bundler: nodeBundler(), runStore: () => filesRunStore(new MemFilesApi()) },
+          { replay: true },
+        ),
+      REPLAY_TIMEOUT,
     );
   }
 });

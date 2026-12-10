@@ -1,15 +1,26 @@
-// The Expense process's triggers: each asks, then proposes the event its answer decides.
-type Answer = { action: "accept"; value: Record<string, unknown> } | { action: "decline" };
-type Context = { variables: Record<string, unknown>; ask(id: string): Promise<Answer> };
+// The Expense process's triggers: each observes its state's request and proposes the event its
+// answer decides. The handlers (handlers/main/) ask.
+import { observe } from "@statewalker/fsm-process.core/triggers";
 
-export async function Collect(ctx: Context) {
-  const answer = await ctx.ask("details");
-  if (answer.action === "accept") ctx.variables.expense = answer.value;
-  return "collected";
-}
+type Request = {
+  status: "open" | "answered" | "declined" | "expired" | "withdrawn";
+  answer?: { action: "accept"; value: Record<string, unknown> } | { action: "decline" };
+};
 
-export async function Review(ctx: Context) {
-  const answer = await ctx.ask("ok");
-  if (answer.action === "decline") return "declined";
-  return answer.value.decision as string;
-}
+/** Once the expense is described (or the request declined), the review follows. */
+export const Collect = observe({ watch: ["form:details"] }, (d) => {
+  const r = d.get("form:details") as Request | undefined;
+  return r?.status === "answered" || r?.status === "declined" ? "collected" : undefined;
+});
+
+/** The reviewer's decision is the event; a decline is `declined`. */
+export const Review = observe({ watch: ["form:ok"] }, (d) => {
+  const r = d.get("form:ok") as Request | undefined;
+  const event =
+    r?.status === "answered" && r.answer?.action === "accept"
+      ? (r.answer.value.decision as string)
+      : r?.status === "declined"
+        ? "declined"
+        : undefined;
+  return event && { event, assign: { decision: event } };
+});

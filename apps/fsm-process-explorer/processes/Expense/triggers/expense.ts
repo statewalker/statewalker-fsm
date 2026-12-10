@@ -1,30 +1,29 @@
-import type { StateContext } from "@statewalker/fsm-process.core";
+import { observe } from "@statewalker/fsm-process.core/triggers";
 
-export async function Describe(ctx: StateContext) {
-  const answer = await ctx.ask("details");
-  if (answer.action === "decline") return "declined";
-  ctx.variables.expense = answer.value;
-  return "described";
-}
+// The Expense process's triggers: each observes its state's form and proposes the event its
+// answer decides, binding the answer to a variable in the same commit.
 
-export async function Attach(ctx: StateContext) {
-  const answer = await ctx.ask("receipt");
-  ctx.variables.receipt = answer.value;
-  return "attached";
-}
+type Form = { status: string; answer?: { action: string; value?: Record<string, unknown> } };
 
-export async function Approve(ctx: StateContext) {
-  const { title, amount } = ctx.variables.expense ?? {};
-  await ctx.files.write(
-    "summary.md",
-    `# ${title}\n\nAmount: **${amount}** ${ctx.variables.currency ?? ""}\n`,
-  );
-  await ctx.show("summary", { kind: "file", path: "summary.md", label: "Summary" });
-  const answer = await ctx.ask("ok");
-  if (answer.action === "decline") return "declined";
-  return answer.value.decision;
-}
+export const Describe = observe({ watch: ["form:details"] }, (d) => {
+  const form = d.get("form:details") as Form | undefined;
+  if (form?.status === "declined") return "declined";
+  if (form?.status !== "answered") return undefined;
+  return { event: "described", assign: { expense: form.answer?.value } };
+});
 
-export async function* Done() {
-  yield "closed";
-}
+export const Attach = observe({ watch: ["form:receipt"] }, (d) => {
+  const form = d.get("form:receipt") as Form | undefined;
+  if (form?.status === "declined") return "attached";
+  if (form?.status !== "answered") return undefined;
+  return { event: "attached", assign: { receipt: form.answer?.value } };
+});
+
+export const Approve = observe({ watch: ["form:ok"] }, (d) => {
+  const form = d.get("form:ok") as Form | undefined;
+  if (form?.status === "declined") return "declined";
+  if (form?.status !== "answered") return undefined;
+  return form.answer?.value?.decision as string;
+});
+
+export const Done = observe({ watch: [] }, () => "closed");

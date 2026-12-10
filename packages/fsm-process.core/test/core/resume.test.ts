@@ -1,29 +1,33 @@
 // A run's instances are dumped as snapshots and a run is resumed from them by another engine.
 import { describe, expect, it } from "vitest";
-import { engineFor, library, loopLibrary, until, user } from "../helpers.ts";
+import { engineFor, library, loopLibrary, T0, until, user } from "../helpers.ts";
 
 describe("snapshots and resume", () => {
   it("dumps an instance: active path, visits, variables and the run's step", async () => {
     const files = library(
-      [{ key: "Loop", events: { again: "Once more.", stop: "Enough." } }],
+      [
+        {
+          key: "Loop",
+          events: { again: "Once more.", stop: "Enough." },
+          outputs: { variables: [{ name: "seen", required: false }] },
+        },
+      ],
       [
         ["", "*", "Loop"],
         ["Loop", "again", "Loop"],
         ["Loop", "stop", ""],
       ],
       {
-        "triggers/loop.ts": [
-          `export function Loop(ctx: any) {`,
-          `  ctx.variables.seen = ctx.visit;`,
-          `  ctx.propose(ctx.visit < 3 ? "again" : "stop");`,
-          `}`,
-          ``,
-        ].join("\n"),
+        "handlers/main/loop.ts": `export function Loop(ctx: any) {\n  ctx.variables.seen = ctx.visit;\n}\n`,
+        "triggers/loop.ts": `export const Loop = { watch: [], observe: (d: any) => (d.get("state:visit") < 3 ? "again" : "stop") };\n`,
       },
     );
     const { engine, hash, steps } = await engineFor(files);
     const run = await engine.start({ process: hash, actor: user, parameters: { x: 1 } });
+    // Triggers are evaluated after start returns: the first proposal waits too; step it.
     run.control.hold();
+    await until(() => run.control.held.length === 1);
+    await run.control.step();
     await until(() => run.control.held.length === 1 && steps.length === 1);
     expect(run.snapshot()).toEqual([
       {
@@ -35,6 +39,10 @@ describe("snapshots and resume", () => {
         visits: { P: 1, Loop: 2 },
         variables: { x: 1, seen: 2 },
         step: 1,
+        triggers: [
+          { state: "P", visit: 1, enteredAt: T0 },
+          { state: "Loop", visit: 2, enteredAt: T0, armed: true },
+        ],
       },
     ]);
     run.control.release();
@@ -46,6 +54,8 @@ describe("snapshots and resume", () => {
     const setup = await engineFor(loopLibrary());
     const first = await setup.engine.start({ process: setup.hash, actor: user, runId: "r1" });
     first.control.hold();
+    await until(() => first.control.held.length === 1);
+    await first.control.step();
     await until(() => first.control.held.length === 1 && setup.steps.length === 1);
     const snapshot = first.snapshot();
 
@@ -78,15 +88,15 @@ describe("data writes and live snapshots", () => {
         ["A", "done", ""],
       ],
       {
-        "triggers/a.ts": [
+        "handlers/main/a.ts": [
           `export async function A(ctx: any) {`,
           `  await ctx.files.write("tmp.txt", "x");`,
           `  await ctx.files.remove("tmp.txt");`,
           `  await ctx.files.write("a.txt", "A");`,
-          `  return "done";`,
           `}`,
           ``,
         ].join("\n"),
+        "triggers/a.ts": `export const A = { watch: [], observe: () => "done" };\n`,
       },
     );
     const { engine, hash } = await engineFor(files);
@@ -126,7 +136,7 @@ describe("data writes and live snapshots", () => {
       ],
       {
         "handlers/a/draft.ts": `export async function Draft(ctx: any) {\n  await ctx.files.write("draft.md", "x");\n}\n`,
-        "triggers/draft.ts": `export function Draft() {\n  return "drafted";\n}\n`,
+        "triggers/draft.ts": `export const Draft = { watch: [], observe: () => "drafted" };\n`,
       },
     );
     const first = await engineFor(files);
@@ -149,7 +159,7 @@ describe("data writes and live snapshots", () => {
         ["Draft", "drafted", ""],
         ["Draft", "failed", ""],
       ],
-      { "triggers/draft.ts": `export function Draft() {\n  return "drafted";\n}\n` },
+      { "triggers/draft.ts": `export const Draft = { watch: [], observe: () => "drafted" };\n` },
     );
     const first = await engineFor(files);
     const run = await first.engine.start({ process: first.hash, actor: user, runId: "r1" });

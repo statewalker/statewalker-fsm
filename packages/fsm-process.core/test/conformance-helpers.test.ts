@@ -27,7 +27,7 @@ const library = {
       },
     ],
   }),
-  "Once/triggers/work.ts": `export async function* Work() {\n  yield "done";\n}\n`,
+  "Once/triggers/work.ts": `export const Work = { watch: [], observe: () => "done" };\n`,
 };
 
 describe("@statewalker/fsm-process.core/conformance helpers", () => {

@@ -95,6 +95,14 @@ export async function readEntries(history: History, run: string, instance = "roo
   return out;
 }
 
+/** A trigger record of a first visit entered at the start (core/trigger-records.ts). */
+const record = (state: string, armed = false) => ({
+  state,
+  visit: 1,
+  enteredAt: START,
+  ...(armed ? { armed: true } : {}),
+});
+
 function checkEntries(actual: unknown[], expected: unknown[]) {
   check(
     json(actual) === json(expected),
@@ -141,16 +149,18 @@ export function linearLibrary(): Record<string, string> {
       ``,
     ].join("\n"),
     "Linear/triggers/draft.ts": [
-      `export async function* Draft(ctx: any) {`,
-      `  if (await ctx.files.exists("draft.md")) yield "drafted";`,
-      `}`,
+      `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+      `export const Draft = observe({ watch: ["file:/draft.md"] }, (d) =>`,
+      `  d.get("file:/draft.md") !== undefined ? "drafted" : undefined,`,
+      `);`,
       ``,
     ].join("\n"),
     "Linear/triggers/review.ts": [
-      `export async function Review(ctx: any) {`,
-      `  const text = (await ctx.files.read("draft.md")) ?? "";`,
-      `  ctx.propose({ event: "reviewed", facts: { lines: text.trim().split("\\n").length } });`,
-      `}`,
+      `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+      `export const Review = observe({ watch: ["file:/draft.md"] }, (d) => {`,
+      `  const text = (d.get("file:/draft.md") as string | undefined) ?? "";`,
+      `  return { event: "reviewed", facts: { lines: text.trim().split("\\n").length } };`,
+      `});`,
       ``,
     ].join("\n"),
   };
@@ -203,16 +213,13 @@ function branchingLibrary(): Record<string, string> {
       ],
     }),
     "Branch/triggers/decide.ts": [
-      `export function* Decide(ctx: any) {`,
-      `  const amount = ctx.variables.amount as number;`,
-      `  yield amount <= 100 ? { event: "approve", facts: { amount } } : { event: "reject", facts: { amount } };`,
-      `}`,
-      `export function* Approved() {`,
-      `  yield "done";`,
-      `}`,
-      `export function* Rejected() {`,
-      `  yield "done";`,
-      `}`,
+      `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+      `export const Decide = observe({ watch: ["var:amount"] }, (d) => {`,
+      `  const amount = d.get("var:amount") as number;`,
+      `  return amount <= 100 ? { event: "approve", facts: { amount } } : { event: "reject", facts: { amount } };`,
+      `});`,
+      `export const Approved = observe({ watch: [] }, () => "done");`,
+      `export const Rejected = observe({ watch: [] }, () => "done");`,
       ``,
     ].join("\n"),
   };
@@ -252,15 +259,13 @@ function failingLibrary(): Record<string, string> {
       ],
     }),
     "Failing/triggers/work.ts": [
-      `export async function Work(ctx: any) {`,
-      `  // "finished" is not declared: P2 cannot see it, the step check at commit does.`,
-      `  const name = ["fin", "ished"].join("");`,
-      `  ctx.propose(name);`,
-      `}`,
-      `export async function* Failed(ctx: any) {`,
-      `  ctx.variables.failure = { state: "Work" };`,
-      `  yield "failed";`,
-      `}`,
+      `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+      `// "finished" is not declared: P2 cannot see it, the step check at commit does.`,
+      `export const Work = observe({ watch: [] }, () => ["fin", "ished"].join(""));`,
+      `export const Failed = observe({ watch: [] }, () => ({`,
+      `  event: "failed",`,
+      `  assign: { failure: { state: "Work" } },`,
+      `}));`,
       ``,
     ].join("\n"),
   };
@@ -293,6 +298,7 @@ export const engineScenarios: Scenario[] = [
           source: "start",
           from: [],
           to: ["Linear", "Draft"],
+          triggers: [record("Linear"), record("Draft", true)],
         },
         {
           type: "outputs",
@@ -316,6 +322,7 @@ export const engineScenarios: Scenario[] = [
           source: "trigger",
           from: ["Linear", "Draft"],
           to: ["Linear", "Review"],
+          triggers: [record("Linear"), record("Review", true)],
         },
         {
           type: "step",
@@ -327,6 +334,7 @@ export const engineScenarios: Scenario[] = [
           source: "trigger",
           from: ["Linear", "Review"],
           to: [],
+          triggers: [],
         },
         { type: "end", instance: "root", status: "completed", event: "reviewed" },
       ]);
@@ -378,6 +386,7 @@ export const engineScenarios: Scenario[] = [
           source: "start",
           from: [],
           to: ["Failing", "Work"],
+          triggers: [record("Failing"), record("Work", true)],
         },
         {
           type: "step",
@@ -393,6 +402,7 @@ export const engineScenarios: Scenario[] = [
           source: "check",
           from: ["Failing", "Work"],
           to: ["Failing", "Failed"],
+          triggers: [record("Failing"), record("Failed", true)],
         },
         {
           type: "outputs",
@@ -410,6 +420,7 @@ export const engineScenarios: Scenario[] = [
           source: "trigger",
           from: ["Failing", "Failed"],
           to: [],
+          triggers: [],
           variables: { set: { failure: { state: "Work" } } },
         },
         { type: "end", instance: "root", status: "failed", event: "failed" },

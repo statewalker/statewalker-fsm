@@ -10,15 +10,22 @@ const sha256 = async (text: string) =>
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 
+const work = {
+  key: "Work",
+  events: { done: "Done." },
+  outputs: { variables: [{ name: "w", required: false }] },
+};
+
 function showLibrary(body: string) {
   return library(
-    [{ key: "Work", events: { done: "Done." } }],
+    [work],
     [
       ["", "*", "Work"],
       ["Work", "done", ""],
     ],
     {
-      "triggers/work.ts": `export async function Work(ctx: any) {\n${body}\n  await ctx.action("finish");\n  return "done";\n}\n`,
+      "handlers/main/work.ts": `export async function Work(ctx: any) {\n${body}\n  await ctx.action("finish");\n}\n`,
+      "triggers/work.ts": `export const Work = { watch: ["form:actions"], observe: (d: any) => (d.get("form:actions")?.actions?.finish?.run ? "done" : undefined) };\n`,
     },
   );
 }
@@ -103,14 +110,15 @@ describe("display blocks", () => {
     ["a file block with a missing file", `{ kind: "file", path: "missing.md" }`],
   ])("refuses %s: the visit fails", async (_name, block) => {
     const failing = library(
-      [{ key: "Work", events: { done: "Done." } }],
+      [work],
       [
         ["", "*", "Work"],
         ["Work", "done", ""],
         ["*", "failed", ""],
       ],
       {
-        "triggers/work.ts": `export async function Work(ctx: any) {\n  ctx.show("x", [${block}]);\n  await new Promise((r) => ctx.signal.addEventListener("abort", r));\n  return "done";\n}\n`,
+        "handlers/main/work.ts": `export async function Work(ctx: any) {\n  ctx.show("x", [${block}]);\n  await new Promise((r) => ctx.signal.addEventListener("abort", r));\n}\n`,
+        "triggers/work.ts": `export const Work = { watch: [], observe: () => undefined };\n`,
       },
     );
     const { engine, hash, steps } = await engineFor(failing, { policy: everyone });

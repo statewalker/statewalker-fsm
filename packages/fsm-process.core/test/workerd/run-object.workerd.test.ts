@@ -1,6 +1,9 @@
 // The run object end to end in workerd: a Durable Object per run on the SQLite store, the run
 // directory (published bundles and the run index), processes through the Worker Loader, the
 // alarm clock, and A2UI clients and the engine API over hibernating WebSockets.
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { ClientStub } from "@statewalker/shared-views";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
@@ -46,7 +49,7 @@ function timerLibrary(): Record<string, string> {
         },
       ],
     }),
-    "Nap/triggers/wait.ts": "export function Wait() {}\n",
+    "Nap/triggers/wait.ts": "export const Wait = { watch: [], observe: () => undefined };\n",
     // Doze: shows a note while it waits 1.5 s.
     "Doze/process.json": file({ name: "Doze", version: 1, description: "Wait, showing a note." }),
     "Doze/process.fsm.json": file({
@@ -63,12 +66,44 @@ function timerLibrary(): Record<string, string> {
           description: "Wait.",
           outcome: "Waited.",
           after: { "1500ms": "done" },
+          // Its handler only shows a note: no output it must change.
+          outputs: { variables: [{ name: "note", required: false }] },
           events: { done: "The time is up." },
         },
       ],
     }),
-    "Doze/triggers/wait.ts":
+    "Doze/handlers/main/wait.ts":
       'export function Wait(ctx: any) {\n  ctx.show("note", "Waiting.");\n}\n',
+    "Doze/triggers/wait.ts": "export const Wait = { watch: [], observe: () => undefined };\n",
+  };
+}
+
+/** Mailbox: its one leaf waits for a file in its inbox (a subscription), then the run ends. */
+function mailboxLibrary(): Record<string, string> {
+  return {
+    "Mailbox/process.json": file({ name: "Mailbox", version: 1, description: "Wait for mail." }),
+    "Mailbox/process.fsm.json": file({
+      key: "Mailbox",
+      description: "Wait for mail.",
+      outcome: "Mail arrived.",
+      transitions: [
+        ["", "*", "Wait"],
+        ["Wait", "received", ""],
+      ],
+      states: [
+        {
+          key: "Wait",
+          description: "Wait for a file.",
+          outcome: "A file arrived.",
+          events: { received: "A file arrived in the inbox." },
+        },
+      ],
+    }),
+    "Mailbox/triggers/wait.ts": [
+      `import { watchFolder } from "@statewalker/fsm-process.core/triggers";`,
+      `export const Wait = watchFolder("/inbox", { added: "received" });`,
+      ``,
+    ].join("\n"),
   };
 }
 
@@ -216,5 +251,38 @@ describe("run object in workerd", () => {
     await workerd.call("/runs/t1/start", { process: "Nap" });
     await workerd.evict("RUN", "t1");
     expect(await until(async () => (await statusOf("t1")) === "completed", 10_000)).toBe(true);
+  });
+});
+
+describe("run object across a workerd restart", () => {
+  it("a file written into a run's storage while workerd was down fires its trigger once the run is loaded again", async () => {
+    const persist = await mkdtemp(join(tmpdir(), "fsm-process-workerd-"));
+    const built = await buildLibrary(mailboxLibrary(), { bundler: nodeBundler() });
+    expect(built.issues).toEqual([]);
+    const first = await startWorkerd({ persist });
+    let second: Workerd | undefined;
+    try {
+      await first.call("/directory/publish", { bundles: built.bundles });
+      await first.call("/runs/m1/start", { process: "Mailbox" });
+      const status = () => first.call<{ status: string }>("/runs/m1/status");
+      expect((await status()).status).toBe("running");
+      await first.dispose();
+      // workerd is down; on its restart, the run's storage holds a new file before the run loads.
+      second = await startWorkerd({
+        persist,
+        inject: { run: "m1", path: "inbox/a.txt", content: "mail" },
+      });
+      const restarted = second;
+      const ended = () =>
+        until(
+          async () =>
+            (await restarted.call<{ status: string }>("/runs/m1/status")).status === "completed",
+          10_000,
+        );
+      expect(await ended()).toBe(true);
+    } finally {
+      await second?.dispose();
+      await rm(persist, { recursive: true, force: true });
+    }
   });
 });

@@ -1,14 +1,21 @@
 // One instance: a process's chart running on @statewalker/fsm. Entering a state starts a visit:
-// its handlers (every layer's export named after the state), then, for a leaf, its trigger. A
-// visit runs detached from the machine, so a long handler never blocks a commit. Proposals go to
-// the gate; the gate commits them here, one at a time, after the step checks.
+// its handlers (every layer's export named after the state), then, for a leaf, its trigger is
+// armed. A visit runs detached from the machine, so a long handler never blocks a commit.
+// Triggers are evaluated over the data they declare (statewalker-root#693): when armed, by
+// dependency after every write the engine makes or is told of, on the clock, and once on load.
+// Their proposals go to the gate; the gate commits them here, one at a time, after the step checks.
 import { FsmProcess, type FsmState, isStateTransitionEnabled, STATUS_LEAF } from "@statewalker/fsm";
 import {
+  affects,
   type ChartEvent,
+  type DataKey,
   type DataSpecs,
   ENGINE_EVENTS,
+  kindOf,
+  type ListEntry,
   type ProcessState,
   parseDuration,
+  parseKey,
 } from "../definitions/index.ts";
 import {
   type AgentBinding,
@@ -28,7 +35,6 @@ import type {
   StateDataRecord,
   StateFiles,
   StateInfo,
-  Trigger,
 } from "./context.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
 import { dataFolder } from "./layout.ts";
@@ -44,12 +50,30 @@ import { openRequest, StateData } from "./state-data.ts";
 import {
   byFireAt,
   deadlineRequest,
-  deadlineTimerId,
+  graceTimer,
+  requestTimers,
   stateTimers,
   type Timer,
   timeoutTimerId,
   timerKind,
+  triggerWakeTimer,
 } from "./timers.ts";
+import {
+  isDelivered,
+  markDelivered,
+  newRecord,
+  readRecords,
+  storedRecords,
+  type TriggerRecord,
+} from "./trigger-records.ts";
+import {
+  fileKey,
+  formKey,
+  type LoadedTrigger,
+  type TriggerData,
+  triggerInput,
+  varKey,
+} from "./triggers.ts";
 
 /** A debugger's change that cannot be made: no such instance, timer or path. */
 export class RunChangeError extends Error {
@@ -75,7 +99,13 @@ export const TERMINATE = "terminate";
  * A cancel an instance received: who asked (absent when the engine did, its spawning state having
  * exited), when, and whether its chart handled the `cancel` event.
  */
-export type CancelRecord = { actor?: Actor; at: number; handled: boolean };
+export type CancelRecord = {
+  actor?: Actor;
+  at: number;
+  handled: boolean;
+  /** The end of the run's grace period (on the root instance), past which it is terminated. */
+  graceUntil?: number;
+};
 
 export type StepCheck =
   | "inputs"
@@ -130,8 +160,11 @@ export type InstanceState = {
   variables: Record<string, unknown>;
   /** The state data of the active visits (absent when there is none). */
   stateData?: StateDataRecord[];
-  /** The pending timers, in firing order (absent when there is none). */
-  timers?: Timer[];
+  /**
+   * The trigger records of the active visits, outermost first (absent when there is none): see
+   * trigger-records.ts. Timers are not stored: they are recomputed from these and the data.
+   */
+  triggers?: TriggerRecord[];
   /** The cancel it received: it ends `cancelled` (unless it fails). */
   cancel?: CancelRecord;
   /** The agent calls of the active visits (absent when there is none). */
@@ -188,8 +221,16 @@ export type InstanceOptions = {
   ): Promise<void>;
   /** Called (awaited) when a record of the state data is removed (its visit ended). */
   onDataRemoved?(record: StateDataRecord): Promise<void>;
-  /** Called when the instance's timers changed: the engine arms its alarm again. */
+  /** Called after each evaluation of a leaf's trigger. */
+  onEvaluated?(visit: VisitRef): void;
+  /** Called when the instance's timers may have changed: the engine arms its alarm again. */
   onTimers?(): void;
+  /** A child of this instance, as `child:<instance>` reads it (undefined when there is none). */
+  child?(instance: string): unknown;
+  /** The children of this instance (`child:*`). */
+  children?(): string[];
+  /** The entries of a folder of the run's shared data (`shared:/<folder>/*`). */
+  listShared?(folder: string): Promise<ListEntry[]>;
   /** Called (awaited) when it receives a cancel, before it handles it. */
   onCancel?(record: CancelRecord): Promise<void>;
   /** Called when the grace period of a cancel it received passed (its `cancel` timer). */
@@ -221,6 +262,18 @@ type Visit = {
   timerProblems?: string[];
   /** True while its cleanups run (after it exited): they may still write. */
   cleaning?: boolean;
+  /** Its trigger record (stored): its entry time, whether its trigger is armed, its cursor. */
+  record: TriggerRecord;
+  /** The leaf's trigger, once armed. */
+  trigger?: LoadedTrigger;
+  /** True once its handlers finished: its trigger may be evaluated. */
+  ready: boolean;
+  /** Why its trigger could not be armed: the visit fails its `error` check when it starts. */
+  armProblem?: string;
+  /** The wake-up times its trigger's last evaluation gave. */
+  wakes: number[];
+  /** The proposal its trigger made and the gate has not committed or dropped yet (its JSON). */
+  proposed?: string;
 };
 
 /** The key of a visit's agent calls. */
@@ -279,18 +332,6 @@ function resolveState(chain: ProcessState[], key: string): ProcessState {
 
 const isLeaf = (config: ProcessState) => !config.states?.length && !config.transitions?.length;
 
-function toProposal(value: string | Proposal): Proposal {
-  return typeof value === "string" ? { event: value } : value;
-}
-
-function isIterable(value: unknown): value is AsyncIterable<unknown> | Iterable<unknown> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    (Symbol.asyncIterator in value || Symbol.iterator in value)
-  );
-}
-
 export class Instance {
   readonly id: string;
   private readonly options: InstanceOptions;
@@ -310,26 +351,42 @@ export class Instance {
   private ended = false;
   private endStatus: InstanceEnd["status"] | undefined;
   private cancelRecord: CancelRecord | undefined;
-  /** The pending timers, by id, and those fired whose firing is not committed yet. */
-  private readonly timers = new Map<string, Timer>();
+  /** The ids of the timers fired whose firing is not committed yet. */
   private readonly firing = new Set<string>();
+  /** The trigger records of the active visits, by state key (restored ones until re-entered). */
+  private readonly records = new Map<string, TriggerRecord>();
+  /** Each variable's JSON when the triggers last saw it: what a write changed. */
+  private readonly seenVariables = new Map<string, string>();
+  /** Evaluations run one at a time. */
+  private evaluating: Promise<void> = Promise.resolve();
+  /** The evaluations queued or running. */
+  private pendingEvaluations = 0;
+  /** The end of a cancel's grace period, once armed. */
+  private graceUntil: number | undefined;
   /** The states entered by the dispatch in progress. */
   private entering: { visits: Record<string, number>; started: Visit[] } | undefined;
 
   constructor(options: InstanceOptions) {
     this.options = options;
     this.id = options.id;
-    this.files = instanceFiles(options.files, dataFolder(options.run, options.id), options.onWrite);
+    this.files = instanceFiles(
+      options.files,
+      dataFolder(options.run, options.id),
+      async (path, content) => {
+        await options.onWrite(path, content);
+        this.written([fileKey(path)]);
+      },
+    );
     this.data = new StateData({
       now: () => options.now(),
       resolve: (blocks) => resolveBlocks(blocks, options.files, options.run, options.id),
       onChange: async (change, record, actor, action) => {
-        // An answered request's deadline is gone (an expired one's went when it fired).
-        if (change === "answered") this.dropTimers([deadlineTimerId(record.state, record.key)]);
         await options.onData?.(change, record, actor, action);
+        this.changed([formKey(record.key)]);
       },
       onRemoved: async (record) => {
         await options.onDataRemoved?.(record);
+        this.changed([formKey(record.key)]);
       },
     });
     const chart = options.process.bundle.chart;
@@ -366,7 +423,9 @@ export class Instance {
    * visits start once it resolves (so their writes and proposals come after it is recorded).
    */
   async start(onStarted: (visits: Record<string, number>) => Promise<void>): Promise<void> {
+    this.rememberVariables();
     const { alive, visits, started } = await this.dispatch("");
+    await this.armEntered(started);
     await onStarted(visits);
     this.run(started);
     if (!alive) await this.end("");
@@ -395,7 +454,7 @@ export class Instance {
   /** The instance as a snapshot holds it. */
   state(): InstanceState {
     const stateData = this.data.records();
-    const timers = [...this.timers.values()].sort(byFireAt);
+    const triggers = this.ended ? undefined : storedRecords(this.activeRecords());
     const agentCalls = [...this.agentCalls.values()].map((m) => ({ ...m }));
     const reasons = { ...this.reasons };
     const outputs: OutputsBaseline[] = [];
@@ -413,7 +472,7 @@ export class Instance {
       visits: Object.fromEntries(this.counts),
       variables: structuredClone(this.options.variables),
       ...(stateData.length ? { stateData } : {}),
-      ...(timers.length ? { timers: structuredClone(timers) } : {}),
+      ...(triggers ? { triggers } : {}),
       ...(this.cancelRecord ? { cancel: structuredClone(this.cancelRecord) } : {}),
       ...(agentCalls.length ? { agentCalls } : {}),
       ...(Object.keys(reasons).length ? { reasons } : {}),
@@ -421,9 +480,20 @@ export class Instance {
     };
   }
 
+  /** The trigger records of the active path, outermost first. */
+  private activeRecords(): TriggerRecord[] {
+    const out: TriggerRecord[] = [];
+    for (const key of this.activePath()) {
+      const record = this.records.get(key);
+      if (record) out.push(record);
+    }
+    return out;
+  }
+
   /**
    * Rebuilds the instance from a snapshot and restarts the visits of its active states: their
-   * handlers and the leaf's trigger run again, as the same visits (their numbers do not change).
+   * handlers run again, as the same visits (their numbers do not change), then every armed
+   * trigger is evaluated (a change made while the run was unloaded is seen then).
    */
   async resume(state: InstanceState): Promise<void> {
     if (state.status !== "running" || !state.machine.path.length) {
@@ -431,8 +501,11 @@ export class Instance {
     }
     for (const [key, count] of Object.entries(state.visits)) this.counts.set(key, count);
     this.data.restore(state.stateData ?? []);
-    for (const timer of state.timers ?? []) this.timers.set(timer.id, structuredClone(timer));
-    if (state.cancel) this.cancelRecord = structuredClone(state.cancel);
+    for (const record of readRecords(state.triggers)) this.records.set(record.state, record);
+    if (state.cancel) {
+      this.cancelRecord = structuredClone(state.cancel);
+      this.graceUntil = state.cancel.graceUntil;
+    }
     for (const mark of state.agentCalls ?? []) {
       this.agentCalls.set(callKey(mark.state, mark.visit), { ...mark });
     }
@@ -449,13 +522,18 @@ export class Instance {
     });
     const states: FsmState[] = [];
     for (let s: FsmState | undefined = this.fsm.state; s; s = s.parent) states.unshift(s);
-    this.run(
-      states.map((fsmState) => {
-        const chain = this.chains.get(fsmState) as ProcessState[];
-        const info = this.stateInfo(fsmState, chain);
-        return this.newVisit(fsmState, chain, info, this.counts.get(info.key) ?? 1);
-      }),
-    );
+    this.rememberVariables();
+    const visits = states.map((fsmState) => {
+      const chain = this.chains.get(fsmState) as ProcessState[];
+      const info = this.stateInfo(fsmState, chain);
+      return this.newVisit(fsmState, chain, info, this.counts.get(info.key) ?? 1);
+    });
+    for (const visit of visits) this.checkTimers(visit);
+    this.options.onTimers?.();
+    // Re-arming: an armed trigger keeps its record and cursor, and is evaluated once its visit's
+    // handlers ran again (on the data they make so, not on what an unfinished visit left).
+    for (const visit of visits) if (visit.record.armed) visit.trigger = this.triggerOf(visit);
+    this.run(visits);
   }
 
   /** Whether a pending proposal may still commit: its visit is the active one and uncommitted. */
@@ -474,8 +552,11 @@ export class Instance {
     let source = pending.source;
     const timer = pending.timer;
     if (source === "timer" && timer) {
-      if (!this.timers.has(timer.id)) return false;
-      this.dropTimers([timer.id]);
+      const current = this.timersNow().find((t) => t.id === timer.id);
+      this.firing.delete(timer.id);
+      if (!current) return false;
+      // Delivered: a composite that stays active never fires it again, after a reload too.
+      if (visit && timerKind(timer) !== "ask") markDelivered(visit.record, timer.id);
       const fired = { timer: timer.id, fireAt: timer.fireAt, firedAt: pending.firedAt };
       const kind = timerKind(timer);
       if (kind === "ask") {
@@ -508,7 +589,8 @@ export class Instance {
       event = FAILED;
     }
     if (source === "trigger" && visit && event !== FAILED) {
-      const problem = this.checkEvent(visit, event) ?? (await this.checkOutputs(visit));
+      const problem =
+        this.checkEvent(visit, event) ?? (await this.checkOutputs(visit, pending.assign));
       if (problem) {
         facts = { ...problem, proposed: event };
         event = FAILED;
@@ -519,10 +601,16 @@ export class Instance {
     if (source === "timer" && pending.actor) source = "forced";
     // A timer of a composite state may leave it active: its visit may still commit.
     if (visit && (pending.source !== "timer" || visit.info.isLeaf)) visit.committed = true;
+    // What the trigger assigns, in this commit (not when a step check refused its event).
+    if (pending.assign && event === pending.event) {
+      Object.assign(this.options.variables, structuredClone(pending.assign));
+    }
+    if (visit && pending.seen !== undefined) visit.record.seen = structuredClone(pending.seen);
     const from = this.activePath();
     const { alive, visits, started } = await this.dispatch(event);
     // Terminated during the dispatch: nothing more is reported.
     if (this.endStatus === "terminated") return true;
+    await this.armEntered(started);
     exitReasons(
       this.reasons,
       { from, to: this.activePath(), visits, ...(facts ? { facts } : {}) },
@@ -537,15 +625,46 @@ export class Instance {
       to: this.activePath(),
       ...(pending.actor ? { actor: pending.actor } : {}),
     });
+    this.variablesChanged();
+    this.options.onTimers?.();
     this.run(started);
     if (!alive) await this.end(event);
     return true;
   }
 
+  /**
+   * The timers as the data says now: each active visit's `after`, `at` and `timeout` (from its
+   * entry time and the variables), the earliest wake-up time of an armed trigger, the open
+   * requests' deadlines and a cancel's grace period. Recomputed on each call, never stored.
+   */
+  timersNow(): Timer[] {
+    if (this.ended) return [];
+    const timers: Timer[] = [];
+    for (const visit of this.visits.values()) {
+      if (!visit.active) continue;
+      const config = visit.chain[visit.chain.length - 1];
+      const own = stateTimers(
+        config,
+        visit.record.enteredAt,
+        this.options.variables,
+        visit.info.isLeaf,
+      ).timers;
+      timers.push(...own.filter((t) => !isDelivered(visit.record, t.id)));
+      if (visit.wakes.length && !visit.committed) {
+        timers.push(triggerWakeTimer(visit.record, Math.min(...visit.wakes)));
+      }
+    }
+    timers.push(...requestTimers(this.data.records()));
+    if (this.graceUntil !== undefined) {
+      timers.push(graceTimer(this.options.process.bundle.chart.key, this.graceUntil));
+    }
+    return timers.sort(byFireAt);
+  }
+
   /** The earliest `fireAt` of the timers not fired yet; undefined when there is none. */
   nextFireAt(): number | undefined {
     let next: number | undefined;
-    for (const timer of this.timers.values()) {
+    for (const timer of this.timersNow()) {
       if (this.firing.has(timer.id)) continue;
       if (next === undefined || timer.fireAt < next) next = timer.fireAt;
     }
@@ -554,23 +673,25 @@ export class Instance {
 
   /** The timers due at `now` and not fired yet, in firing order. */
   dueTimers(now: number): Timer[] {
-    return [...this.timers.values()]
-      .filter((t) => t.fireAt <= now && !this.firing.has(t.id))
-      .sort(byFireAt);
+    return this.timersNow().filter((t) => t.fireAt <= now && !this.firing.has(t.id));
   }
 
   /**
    * Fires a due timer: its event goes to the gate, as a proposal of its arming state's visit (held
-   * while the run is paused); a timeout first aborts the visit's signal. The timer stays in the
-   * snapshot until its firing commits, so a run stopped in between fires it again on load.
+   * while the run is paused); a timeout first aborts the visit's signal. A trigger's wake-up time
+   * evaluates the trigger again. Until its firing commits, the timer is recomputed as due, so a
+   * run stopped in between fires it again on load.
    */
   fire(timer: Timer, firedAt: number) {
-    if (this.ended || !this.timers.has(timer.id)) return;
+    if (this.ended) return;
     const visit = [...this.visits.values()].find(
       (v) => v.active && v.info.key === timer.armingState,
     );
-    if (!visit) {
-      this.dropTimers([timer.id]);
+    if (!visit) return;
+    if (timerKind(timer) === "trigger") {
+      // Its evaluation computes its next wake-up times; until then it has none.
+      visit.wakes = [];
+      void this.evaluate(visit);
       return;
     }
     this.firing.add(timer.id);
@@ -595,37 +716,28 @@ export class Instance {
    * (statewalker-fsm#113), and earlier timers still come before the timeout.
    */
   private fireOverdueTimeout(visit: Visit) {
-    const timer = this.timers.get(timeoutTimerId(visit.info.key));
+    const id = timeoutTimerId(visit.info.key);
+    const timer = this.timersNow().find((t) => t.id === id);
     if (!timer || this.firing.has(timer.id) || !visit.active || visit.committed) return;
     const now = this.options.now();
     if (timer.fireAt > now) return;
-    for (const due of this.dueTimers(now)) this.fire(due, now);
-    this.options.onTimers?.();
-  }
-
-  /** Arms timers (replacing those of the same id). */
-  private armTimers(timers: Timer[]) {
-    if (!timers.length) return;
-    for (const timer of timers) {
-      this.timers.set(timer.id, timer);
-      this.firing.delete(timer.id);
+    for (const due of this.dueTimers(now)) {
+      if (timerKind(due) !== "trigger") this.fire(due, now);
     }
     this.options.onTimers?.();
   }
 
-  private dropTimers(ids: string[]) {
-    let changed = false;
-    for (const id of ids) {
-      changed = this.timers.delete(id) || changed;
-      this.firing.delete(id);
-    }
-    if (changed) this.options.onTimers?.();
+  /** Forgets the firings of a visit's timers (it exited). */
+  private dropFirings(state: string) {
+    for (const id of [...this.firing]) if (id.startsWith(`${state}/`)) this.firing.delete(id);
   }
 
   private async end(event: string) {
     if (this.ended) return;
     this.ended = true;
-    this.dropTimers([...this.timers.keys()]);
+    this.firing.clear();
+    this.graceUntil = undefined;
+    this.options.onTimers?.();
     const status = event === FAILED ? "failed" : this.cancelRecord ? "cancelled" : "completed";
     this.endStatus = status;
     await this.options.onEnd({ status, event });
@@ -641,7 +753,12 @@ export class Instance {
     if (this.cancelRecord) return this.cancelRecord.handled;
     await this.fsm.whenIdle();
     const handled = isStateTransitionEnabled(this.fsm, CANCEL);
-    this.cancelRecord = { ...(actor ? { actor } : {}), at: this.options.now(), handled };
+    this.cancelRecord = {
+      ...(actor ? { actor } : {}),
+      at: this.options.now(),
+      handled,
+      ...(this.graceUntil !== undefined ? { graceUntil: this.graceUntil } : {}),
+    };
     await this.options.onCancel?.(structuredClone(this.cancelRecord));
     if (handled)
       await this.commit({ event: CANCEL, source: "forced", ...(actor ? { actor } : {}) });
@@ -655,9 +772,12 @@ export class Instance {
    */
   async stop(): Promise<void> {
     if (this.ended) return;
-    this.cancelRecord ??= { at: this.options.now(), handled: false };
+    this.cancelRecord ??= {
+      at: this.options.now(),
+      handled: false,
+      ...(this.graceUntil !== undefined ? { graceUntil: this.graceUntil } : {}),
+    };
     await this.data.withdraw();
-    this.dropTimers([...this.timers.keys()]);
     await this.fsm.whenIdle();
     await this.fsm.shutdown(CANCEL);
     await this.fsm.whenIdle();
@@ -679,7 +799,9 @@ export class Instance {
       visit.active = false;
       visit.controller.abort();
     }
-    this.dropTimers([...this.timers.keys()]);
+    this.firing.clear();
+    this.graceUntil = undefined;
+    this.options.onTimers?.();
     for (const visit of visits) await this.data.end(visit.info.key, visit.number);
     await this.options.onEnd({ status: "terminated", event: TERMINATE });
   }
@@ -690,7 +812,7 @@ export class Instance {
    * {@link RunChangeError} when there is no such timer, or it is a cancel's grace period.
    */
   firingNow(timerId: string, actor: Actor, firedAt: number): PendingProposal {
-    const timer = this.timers.get(timerId);
+    const timer = this.timersNow().find((t) => t.id === timerId && timerKind(t) !== "trigger");
     if (this.ended || !timer) {
       throw new RunChangeError(`instance ${this.id} has no pending timer "${timerId}"`);
     }
@@ -754,6 +876,7 @@ export class Instance {
     } finally {
       this.entering = undefined;
     }
+    await this.armEntered(started);
     await this.options.onStep({
       event: "",
       visits,
@@ -811,13 +934,15 @@ export class Instance {
       variables[key] = structuredClone(value);
     }
     for (const key of changes.variables?.unset ?? []) delete variables[key];
+    this.variablesChanged();
     return { files };
   }
 
   /** Arms the grace period of a cancel: its end, a `cancel` timer of the root state. */
   armGrace(fireAt: number) {
-    const state = this.options.process.bundle.chart.key;
-    this.armTimers([{ id: `${state}/cancel`, armingState: state, fireAt, event: TERMINATE }]);
+    this.graceUntil = fireAt;
+    if (this.cancelRecord) this.cancelRecord.graceUntil = fireAt;
+    this.options.onTimers?.();
   }
 
   private stateInfo(state: FsmState, chain: ProcessState[]): StateInfo {
@@ -839,15 +964,11 @@ export class Instance {
     const info = this.stateInfo(state, chain);
     const number = (this.counts.get(info.key) ?? 0) + 1;
     this.counts.set(info.key, number);
+    this.records.set(info.key, newRecord(info.key, number, this.options.now()));
     const visit = this.newVisit(state, chain, info, number);
-    const { timers, problems } = stateTimers(
-      chain[chain.length - 1],
-      this.options.now(),
-      this.options.variables,
-      info.isLeaf,
-    );
+    const problems = this.timerProblemsOf(visit);
     if (problems.length) visit.timerProblems = problems;
-    this.armTimers(timers);
+    this.options.onTimers?.();
     if (this.entering) {
       this.entering.visits[info.key] = number;
       this.entering.started.push(visit);
@@ -857,7 +978,16 @@ export class Instance {
   }
 
   private newVisit(state: FsmState, chain: ProcessState[], info: StateInfo, number: number) {
+    let record = this.records.get(info.key);
+    if (!record || record.visit !== number) {
+      // A snapshot without its record: its entry time is not known, so it is now.
+      record = newRecord(info.key, number, this.options.now());
+      this.records.set(info.key, record);
+    }
     const visit: Visit = {
+      record,
+      ready: false,
+      wakes: [],
       info,
       number,
       active: true,
@@ -876,9 +1006,9 @@ export class Instance {
     if (!visit) return;
     this.visits.delete(state);
     visit.active = false;
-    this.dropTimers(
-      [...this.timers.values()].filter((t) => t.armingState === visit.info.key).map((t) => t.id),
-    );
+    if (this.records.get(visit.info.key) === visit.record) this.records.delete(visit.info.key);
+    this.dropFirings(visit.info.key);
+    this.options.onTimers?.();
     visit.controller.abort();
     this.options.onVisitEnd?.({ state: visit.info.key, visit: visit.number });
     this.agentCalls.delete(callKey(visit.info.key, visit.number));
@@ -916,7 +1046,10 @@ export class Instance {
       read: (path) => this.options.shared.read(path),
       write: async (path, content, options) => {
         open();
-        return this.options.shared.write(path, content, options);
+        const version = await this.options.shared.write(path, content, options);
+        // The engine tells every instance of the run (shared:); here, the variables changed.
+        this.variablesChanged();
+        return version;
       },
     };
     return {
@@ -937,7 +1070,6 @@ export class Instance {
           throw error;
         }
       },
-      propose: (proposal) => this.propose(visit, toProposal(proposal), "trigger"),
       show: (key, content) => {
         const blocks = checkedBlocks(content);
         if (!visit.active) return;
@@ -963,19 +1095,10 @@ export class Instance {
           given = { ...overrides, default: { text } };
         }
         const ms = parseDuration(spec.deadline);
-        let deadline: number | undefined;
-        // A request asked again (a resumed visit) keeps its deadline and its timer.
-        if (ms !== undefined && !this.data.get(key, id)) {
-          deadline = this.options.now() + ms;
-          this.armTimers([
-            {
-              id: deadlineTimerId(key, id),
-              armingState: key,
-              fireAt: deadline,
-              event: spec.onExpiry ?? "expire",
-            },
-          ]);
-        }
+        // A request asked again (a resumed visit) keeps its deadline (its timer is recomputed
+        // from it while it is open).
+        const deadline =
+          ms !== undefined && !this.data.get(key, id) ? this.options.now() + ms : undefined;
         return this.data.ask(key, visit.number, () => openRequest(id, spec, given, deadline));
       },
       action: async (name, options = {}) => {
@@ -1000,14 +1123,257 @@ export class Instance {
     }
   }
 
-  private propose(visit: Visit, proposal: Proposal, source: "trigger" | "check") {
+  private propose(visit: Visit, proposal: Proposal, source: "trigger" | "check", seen?: unknown) {
     this.fireOverdueTimeout(visit);
     this.options.gate.propose(this, {
       event: proposal.event,
       ...(proposal.facts ? { facts: proposal.facts } : {}),
+      ...(proposal.assign ? { assign: proposal.assign } : {}),
+      ...(seen !== undefined ? { seen } : {}),
       source,
       visit,
     });
+  }
+
+  /** The variables' JSON as the triggers saw them last. */
+  private rememberVariables() {
+    this.seenVariables.clear();
+    for (const [k, v] of Object.entries(this.options.variables)) {
+      this.seenVariables.set(k, JSON.stringify(v));
+    }
+  }
+
+  /** Tells the triggers which variables changed since they last saw them (handlers set them). */
+  private variablesChanged() {
+    const keys: DataKey[] = [];
+    const vars = this.options.variables;
+    for (const [k, v] of Object.entries(vars)) {
+      const json = JSON.stringify(v);
+      if (this.seenVariables.get(k) !== json) {
+        this.seenVariables.set(k, json);
+        keys.push(varKey(k));
+      }
+    }
+    for (const k of [...this.seenVariables.keys()]) {
+      if (!(k in vars)) {
+        this.seenVariables.delete(k);
+        keys.push(varKey(k));
+      }
+    }
+    if (keys.length) this.changed(keys);
+  }
+
+  /** A write: the keys it changed, and the variables changed along with it. */
+  private written(keys: DataKey[]) {
+    this.variablesChanged();
+    this.changed(keys);
+  }
+
+  /**
+   * Data the triggers watch changed (a write the engine made, or was told of): the armed triggers
+   * whose watches it affects are evaluated, and the timers recomputed.
+   */
+  changed(keys: DataKey[]) {
+    if (this.ended || !keys.length) return;
+    for (const visit of this.visits.values()) {
+      if (keys.some((k) => kindOf(k) === "var")) {
+        const problems = this.timerProblemsOf(visit);
+        if (problems.length) this.fail(visit, "timer", problems.join("; "));
+      }
+      const trigger = visit.trigger;
+      if (!trigger || !visit.active || visit.committed) continue;
+      if (trigger.watch.some((w) => keys.some((k) => affects(k, w)))) void this.evaluate(visit);
+    }
+    this.options.onTimers?.();
+  }
+
+  /** Writes from outside the engine (a host's watcher): `notify(keys)`. */
+  notify(keys: DataKey[]) {
+    const kinds = keys.map(kindOf);
+    if (kinds.includes("var")) this.variablesChanged();
+    this.changed(keys);
+  }
+
+  /** Why the visit's timers cannot be computed (an `at` variable that is not a time). */
+  private timerProblemsOf(visit: Visit): string[] {
+    const config = visit.chain[visit.chain.length - 1];
+    return stateTimers(config, visit.record.enteredAt, this.options.variables, visit.info.isLeaf)
+      .problems;
+  }
+
+  /** After a resume: a visit whose timers cannot be computed fails. */
+  private checkTimers(visit: Visit) {
+    const problems = this.timerProblemsOf(visit);
+    if (problems.length) visit.timerProblems = problems;
+  }
+
+  /** The leaf's trigger, if it has one. */
+  private triggerOf(visit: Visit): LoadedTrigger | undefined {
+    if (!visit.info.isLeaf) return undefined;
+    return this.options.process.module.triggers[visit.info.key];
+  }
+
+  /**
+   * Arms the triggers of the leaves a dispatch entered, before its step is recorded, so the
+   * step's entry carries their records: armed, with a subscription's first cursor (the data as
+   * the visit found it). They are evaluated once the visits' handlers finished.
+   */
+  private async armEntered(visits: Visit[]) {
+    for (const visit of visits) {
+      const trigger = this.triggerOf(visit);
+      if (!trigger || visit.record.armed) continue;
+      visit.trigger = trigger;
+      try {
+        if (trigger.problem) throw new Error(trigger.problem);
+        if (trigger.kind === "subscribe") {
+          const input = await this.inputOf(visit, trigger, true);
+          visit.record.seen = structuredClone((await trigger.evaluate(input)).seen);
+        }
+        visit.record.armed = true;
+      } catch (error) {
+        visit.trigger = undefined;
+        visit.armProblem = `the trigger failed: ${(error as Error)?.message ?? error}`;
+      }
+    }
+  }
+
+  /** One evaluation's input for the visit's trigger. */
+  private inputOf(visit: Visit, trigger: LoadedTrigger, init: boolean) {
+    return triggerInput(trigger.watch, this.triggerData(visit), {
+      now: this.options.now(),
+      state: { enteredAt: visit.record.enteredAt, visit: visit.number, key: visit.info.key },
+      ...(init ? { init: true } : { seen: visit.record.seen }),
+    });
+  }
+
+  /** Evaluates the visit's trigger (one at a time); its proposal goes to the gate. */
+  private evaluate(visit: Visit): Promise<void> {
+    this.pendingEvaluations++;
+    const next = this.evaluating.then(async () => {
+      const trigger = visit.trigger;
+      if (!trigger || !visit.ready || this.ended || !visit.active || visit.committed) return;
+      let result: Awaited<ReturnType<LoadedTrigger["evaluate"]>>;
+      try {
+        if (trigger.problem) throw new Error(trigger.problem);
+        if (trigger.kind === "subscribe" && visit.record.seen === undefined) {
+          // A record without its cursor (an older snapshot): it starts from the data now.
+          const armed = await trigger.evaluate(await this.inputOf(visit, trigger, true));
+          visit.record.seen = structuredClone(armed.seen);
+        }
+        visit.record.armed = true;
+        result = await trigger.evaluate(await this.inputOf(visit, trigger, false));
+      } catch (error) {
+        if (visit.active) {
+          this.fail(visit, "error", `the trigger failed: ${(error as Error)?.message ?? error}`);
+        }
+        return;
+      }
+      if (!visit.active || visit.committed) return;
+      visit.wakes = result.wakes;
+      this.options.onTimers?.();
+      const proposal = result.proposal;
+      if (!proposal) return;
+      const json = JSON.stringify(proposal);
+      if (visit.proposed === json) return;
+      visit.proposed = json;
+      this.propose(visit, proposal, "trigger", result.seen);
+    });
+    const done = next.finally(() => {
+      this.pendingEvaluations--;
+      if (visit.ready) {
+        this.options.onEvaluated?.({ state: visit.info.key, visit: visit.number });
+      }
+    });
+    this.evaluating = done.catch(() => {});
+    return done;
+  }
+
+  /**
+   * Whether the instance waits for its data or the clock: its leaf's trigger is armed, was
+   * evaluated after the visit's handlers finished, proposed nothing still pending, and no
+   * evaluation is queued. A leaf whose handlers still work is not waiting (unless it waits for
+   * a request, a person's action or a child, which the run's records show).
+   */
+  waitsForData(): boolean {
+    if (this.ended || this.pendingEvaluations > 0) return false;
+    for (const visit of this.visits.values()) {
+      if (visit.active && visit.info.isLeaf && visit.trigger && visit.ready && !visit.committed) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Where the visit's trigger reads: the instance's data, as of now. */
+  private triggerData(visit: Visit): TriggerData {
+    const folder = dataFolder(this.options.run, this.id);
+    const files = this.options.files;
+    const listFiles = async (path: string): Promise<ListEntry[]> => {
+      const relative = path.replace(/^\/+|\/+$/g, "");
+      // The same check as every other access to the instance's files: inside its data folder.
+      const full = relative ? `${folder}/${dataPath(relative)}` : folder;
+      if (!(await files.exists(full))) return [];
+      const out: ListEntry[] = [];
+      for await (const e of files.list(full)) out.push({ name: e.name });
+      return out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    };
+    return {
+      read: async (key) => {
+        const { kind, path } = parseKey(key);
+        switch (kind) {
+          case "var": {
+            let value: unknown = this.options.variables;
+            for (const part of path.split(".")) {
+              if (typeof value !== "object" || value === null) return undefined;
+              value = (value as Record<string, unknown>)[part];
+            }
+            return structuredClone(value);
+          }
+          case "file":
+            try {
+              return await this.files.read(path.replace(/^\/+/, ""));
+            } catch {
+              return undefined;
+            }
+          case "shared":
+            try {
+              return (await this.options.shared.read(path.replace(/^\/+/, "")))?.content;
+            } catch {
+              return undefined;
+            }
+          case "form": {
+            const record = this.data.get(visit.info.key, path);
+            if (!record) return undefined;
+            return structuredClone(
+              record.type === "request" ? record.request : { actions: record.actions ?? {} },
+            );
+          }
+          case "child":
+            return structuredClone(this.options.child?.(path));
+          default:
+            return undefined;
+        }
+      },
+      list: async (key) => {
+        switch (kindOf(key)) {
+          case "var":
+            return Object.keys(this.options.variables).map((name) => ({ name }));
+          case "form":
+            return this.data
+              .records()
+              .filter((r) => r.state === visit.info.key)
+              .map((r) => ({ name: r.key }));
+          case "child":
+            return (this.options.children?.() ?? []).map((name) => ({ name }));
+          case "file":
+            return listFiles(parseKey(key).path);
+          case "shared":
+            return (await this.options.listShared?.(parseKey(key).path)) ?? [];
+          default:
+            return [];
+        }
+      },
+    };
   }
 
   private fail(visit: Visit, check: StepCheck, message: string) {
@@ -1017,6 +1383,7 @@ export class Instance {
   private async runVisit(visit: Visit) {
     const ctx = this.context(visit);
     if (visit.timerProblems) return this.fail(visit, "timer", visit.timerProblems.join("; "));
+    if (visit.armProblem) return this.fail(visit, "error", visit.armProblem);
     const agentState = isAgentState(this.options.process, visit.info.key);
     if (agentState && !this.options.agents) {
       const message = `${visit.info.key} is an agent state, and the engine has no agent adapter`;
@@ -1040,7 +1407,7 @@ export class Instance {
         if (baseline) await this.options.onOutputs?.(baseline);
       }
     }
-    const { handlers, triggers } = this.options.process.module;
+    const { handlers } = this.options.process.module;
     const layers = this.options.layers ?? Object.keys(handlers);
     try {
       for (const layer of layers) {
@@ -1048,6 +1415,7 @@ export class Instance {
         const handler = handlers[layer]?.[visit.info.key];
         if (!handler) continue;
         const cleanup = await handler(ctx);
+        this.variablesChanged();
         if (typeof cleanup === "function") {
           if (visit.active) visit.cleanups.push(cleanup);
           else {
@@ -1069,25 +1437,12 @@ export class Instance {
       if (failure) return this.fail(visit, "agent", failure);
       if (replayed) visit.outputsOnEntry = undefined;
     }
+    this.variablesChanged();
     if (!visit.info.isLeaf || !visit.active) return;
-    const trigger = triggers[visit.info.key] as Trigger | undefined;
-    if (!trigger) return;
-    try {
-      const result = trigger(ctx);
-      if (isIterable(result)) {
-        for await (const value of result as AsyncIterable<string | Proposal>) {
-          if (!visit.active) break;
-          this.propose(visit, toProposal(value), "trigger");
-        }
-      } else {
-        const value = await result;
-        if (value && visit.active) this.propose(visit, toProposal(value), "trigger");
-      }
-    } catch (error) {
-      if (visit.active) {
-        this.fail(visit, "error", `the trigger failed: ${(error as Error)?.message ?? error}`);
-      }
-    }
+    // Its handlers finished: its trigger is evaluated now, then on every change it watches.
+    visit.trigger ??= this.triggerOf(visit);
+    visit.ready = true;
+    await this.evaluate(visit);
   }
 
   /** Does an agent state's work through the hook; returns why it failed, if it did. */
@@ -1108,7 +1463,10 @@ export class Instance {
         store: this.options.files,
         folder: dataFolder(this.options.run, this.id),
         ...(recorded ? { recorded: { ...recorded } } : {}),
-        wrote: (path, content) => this.options.onWrite(dataPath(path), content),
+        wrote: async (path, content) => {
+          await this.options.onWrite(dataPath(path), content);
+          this.written([fileKey(dataPath(path))]);
+        },
         ask: async (request) => {
           if (!visit.active) throw new Error(`${visit.info.key} exited`);
           return this.data.ask(visit.info.key, visit.number, () => structuredClone(request));
@@ -1142,8 +1500,9 @@ export class Instance {
   }
 
   /** The current value of each declared output: file text, or a variable's JSON. */
-  private readOutputs(outputs: DataSpecs | undefined) {
-    return readOutputDigests(outputs, (path) => this.files.read(path), this.options.variables);
+  private readOutputs(outputs: DataSpecs | undefined, assign?: Record<string, unknown>) {
+    const variables = assign ? { ...this.options.variables, ...assign } : this.options.variables;
+    return readOutputDigests(outputs, (path) => this.files.read(path), variables);
   }
 
   /** A failed check when `event` is not declared on the path or leads nowhere. */
@@ -1164,10 +1523,13 @@ export class Instance {
     return undefined;
   }
 
-  /** A failed check when a declared output did not change during the visit. */
-  private async checkOutputs(visit: Visit) {
+  /**
+   * A failed check when a declared output did not change during the visit; variables the
+   * proposal assigns count as changed by it.
+   */
+  private async checkOutputs(visit: Visit, assign?: Record<string, unknown>) {
     if (!visit.outputsOnEntry) return undefined;
-    const after = await this.readOutputs(visit.info.outputs);
+    const after = await this.readOutputs(visit.info.outputs, assign);
     const unchanged = unchangedOutputs(visit.outputsOnEntry, after);
     if (!unchanged.length) return undefined;
     return {

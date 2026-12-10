@@ -30,6 +30,7 @@ describe("the agent's files", () => {
               key: "Outline",
               description: "Outline.",
               outcome: "Done.",
+              outputs: { files: [{ path: "outline.md" }] },
               events: { outlined: "Done." },
             },
           ],
@@ -42,14 +43,15 @@ describe("the agent's files", () => {
       ],
       {
         "prompts/Draft.md": "Write draft.md.\n",
-        "triggers/outline.ts": [
+        "handlers/main/outline.ts": [
           `export async function Outline(ctx: any) {`,
           `  await ctx.files.write("outline.md", "# Outline\\n");`,
           `  ctx.variables.outlined = true;`,
-          `  await new Promise((resolve) => ctx.signal.addEventListener("abort", resolve));`,
           `}`,
           ``,
         ].join("\n"),
+        // Outline waits until the visit ends: its trigger never fires.
+        "triggers/outline.ts": `export const Outline = { watch: [], observe: () => undefined };\n`,
       },
     );
     const agents = createAgents({
@@ -87,7 +89,11 @@ describe("the agent's files", () => {
           outputs: { files: [{ path: "draft.md" }] },
           events: { drafted: "Done.", stop: "Stop." },
         },
-        { key: "After", events: { done: "Done." } },
+        {
+          key: "After",
+          events: { done: "Done." },
+          outputs: { variables: [{ name: "after", required: false }] },
+        },
       ],
       [
         ["", "*", "Draft"],
@@ -97,7 +103,9 @@ describe("the agent's files", () => {
       ],
       {
         "prompts/Draft.md": "Write draft.md.\n",
-        "triggers/draft.ts": `export async function Draft(ctx: any) {\n  if (await ctx.files.exists("draft.md")) return "drafted";\n}\nexport async function After() {\n  await new Promise((resolve) => setTimeout(resolve, 30));\n  return "done";\n}\n`,
+        "triggers/draft.ts": `export const Draft = { watch: ["file:/draft.md"], observe: (d: any) => (d.get("file:/draft.md") !== undefined ? "drafted" : undefined) };\nexport const After = { watch: [], observe: () => "done" };\n`,
+        // After lets a while pass before its trigger proposes "done".
+        "handlers/main/after.ts": `export async function After() {\n  await new Promise((resolve) => setTimeout(resolve, 30));\n}\n`,
       },
     );
     let wrote = false;

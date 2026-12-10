@@ -1,6 +1,6 @@
 // The engine: runs processes through the gate on the four required ports. A run is a root
 // instance and the child instances spawned from it, all committing through the run's one gate.
-import { checkSchema } from "../definitions/index.ts";
+import { checkSchema, type DataKey } from "../definitions/index.ts";
 import type { AgentBinding, AgentStates } from "./agent-states.ts";
 import { EventBus } from "./bus.ts";
 import type { AnswerWrite, Child, ChildEnd, SharedData } from "./context.ts";
@@ -21,6 +21,7 @@ import {
   runFolder,
   runIndexPath,
   sharedPath as sharedFilePath,
+  sharedFolder,
 } from "./layout.ts";
 import {
   type AccessTarget,
@@ -33,6 +34,7 @@ import {
 } from "./ports.ts";
 import type { DataAddress, DataOutcome, StateDataItem } from "./state-data.ts";
 import type { Timer } from "./timers.ts";
+import { childKey, sharedKey } from "./triggers.ts";
 import {
   type FileCeilings,
   FileTransferError,
@@ -224,6 +226,11 @@ export type RunHandle = {
   cancel(options: { actor: Actor; grace?: number }): Promise<InstanceEnd>;
   /** Terminates the run (`run.terminate`): every instance ends at once, without exits. */
   terminate(options: { actor: Actor }): Promise<InstanceEnd>;
+  /**
+   * Tells an instance (the root by default) of writes made outside the engine, as data keys
+   * (`file:/inbox/a.txt`, `shared:/votes.json`): the triggers watching them are evaluated.
+   */
+  notify(keys: DataKey[], options?: { instance?: string }): Promise<void>;
 };
 
 /**
@@ -271,6 +278,12 @@ export type Engine = {
   start(options: StartOptions): Promise<RunHandle>;
   /** The snapshot of a run this engine advances; undefined once it ended, or for another run. */
   snapshot(run: string): InstanceSnapshot[] | undefined;
+  /**
+   * The instances of a run this engine advances that wait for their data or the clock: their
+   * leaf's trigger was evaluated once its handlers finished, and nothing is pending. Empty for
+   * another run.
+   */
+  waitingForData(run: string): string[];
   /** Continues a run from its snapshot (a run another engine advanced, then stopped). */
   resume(options: ResumeOptions): Promise<RunHandle>;
   /** The state data of a run this engine advances; undefined once it ended, or for another run. */
@@ -324,6 +337,8 @@ type Member = {
   item?: unknown;
   /** `waiting`: spawned, waiting its turn; `running`: entered its states; `ended`. */
   status: "waiting" | "running" | "ended";
+  /** How it ended. */
+  end?: InstanceEnd;
   /** An instance that had ended when the run was resumed: its snapshot, frozen. */
   frozen?: InstanceSnapshot;
   finished: Promise<ChildEnd>;
@@ -359,6 +374,8 @@ export function createEngine(options: EngineOptions): Engine {
   const bus = new EventBus<EngineEvents>();
   /** The runs this engine advances, until they end: their snapshots. */
   const live = new Map<string, () => InstanceSnapshot[]>();
+  /** The runs this engine advances: their instances waiting for their data or the clock. */
+  const waiting = new Map<string, () => string[]>();
   const runData = new Map<string, RunData>();
   const uploaders = new Map<string, Engine["uploadFile"]>();
   const uploads = new Uploads(runStore.files, {
@@ -528,6 +545,9 @@ export function createEngine(options: EngineOptions): Engine {
             await bus.emit("data.written", event);
             const version = event.version ?? `local-${++localVersion}`;
             versions.set(path, version);
+            for (const m of members.values()) {
+              if (m.status === "running") m.instance.changed([sharedKey(path)]);
+            }
             return version;
           });
           sharedQueue = next.catch(() => {});
@@ -613,6 +633,24 @@ export function createEngine(options: EngineOptions): Engine {
           });
         },
         onTimers: () => reschedule(),
+        onEvaluated: (ref) =>
+          void bus
+            .emit("trigger.evaluated", { run, instance: id, state: ref.state, visit: ref.visit })
+            .catch(() => {}),
+        child: (instance) => childData(id, instance),
+        children: () =>
+          [...members.values()].filter((m) => m.parent?.instance === id).map((m) => m.id),
+        listShared: async (folder) => {
+          // The same check as every shared read and write: inside the run's shared folder.
+          const relative = folder.replace(/^\/+|\/+$/g, "");
+          const full = relative
+            ? runFilePath(run, sharedFilePath(sharedPath(relative)))
+            : sharedFolder(run);
+          if (!(await runStore.files.exists(full))) return [];
+          const entries: { name: string }[] = [];
+          for await (const e of runStore.files.list(full)) entries.push({ name: e.name });
+          return entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+        },
         onCancel: (record) => bus.emit("instance.cancel", { run, instance: id, ...record }),
         onGraceOver: () => void terminateRun(undefined, "grace").catch((e) => settle?.reject(e)),
         ...(options.agents ? { binding: options.agents } : {}),
@@ -638,6 +676,21 @@ export function createEngine(options: EngineOptions): Engine {
       return member;
     };
 
+    /** A child as `child:<instance>` reads it in its parent: running, or how it ended. */
+    const childData = (parent: string, instance: string) => {
+      const m = members.get(instance);
+      if (!m || m.parent?.instance !== parent) return undefined;
+      const process = m.process.bundle.manifest.name;
+      const end = m.end ?? (m.frozen && { status: m.frozen.status, event: m.frozen.machine.event });
+      return end && m.status === "ended"
+        ? { instance, process, status: end.status, ...(end.event ? { event: end.event } : {}) }
+        : { instance, process, status: m.status };
+    };
+    /** A child's data changed: its parent's triggers watching it are evaluated. */
+    const childChanged = (m: Member) => {
+      if (m.parent) members.get(m.parent.instance)?.instance.changed([childKey(m.id)]);
+    };
+
     const groupOf = (parent: Member, ref: VisitRef): Group => {
       const key = groupKey(parent.id, ref);
       let group = groups.get(key);
@@ -653,6 +706,7 @@ export function createEngine(options: EngineOptions): Engine {
     const enter = (member: Member) =>
       gate.run(async () => {
         member.status = "running";
+        childChanged(member);
         await member.instance.start((visits) =>
           bus.emit("step", {
             run,
@@ -681,12 +735,15 @@ export function createEngine(options: EngineOptions): Engine {
     async function ended(member: Member, end: InstanceEnd) {
       const wasRunning = member.status === "running";
       member.status = "ended";
+      member.end = end;
+      childChanged(member);
       await bus.emit("instance.ended", { run, instance: member.id, ...end });
       const name = member.process.bundle.manifest.name;
       member.settle({ instance: member.id, process: name, ...end });
       // The run stays live while any instance runs: children may outlive the root.
       if (![...members.values()].some((m) => m.status === "running")) {
         live.delete(run);
+        waiting.delete(run);
         runData.delete(run);
         handles.delete(run);
         timerRuns.delete(timers);
@@ -776,11 +833,28 @@ export function createEngine(options: EngineOptions): Engine {
     const childrenOf = (m: Member) =>
       [...members.values()].filter((c) => c.parent?.instance === m.id && c.status !== "ended");
 
+    /**
+     * The engine's own cancels and stops under way (offering `cancel`, stopping an instance): while
+     * any is, no instance of the run waits for its data. Waiting for a child that handled `cancel`
+     * (its compensation) is not counted: that child may wait as long as its data says.
+     */
+    let stopping = 0;
+    const stoppingWhile = async <T>(task: () => Promise<T>): Promise<T> => {
+      stopping++;
+      try {
+        return await task();
+      } finally {
+        stopping--;
+      }
+    };
+
     /** Cancels `top` and its descendants: `cancel` offered the deepest first, then stopped. */
     async function cancelTree(top: Member, actor?: Actor) {
-      for (const m of treeOf(top)) {
-        if (m.status === "running") await gate.run(() => m.instance.offerCancel(actor));
-      }
+      await stoppingWhile(async () => {
+        for (const m of treeOf(top)) {
+          if (m.status === "running") await gate.run(() => m.instance.offerCancel(actor));
+        }
+      });
       await stopTree(top);
     }
 
@@ -796,7 +870,7 @@ export function createEngine(options: EngineOptions): Engine {
       await Promise.all(children.map(stopTree));
       if (m.status === "running" && m.instance.cancelled?.handled) return;
       await Promise.all(children.map((c) => c.finished));
-      await gate.run(() => m.instance.stop());
+      await stoppingWhile(() => gate.run(() => m.instance.stop()));
     }
 
     let cancelling = false;
@@ -972,6 +1046,14 @@ export function createEngine(options: EngineOptions): Engine {
 
     const root = createMember("root", options.hash, options.variables);
     live.set(run, snapshot);
+    waiting.set(run, () =>
+      // A cancel the engine started (a spawning state's exit, a run's cancel) is not waiting.
+      stopping > 0 || gate.isBusy
+        ? []
+        : [...members.values()]
+            .filter((m) => m.status === "running" && m.instance.waitsForData())
+            .map((m) => m.id),
+    );
     if (options.resume) {
       await resumeMembers(options.resume.snapshot, options.resume.undelivered);
     } else {
@@ -1163,6 +1245,11 @@ export function createEngine(options: EngineOptions): Engine {
         }
         return finished;
       },
+      async notify(keys, { instance = "root" } = {}) {
+        const member = runningMember(instance);
+        if (!member) throw new RunChangeError(`no running instance ${instance}`);
+        member.instance.notify(keys);
+      },
       async terminate({ actor }) {
         if (!(await allowed(actor, "run.terminate", target))) {
           throw new AccessDeniedError(`${actor.kind}:${actor.id} may not terminate run ${run}`);
@@ -1245,6 +1332,7 @@ export function createEngine(options: EngineOptions): Engine {
     start,
     resume,
     snapshot: (run) => live.get(run)?.(),
+    waitingForData: (run) => waiting.get(run)?.() ?? [],
     data: (run) => runData.get(run),
     async uploadFile(upload, content, actor) {
       const uploader = uploaders.get(upload.run);

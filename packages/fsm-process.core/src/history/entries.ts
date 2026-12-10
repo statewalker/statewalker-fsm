@@ -6,7 +6,7 @@ import type {
   DisplayBlock,
   InputRequest,
   OutputsBaseline,
-  Timer,
+  TriggerRecord,
 } from "../core/index.ts";
 
 type Base = {
@@ -15,10 +15,11 @@ type Base = {
   /** The instance path: `root` for the run's root instance. */
   instance: string;
   /**
-   * The instance's pending timers, all of them, when they changed since its previous entry (an
-   * empty list once none is left). Never on `start` and `end` entries.
+   * The instance's trigger records (core/trigger-records.ts), all of them, when they changed
+   * since its previous entry (an empty list once none is left). Never on `start` and `end`
+   * entries. Timers are not stored: they are recomputed from these.
    */
-  timers?: Timer[];
+  triggers?: TriggerRecord[];
 };
 
 /** An instance started. */
@@ -136,6 +137,8 @@ export type CancelEntry = Base & {
   actor?: Actor;
   at: number;
   handled: boolean;
+  /** The end of the run's grace period (on the root instance). */
+  graceUntil?: number;
 };
 
 /** The run was terminated (on the root instance): every instance ends at once, without exits. */

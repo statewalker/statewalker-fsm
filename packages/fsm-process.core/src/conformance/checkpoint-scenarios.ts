@@ -13,7 +13,12 @@ const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 export type CheckpointWorkload = "loop" | "expense" | "counter";
 
 /** A one-process library `P`. */
-function processOf(states: object[], transitions: string[][], code: string[]) {
+function processOf(
+  states: object[],
+  transitions: string[][],
+  handlers: string[],
+  triggers: string[],
+) {
   return {
     "P/process.json": file({ name: "P", version: 1, description: "A checkpointed process." }),
     "P/process.fsm.json": file({
@@ -23,7 +28,11 @@ function processOf(states: object[], transitions: string[][], code: string[]) {
       transitions,
       states: states.map((s) => ({ description: "A state.", outcome: "Done.", ...s })),
     }),
-    "P/triggers/p.ts": code.join("\n"),
+    "P/handlers/main/p.ts": handlers.join("\n"),
+    "P/triggers/p.ts": [
+      `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+      ...triggers,
+    ].join("\n"),
   };
 }
 
@@ -31,13 +40,19 @@ function processOf(states: object[], transitions: string[][], code: string[]) {
 const HOLD = {
   key: "Hold",
   events: { go: "Approved." },
+  // Not checked (required: false): no outputs baseline enters the history.
+  outputs: { variables: [{ name: "approved", required: false }] },
   asks: { go: { kind: "approval", message: "Go on?" } },
 };
-const HOLD_CODE = [
+const HOLD_HANDLER = [
   `export async function Hold(ctx: any) {`,
-  `  await ctx.ask("go");`,
-  `  return "go";`,
+  `  await ctx.ask("go").catch(() => {});`,
   `}`,
+];
+const HOLD_TRIGGER = [
+  `export const Hold = observe({ watch: ["form:go"] }, (d) =>`,
+  `  (d.get("form:go") as any)?.status === "answered" ? "go" : undefined,`,
+  `);`,
 ];
 
 /**
@@ -53,6 +68,7 @@ export function checkpointLibrary(workload: CheckpointWorkload): Record<string, 
         {
           key: "Collect",
           events: { collected: "Described." },
+          outputs: { variables: [{ name: "expense", required: false }] },
           asks: {
             details: {
               kind: "questions",
@@ -68,6 +84,7 @@ export function checkpointLibrary(workload: CheckpointWorkload): Record<string, 
         {
           key: "Review",
           events: { approve: "Approved.", enough: "Enough." },
+          outputs: { variables: [{ name: "decision", required: false }] },
           asks: { ok: { kind: "approval", message: "Approve?" } },
         },
         HOLD,
@@ -81,24 +98,42 @@ export function checkpointLibrary(workload: CheckpointWorkload): Record<string, 
       ],
       [
         `export async function Collect(ctx: any) {`,
-        `  const answer = await ctx.ask("details");`,
-        `  ctx.variables.expense = answer.value;`,
-        `  return "collected";`,
+        `  await ctx.ask("details").catch(() => {});`,
         `}`,
         `export async function Review(ctx: any) {`,
-        `  const answer = await ctx.ask("ok");`,
-        `  ctx.variables.decision = answer.value.decision;`,
-        `  ctx.variables.reviewed = ctx.visit;`,
-        `  return ctx.visit * 2 < ctx.variables.limit ? "approve" : "enough";`,
+        `  await ctx.ask("ok").catch(() => {});`,
         `}`,
-        ...HOLD_CODE,
+        ...HOLD_HANDLER,
+        ``,
+      ],
+      [
+        `export const Collect = observe({ watch: ["form:details"] }, (d) => {`,
+        `  const r: any = d.get("form:details");`,
+        `  if (r?.status !== "answered") return undefined;`,
+        `  return { event: "collected", assign: { expense: r.answer.value } };`,
+        `});`,
+        `export const Review = observe({ watch: ["form:ok", "var:limit"] }, (d) => {`,
+        `  const r: any = d.get("form:ok");`,
+        `  if (r?.status !== "answered") return undefined;`,
+        `  const visit = d.get("state:visit") as number;`,
+        `  const event = visit * 2 < (d.get("var:limit") as number) ? "approve" : "enough";`,
+        `  return { event, assign: { decision: r.answer.value.decision, reviewed: visit } };`,
+        `});`,
+        ...HOLD_TRIGGER,
         ``,
       ],
     );
   }
   const counting = workload === "counter";
   return processOf(
-    [{ key: "Work", events: { again: "Again.", next: "Enough." } }, HOLD],
+    [
+      {
+        key: "Work",
+        events: { again: "Again.", next: "Enough." },
+        outputs: { variables: [{ name: "note", required: false }] },
+      },
+      HOLD,
+    ],
     [
       ["", "*", "Work"],
       ["Work", "again", "Work"],
@@ -118,9 +153,15 @@ export function checkpointLibrary(workload: CheckpointWorkload): Record<string, 
       `    const text = "visit " + ctx.visit;`,
       `    if (now?.content !== text) await ctx.shared.write("seen.txt", text, now ? { version: now.version } : {});`,
       `  }`,
-      `  return ctx.visit < ctx.variables.limit ? "again" : "next";`,
       `}`,
-      ...HOLD_CODE,
+      ...HOLD_HANDLER,
+      ``,
+    ],
+    [
+      `export const Work = observe({ watch: ["var:limit"] }, (d) =>`,
+      `  (d.get("state:visit") as number) < (d.get("var:limit") as number) ? "again" : "next",`,
+      `);`,
+      ...HOLD_TRIGGER,
       ``,
     ],
   );

@@ -35,6 +35,6 @@ export function oneLeafProcess(name: string, spawns: string[] = []): Record<stri
         },
       ],
     }),
-    [`${name}/triggers/work.ts`]: `export async function* Work() {\n  yield "done";\n}\n`,
+    [`${name}/triggers/work.ts`]: `export const Work = { watch: [], observe: () => "done" };\n`,
   };
 }

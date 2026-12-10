@@ -19,6 +19,7 @@ function expenseLibrary(review: Record<string, unknown> = {}, extra: Record<stri
       {
         key: "Collect",
         events: { collected: "Described." },
+        outputs: { variables: [{ name: "expense" }] },
         asks: {
           details: {
             kind: "questions",
@@ -40,6 +41,7 @@ function expenseLibrary(review: Record<string, unknown> = {}, extra: Record<stri
       {
         key: "Review",
         events: { approve: "Approved.", reject: "Rejected.", declined: "Turned down." },
+        outputs: { variables: [{ name: "by" }] },
         asks: { ok: { kind: "approval", message: "Approve it?", ...review } },
       },
     ],
@@ -51,18 +53,29 @@ function expenseLibrary(review: Record<string, unknown> = {}, extra: Record<stri
       ["Review", "declined", ""],
     ],
     {
-      "triggers/expense.ts": [
+      "handlers/main/expense.ts": [
         `export async function Collect(ctx: any) {`,
         `  ctx.show("intro", "## New expense");`,
         `  ctx.variables.expense = (await ctx.ask("details")).value;`,
-        `  return "collected";`,
         `}`,
         `export async function Review(ctx: any) {`,
         `  const answer = await ctx.ask("ok");`,
         `  ctx.variables.by = answer.answeredBy.id;`,
-        `  if (answer.action === "decline") return "declined";`,
-        `  return answer.value.decision;`,
         `}`,
+        ``,
+      ].join("\n"),
+      "triggers/expense.ts": [
+        `export const Collect = {`,
+        `  watch: ["form:details"],`,
+        `  observe: (d: any) => (d.get("form:details")?.status === "answered" ? "collected" : undefined),`,
+        `};`,
+        `export const Review = {`,
+        `  watch: ["form:ok"],`,
+        `  observe: (d: any) => {`,
+        `    const r: any = d.get("form:ok");`,
+        `    return r?.status === "answered" ? r.answer.value.decision : r?.status === "declined" ? "declined" : undefined;`,
+        `  },`,
+        `};`,
         ``,
       ].join("\n"),
       ...extra,
@@ -373,18 +386,31 @@ describe("state views", () => {
 
   it("an action offered on a view is a button; its first run wins", async () => {
     const files = library(
-      [{ key: "Wait", events: { cancel: "Cancelled." } }],
+      [
+        {
+          key: "Wait",
+          events: { cancel: "Cancelled." },
+          outputs: { variables: [{ name: "cancelled" }] },
+        },
+      ],
       [
         ["", "*", "Wait"],
         ["Wait", "cancel", ""],
       ],
       {
-        "triggers/wait.ts": [
+        "handlers/main/wait.ts": [
           `export async function Wait(ctx: any) {`,
           `  ctx.show("status", "Waiting for the bank");`,
           `  await ctx.action("cancel", { label: "Cancel", on: "status" });`,
-          `  return "cancel";`,
           `}`,
+          ``,
+        ].join("\n"),
+        "triggers/wait.ts": [
+          `export const Wait = {`,
+          `  watch: ["form:status"],`,
+          `  observe: (d: any) =>`,
+          `    d.get("form:status")?.actions?.cancel?.run ? { event: "cancel", assign: { cancelled: true } } : undefined,`,
+          `};`,
           ``,
         ].join("\n"),
       },

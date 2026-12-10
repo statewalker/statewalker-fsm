@@ -23,6 +23,7 @@ function scansLibrary() {
       {
         key: "Collect",
         events: { done: "Collected." },
+        outputs: { variables: [{ name: "answer" }] },
         asks: { scans: { kind: "files", message: "Upload the scans", maxSize: 4_000_000 } },
       },
     ],
@@ -31,7 +32,8 @@ function scansLibrary() {
       ["Collect", "done", ""],
     ],
     {
-      "triggers/collect.ts": `export async function Collect(ctx: any) {\n  ctx.variables.answer = await ctx.ask("scans");\n  return "done";\n}\n`,
+      "handlers/main/collect.ts": `export async function Collect(ctx: any) {\n  ctx.variables.answer = await ctx.ask("scans");\n}\n`,
+      "triggers/collect.ts": `export const Collect = { watch: ["form:scans"], observe: (d: any) => (d.get("form:scans")?.status === "answered" ? "done" : undefined) };\n`,
     },
   );
 }

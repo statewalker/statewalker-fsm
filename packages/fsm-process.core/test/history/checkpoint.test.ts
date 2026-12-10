@@ -25,10 +25,16 @@ const encoder = new TextEncoder();
 function askLibrary() {
   return library(
     [
-      { key: "Work", events: { again: "Once more.", next: "Enough." } },
+      {
+        key: "Work",
+        events: { again: "Once more.", next: "Enough." },
+        // Not checked (required: false): no outputs baseline enters the history.
+        outputs: { variables: [{ name: "count", required: false }] },
+      },
       {
         key: "Ask",
         events: { done: "Approved." },
+        outputs: { variables: [{ name: "ok", required: false }] },
         asks: { ok: { kind: "approval", message: "Approve?" } },
       },
     ],
@@ -39,17 +45,26 @@ function askLibrary() {
       ["Ask", "done", ""],
     ],
     {
-      "triggers/p.ts": [
+      "handlers/main/p.ts": [
         `export async function Work(ctx: any) {`,
         `  ctx.variables.count = ctx.visit;`,
         `  if (ctx.visit === 2) await ctx.files.write("out.txt", "visit " + ctx.visit);`,
-        `  return ctx.visit < (ctx.variables.limit ?? 5) ? "again" : "next";`,
         `}`,
         `export async function Ask(ctx: any) {`,
-        `  const answer = await ctx.ask("ok");`,
-        `  ctx.variables.ok = answer.value.decision;`,
-        `  return "done";`,
+        `  await ctx.ask("ok").catch(() => {});`,
         `}`,
+        ``,
+      ].join("\n"),
+      "triggers/p.ts": [
+        `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+        `export const Work = observe({ watch: ["var:limit"] }, (d) =>`,
+        `  (d.get("state:visit") as number) < ((d.get("var:limit") as number) ?? 5) ? "again" : "next",`,
+        `);`,
+        `export const Ask = observe({ watch: ["form:ok"] }, (d) => {`,
+        `  const r: any = d.get("form:ok");`,
+        `  if (r?.status !== "answered") return undefined;`,
+        `  return { event: "done", assign: { ok: r.answer.value.decision } };`,
+        `});`,
         ``,
       ].join("\n"),
     },
@@ -105,8 +120,10 @@ async function setup(options: { logTimeout?: number; runStore?: RunStore } = {})
 }
 
 /**
- * Starts r1, holds it, and commits `steps` held proposals: the run then rests in Work's visit
- * `steps + 2` (the first visit's proposal commits before the hold), its proposal held.
+ * Starts r1 paused and commits `steps + 1` held proposals: the run then rests in Work's visit
+ * `steps + 2`, its proposal held. (A trigger is evaluated once its visit's handlers finished, so
+ * the run starts paused: a hold set after the start could come before the first proposal or
+ * after it.)
  */
 async function heldAt(engine: Engine, hash: string, steps: number, limit = 5) {
   const run = await engine.start({
@@ -114,9 +131,9 @@ async function heldAt(engine: Engine, hash: string, steps: number, limit = 5) {
     actor: user,
     runId: "r1",
     parameters: { limit },
+    paused: true,
   });
-  run.control.hold();
-  for (let i = 0; i < steps; i++) {
+  for (let i = 0; i < steps + 1; i++) {
     await until(() => run.control.held.length === 1);
     await run.control.step();
   }

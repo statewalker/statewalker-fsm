@@ -32,15 +32,22 @@ function treeLibrary() {
         ["", "*", "Go"],
         ["Go", "done", ""],
       ],
-      states: [state("Go", { spawns: ["Late"], events: { done: "Spawned." } })],
+      states: [
+        state("Go", {
+          spawns: ["Late"],
+          events: { done: "Spawned." },
+          // Not checked (required: false): no outputs baseline enters the history.
+          outputs: { variables: [{ name: "spawned", required: false }] },
+        }),
+      ],
     }),
-    "Early/triggers/go.ts": [
+    "Early/handlers/main/go.ts": [
       `export async function Go(ctx: any) {`,
       `  await ctx.spawn("Late", { n: 4 });`,
-      `  return "done";`,
       `}`,
       ``,
     ].join("\n"),
+    "Early/triggers/go.ts": `export const Go = { watch: [], observe: () => "done" };\n`,
     "Late/process.json": json({ name: "Late", version: 1, description: "Run late." }),
     "Late/process.fsm.json": json({
       key: "Late",
@@ -51,14 +58,25 @@ function treeLibrary() {
         ["Work", "again", "Work"],
         ["Work", "stop", ""],
       ],
-      states: [state("Work", { events: { again: "Again.", stop: "Stop." } })],
+      states: [
+        state("Work", {
+          events: { again: "Again.", stop: "Stop." },
+          outputs: { files: [{ path: "n.txt", required: false }] },
+        }),
+      ],
     }),
-    "Late/triggers/work.ts": [
+    "Late/handlers/main/work.ts": [
       `export async function Work(ctx: any) {`,
       `  await new Promise((r) => setTimeout(r, 2));`,
       `  await ctx.files.write("n.txt", String(ctx.visit));`,
-      `  return ctx.visit < ctx.variables.n ? "again" : "stop";`,
       `}`,
+      ``,
+    ].join("\n"),
+    "Late/triggers/work.ts": [
+      `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+      `export const Work = observe({ watch: ["var:n"] }, (d) =>`,
+      `  (d.get("state:visit") as number) < (d.get("var:n") as number) ? "again" : "stop",`,
+      `);`,
       ``,
     ].join("\n"),
     "Asker/process.json": json({ name: "Asker", version: 1, description: "Ask." }),
@@ -73,17 +91,24 @@ function treeLibrary() {
       states: [
         state("Ask", {
           events: { done: "Answered." },
+          outputs: { variables: [{ name: "before", required: false }] },
           asks: { ok: { kind: "approval", message: "Approve?" } },
         }),
       ],
     }),
-    "Asker/triggers/ask.ts": [
+    "Asker/handlers/main/ask.ts": [
       `export async function Ask(ctx: any) {`,
       `  await new Promise((r) => setTimeout(r, 2));`,
       `  ctx.variables.before = true;`,
-      `  await ctx.ask("ok");`,
-      `  return "done";`,
+      `  await ctx.ask("ok").catch(() => {});`,
       `}`,
+      ``,
+    ].join("\n"),
+    "Asker/triggers/ask.ts": [
+      `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+      `export const Ask = observe({ watch: ["form:ok"] }, (d) =>`,
+      `  (d.get("form:ok") as any)?.status === "answered" ? "done" : undefined,`,
+      `);`,
       ``,
     ].join("\n"),
   };

@@ -27,7 +27,7 @@ function writer(body: string[]) {
         `}`,
         ``,
       ].join("\n"),
-      "triggers/write.ts": `export function* Write() {\n  yield "done";\n}\n`,
+      "triggers/write.ts": `export const Write = { watch: [], observe: () => "done" };\n`,
     },
   );
 }

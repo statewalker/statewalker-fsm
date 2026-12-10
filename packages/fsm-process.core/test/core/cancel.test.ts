@@ -13,7 +13,7 @@ import { engineFor, library, until, user } from "../helpers.ts";
 const MIN = 60_000;
 const everyone: AccessPolicy = { can: () => true, hasRole: () => false };
 
-/** Handlers that log their state's exit (their cleanup), and a trigger that waits forever. */
+/** Handlers that log their state's exit (their cleanup). */
 const exitLogger = (states: string[]) =>
   states
     .map((s) =>
@@ -61,21 +61,22 @@ function workLibrary(options: { handled?: boolean; stuck?: boolean } = {}) {
         : []),
     ],
     {
-      "handlers/main/exits.ts": exitLogger(["Outer", "Work"]),
-      "triggers/work.ts": [
-        `export async function Work(ctx: any) {`,
-        `  try {`,
-        `    await ctx.ask("ok");`,
-        `  } catch (error: any) {`,
-        `    ctx.log("ask " + error.name);`,
-        `  }`,
+      "handlers/main/exits.ts": [
+        exitLogger(["Outer"]),
+        // Work asks without blocking its handler; the ask's end is logged.
+        `export function Work(ctx: any) {`,
+        `  ctx.ask("ok").catch((error: any) => ctx.log("ask " + error.name));`,
+        `  return () => ctx.log("exit Work");`,
         `}`,
+        ``,
+      ].join("\n"),
+      "triggers/work.ts": [
+        `export const Work = { watch: [], observe: () => undefined };`,
         ...(handled
           ? [
-              `export async function Undo(ctx: any) {`,
-              options.stuck ? `  await new Promise(() => {});` : ``,
-              `  return "undone";`,
-              `}`,
+              options.stuck
+                ? `export const Undo = { watch: [], observe: () => undefined };`
+                : `export const Undo = { watch: [], observe: () => "undone" };`,
             ]
           : []),
         ``,
@@ -116,7 +117,7 @@ describe("cancel", () => {
     expect(logs).toEqual(["ask RequestWithdrawnError", "exit Work", "exit Outer"]);
     expect(cancels).toMatchObject([{ instance: "root", actor: user, handled: false }]);
     expect(run.snapshot()[0]).toMatchObject({ status: "cancelled", machine: { path: [] } });
-    expect(run.snapshot()[0].timers).toBeUndefined();
+    expect("timers" in run.snapshot()[0]).toBe(false);
     expect(clock.alarm).toBeUndefined();
   });
 
@@ -142,9 +143,8 @@ describe("cancel", () => {
     await until(() => (engine.data(run.id)?.list().length ?? 0) === 1);
     void run.cancel({ actor: user, grace: 5 * MIN });
     await until(() => run.activePath().includes("Undo"));
-    expect(run.snapshot()[0].timers).toEqual([
-      { id: "P/cancel", armingState: "P", fireAt: clock.now() + 5 * MIN, event: "terminate" },
-    ]);
+    expect("timers" in run.snapshot()[0]).toBe(false);
+    await until(() => clock.alarm === clock.now() + 5 * MIN);
     clock.advance(5 * MIN);
     expect(await run.finished).toEqual({ status: "terminated", event: "terminate" });
     expect(terminated).toMatchObject([{ reason: "grace" }]);
@@ -207,15 +207,17 @@ function fanLibrary(options: { childHandles?: boolean; concurrency?: number } = 
         { key: "After", description: "After.", outcome: "Done.", events: { done: "Done." } },
       ],
     }),
-    "Fan/handlers/main/spread.ts": exitLogger(["Spread"]),
-    "Fan/triggers/spread.ts": [
+    "Fan/handlers/main/spread.ts": [
       `export async function Spread(ctx: any) {`,
       `  await ctx.spawn("Child", {}, "a");`,
       `  await ctx.spawn("Child", {}, "b");`,
+      `  return () => ctx.log("exit Spread");`,
       `}`,
-      `export function After() {`,
-      `  return "done";`,
-      `}`,
+      ``,
+    ].join("\n"),
+    "Fan/triggers/spread.ts": [
+      `export const Spread = { watch: [], observe: () => undefined };`,
+      `export const After = { watch: [], observe: () => "done" };`,
       ``,
     ].join("\n"),
     "Child/process.json": json({ name: "Child", version: 1, description: "Wait." }),
@@ -239,7 +241,7 @@ function fanLibrary(options: { childHandles?: boolean; concurrency?: number } = 
       ],
     }),
     "Child/handlers/main/wait.ts": exitLogger(["Wait"]),
-    "Child/triggers/wait.ts": `export async function Wait() {}\n`,
+    "Child/triggers/wait.ts": `export const Wait = { watch: [], observe: () => undefined };\n`,
   };
 }
 
@@ -340,7 +342,7 @@ describe("cleanups", () => {
           `}`,
           ``,
         ].join("\n"),
-        "triggers/work.ts": `export function Work() {}\n`,
+        "triggers/work.ts": `export const Work = { watch: [], observe: () => undefined };\n`,
       },
     );
     const { engine, hash } = await engineFor(files);
@@ -383,7 +385,7 @@ describe("a resumed run", () => {
           `}`,
           ``,
         ].join("\n"),
-        "triggers/work.ts": `export function Work() {}\n`,
+        "triggers/work.ts": `export const Work = { watch: [], observe: () => undefined };\n`,
       },
     );
     const first = await engineFor(files);
