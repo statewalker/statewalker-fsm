@@ -6,6 +6,7 @@
 import type { Actor, AnswerWrite, StateDataRecord, Timer } from "../core/index.ts";
 import {
   compareInstances,
+  exitReasons,
   type Engine,
   type Extension,
   type InstanceSnapshot,
@@ -16,6 +17,7 @@ import {
   runFolder,
 } from "../core/index.ts";
 import type {
+  AgentEntry,
   HistoryEntry,
   StartEntry,
   StepEntry,
@@ -216,13 +218,13 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           state.timers.set(entry.instance, key);
         }
       }
-      if (stamped.type === "step" || stamped.type === "write") {
+      if (stamped.type === "step" || stamped.type === "write" || stamped.type === "agent") {
         const now = live?.variables;
         const change = now
           ? variableChanges(state.variables.get(entry.instance) ?? {}, now)
           : undefined;
         if (change && now) {
-          (stamped as StepEntry | WriteEntry).variables = change;
+          (stamped as StepEntry | WriteEntry | AgentEntry).variables = change;
           state.variables.set(entry.instance, now);
         }
       }
@@ -274,7 +276,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       return next;
     };
 
-    engine.bus.on("instance.started", async ({ run, pinned, ...rest }) => {
+    engine.bus.on("instance.started", async ({ run, pinned, agents, ...rest }) => {
       await record(run, { type: "start", ...rest });
       if (rest.instance !== "root") return;
       const state = recording(run);
@@ -288,6 +290,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         status: "running",
         startedAt: clock.now(),
         stamp: state.lastStamp,
+        ...(agents ? { agents } : {}),
       };
       await commit(run, "start");
     });
@@ -371,6 +374,12 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       // is committed at once: the run now waits for someone, maybe for long.
       rec.dataChanged = true;
       if (change === "opened") await commit(run, `asked ${data.state}/${data.key}`);
+    });
+    engine.bus.on("agent.call", async ({ run, instance, state, visit, record: call }) => {
+      await record(run, { type: "agent", instance, state, visit, ...call });
+      const rec = recording(run);
+      rec.changed.add(instance);
+      rec.dataChanged = true;
     });
     engine.bus.on("step", async ({ run, ...rest }) => {
       await record(run, { type: "step", ...rest });
@@ -525,11 +534,13 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         Object.assign(snapshot.visits, entry.visits);
         applyVariableChanges(snapshot.variables, entry.variables);
         dropEndedData(snapshot);
+        foldReasons(snapshot, entry);
         break;
       case "end":
         snapshot.status = entry.status;
         snapshot.machine = { ...snapshot.machine, path: [] };
         delete snapshot.stateData;
+        delete snapshot.agentCalls;
         delete snapshot.timers;
         break;
       case "close": {
@@ -544,6 +555,20 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           handled: entry.handled,
         };
         break;
+      case "agent": {
+        applyVariableChanges(snapshot.variables, entry.variables);
+        const marks = (snapshot.agentCalls ?? []).filter(
+          (m) => m.state !== entry.state || m.visit !== entry.visit,
+        );
+        marks.push({
+          state: entry.state,
+          visit: entry.visit,
+          calls: entry.call,
+          ...(entry.error ? { failure: entry.error } : {}),
+        });
+        snapshot.agentCalls = marks;
+        break;
+      }
       case "show": {
         const { state, visit, key, blocks, actions } = entry;
         const before = findData(snapshot, state, key);
@@ -602,6 +627,21 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     }
   }
 
+  /** After a step: the reasons of the states it left, and the agent calls of ended visits gone. */
+  function foldReasons(snapshot: SnapshotRecord, entry: StepEntry) {
+    const reasons = { ...snapshot.reasons };
+    exitReasons(reasons, entry);
+    if (Object.keys(reasons).length) snapshot.reasons = reasons;
+    else delete snapshot.reasons;
+    if (!snapshot.agentCalls) return;
+    const path = new Set(snapshot.machine.path);
+    const kept = snapshot.agentCalls.filter(
+      (m) => path.has(m.state) && snapshot.visits[m.state] === m.visit,
+    );
+    if (kept.length) snapshot.agentCalls = kept;
+    else delete snapshot.agentCalls;
+  }
+
   function findData(snapshot: SnapshotRecord, state: string, key: string) {
     return snapshot.stateData?.find((r) => r.state === state && r.key === key);
   }
@@ -655,6 +695,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       owner: state.run.owner,
       snapshot: state.instances.map(({ stamp: _stamp, ...rest }) => rest as InstanceSnapshot),
       shared: state.shared,
+      ...(state.run.agents ? { agents: state.run.agents } : {}),
     });
   }
 

@@ -3,6 +3,7 @@ import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import {
   type AccessPolicy,
   type Actor,
+  type AgentStates,
   type Clock,
   createEngine,
   type EngineEvents,
@@ -48,6 +49,8 @@ export type EngineSetup = {
   policy?: AccessPolicy;
   clock?: Clock;
   extensions?: (runStore: RunStore) => Extension[];
+  /** The agent-states hook (the agents module gives one). */
+  agents?: AgentStates;
 };
 
 /** Builds the library, then an engine over it; records its steps and dropped proposals. */
@@ -65,6 +68,7 @@ export async function engineFor(files: Record<string, string>, setup: EngineSetu
       loader,
       policy: setup.policy ?? singleUserPolicy(user),
       extensions: setup.extensions?.(runStore),
+      ...(setup.agents ? { agents: setup.agents } : {}),
     });
     const steps: EngineEvents["step"][] = [];
     const dropped: EngineEvents["proposal.dropped"][] = [];

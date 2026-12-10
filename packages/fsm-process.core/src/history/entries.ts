@@ -1,5 +1,12 @@
 // History entries: one ordered list per run, each entry stamped. Stored one JSON object per line.
-import type { Actor, AnswerWrite, DisplayBlock, InputRequest, Timer } from "../core/index.ts";
+import type {
+  Actor,
+  AgentCallRecord,
+  AnswerWrite,
+  DisplayBlock,
+  InputRequest,
+  Timer,
+} from "../core/index.ts";
 
 type Base = {
   /** Unique and ordered across the run: see stamps.ts. */
@@ -147,6 +154,19 @@ export type ActionEntry = Base & {
   at: number;
 };
 
+/**
+ * An agent call of an agent state's visit: its prompt, summarised events, the outputs kept, usage,
+ * the adapter and model that ran, or why it failed. Replay never calls the agent again.
+ */
+export type AgentEntry = Base &
+  AgentCallRecord & {
+    type: "agent";
+    state: string;
+    visit: number;
+    /** The instance's variables changed since its previous entry (the outputs kept). */
+    variables?: VariableChanges;
+  };
+
 export type HistoryEntry =
   | StartEntry
   | StepEntry
@@ -158,7 +178,8 @@ export type HistoryEntry =
   | ActionEntry
   | CloseEntry
   | CancelEntry
-  | TerminateEntry;
+  | TerminateEntry
+  | AgentEntry;
 
 /** An entry before it is stamped. */
 export type UnstampedEntry = HistoryEntry extends infer E

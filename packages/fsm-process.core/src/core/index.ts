@@ -7,6 +7,7 @@ export type {
   SurfaceComponent,
 } from "../definitions/index.ts";
 export * from "./adapters.ts";
+export * from "./agent-states.ts";
 export * from "./bus.ts";
 export type * from "./context.ts";
 export * from "./engine.ts";

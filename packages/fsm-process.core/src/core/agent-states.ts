@@ -1,0 +1,120 @@
+// The engine's side of agent states. A state with a prompt (`prompts/<State>.md`) is an agent state:
+// after its handlers, the engine's agent-states hook does its work (the agents module gives one, over
+// the agent adapters a host registers). Without a hook, an agent state fails at its start. The hook
+// records each agent call; a snapshot keeps which visits were called, so a resumed visit is not
+// called again.
+import type { Answer, InputRequest, StateContext } from "./context.ts";
+import type { LoadedProcess, RunFiles } from "./ports.ts";
+
+/**
+ * Which agent adapter (by the name the host registered it under) runs a run's agent states:
+ * `states` (`<Process>/<State>` before `<State>`), then `processes` (by name), then the state's own
+ * `agent.adapter`, then `default`, then the hook's default.
+ */
+export type AgentBinding = {
+  default?: string;
+  processes?: Record<string, string>;
+  states?: Record<string, string>;
+};
+
+/** Usage of an agent call, summed per key (`inputTokens`, `outputTokens`, `costUsd`, …). */
+export type AgentUsage = Record<string, number>;
+
+/** An agent call's events as history keeps them: text merged, tool calls by name and input. */
+export type AgentEventSummary =
+  | { type: "text"; text: string }
+  | { type: "tool"; name: string; input?: unknown; error?: string };
+
+/** One agent call, as history records it. */
+export type AgentCallRecord = {
+  /** Numbered from 1 within its visit. */
+  call: number;
+  /** The adapter's registered name, and the model it ran (after alias resolution). */
+  adapter: string;
+  model?: string;
+  prompt: string;
+  events: AgentEventSummary[];
+  /** The declared outputs kept from its result. */
+  outputs?: Record<string, unknown>;
+  summary?: string;
+  usage?: AgentUsage;
+  /** Why the call failed (an adapter error, a missing output): a failed step check. */
+  error?: string;
+};
+
+/** The agent calls made in a visit, as a snapshot keeps them (only for active visits). */
+export type AgentCallMark = {
+  state: string;
+  visit: number;
+  /** The number of calls recorded. */
+  calls: number;
+  /** The last call's failure, when it failed. */
+  failure?: string;
+};
+
+/** One visit of an agent state, as the hook gets it. */
+export type AgentVisit = {
+  run: string;
+  /** The instance path: `root` for the root instance. */
+  instance: string;
+  process: LoadedProcess;
+  /** The visit's context: its state, files, variables, signal, show, log. */
+  ctx: StateContext;
+  /** The run's binding of adapters. */
+  binding?: AgentBinding;
+  /** The run store's files: the hook scopes the agent's view of them. */
+  store: RunFiles;
+  /** The instance's own data folder in the run store. */
+  folder: string;
+  /** The calls this visit recorded before it ran again (a resumed run): replay them, call none. */
+  recorded?: AgentCallMark;
+  /**
+   * Reports a file of the instance's data the agent changed (its text, or `null`: removed), already
+   * in the store: it is recorded as a write and committed with the step.
+   */
+  wrote(path: string, content: string | null): Promise<void>;
+  /** Opens an input request on the visit (resolves with its answer); asked again, the same one. */
+  ask(request: InputRequest): Promise<Answer>;
+  /** Records a call: its history entry, and the visit's mark in the snapshot. */
+  record(call: AgentCallRecord): Promise<void>;
+};
+
+/** The engine's agent-states hook. */
+export type AgentStates = {
+  /** Does an agent state's work; a `failure` is a failed step check `agent`. */
+  run(visit: AgentVisit): Promise<{ failure?: string } | undefined | void>;
+};
+
+/** Whether `state` is an agent state of `process`: it has a prompt. */
+export function isAgentState(process: LoadedProcess, state: string): boolean {
+  return !state.startsWith("_") && typeof process.bundle.prompts[state] === "string";
+}
+
+/**
+ * Updates the reasons the states of an instance were last left with, after a committed step: every
+ * state the step exited (left, or entered again) takes the step's `facts.reason`, or a failed
+ * check's `facts.message`; without one, its reason is cleared.
+ */
+export function exitReasons(
+  reasons: Record<string, string>,
+  step: {
+    from: string[];
+    to: string[];
+    visits: Record<string, number>;
+    facts?: Record<string, unknown>;
+  },
+): void {
+  const facts = step.facts ?? {};
+  const reason =
+    typeof facts.reason === "string"
+      ? facts.reason
+      : typeof facts.message === "string"
+        ? facts.message
+        : undefined;
+  const to = new Set(step.to);
+  for (const key of step.from) {
+    if (to.has(key) && !(key in step.visits)) continue;
+    if (reason) reasons[key] = reason;
+    else delete reasons[key];
+  }
+}
