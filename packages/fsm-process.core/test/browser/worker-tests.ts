@@ -8,7 +8,10 @@ import { runStoreSuite, scenarios } from "../../src/conformance/index.ts";
 import { esbuildBundler } from "../../src/definitions/index.ts";
 import { freshDir } from "./opfs-util.ts";
 
-export type WorkerTestRequest = { suite: "run store" | "scenarios on OPFS"; dir: string };
+export type WorkerTestRequest = {
+  suite: "run store" | "torn lines" | "scenarios on OPFS";
+  dir: string;
+};
 export type WorkerTestResult = { name: string; error?: string } | { done: true; names: string[] };
 
 let esbuildReady: Promise<void> | undefined;
@@ -27,6 +30,7 @@ async function tests(request: WorkerTestRequest) {
       },
     }));
   }
+  if (request.suite === "torn lines") return tornLineTests(request.dir);
   esbuildReady ??= esbuild.initialize({ wasmURL, worker: false });
   await esbuildReady;
   return scenarios.map((s, i) => ({
@@ -64,3 +68,43 @@ self.onmessage = async (event: MessageEvent<WorkerTestRequest>) => {
   }
   self.postMessage({ done: true, names: list.map((t) => t.name) } satisfies WorkerTestResult);
 };
+
+const encode = (text: string) => new TextEncoder().encode(text);
+
+/** The torn-line repair of appends through sync access handles (the Worker's path). */
+function tornLineTests(dir: string) {
+  const longLine = `{"b":"${"x".repeat(70 * 1024)}`;
+  const cases = [
+    { name: "a torn last line is cut back", before: '{"a":1}\n{"b":', kept: '{"a":1}\n' },
+    {
+      name: "a torn line longer than 64 KiB is cut back",
+      before: `{"a":1}\n${longLine}`,
+      kept: '{"a":1}\n',
+    },
+    { name: "a file holding only a torn line is emptied", before: longLine, kept: "" },
+    { name: "a whole last line is kept", before: '{"a":1}\n', kept: '{"a":1}\n' },
+  ];
+  return cases.map((c) => ({
+    name: c.name,
+    run: async () => {
+      const store = await opfsRunStore({ root: await freshDir(`${dir}/${c.name}`) });
+      try {
+        await store.files.write("/log/a.jsonl", [encode(c.before)]);
+        await store.append?.("/log/a.jsonl", encode('{"c":3}\n'));
+        await store.append?.("/log/a.jsonl", encode('{"d":4}\n'));
+        let text = "";
+        for await (const bytes of store.files.read("/log/a.jsonl")) {
+          text += new TextDecoder().decode(bytes);
+        }
+        const expected = `${c.kept}{"c":3}\n{"d":4}\n`;
+        if (text !== expected) {
+          throw new Error(
+            `expected ${JSON.stringify(expected)}, got ${JSON.stringify(text.slice(0, 80))}… (${text.length} chars)`,
+          );
+        }
+      } finally {
+        await store.close();
+      }
+    },
+  }));
+}

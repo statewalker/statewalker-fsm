@@ -38,6 +38,24 @@ describe("run store port: opfsRunStore in a Worker", () => {
   }
 });
 
+describe("opfsRunStore in a Worker: the torn-line repair of sync access handle appends", () => {
+  let results: Map<string, string | undefined>;
+  beforeAll(async () => {
+    results = await inWorker("torn lines", "torn-worker");
+  });
+  for (const name of [
+    "a torn last line is cut back",
+    "a torn line longer than 64 KiB is cut back",
+    "a file holding only a torn line is emptied",
+    "a whole last line is kept",
+  ]) {
+    it(name, () => {
+      expect(results.has(name), "the Worker ran it").toBe(true);
+      expect(results.get(name)).toBeUndefined();
+    });
+  }
+});
+
 describe("opfsRunStore", () => {
   it("appending to a file whose last line is torn first cuts it back to the last newline", async () => {
     const store = await opfsRunStore({ root: await freshDir("torn") });
