@@ -1,0 +1,98 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  checkFormats,
+  describeIssues,
+  type FormatManifest,
+  scanLiterals,
+} from "./formats/check.ts";
+import { readSources } from "./module-graph/check.ts";
+
+const root = new URL("..", import.meta.url).pathname;
+const manifest: FormatManifest = JSON.parse(readFileSync(`${root}modules.json`, "utf8"));
+const readme = readFileSync(`${root}README.md`, "utf8");
+
+const fixture: FormatManifest = {
+  formats: [{ format: "record", owners: ["src/a/owner.ts"], literals: ["record\\.json"] }],
+  jsonParse: { "src/a/owner.ts": "the record" },
+};
+
+describe("format owners", () => {
+  it("no source file outside a format's owners holds its literals or parses a store read", () => {
+    expect(describeIssues(checkFormats(manifest, readSources(root)))).toEqual([]);
+  });
+
+  it("every owner exists, and the README's table of formats lists each format and its owners", () => {
+    const sources = readSources(root);
+    for (const { format, owners } of manifest.formats) {
+      const row = readme.split("\n").find((l) => l.startsWith(`| ${format} |`));
+      expect(row, `README row of "${format}"`).toBeDefined();
+      for (const owner of owners) {
+        expect(sources[owner], owner).toBeTypeOf("string");
+        expect(row, `README row of "${format}" names ${owner}`).toContain(
+          owner.replace(/^src\//, ""),
+        );
+      }
+    }
+    for (const file of Object.keys(manifest.jsonParse)) {
+      expect(
+        sources[file] ?? Object.keys(sources).find((s) => s.startsWith(file)),
+        file,
+      ).toBeDefined();
+    }
+  });
+
+  it("passes a fixture whose literals stay in their owner", () => {
+    const issues = checkFormats(fixture, {
+      "src/a/owner.ts":
+        'export const path = (run: string) => `/runs/${run}/record.json`;\nJSON.parse("{}");',
+      "src/b/user.ts":
+        '// reads record.json through the owner\nimport { path } from "../a/owner.ts";',
+    });
+    expect(issues).toEqual([]);
+  });
+
+  it("fails on a planted literal outside the owner, in a string, a template or a regex", () => {
+    const issues = checkFormats(fixture, {
+      "src/a/owner.ts": "",
+      "src/b/user.ts": [
+        'const a = "record.json";',
+        "const b = `${x}/record.json`;",
+        "const c = /record\\.json$/.test(p);",
+      ].join("\n"),
+    });
+    expect(issues.map((i) => [i.file, i.line, i.kind])).toEqual([
+      ["src/b/user.ts", 1, "literal"],
+      ["src/b/user.ts", 2, "literal"],
+      ["src/b/user.ts", 3, "literal"],
+    ]);
+  });
+
+  it("fails on JSON.parse outside the listed files, with its line", () => {
+    const issues = checkFormats(fixture, {
+      "src/b/user.ts": "/* a\n comment */\nconst t = `a\nb`;\nconst v = JSON.parse(text);",
+    });
+    expect(issues).toEqual([expect.objectContaining({ kind: "json-parse", line: 5 })]);
+  });
+
+  it("scans strings, template parts, nested templates and regular expressions, not comments", () => {
+    const { literals } = scanLiterals(
+      [
+        "// 'comment'",
+        "const a = 'one' + \"two\";",
+        "const b = `three${f(`four${x}`)}five`;",
+        "const c = x / 2 / y; const d = /six\\/[/]/g;",
+        "/* `seven` */",
+      ].join("\n"),
+    );
+    expect(literals.map((l) => l.text)).toEqual([
+      "one",
+      "two",
+      "three",
+      "four",
+      "",
+      "five",
+      "six\\/[/]",
+    ]);
+  });
+});
