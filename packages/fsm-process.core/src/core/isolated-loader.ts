@@ -24,7 +24,14 @@
 import { bundleFiles, loadBundle, type ProcessBundle } from "../definitions/index.ts";
 import type { BundleSource } from "./adapters.ts";
 import { type StepBudget, StepBudgetError, stepBudgetOf } from "./budgets.ts";
-import { type Description, type Entrypoint, moduleOf, shimSource } from "./isolate.ts";
+import {
+  type Description,
+  type Entrypoint,
+  errorData,
+  moduleOf,
+  shimSource,
+  errorOf as toError,
+} from "./isolate.ts";
 import type { LoadedProcess, ProcessLoader } from "./ports.ts";
 
 /** One worker of a runtime, running {@link isolateWorkerSource}. */
@@ -127,24 +134,6 @@ const WORKER_SHIM = shimSource(
 
 type Message = Record<string, unknown> & { t: string };
 
-const toError = (data: Record<string, unknown>) => {
-  const { name, message, ...props } = data;
-  return Object.assign(new Error(String(message)), { name: String(name) }, props);
-};
-
-const errorData = (error: unknown): Record<string, unknown> => {
-  if (!(error instanceof Error)) return { name: "Error", message: String(error) };
-  const out: Record<string, unknown> = { name: error.name, message: error.message };
-  for (const [key, value] of Object.entries(error)) {
-    try {
-      out[key] = structuredClone(value);
-    } catch {
-      // Not cloneable: left out.
-    }
-  }
-  return out;
-};
-
 /** An object whose every property is a function: a host the worker calls back. */
 const isHost = (value: unknown): value is Record<string, (...args: unknown[]) => unknown> =>
   typeof value === "object" &&
@@ -170,6 +159,8 @@ class PooledWorker {
   constructor(
     private readonly runtime: IsolateRuntime,
     private readonly budget: StepBudget,
+    /** Called once when the worker dies on its own (an error, an exit): the pool drops it. */
+    private readonly onDied: (worker: PooledWorker) => void,
   ) {
     this.worker = runtime.spawn();
     this.worker.onMessage((m) => this.receive(m as Message));
@@ -270,10 +261,12 @@ class PooledWorker {
 
   private died(error: unknown) {
     if (!this.alive) return;
-    this.alive = false;
+    // Terminated too: a Web Worker's error event does not end the worker.
+    this.kill();
     const failure = error instanceof Error ? error : new Error(`the worker failed: ${error}`);
     this.loading?.(errorData(failure));
     this.current?.settle(failure);
+    this.onDied(this);
   }
 
   kill() {
@@ -300,11 +293,14 @@ class Pool {
   private async acquire(): Promise<PooledWorker> {
     for (;;) {
       const idle = this.idle.pop();
-      if (idle) clearTimeout(idle.idleTimer);
-      if (idle?.alive) return idle;
-      if (idle) continue;
+      if (idle) {
+        clearTimeout(idle.idleTimer);
+        if (idle.alive) return idle;
+        this.discard(idle);
+        continue;
+      }
       if (this.all.size < this.size) {
-        const worker = new PooledWorker(this.runtime, this.budget);
+        const worker = new PooledWorker(this.runtime, this.budget, (dead) => this.dropDead(dead));
         this.all.add(worker);
         try {
           await worker.load(this.process);
@@ -331,6 +327,14 @@ class Pool {
       (worker.idleTimer as { unref?: () => void }).unref?.();
     }
     this.waiting.shift()?.();
+  }
+
+  /** A worker that died on its own leaves the pool at once, idle or lent. */
+  private dropDead(worker: PooledWorker) {
+    clearTimeout(worker.idleTimer);
+    const at = this.idle.indexOf(worker);
+    if (at >= 0) this.idle.splice(at, 1);
+    if (this.all.delete(worker)) this.waiting.shift()?.();
   }
 
   private discard(worker: PooledWorker) {

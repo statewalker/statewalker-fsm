@@ -44,4 +44,27 @@ describe("the isolated loader's pool", () => {
     expect(counts.spawned).toBe(2);
     await loader.close();
   });
+
+  it("replaces a worker that died while idle, so later calls still run", async () => {
+    const files = oneLeafProcess("P");
+    // Each evaluation answers, then kills its worker (an uncaught error once it is idle).
+    files["P/triggers/work.ts"] =
+      'export const Work = { watch: [], observe: () => { setTimeout(() => { throw new Error("late"); }, 5); return "done"; } };\n';
+    const built = await buildLibrary(files, { bundler: nodeBundler() });
+    const bundle = built.bundles[0];
+    const { runtime, counts } = counting();
+    const loader = isolatedLoader(runtime, { source: async () => bundle, poolSize: 1 });
+    const { module } = await loader.load(bundle.manifest.hash);
+    for (let i = 0; i < 3; i++) {
+      const answer = await Promise.race([
+        module.triggers.Work.evaluate(input).then((r) => r.proposal),
+        new Promise((r) => setTimeout(() => r("hung"), 3_000)),
+      ]);
+      expect(answer).toEqual({ event: "done" });
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    // Each dead worker was terminated (a browser's error event does not end its worker).
+    expect(counts.terminated).toBeGreaterThanOrEqual(3);
+    await loader.close();
+  }, 20_000);
 });

@@ -168,6 +168,12 @@ export function errorData(error: unknown): Record<string, unknown> {
   return data;
 }
 
+/** An error again from its data ({@link errorData}): the same name, message and properties. */
+export function errorOf(data: Record<string, unknown>): Error {
+  const { name, message, ...props } = data;
+  return Object.assign(new Error(String(message)), { name: String(name) }, props);
+}
+
 export function describeContext(ctx: ExitContext) {
   const data = (ctx as { [CONTEXT_DATA]?: () => ContextData })[CONTEXT_DATA]?.();
   return {
