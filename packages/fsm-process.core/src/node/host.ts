@@ -26,7 +26,12 @@ import {
   RunLockedError,
   systemClock,
 } from "../core/index.ts";
-import { createEngineApi, type EngineApi, resumeWithRunControl } from "../debug/index.ts";
+import {
+  createEngineApi,
+  type EngineApi,
+  resumeRunning,
+  resumeWithRunControl,
+} from "../debug/index.ts";
 import type { ProcessBundle } from "../definitions/index.ts";
 import { createHistory, type History } from "../history/index.ts";
 import { createStateViews, REQUEST_PATHS, type StateViews, surfaceIdOf } from "../hitl/index.ts";
@@ -53,7 +58,7 @@ export type NodeHostOptions = {
   logTimeout?: number;
   /**
    * The scan at start: resume every unfinished run whose lease is free (a long-lived host), each
-   * as a debugger left it (`open` without `paused`).
+   * as a debugger left it, through the engine API's `open` as the host's actor (`resumeRunning`).
    */
   resumeRuns?: boolean;
 };
@@ -360,14 +365,8 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
     },
   };
 
-  if (options.resumeRuns) {
-    for (const entry of await history.runs({ status: "running" })) {
-      try {
-        await self.open(entry.run);
-      } catch {
-        // Held by another host, or ended since its last commit: not this host's to advance.
-      }
-    }
-  }
+  // Through the engine API, as the host's actor: each run as a debugger left it. A run another
+  // host holds, or one that ended since its last commit, is not this host's to advance.
+  if (options.resumeRuns) await resumeRunning(api, actor);
   return self;
 }
