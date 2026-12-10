@@ -151,10 +151,6 @@ async function startFan(
   options: Parameters<typeof fanLibrary>[0] & { hostLimits?: EngineLimits } = {},
 ) {
   const s = await setup(host, fanLibrary(options), { limits: options.hostLimits });
-  const commits: string[] = [];
-  s.engine.bus.on("run.committed", (c) => {
-    commits.push(c.stamp);
-  });
   const started = await s.engine.start({
     process: s.hashes.get("Fan") as string,
     actor: user,
@@ -162,17 +158,9 @@ async function startFan(
     runId: "r1",
   });
   // The root may end while children it spawned still run (until a spawning state's exit cancels
-  // them): `finished` here waits for them too, and for the commit covering their last entries.
+  // them): `finished` here waits for the whole run tree, and the commit of its last entries.
   const finished = started.finished.then(async (end) => {
-    const tick = () => new Promise((r) => setTimeout(r, 5));
-    const running = () =>
-      started.snapshot().some((i) => i.status === "running" && i.machine.path.length > 0);
-    for (let i = 0; i < 400 && running(); i++) await tick();
-    let last = "";
-    for (const { instance } of started.snapshot()) {
-      for await (const e of s.history.entries("r1", instance)) if (e.stamp > last) last = e.stamp;
-    }
-    for (let i = 0; i < 400 && commits[commits.length - 1] !== last; i++) await tick();
+    await s.history.settled("r1");
     return end;
   });
   return { ...s, run: { ...started, finished } };
@@ -391,13 +379,9 @@ export const spawnScenarios: Scenario[] = [
         runId: "r1",
       });
       run.control.hold();
-      for (let i = 0; i < 400 && run.control.held.length === 0; i++) {
-        await new Promise((r) => setTimeout(r, 0));
-      }
+      await first.history.settled("r1");
       check(await run.control.step(), "the first child's done is committed");
-      for (let i = 0; i < 400 && run.control.held.length === 0; i++) {
-        await new Promise((r) => setTimeout(r, 0));
-      }
+      await first.history.settled("r1");
       // root.1 ended, root.2 runs with its proposal held, root.3 waits its turn.
       const state = await first.history.restore("r1");
       const status = Object.fromEntries(
@@ -450,16 +434,12 @@ export const spawnScenarios: Scenario[] = [
         new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 5_000)),
       ]);
       check(end?.status === "completed", `the root completes without waiting: ${json(end)}`);
-      // The cancelled child's end is written and committed before the scenario ends.
+      // The cancelled child's end is written and committed once the run tree rests.
+      await s.history.settled("r1");
+      const logged = await readEntries(s.history, "r1", "root.1");
+      check(logged[logged.length - 1]?.type === "end", `the child ended: ${json(logged)}`);
       let last = "";
-      for (let i = 0; i < 400; i++) {
-        const logged = await readEntries(s.history, "r1", "root.1");
-        if (logged[logged.length - 1]?.type === "end") {
-          for await (const e of s.history.entries("r1", "root.1")) last = e.stamp;
-          if (commits[commits.length - 1] === last) break;
-        }
-        await new Promise((r) => setTimeout(r, 5));
-      }
+      for await (const e of s.history.entries("r1", "root.1")) last = e.stamp;
       check(commits[commits.length - 1] === last, "the last commit covers the cancelled child");
     },
   },
@@ -477,17 +457,10 @@ export const spawnScenarios: Scenario[] = [
         runId: "r1",
       });
       check((await run.finished).status === "completed", "the root completes");
-      for (let i = 0; i < 400 && run.snapshot().some((x) => x.status === "running"); i++) {
-        await new Promise((r) => setTimeout(r, 5));
-      }
+      await s.history.settled("r1");
       const child = run.snapshot().find((i) => i.instance === "root.1");
       check(child?.status === "cancelled", `the child is cancelled: ${json(child)}`);
-      // The instance reports its end before its end entry is written: wait for the entry.
-      let logged = await readEntries(s.history, "r1", "root.1");
-      for (let i = 0; i < 400 && logged[logged.length - 1]?.type !== "end"; i++) {
-        await new Promise((r) => setTimeout(r, 5));
-        logged = await readEntries(s.history, "r1", "root.1");
-      }
+      const logged = await readEntries(s.history, "r1", "root.1");
       const last = logged[logged.length - 1];
       check(
         last?.type === "end" && last.status === "cancelled",
@@ -495,9 +468,6 @@ export const spawnScenarios: Scenario[] = [
       );
       let lastStamp = "";
       for await (const e of s.history.entries("r1", "root.1")) lastStamp = e.stamp;
-      for (let i = 0; i < 400 && commits[commits.length - 1] !== lastStamp; i++) {
-        await new Promise((r) => setTimeout(r, 5));
-      }
       check(
         commits[commits.length - 1] === lastStamp,
         `the last commit covers the child: ${commits[commits.length - 1]} < ${lastStamp}`,

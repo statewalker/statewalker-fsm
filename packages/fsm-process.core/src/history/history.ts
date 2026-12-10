@@ -9,6 +9,7 @@ import {
   createStamper,
   dataPath,
   type Engine,
+  type EngineEvents,
   type Extension,
   exitReasons,
   FileTransferError,
@@ -125,6 +126,15 @@ export type History = {
   restore(run: string, at?: string): Promise<RunState>;
   /** Continues a stopped run where its history ends, on the engine this history is plugged in. */
   resume(run: string, options?: { paused?: boolean }): Promise<RunHandle>;
+  /**
+   * Resolves once the run tree rests on the engine this history is plugged in: every instance
+   * has ended or waits (for its turn, an answer to an open request or an offered action, a timer,
+   * a running child or a held proposal), and the history wrote the run's last checkpoint (its
+   * last run commit, once every instance ended). Resolves at once for a run that engine does not
+   * advance. Code still working outside the engine is not seen, nor a leaf waiting only for a
+   * forced event: those never rest.
+   */
+  settled(run: string): Promise<void>;
   /** The runs of the run index matching `query`. */
   runs(query?: RunQuery): Promise<RunIndexEntry[]>;
   /** A run's `run.json` as its last checkpoint wrote it; undefined when there is no such run. */
@@ -228,11 +238,54 @@ type Recording = {
   queue: Promise<unknown>;
 };
 
+/** The engine events of a run: `settled` looks again after each. */
+const RUN_EVENTS = [
+  "instance.started",
+  "agent.call",
+  "outputs.read",
+  "step",
+  "instance.ended",
+  "instance.cancel",
+  "run.terminated",
+  "data.written",
+  "run.committed",
+  "proposal.dropped",
+  "state.data",
+  "data.edited",
+  "state.data.removed",
+  "log",
+] as const;
+
+/** Whether an instance of a live run waits for something the run records. */
+function waits(instance: InstanceSnapshot, all: InstanceSnapshot[]): boolean {
+  if (instance.status !== "running" || !instance.machine.path.length) return true;
+  if (instance.timers?.length) return true;
+  const records = instance.stateData ?? [];
+  if (records.some((r) => r.type === "request" && r.request.status === "open")) return true;
+  if (
+    records.some(
+      (r) => r.type === "view" && Object.values(r.actions ?? {}).some((a) => a.run === undefined),
+    )
+  ) {
+    return true;
+  }
+  return all.some((c) => c.parent?.instance === instance.instance && c.status === "running");
+}
+
 export function createHistory(runStore: RunStore, options: HistoryOptions = {}): History {
   const log = new HistoryLog(runStore, options);
   const logTimeout = options.logTimeout ?? DEFAULT_LOG_TIMEOUT;
   const recordings = new Map<string, Recording>();
   let attached: Engine | undefined;
+  /** The history's handlers at work, by run. */
+  const busy = new Map<string, number>();
+  /** Wakes `settled` callers at each event of their run. */
+  const watchers = new Map<string, Set<() => void>>();
+  const wake = (run: string) => {
+    const set = watchers.get(run);
+    watchers.delete(run);
+    for (const w of set ?? []) w();
+  };
 
   const vcs = (): RunVcs => {
     if (!options.vcs) throw new Error("this history has no vcs: runs are not committed");
@@ -264,6 +317,31 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
   const extension: Extension = (engine: Engine) => {
     attached = engine;
     const clock = engine.ports.clock;
+    /** A handler of the history, counted while it works (`settled` waits for it). */
+    const on = <K extends keyof EngineEvents>(
+      type: K,
+      handler: (event: EngineEvents[K]) => Promise<void>,
+    ) =>
+      engine.bus.on(type, async (event) => {
+        const { run } = event as { run: string };
+        busy.set(run, (busy.get(run) ?? 0) + 1);
+        try {
+          await handler(event);
+        } finally {
+          const left = (busy.get(run) ?? 1) - 1;
+          if (left) busy.set(run, left);
+          else {
+            busy.delete(run);
+            if (watchers.has(run)) setTimeout(() => wake(run), 0);
+          }
+        }
+      });
+    for (const type of RUN_EVENTS) {
+      engine.bus.on(type, ({ run }: { run: string }) => {
+        // After the emit: the engine acts on it (a run ends once its last instance's is done).
+        if (watchers.has(run)) setTimeout(() => wake(run), 0);
+      });
+    }
     const liveSnapshot = (run: string, instance: string) =>
       engine.snapshot(run)?.find((s) => s.instance === instance);
 
@@ -387,7 +465,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       return next;
     };
 
-    engine.bus.on("instance.started", async ({ run, pinned, agents, ...rest }) => {
+    on("instance.started", async ({ run, pinned, agents, ...rest }) => {
       await record(run, { type: "start", ...rest });
       if (rest.instance !== "root") return;
       const state = recording(run);
@@ -405,7 +483,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       };
       await commit(run, "start");
     });
-    engine.bus.on("data.written", async (event) => {
+    on("data.written", async (event) => {
       const { run, instance, path, content, shared } = event;
       const stamp = await record(run, {
         type: "write",
@@ -423,109 +501,106 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         state.dirty.add(dataPath(instance, path));
       }
     });
-    engine.bus.on("data.edited", async ({ run, ...rest }) => {
+    on("data.edited", async ({ run, ...rest }) => {
       await record(run, { type: "edit", ...rest });
       const state = recording(run);
       state.changed.add(rest.instance);
       await commit(run, `${rest.instance} edited by ${rest.actor.kind}:${rest.actor.id}`);
     });
-    engine.bus.on(
-      "state.data",
-      async ({ run, instance, change, record: data, actor, action, by }) => {
-        const { state, visit } = data;
-        if (change === "shown" && data.type === "view") {
-          const actions = data.actions
-            ? Object.fromEntries(
-                Object.entries(data.actions).map(([name, a]) => [name, { label: a.label }]),
-              )
-            : undefined;
-          await record(run, {
-            type: "show",
-            instance,
-            state,
-            visit,
-            key: data.key,
-            blocks: data.blocks,
-            ...(actions ? { actions } : {}),
-          });
-        } else if (change === "opened" && data.type === "request") {
-          await record(run, { type: "request", instance, state, visit, request: data.request });
-        } else if (change === "answered" && data.type === "request") {
-          const { answer, answeredBy, answeredAt, uploadedBy } = data.request;
-          await record(run, {
-            type: "answer",
-            instance,
-            state,
-            visit,
-            id: data.key,
-            answer: answer as AnswerWrite,
-            actor: (actor ?? answeredBy) as Actor,
-            ...(by ? { by } : {}),
-            at: answeredAt as number,
-            ...(uploadedBy ? { uploadedBy } : {}),
-          });
-        } else if ((change === "expired" || change === "withdrawn") && data.type === "request") {
-          await record(run, {
-            type: "close",
-            instance,
-            state,
-            visit,
-            id: data.key,
-            status: change,
-          });
-        } else if (change === "ran" && data.type === "view" && action) {
-          const ran = data.actions?.[action]?.run;
-          if (!ran) return;
-          await record(run, {
-            type: "action",
-            instance,
-            state,
-            visit,
-            key: data.key,
-            name: action,
-            input: ran.input,
-            actor: ran.actor,
-            at: ran.at,
-          });
-        }
-        const rec = recording(run);
-        rec.changed.add(instance);
-        // A files answer's uploads were moved into the instance's inputs: committed with it.
-        const files =
-          change === "answered" && data.type === "request" && data.request.kind === "files"
-            ? ((data.request.answer?.action === "accept"
-                ? data.request.answer.value.files
-                : undefined) as FileReference[] | undefined)
-            : undefined;
-        for (const f of files ?? []) {
-          const parsed = parseRunUri(f.uri);
-          if (parsed) rec.dirty.add(runUriPath(parsed));
-        }
-        if (files?.length) {
-          await commit(run, `answered ${data.state}/${data.key}`);
-          return;
-        }
-        // A file block names a committed file: what it shows is committed before it is published.
-        if (
-          change === "shown" &&
-          data.type === "view" &&
-          data.blocks.some((b) => b.kind === "file")
-        ) {
-          await commit(run, `shown ${data.state}/${data.key}`);
-          return;
-        }
-        // The run starts or stops waiting for someone: a checkpoint now, and the run index
-        // follows it (asks no longer commit).
-        if (waitingOf(engine.snapshot(run) ?? []) !== rec.waiting) await checkpoint(run, true);
-      },
-    );
-    engine.bus.on("agent.call", async ({ run, instance, state, visit, record: call }) => {
+    on("state.data", async ({ run, instance, change, record: data, actor, action, by }) => {
+      const { state, visit } = data;
+      if (change === "shown" && data.type === "view") {
+        const actions = data.actions
+          ? Object.fromEntries(
+              Object.entries(data.actions).map(([name, a]) => [name, { label: a.label }]),
+            )
+          : undefined;
+        await record(run, {
+          type: "show",
+          instance,
+          state,
+          visit,
+          key: data.key,
+          blocks: data.blocks,
+          ...(actions ? { actions } : {}),
+        });
+      } else if (change === "opened" && data.type === "request") {
+        await record(run, { type: "request", instance, state, visit, request: data.request });
+      } else if (change === "answered" && data.type === "request") {
+        const { answer, answeredBy, answeredAt, uploadedBy } = data.request;
+        await record(run, {
+          type: "answer",
+          instance,
+          state,
+          visit,
+          id: data.key,
+          answer: answer as AnswerWrite,
+          actor: (actor ?? answeredBy) as Actor,
+          ...(by ? { by } : {}),
+          at: answeredAt as number,
+          ...(uploadedBy ? { uploadedBy } : {}),
+        });
+      } else if ((change === "expired" || change === "withdrawn") && data.type === "request") {
+        await record(run, {
+          type: "close",
+          instance,
+          state,
+          visit,
+          id: data.key,
+          status: change,
+        });
+      } else if (change === "ran" && data.type === "view" && action) {
+        const ran = data.actions?.[action]?.run;
+        if (!ran) return;
+        await record(run, {
+          type: "action",
+          instance,
+          state,
+          visit,
+          key: data.key,
+          name: action,
+          input: ran.input,
+          actor: ran.actor,
+          at: ran.at,
+        });
+      }
+      const rec = recording(run);
+      rec.changed.add(instance);
+      // A files answer's uploads were moved into the instance's inputs: committed with it.
+      const files =
+        change === "answered" && data.type === "request" && data.request.kind === "files"
+          ? ((data.request.answer?.action === "accept"
+              ? data.request.answer.value.files
+              : undefined) as FileReference[] | undefined)
+          : undefined;
+      for (const f of files ?? []) {
+        const parsed = parseRunUri(f.uri);
+        if (parsed) rec.dirty.add(runUriPath(parsed));
+      }
+      if (files?.length) {
+        await commit(run, `answered ${data.state}/${data.key}`);
+        return;
+      }
+      // A file block names a committed file: what it shows is committed before it is published.
+      if (
+        change === "shown" &&
+        data.type === "view" &&
+        data.blocks.some((b) => b.kind === "file")
+      ) {
+        await commit(run, `shown ${data.state}/${data.key}`);
+        return;
+      }
+      // The run starts or stops waiting for someone: a checkpoint now, and the run index
+      // follows it (asks no longer commit).
+      if (waitingOf(engine.snapshot(run) ?? []) !== rec.waiting) await checkpoint(run, true);
+    });
+    on("agent.call", async ({ run, instance, state, visit, record: call }) => {
       await record(run, { type: "agent", instance, state, visit, ...call });
     });
-    engine.bus.on("outputs.read", async ({ run, instance, ...baseline }) => {
+    on("outputs.read", async ({ run, instance, ...baseline }) => {
       await record(run, outputsEntry(instance, baseline));
     });
-    engine.bus.on("step", async ({ run, ...rest }) => {
+    on("step", async ({ run, ...rest }) => {
       await record(run, { type: "step", ...rest });
       // Every leaf entry is a checkpoint; a run commit once the log timeout passed. Awaited: the
       // visits it entered start only once it is written.
@@ -535,15 +610,15 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         await checkpoint(run);
       }
     });
-    engine.bus.on("instance.cancel", async ({ run, ...rest }) => {
+    on("instance.cancel", async ({ run, ...rest }) => {
       await record(run, { type: "cancel", ...rest });
       await commit(run, `${rest.instance} cancel`);
     });
-    engine.bus.on("run.terminated", async ({ run, ...rest }) => {
+    on("run.terminated", async ({ run, ...rest }) => {
       await record(run, { type: "terminate", instance: "root", ...rest });
       await commit(run, "terminate");
     });
-    engine.bus.on("instance.ended", async ({ run, ...rest }) => {
+    on("instance.ended", async ({ run, ...rest }) => {
       await record(run, { type: "end", ...rest });
       const state = recording(run);
       if (rest.instance === "root" && state.record) {
@@ -551,12 +626,13 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         state.record.endedAt = clock.now();
       }
       await commit(run, `${rest.instance} ${rest.status}`);
-      // Recording stops once no instance runs (children may outlive the root; a child waiting
-      // its turn, with no states entered yet, does not count).
-      const running = (engine.snapshot(run) ?? []).some(
-        (s) => s.status === "running" && s.machine.path.length > 0,
-      );
-      if (!running) recordings.delete(run);
+      // Recording stops once the engine let go of the run (every instance ended: children may
+      // outlive the root) and no entry of it is being written (two ends may come at once).
+      setTimeout(() => {
+        if (!engine.handle(run) && !busy.has(run) && recordings.get(run) === state) {
+          recordings.delete(run);
+        }
+      }, 0);
     });
   };
 
@@ -1045,6 +1121,40 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     });
   }
 
+  async function settled(run: string): Promise<void> {
+    const engine = attached;
+    if (!engine) throw new Error("this history is not plugged into an engine");
+    for (;;) {
+      let woken: () => void = () => {};
+      const next = new Promise<void>((resolve) => {
+        woken = resolve;
+      });
+      const set = watchers.get(run) ?? new Set();
+      set.add(woken);
+      watchers.set(run, set);
+      const handle = engine.handle(run);
+      const offHeld = handle?.control.onHeld(() => wake(run));
+      // What the history is writing for the run, then a turn for anything it set off.
+      let queue: Promise<unknown> | undefined;
+      while (recordings.get(run)?.queue !== queue) {
+        queue = recordings.get(run)?.queue;
+        await queue;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const live = engine.snapshot(run);
+      const held = (handle?.control.held.length ?? 0) > 0;
+      const rec = recordings.get(run);
+      const quiet = !busy.has(run) && (rec === undefined || rec.queue === queue);
+      if (quiet && (!live || held || live.every((s) => waits(s, live)))) {
+        offHeld?.();
+        watchers.get(run)?.delete(woken);
+        return;
+      }
+      await next;
+      offHeld?.();
+    }
+  }
+
   async function runs(query: RunQuery = {}): Promise<RunIndexEntry[]> {
     const found: RunIndexEntry[] = [];
     for (const id of await listIndexedRuns(runStore.files)) {
@@ -1071,6 +1181,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     entries: (run, instance, since, readOptions) => log.entries(run, instance, since, readOptions),
     restore,
     resume,
+    settled,
     runs,
     openFile,
   };
