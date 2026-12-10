@@ -1,0 +1,112 @@
+// The portable adapters of the required ports: they run on every runtime.
+import { bundleFiles, loadBundle, type ProcessBundle } from "../definitions/index.ts";
+import type {
+  AccessPolicy,
+  Actor,
+  Clock,
+  LoadedProcess,
+  ProcessLoader,
+  ProcessModule,
+  RunFiles,
+  RunStore,
+} from "./ports.ts";
+
+/** A clock that moves only when told to: tests and engine scenarios. */
+export type ManualClock = Clock & {
+  /** Moves the time forward by `ms`, firing the alarm when it comes due. */
+  advance(ms: number): void;
+  /** Sets the time (never backwards), firing the alarm when it comes due. */
+  set(time: number): void;
+  /** The armed alarm, if any. */
+  readonly alarm: number | undefined;
+};
+
+export function manualClock(start = 0): ManualClock {
+  let time = start;
+  let alarm: number | undefined;
+  const handlers = new Set<() => void>();
+  const set = (next: number) => {
+    time = Math.max(time, next);
+    if (alarm !== undefined && alarm <= time) {
+      alarm = undefined;
+      for (const handler of [...handlers]) handler();
+    }
+  };
+  return {
+    now: () => time,
+    setAlarm(at) {
+      alarm = at;
+      if (at !== undefined) set(time);
+    },
+    onAlarm(handler) {
+      handlers.add(handler);
+      return () => handlers.delete(handler);
+    },
+    advance: (ms) => set(time + ms),
+    set,
+    get alarm() {
+      return alarm;
+    },
+  };
+}
+
+/**
+ * The access policy of standalone use: `user` may do everything, nobody else anything. There is
+ * no silent default: a host selects it explicitly.
+ */
+export function singleUserPolicy(
+  user: Actor = { kind: "person", id: "user" },
+): AccessPolicy & { user: Actor } {
+  const isUser = (actor: Actor) => actor.kind === user.kind && actor.id === user.id;
+  return { user, can: (actor) => isUser(actor), hasRole: (actor) => isUser(actor) };
+}
+
+/** Where an {@link importLoader} finds a bundle: as built, or as its stored files. */
+export type BundleSource = (
+  hash: string,
+) => Promise<ProcessBundle | Record<string, string> | undefined>;
+
+/** Turns a bundle's module text into a module through `import()` of a `data:` URL. */
+async function importModule(code: string): Promise<ProcessModule> {
+  const url = `data:text/javascript;charset=utf-8,${encodeURIComponent(code)}`;
+  const module = (await import(/* @vite-ignore */ url)) as Partial<ProcessModule>;
+  return {
+    triggers: module.triggers ?? {},
+    handlers: module.handlers ?? {},
+    scripted: module.scripted ?? {},
+  };
+}
+
+/**
+ * The process loader of Node and the browser: finds the bundle by hash, checks it (`loadBundle`:
+ * known format, chart, hash) and imports its module. Loaded processes are cached by hash.
+ */
+export function importLoader(source: BundleSource): ProcessLoader {
+  const cache = new Map<string, Promise<LoadedProcess>>();
+  const load = async (hash: string): Promise<LoadedProcess> => {
+    const found = await source(hash);
+    if (!found) throw new Error(`no process bundle ${hash}`);
+    const files =
+      "manifest" in found && typeof found.manifest === "object"
+        ? bundleFiles(found as ProcessBundle)
+        : (found as Record<string, string>);
+    const bundle = await loadBundle(files, { hash });
+    return { bundle, module: await importModule(bundle.module) };
+  };
+  return {
+    load(hash) {
+      let loaded = cache.get(hash);
+      if (!loaded) {
+        loaded = load(hash);
+        loaded.catch(() => cache.delete(hash));
+        cache.set(hash, loaded);
+      }
+      return loaded;
+    },
+  };
+}
+
+/** The run store over any FilesApi: Node's, OPFS, or the in-memory one in tests. */
+export function filesRunStore(files: RunFiles): RunStore {
+  return { files };
+}

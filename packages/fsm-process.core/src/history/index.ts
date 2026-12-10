@@ -1,3 +1,6 @@
 // History: the run history, log streams, restore, replay, alternatives and migration.
-// Filled by later tickets of the spec statewalker/statewalker-root#650; see modules.json for what it may import.
-export {};
+// See modules.json for what it may import.
+export type * from "./entries.ts";
+export { createHistory, type History } from "./history.ts";
+export { HistoryLog, type LogOptions, type LogWriter, logFolder, type ReadOptions } from "./log.ts";
+export { createStamper, isStamp, stampTime } from "./stamps.ts";

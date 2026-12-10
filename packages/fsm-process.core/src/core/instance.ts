@@ -1,0 +1,372 @@
+// One instance: a process's chart running on @statewalker/fsm. Entering a state starts a visit:
+// its handlers (every layer's export named after the state), then, for a leaf, its trigger. A
+// visit runs detached from the machine, so a long handler never blocks a commit. Proposals go to
+// the gate; the gate commits them here, one at a time, after the step checks.
+import { FsmProcess, type FsmState, isStateTransitionEnabled } from "@statewalker/fsm";
+import type { ChartEvent, DataSpecs, ProcessState } from "../definitions/index.ts";
+import type { Cleanup, Proposal, StateContext, StateFiles, StateInfo, Trigger } from "./context.ts";
+import type { Gate, PendingProposal } from "./gate.ts";
+import type { Actor, LoadedProcess, RunFiles } from "./ports.ts";
+
+/** The engine event a failed step check commits; a chart routes it like any event. */
+export const FAILED = "failed";
+
+export type StepCheck = "inputs" | "outputs" | "events" | "error";
+
+/** A committed step, as the instance reports it to its run. */
+export type CommittedStep = {
+  event: string;
+  facts?: Record<string, unknown>;
+  source: "trigger" | "check" | "forced";
+  from: string[];
+  to: string[];
+  actor?: Actor;
+};
+
+export type InstanceEnd = { status: "completed" | "failed"; event: string };
+
+export type InstanceOptions = {
+  run: string;
+  /** The instance path: `root` for the root instance. */
+  id: string;
+  process: LoadedProcess;
+  variables: Record<string, unknown>;
+  files: RunFiles;
+  gate: Gate;
+  /** The layers whose handlers run, in order; all of the bundle's when absent. */
+  layers?: string[];
+  now(): number;
+  log(state: string[], message: string, data?: Record<string, unknown>): void;
+  /** Called for each commit, awaited before the next one. */
+  onStep(step: CommittedStep): Promise<void>;
+  onEnd(end: InstanceEnd): Promise<void>;
+};
+
+type Visit = {
+  info: StateInfo;
+  number: number;
+  active: boolean;
+  committed: boolean;
+  controller: AbortController;
+  cleanups: Cleanup[];
+  /** Declared outputs as they were on entry, to check they changed. */
+  outputsOnEntry?: Promise<Map<string, string | undefined>>;
+  /** The configs from the root down to this state. */
+  chain: ProcessState[];
+};
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+function dataPath(path: string): string {
+  if (!path || path.startsWith("/") || path.includes("\\") || path.split("/").includes("..")) {
+    throw new Error(`"${path}" is not a path inside the instance's files`);
+  }
+  return path;
+}
+
+/** The instance's own files: `/<run>/<instance>/data/<path>` in the run store. */
+function instanceFiles(files: RunFiles, base: string): StateFiles {
+  const full = (path: string) => `${base}/${dataPath(path)}`;
+  return {
+    async read(path) {
+      const target = full(path);
+      if (!(await files.exists(target))) return undefined;
+      let text = "";
+      for await (const bytes of files.read(target)) text += decoder.decode(bytes, { stream: true });
+      return text + decoder.decode();
+    },
+    write: (path, content) => files.write(full(path), [encoder.encode(content)]),
+    exists: (path) => files.exists(full(path)),
+    remove: (path) => files.remove(full(path)),
+  };
+}
+
+/** The state `key` resolves to from `chain`: the nearest definition, as @statewalker/fsm does. */
+function resolveState(chain: ProcessState[], key: string): ProcessState {
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const found = chain[i].states?.find((s) => s.key === key);
+    if (found) return found;
+  }
+  return { key };
+}
+
+const isLeaf = (config: ProcessState) => !config.states?.length && !config.transitions?.length;
+
+function toProposal(value: string | Proposal): Proposal {
+  return typeof value === "string" ? { event: value } : value;
+}
+
+function isIterable(value: unknown): value is AsyncIterable<unknown> | Iterable<unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (Symbol.asyncIterator in value || (Symbol.iterator in value && "next" in value))
+  );
+}
+
+export class Instance {
+  readonly id: string;
+  private readonly options: InstanceOptions;
+  private readonly fsm: FsmProcess;
+  private readonly files: StateFiles;
+  private readonly chains = new WeakMap<FsmState, ProcessState[]>();
+  private readonly visits = new Map<FsmState, Visit>();
+  private readonly counts = new Map<string, number>();
+  private ended = false;
+
+  constructor(options: InstanceOptions) {
+    this.options = options;
+    this.id = options.id;
+    this.files = instanceFiles(options.files, `/${options.run}/${options.id}/data`);
+    const chart = options.process.bundle.chart;
+    this.fsm = new FsmProcess(chart);
+    this.fsm.onStateCreate((state) => {
+      const parentChain = state.parent ? this.chains.get(state.parent) : undefined;
+      const config = parentChain ? resolveState(parentChain, state.key) : chart;
+      const chain = [...(parentChain ?? []), config];
+      this.chains.set(state, chain);
+      state.onEnter(() => this.enter(state, chain));
+      state.onExit(() => this.exit(state));
+    });
+  }
+
+  get isEnded(): boolean {
+    return this.ended;
+  }
+
+  /** The keys of the active states, from the root down; empty once the instance ended. */
+  activePath(): string[] {
+    const path: string[] = [];
+    for (let s: FsmState | undefined = this.fsm.state; s; s = s.parent) path.unshift(s.key);
+    return path;
+  }
+
+  /** Enters the chart's initial states. */
+  async start(): Promise<void> {
+    const alive = await this.fsm.dispatch("");
+    await this.fsm.whenIdle();
+    if (!alive) await this.end("");
+  }
+
+  /** Whether a pending proposal may still commit: its visit is the active one and uncommitted. */
+  isLive(pending: PendingProposal): boolean {
+    if (this.ended) return false;
+    const visit = pending.visit as Visit | undefined;
+    return !visit || (visit.active && !visit.committed);
+  }
+
+  /** Commits a proposal through the step checks; called by the gate, one at a time. */
+  async commit(pending: PendingProposal): Promise<boolean> {
+    await this.fsm.whenIdle();
+    if (!this.isLive(pending)) return false;
+    const visit = pending.visit as Visit | undefined;
+    let { event, facts } = pending;
+    let source = pending.source;
+    if (source === "trigger" && visit && event !== FAILED) {
+      const problem = this.checkEvent(visit, event) ?? (await this.checkOutputs(visit));
+      if (problem) {
+        facts = { ...problem, proposed: event };
+        event = FAILED;
+        source = "check";
+      }
+    }
+    if (visit) visit.committed = true;
+    const from = this.activePath();
+    const alive = await this.fsm.dispatch(event);
+    await this.fsm.whenIdle();
+    await this.options.onStep({
+      event,
+      ...(facts ? { facts } : {}),
+      source,
+      from,
+      to: this.activePath(),
+      ...(pending.actor ? { actor: pending.actor } : {}),
+    });
+    if (!alive) await this.end(event);
+    return true;
+  }
+
+  private async end(event: string) {
+    if (this.ended) return;
+    this.ended = true;
+    await this.options.onEnd({ status: event === FAILED ? "failed" : "completed", event });
+  }
+
+  private stateInfo(state: FsmState, chain: ProcessState[]): StateInfo {
+    const config = chain[chain.length - 1];
+    return {
+      key: state.key,
+      path: chain.map((c) => c.key),
+      ...(config.description ? { description: config.description } : {}),
+      ...(config.outcome ? { outcome: config.outcome } : {}),
+      ...(config.inputs ? { inputs: config.inputs } : {}),
+      ...(config.outputs ? { outputs: config.outputs } : {}),
+      events: (config.events ?? {}) as Record<string, ChartEvent>,
+      isLeaf: isLeaf(config),
+    };
+  }
+
+  private enter(state: FsmState, chain: ProcessState[]) {
+    const info = this.stateInfo(state, chain);
+    const number = (this.counts.get(info.key) ?? 0) + 1;
+    this.counts.set(info.key, number);
+    const visit: Visit = {
+      info,
+      number,
+      active: true,
+      committed: false,
+      controller: new AbortController(),
+      cleanups: [],
+      chain,
+    };
+    this.visits.set(state, visit);
+    // Detached: the machine settles on the leaf while the visit works.
+    void this.runVisit(visit);
+  }
+
+  private async exit(state: FsmState) {
+    const visit = this.visits.get(state);
+    if (!visit) return;
+    this.visits.delete(state);
+    visit.active = false;
+    visit.controller.abort();
+    for (const cleanup of visit.cleanups.reverse()) {
+      try {
+        await cleanup();
+      } catch (error) {
+        this.options.log(visit.info.path, "a cleanup failed", { error: String(error) });
+      }
+    }
+  }
+
+  private context(visit: Visit): StateContext {
+    return {
+      state: visit.info,
+      visit: visit.number,
+      files: this.files,
+      variables: this.options.variables,
+      signal: visit.controller.signal,
+      propose: (proposal) => this.propose(visit, toProposal(proposal), "trigger"),
+      log: (message, data) => this.options.log(visit.info.path, message, data),
+      now: () => this.options.now(),
+    };
+  }
+
+  private propose(visit: Visit, proposal: Proposal, source: "trigger" | "check") {
+    this.options.gate.propose(this, {
+      event: proposal.event,
+      ...(proposal.facts ? { facts: proposal.facts } : {}),
+      source,
+      visit,
+    });
+  }
+
+  private fail(visit: Visit, check: StepCheck, message: string) {
+    if (visit.active) this.propose(visit, { event: FAILED, facts: { check, message } }, "check");
+  }
+
+  private async runVisit(visit: Visit) {
+    const ctx = this.context(visit);
+    if (visit.info.isLeaf) {
+      const missing = await this.missingInputs(visit.info.inputs);
+      if (missing.length) {
+        return this.fail(visit, "inputs", `missing required inputs: ${missing.join(", ")}`);
+      }
+      visit.outputsOnEntry = this.readOutputs(visit.info.outputs);
+      await visit.outputsOnEntry;
+    }
+    const { handlers, triggers } = this.options.process.module;
+    const layers = this.options.layers ?? Object.keys(handlers);
+    try {
+      for (const layer of layers) {
+        if (!visit.active) return;
+        const handler = handlers[layer]?.[visit.info.key];
+        if (!handler) continue;
+        const cleanup = await handler(ctx);
+        if (typeof cleanup === "function") {
+          if (visit.active) visit.cleanups.push(cleanup);
+          else await cleanup();
+        }
+      }
+    } catch (error) {
+      return this.fail(visit, "error", `a handler failed: ${(error as Error)?.message ?? error}`);
+    }
+    if (!visit.info.isLeaf || !visit.active) return;
+    const trigger = triggers[visit.info.key] as Trigger | undefined;
+    if (!trigger) return;
+    try {
+      const result = trigger(ctx);
+      if (isIterable(result)) {
+        for await (const value of result as AsyncIterable<string | Proposal>) {
+          if (!visit.active) break;
+          this.propose(visit, toProposal(value), "trigger");
+        }
+      } else {
+        const value = await result;
+        if (value && visit.active) this.propose(visit, toProposal(value), "trigger");
+      }
+    } catch (error) {
+      if (visit.active) {
+        this.fail(visit, "error", `the trigger failed: ${(error as Error)?.message ?? error}`);
+      }
+    }
+  }
+
+  private async missingInputs(inputs: DataSpecs | undefined): Promise<string[]> {
+    const missing: string[] = [];
+    for (const f of inputs?.files ?? []) {
+      if (f.required && !(await this.files.exists(f.path))) missing.push(f.path);
+    }
+    for (const v of inputs?.variables ?? []) {
+      if (v.required && this.options.variables[v.name] === undefined) missing.push(v.name);
+    }
+    return missing;
+  }
+
+  /** The current value of each declared output: file text, or a variable's JSON. */
+  private async readOutputs(outputs: DataSpecs | undefined) {
+    const values = new Map<string, string | undefined>();
+    for (const f of outputs?.files ?? []) {
+      if (f.required === false) continue;
+      values.set(`file:${f.path}`, await this.files.read(f.path));
+    }
+    for (const v of outputs?.variables ?? []) {
+      if (v.required === false) continue;
+      const value = this.options.variables[v.name];
+      values.set(`variable:${v.name}`, value === undefined ? undefined : JSON.stringify(value));
+    }
+    return values;
+  }
+
+  /** A failed check when `event` is not declared on the path or leads nowhere. */
+  private checkEvent(visit: Visit, event: string) {
+    const declared = visit.chain.some((c) => c.events && event in c.events);
+    if (!declared) {
+      return {
+        check: "events" as StepCheck,
+        message: `"${event}" is not declared by ${visit.info.key} or its ancestors`,
+      };
+    }
+    if (!isStateTransitionEnabled(this.fsm, event)) {
+      return {
+        check: "events" as StepCheck,
+        message: `no transition takes "${event}" from ${visit.info.key}`,
+      };
+    }
+    return undefined;
+  }
+
+  /** A failed check when a declared output did not change during the visit. */
+  private async checkOutputs(visit: Visit) {
+    if (!visit.outputsOnEntry) return undefined;
+    const before = await visit.outputsOnEntry;
+    const after = await this.readOutputs(visit.info.outputs);
+    const unchanged = [...before.keys()].filter((k) => before.get(k) === after.get(k));
+    if (!unchanged.length) return undefined;
+    return {
+      check: "outputs" as StepCheck,
+      message: `declared outputs did not change: ${unchanged.map((k) => k.replace(/^\w+:/, "")).join(", ")}`,
+    };
+  }
+}

@@ -1,0 +1,331 @@
+// Engine scenarios: a process library, the acts of a client and the results expected (history
+// entries, run status). They run with a manual clock and the host's run store.
+import {
+  type Actor,
+  createEngine,
+  type Engine,
+  importLoader,
+  manualClock,
+  singleUserPolicy,
+} from "../core/index.ts";
+import { buildLibrary, type ProcessBundle } from "../definitions/index.ts";
+import { createHistory, type History, type HistoryEntry } from "../history/index.ts";
+import type { Scenario, ScenarioHost } from "./index.ts";
+import { check, json } from "./util.ts";
+
+const START = Date.UTC(2026, 0, 1);
+const user: Actor = { kind: "person", id: "author" };
+
+type Setup = {
+  engine: Engine;
+  history: History;
+  clock: ReturnType<typeof manualClock>;
+  /** The definition hash of each process, by name. */
+  hashes: Map<string, string>;
+};
+
+/** Builds `files`, and creates an engine over the host's run store with a manual clock. */
+async function setup(host: ScenarioHost, files: Record<string, string>): Promise<Setup> {
+  const built = await buildLibrary(files, { bundler: host.bundler });
+  check(built.valid, `the library must build: ${json(built.issues)}`);
+  const byHash = new Map<string, ProcessBundle>(built.bundles.map((b) => [b.manifest.hash, b]));
+  const hashes = new Map(built.bundles.map((b) => [b.manifest.name, b.manifest.hash]));
+  const runStore = await host.runStore();
+  const clock = manualClock(START);
+  const history = createHistory(runStore);
+  const engine = createEngine({
+    runStore,
+    clock,
+    loader: importLoader(async (hash) => byHash.get(hash)),
+    policy: singleUserPolicy(user),
+    extensions: [history.extension],
+  });
+  return { engine, history, clock, hashes };
+}
+
+/** The entries of an instance without their stamps, which depend on the clock. */
+async function readEntries(history: History, run: string, instance = "root") {
+  const out: Array<Record<string, unknown>> = [];
+  for await (const entry of history.entries(run, instance)) {
+    const { stamp: _stamp, ...rest } = entry as HistoryEntry & Record<string, unknown>;
+    out.push(rest);
+  }
+  return out;
+}
+
+function checkEntries(actual: unknown[], expected: unknown[]) {
+  check(
+    json(actual) === json(expected),
+    `history entries:\n${json(actual)}\nexpected:\n${json(expected)}`,
+  );
+}
+
+const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+/** A linear process: Draft writes draft.md, Review proposes with facts. */
+function linearLibrary(): Record<string, string> {
+  return {
+    "Linear/process.json": file({ name: "Linear", version: 1, description: "Draft, then review." }),
+    "Linear/process.fsm.json": file({
+      key: "Linear",
+      description: "Draft a text, then review it.",
+      outcome: "A reviewed draft.",
+      transitions: [
+        ["", "*", "Draft"],
+        ["Draft", "drafted", "Review"],
+        ["Review", "reviewed", ""],
+      ],
+      states: [
+        {
+          key: "Draft",
+          description: "Write the draft.",
+          outcome: "draft.md is written.",
+          outputs: { files: [{ path: "draft.md", description: "The draft." }] },
+          events: { drafted: "The draft is written." },
+        },
+        {
+          key: "Review",
+          description: "Review the draft.",
+          outcome: "The draft is reviewed.",
+          inputs: { files: [{ path: "draft.md", required: true }] },
+          events: { reviewed: "The draft was read." },
+        },
+      ],
+    }),
+    "Linear/handlers/actions/draft.ts": [
+      `export async function Draft(ctx: any) {`,
+      `  await ctx.files.write("draft.md", "# Draft\\n\\nfour words of text\\n");`,
+      `}`,
+      ``,
+    ].join("\n"),
+    "Linear/triggers/draft.ts": [
+      `export async function* Draft(ctx: any) {`,
+      `  if (await ctx.files.exists("draft.md")) yield "drafted";`,
+      `}`,
+      ``,
+    ].join("\n"),
+    "Linear/triggers/review.ts": [
+      `export async function Review(ctx: any) {`,
+      `  const text = (await ctx.files.read("draft.md")) ?? "";`,
+      `  ctx.propose({ event: "reviewed", facts: { lines: text.trim().split("\\n").length } });`,
+      `}`,
+      ``,
+    ].join("\n"),
+  };
+}
+
+/** A branching process: Decide approves or rejects by the `amount` parameter. */
+function branchingLibrary(): Record<string, string> {
+  return {
+    "Branch/process.json": file({
+      name: "Branch",
+      version: 1,
+      description: "Approve small amounts, reject large ones.",
+      parameters: {
+        type: "object",
+        properties: { amount: { type: "number" } },
+        required: ["amount"],
+      },
+    }),
+    "Branch/process.fsm.json": file({
+      key: "Branch",
+      description: "Decide on an amount.",
+      outcome: "The amount is approved or rejected.",
+      transitions: [
+        ["", "*", "Decide"],
+        ["Decide", "approve", "Approved"],
+        ["Decide", "reject", "Rejected"],
+        ["Approved", "done", ""],
+        ["Rejected", "done", ""],
+      ],
+      states: [
+        {
+          key: "Decide",
+          description: "Compare the amount with the limit.",
+          outcome: "A decision.",
+          inputs: { variables: [{ name: "amount", required: true }] },
+          events: { approve: "The amount is within the limit.", reject: "The amount is over it." },
+        },
+        {
+          key: "Approved",
+          description: "The amount is approved.",
+          outcome: "Done.",
+          events: { done: "Recorded." },
+        },
+        {
+          key: "Rejected",
+          description: "The amount is rejected.",
+          outcome: "Done.",
+          events: { done: "Recorded." },
+        },
+      ],
+    }),
+    "Branch/triggers/decide.ts": [
+      `export function* Decide(ctx: any) {`,
+      `  const amount = ctx.variables.amount as number;`,
+      `  yield amount <= 100 ? { event: "approve", facts: { amount } } : { event: "reject", facts: { amount } };`,
+      `}`,
+      `export function* Approved() {`,
+      `  yield "done";`,
+      `}`,
+      `export function* Rejected() {`,
+      `  yield "done";`,
+      `}`,
+      ``,
+    ].join("\n"),
+  };
+}
+
+/**
+ * A process whose Work leaf proposes an event it does not declare; the failed step check is
+ * routed by the chart to its Failed state, which ends the instance as failed.
+ */
+function failingLibrary(): Record<string, string> {
+  return {
+    "Failing/process.json": file({ name: "Failing", version: 1, description: "Fails a check." }),
+    "Failing/process.fsm.json": file({
+      key: "Failing",
+      description: "Work, and fail on a bad proposal.",
+      outcome: "The work is done, or the failure is recorded.",
+      transitions: [
+        ["", "*", "Work"],
+        ["Work", "done", ""],
+        ["*", "failed", "Failed"],
+        ["Failed", "failed", ""],
+      ],
+      states: [
+        {
+          key: "Work",
+          description: "Do the work.",
+          outcome: "The work is done.",
+          events: { done: "The work is done." },
+        },
+        {
+          key: "Failed",
+          description: "Record the failure.",
+          outcome: "The failure is recorded.",
+          outputs: { variables: [{ name: "failure", description: "What failed." }] },
+          events: { failed: "The failure is recorded." },
+        },
+      ],
+    }),
+    "Failing/triggers/work.ts": [
+      `export async function Work(ctx: any) {`,
+      `  // "finished" is not declared: P2 cannot see it, the step check at commit does.`,
+      `  const name = ["fin", "ished"].join("");`,
+      `  ctx.propose(name);`,
+      `}`,
+      `export async function* Failed(ctx: any) {`,
+      `  ctx.variables.failure = { state: "Work" };`,
+      `  yield "failed";`,
+      `}`,
+      ``,
+    ].join("\n"),
+  };
+}
+
+export const engineScenarios: Scenario[] = [
+  {
+    name: "engine: a linear process runs to its end, every step a history entry",
+    async run(host) {
+      const { engine, history, hashes } = await setup(host, linearLibrary());
+      const hash = hashes.get("Linear") as string;
+      const run = await engine.start({ process: hash, actor: user });
+      const end = await run.finished;
+      check(end.status === "completed", `the run must complete: ${json(end)}`);
+      checkEntries(await readEntries(history, run.id), [
+        {
+          type: "start",
+          instance: "root",
+          process: "Linear",
+          hash,
+          variables: {},
+          actor: user,
+        },
+        {
+          type: "step",
+          instance: "root",
+          step: 1,
+          event: "drafted",
+          source: "trigger",
+          from: ["Linear", "Draft"],
+          to: ["Linear", "Review"],
+        },
+        {
+          type: "step",
+          instance: "root",
+          step: 2,
+          event: "reviewed",
+          facts: { lines: 3 },
+          source: "trigger",
+          from: ["Linear", "Review"],
+          to: [],
+        },
+        { type: "end", instance: "root", status: "completed", event: "reviewed" },
+      ]);
+    },
+  },
+  {
+    name: "engine: a branching process takes the branch its trigger chooses",
+    async run(host) {
+      const { engine, history, hashes } = await setup(host, branchingLibrary());
+      const hash = hashes.get("Branch") as string;
+      for (const [amount, branch] of [
+        [50, "Approved"],
+        [500, "Rejected"],
+      ] as const) {
+        const run = await engine.start({ process: hash, actor: user, parameters: { amount } });
+        const end = await run.finished;
+        check(end.status === "completed", `amount ${amount}: the run must complete`);
+        const steps = (await readEntries(history, run.id)).filter((e) => e.type === "step");
+        checkEntries(
+          steps.map((e) => [e.event, e.to]),
+          [
+            [branch === "Approved" ? "approve" : "reject", ["Branch", branch]],
+            ["done", []],
+          ],
+        );
+        check(
+          json(steps[0].facts) === json({ amount }),
+          `the facts are recorded: ${json(steps[0])}`,
+        );
+      }
+    },
+  },
+  {
+    name: "engine: a failed step check is routed to the failure state and the run ends failed",
+    async run(host) {
+      const { engine, history, hashes } = await setup(host, failingLibrary());
+      const run = await engine.start({ process: hashes.get("Failing") as string, actor: user });
+      const end = await run.finished;
+      check(end.status === "failed", `the run must end failed: ${json(end)}`);
+      const entries = await readEntries(history, run.id);
+      checkEntries(entries.slice(1), [
+        {
+          type: "step",
+          instance: "root",
+          step: 1,
+          event: "failed",
+          facts: {
+            check: "events",
+            message: '"finished" is not declared by Work or its ancestors',
+            proposed: "finished",
+          },
+          source: "check",
+          from: ["Failing", "Work"],
+          to: ["Failing", "Failed"],
+        },
+        {
+          type: "step",
+          instance: "root",
+          step: 2,
+          event: "failed",
+          source: "trigger",
+          from: ["Failing", "Failed"],
+          to: [],
+        },
+        { type: "end", instance: "root", status: "failed", event: "failed" },
+      ]);
+    },
+  },
+];
