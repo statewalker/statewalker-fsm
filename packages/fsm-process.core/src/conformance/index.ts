@@ -23,6 +23,11 @@ export type ScenarioHost = {
    * against @a2ui/web_core's schemas; returns why it is wrong, or undefined. Optional.
    */
   checkFrame?(direction: "in" | "out", frame: unknown): string | undefined;
+  /**
+   * The size of scenarios about scale, as a fraction of their full size (default 1): the browser
+   * and workerd run them at 0.1, for correctness only. A scenario multiplies its counts by it.
+   */
+  scale?: number;
 };
 
 export type Scenario = {

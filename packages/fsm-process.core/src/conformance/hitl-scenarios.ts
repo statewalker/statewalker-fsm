@@ -103,8 +103,13 @@ async function connect(host: ScenarioHost, views: StateViews, run: string, actor
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+/**
+ * The id of the client's surface `key`, once its data model arrived too: a write before that
+ * carries no base version and is refused stale. Frames are separate tasks in browsers.
+ */
 async function surface(client: ClientStub, key: string) {
-  const find = () => client.surfaceIds().find((id) => id.endsWith(`/${key}`));
+  const find = () =>
+    client.surfaceIds().find((id) => id.endsWith(`/${key}`) && client.version(id) !== undefined);
   for (let i = 0; i < 400 && !find(); i++) await tick();
   const id = find();
   check(id, `the client shows the surface ${key}: ${json(client.surfaceIds())}`);
