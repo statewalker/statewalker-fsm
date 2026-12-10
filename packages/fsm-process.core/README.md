@@ -163,7 +163,7 @@ stored bytes on their own and are not read.
 | Job tasks and deliveries | `durable-object/job-runner.ts` | what a run object hands a runner and the runner posts back: `encodeMessage`, `decodeTask`, `decodeDelivery`, `deliveryOf`, `taskId` |
 | Trigger records | `core/trigger-records.ts` | an instance snapshot's and a history entry's `triggers`: `newRecord`, `copyRecord`, `storedRecords`, `readRecords`, `recordsKey` |
 | Form records | `core/forms.ts` | an instance snapshot's `stateData` (views with their actions and runs, requests with their answers and drafts) and the history entries that change it: `Forms` (synchronous: `open`, `offer`, `show`, `answer`, `draft`, `run`, `expire`, `withdraw`, `end`), `openRequest`, `encodeForms`, `decodeForms` |
-| Exit records (cleanups and transitions) | `core/exit-records.ts` | an instance snapshot's `cleanups` and a history `cleanup` entry's record: `newCleanup`, `copyCleanup`, `putCleanup`, `pendingCleanups`, `storedCleanups`, `readCleanup`, `readCleanups`; its `transition` and a history `transition` entry's record: `copyTransition`, `readTransition`, `exitsOf`, `pathOf` |
+| Exit records (cleanups and transitions) | `core/exit-records.ts` | an instance snapshot's `cleanups` and a history `cleanup` entry's record: `newCleanup`, `copyCleanup`, `putCleanup`, `pendingCleanups`, `storedCleanups`, `readCleanup`, `readCleanups`; its `transition` and a history `transition` entry's record: `copyTransition`, `readTransition`, `exitsOf`, `pathOf`, `isMove`, `moveTarget` |
 | Built-in cleanup kinds | `definitions/cleanup-kinds.ts` | `BUILT_IN_CLEANUPS` (`removeFolder`, `removeFile`), `BUILT_IN_CLEANUP_KINDS` |
 | Run records | `history/run-files.ts` | `run.json`, `snapshot.json`, run index entries: `readRunRecord`/`writeRunRecord`, `decodeRunRecord`, `decodeSnapshot`/`readSnapshot`/`writeSnapshot`, `readIndexEntry`/`writeIndexEntry`/`listIndexedRuns`, `indexEntryOf`, `isHistoryPath` |
 | Run checkpoint | `history/checkpoint.ts` | the working `run.json` and `snapshot.json`s of a run folder, the run at its last leaf entry: `writeCheckpoint` (snapshots, then `run.json`), `readCheckpoint` (a torn one is ignored), `uncommitted` (what the next run commit takes, rebuilt from the folder) |
@@ -381,7 +381,10 @@ the middle finishes the stored transition first: the machine is restored where i
 event dispatched again, the states already exited having no visit, so only the exit work not done
 yet runs; then the step is recorded as it would have been. A commit without exit work stores
 nothing: a run stopped before its step proposes it again. An unhandled cancel and a terminate
-**unwind** the same way, every active state, leaf first (`end`: `cancelled` or `terminated`).
+**unwind** the same way, every active state, leaf first (`end`: `cancelled` or `terminated`). A
+debugger's move (`run.control.move`) is stored the same way (`source: "moved"`, event `""`; its
+target is `moveTarget`: `from` without its exits, then its entries): a run reloaded during its
+exits finishes it at the target, and the step `moved` is recorded once.
 
 **Event bus.** `engine.bus` (typed `EngineEvents`: `instance.started`, `step`, `data.written`,
 `instance.ended`, `run.committed`, `proposal.dropped`, `log`, `state.data`, `state.data.removed`, `instance.cancel`, `run.terminated`, `cleanup`, `transition`) is the only extension point besides layers. `emit` awaits every

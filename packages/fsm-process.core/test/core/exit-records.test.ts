@@ -1,7 +1,7 @@
 // The exit records' owner (core/exit-records.ts): cleanup and transition records are copied with
 // their own fields only, and a malformed one read from a snapshot or an entry is an error.
 import { describe, expect, it } from "vitest";
-import { newCleanup, pendingCleanups } from "../../src/core/exit-records.ts";
+import { isMove, moveTarget, newCleanup, pendingCleanups } from "../../src/core/exit-records.ts";
 import {
   copyTransition,
   pathOf,
@@ -10,6 +10,7 @@ import {
   readCleanups,
   readTransition,
 } from "../../src/core/index.ts";
+import { moveOps } from "../../src/core/transition.ts";
 
 describe("cleanup records", () => {
   it("are made from a key, a kind and JSON params; anything else is refused", () => {
@@ -83,5 +84,54 @@ describe("transition records", () => {
     ]) {
       expect(() => readTransition(bad)).toThrow(/not a transition record/);
     }
+  });
+});
+
+describe("a debugger's move as a transition record (statewalker-fsm#151)", () => {
+  const move = (from: string[], path: string[]) => ({
+    event: "",
+    source: "moved" as const,
+    from,
+    ops: moveOps(from, path),
+    done: 0,
+  });
+
+  it("exits below the shared path, leaf first, and enters the target's states", () => {
+    expect(moveOps(["P", "A", "A1"], ["P", "B", "B1"])).toEqual([
+      { op: "exit", state: "A1" },
+      { op: "exit", state: "A" },
+      { op: "enter", state: "B" },
+      { op: "enter", state: "B1" },
+    ]);
+  });
+
+  it("restarts the leaf when moved onto the active path", () => {
+    expect(moveOps(["P", "A", "A1"], ["P", "A", "A1"])).toEqual([
+      { op: "exit", state: "A1" },
+      { op: "enter", state: "A1" },
+    ]);
+  });
+
+  it("gives its target from what it keeps and what it enters, at any point of its exits", () => {
+    for (const [from, path] of [
+      [
+        ["P", "A", "A1"],
+        ["P", "B", "B1"],
+      ],
+      [
+        ["P", "A", "A1"],
+        ["P", "A", "A2"],
+      ],
+      [
+        ["P", "A", "A1"],
+        ["P", "A", "A1"],
+      ],
+    ]) {
+      const t = move(from, path);
+      expect(isMove(t)).toBe(true);
+      expect(moveTarget(t)).toEqual(path);
+      expect(moveTarget(readTransition({ ...t, done: 1 }))).toEqual(path);
+    }
+    expect(isMove({ ...move(["P", "A"], ["P", "B"]), source: "forced" })).toBe(false);
   });
 });
