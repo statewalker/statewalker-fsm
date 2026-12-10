@@ -4,4 +4,5 @@
 
 export { type AlarmClock, alarmClock } from "./clock.ts";
 export { durableObjectRunLock } from "./lock.ts";
+export { mountedRunStore } from "./mounted.ts";
 export type * from "./types.ts";
