@@ -1,0 +1,416 @@
+// The `fsm-process` CLI: build, validate, start, answer, run and inspect processes on Node.
+// Every run lives in the home folder (`--home`, `.fsm-process` by default); `start` and `answer`
+// advance a run until it waits or ends, then stop; `run` is a local single-user host.
+import { resolve } from "node:path";
+import { createInterface } from "node:readline";
+import type { Readable } from "node:stream";
+import { parseArgs } from "node:util";
+import { clientText, surfaceText } from "@statewalker/shared-views";
+import { type Actor, type AnswerWrite, type InstanceEnd, singleUserPolicy } from "../core/index.ts";
+import { type BuildIssue, buildLibrary, validateLibrary } from "../definitions/index.ts";
+import type { HistoryEntry } from "../history/index.ts";
+import { serveConnection, stdioTransport, type Transport } from "./connectors.ts";
+import { createNodeHost, type HostedRun, type NodeHost, RunLockedError } from "./host.ts";
+import { readLease } from "./lease.ts";
+import { nodeBundler, readLibrary } from "./library.ts";
+import { nodeRunStore } from "./run-store.ts";
+
+export type CliIo = {
+  cwd: string;
+  stdout(text: string): void;
+  stderr(text: string): void;
+  /** Where `run` reads typed commands (and `run --stdio` its connector's frames). */
+  stdin?: Readable;
+  /** Where `run --stdio` writes its connector's frames. */
+  stdoutStream?: NodeJS.WritableStream;
+};
+
+export const USAGE = `usage: fsm-process <command> [options]
+
+commands:
+  validate [library]                  check a process library (default: ./processes)
+  build [library]                     validate, build and publish its bundles into the home
+  start <process> [--run <id>] [--param k=v]… [--params <json>]
+                                      start a published process (by name or hash); it advances
+                                      until it waits or ends
+  answer <run> <request> [--value <json>] [--set k=v]… | --decline <reason>
+                                      answer an open request (its key, <instance>/<state>/<key>
+                                      or its surface id), then advance until it waits or ends
+  run [process] [--library <dir>] [--run <id>] [--param k=v]… [--stdio]
+                                      a local single-user host: resumes the home's unfinished
+                                      runs, shows requests and Run control, and takes typed
+                                      commands: answer <request> <json>, decline <request>
+                                      <reason>, pause, continue, step, quit; with --stdio,
+                                      serves the stdio connector instead (output on stderr)
+  inspect <run> [--at <stamp>] [--history]
+                                      show a run (any host's, even one advancing it now)
+
+options:
+  --home <dir>    the host's folder: runs, bundles and leases (default: ./.fsm-process)
+  --idle <ms>     start, answer: how long a run must stay quiet to count as waiting (500)
+`;
+
+const options = {
+  home: { type: "string" },
+  run: { type: "string" },
+  param: { type: "string", multiple: true },
+  params: { type: "string" },
+  idle: { type: "string" },
+  value: { type: "string" },
+  set: { type: "string", multiple: true },
+  decline: { type: "string" },
+  library: { type: "string" },
+  at: { type: "string" },
+  history: { type: "boolean" },
+  stdio: { type: "boolean" },
+  help: { type: "boolean", short: "h" },
+} as const;
+
+class UsageError extends Error {}
+
+/** `k=v`: v as JSON when it parses, otherwise the string. */
+function assignments(list: string[] | undefined, into: Record<string, unknown> = {}) {
+  for (const item of list ?? []) {
+    const eq = item.indexOf("=");
+    if (eq <= 0) throw new UsageError(`"${item}" is not key=value`);
+    const raw = item.slice(eq + 1);
+    let value: unknown = raw;
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      // a plain string
+    }
+    into[item.slice(0, eq)] = value;
+  }
+  return into;
+}
+
+function jsonObject(text: string | undefined, what: string): Record<string, unknown> {
+  if (text === undefined) return {};
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new UsageError(`${what} is not JSON: ${text}`);
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new UsageError(`${what} must be a JSON object`);
+  }
+  return value as Record<string, unknown>;
+}
+
+const issueLine = (i: BuildIssue) =>
+  `${i.severity} ${i.rule} ${i.process ?? "-"}${i.path.length ? ` ${i.path.join("/")}` : ""}: ${i.message}`;
+
+/** Runs the CLI; resolves with the exit code (0 ok, 1 failed, 2 usage). */
+export async function runCli(argv: string[], io: CliIo): Promise<number> {
+  let parsed: ReturnType<typeof parseArgs<{ options: typeof options; allowPositionals: true }>>;
+  try {
+    parsed = parseArgs({ args: argv, options, allowPositionals: true, strict: true });
+  } catch (error) {
+    io.stderr(`${(error as Error).message}\n\n${USAGE}`);
+    return 2;
+  }
+  const { values, positionals } = parsed;
+  const [command, ...args] = positionals;
+  if (values.help || !command) {
+    (values.help ? io.stdout : io.stderr)(USAGE);
+    return values.help ? 0 : 2;
+  }
+  const home = resolve(io.cwd, values.home ?? ".fsm-process");
+  const actor: Actor = { kind: "person", id: "user" };
+  const idle = Number(values.idle ?? 500);
+  const libraryDir = (dir?: string) => resolve(io.cwd, dir ?? "processes");
+  const newHost = (resumeRuns = false) =>
+    createNodeHost({ home, actor, policy: singleUserPolicy(actor), resumeRuns });
+
+  try {
+    switch (command) {
+      case "validate":
+        return await validate(libraryDir(args[0] ?? values.library), io);
+      case "build": {
+        const host = await newHost();
+        try {
+          return await build(host, libraryDir(args[0] ?? values.library), io);
+        } finally {
+          await host.close();
+        }
+      }
+      case "start": {
+        if (!args[0]) throw new UsageError("start needs a process");
+        const parameters = assignments(values.param, jsonObject(values.params, "--params"));
+        const host = await newHost();
+        try {
+          const run = await host.start(args[0], {
+            parameters,
+            ...(values.run ? { runId: values.run } : {}),
+          });
+          await report(run, await run.settle({ idle }), io);
+          return 0;
+        } finally {
+          await host.close();
+        }
+      }
+      case "answer": {
+        const [runId, request] = args;
+        if (!runId || !request) throw new UsageError("answer needs a run and a request");
+        const write: AnswerWrite =
+          values.decline !== undefined
+            ? { action: "decline", reason: values.decline }
+            : {
+                action: "accept",
+                value: assignments(values.set, jsonObject(values.value, "--value")),
+              };
+        const host = await newHost();
+        try {
+          const run = await host.open(runId);
+          await run.settle({ idle: Math.min(idle, 200) });
+          const outcome = await run.answer(request, write);
+          if (!outcome.accepted) {
+            io.stderr(
+              `refused: ${outcome.refusal}${outcome.detail ? `: ${outcome.detail}` : ""}\n`,
+            );
+            return 1;
+          }
+          await report(run, await run.settle({ idle }), io);
+          return 0;
+        } finally {
+          await host.close();
+        }
+      }
+      case "inspect": {
+        if (!args[0]) throw new UsageError("inspect needs a run");
+        return await inspect(home, args[0], values, io);
+      }
+      case "run":
+        return await serve(newHost, args[0], values, io);
+      default:
+        throw new UsageError(`unknown command "${command}"`);
+    }
+  } catch (error) {
+    if (error instanceof UsageError) {
+      io.stderr(`${error.message}\n\n${USAGE}`);
+      return 2;
+    }
+    if (error instanceof RunLockedError) {
+      io.stderr(`${error.message}\n`);
+      return 1;
+    }
+    io.stderr(`error: ${(error as Error).message}\n`);
+    return 1;
+  }
+}
+
+async function validate(dir: string, io: CliIo): Promise<number> {
+  const files = await readLibrary(dir);
+  const result = validateLibrary(files);
+  for (const issue of result.issues) io.stderr(`${issueLine(issue)}\n`);
+  if (!result.valid) return 1;
+  const names = Object.keys(files)
+    .filter((p) => /^[^/]+\/process\.json$/.test(p))
+    .map((p) => p.split("/")[0]);
+  io.stdout(`valid: ${names.join(", ")}\n`);
+  return 0;
+}
+
+async function build(host: NodeHost, dir: string, io: CliIo): Promise<number> {
+  const result = await buildLibrary(await readLibrary(dir), { bundler: nodeBundler() });
+  for (const issue of result.issues) io.stderr(`${issueLine(issue)}\n`);
+  if (!result.valid) return 1;
+  await host.publish(result.bundles);
+  for (const bundle of result.bundles) {
+    io.stdout(`${bundle.manifest.name} ${bundle.manifest.hash}\n`);
+  }
+  return 0;
+}
+
+const ending = async (run: HostedRun) => {
+  const end = (await Promise.race([run.handle.finished, Promise.resolve(undefined)])) as
+    | InstanceEnd
+    | undefined;
+  return end ? ` (${end.event})` : "";
+};
+
+/** Prints a run's state: ended, or waiting with its open requests. */
+async function report(run: HostedRun, state: "ended" | "waiting", io: CliIo) {
+  if (state === "ended") {
+    io.stdout(`run ${run.id}: ended${await ending(run)}\n`);
+    return;
+  }
+  io.stdout(`run ${run.id}: waiting\n`);
+  for (const request of run.openRequests()) {
+    for (let i = 0; i < 200 && !run.client.surface(request.surface); i++) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    io.stdout(`${surfaceText(run.client, request.surface)}\n`);
+  }
+}
+
+async function inspect(
+  home: string,
+  runId: string,
+  values: { at?: string; history?: boolean },
+  io: CliIo,
+): Promise<number> {
+  // Reads only: no lease, no engine advancing anything.
+  const host = await createNodeHost({
+    home,
+    policy: singleUserPolicy(),
+  });
+  try {
+    const state = await host.history.restore(runId, values.at);
+    const { run } = state;
+    io.stdout(`run ${run.run}\n`);
+    io.stdout(`process: ${run.process} ${run.hash}\n`);
+    io.stdout(`status: ${run.status}\n`);
+    io.stdout(`owner: ${run.owner.kind}:${run.owner.id}\n`);
+    io.stdout(`at: ${state.stamp}\n`);
+    const lease = await readLease(nodeRunStore(home), runId);
+    io.stdout(
+      lease && lease.expiresAt > Date.now()
+        ? `lease: held by ${lease.host} pid ${lease.pid} until ${new Date(lease.expiresAt).toISOString()}\n`
+        : "lease: free\n",
+    );
+    for (const instance of state.instances) {
+      io.stdout(
+        `${instance.instance}: ${instance.machine.path.join("/") || "-"} (${instance.status}, ${instance.process})\n`,
+      );
+      for (const record of instance.stateData ?? []) {
+        if (record.type === "request" && record.request.status === "open") {
+          io.stdout(
+            `  open: ${instance.instance}/${record.state}/${record.key}  ${record.request.message}\n`,
+          );
+        }
+      }
+    }
+    if (values.history) {
+      io.stdout("history:\n");
+      for (const instance of state.instances) {
+        for await (const entry of host.history.entries(runId, instance.instance)) {
+          if (values.at && entry.stamp > values.at) break;
+          io.stdout(`  ${historyLine(instance.instance, entry)}\n`);
+        }
+      }
+    }
+    return 0;
+  } finally {
+    await host.close();
+  }
+}
+
+function historyLine(instance: string, entry: HistoryEntry): string {
+  const { stamp, type, ...rest } = entry as HistoryEntry & Record<string, unknown>;
+  const detail = JSON.stringify(rest);
+  return `${stamp} ${instance} ${type} ${detail.length > 160 ? `${detail.slice(0, 157)}...` : detail}`;
+}
+
+/** `run`: a long-lived local host for one person. */
+async function serve(
+  newHost: (resumeRuns?: boolean) => Promise<NodeHost>,
+  process: string | undefined,
+  values: {
+    library?: string;
+    run?: string;
+    param?: string[];
+    params?: string;
+    stdio?: boolean;
+  },
+  io: CliIo,
+): Promise<number> {
+  const host = await newHost(true);
+  // With --stdio, stdout carries the connector's frames: the terminal output goes to stderr.
+  const say = values.stdio ? io.stderr : io.stdout;
+  const closers: Array<() => unknown> = [];
+  try {
+    if (values.library) {
+      const code = await build(host, resolve(io.cwd, values.library), {
+        ...io,
+        stdout: () => {},
+      });
+      if (code) return code;
+    }
+    let target: HostedRun | undefined;
+    if (process) {
+      target = await host.start(process, {
+        parameters: assignments(values.param, jsonObject(values.params, "--params")),
+        ...(values.run ? { runId: values.run } : {}),
+      });
+    } else if (values.run) {
+      target = await host.open(values.run);
+    }
+    for (const run of host.runs()) say(`run ${run.id}: hosted\n`);
+
+    if (values.stdio) {
+      if (!io.stdin || !io.stdoutStream) throw new Error("--stdio needs the process's stdio");
+      const transport: Transport = stdioTransport(io.stdin, io.stdoutStream as never);
+      closers.push(serveConnection(transport, { views: host.views, actor: host.actor }));
+    }
+
+    // The terminal view: each run's surfaces as text, and its Run control, when they change.
+    const shown = new Map<string, string>();
+    const render = () => {
+      for (const run of host.runs()) {
+        const control = run.handle.control;
+        const text = [
+          `── run ${run.id} ──`,
+          `Run control: ${control.isHeld ? "paused" : "running"}, held: ${control.held.length}  [pause | continue | step]`,
+          clientText(run.client),
+        ].join("\n");
+        if (shown.get(run.id) !== text) {
+          shown.set(run.id, text);
+          say(`${text}\n`);
+        }
+      }
+    };
+    const timer = setInterval(render, 50);
+    closers.push(() => clearInterval(timer));
+
+    const pick = () => target ?? host.runs()[0];
+    const quit = new Promise<void>((resolveQuit) => {
+      if (!io.stdin || values.stdio) return;
+      const lines = createInterface({ input: io.stdin });
+      closers.push(() => lines.close());
+      lines.on("line", async (line) => {
+        const [word, request, ...rest] = line.trim().split(/\s+/);
+        const run = pick();
+        try {
+          if (!word) return;
+          if (word === "quit") return resolveQuit();
+          if (!run) return say("no run is hosted\n");
+          if (word === "pause") run.handle.control.hold();
+          else if (word === "continue") run.handle.control.release();
+          else if (word === "step") await run.handle.control.step();
+          else if (word === "answer" || word === "decline") {
+            if (!request) return say(`${word} needs a request\n`);
+            const tail = rest.join(" ");
+            const write: AnswerWrite =
+              word === "decline"
+                ? { action: "decline", reason: tail }
+                : { action: "accept", value: jsonObject(tail || "{}", "the answer") };
+            const outcome = await run.answer(request, write);
+            if (!outcome.accepted) {
+              say(`refused: ${outcome.refusal}${outcome.detail ? `: ${outcome.detail}` : ""}\n`);
+            }
+          } else say(`unknown command "${word}" (answer, decline, pause, continue, step, quit)\n`);
+          render();
+        } catch (error) {
+          say(`error: ${(error as Error).message}\n`);
+        }
+      });
+      lines.on("close", () => {
+        if (!values.stdio) resolveQuit();
+      });
+    });
+    const ended = target
+      ? target.handle.finished.then(async () => {
+          render();
+          say(`run ${target.id}: ended${await ending(target)}\n`);
+        })
+      : new Promise<void>(() => {});
+    await Promise.race([quit, ended]);
+    return 0;
+  } finally {
+    for (const close of closers.reverse()) await close();
+    await host.close();
+  }
+}
