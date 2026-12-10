@@ -70,6 +70,11 @@ describe("alternatives on a Node run store", () => {
       lines[0].split(" ")[0],
     );
     expect(git(inAlt, "fsck", "--strict").status).toBe(0);
+
+    // The link is locked: git's maintenance does not prune it.
+    expect(git(original, "worktree", "list", "--porcelain").stdout).toContain("locked");
+    git(original, "worktree", "prune", "--expire", "now");
+    expect(git(inAlt, "rev-parse", "--abbrev-ref", "HEAD").stdout.trim()).toBe("alternatives/r2");
   });
 
   it("can branch a live run: both go on, and the repository stays valid", async () => {

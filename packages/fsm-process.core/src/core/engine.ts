@@ -192,6 +192,8 @@ export type ResumeOptions = {
   layers?: string[];
   /** The run's binding of agent adapters, as it started with it. */
   agents?: AgentBinding;
+  /** Resumes with the gate held: its proposals wait for a debugger. */
+  paused?: boolean;
 };
 
 /** A started run, as its host sees it. */
@@ -1218,6 +1220,7 @@ export function createEngine(options: EngineOptions): Engine {
       variables: structuredClone(root.variables),
       layers: options.layers,
       ...(options.agents ? { agents: options.agents } : {}),
+      ...(options.paused ? { paused: true } : {}),
       resume: {
         snapshot: options.snapshot,
         shared: options.shared ?? {},

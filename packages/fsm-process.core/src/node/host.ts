@@ -119,7 +119,7 @@ export type NodeHost = {
     },
   ): Promise<HostedRun>;
   /** Takes a stopped run's lease and resumes it; `RunLockedError` while another host holds it. */
-  open(run: string): Promise<HostedRun>;
+  open(run: string, options?: { paused?: boolean }): Promise<HostedRun>;
   /** The runs this host advances. */
   runs(): HostedRun[];
   /** Stops renewing a run's lease without releasing it, as a dying host would: tests only. */
@@ -319,13 +319,13 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
         throw error;
       }
     },
-    async open(run) {
+    async open(run, { paused } = {}) {
       if (!isRunId(run)) throw new RunIdError(run, "is not a valid run id");
       const existing = hosted.get(run);
       if (existing) return existing;
       const lease = await take(run);
       try {
-        return await host(await history.resume(run), lease);
+        return await host(await history.resume(run, { paused: paused === true }), lease);
       } catch (error) {
         await lease.release();
         throw error;

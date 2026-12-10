@@ -74,6 +74,8 @@ export type RestartRequest = {
    * `recorded` adapter, and call no agent; `live`: they call agents, bound as in the original.
    */
   agents?: "recorded" | "live";
+  /** Starts it paused (`run.control` too): its proposals wait for a debugger. */
+  paused?: boolean;
 };
 
 export type StartRequest = {
@@ -720,9 +722,10 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       const entries = await focusedEntries(session);
       return timelineOf(entries, windowOf(entries, session.window));
     },
-    async restartFrom(actor, run, { at, runId, agents = "recorded" }) {
+    async restartFrom(actor, run, { at, runId, agents = "recorded", paused }) {
       if (!isStamp(at)) throw new RangeError(`${JSON.stringify(at)} is not a stamp`);
-      await onRun(actor, "run.restore", run);
+      const info = await onRun(actor, "run.restore", run);
+      if (paused) await demand(actor, "run.control", { run, process: info.process });
       const alt = runId ?? crypto.randomUUID();
       if (!isRunId(alt)) throw new RunIdError(alt, "is not a valid run id");
       if (restarting.has(alt) || engine.handle(alt) || (await files.exists(runFolder(alt)))) {
@@ -742,7 +745,10 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
           alt,
           owner: actor,
           ...(agents === "recorded" ? { agents: await recordedBinding(run) } : {}),
+          ...(paused ? { paused: true } : {}),
         });
+        const handle = engine.handle(alt);
+        if (paused && handle) controlOf(handle);
       } finally {
         restarting.delete(alt);
       }

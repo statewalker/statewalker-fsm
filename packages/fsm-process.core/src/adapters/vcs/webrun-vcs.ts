@@ -232,7 +232,8 @@ async function locate(files: RunFiles, dir: string) {
 /**
  * Links the run folder `dir` to the repository of the run folder `repo` as a linked worktree
  * on `branch` (git's layout: `<repo>/.git/worktrees/<name>/{HEAD,commondir,gitdir}` and a
- * `<dir>/.git` file), every path relative. The branch is born by the first commit.
+ * `<dir>/.git` file), every path relative, and locked so git never prunes it. The branch is
+ * born by the first commit.
  */
 async function linkWorktree(
   files: RunFiles,
@@ -249,6 +250,9 @@ async function linkWorktree(
   await put(`${admin}/commondir`, "../..\n");
   await put(`${admin}/gitdir`, `${relativePath(admin, `${base}/.git`)}\n`);
   await put(`${base}/.git`, `gitdir: ${relativePath(base, admin)}\n`);
+  // Locked (`git worktree lock`): git's maintenance never prunes the link, whatever it makes of
+  // its relative paths.
+  await put(`${admin}/locked`, `an alternative run of the engine: its history lives here\n`);
   return open(files, dir);
 }
 

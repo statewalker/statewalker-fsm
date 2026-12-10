@@ -435,7 +435,7 @@ the actor (what a connection serves for its peer).
 | `pause`, `continue`, `step(run, { kind, instance?, focus? })`, `setBreakpoints(run, list)` | `run.control` |
 | `force(run, { event, instance?, facts? })`, `fireNow(run, { timer, instance? })`, `move(run, { path, instance? })`, `edit(run, { variables?, files?, instance? })`, `answer(run, address, write, { as })` | `run.change` |
 | `cancel(run, { grace? })`, `terminate(run)` | `run.cancel`, `run.terminate` |
-| `restartFrom(run, { at, runId?, agents? })` | `run.restore` |
+| `restartFrom(run, { at, runId?, agents?, paused? })` | `run.restore` (`paused`: also `run.control`) |
 
 `run.migrate` is checked by the operations of migration. The **process library** behind `publish` is portable:
 `filesProcessLibrary(files)` keeps `bundles/<hash>/` and `index/processes/<name>.json` in any
@@ -483,8 +483,10 @@ linked worktree on the branch `alternatives/<alt>` (`/runs/<alt>/.git` is a `git
 original's run commit at or before the point. Its `run.json` and run index entry carry
 `alternativeOf: { run, stamp, commit }`. The original is never changed. Its log up to the point is
 copied into the alternative's folder, so its history and every restore before the point read the
-same as the original's. Do not run git maintenance (`git worktree prune`, `git gc`) on run
-repositories: git may drop the relative worktree link. Deleting or archiving a run takes its
+same as the original's. The worktree link is locked (`.git/worktrees/<alt>/locked`), so git's
+maintenance (`git worktree prune`, `git gc`) never drops it. With `paused` the alternative starts
+with its proposals waiting for a debugger; `history.resume(run, { paused })` and the Node host's
+`open(run, { paused })` resume any run that way. Deleting or archiving a run takes its
 alternatives' history with it.
 
 Agents: with `agents: "recorded"` (the default) the alternative's agent states replay the

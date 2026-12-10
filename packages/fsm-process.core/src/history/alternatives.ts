@@ -67,6 +67,8 @@ export type AlternativeOptions = {
   owner: Actor;
   /** The alternative's binding of agent adapters (the original's when absent). */
   agents?: AgentBinding;
+  /** Starts it paused: its proposals wait for a debugger. */
+  paused?: boolean;
 };
 
 /**
@@ -196,7 +198,7 @@ export async function restartFrom(
   await files.write(`${RUN_INDEX}/${alt}.json`, [encoder.encode(toJson(entry))]);
 
   // 6. It runs on, live, from there.
-  return history.resume(alt);
+  return history.resume(alt, { paused: options.paused === true });
 }
 
 /** The run folder holding the repository a linked run folder's `.git` file names. */

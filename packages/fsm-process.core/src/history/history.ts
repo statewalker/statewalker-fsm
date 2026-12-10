@@ -93,7 +93,7 @@ export type History = {
    */
   restore(run: string, at?: string): Promise<RunState>;
   /** Continues a stopped run where its history ends, on the engine this history is plugged in. */
-  resume(run: string): Promise<RunHandle>;
+  resume(run: string, options?: { paused?: boolean }): Promise<RunHandle>;
   /** The runs of the run index matching `query`. */
   runs(query?: RunQuery): Promise<RunIndexEntry[]>;
   /** A run's `run.json` as its last run commit wrote it; undefined when there is no such run. */
@@ -815,7 +815,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     else delete snapshot.stateData;
   }
 
-  async function resume(run: string): Promise<RunHandle> {
+  async function resume(run: string, resumeOptions: { paused?: boolean } = {}): Promise<RunHandle> {
     if (!attached) throw new Error("this history is not plugged into an engine");
     const state = await restore(run);
     if (state.run.status !== "running") {
@@ -845,6 +845,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       snapshot: state.instances.map(({ stamp: _stamp, ...rest }) => rest as InstanceSnapshot),
       shared: state.shared,
       ...(state.run.agents ? { agents: state.run.agents } : {}),
+      ...(resumeOptions.paused ? { paused: true } : {}),
     });
   }
 

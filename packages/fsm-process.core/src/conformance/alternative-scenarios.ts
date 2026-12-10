@@ -14,6 +14,7 @@ import type { HistoryEntry, StepEntry } from "../history/index.ts";
 import { paperLibrary } from "./agent-scenarios.ts";
 import { alice, apiSetup, bob, grantsPolicy, until } from "./api-scenarios.ts";
 import { loopLibrary } from "./breakpoint-scenarios.ts";
+import { heldIn } from "./control-scenarios.ts";
 import type { Scenario } from "./index.ts";
 import { check, json } from "./util.ts";
 
@@ -206,6 +207,40 @@ export const alternativeScenarios: Scenario[] = [
       );
       await refused(api.restartFrom(alice, "r1", { at: "nope" }), "RangeError");
       check((await api.runs(alice)).length === 1, "no alternative was made");
+    },
+  },
+  {
+    name: "Restart from here: an alternative started paused waits for a debugger",
+    async run(host) {
+      const { api, bundles } = await apiSetup(
+        host,
+        loopLibrary(),
+        grantsPolicy({ alice: ["*"], bob: ["run.read", "run.debug", "run.restore"] }),
+      );
+      await api.publish(alice, bundles);
+      await api.start(alice, { process: "Loop", runId: "r1" });
+      await ended(api, "r1");
+      const [step0] = stepsOf((await api.history(alice, "r1")).entries);
+      // Paused needs run.control too.
+      await refused(
+        api.restartFrom(bob, "r1", { at: step0.stamp, runId: "r2", paused: true }),
+        "AccessDeniedError",
+      );
+      await api.restartFrom(alice, "r1", { at: step0.stamp, runId: "r2", paused: true });
+      const held = await heldIn(api, alice, "r2");
+      const after = (await api.history(alice, "r2")).entries.filter(
+        (e) => e.stamp > step0.stamp && e.type === "step",
+      );
+      check(
+        held.status === "paused" && after.length === 0,
+        `nothing committed before the debugger: ${json({ held, after })}`,
+      );
+      await api.step(alice, "r2");
+      await heldIn(api, alice, "r2");
+      await api.continue(alice, "r2");
+      await ended(api, "r2");
+      const [root] = await api.instances(alice, "r2");
+      check(root.variables.n === 3, `then it runs on: ${json(root)}`);
     },
   },
 ];

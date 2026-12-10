@@ -111,6 +111,27 @@ describe("createNodeHost", { timeout: 20_000 }, () => {
     expect((await next.history.restore("r1")).run.status).toBe("completed");
   });
 
+  it("opens a stopped run paused: its proposals wait for a debugger", async () => {
+    const dir = await home();
+    const { h } = await published(dir);
+    const first = await h.start("Expense", { runId: "r1" });
+    await first.settle({ idle: 100 });
+    await h.close();
+    const next = await host(dir);
+    const run = await next.open("r1", { paused: true });
+    await run.settle({ idle: 100 });
+    await run.answer("details", accept({ title: "Taxi", amount: 12 }));
+    await run.settle({ idle: 100 });
+    // The answer's proposal waits: the next request does not open.
+    expect(run.openRequests().map((r) => r.key)).toEqual([]);
+    expect((await next.api.control(me, "r1")).status).toBe("paused");
+    await next.api.continue(me, "r1");
+    for (let i = 0; i < 200 && !run.openRequests().length; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(run.openRequests().map((r) => r.key)).toEqual(["ok"]);
+  });
+
   it("resumes the unfinished runs whose lease is free when it starts (the scan at start)", async () => {
     const dir = await home();
     const { h } = await published(dir);
