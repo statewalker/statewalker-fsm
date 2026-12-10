@@ -33,6 +33,7 @@ import type {
   WriteEntry,
 } from "./entries.ts";
 import { HistoryLog, type LogOptions, type LogWriter, type ReadOptions } from "./log.ts";
+import { clearOutputs, dropEndedOutputs, foldOutputs, outputsEntry } from "./outputs.ts";
 import {
   checkLayout,
   LAYOUT_VERSION,
@@ -446,6 +447,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       rec.changed.add(instance);
       rec.dataChanged = true;
     });
+    engine.bus.on("outputs.read", async ({ run, instance, ...baseline }) => {
+      await record(run, outputsEntry(instance, baseline));
+    });
     engine.bus.on("step", async ({ run, ...rest }) => {
       await record(run, { type: "step", ...rest });
       const state = recording(run);
@@ -673,6 +677,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         Object.assign(snapshot.visits, entry.visits);
         applyVariableChanges(snapshot.variables, entry.variables);
         dropEndedData(snapshot);
+        dropEndedOutputs(snapshot);
         foldReasons(snapshot, entry);
         break;
       case "end":
@@ -681,6 +686,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         delete snapshot.stateData;
         delete snapshot.agentCalls;
         delete snapshot.timers;
+        clearOutputs(snapshot);
         break;
       case "close": {
         const record = findData(snapshot, entry.state, entry.id);
@@ -693,6 +699,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           at: entry.at,
           handled: entry.handled,
         };
+        break;
+      case "outputs":
+        foldOutputs(snapshot, entry);
         break;
       case "agent": {
         applyVariableChanges(snapshot.variables, entry.variables);

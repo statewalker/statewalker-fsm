@@ -292,7 +292,10 @@ shared data, never its parent's files.
 JSONL to log chunks, appending each at once: `start` (a child's, when it is spawned, with its
 `parent` `{ instance, state, visit }` and `item`); a `step` per committed event (step 0 enters
 the first states; each step lists the states it entered with their visit numbers); a `write` per
-file written or removed (its text inline; `shared: true` for the run's shared data); `end`. Steps and writes carry the variables changed
+file written or removed (its text inline; `shared: true` for the run's shared data); `outputs`
+when a leaf visit with declared outputs starts, before its handlers run: `{ state, visit, entry }`,
+the SHA-256 of each declared output (`file:<path>`, `variable:<name>` of its JSON; `null` when
+absent), so a resumed visit checks its outputs against its first start; `end`. Steps and writes carry the variables changed
 since the instance's previous entry. A state's visit starts only once the step that entered it is
 recorded, so its writes always follow that step. A chunk closes at a run commit, 1 MiB or 10,000
 entries. An entry other than `start` and `end` carries `timers`, the instance's whole timer list, when it
@@ -310,7 +313,7 @@ after `since`, and follows a live instance until its `end` entry.
   run.json                      { layout, run, process, hash, pinned, owner, status, startedAt, endedAt?, stamp, shared? }
   instances/<instance>/         `root` for the root instance, `root.1` for its first child
     log/<first stamp>.jsonl
-    snapshot.json               { instance, process, hash, stamp, step, status, machine: { path, event? }, visits, variables, parent?, item?, stateData?, timers?, cancel? }
+    snapshot.json               { instance, process, hash, stamp, step, status, machine: { path, event? }, visits, variables, parent?, item?, stateData?, timers?, cancel?, outputs? }
     data/…                      the instance's own files
   shared/…                      the run's shared data; run.json's `shared` holds each file's version
 /index/runs/<run>.json          the run index: one small file per run

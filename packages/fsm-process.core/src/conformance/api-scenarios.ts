@@ -114,10 +114,18 @@ export const apiScenarios: Scenario[] = [
       const kinds = page.entries.map((e) => `${e.instance}:${e.type}`);
       check(
         json(kinds) ===
-          json(["root:start", "root:step", "root:write", "root:step", "root:step", "root:end"]),
+          json([
+            "root:start",
+            "root:step",
+            "root:outputs",
+            "root:write",
+            "root:step",
+            "root:step",
+            "root:end",
+          ]),
         `the run's history: ${json(kinds)}`,
       );
-      const since = page.entries[2].stamp;
+      const since = page.entries[3].stamp;
       const later = await api.history(alice, "r1", { since, limit: 2 });
       check(
         json(later.entries.map((e) => e.type)) === json(["step", "step"]) &&
