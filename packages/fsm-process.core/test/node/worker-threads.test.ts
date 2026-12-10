@@ -7,12 +7,8 @@ import { scenarios } from "../../src/conformance/index.ts";
 import { filesRunStore } from "../../src/core/index.ts";
 import { nodeBundler, workerThreadLoader } from "../../src/node/index.ts";
 
-// The scale scenarios measure the engine with its code in-isolate; with the code in workers, the
-// hot-set check races the last child's eviction (statewalker/statewalker-fsm#174).
-const inWorkers = scenarios.filter((s) => !s.name.startsWith("scale:"));
-
 describe("engine scenarios with the worker-thread loader", () => {
-  for (const scenario of inWorkers) {
+  for (const scenario of scenarios) {
     it(
       scenario.name,
       () =>
@@ -24,7 +20,7 @@ describe("engine scenarios with the worker-thread loader", () => {
             workerThreadLoader({ source: async (hash) => bundles.get(hash), budget }),
           scale: 0.1,
         }),
-      30_000,
+      scenario.name.startsWith("scale:") ? 60_000 : 30_000,
     );
   }
 });

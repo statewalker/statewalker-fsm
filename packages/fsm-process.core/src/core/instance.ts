@@ -423,6 +423,8 @@ export class Instance {
   private jobTable: Jobs | undefined;
   /** The cleanups the active visits recorded, in the order first recorded (exit-records.ts). */
   private readonly cleanups: CleanupRecord[] = [];
+  /** Visits whose handlers are running (runVisit). */
+  private runningHandlers = 0;
   /** Retries of cleanups a failed attempt left pending, one at a time. */
   private retrying: Promise<void> = Promise.resolve();
   /** The transition under way, from its store before its first exit to its step (or end). */
@@ -1777,6 +1779,15 @@ export class Instance {
    * evaluation is queued. A leaf whose handlers still work is not waiting (unless it waits for
    * a request, a person's action or a child, which the run's records show).
    */
+  /**
+   * Handlers or trigger evaluations of its visits still running: the instance is at work, whatever its data says (a
+   * visit already waiting for a person runs its handlers again after a reload, statewalker-fsm
+   * #115). Code in another isolate takes long enough for a host to see it.
+   */
+  get busy(): boolean {
+    return this.runningHandlers > 0 || this.pendingEvaluations > 0;
+  }
+
   waitsForData(): boolean {
     if (this.ended || this.pendingEvaluations > 0) return false;
     // A job being started (a child being created) is work under way, not a wait.
@@ -1909,6 +1920,7 @@ export class Instance {
     }
     const { handlers } = this.options.process.module;
     const layers = this.options.layers ?? Object.keys(handlers);
+    this.runningHandlers++;
     try {
       for (const layer of layers) {
         if (!visit.active) return;
@@ -1925,6 +1937,8 @@ export class Instance {
     } catch (error) {
       if (isStepBudgetError(error)) return this.failBudget(visit, "handler", error);
       return this.fail(visit, "error", `a handler failed: ${(error as Error)?.message ?? error}`);
+    } finally {
+      this.runningHandlers--;
     }
     if (agentState && visit.active) {
       const { failure, replayed } = await this.runAgent(visit);
