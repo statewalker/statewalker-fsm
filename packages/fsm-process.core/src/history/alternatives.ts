@@ -7,16 +7,26 @@
 import {
   type Actor,
   type AgentBinding,
+  agentJobKey,
+  type BranchMode,
+  branchJobRecord,
+  branchPointOf,
   chunkFile,
   chunkPath,
   chunkStamp,
   dataPath,
   type Engine,
+  type JobRecord,
+  jobPath,
+  jobStore,
   RUN_RECORD,
   runFilePath,
   runFolder,
+  runningJobRecord,
+  SPAWN_JOB,
   sharedPath,
   snapshotPath,
+  stampTime,
 } from "../core/index.ts";
 import type { History } from "./history.ts";
 import { cutChunk, listChunks } from "./log.ts";
@@ -81,6 +91,11 @@ export type AlternativeOptions = {
   owner: Actor;
   /** The alternative's binding of agent adapters (the original's when absent). */
   agents?: AgentBinding;
+  /**
+   * How it takes the original's jobs, by kind (`live` by default): see `branchJobRecord`. A job
+   * whose outcome was recorded before the point is inherited either way.
+   */
+  jobs?: Record<string, BranchMode>;
 };
 
 /**
@@ -154,6 +169,46 @@ export async function restartFrom(
       if (bytes) await write(path, bytes);
       else await files.remove(runFilePath(alt, path));
       paths.push(path);
+    }
+  }
+
+  // 3b. The job records, as they stood at the point (statewalker-root#696): the parent commit's
+  // copies are replaced by the original's live records, inherited, copied or dropped by where
+  // each one stood in the history at the cursor.
+  const snapshots = new Map(state.instances.map((i) => [i.instance, i]));
+  const branchTime = stampTime(cursor);
+  for (const snapshot of state.instances) {
+    const { instance } = snapshot;
+    const called = new Set<string>();
+    for await (const entry of history.entries(run, instance)) {
+      if (entry.stamp > cursor) break;
+      if (entry.type === "agent") called.add(agentJobKey(entry.state, entry.visit));
+    }
+    const ours = jobStore(files, alt, instance);
+    for (const r of await ours.list()) {
+      if (await ours.remove(r.key)) paths.push(jobPath(instance, r.key));
+    }
+    for (const r of await jobStore(files, run, instance).list()) {
+      const { state: key, visit } = r.by;
+      const count = snapshot.visits[key] ?? 0;
+      const active = snapshot.machine.path.includes(key) && count === visit;
+      let kept: JobRecord | undefined;
+      const child = typeof r.handle === "string" ? snapshots.get(r.handle) : undefined;
+      if (r.kind === SPAWN_JOB && child) {
+        // Its child is the alternative's: running there, or ended as it was at the point.
+        kept = child.status === "running" ? runningJobRecord(r) : structuredClone(r);
+      } else {
+        const point = branchPointOf(r, {
+          time: branchTime,
+          count,
+          active,
+          called: called.has(r.key),
+        });
+        kept = branchJobRecord(r, point, options.jobs?.[r.kind]);
+      }
+      if (!kept) continue;
+      await ours.write(kept);
+      if (!paths.includes(jobPath(instance, r.key))) paths.push(jobPath(instance, r.key));
     }
   }
 

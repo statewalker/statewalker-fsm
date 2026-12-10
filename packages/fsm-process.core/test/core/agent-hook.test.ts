@@ -4,8 +4,10 @@ import { describe, expect, it } from "vitest";
 import {
   type AgentStates,
   type AgentVisit,
+  dataFolder,
   EngineConfigError,
   type EngineEvents,
+  jobStore,
 } from "../../src/core/index.ts";
 import { engineFor, library, until, user } from "../helpers.ts";
 
@@ -117,7 +119,7 @@ describe("agent states", () => {
     expect(reasons).toEqual([undefined, "too short"]);
   });
 
-  it("record each call; a resumed visit gets its recorded calls and is not called again", async () => {
+  it("record each call; a resumed visit gets its agent job's outcome and is not called again", async () => {
     const files = draftLibrary({
       // The trigger never fires, so the run can stop after the call.
       "triggers/draft.ts": `export const Draft = { watch: [], observe: () => undefined };\n`,
@@ -126,8 +128,7 @@ describe("agent states", () => {
     const seen: unknown[] = [];
     const agents: AgentStates = {
       async run(visit) {
-        seen.push(visit.recorded ?? null);
-        if (visit.recorded) return;
+        seen.push(visit.ctx.visit);
         await visit.ctx.files.write("draft.md", "# Draft\n");
         await visit.record({
           call: 1,
@@ -152,15 +153,58 @@ describe("agent states", () => {
       record: { call: 1, adapter: "hand", prompt: "Write draft.md." },
     });
     const snapshot = run.snapshot();
-    expect(snapshot[0].agentCalls).toEqual([{ state: "Draft", visit: 1, calls: 1 }]);
+    expect(snapshot[0]).not.toHaveProperty("agentCalls");
+    const record = await jobStore(first.runStore.files, "r1", "root").read("agent.Draft.1");
+    expect(record).toMatchObject({ kind: "agent", status: "done", applied: true });
 
     const second = first.make();
-    // The same hook object in a new engine: the resumed visit sees the recorded call.
+    // The same hook object in a new engine: the resumed visit gets its job's outcome, uncalled.
     const resumed = await second.engine.resume({ run: "r1", owner: user, snapshot });
-    await until(() => seen.length === 2);
-    expect(seen).toEqual([null, { state: "Draft", visit: 1, calls: 1 }]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(seen).toEqual([1]);
     await resumed.control.force("drafted", { actor: user });
     expect(await resumed.finished).toEqual({ status: "completed", event: "drafted" });
+  });
+
+  it("stage a call's writes: a crash mid-call leaves no partial file, and the visit fails", async () => {
+    const files = draftLibrary();
+    let wrote = false;
+    // The first host dies mid-call: its agent wrote draft.md, then never ends.
+    const dying: AgentStates = {
+      async run(visit) {
+        await visit.ctx.files.write("draft.md", "# Half a draft\n");
+        wrote = true;
+        await new Promise(() => {});
+      },
+    };
+    const first = await engineFor(files, { agents: dying });
+    const run = await first.engine.start({ process: first.hash, actor: user, runId: "r1" });
+    await until(() => wrote);
+    const data = `${dataFolder("r1", "root")}/draft.md`;
+    expect(await first.runStore.files.exists(data)).toBe(false);
+    const snapshot = run.snapshot();
+    // Another host resumes the run: the call is not repeated, and fails (not idempotent).
+    let called = false;
+    const second = await engineFor(files, {
+      runStore: first.runStore,
+      agents: {
+        async run() {
+          called = true;
+        },
+      },
+    });
+    const resumed = await second.engine.resume({ run: "r1", owner: user, snapshot });
+    expect(await resumed.finished).toEqual({ status: "failed", event: "failed" });
+    expect(called).toBe(false);
+    expect(await first.runStore.files.exists(data)).toBe(false);
+    expect(second.steps.map((s) => s.facts)).toEqual([
+      {
+        check: "agent",
+        message: "the agent state failed: interrupted: the host stopped during attempt 1",
+      },
+    ]);
+    const record = await jobStore(first.runStore.files, "r1", "root").read("agent.Draft.1");
+    expect(record).toMatchObject({ kind: "agent", status: "failed", recovery: "fail" });
   });
 
   it("refuse a run at start when the hook's check finds a problem, new or resumed", async () => {

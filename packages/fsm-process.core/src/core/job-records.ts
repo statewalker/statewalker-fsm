@@ -62,6 +62,11 @@ export type JobRecord = {
   handle?: unknown;
   outcome?: unknown;
   error?: string;
+  /**
+   * True once the engine applied the outcome where it goes (an agent call's files and variables,
+   * written and recorded in history): applying again after a reload records nothing new.
+   */
+  applied?: boolean;
   /** The digests of earlier generations under this key (a new input superseded them). */
   superseded?: string[];
 };
@@ -197,4 +202,65 @@ export function jobStore(files: RunFiles, run: string, instance: string): JobSto
     },
     remove: (key) => files.remove(path(key)),
   };
+}
+
+/**
+ * How an alternative (Restart from here, statewalker-root#662) takes a job of its original, per job
+ * kind: `live` (the default) runs a job again unless its outcome was recorded before the branch
+ * point; `recorded` copies an outcome recorded after it too.
+ */
+export type BranchMode = "recorded" | "live";
+
+/** Where an original's job stands at an alternative's branch point. */
+export type BranchPoint = {
+  /** Its visit had started by the point. */
+  requested: boolean;
+  /** Its outcome was in the history by the point (its visit ended, its agent call was recorded). */
+  ended: boolean;
+};
+
+/**
+ * Where an original's job stood at a branch point at time `at`, from its visit at the point:
+ * `count` visits of its state by then, `active` when its visit is the one active at the point,
+ * `called` when the history holds its outcome by then (an agent call's entry). A job of a visit
+ * still active at the point ended by then when its outcome was recorded before `at`.
+ */
+export function branchPointOf(
+  record: JobRecord,
+  at: { time: number; count: number; active: boolean; called?: boolean },
+): BranchPoint {
+  const { visit } = record.by;
+  const last = record.attempts[record.attempts.length - 1];
+  const settled = record.status === "done" || record.status === "failed";
+  const ended =
+    at.count > visit ||
+    (at.count === visit && !at.active) ||
+    at.called === true ||
+    (settled && last?.endedAt !== undefined && last.endedAt < at.time);
+  return { requested: at.count >= visit, ended };
+}
+
+/**
+ * The record an alternative keeps of an original's job (decision 12 of statewalker-root#687), or
+ * undefined when it drops it. A kind taken `recorded` keeps every outcome, also of jobs requested
+ * after the point: the alternative's visits get them back (a different input still supersedes
+ * one, and runs). Otherwise (`live`): one that ended by the point is kept, never repeated; one
+ * requested after it, or still under way at it, is dropped and runs again.
+ */
+export function branchJobRecord(
+  record: JobRecord,
+  point: BranchPoint,
+  mode: BranchMode = "live",
+): JobRecord | undefined {
+  if (mode === "recorded" && record.status === "done") return structuredClone(record);
+  if (!point.requested) return undefined;
+  if (point.ended) return structuredClone(record);
+  return undefined;
+}
+
+/** A record whose effect is under way (a spawn's child running at the point): no outcome yet. */
+export function runningJobRecord(record: JobRecord): JobRecord {
+  const { outcome: _outcome, error: _error, applied: _applied, ...rest } = structuredClone(record);
+  const attempts = rest.attempts.map((a) => ({ startedAt: a.startedAt }));
+  return { ...rest, attempts, status: "running" };
 }

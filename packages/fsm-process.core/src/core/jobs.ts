@@ -33,6 +33,9 @@ export type JobView = {
 export const DEFERRED: unique symbol = Symbol("deferred");
 
 export type JobExecutorContext = {
+  /** The run and the instance the job belongs to. */
+  run: string;
+  instance: string;
   /** Aborted when the job is cancelled or superseded, or its table is dropped. */
   signal: AbortSignal;
   /**
@@ -106,6 +109,8 @@ export class Jobs {
   /** The writes of records, one after another. */
   private writing: Promise<void> = Promise.resolve();
   private abandoned = false;
+  /** Who waits for each job to end (`whenEnded`). */
+  private readonly waiters = new Map<string, Array<(view: JobView | undefined) => void>>();
   /** Jobs being started: see {@link JobExecutor.handsOver}. */
   private startingCount = 0;
 
@@ -148,6 +153,36 @@ export class Jobs {
     this.records.set(key, record);
     this.launch(record);
     return view(record);
+  }
+
+  /** Resolves with the job's view once it is no longer pending (done, failed, blocked, cancelled). */
+  whenEnded(key: string): Promise<JobView | undefined> {
+    const current = this.get(key);
+    if (!current || current.status !== "pending") return Promise.resolve(current);
+    return new Promise((resolve) => {
+      const waiters = this.waiters.get(key) ?? [];
+      waiters.push(resolve);
+      this.waiters.set(key, waiters);
+    });
+  }
+
+  /** Records that the job's outcome was applied (see JobRecord.applied). */
+  async markApplied(key: string): Promise<void> {
+    const r = this.records.get(key);
+    if (!r || r.applied) return;
+    r.applied = true;
+    await this.write(r);
+  }
+
+  /** Wakes the waiters of a job whose view changed. */
+  private changed(key: string) {
+    const view = this.get(key);
+    if (view && view.status !== "pending") {
+      const waiters = this.waiters.get(key);
+      this.waiters.delete(key);
+      for (const w of waiters ?? []) w(view);
+    }
+    this.options.onChange?.(key);
   }
 
   /** Whether `key` holds a job of this request (not cancelled): asking for it starts nothing. */
@@ -216,7 +251,7 @@ export class Jobs {
     }
     this.controllers.delete(r);
     await this.write(r);
-    this.options.onChange?.(key);
+    this.changed(key);
     return true;
   }
 
@@ -231,7 +266,7 @@ export class Jobs {
     }
     r.status = "failed";
     await this.write(r);
-    this.options.onChange?.(key);
+    this.changed(key);
   }
 
   /** Cancels the pending jobs a visit requested: their executors are aborted. */
@@ -246,7 +281,7 @@ export class Jobs {
       }
       r.status = "cancelled";
       await this.write(r);
-      this.options.onChange?.(r.key);
+      this.changed(r.key);
     }
   }
 
@@ -328,9 +363,12 @@ export class Jobs {
     let result: unknown;
     try {
       result = await executor.run(structuredClone(r), {
+        run: this.options.run,
+        instance: this.options.instance,
         signal,
         started: async (handle) => {
           if (signal.aborted || this.abandoned) throw new Error("the job was stopped");
+          if (ended(r)) return; // its outcome came first (a fast runner): it stays recorded
           r.handle = structuredClone(handle);
           r.status = "running";
           await this.write(r);

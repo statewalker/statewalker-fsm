@@ -25,6 +25,7 @@ import {
   type Engine,
   type EngineLimits,
   isRunId,
+  type JobExecutor,
   RUN_INDEX,
   RUNS_ROOT,
   type RunHandle,
@@ -36,6 +37,7 @@ import { createStateViews, type StateViews } from "../hitl/index.ts";
 import { requestSurfaces } from "../views/index.ts";
 import { type AlarmClock, alarmClock } from "./clock.ts";
 import { type FetcherLike, type RunDirectoryClient, runDirectoryClient } from "./directory.ts";
+import { decodeDelivery, type JobDelivery } from "./job-runner.ts";
 import { durableObjectRunLock } from "./lock.ts";
 import { mountedRunStore } from "./mounted.ts";
 import { type SqlRunStore, sqlRunStore } from "./sql-store.ts";
@@ -64,6 +66,11 @@ export type RunObjectOptions = {
    */
   api?(channel: Channel, actor: Actor, run: RunObject): void;
   limits?: EngineLimits;
+  /**
+   * The host's job executors, by kind (statewalker-root#696). A long job must not run inline in
+   * the object: give it a `runnerExecutor`, whose runner posts the outcome to `…/<run>/deliver`.
+   */
+  jobs?: Record<string, JobExecutor>;
   /** A run commit happens at the next step once this many ms passed since the last. */
   logTimeout?: number;
   /** The loaded workers' compatibility date. */
@@ -89,6 +96,7 @@ const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * - `POST …/<run>/start` `{process, parameters?}`: starts a published process (by name or hash)
  *   as the run; 409 when the object already holds a run;
  * - `GET …/<run>/status`: the run's id, process and status at its last commit; 404 before start;
+ * - `POST …/<run>/deliver` {@link JobDelivery}: a job's outcome from its runner (job-runner.ts);
  * - `GET …/<run>/connect` with `Upgrade: websocket`: a hibernating WebSocket carrying channels
  *   (`a2ui:<run>`, `api`).
  */
@@ -134,6 +142,7 @@ export class RunObject {
       policy: options.policy,
       extensions: [this.history.extension, this.views.extension],
       ...(options.limits ? { limits: options.limits } : {}),
+      ...(options.jobs ? { jobs: options.jobs } : {}),
     });
     for (const event of [
       "instance.started",
@@ -180,7 +189,9 @@ export class RunObject {
   /** Advances the run under its lease: `begin` starts or resumes it. */
   private async advance(begin: () => Promise<RunHandle>): Promise<RunHandle> {
     const id = this.runId as string;
-    const lease = await durableObjectRunLock(this.ctx).acquire(id);
+    // Keyed by this object, not its state: a host that loads a new object over the same state
+    // (CellB's hibernation keeps `ctx`) takes the run over (statewalker-fsm#114).
+    const lease = await durableObjectRunLock(this).acquire(id);
     if (!lease) throw new Error(`run ${id} is already advanced in this object`);
     try {
       const handle = await begin();
@@ -219,6 +230,23 @@ export class RunObject {
       case "start":
         if (request.method !== "POST") return text("POST to start", 405);
         return this.start(run, actor, request);
+      case "deliver": {
+        // A job's outcome, posted back by its runner (job-runner.ts): the object, evicted while
+        // the job ran elsewhere, resumed the run when it was created again.
+        if (request.method !== "POST") return text("POST a job delivery", 405);
+        if (!(await this.options.policy.can(actor, "run.change", { run }))) {
+          return text("forbidden", 403);
+        }
+        let delivery: JobDelivery;
+        try {
+          delivery = decodeDelivery(await request.text());
+        } catch (error) {
+          return text((error as Error).message, 400);
+        }
+        const recorded = await this.engine.deliverJob(run, delivery);
+        await this.quiet();
+        return json({ recorded });
+      }
       case "status": {
         if (!(await this.options.policy.can(actor, "run.read", { run }))) {
           return text("forbidden", 403);

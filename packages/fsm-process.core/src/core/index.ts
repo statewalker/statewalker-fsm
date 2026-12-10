@@ -31,6 +31,13 @@ export {
   watchFolder,
 } from "../definitions/index.ts";
 export * from "./adapters.ts";
+export {
+  AGENT_JOB,
+  type AgentJobPort,
+  type AgentOutcome,
+  agentExecutor,
+  agentJobKey,
+} from "./agent-jobs.ts";
 export * from "./agent-states.ts";
 export { blockProblem, mediaTypeOf } from "./blocks.ts";
 export * from "./bus.ts";
@@ -87,6 +94,10 @@ export {
   type VisitRef,
 } from "./instance.ts";
 export {
+  type BranchMode,
+  type BranchPoint,
+  branchJobRecord,
+  branchPointOf,
   checkJobKey,
   decodeJobRecord,
   encodeJobRecord,
@@ -100,6 +111,7 @@ export {
   jobStore,
   type RecoveryPolicy,
   recoveryOf,
+  runningJobRecord,
 } from "./job-records.ts";
 export {
   DEFERRED,
@@ -140,6 +152,7 @@ export {
   spawnExecutor,
   spawnJob,
 } from "./spawn-jobs.ts";
+export { type StagedChange, type StagedFiles, stagedFiles } from "./staged-files.ts";
 export { createStamper, isStamp, stampTime } from "./stamps.ts";
 export { TIMED_OUT, type Timer } from "./timers.ts";
 export {

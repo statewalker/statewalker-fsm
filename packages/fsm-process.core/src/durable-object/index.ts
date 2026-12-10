@@ -9,6 +9,18 @@ export {
   type RunDirectoryClient,
   runDirectoryClient,
 } from "./directory.ts";
+export {
+  decodeDelivery,
+  decodeTask,
+  deliveryOf,
+  encodeMessage,
+  type JobDelivery,
+  JobRunner,
+  type JobRunnerOptions,
+  type JobTask,
+  runnerExecutor,
+  taskId,
+} from "./job-runner.ts";
 export { durableObjectRunLock } from "./lock.ts";
 export { mountedRunStore } from "./mounted.ts";
 export { RunObject, type RunObjectOptions, type WebSocketPairLike } from "./run-object.ts";

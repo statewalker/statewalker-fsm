@@ -1,8 +1,8 @@
 // The engine's side of agent states. A state with a prompt (`prompts/<State>.md`) is an agent state:
 // after its handlers, the engine's agent-states hook does its work (the agents module gives one, over
-// the agent adapters a host registers). Without a hook, an agent state fails at its start. The hook
-// records each agent call; a snapshot keeps which visits were called, so a resumed visit is not
-// called again.
+// the agent adapters a host registers). Without a hook, an agent state fails at its start. A
+// visit's call runs as its agent job (agent-jobs.ts): a resumed visit gets the job's outcome back
+// and is not called again.
 import type { Answer, InputRequest, StateContext } from "./context.ts";
 import type { LoadedProcess, RunFiles } from "./ports.ts";
 
@@ -66,16 +66,6 @@ export type RecordedCall = {
 /** Finds the recorded call of the same instance, state, visit and call number; undefined: none. */
 export type RecordedCalls = (key: AgentCallKey) => Promise<RecordedCall | undefined>;
 
-/** The agent calls made in a visit, as a snapshot keeps them (only for active visits). */
-export type AgentCallMark = {
-  state: string;
-  visit: number;
-  /** The number of calls recorded. */
-  calls: number;
-  /** The last call's failure, when it failed. */
-  failure?: string;
-};
-
 /** One visit of an agent state, as the hook gets it. */
 export type AgentVisit = {
   run: string;
@@ -92,8 +82,6 @@ export type AgentVisit = {
   store: RunFiles;
   /** The instance's own data folder in the run store. */
   folder: string;
-  /** The calls this visit recorded before it ran again (a resumed run): replay them, call none. */
-  recorded?: AgentCallMark;
   /**
    * Reports a file of the instance's data the agent changed (its text, or `null`: removed), already
    * in the store: it is recorded as a write and committed with the step.

@@ -18,9 +18,12 @@ import {
   alarmClock,
   type DurableObjectStateLike,
   durableObjectRunLock,
+  encodeMessage,
   type HibernatableWebSocketLike,
+  JobRunner,
   RunDirectory,
   RunObject,
+  runnerExecutor,
   SQL_LAYOUT_VERSION,
   sqlRunStore,
   type WorkerLoaderLike,
@@ -33,6 +36,9 @@ type Env = {
   HARNESS: DurableObjectNamespaceLike;
   RUN: DurableObjectNamespaceLike;
   DIRECTORY: DurableObjectNamespaceLike;
+  RUNNER: DurableObjectNamespaceLike;
+  /** A long effect, held by the test (harness.ts). */
+  SLOW: { fetch(url: string): Promise<Response> };
   LOADER: WorkerLoaderLike;
   BUNDLER: { fetch(url: string, init: RequestInit): Promise<Response> };
   /** A file the run objects write into run `run`'s data before they load it (harness.ts). */
@@ -289,7 +295,10 @@ export class FsmDirectory {
 /** A run's object: the test host's class, forwarding to RunObject. */
 export class FsmRun {
   run!: RunObject;
-  constructor(ctx: DurableObjectStateLike, env: Env) {
+  constructor(
+    private readonly ctx: DurableObjectStateLike,
+    private readonly env: Env,
+  ) {
     const inject = env.INJECT_FILE;
     if (!inject) {
       this.run = this.create(ctx, env);
@@ -319,9 +328,27 @@ export class FsmRun {
           channel.postMessage({ echo: event.data, actor: actor.id });
         });
       },
+      // Jobs of kind `slow` run in the runner object, never in this one.
+      jobs: {
+        slow: runnerExecutor(async (task) => {
+          const runner = env.RUNNER.get(env.RUNNER.idFromName("runner"));
+          const response = await runner.fetch(
+            new Request("http://runner/", { method: "POST", body: encodeMessage(task) }),
+          );
+          // Read to its end: an unread body keeps this object referenced (it could not hibernate).
+          const answer = await response.text();
+          if (!response.ok) throw new Error(`the runner refused the job: ${answer}`);
+        }),
+      },
     });
   }
   fetch(request: Request) {
+    const url = new URL(request.url);
+    if (url.pathname.endsWith("/rehydrate")) {
+      // What CellB's hibernation does (statewalker-fsm#114): a new object over the same state.
+      this.run = this.create(this.ctx, this.env);
+      return this.run.fetch(new Request(url.href.replace(/rehydrate$/, "status")));
+    }
     return this.run.fetch(request);
   }
   alarm() {
@@ -335,6 +362,35 @@ export class FsmRun {
   }
   webSocketError(ws: HibernatableWebSocketLike) {
     return this.run.webSocketClose(ws);
+  }
+}
+
+/** The runner of `slow` jobs: it calls SLOW and posts the text back to the run's object. */
+export class FsmJobRunner {
+  private readonly runner: JobRunner;
+  constructor(ctx: DurableObjectStateLike, env: Env) {
+    this.runner = new JobRunner(ctx, {
+      executors: {
+        slow: { run: async () => (await env.SLOW.fetch("http://slow/")).text() },
+      },
+      async deliver(task, delivery) {
+        const run = env.RUN.get(env.RUN.idFromName(task.run));
+        const response = await run.fetch(
+          new Request(`http://run/runs/${task.run}/deliver`, {
+            method: "POST",
+            body: encodeMessage(delivery),
+          }),
+        );
+        const answer = await response.text();
+        if (!response.ok) throw new Error(`delivery: ${response.status} ${answer}`);
+      },
+    });
+  }
+  fetch(request: Request) {
+    return this.runner.fetch(request);
+  }
+  alarm() {
+    return this.runner.alarm();
   }
 }
 
