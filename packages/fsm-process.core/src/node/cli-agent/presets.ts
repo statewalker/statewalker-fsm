@@ -6,7 +6,7 @@
 // reports them as it serves them.
 import type { AgentEvent } from "../../agents/index.ts";
 import type { AgentUsage } from "../../core/index.ts";
-import { AGENT_ENV, isServedTool, MCP_SERVER } from "./contract.ts";
+import { AGENT_ENV, isServedTool, MCP_SERVER, placeholder } from "./contract.ts";
 
 export type CliLineEvent =
   | Exclude<AgentEvent, { type: "result" }>
@@ -246,16 +246,16 @@ export const PRESETS = {
       "--verbose",
       "--no-session-persistence",
       "--mcp-config",
-      "{mcpConfigFile}",
+      placeholder("mcpConfigFile"),
       "--strict-mcp-config",
       "--allowedTools",
-      "{allowedTools}",
+      placeholder("allowedTools"),
       "--permission-mode",
       "dontAsk",
-      ["--model", "{model}"],
-      ["--append-system-prompt", "{system}"],
+      ["--model", placeholder("model")],
+      ["--append-system-prompt", placeholder("system")],
       "--json-schema",
-      "{outputsSchema}",
+      placeholder("outputsSchema"),
     ],
     stdin: true,
     parser: claudeParser,
@@ -276,14 +276,14 @@ export const PRESETS = {
       "--sandbox",
       "workspace-write",
       "-C",
-      "{dir}",
-      ["-m", "{model}"],
+      placeholder("dir"),
+      ["-m", placeholder("model")],
       "--output-schema",
-      "{outputsSchemaFile}",
+      placeholder("outputsSchemaFile"),
       "-c",
       'approval_policy="never"',
       "-c",
-      `mcp_servers.${MCP_SERVER}.url="{mcpUrl}"`,
+      `mcp_servers.${MCP_SERVER}.url="${placeholder("mcpUrl")}"`,
       "-c",
       `mcp_servers.${MCP_SERVER}.bearer_token_env_var="${AGENT_ENV.mcpToken}"`,
       "-c",

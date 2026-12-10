@@ -4,9 +4,7 @@
 // parser), its outputs come through the `submit_outputs` tool (or the CLI's own structured
 // output), its changes are written back through the call's files, and the call's signal kills it.
 import { spawn } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { createInterface } from "node:readline";
 import {
   type AgentAdapter,
@@ -25,6 +23,8 @@ import {
   MCP_SERVER,
   mcpToolName,
   type Placeholder,
+  placeholder,
+  placeholderPattern,
   SUBMIT_TOOL,
 } from "./contract.ts";
 import { serveMcp } from "./mcp.ts";
@@ -36,7 +36,7 @@ import {
   type PresetName,
   textParser,
 } from "./presets.ts";
-import { materialise } from "./workdir.ts";
+import { controlDir, materialise } from "./workdir.ts";
 
 export type { CommandTemplate };
 
@@ -59,8 +59,6 @@ export type CliAdapterOptions = {
   canSpawn?: () => boolean;
 };
 
-const PATTERN = /\{([A-Za-z]+)\}/g;
-
 /** Fills a template; throws on an unknown placeholder or a required one without a value. */
 export function expandTemplate(
   template: CommandTemplate,
@@ -68,7 +66,7 @@ export function expandTemplate(
 ): string[] {
   const items = typeof template === "string" ? template.split(/\s+/).filter(Boolean) : template;
   const fill = (arg: string) =>
-    arg.replace(PATTERN, (_, name: string) => {
+    arg.replace(placeholderPattern(), (_, name: string) => {
       if (!isPlaceholder(name)) {
         throw new Error(`unknown placeholder "{${name}}" in the agent command`);
       }
@@ -82,7 +80,7 @@ export function expandTemplate(
       out.push(fill(item));
       continue;
     }
-    const names = item.flatMap((arg) => [...arg.matchAll(PATTERN)].map((m) => m[1]));
+    const names = item.flatMap((arg) => [...arg.matchAll(placeholderPattern())].map((m) => m[1]));
     const unknown = names.find((n) => !isPlaceholder(n));
     if (unknown) throw new Error(`unknown placeholder "{${unknown}}" in the agent command`);
     if (names.some((n) => values[n as Placeholder] === undefined)) continue;
@@ -93,7 +91,7 @@ export function expandTemplate(
 
 const usesAny = (template: CommandTemplate, names: Placeholder[]) => {
   const args = typeof template === "string" ? [template] : template.flat();
-  return args.some((arg) => names.some((n) => arg.includes(`{${n}}`)));
+  return args.some((arg) => names.some((n) => arg.includes(placeholder(n))));
 };
 
 /** The prompt the agent gets: the call's, how its workspace works, how to give its outputs. */
@@ -113,7 +111,7 @@ function agentPrompt(call: AgentCall, withSystem: boolean): string {
     "with the outputs, an object of this JSON Schema:",
     "",
     "```json",
-    JSON.stringify(call.outputs, null, 2),
+    encodeOutputsSchema(call.outputs, { pretty: true }),
     "```",
     "",
   ].join("\n");
@@ -175,10 +173,8 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
       },
     };
     const tools = [...call.tools.filter((t) => t.name !== SUBMIT_TOOL), submit];
-    const control = await mkdtemp(join(parent, "fsm-agent-ctl-"));
-    const cleanups: (() => Promise<unknown>)[] = [
-      () => rm(control, { recursive: true, force: true }),
-    ];
+    const control = await controlDir(parent);
+    const cleanups: (() => Promise<unknown>)[] = [() => control.dispose()];
     const cleanup = async () => {
       for (const done of cleanups.reverse()) await done().catch(() => {});
     };
@@ -198,25 +194,20 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
 
       const withSystem = !usesAny(cmd, ["system", "systemFile"]);
       const prompt = agentPrompt(call, withSystem);
-      const file = async (name: string, content: string) => {
-        const path = join(control, name);
-        await writeFile(path, content, { mode: 0o600 });
-        return path;
-      };
       const schema = encodeOutputsSchema(call.outputs);
       const mcpConfig = encodeMcpConfig(mcp.url, mcp.token);
       const model = typeof call.agent.model === "string" ? call.agent.model : undefined;
       const argv = expandTemplate(cmd, {
         prompt,
-        promptFile: await file("prompt.md", prompt),
+        promptFile: await control.write("prompt", prompt),
         system: call.system,
-        systemFile: call.system ? await file("system.md", call.system) : undefined,
+        systemFile: call.system ? await control.write("system", call.system) : undefined,
         model,
         dir: dir.path,
         mcpUrl: mcp.url,
-        mcpConfigFile: await file("mcp.json", mcpConfig),
+        mcpConfigFile: await control.write("mcpConfig", mcpConfig),
         outputsSchema: schema,
-        outputsSchemaFile: await file("outputs.schema.json", schema),
+        outputsSchemaFile: await control.write("outputsSchema", schema),
         allowedTools: [...tools.map((t) => mcpToolName(t.name)), ...call.ownTools].join(","),
       });
       signal.throwIfAborted();

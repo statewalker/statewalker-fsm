@@ -84,3 +84,35 @@ export async function materialise(files: RunFiles, parent = tmpdir()): Promise<W
     dispose: () => rm(path, { recursive: true, force: true }),
   };
 }
+
+/** The control files a call gives its agent, by kind, and their names. */
+const CONTROL_FILES = {
+  prompt: "prompt.md",
+  system: "system.md",
+  mcpConfig: "mcp.json",
+  outputsSchema: "outputs.schema.json",
+} as const;
+export type ControlFile = keyof typeof CONTROL_FILES;
+
+export type ControlDir = {
+  /** Writes a control file (readable by this user only); resolves with its absolute path. */
+  write(kind: ControlFile, content: string): Promise<string>;
+  /** Removes the directory. */
+  dispose(): Promise<void>;
+};
+
+/**
+ * A private temporary directory, outside the agent's working directory, for the files the call
+ * passes the agent by path: its prompt, system prompt, MCP configuration and outputs' schema.
+ */
+export async function controlDir(parent = tmpdir()): Promise<ControlDir> {
+  const path = await mkdtemp(join(parent, "fsm-agent-ctl-"));
+  return {
+    async write(kind, content) {
+      const file = join(path, CONTROL_FILES[kind]);
+      await writeFile(file, content, { mode: 0o600 });
+      return file;
+    },
+    dispose: () => rm(path, { recursive: true, force: true }),
+  };
+}

@@ -6,6 +6,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { AgentTool } from "../../agents/index.ts";
+import { authorization } from "./contract.ts";
 
 /** The protocol versions this endpoint speaks; the newest answers any other. */
 const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -124,7 +125,7 @@ export async function serveMcp(
 
   async function onRequest(req: IncomingMessage, res: ServerResponse) {
     if (req.url?.split("?")[0] !== "/mcp") return send(res, 404);
-    if (req.headers.authorization !== `Bearer ${token}`) return send(res, 401);
+    if (req.headers.authorization !== authorization(token)) return send(res, 401);
     if (req.method === "DELETE") return send(res, 200);
     if (req.method !== "POST") return send(res, 405, undefined, { allow: "POST, DELETE" });
     const chunks: Buffer[] = [];

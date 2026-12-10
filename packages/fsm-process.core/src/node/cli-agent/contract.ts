@@ -38,20 +38,30 @@ export type Placeholder = (typeof PLACEHOLDERS)[number];
 export const isPlaceholder = (name: string): name is Placeholder =>
   (PLACEHOLDERS as readonly string[]).includes(name);
 
+/** A placeholder as a template writes it: `{name}`. */
+export const placeholder = (name: Placeholder) => `{${name}}`;
+
+/** Finds the placeholders in a template argument (group 1: the name). */
+export const placeholderPattern = () => /\{([A-Za-z]+)\}/g;
+
 /** A served tool's name as Claude Code lists it: `mcp__fsm__<tool>`. */
 export const mcpToolName = (tool: string) => `mcp__${MCP_SERVER}__${tool}`;
 
 /** Whether a Claude Code tool name is one of the call's served tools. */
 export const isServedTool = (name: string) => name.startsWith(mcpToolName(""));
 
+/** The `Authorization` header every request to the MCP endpoint carries. */
+export const authorization = (token: string) => `Bearer ${token}`;
+
 /** The `{mcpConfigFile}` content: Claude Code's MCP configuration of the call's server. */
 export function encodeMcpConfig(url: string, token: string): string {
   return JSON.stringify({
     mcpServers: {
-      [MCP_SERVER]: { type: "http", url, headers: { Authorization: `Bearer ${token}` } },
+      [MCP_SERVER]: { type: "http", url, headers: { Authorization: authorization(token) } },
     },
   });
 }
 
 /** The `{outputsSchema}` and `{outputsSchemaFile}` content: the outputs' JSON Schema. */
-export const encodeOutputsSchema = (schema: JsonSchema) => JSON.stringify(schema);
+export const encodeOutputsSchema = (schema: JsonSchema, options: { pretty?: boolean } = {}) =>
+  JSON.stringify(schema, null, options.pretty ? 2 : undefined);
