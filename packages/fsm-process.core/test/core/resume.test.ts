@@ -102,7 +102,7 @@ describe("data writes and live snapshots", () => {
     const { engine, hash } = await engineFor(files);
     const writes: unknown[] = [];
     engine.bus.on("data.written", (w) => {
-      writes.push(w);
+      writes.push({ ...w });
     });
     const run = await engine.start({ process: hash, actor: user, runId: "r1" });
     await run.finished;

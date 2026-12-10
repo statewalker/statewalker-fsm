@@ -30,6 +30,70 @@ describe("run store port: nodeRunStore", () => {
     expect(await readFile(join(dir, "runs/r1/log/a.jsonl"), "utf8")).toBe("x\ny\n");
   });
 
+  it("writes atomically through a hidden temporary file, making the folder when missing", async () => {
+    const dir = await tempDir();
+    const store = nodeRunStore(dir);
+    const bytes = (text: string) => [new TextEncoder().encode(text)];
+    await store.files.write("/runs/r1/instances/root/data/a/b.txt", bytes("one"));
+    await store.files.write("/runs/r1/instances/root/data/a/b.txt", bytes("two"));
+    expect(await readFile(join(dir, "runs/r1/instances/root/data/a/b.txt"), "utf8")).toBe("two");
+    const names: string[] = [];
+    for await (const e of store.files.list("/runs/r1/instances/root/data/a")) names.push(e.name);
+    expect(names).toEqual(["b.txt"]);
+    expect(await readdir(join(dir, "runs/r1/instances/root/data/a"))).toEqual(["b.txt"]);
+    // A failed write leaves the old file and no temporary file behind.
+    const failing = (async function* () {
+      yield new TextEncoder().encode("par");
+      throw new Error("the source failed");
+    })();
+    await expect(
+      store.files.write("/runs/r1/instances/root/data/a/b.txt", failing),
+    ).rejects.toThrow();
+    expect(await readFile(join(dir, "runs/r1/instances/root/data/a/b.txt"), "utf8")).toBe("two");
+    expect(await readdir(join(dir, "runs/r1/instances/root/data/a"))).toEqual(["b.txt"]);
+    await expect(store.files.write("/../escape.txt", bytes("x"))).rejects.toThrow();
+  });
+
+  it("appends to a file replaced or removed meanwhile, never to the old one", async () => {
+    const dir = await tempDir();
+    const store = nodeRunStore(dir);
+    const text = (t: string) => new TextEncoder().encode(t);
+    await store.append?.("/runs/r1/log/a.jsonl", text("1\n"));
+    await store.files.write("/runs/r1/log/a.jsonl", [text("rewritten\n")]);
+    await store.append?.("/runs/r1/log/a.jsonl", text("2\n"));
+    expect(await readFile(join(dir, "runs/r1/log/a.jsonl"), "utf8")).toBe("rewritten\n2\n");
+    await store.files.remove("/runs/r1");
+    await store.append?.("/runs/r1/log/a.jsonl", text("3\n"));
+    expect(await readFile(join(dir, "runs/r1/log/a.jsonl"), "utf8")).toBe("3\n");
+    const files = store.files as unknown as { move(a: string, b: string): Promise<boolean> };
+    await files.move("/runs/r1/log/a.jsonl", "/runs/r1/log/b.jsonl");
+    await store.append?.("/runs/r1/log/a.jsonl", text("4\n"));
+    expect(await readFile(join(dir, "runs/r1/log/a.jsonl"), "utf8")).toBe("4\n");
+    expect(await readFile(join(dir, "runs/r1/log/b.jsonl"), "utf8")).toBe("3\n");
+  });
+
+  it("two stores over one folder write at once without taking each other's temporaries", async () => {
+    // Merge gate pass 3 of statewalker-fsm#167: temporary names were pid + counter, the same in
+    // two stores of one process; a writer then removed the other's temporary file.
+    const dir = await tempDir();
+    const [a, b] = [nodeRunStore(dir), nodeRunStore(dir)];
+    const big = (async function* () {
+      for (let i = 0; i < 4; i++) {
+        yield new Uint8Array(20_000).fill(97);
+        await new Promise((r) => setTimeout(r, 2));
+      }
+    })();
+    // A's temporary file exists while it streams; B writes then.
+    const writingBig = a.files.write("/d/big", big);
+    await new Promise((r) => setTimeout(r, 4));
+    await b.files.write("/d/small", [new TextEncoder().encode("abc")]);
+    await b.files.write("/d/other", [new TextEncoder().encode("xyz")]);
+    await writingBig;
+    expect((await readFile(join(dir, "d/big"))).length).toBe(80_000);
+    expect(await readFile(join(dir, "d/small"), "utf8")).toBe("abc");
+    expect((await readdir(join(dir, "d"))).sort()).toEqual(["big", "other", "small"]);
+  });
+
   it("refuses paths that leave its folder", async () => {
     const store = nodeRunStore(await tempDir());
     await expect(store.append?.("/../escape.txt", new Uint8Array())).rejects.toThrow();

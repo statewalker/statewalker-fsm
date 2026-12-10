@@ -15,6 +15,7 @@ import { apiScenarios } from "./api-scenarios.ts";
 import { breakpointScenarios } from "./breakpoint-scenarios.ts";
 import { changeScenarios } from "./change-scenarios.ts";
 import { checkpointScenarios } from "./checkpoint-scenarios.ts";
+import { continuationScenarios } from "./continuation-scenarios.ts";
 import { controlScenarios } from "./control-scenarios.ts";
 import { debugStateScenarios } from "./debug-state-scenarios.ts";
 import { engineScenarios } from "./engine-scenarios.ts";
@@ -27,6 +28,7 @@ import { jobScenarios } from "./job-scenarios.ts";
 import { migrationScenarios } from "./migration-scenarios.ts";
 import { type Replay, replayEverything } from "./replay.ts";
 import { replayScenarios } from "./replay-scenarios.ts";
+import { scaleScenarios } from "./scale-scenarios.ts";
 import { sessionScenarios } from "./session-scenarios.ts";
 import { spawnScenarios } from "./spawn-scenarios.ts";
 import { timerScenarios } from "./timer-scenarios.ts";
@@ -50,6 +52,14 @@ export {
   type ReplayEngines,
   replayEverything,
 } from "./replay.ts";
+// The scale workload, for a host measuring it against the budgets (core/budgets.ts).
+export {
+  runScale,
+  type ScaleMeasures,
+  type ScaleSize,
+  scaleLibrary,
+  scaleSize,
+} from "./scale-scenarios.ts";
 export { ConformanceError } from "./util.ts";
 
 /**
@@ -148,6 +158,8 @@ export const scenarios: Scenario[] = [
   ...historyScenarios,
   ...checkpointScenarios,
   ...spawnScenarios,
+  ...scaleScenarios,
+  ...continuationScenarios,
   ...jobScenarios,
   ...hitlScenarios,
   ...timerScenarios,

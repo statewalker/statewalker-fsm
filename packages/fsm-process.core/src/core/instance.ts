@@ -241,8 +241,11 @@ export type InstanceOptions = {
   /** Called for each commit, awaited before the next one. */
   onStep(step: CommittedStep): Promise<void>;
   onEnd(end: InstanceEnd): Promise<void>;
-  /** Called after each write (`content`) or removal (`null`) of the instance's files. */
-  onWrite(path: string, content: string | null): Promise<void>;
+  /**
+   * Called for each write (`content`) or removal (`null`) of the instance's files: after a
+   * removal; with a write while it is stored (`stored` settles once the file is stored).
+   */
+  onWrite(path: string, content: string | null, stored?: Promise<void>): Promise<void>;
   /**
    * Checks a new spawn of a visit (statewalker-root#696): throws a {@link SpawnError} when a step
    * check fails (an undeclared process, bad parameters, a limit). Its job's executor (`spawn`
@@ -336,12 +339,14 @@ function dataPath(path: string): string {
 
 /**
  * The instance's own files: its data folder in the run store (see layout.ts). Each write and
- * removal is reported (awaited) once it is done.
+ * removal is reported (awaited); a write is reported while it is stored (`stored`), its entry and
+ * its file going to the store at once (the log is the truth: a stop between the two restores the
+ * logged content).
  */
 function instanceFiles(
   files: RunFiles,
   base: string,
-  onWrite: (path: string, content: string | null) => Promise<void>,
+  onWrite: (path: string, content: string | null, stored?: Promise<void>) => Promise<void>,
 ): StateFiles {
   const full = (path: string) => `${base}/${dataPath(path)}`;
   return {
@@ -353,8 +358,7 @@ function instanceFiles(
       return text + decoder.decode();
     },
     async write(path, content) {
-      await files.write(full(path), [encoder.encode(content)]);
-      await onWrite(path, content);
+      await onWrite(path, content, files.write(full(path), [encoder.encode(content)]));
     },
     exists: (path) => files.exists(full(path)),
     async remove(path) {
@@ -441,8 +445,10 @@ export class Instance {
     this.files = instanceFiles(
       options.files,
       dataFolder(options.run, options.id),
-      async (path, content) => {
-        await options.onWrite(path, content);
+      async (path, content, stored) => {
+        // The file and its entry together; the triggers read it only once both are done.
+        const both = await Promise.allSettled([stored, options.onWrite(path, content, stored)]);
+        for (const result of both) if (result.status === "rejected") throw result.reason;
         this.written([fileKey(path)]);
       },
     );
@@ -1746,6 +1752,19 @@ export class Instance {
   }
 
   /**
+   * Whether nothing of the instance is at work: the handlers of every active leaf visit finished,
+   * no evaluation is queued and no job is being started. Only such an instance may leave the hot
+   * set (a handler still running would act on a dropped instance).
+   */
+  handlersDone(): boolean {
+    if (this.ended || this.pendingEvaluations > 0 || this.jobTable?.starting) return false;
+    for (const visit of this.visits.values()) {
+      if (visit.active && visit.info.isLeaf && !visit.ready) return false;
+    }
+    return true;
+  }
+
+  /**
    * Whether the instance waits for its data or the clock: its leaf's trigger is armed, was
    * evaluated after the visit's handlers finished, proposed nothing still pending, and no
    * evaluation is queued. A leaf whose handlers still work is not waiting (unless it waits for
@@ -1983,7 +2002,10 @@ export class Instance {
         );
         if (!visit) return undefined;
         const live = this.context(visit);
-        const files = instanceFiles(store, base, async () => {});
+        // A staged write reports nothing: it is done once stored.
+        const files = instanceFiles(store, base, async (_path, _content, stored) => {
+          await stored;
+        });
         const ctx: StateContext = {
           ...live,
           files,

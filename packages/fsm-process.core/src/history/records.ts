@@ -42,6 +42,13 @@ export type RunRecord = {
   agents?: AgentBinding;
   /** An alternative's origin: the run it restarted from, at which point, from which commit. */
   alternativeOf?: AlternativeOf;
+  /** The run this one continues (statewalker-root#664): written in its start commit. */
+  continuedFrom?: string;
+  /**
+   * The run this one continues as: written in its last commit, before that run starts, so a stop
+   * in between leaves the intent (`History.continuation` finishes it).
+   */
+  continuedAs?: string;
 };
 
 /**
@@ -54,6 +61,11 @@ export type AlternativeOf = { run: string; stamp: string; commit: string };
 export type SnapshotRecord = InstanceSnapshot & {
   /** The instance's last history entry this snapshot covers. */
   stamp: string;
+  /**
+   * Large inline data moved to blobs (snapshot-blobs.ts): the SHA-256 of each moved value, by its
+   * JSON pointer. Absent when nothing moved. Only stored snapshots carry it.
+   */
+  refs?: Record<string, string>;
 };
 
 /**
@@ -63,6 +75,11 @@ export type SnapshotRecord = InstanceSnapshot & {
 export type RunIndexEntry = Omit<RunRecord, "layout"> & {
   /** The run's last run commit. */
   commit: string;
+  /**
+   * Archived off the run store (statewalker-root#664): when, where in the archive store, and its
+   * size. The run folder is gone until the run is reloaded.
+   */
+  archived?: { at: number; path: string; bytes: number };
 };
 
 export type RunQuery = { status?: RunStatus; pinned?: string; owner?: Actor };

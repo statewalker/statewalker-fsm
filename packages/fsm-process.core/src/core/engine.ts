@@ -1,9 +1,9 @@
 // The engine: runs processes through the gate on the four required ports. A run is a root
 // instance and the child instances spawned from it, all committing through the run's one gate.
-import { checkSchema, type DataKey } from "../definitions/index.ts";
+import { checkSchema, continuationId, continuesOn, type DataKey } from "../definitions/index.ts";
 import type { AgentBinding, AgentStates } from "./agent-states.ts";
 import { EventBus } from "./bus.ts";
-import type { AnswerWrite, ChildEnd, SharedData } from "./context.ts";
+import type { AnswerWrite, ChildEnd, SharedData, StateDataRecord } from "./context.ts";
 import type { EngineEvents } from "./events.ts";
 import type { DataAddress, DataOutcome, FormDraft, StateDataItem } from "./forms.ts";
 import { Gate, type GateInterceptor, type HeldProposal } from "./gate.ts";
@@ -19,6 +19,8 @@ import {
 import type { JobExecutor, Jobs } from "./jobs.ts";
 import {
   compareInstances,
+  dataFolder,
+  dataPath,
   isRunId,
   runFilePath,
   runFolder,
@@ -95,6 +97,16 @@ export type EngineOptions = Ports & {
   fileCeilings?: FileCeilings;
   /** The host's audit log: refused acts go there (accepted ones too, if it listens). */
   audit?: AuditPort;
+  /**
+   * The id of a run's continuation (a root ending with an event its chart lists in `continue`):
+   * `<run>.2`, then `.3`, … when absent.
+   */
+  continuationId?: (run: string) => string;
+  /**
+   * Holds only the hot set of a run in memory (default true): a child resting on its data or a
+   * person leaves it, and loads again when something reaches it (statewalker-root#664).
+   */
+  hotSet?: boolean;
 };
 
 /** A write to the run's shared data refused: the file is no longer at the version written on. */
@@ -148,6 +160,11 @@ export type StartOptions = {
   agents?: AgentBinding;
   /** Starts with the gate held: the first proposals wait (a debugger starting a run paused). */
   paused?: boolean;
+  /**
+   * The run this one continues (statewalker-root#664): its root data and shared data are carried
+   * into the new run before its start commit. `process` is that run's root hash.
+   */
+  continuedFrom?: string;
 };
 
 /** The gate controls of a run, for debugging: hold, release, step and force. */
@@ -218,6 +235,8 @@ export type ResumeOptions = {
   agents?: AgentBinding;
   /** Resumes with the gate held: its proposals wait for a debugger. */
   paused?: boolean;
+  /** The run this one continues, when it is a continuation (its next one is numbered after it). */
+  continuedFrom?: string;
 };
 
 /** A started run, as its host sees it. */
@@ -301,6 +320,23 @@ export type Engine = {
   start(options: StartOptions): Promise<RunHandle>;
   /** The snapshot of a run this engine advances; undefined once it ended, or for another run. */
   snapshot(run: string): InstanceSnapshot[] | undefined;
+  /**
+   * One instance of a run this engine advances, as `snapshot` gives it; undefined for another run
+   * or instance. Costs that instance only.
+   */
+  instance(run: string, instance: string): InstanceSnapshot | undefined;
+  /**
+   * Whether every instance of a run this engine advances rests: it ended, or waits (for its turn,
+   * an answer to an open request or an offered action, a timer or its data, a running child).
+   * True for another run. Reads the members in place, without snapshots.
+   */
+  rests(run: string): boolean;
+  /**
+   * The instances of a run this engine holds in memory (its hot set): those with work in flight
+   * and their ancestors. Empty for another run. The others are in the run store only, and load
+   * when something reaches them.
+   */
+  held(run: string): string[];
   /**
    * The instances of a run this engine advances that wait for their data or the clock: their
    * leaf's trigger was evaluated once its handlers finished, and nothing is pending. Empty for
@@ -388,9 +424,22 @@ type Member = {
   end?: InstanceEnd;
   /** An instance that had ended when the run was resumed: its snapshot, frozen. */
   frozen?: InstanceSnapshot;
+  /**
+   * Out of the hot set (statewalker-root#664): the instance object is dropped, its checkpoint kept
+   * as plain data, and the records of its state data (what the run lists and answers) kept small.
+   * `instance` throws while parked: `wake` loads it back.
+   */
+  parked?: Parked;
+  /** The wake under way, shared by every caller reaching the member meanwhile. */
+  waking?: Promise<void>;
+  /** Acts on the member under way (an answer, a notify, a debugger change): it stays hot. */
+  pins?: number;
   finished: Promise<ChildEnd>;
   settle(end: ChildEnd): void;
 };
+
+/** A member out of the hot set: its snapshot and its state data records. */
+type Parked = { snapshot: InstanceSnapshot; records: StateDataRecord[] };
 
 /** A due timer of a run, and what firing it does. */
 type DueTimer = { instance: string; timer: Timer; fire(firedAt: number): void };
@@ -417,11 +466,20 @@ export function createEngine(options: EngineOptions): Engine {
   const ports: Ports = { runStore, clock, loader, policy };
   const limits: Required<EngineLimits> = { ...DEFAULT_LIMITS, ...options.limits };
   const cancelGrace = options.cancelGrace ?? DEFAULT_CANCEL_GRACE;
+  const hotSet = options.hotSet ?? true;
+  const continuationIdOf = options.continuationId;
   const hook = options.agents;
   const hostExecutors = options.jobs ?? {};
   const bus = new EventBus<EngineEvents>();
   /** The runs this engine advances, until they end: their snapshots. */
   const live = new Map<string, () => InstanceSnapshot[]>();
+  /** The runs this engine advances: the instances each holds in memory. */
+  const heldOf = new Map<string, () => string[]>();
+  /** The runs this engine advances: one instance's snapshot, and whether the run rests. */
+  const oneOf = new Map<string, (instance: string) => InstanceSnapshot | undefined>();
+  const restsOf = new Map<string, () => boolean>();
+  /** The runs this engine advances: runs an act on an instance, woken and kept hot meanwhile. */
+  const wakers = new Map<string, <T>(instance: string, act: () => Promise<T>) => Promise<T>>();
   /** The runs this engine advances: their instances waiting for their data or the clock. */
   const waiting = new Map<string, () => string[]>();
   /** The runs this engine advances: the job table of each of their running instances. */
@@ -520,6 +578,7 @@ export function createEngine(options: EngineOptions): Engine {
     layers?: string[];
     agents?: AgentBinding;
     paused?: boolean;
+    continuedFrom?: string;
     /** The run's instances and shared versions to resume from; a new run starts when absent. */
     resume?: {
       snapshot: InstanceSnapshot[];
@@ -530,6 +589,7 @@ export function createEngine(options: EngineOptions): Engine {
 
   async function launch(options: Launch): Promise<RunHandle> {
     const { run } = options;
+    const launched = options;
     const closure = await loadClosure(options.hash);
     const refused = hook?.check?.([...closure.values()], options.agents);
     if (refused) throw new EngineConfigError(`run ${run} is refused: ${refused}`);
@@ -600,7 +660,7 @@ export function createEngine(options: EngineOptions): Engine {
             const version = event.version ?? `local-${++localVersion}`;
             versions.set(path, version);
             for (const m of members.values()) {
-              if (m.status === "running") m.instance.changed([sharedKey(path)]);
+              reach(m, (instance) => instance.changed([sharedKey(path)]));
             }
             return version;
           });
@@ -638,7 +698,29 @@ export function createEngine(options: EngineOptions): Engine {
         }),
         settle: (end: ChildEnd) => settleChild(end),
       } as Member;
-      member.instance = new Instance({
+      let live: Instance | undefined;
+      Object.defineProperty(member, "instance", {
+        get: () => {
+          if (!live) throw new Error(`instance ${id} of run ${run} is out of the hot set`);
+          return live;
+        },
+        set: (value: Instance | undefined) => {
+          live = value;
+        },
+      });
+      member.instance = newInstance(member, variables, item);
+      members.set(id, member);
+      return member;
+    };
+
+    /** A member's instance object, over the run's ports and bus. */
+    const newInstance = (
+      member: Member,
+      variables: Record<string, unknown>,
+      item: unknown,
+    ): Instance => {
+      const { id, process } = member;
+      return new Instance({
         run,
         id,
         process,
@@ -654,9 +736,17 @@ export function createEngine(options: EngineOptions): Engine {
           void bus
             .emit("log", { run, instance: id, state, message, ...(data ? { data } : {}) })
             .catch(() => {}),
-        onStep: (committed) => bus.emit("step", { run, instance: id, step: ++step, ...committed }),
+        onStep: async (committed) => {
+          await bus.emit("step", { run, instance: id, step: ++step, ...committed });
+          sweep();
+        },
         onEnd: (end) => ended(member, end),
-        onWrite: (path, content) => bus.emit("data.written", { run, instance: id, path, content }),
+        onWrite: (path, content, stored) => {
+          const event: EngineEvents["data.written"] = { run, instance: id, path, content };
+          // Not part of the event's data: a watcher copies events, and a promise cannot be copied.
+          if (stored) Object.defineProperty(event, "stored", { value: stored, enumerable: false });
+          return bus.emit("data.written", event);
+        },
         checkSpawn: (ref, input, key) => checkSpawn(member, ref, input, key),
         onData: (change, record, actor, action) => {
           const by = change === "answered" ? answeringAs.get(answerKey(id, record)) : undefined;
@@ -683,10 +773,12 @@ export function createEngine(options: EngineOptions): Engine {
           });
         },
         onTimers: () => reschedule(),
-        onEvaluated: (ref) =>
+        onEvaluated: (ref) => {
+          sweep();
           void bus
             .emit("trigger.evaluated", { run, instance: id, state: ref.state, visit: ref.visit })
-            .catch(() => {}),
+            .catch(() => {});
+        },
         child: (instance) => childData(id, instance),
         children: () =>
           [...members.values()].filter((m) => m.parent?.instance === id).map((m) => m.id),
@@ -726,8 +818,6 @@ export function createEngine(options: EngineOptions): Engine {
           }
         },
       });
-      members.set(id, member);
-      return member;
     };
 
     /** A child as `child:<instance>` reads it in its parent: running, or how it ended. */
@@ -742,7 +832,7 @@ export function createEngine(options: EngineOptions): Engine {
     };
     /** A child's data changed: its parent's triggers watching it are evaluated. */
     const childChanged = (m: Member) => {
-      if (m.parent) members.get(m.parent.instance)?.instance.changed([childKey(m.id)]);
+      if (m.parent) reach(members.get(m.parent.instance), (i) => i.changed([childKey(m.id)]));
     };
 
     const groupOf = (parent: Member, ref: VisitRef): Group => {
@@ -801,23 +891,52 @@ export function createEngine(options: EngineOptions): Engine {
       member.status = "ended";
       member.end = end;
       childChanged(member);
-      await bus.emit("instance.ended", { run, instance: member.id, ...end });
+      // A root ending with a continuing event names its continuation in its end (the history
+      // writes it in the run's last commit), then starts it (statewalker-root#664).
+      const continuedAs =
+        member.id === "root" &&
+        end.status === "completed" &&
+        continuesOn(member.process.bundle.chart, end.event)
+          ? (continuationIdOf?.(run) ?? continuationId(run, !!launched.continuedFrom))
+          : undefined;
+      const final = continuedAs ? member.instance.state().variables : undefined;
+      await bus.emit("instance.ended", {
+        run,
+        instance: member.id,
+        ...end,
+        ...(continuedAs ? { continuedAs } : {}),
+      });
+      if (continuedAs) {
+        // A refused start (the id taken, the owner no longer allowed, a bundle missing) does not
+        // fail the run, which ended: its `continuedAs` stays, and the refusal goes to its log.
+        try {
+          await start({
+            process: launched.hash,
+            actor: launched.owner,
+            parameters: structuredClone(final),
+            runId: continuedAs,
+            ...(launched.layers ? { layers: launched.layers } : {}),
+            ...(launched.agents ? { agents: launched.agents } : {}),
+            continuedFrom: run,
+          });
+        } catch (error) {
+          await bus
+            .emit("log", {
+              run,
+              instance: member.id,
+              state: [],
+              message: `the continuation ${continuedAs} did not start: ${(error as Error).message}`,
+            })
+            .catch(() => {});
+        }
+      }
       const name = member.process.bundle.manifest.name;
       member.settle({ instance: member.id, process: name, ...end });
       await deliverEnd(member, { instance: member.id, process: name, ...end });
+      // An ended child keeps only its snapshot, once the run rests (sweep).
+      sweep();
       // The run stays live while any instance runs: children may outlive the root.
-      if (![...members.values()].some((m) => m.status === "running")) {
-        live.delete(run);
-        waiting.delete(run);
-        busyRuns.delete(run);
-        jobTables.delete(run);
-        runData.delete(run);
-        handles.delete(run);
-        timerRuns.delete(timers);
-        reschedule();
-        uploaders.delete(run);
-        releasers.delete(run);
-      }
+      if (![...members.values()].some((m) => m.status === "running")) forget();
       if (!member.parent) {
         settle?.resolve(end);
         return;
@@ -828,11 +947,10 @@ export function createEngine(options: EngineOptions): Engine {
         startWaiting(group);
       }
       if (end.status === "failed") {
-        members.get(member.parent.instance)?.instance.childFailed(member.parent, {
-          child: member.id,
-          process: name,
-          event: end.event,
-        });
+        const ref = member.parent;
+        reach(members.get(ref.instance), (i) =>
+          i.childFailed(ref, { child: member.id, process: name, event: end.event }),
+        );
       }
     }
 
@@ -977,7 +1095,11 @@ export function createEngine(options: EngineOptions): Engine {
     async function cancelTree(top: Member, actor?: Actor) {
       await stoppingWhile(async () => {
         for (const m of treeOf(top)) {
-          if (m.status === "running") await gate.run(() => m.instance.offerCancel(actor));
+          if (m.status !== "running") continue;
+          await pinned(m.id, async () => {
+            await wake(m);
+            await gate.run(() => m.instance.offerCancel(actor));
+          });
         }
       });
       await stopTree(top);
@@ -986,15 +1108,26 @@ export function createEngine(options: EngineOptions): Engine {
     /** Stops `m` unless its chart handled `cancel`: its children first, then its states exit. */
     async function stopTree(m: Member): Promise<void> {
       if (m.status === "ended") return;
+      m.pins = (m.pins ?? 0) + 1;
+      try {
+        await stopNow(m);
+      } finally {
+        m.pins = (m.pins ?? 1) - 1;
+      }
+    }
+    async function stopNow(m: Member): Promise<void> {
       if (m.status === "waiting" && m.parent) {
         // It never starts: out of its turn at once, before a sibling's end could start it.
         const group = groups.get(groupKey(m.parent.instance, m.parent));
         if (group) group.waiting = group.waiting.filter((id) => id !== m.id);
       }
       const children = childrenOf(m);
+      await wake(m);
       await Promise.all(children.map(stopTree));
       if (m.status === "running" && m.instance.cancelled?.handled) return;
       await Promise.all(children.map((c) => c.finished));
+      // It may have ended meanwhile (its instance object is then dropped): nothing to stop.
+      if (m.status === "ended") return;
       await stoppingWhile(() => gate.run(() => m.instance.stop()));
     }
 
@@ -1013,32 +1146,148 @@ export function createEngine(options: EngineOptions): Engine {
       // Every instance's unwinding is stored before any runs: a run stopped in the middle goes
       // on with the terminate of every instance on resume.
       const tree = treeOf(root);
+      // Kept in memory to the end: a terminate never lets an instance rest.
+      for (const m of tree) m.pins = (m.pins ?? 0) + 1;
+      for (const m of tree) await wake(m);
       for (const m of tree) await m.instance.beginTerminate();
       for (const m of tree) await m.instance.terminate();
     }
 
+    const snapshotOf = (m: Member): InstanceSnapshot =>
+      m.frozen ??
+      (m.parked ? { ...structuredClone(m.parked.snapshot), step } : undefined) ?? {
+        instance: m.id,
+        process: m.process.bundle.manifest.name,
+        hash: m.hash,
+        step,
+        ...m.instance.state(),
+        ...(m.parent ? { parent: m.parent } : {}),
+        ...(m.item !== undefined ? { item: structuredClone(m.item) } : {}),
+      };
+    /** The run's instances in spawn order (the root first), whatever order they loaded in. */
     const snapshot = (): InstanceSnapshot[] =>
-      [...members.values()].map(
-        (m) =>
-          m.frozen ?? {
-            instance: m.id,
-            process: m.process.bundle.manifest.name,
-            hash: m.hash,
-            step,
-            ...m.instance.state(),
-            ...(m.parent ? { parent: m.parent } : {}),
-            ...(m.item !== undefined ? { item: structuredClone(m.item) } : {}),
-          },
-      );
+      [...members.values()].sort((a, b) => compareInstances(a.id, b.id)).map(snapshotOf);
+
+    /**
+     * Loads a parked member back into the hot set: a new instance object resumed from its
+     * snapshot (its active visits' handlers run again, its armed triggers are evaluated).
+     */
+    const wake = (m: Member): Promise<void> => {
+      if (!m.parked) return m.waking ?? Promise.resolve();
+      m.waking ??= (async () => {
+        const parked = m.parked as Parked;
+        const state = structuredClone(parked.snapshot);
+        m.instance = newInstance(m, structuredClone(state.variables), m.item);
+        delete m.parked;
+        await m.instance.resume(state);
+      })().finally(() => {
+        delete m.waking;
+      });
+      return m.waking;
+    };
+    /** Runs `fn` on a running member's instance now, or once it is woken when parked. */
+    const reach = (m: Member | undefined, fn: (instance: Instance) => void) => {
+      if (m?.status !== "running") return;
+      if (!m.parked && !m.waking) return fn(m.instance);
+      void wake(m)
+        .then(() => fn(m.instance))
+        .catch((e) => settle?.reject(e));
+    };
+    /** The members of the run with running instances, woken when parked. */
+    const awake = async (m: Member | undefined): Promise<Member | undefined> => {
+      if (m?.status !== "running") return undefined;
+      await wake(m);
+      return m;
+    };
+
+    /**
+     * Whether a member may leave the hot set now: a child (the root stays), running, resting
+     * (waiting for its data or a person, nothing pending), with no timer, job, cancel, held proposal
+     * or running child of its own.
+     */
+    const parkable = (m: Member, parents: Set<string>, heldFor: Set<string>): boolean => {
+      if (m.id === "root" || m.status !== "running" || m.parked || m.waking || m.pins) return false;
+      if (parents.has(m.id) || heldFor.has(m.id)) return false;
+      const instance = m.instance;
+      if (!instance.activePath().length || instance.cancelled) return false;
+      // Its handlers finished and nothing is queued: a form open mid-handler is not a rest.
+      if (!instance.handlersDone()) return false;
+      if (instance.nextFireAt() !== undefined) return false;
+      const pending = ["started", "running", "interrupted"];
+      if (instance.jobs?.list().some((r) => pending.includes(r.status))) {
+        return false;
+      }
+      return instance.waitsForData() || waitsForPerson(m);
+    };
+    /** Moves a member out of the hot set; false when its snapshot is mid-transition. */
+    const park = (m: Member): boolean => {
+      const state = snapshotOf(m);
+      if (state.transition) return false;
+      m.parked = {
+        snapshot: state,
+        records: structuredClone(m.instance.data.list()),
+      };
+      m.instance = undefined as unknown as Instance;
+      return true;
+    };
+    /** Parks every member that may leave the hot set, once the run rests between commits. */
+    let sweepQueued = false;
+    const sweep = () => {
+      if (!hotSet || sweepQueued) return;
+      sweepQueued = true;
+      setTimeout(() => {
+        sweepQueued = false;
+        sweepNow();
+      }, 0);
+    };
+    /** The sweep itself, when the run rests between commits. */
+    const sweepNow = () => {
+      if (!hotSet || stopping > 0 || gate.isBusy || entering > 0 || !live.has(run)) return;
+      const parents = new Set<string>();
+      for (const m of members.values()) {
+        if (m.status === "running" && m.parent) parents.add(m.parent.instance);
+      }
+      const heldFor = new Set(gate.held.map((h) => h.instance));
+      for (const m of members.values()) {
+        if (parkable(m, parents, heldFor)) park(m);
+        else if (m.status === "ended" && m.id !== "root" && !m.parked && !m.frozen && !m.pins) {
+          // An ended child keeps only its snapshot, as plain data: read on request.
+          m.parked = { snapshot: snapshotOf(m), records: [] };
+          m.instance = undefined as unknown as Instance;
+        }
+      }
+    };
 
     const runningMember = (instance: string) => {
       const member = members.get(instance);
       return member?.status === "running" ? member : undefined;
     };
+    /** Runs an act on an instance of the run, keeping it in the hot set until the act is done. */
+    const pinned = async <T>(instance: string, act: () => Promise<T>): Promise<T> => {
+      const m = members.get(instance);
+      if (m) m.pins = (m.pins ?? 0) + 1;
+      try {
+        return await act();
+      } finally {
+        if (m) m.pins = (m.pins ?? 1) - 1;
+        sweep();
+      }
+    };
+    /** A running member, woken when parked: what acts on its instance reach it through this. */
+    const hotMember = (instance: string) => awake(members.get(instance));
+    /** A record of a running member's state data (its parked copy while it is out). */
+    const recordAt = (address: DataAddress): StateDataRecord | undefined => {
+      const m = runningMember(address.instance);
+      if (!m) return undefined;
+      if (m.parked) {
+        return m.parked.records.find((r) => r.state === address.state && r.key === address.key);
+      }
+      return m.instance.data.get(address.state, address.key);
+    };
     const target = { run, process: rootProcess.bundle.manifest.name };
     const mayAnswer = async (address: DataAddress, actor: Actor) => {
       if (!(await policy.can(actor, "run.answer", target))) return false;
-      const record = runningMember(address.instance)?.instance.data.get(address.state, address.key);
+      const record = recordAt(address);
       const addressee = record?.type === "request" ? record.request.addressee : undefined;
       if (addressee?.kinds && !addressee.kinds.includes(actor.kind as never)) return false;
       if (addressee?.roles?.length) {
@@ -1065,15 +1314,18 @@ export function createEngine(options: EngineOptions): Engine {
       await member.instance.settled();
       await gate.run(async () => {});
     };
-    runData.set(run, {
+    const runDataOf: RunData = {
       list: () =>
         [...members.values()].flatMap((m) =>
           m.status === "running"
-            ? m.instance.data.list().map((record) => ({ instance: m.id, record }))
+            ? (m.parked?.records ?? m.instance.data.list()).map((record) => ({
+                instance: m.id,
+                record,
+              }))
             : [],
         ),
       async answer(address, write, actor, answerOptions = {}) {
-        const member = runningMember(address.instance);
+        const member = await hotMember(address.instance);
         if (!member) return gone(address);
         const forms = member.instance.data;
         const early = forms.check(address.state, address.key, write);
@@ -1154,17 +1406,26 @@ export function createEngine(options: EngineOptions): Engine {
       check(address, write) {
         const member = runningMember(address.instance);
         if (!member) return gone(address);
+        if (member.parked) {
+          // Out of the hot set: what its records tell; the answer itself checks the rest.
+          const record = recordAt(address);
+          if (record?.type !== "request") return gone(address);
+          if (record.request.status !== "open") {
+            return { accepted: false, refusal: "stale", detail: `${address.key} is not open` };
+          }
+          return undefined;
+        }
         return member.instance.data.check(address.state, address.key, write);
       },
       async draft(address, draft, actor) {
-        const member = runningMember(address.instance);
+        const member = await hotMember(address.instance);
         if (!member) return gone(address);
         if (!(await mayAnswer(address, actor))) return notWritable(actor);
         return member.instance.data.draft(address.state, address.key, draft, actor);
       },
       async run(address, action, input, actor) {
         if (!(await allowed(actor, "run.answer", target))) return notWritable(actor);
-        const member = runningMember(address.instance);
+        const member = await hotMember(address.instance);
         if (!member) return gone(address);
         const outcome = await member.instance.data.run(
           address.state,
@@ -1177,13 +1438,22 @@ export function createEngine(options: EngineOptions): Engine {
         return outcome;
       },
       mayAnswer,
+    };
+    // Acts on a request or an action keep their instance hot until they are done.
+    runData.set(run, {
+      ...runDataOf,
+      answer: (address, ...rest) =>
+        pinned(address.instance, () => runDataOf.answer(address, ...rest)),
+      draft: (address, ...rest) =>
+        pinned(address.instance, () => runDataOf.draft(address, ...rest)),
+      run: (address, ...rest) => pinned(address.instance, () => runDataOf.run(address, ...rest)),
     });
 
     const timers: RunTimers = {
       next() {
         let next: number | undefined;
         for (const m of members.values()) {
-          if (m.status !== "running") continue;
+          if (m.status !== "running" || m.parked || m.waking) continue;
           const at = m.instance.nextFireAt();
           if (at !== undefined && (next === undefined || at < next)) next = at;
         }
@@ -1191,7 +1461,7 @@ export function createEngine(options: EngineOptions): Engine {
       },
       due: (now) =>
         [...members.values()].flatMap((m) =>
-          m.status === "running"
+          m.status === "running" && !m.parked && !m.waking
             ? m.instance.dueTimers(now).map((timer) => ({
                 instance: m.id,
                 timer,
@@ -1201,22 +1471,23 @@ export function createEngine(options: EngineOptions): Engine {
         ),
     };
     timerRuns.add(timers);
-    releasers.set(run, () => {
-      live.delete(run);
-      waiting.delete(run);
-      busyRuns.delete(run);
-      jobTables.delete(run);
+    /** Lets go of the run: what it ended, or `release` dropped it (one list for both). */
+    const forget = () => {
+      for (const map of [live, heldOf, oneOf, wakers, restsOf, waiting, busyRuns, jobTables]) {
+        map.delete(run);
+      }
       runData.delete(run);
       handles.delete(run);
-      timerRuns.delete(timers);
       uploaders.delete(run);
       releasers.delete(run);
+      timerRuns.delete(timers);
       reschedule();
-    });
+    };
+    releasers.set(run, forget);
 
     uploaders.set(run, async (upload, content, actor) => {
       const { address } = upload;
-      const record = runningMember(address.instance)?.instance.data.get(address.state, address.key);
+      const record = recordAt(address);
       if (record?.type !== "request" || record.request.status !== "open") {
         throw new FileTransferError("gone", `no open request ${address.key} in ${address.state}`);
       }
@@ -1233,9 +1504,49 @@ export function createEngine(options: EngineOptions): Engine {
 
     const root = createMember("root", options.hash, options.variables);
     live.set(run, snapshot);
+    wakers.set(run, (id, act) =>
+      pinned(id, async () => {
+        await hotMember(id);
+        return act();
+      }),
+    );
+    oneOf.set(run, (id) => {
+      const m = members.get(id);
+      return m && snapshotOf(m);
+    });
+    /** Whether a member's state data waits for someone: an open request, an action not yet run. */
+    const waitsForPerson = (m: Member) =>
+      m.instance.data
+        .list()
+        .some(
+          (r) =>
+            (r.type === "request" && r.request.status === "open") ||
+            (r.type === "view" && Object.values(r.actions ?? {}).some((a) => a.run === undefined)),
+        );
+    restsOf.set(run, () => {
+      if (stopping > 0 || gate.isBusy || entering > 0) return false;
+      const parents = new Set<string>();
+      for (const m of members.values()) {
+        if (m.status === "running" && m.parent) parents.add(m.parent.instance);
+      }
+      for (const m of members.values()) {
+        if (m.status !== "running" || m.parked) continue;
+        if (m.waking) return false;
+        if (m.instance.jobs?.starting) return false;
+        if (!m.instance.activePath().length) continue;
+        if (parents.has(m.id) || m.instance.waitsForData() || waitsForPerson(m)) continue;
+        return false;
+      }
+      // A run found resting leaves only its hot set in memory (what a host awaiting it sees).
+      sweepNow();
+      return true;
+    });
+    heldOf.set(run, () =>
+      [...members.values()].filter((m) => m.status === "running" && !m.parked).map((m) => m.id),
+    );
     jobTables.set(run, (instance) => {
       const m = members.get(instance);
-      return m?.status === "running" ? m.instance.jobs : undefined;
+      return m?.status === "running" && !m.parked && !m.waking ? m.instance.jobs : undefined;
     });
     busyRuns.set(
       run,
@@ -1243,20 +1554,26 @@ export function createEngine(options: EngineOptions): Engine {
         stopping > 0 ||
         gate.isBusy ||
         entering > 0 ||
-        [...members.values()].some((m) => m.status === "running" && !!m.instance.jobs?.starting),
+        [...members.values()].some(
+          (m) => !!m.waking || (m.status === "running" && !m.parked && !!m.instance.jobs?.starting),
+        ),
     );
     waiting.set(run, () =>
       // A cancel the engine started (a spawning state's exit, a run's cancel) is not waiting.
       stopping > 0 || gate.isBusy || entering > 0
         ? []
         : [...members.values()]
-            .filter((m) => m.status === "running" && m.instance.waitsForData())
+            .filter((m) => m.status === "running" && (!!m.parked || m.instance.waitsForData()))
             .map((m) => m.id),
     );
     if (options.resume) {
       await resumeMembers(options.resume.snapshot, options.resume.undelivered);
     } else {
+      const carried = options.continuedFrom
+        ? await carryOver(options.continuedFrom, run)
+        : undefined;
       await bus.emit("instance.started", {
+        ...(options.continuedFrom ? { continuedFrom: options.continuedFrom, carried } : {}),
         run,
         instance: "root",
         process: rootProcess.bundle.manifest.name,
@@ -1367,7 +1684,7 @@ export function createEngine(options: EngineOptions): Engine {
       // A cancel not finished when the run stopped goes on: unhandled instances stop (from the
       // topmost of each cancelled tree); handled ones go on with their compensation.
       const stopping = (m: Member | undefined) =>
-        m?.status === "running" && m.instance.cancelled?.handled === false;
+        m?.status === "running" && !m.parked && m.instance.cancelled?.handled === false;
       for (const m of members.values()) {
         if (stopping(m) && !stopping(m.parent && members.get(m.parent.instance))) {
           void stopTree(m).catch((e) => settle?.reject(e));
@@ -1380,15 +1697,19 @@ export function createEngine(options: EngineOptions): Engine {
      * the caller, not to the gate (where it would fail the whole run).
      */
     const change = async (instance: string, task: (member: Member) => Promise<void>) => {
-      const result = await gate.run(async () => {
-        const member = runningMember(instance);
-        if (!member) return { error: new RunChangeError(`no running instance ${instance}`) };
-        try {
-          await task(member);
-          return undefined;
-        } catch (error) {
-          return { error };
-        }
+      // Kept hot, and woken before the gate: its resume may propose, which waits for the gate.
+      const result = await pinned(instance, async () => {
+        await hotMember(instance);
+        return gate.run(async () => {
+          const member = runningMember(instance);
+          if (!member) return { error: new RunChangeError(`no running instance ${instance}`) };
+          try {
+            await task(member);
+            return undefined;
+          } catch (error) {
+            return { error };
+          }
+        });
       });
       if (result) throw result.error;
     };
@@ -1411,21 +1732,19 @@ export function createEngine(options: EngineOptions): Engine {
         step: (which) => gate.step(which),
         intercept: (interceptor) => gate.intercept(interceptor),
         onHeld: (listener) => gate.onHeld(listener),
-        force: (event, { actor, facts, instance = "root" }) => {
-          const member = runningMember(instance);
-          if (!member) return Promise.reject(new RunChangeError(`no running instance ${instance}`));
-          return gate.force(member.instance, event, actor, facts);
-        },
-        fire(instance, timer, { actor }) {
-          const member = runningMember(instance);
-          if (!member) return Promise.reject(new RunChangeError(`no running instance ${instance}`));
-          try {
+        force: (event, { actor, facts, instance = "root" }) =>
+          pinned(instance, async () => {
+            const member = await hotMember(instance);
+            if (!member) throw new RunChangeError(`no running instance ${instance}`);
+            return gate.force(member.instance, event, actor, facts);
+          }),
+        fire: (instance, timer, { actor }) =>
+          pinned(instance, async () => {
+            const member = await hotMember(instance);
+            if (!member) throw new RunChangeError(`no running instance ${instance}`);
             const proposal = member.instance.firingNow(timer, actor, clock.now());
             return gate.commitNow(member.instance, proposal);
-          } catch (error) {
-            return Promise.reject(error);
-          }
-        },
+          }),
         move: (instance, path, { actor }) =>
           change(instance, (member) => member.instance.move(path, actor)),
         edit: (instance, changes, { actor }) =>
@@ -1452,7 +1771,7 @@ export function createEngine(options: EngineOptions): Engine {
         return finished;
       },
       async notify(keys, { instance = "root" } = {}) {
-        const member = runningMember(instance);
+        const member = await hotMember(instance);
         if (!member) throw new RunChangeError(`no running instance ${instance}`);
         member.instance.notify(keys);
       },
@@ -1507,7 +1826,30 @@ export function createEngine(options: EngineOptions): Engine {
       layers: start.layers,
       ...(start.agents ? { agents: start.agents } : {}),
       ...(start.paused ? { paused: true } : {}),
+      ...(start.continuedFrom ? { continuedFrom: start.continuedFrom } : {}),
     });
+  }
+
+  /**
+   * Carries a run's root data and shared data into its continuation, before its start commit;
+   * resolves the paths written, relative to the new run's folder.
+   */
+  async function carryOver(from: string, to: string): Promise<string[]> {
+    const paths: string[] = [];
+    const areas: Array<[string, (path: string) => string]> = [
+      [dataFolder(from, "root"), (path) => dataPath("root", path)],
+      [sharedFolder(from), (path) => sharedFilePath(path)],
+    ];
+    for (const [folder, inRun] of areas) {
+      if (!(await runStore.files.exists(folder))) continue;
+      for await (const entry of runStore.files.list(folder, { recursive: true })) {
+        if (entry.kind !== "file") continue;
+        const path = inRun(entry.path.slice(folder.length + 1));
+        await runStore.files.write(runFilePath(to, path), runStore.files.read(entry.path));
+        paths.push(path);
+      }
+    }
+    return paths.sort();
   }
 
   async function resume(options: ResumeOptions): Promise<RunHandle> {
@@ -1524,6 +1866,7 @@ export function createEngine(options: EngineOptions): Engine {
       layers: options.layers,
       ...(options.agents ? { agents: options.agents } : {}),
       ...(options.paused ? { paused: true } : {}),
+      ...(options.continuedFrom ? { continuedFrom: options.continuedFrom } : {}),
       resume: {
         snapshot: options.snapshot,
         shared: options.shared ?? {},
@@ -1538,13 +1881,20 @@ export function createEngine(options: EngineOptions): Engine {
     start,
     resume,
     snapshot: (run) => live.get(run)?.(),
+    held: (run) => heldOf.get(run)?.() ?? [],
+    instance: (run, instance) => oneOf.get(run)?.(instance),
+    rests: (run) => restsOf.get(run)?.() ?? true,
     waitingForData: (run) => waiting.get(run)?.() ?? [],
     isBusy: (run) => busyRuns.get(run)?.() ?? false,
     async deliverJob(run, delivery) {
-      const jobs = jobTables.get(run)?.(delivery.instance);
-      if (!jobs) return false;
-      const { instance: _instance, key, digest, ...result } = delivery;
-      return jobs.complete(key, digest, result as { outcome: unknown } | { error: string });
+      const deliver = async () => {
+        const jobs = jobTables.get(run)?.(delivery.instance);
+        if (!jobs) return false;
+        const { instance: _instance, key, digest, ...result } = delivery;
+        return jobs.complete(key, digest, result as { outcome: unknown } | { error: string });
+      };
+      const waker = wakers.get(run);
+      return waker ? waker(delivery.instance, deliver) : deliver();
     },
     data: (run) => runData.get(run),
     async uploadFile(upload, content, actor) {

@@ -3,6 +3,7 @@
 
 export { createStamper, isStamp, stampTime } from "../core/index.ts";
 export { type AlternativeOptions, alternativeBranch } from "./alternatives.ts";
+export { ArchivedRunError, ArchiveRefusedError, type ArchiveStore } from "./archive.ts";
 export { writeCheckpoint } from "./checkpoint.ts";
 export type * from "./entries.ts";
 export {
@@ -13,6 +14,7 @@ export {
   type RunState,
 } from "./history.ts";
 export { HistoryLog, type LogOptions, type LogWriter, type ReadOptions } from "./log.ts";
+export type { HistoryPage, PageQuery } from "./pages.ts";
 export * from "./records.ts";
 export type * from "./repository.ts";
 export { listIndexedRuns, readIndexEntry, readRunRecord } from "./run-files.ts";

@@ -1,7 +1,14 @@
 // Log streams: a writer appends each entry, at once, to the instance's current log chunk; a reader
 // reads an instance's entries across its chunks, after a stamp, and follows a live instance.
 // Chunks are `<instance folder>/log/<stamp of the first entry>.jsonl` (see core/layout.ts).
-import { chunkFile, chunkName, chunkStamp, logFolder, type RunStore } from "../core/index.ts";
+import {
+  chunkFile,
+  chunkName,
+  chunkStamp,
+  LOG_CHUNK_LIMITS,
+  logFolder,
+  type RunStore,
+} from "../core/index.ts";
 import type { HistoryEntry } from "./entries.ts";
 
 export type LogOptions = {
@@ -110,8 +117,8 @@ export class HistoryLog {
     readonly store: RunStore,
     options: LogOptions = {},
   ) {
-    this.chunkBytes = options.chunkBytes ?? 1024 * 1024;
-    this.chunkEntries = options.chunkEntries ?? 10_000;
+    this.chunkBytes = options.chunkBytes ?? LOG_CHUNK_LIMITS.bytes;
+    this.chunkEntries = options.chunkEntries ?? LOG_CHUNK_LIMITS.entries;
   }
 
   /** A writer of an instance's log. Its first entry starts a new chunk. */

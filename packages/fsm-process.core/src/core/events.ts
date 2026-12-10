@@ -26,6 +26,10 @@ export type EngineEvents = {
     item?: unknown;
     /** The root's: the pinned closure, the definition hashes of every process the run can reach. */
     pinned?: string[];
+    /** The root's, in a continuation: the run it continues. */
+    continuedFrom?: string;
+    /** The root's, in a continuation: the files carried over (paths relative to the run folder). */
+    carried?: string[];
     /** The root's: the run's binding of agent adapters, when it has one. */
     agents?: AgentBinding;
   };
@@ -79,6 +83,8 @@ export type EngineEvents = {
     instance: string;
     status: "completed" | "failed" | "cancelled" | "terminated";
     event: string;
+    /** The root's, when its end continues the run: the id of the run it continues as. */
+    continuedAs?: string;
   };
   /**
    * An instance received a cancel: from `actor` (the run was cancelled), or from the engine (no
@@ -108,6 +114,12 @@ export type EngineEvents = {
     content: string | null;
     shared?: boolean;
     version?: string;
+    /**
+     * An instance file's write, when its entry goes to the store while the file is still being
+     * written: settles once the file is stored (a run commit takes the file only after it). Not
+     * enumerable: copies of the event (a watcher's) leave it out.
+     */
+    stored?: Promise<void>;
   };
   /** A run commit was made: the run's repository now holds everything up to `stamp`. */
   "run.committed": { run: string; commit: string; stamp: string };

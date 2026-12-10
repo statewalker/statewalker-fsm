@@ -35,6 +35,7 @@ import {
   pathOf,
   putCleanup,
   RUN_RECORD,
+  type RunFiles,
   type RunHandle,
   type RunStore,
   readCleanup,
@@ -51,6 +52,13 @@ import {
   snapshotPath,
 } from "../core/index.ts";
 import { type AlternativeOptions, restartFrom } from "./alternatives.ts";
+import {
+  type ArchiveContext,
+  type ArchiveStore,
+  archiveRun,
+  checkNotArchived,
+  reloadRun,
+} from "./archive.ts";
 import { readCheckpoint, uncommitted, writeCheckpoint } from "./checkpoint.ts";
 import type {
   AgentEntry,
@@ -66,6 +74,7 @@ import type {
 import { HistoryLog, type LogOptions, type LogWriter, type ReadOptions } from "./log.ts";
 import { applyMigration } from "./migration.ts";
 import { clearOutputs, dropEndedOutputs, foldOutputs, outputsEntry } from "./outputs.ts";
+import { type HistoryPage, type PageQuery, readPage } from "./pages.ts";
 import {
   checkLayout,
   LAYOUT_VERSION,
@@ -90,12 +99,17 @@ import {
   listIndexedRuns,
   readIndexEntry,
   readRunRecord,
+  resolveSnapshot,
   writeIndexEntry,
 } from "./run-files.ts";
 
 export type HistoryOptions = LogOptions & {
   /** The git layer of run repositories; without it, runs are logged but never committed. */
   vcs?: RunVcs;
+  /**
+   * The host's archive store: finished runs archived there as bundles (`archive`, `reload`).
+   */
+  archive?: ArchiveStore;
   /**
    * A run commit happens at the next leaf entry once this many ms passed since the last (60 s);
    * the leaf entries before it are working checkpoints, not commits.
@@ -155,6 +169,28 @@ export type History = {
    * forced event: those never rest.
    */
   settled(run: string): Promise<void>;
+  /**
+   * A page of the run's history: the entries of its instances (or those asked) after `since`,
+   * merged by stamp, up to `limit`. Reads only as far as the page needs.
+   */
+  page(run: string, query?: PageQuery): Promise<HistoryPage>;
+  /**
+   * Archives a finished run off the run store into the archive store, as one bundle; its run
+   * index entry stays, marked `archived`. Refused for a run that has not ended, or that has an
+   * alternative in the run store.
+   */
+  archive(run: string): Promise<{ bytes: number; commit: string; path: string }>;
+  /**
+   * Reloads an archived run from its bundle: into the run store, or into `into` (a store of its
+   * own, for a read-only look; the run stays archived).
+   */
+  reload(run: string, options?: { into?: RunStore }): Promise<void>;
+  /**
+   * Starts the continuation a run named at its end (`continuedAs`) when it never started (the
+   * engine stopped between the two): once, on the engine this history is plugged in. Undefined
+   * when there is nothing to start. A host calls it for ended runs when it starts.
+   */
+  continuation(run: string): Promise<RunHandle | undefined>;
   /** The runs of the run index matching `query`. */
   runs(query?: RunQuery): Promise<RunIndexEntry[]>;
   /** A run's `run.json` as its last checkpoint wrote it; undefined when there is no such run. */
@@ -284,26 +320,6 @@ const RUN_EVENTS = [
   "log",
 ] as const;
 
-/**
- * Whether an instance of a live run waits for something: the run's records show it (an open
- * request, an action offered, a running child), or the engine says its leaf's trigger waits for
- * its data or the clock (`forData`: evaluated once its handlers finished, nothing pending).
- */
-function waits(instance: InstanceSnapshot, all: InstanceSnapshot[], forData: string[]): boolean {
-  if (instance.status !== "running" || !instance.machine.path.length) return true;
-  if (forData.includes(instance.instance)) return true;
-  const records = instance.stateData ?? [];
-  if (records.some((r) => r.type === "request" && r.request.status === "open")) return true;
-  if (
-    records.some(
-      (r) => r.type === "view" && Object.values(r.actions ?? {}).some((a) => a.run === undefined),
-    )
-  ) {
-    return true;
-  }
-  return all.some((c) => c.parent?.instance === instance.instance && c.status === "running");
-}
-
 export function createHistory(runStore: RunStore, options: HistoryOptions = {}): History {
   const log = new HistoryLog(runStore, options);
   const logTimeout = options.logTimeout ?? DEFAULT_LOG_TIMEOUT;
@@ -317,6 +333,19 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     const set = watchers.get(run);
     watchers.delete(run);
     for (const w of set ?? []) w();
+  };
+  /**
+   * Wakes a run's `settled` callers on the next turn: one timeout per run at a time (a runtime
+   * may cap the timeouts pending, and a run can emit thousands of events in one turn).
+   */
+  const wakeQueued = new Set<string>();
+  const wakeSoon = (run: string) => {
+    if (wakeQueued.has(run)) return;
+    wakeQueued.add(run);
+    setTimeout(() => {
+      wakeQueued.delete(run);
+      wake(run);
+    }, 0);
   };
 
   const vcs = (): RunVcs => {
@@ -364,14 +393,14 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           if (left) busy.set(run, left);
           else {
             busy.delete(run);
-            if (watchers.has(run)) setTimeout(() => wake(run), 0);
+            if (watchers.has(run)) wakeSoon(run);
           }
         }
       });
     for (const type of RUN_EVENTS) {
       engine.bus.on(type, ({ run }: { run: string }) => {
         // After the emit: the engine acts on it (a run ends once its last instance's is done).
-        if (watchers.has(run)) setTimeout(() => wake(run), 0);
+        if (watchers.has(run)) wakeSoon(run);
       });
     }
     /** Whether the live run waits for an answer (its state data, without a whole snapshot). */
@@ -379,8 +408,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       (engine.data(run)?.list() ?? []).some(
         ({ record }) => record.type === "request" && record.request.status === "open",
       );
-    const liveSnapshot = (run: string, instance: string) =>
-      engine.snapshot(run)?.find((s) => s.instance === instance);
+    const liveSnapshot = (run: string, instance: string) => engine.instance(run, instance);
 
     const recording = (run: string): Recording => {
       let state = recordings.get(run);
@@ -450,10 +478,11 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     const save = async (run: string, state: Recording, instances: Set<string>) => {
       const stamp = state.lastStamp;
       const record = state.record as RunRecord;
-      const live = engine.snapshot(run) ?? [];
-      const changed = live
-        .filter((s) => instances.has(s.instance))
-        .map((s): SnapshotRecord => ({ ...s, stamp }));
+      const changed: SnapshotRecord[] = [];
+      for (const instance of [...instances].sort(compareInstances)) {
+        const live = engine.instance(run, instance);
+        if (live) changed.push({ ...live, stamp });
+      }
       state.unsaved.clear();
       record.stamp = stamp;
       const written = await writeCheckpoint(runStore.files, run, record, changed);
@@ -515,10 +544,12 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       return next;
     };
 
-    on("instance.started", async ({ run, pinned, agents, ...rest }) => {
+    on("instance.started", async ({ run, pinned, agents, continuedFrom, carried, ...rest }) => {
       await record(run, { type: "start", ...rest });
       if (rest.instance !== "root") return;
       const state = recording(run);
+      // A continuation's carried files are committed with its start.
+      for (const path of carried ?? []) state.dirty.add(path);
       state.record = {
         layout: LAYOUT_VERSION,
         run,
@@ -530,11 +561,12 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         startedAt: clock.now(),
         stamp: state.lastStamp,
         ...(agents ? { agents } : {}),
+        ...(continuedFrom ? { continuedFrom } : {}),
       };
-      await commit(run, "start");
+      await commit(run, continuedFrom ? `start, continuing ${continuedFrom}` : "start");
     });
     on("data.written", async (event) => {
-      const { run, instance, path, content, shared } = event;
+      const { run, instance, path, content, shared, stored } = event;
       const stamp = await record(run, {
         type: "write",
         instance,
@@ -542,6 +574,16 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         content,
         ...(shared ? { shared: true as const } : {}),
       });
+      // A run commit reads the file: it takes it only once it is stored (a failed write leaves
+      // the file as it was, which the next commit takes as it is).
+      if (
+        stored &&
+        !(await stored.then(
+          () => true,
+          () => false,
+        ))
+      )
+        return;
       const state = recording(run);
       if (shared) {
         event.version = stamp;
@@ -691,14 +733,24 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       await record(run, { type: "terminate", instance: "root", ...rest });
       await commit(run, "terminate");
     });
-    on("instance.ended", async ({ run, ...rest }) => {
+    on("instance.ended", async ({ run, continuedAs, ...rest }) => {
       await record(run, { type: "end", ...rest });
       const state = recording(run);
       if (rest.instance === "root" && state.record) {
         state.record.status = rest.status;
         state.record.endedAt = clock.now();
+        // Written ahead: the continuation starts only once this commit holds its id.
+        if (continuedAs) state.record.continuedAs = continuedAs;
       }
-      await commit(run, `${rest.instance} ${rest.status}`);
+      // A run commit at the run's end: the root's, and those of children outliving it. A child's
+      // end while the root runs is a checkpoint (its snapshot is frozen from there), committed with
+      // the next run commit (statewalker-root#664: a commit per child end rewrote the run's
+      // instances tree once per child).
+      if (rest.instance === "root" || state.record?.status !== "running") {
+        await commit(run, `${rest.instance} ${rest.status}`);
+      } else {
+        await checkpoint(run);
+      }
       // Recording stops once the engine let go of the run (every instance ended: children may
       // outlive the root) and no entry of it is being written (two ends may come at once).
       setTimeout(() => {
@@ -792,7 +844,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       let snapshot = saved.snapshots.get(instance);
       if (!snapshot && committed.has(instance)) {
         const bytes = await repo.read(head, snapshotPath(instance));
-        if (bytes) snapshot = decodeSnapshot(bytes);
+        if (bytes) {
+          snapshot = await resolveSnapshot(decodeSnapshot(bytes), (path) => repo.read(head, path));
+        }
       }
       // Shared writes count from the run record's stamp, which may be older than the snapshot's.
       let since = snapshot?.stamp;
@@ -860,6 +914,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
   }
 
   async function restore(run: string, at?: string): Promise<RunState> {
+    await checkNotArchived(runStore, run);
     const repo = await readRepo(run);
     const head = await repo?.head();
     if (!repo || !head) throw new Error(`run ${run} has no commits`);
@@ -892,7 +947,10 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       let snapshot: SnapshotRecord | undefined;
       if (committed.has(instance)) {
         const bytes = await repo.read(commit, snapshotPath(instance));
-        if (bytes) snapshot = decodeSnapshot(bytes);
+        if (bytes) {
+          const at = commit;
+          snapshot = await resolveSnapshot(decodeSnapshot(bytes), (path) => repo.read(at, path));
+        }
       }
       for await (const entry of log.entries(run, instance, snapshot?.stamp)) {
         if (at !== undefined && entry.stamp > at) {
@@ -1268,12 +1326,19 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       shared: state.shared,
       ...(state.run.agents ? { agents: state.run.agents } : {}),
       ...(resumeOptions.paused ? { paused: true } : {}),
+      ...(state.run.continuedFrom ? { continuedFrom: state.run.continuedFrom } : {}),
     });
   }
 
   async function settled(run: string): Promise<void> {
     const engine = attached;
     if (!engine) throw new Error("this history is not plugged into an engine");
+    // The run's end may come with no later event of the run (its root's continuation starts
+    // while its last commit holds the gate): its end wakes this too, once per call.
+    void engine.handle(run)?.finished.then(
+      () => wakeSoon(run),
+      () => {},
+    );
     for (;;) {
       let woken: () => void = () => {};
       const next = new Promise<void>((resolve) => {
@@ -1284,6 +1349,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       watchers.set(run, set);
       const handle = engine.handle(run);
       const offHeld = handle?.control.onHeld(() => wake(run));
+
       // What the history is writing for the run, then a turn for anything it set off.
       let queue: Promise<unknown> | undefined;
       while (recordings.get(run)?.queue !== queue) {
@@ -1291,13 +1357,11 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         await queue;
       }
       await new Promise((resolve) => setTimeout(resolve, 0));
-      const live = engine.snapshot(run);
       const held = (handle?.control.held.length ?? 0) > 0;
       const rec = recordings.get(run);
       const quiet =
         !busy.has(run) && (rec === undefined || rec.queue === queue) && !engine.isBusy(run);
-      const forData = engine.waitingForData(run);
-      if (quiet && (!live || held || live.every((s) => waits(s, live, forData)))) {
+      if (quiet && (!handle || held || engine.rests(run))) {
         offHeld?.();
         watchers.get(run)?.delete(woken);
         return;
@@ -1321,8 +1385,89 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     return found.sort((a, b) => (a.run < b.run ? -1 : a.run > b.run ? 1 : 0));
   }
 
+  /** The instances of a run with a folder in the run store (logged or committed). */
+  async function instanceFolders(run: string): Promise<string[]> {
+    const folder = instancesFolder(run);
+    const out: string[] = [];
+    if (!(await runStore.files.exists(folder))) return out;
+    for await (const f of runStore.files.list(folder)) if (f.kind === "directory") out.push(f.name);
+    return out.sort(compareInstances);
+  }
+
+  /**
+   * The last stamp of each ended instance a page read through to its end, by run. An ended
+   * instance writes nothing more, so a page after that stamp skips its log.
+   */
+  const endedAt = new Map<string, Map<string, string>>();
+
+  async function page(run: string, query: PageQuery = {}): Promise<HistoryPage> {
+    let ended = endedAt.get(run);
+    if (!ended) {
+      ended = new Map();
+      endedAt.set(run, ended);
+    }
+    const since = query.since;
+    const known = ended;
+    const instances = (query.instances ?? (await instanceFolders(run))).filter((instance) => {
+      const last = known.get(instance);
+      return since === undefined || last === undefined || last > since;
+    });
+    return readPage(
+      instances,
+      async function* (instance, after) {
+        for await (const entry of log.entries(run, instance, after)) {
+          if (entry.type === "end") known.set(instance, entry.stamp);
+          yield entry;
+        }
+      },
+      query,
+    );
+  }
+
+  const archiveContext = (): ArchiveContext => {
+    if (!options.archive) throw new Error("this history has no archive store");
+    return {
+      runStore,
+      vcs: vcs(),
+      archive: options.archive,
+      now: () => attached?.ports.clock.now() ?? Date.now(),
+      live: (run) => attached?.handle(run) !== undefined,
+    };
+  };
+
+  async function continuation(run: string): Promise<RunHandle | undefined> {
+    const engine = attached;
+    if (!engine) throw new Error("this history is not plugged into an engine");
+    const record = await readRunRecord(runStore.files, run);
+    const next = record?.continuedAs;
+    if (!record || !next || engine.handle(next)) return undefined;
+    const started = await readIndexEntry(runStore.files, next);
+    if (started) {
+      if (started.continuedFrom !== run) {
+        throw new Error(`run ${next} exists but does not continue ${run}`);
+      }
+      return undefined;
+    }
+    // A start that carried files over but never committed: none of it is history yet.
+    if (await runStore.files.exists(runFolder(next))) await runStore.files.remove(runFolder(next));
+    const end = await restore(run);
+    const root = end.instances.find((i) => i.instance === "root");
+    return engine.start({
+      process: record.hash,
+      actor: record.owner,
+      parameters: structuredClone(root?.variables ?? {}),
+      runId: next,
+      ...(record.agents ? { agents: record.agents } : {}),
+      continuedFrom: run,
+    });
+  }
+
   const history: History = {
     extension,
+    continuation,
+    archive: (run) => archiveRun(archiveContext(), run),
+    reload: (run, reloadOptions) => reloadRun(archiveContext(), run, reloadOptions),
+    page,
     record: (run) => readRunRecord(runStore.files, run),
     alternative(alternative) {
       if (!attached) throw new Error("this history is not plugged into an engine");

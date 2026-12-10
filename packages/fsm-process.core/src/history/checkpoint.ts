@@ -6,11 +6,14 @@
 // last run commit. The log stays the truth: a reader folds in the log after each snapshot's stamp,
 // and a checkpoint that does not read (a torn write) is ignored.
 import {
+  blobPath,
+  blobsFolder,
   chunkPath,
   chunkStamp,
   dataPath,
   jobPath,
   jobStore,
+  parseRunPath,
   RUN_RECORD,
   type RunFiles,
   type RunStore,
@@ -36,10 +39,7 @@ export async function writeCheckpoint(
   snapshots: SnapshotRecord[],
 ): Promise<string[]> {
   const paths: string[] = [];
-  for (const snapshot of snapshots) {
-    await writeSnapshot(files, run, snapshot);
-    paths.push(snapshotPath(snapshot.instance));
-  }
+  for (const snapshot of snapshots) paths.push(...(await writeSnapshot(files, run, snapshot)));
   await writeRunRecord(files, run, record);
   paths.push(RUN_RECORD);
   return paths;
@@ -100,6 +100,14 @@ export async function uncommitted(
     if (!any) continue;
     changed.add(instance);
     paths.add(snapshotPath(instance));
+    // The blobs its working snapshots named (immutable: those already committed change nothing).
+    const blobs = blobsFolder(run, instance);
+    if (await store.files.exists(blobs)) {
+      for await (const entry of store.files.list(blobs)) {
+        const path = blobPath(instance, entry.name.replace(/\.json$/, ""));
+        if (entry.kind === "file" && parseRunPath(path)?.kind === "blob") paths.add(path);
+      }
+    }
     // Job records are written ahead, outside the log: every one of the instance is taken.
     for (const job of await jobStore(store.files, run, instance).list()) {
       paths.add(jobPath(instance, job.key));

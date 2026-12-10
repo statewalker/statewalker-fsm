@@ -140,6 +140,8 @@ describe("LFS pointers", () => {
           Buffer.from(content),
         );
       },
+      // Several native git and git-lfs processes: 2.3 to 4.9 s on CI runners, near the 5 s default.
+      30_000,
     );
   });
 });
