@@ -89,6 +89,15 @@ const sameFound = (a: Found, b: Found) =>
       ? a.text === b.text
       : false;
 
+/** The lease of `run` in `store` as it is on disk now, if it holds one (expired or not). */
+export async function readLease(
+  store: { rootDir: string },
+  run: string,
+): Promise<LeaseRecord | undefined> {
+  const found = await readFound(join(store.rootDir, "locks", `${run}.lease`));
+  return found.kind === "lease" ? found.lease : undefined;
+}
+
 /** The run lock over the lease files of `store` (a run store on the local disk). */
 export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions = {}): RunLock {
   const ttl = options.ttl ?? DEFAULT_TTL;
