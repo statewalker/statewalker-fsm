@@ -212,8 +212,7 @@ describe("the state context", () => {
           `export function Look(ctx: any) {`,
           `  ctx.variables.seen = true;`,
           `  ctx.log("looked", {`,
-          // The deprecated `ask` alias (statewalker-root#694) is left out: it is not documented.
-          `    keys: Object.keys(ctx).filter((k) => k !== "ask").sort(),`,
+          `    keys: Object.keys(ctx).sort(),`,
           `    path: ctx.state.path,`,
           `    visit: ctx.visit,`,
           `    now: ctx.now(),`,
