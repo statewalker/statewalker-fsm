@@ -35,6 +35,7 @@ import {
   pathOf,
   putCleanup,
   RUN_RECORD,
+  type RunFiles,
   type RunHandle,
   type RunStore,
   readCleanup,
@@ -51,6 +52,7 @@ import {
   snapshotPath,
 } from "../core/index.ts";
 import { type AlternativeOptions, restartFrom } from "./alternatives.ts";
+import { type ArchiveContext, archiveRun, checkNotArchived, reloadRun } from "./archive.ts";
 import { readCheckpoint, uncommitted, writeCheckpoint } from "./checkpoint.ts";
 import type {
   AgentEntry,
@@ -98,6 +100,10 @@ import {
 export type HistoryOptions = LogOptions & {
   /** The git layer of run repositories; without it, runs are logged but never committed. */
   vcs?: RunVcs;
+  /**
+   * The host's archive store: finished runs archived there as bundles (`archive`, `reload`).
+   */
+  archive?: RunFiles;
   /**
    * A run commit happens at the next leaf entry once this many ms passed since the last (60 s);
    * the leaf entries before it are working checkpoints, not commits.
@@ -162,6 +168,17 @@ export type History = {
    * merged by stamp, up to `limit`. Reads only as far as the page needs.
    */
   page(run: string, query?: PageQuery): Promise<HistoryPage>;
+  /**
+   * Archives a finished run off the run store into the archive store, as one bundle; its run
+   * index entry stays, marked `archived`. Refused for a run that has not ended, or that has an
+   * alternative in the run store.
+   */
+  archive(run: string): Promise<{ bytes: number; commit: string; path: string }>;
+  /**
+   * Reloads an archived run from its bundle: into the run store, or into `into` (a store of its
+   * own, for a read-only look; the run stays archived).
+   */
+  reload(run: string, options?: { into?: RunStore }): Promise<void>;
   /** The runs of the run index matching `query`. */
   runs(query?: RunQuery): Promise<RunIndexEntry[]>;
   /** A run's `run.json` as its last checkpoint wrote it; undefined when there is no such run. */
@@ -870,6 +887,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
   }
 
   async function restore(run: string, at?: string): Promise<RunState> {
+    await checkNotArchived(runStore, run);
     const repo = await readRepo(run);
     const head = await repo?.head();
     if (!repo || !head) throw new Error(`run ${run} has no commits`);
@@ -1371,8 +1389,21 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     );
   }
 
+  const archiveContext = (): ArchiveContext => {
+    if (!options.archive) throw new Error("this history has no archive store");
+    return {
+      runStore,
+      vcs: vcs(),
+      archive: options.archive,
+      now: () => attached?.ports.clock.now() ?? Date.now(),
+      live: (run) => attached?.handle(run) !== undefined,
+    };
+  };
+
   const history: History = {
     extension,
+    archive: (run) => archiveRun(archiveContext(), run),
+    reload: (run, reloadOptions) => reloadRun(archiveContext(), run, reloadOptions),
     page,
     record: (run) => readRunRecord(runStore.files, run),
     alternative(alternative) {

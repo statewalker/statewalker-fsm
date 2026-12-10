@@ -68,6 +68,11 @@ export type SnapshotRecord = InstanceSnapshot & {
 export type RunIndexEntry = Omit<RunRecord, "layout"> & {
   /** The run's last run commit. */
   commit: string;
+  /**
+   * Archived off the run store (statewalker-root#664): when, where in the archive store, and its
+   * size. The run folder is gone until the run is reloaded.
+   */
+  archived?: { at: number; path: string; bytes: number };
 };
 
 export type RunQuery = { status?: RunStatus; pinned?: string; owner?: Actor };

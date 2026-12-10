@@ -152,6 +152,12 @@ export const sharedPath = (path: string) => `${SHARED}/${path}`;
 /** The run's shared data. */
 export const sharedFolder = (run: string) => `${runFolder(run)}/${SHARED}`;
 
+/**
+ * A finished run's archive in the host's archive store (statewalker-root#664): its repository as
+ * one git bundle (adapters/vcs/bundle.ts).
+ */
+export const archivePath = (run: string) => `${RUNS_ROOT}/${run}.bundle`;
+
 /** The folder of the run index. */
 export const RUN_INDEX = "/index/runs";
 
