@@ -1,6 +1,7 @@
 import { validate as validateChart } from "@statewalker/fsm-validator";
 import { indexStates, normalizeChart, toValidatorConfig } from "./chart.ts";
 import { BUILT_IN_CLEANUP_KINDS } from "./cleanup-kinds.ts";
+import { continuationProblems } from "./continuation.ts";
 import { manifestProblems } from "./manifest.ts";
 import { normalizeAsks, type StateSurfaces, surfaceProblems } from "./requests.ts";
 import { checkSchema } from "./schema.ts";
@@ -186,6 +187,9 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
         add(`fsm/${issue.rule}`, name, issue.path, issue.message, issue.severity);
       }
     }
+
+    // C1: `continue` lists root end events, on the root only (continuation.ts).
+    for (const p of continuationProblems(chart)) add("C1", name, p.path, p.message);
 
     const nodes = indexStates(chart);
     const stateKeys = new Set([chart.key, ...nodes.map((n) => n.config.key)]);

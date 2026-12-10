@@ -42,6 +42,13 @@ export type RunRecord = {
   agents?: AgentBinding;
   /** An alternative's origin: the run it restarted from, at which point, from which commit. */
   alternativeOf?: AlternativeOf;
+  /** The run this one continues (statewalker-root#664): written in its start commit. */
+  continuedFrom?: string;
+  /**
+   * The run this one continues as: written in its last commit, before that run starts, so a stop
+   * in between leaves the intent (`History.continuation` finishes it).
+   */
+  continuedAs?: string;
 };
 
 /**

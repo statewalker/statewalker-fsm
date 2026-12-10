@@ -26,6 +26,10 @@ export type EngineEvents = {
     item?: unknown;
     /** The root's: the pinned closure, the definition hashes of every process the run can reach. */
     pinned?: string[];
+    /** The root's, in a continuation: the run it continues. */
+    continuedFrom?: string;
+    /** The root's, in a continuation: the files carried over (paths relative to the run folder). */
+    carried?: string[];
     /** The root's: the run's binding of agent adapters, when it has one. */
     agents?: AgentBinding;
   };
@@ -79,6 +83,8 @@ export type EngineEvents = {
     instance: string;
     status: "completed" | "failed" | "cancelled" | "terminated";
     event: string;
+    /** The root's, when its end continues the run: the id of the run it continues as. */
+    continuedAs?: string;
   };
   /**
    * An instance received a cancel: from `actor` (the run was cancelled), or from the engine (no
