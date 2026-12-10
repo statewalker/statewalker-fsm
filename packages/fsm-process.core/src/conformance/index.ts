@@ -54,6 +54,7 @@ export {
 } from "./replay.ts";
 // The scale workload, for a host measuring it against the budgets (core/budgets.ts).
 export {
+  overBudget,
   runScale,
   type ScaleMeasures,
   type ScaleSize,
