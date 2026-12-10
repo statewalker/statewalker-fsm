@@ -15,7 +15,7 @@ import {
 import type { History } from "./history.ts";
 import { chunkPath, chunkStart, cutChunk, listChunks, logFolder } from "./log.ts";
 import type { RunRecord } from "./records.ts";
-import type { RunRepository, RunVcs } from "./repository.ts";
+import type { RunRepositoryReader, RunVcs } from "./repository.ts";
 import {
   commitMessage,
   indexEntryOf,
@@ -54,7 +54,11 @@ const same = (a: Uint8Array | undefined, b: Uint8Array | undefined) =>
   !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
 
 /** Every file path of a commit's tree below `path`. */
-async function* treeFiles(repo: RunRepository, commit: string, path = ""): AsyncGenerator<string> {
+async function* treeFiles(
+  repo: RunRepositoryReader,
+  commit: string,
+  path = "",
+): AsyncGenerator<string> {
   for (const name of await repo.list(commit, path)) {
     const full = path ? `${path}/${name}` : name;
     if (await repo.treeId(commit, full)) yield* treeFiles(repo, commit, full);
@@ -99,7 +103,8 @@ export async function restartFrom(
   if (state.run.status !== "running") {
     throw new RangeError(`run ${run} had ended (${state.run.status}) at ${at}: nothing to restart`);
   }
-  const original = await vcs.open(files, from);
+  const original = await vcs.read(files, from);
+  if (!original) throw new Error(`run ${run} has no repository`);
   const parent = state.commit;
   const repo = await vcs.worktree(files, to, {
     repo: original.folder,
