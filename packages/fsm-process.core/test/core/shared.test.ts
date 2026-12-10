@@ -1,7 +1,8 @@
 // The run's shared data: versioned writes, the first against a version wins.
+import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import { webrunVcs } from "../../src/adapters/vcs/index.ts";
-import type { EngineEvents } from "../../src/core/index.ts";
+import { type EngineEvents, filesRunStore } from "../../src/core/index.ts";
 import { createHistory } from "../../src/history/index.ts";
 import { engineFor, library, user } from "../helpers.ts";
 
@@ -32,8 +33,13 @@ function writer(body: string[]) {
   );
 }
 
-async function runWriter(body: string[], history = false) {
+async function runWriter(
+  body: string[],
+  history = false,
+  runStore?: ReturnType<typeof filesRunStore>,
+) {
   const setup = await engineFor(writer(body), {
+    runStore,
     extensions: history
       ? (store) => [createHistory(store, { vcs: webrunVcs() }).extension]
       : undefined,
@@ -94,6 +100,58 @@ describe("shared data", () => {
       second: { error: "SharedWriteError", code: "stale" },
       content: "first",
     });
+  });
+
+  // statewalker/statewalker-fsm#173: a slow store (the Node one, on disk) read a file's old
+  // content, then the version of a write that ended meanwhile; a write on that version then won
+  // over the newer content, and a child's count in the fan-out scenario was lost.
+  it("a read gives a file's content with its own version while a write runs", async () => {
+    const files = new MemFilesApi();
+    const read = files.read.bind(files);
+    const write = files.write.bind(files);
+    let written: (() => void) | undefined;
+    // The store reads `a.txt`'s bytes, then holds them until a write of it ends (or 20 ms pass).
+    files.read = (path, ...rest) => {
+      if (!path.endsWith("/shared/a.txt") || written) return read(path, ...rest);
+      return (async function* () {
+        const chunks: Uint8Array[] = [];
+        for await (const chunk of read(path, ...rest)) chunks.push(chunk);
+        await new Promise<void>((resolve) => {
+          written = resolve;
+          setTimeout(resolve, 20);
+        });
+        // The rest of the write (its event and its version) runs in microtasks.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        yield* chunks;
+      })();
+    };
+    files.write = async (path, ...rest) => {
+      const result = await write(path, ...rest);
+      if (path.endsWith("/shared/a.txt")) written?.();
+      return result;
+    };
+    const { variables } = await runWriter(
+      [
+        `const v1 = await ctx.shared.write("a.txt", "1");`,
+        `const pending = ctx.shared.read("a.txt");`,
+        `const v2 = await ctx.shared.write("a.txt", "2", { version: v1 });`,
+        `const seen = await pending;`,
+        `const lost = await attempt(() =>`,
+        `  ctx.shared.write("a.txt", String(Number(seen.content) + 1), { version: seen.version }),`,
+        `);`,
+        `ctx.variables.result = {`,
+        `  seen: seen.content,`,
+        `  own: seen.version === (seen.content === "1" ? v1 : v2),`,
+        `  lost,`,
+        `};`,
+      ],
+      false,
+      filesRunStore(files),
+    );
+    expect(variables.own).toBe(true);
+    // Read at "1", the increment is stale: "2" is not overwritten by "2" again.
+    if (variables.seen === "1")
+      expect(variables.lost).toEqual({ error: "SharedWriteError", code: "stale" });
   });
 
   it("keeps paths inside the shared folder", async () => {
