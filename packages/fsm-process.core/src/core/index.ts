@@ -5,13 +5,17 @@ export type {
   AnswerProperty,
   AnswerSchema,
   DataSpecs,
+  FileLimits,
+  FilesProperty,
   JsonSchema,
   ProcessState,
+  RequestProperty,
   SurfaceComponent,
 } from "../definitions/index.ts";
 export { answerSchemaProblems } from "../definitions/index.ts";
 export * from "./adapters.ts";
 export * from "./agent-states.ts";
+export { blockProblem, mediaTypeOf } from "./blocks.ts";
 export * from "./bus.ts";
 export type * from "./context.ts";
 export * from "./engine.ts";
@@ -29,6 +33,8 @@ export {
 } from "./instance.ts";
 export * from "./layout.ts";
 export * from "./ports.ts";
+export * from "./run-uri.ts";
+export { Sha256 } from "./sha256.ts";
 export {
   answerProblem,
   type DataAddress,
@@ -40,3 +46,16 @@ export {
   toBlocks,
 } from "./state-data.ts";
 export { TIMED_OUT, type Timer } from "./timers.ts";
+export {
+  accepts,
+  DEFAULT_CEILINGS,
+  type FileCeilings,
+  FileTransferError,
+  type StagedUpload,
+  type TransferRefusal,
+  UPLOAD_TTL,
+  UPLOADS,
+  type UploadCheck,
+  type UploadInfo,
+  type UploadOptions,
+} from "./uploads.ts";

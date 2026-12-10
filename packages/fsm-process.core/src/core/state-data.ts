@@ -2,6 +2,7 @@
 // with the checks of answers and action runs. Records live as long as their visit; the instance's
 // snapshot holds them, so a resumed visit finds them again.
 import { type AskSpec, checkSchema, type JsonSchema, OTHER_CHOICE } from "../definitions/index.ts";
+import { checkedBlocks } from "./blocks.ts";
 import type {
   ActionRunRecord,
   Answer,
@@ -77,10 +78,9 @@ const refuse = (refusal: DataRefusal, detail?: string): DataOutcome => ({
   ...(detail ? { detail } : {}),
 });
 
-/** `content` as blocks. */
+/** `content` as blocks, checked (a TypeError names the first that is not one). */
 export function toBlocks(content: ShowContent): DisplayBlock[] {
-  if (typeof content === "string") return [{ kind: "markdown", text: content }];
-  return structuredClone(Array.isArray(content) ? content : [content]);
+  return checkedBlocks(content);
 }
 
 /** Who answered a request, for messages: an actor's id, or `deadline`. */
@@ -132,6 +132,8 @@ export function openRequest(
     ...(display ? { display } : {}),
     ...(spec.addressee ? { addressee: structuredClone(spec.addressee) } : {}),
     ...(deadline !== undefined ? { deadline, onExpiry: spec.onExpiry ?? "expire" } : {}),
+    ...(spec.files ? { files: structuredClone(spec.files) } : {}),
+    ...(spec.document ? { document: { ...spec.document } } : {}),
     status: "open",
   };
 }
@@ -141,6 +143,8 @@ export type StateDataOptions = {
   /** Called (awaited) for each change, before the waiting state hears of it. */
   onChange(change: Change, record: StateDataRecord, actor?: Actor, action?: string): Promise<void>;
   onRemoved(record: StateDataRecord): Promise<void>;
+  /** Fills in what the engine adds to display blocks (file references) before they are shown. */
+  resolve?(blocks: DisplayBlock[]): Promise<DisplayBlock[]>;
 };
 
 /** The state data of one instance's active visits, by state and key. */
@@ -189,8 +193,12 @@ export class StateData {
     return this.serial(() => this.showNow(state, visit, key, content));
   }
 
+  private resolve(blocks: DisplayBlock[]) {
+    return this.options.resolve ? this.options.resolve(blocks) : Promise.resolve(blocks);
+  }
+
   private async showNow(state: string, visit: number, key: string, content: ShowContent) {
-    const blocks = toBlocks(content);
+    const blocks = await this.resolve(toBlocks(content));
     const current = this.entries.get(this.id(state, key))?.record;
     if (current && current.type !== "view") {
       throw new Error(`"${key}" of ${state} is a request, not a view`);
@@ -222,6 +230,7 @@ export class StateData {
       return { promise: (existing.answered as Deferred<Answer>).promise };
     }
     const opened = request();
+    if (opened.display) opened.display = await this.resolve(opened.display);
     const entry: Entry = {
       record: { type: "request", state, visit, key: opened.id, request: opened },
       answered: deferred(),
@@ -288,7 +297,22 @@ export class StateData {
     state: string,
     key: string,
     write: AnswerWrite,
-  ): { refused: DataOutcome } | { apply(actor: Actor): Promise<DataOutcome>; release(): void } {
+  ):
+    | {
+        refused: DataOutcome;
+      }
+    | {
+        /**
+         * Records the answer; `recorded` replaces the write (a files answer's references), and
+         * `uploadedBy` names who uploaded each of its files.
+         */
+        apply(
+          actor: Actor,
+          recorded?: AnswerWrite,
+          uploadedBy?: Record<string, Actor>,
+        ): Promise<DataOutcome>;
+        release(): void;
+      } {
     const refused = this.check(state, key, write);
     if (refused) return { refused };
     const id = this.id(state, key);
@@ -298,10 +322,10 @@ export class StateData {
     };
     return {
       release,
-      apply: (actor) =>
+      apply: (actor, recorded = write, uploadedBy = undefined) =>
         this.serial(async () => {
           try {
-            return await this.answerNow(state, key, write, actor);
+            return await this.answerNow(state, key, recorded, actor, uploadedBy);
           } finally {
             release();
           }
@@ -320,6 +344,7 @@ export class StateData {
     key: string,
     write: AnswerWrite,
     actor: Actor,
+    uploadedBy?: Record<string, Actor>,
   ): Promise<DataOutcome> {
     const entry = this.entries.get(this.id(state, key));
     if (entry?.record.type !== "request") return refuse("gone", `no request ${key} in ${state}`);
@@ -333,6 +358,8 @@ export class StateData {
     request.answer = structuredClone(write);
     request.answeredBy = structuredClone(actor);
     request.answeredAt = this.options.now();
+    if (uploadedBy && Object.keys(uploadedBy).length)
+      request.uploadedBy = structuredClone(uploadedBy);
     await this.options.onChange("answered", structuredClone(entry.record), actor);
     this.settleAnswer(entry);
     return { accepted: true };
@@ -430,12 +457,13 @@ export class StateData {
 
   private settleAnswer(entry: Entry) {
     if (entry.record.type !== "request") return;
-    const { answer, answeredBy, answeredAt } = entry.record.request;
+    const { answer, answeredBy, answeredAt, uploadedBy } = entry.record.request;
     if (!answer || !answeredBy || answeredAt === undefined) return;
     entry.answered?.resolve({
       ...structuredClone(answer),
       answeredBy: structuredClone(answeredBy),
       answeredAt,
+      ...(uploadedBy ? { uploadedBy: structuredClone(uploadedBy) } : {}),
     });
   }
 }

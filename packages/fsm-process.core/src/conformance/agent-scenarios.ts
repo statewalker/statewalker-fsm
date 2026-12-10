@@ -519,10 +519,12 @@ export const agentScenarios: Scenario[] = [
         data?.list().find((i) => i.record.type === "view" && i.record.key === PROGRESS_KEY)?.record;
       await eventually(() => {
         const p = progress();
-        return p?.type === "view" && p.blocks[0]?.text.includes("outputTokens 12");
+        const first = p?.type === "view" ? p.blocks[0] : undefined;
+        return first?.kind === "markdown" && first.text.includes("outputTokens 12");
       }, "the progress block with usage");
       const p = progress();
-      const text = p?.type === "view" ? p.blocks[0].text : "";
+      const first = p?.type === "view" ? p.blocks[0] : undefined;
+      const text = first?.kind === "markdown" ? first.text : "";
       for (const part of [
         "**Working** (scripted, fast)",
         "> Reading the topic",

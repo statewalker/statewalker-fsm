@@ -3,18 +3,24 @@
 // commits of each run repository; its reader gives entries back, restores a run at any stamp and
 // resumes a stopped one.
 
-import type { Actor, AnswerWrite, StateDataRecord, Timer } from "../core/index.ts";
+import type { Actor, AnswerWrite, FileReference, StateDataRecord, Timer } from "../core/index.ts";
 import {
   compareInstances,
   type Engine,
   type Extension,
   exitReasons,
+  FileTransferError,
+  formatRunUri,
   type InstanceSnapshot,
   instancePath,
+  mediaTypeOf,
+  parseRunUri,
   RUN_INDEX,
   type RunHandle,
   type RunStore,
   runFolder,
+  runUriPath,
+  Sha256,
 } from "../core/index.ts";
 import type {
   AgentEntry,
@@ -34,7 +40,7 @@ import {
   type RunRecord,
   type SnapshotRecord,
 } from "./records.ts";
-import type { RunRepository, RunVcs } from "./repository.ts";
+import type { ByteRange, OpenedBlob, RunRepository, RunVcs } from "./repository.ts";
 import { createStamper } from "./stamps.ts";
 
 export type HistoryOptions = LogOptions & {
@@ -58,7 +64,14 @@ export type RunState = {
   shared: Record<string, string>;
   /** A file of the run's shared data at the stamp; undefined when it did not exist. */
   readShared(path: string): Promise<string | undefined>;
+  /** Any file of the run repository at the stamp (a path relative to the run folder). */
+  readFile(path: string): Promise<Uint8Array | undefined>;
+  /** A range of a file of the run repository at the stamp, streamed. */
+  openFile(path: string, range?: ByteRange): Promise<OpenedBlob | undefined>;
 };
+
+/** A file opened for reading: its reference and its bytes (the range asked for). */
+export type OpenedFile = { reference: FileReference; content: AsyncIterable<Uint8Array> };
 
 export type History = {
   /** Plug into an engine: entries are written and runs committed as it runs. */
@@ -81,6 +94,17 @@ export type History = {
   resume(run: string): Promise<RunHandle>;
   /** The runs of the run index matching `query`. */
   runs(query?: RunQuery): Promise<RunIndexEntry[]>;
+  /**
+   * Opens a file of a run by its run URI: at the latest run commit, or with `?at=` as it was at
+   * that history entry. Needs `run.read` (the engine this history is plugged in asks its policy).
+   * Rejects with a `FileTransferError`: `invalid` (not a run URI of the run), `not-readable`,
+   * `not-found`.
+   */
+  openFile(
+    run: string,
+    uri: string,
+    options: { actor: Actor; range?: ByteRange },
+  ): Promise<OpenedFile>;
 };
 
 const encoder = new TextEncoder();
@@ -333,7 +357,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       } else if (change === "opened" && data.type === "request") {
         await record(run, { type: "request", instance, state, visit, request: data.request });
       } else if (change === "answered" && data.type === "request") {
-        const { answer, answeredBy, answeredAt } = data.request;
+        const { answer, answeredBy, answeredAt, uploadedBy } = data.request;
         await record(run, {
           type: "answer",
           instance,
@@ -343,6 +367,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           answer: answer as AnswerWrite,
           actor: (actor ?? answeredBy) as Actor,
           at: answeredAt as number,
+          ...(uploadedBy ? { uploadedBy } : {}),
         });
       } else if ((change === "expired" || change === "withdrawn") && data.type === "request") {
         await record(run, {
@@ -370,6 +395,30 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       }
       const rec = recording(run);
       rec.changed.add(instance);
+      // A files answer's uploads were moved into the instance's inputs: committed with it.
+      const files =
+        change === "answered" && data.type === "request" && data.request.kind === "files"
+          ? ((data.request.answer?.action === "accept"
+              ? data.request.answer.value.files
+              : undefined) as FileReference[] | undefined)
+          : undefined;
+      for (const f of files ?? []) {
+        const parsed = parseRunUri(f.uri);
+        if (parsed) rec.dirty.add(runUriPath(parsed));
+      }
+      if (files?.length) {
+        await commit(run, `answered ${data.state}/${data.key}`);
+        return;
+      }
+      // A file block names a committed file: what it shows is committed before it is published.
+      if (
+        change === "shown" &&
+        data.type === "view" &&
+        data.blocks.some((b) => b.kind === "file")
+      ) {
+        await commit(run, `shown ${data.state}/${data.key}`);
+        return;
+      }
       // An answer, a show and an action run are worth a commit at the next step; an open request
       // is committed at once: the run now waits for someone, maybe for long.
       rec.dataChanged = true;
@@ -475,6 +524,15 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     record.status = root?.status ?? "running";
     if (record.status === "running") delete record.endedAt;
     const from = commit;
+    /** Writes logged after the commit (text inline) come before what is committed. */
+    const loggedAt = (path: string): string | null | undefined => {
+      const data = /^instances\/([^/]+)\/data\/(.+)$/.exec(path);
+      const key = data ? `${data[1]}/${data[2]}` : undefined;
+      const shared = path.startsWith("shared/") ? path.slice("shared/".length) : undefined;
+      if (key !== undefined && overlay.has(key)) return overlay.get(key);
+      if (shared !== undefined && sharedOverlay.has(shared)) return sharedOverlay.get(shared);
+      return undefined;
+    };
     return {
       run: record,
       stamp: last,
@@ -492,6 +550,68 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         const bytes = await repo.read(from, `shared/${path}`);
         return bytes ? decoder.decode(bytes) : undefined;
       },
+      async readFile(path) {
+        const logged = loggedAt(path);
+        if (logged !== undefined) return logged === null ? undefined : encoder.encode(logged);
+        return repo.read(from, path);
+      },
+      async openFile(path, range = {}) {
+        const logged = loggedAt(path);
+        if (logged === undefined) return repo.open(from, path, range);
+        if (logged === null) return undefined;
+        const bytes = encoder.encode(logged);
+        const start = Math.min(bytes.length, Math.max(0, range.start ?? 0));
+        const end =
+          range.length === undefined ? bytes.length : Math.min(bytes.length, start + range.length);
+        const slice = bytes.subarray(start, end);
+        return {
+          size: bytes.length,
+          content: (async function* () {
+            yield slice;
+          })(),
+        };
+      },
+    };
+  }
+
+  async function openFile(
+    run: string,
+    uri: string,
+    options: { actor: Actor; range?: ByteRange },
+  ): Promise<OpenedFile> {
+    const parsed = parseRunUri(uri);
+    if (!parsed) throw new FileTransferError("invalid", `${uri} is not a run URI of a run file`);
+    if (!attached) throw new Error("this history is not plugged into an engine");
+    const { actor } = options;
+    if (!(await attached.ports.policy.can(actor, "run.read", { run }))) {
+      throw new FileTransferError("not-readable", `${actor.kind}:${actor.id} may not read ${run}`);
+    }
+    const path = runUriPath(parsed);
+    let opened: OpenedBlob | undefined;
+    let read: () => Promise<Uint8Array | undefined>;
+    if (parsed.at) {
+      const state = await restore(run, parsed.at);
+      opened = await state.openFile(path, options.range);
+      read = () => state.readFile(path);
+    } else {
+      const repo = await openRepo(run);
+      const head = await repo.head();
+      opened = head ? await repo.open(head, path, options.range) : undefined;
+      read = async () => (head ? repo.read(head, path) : undefined);
+    }
+    if (!opened) throw new FileTransferError("not-found", `no file ${uri}`);
+    // An LFS file's hash is its oid; a small file is hashed whole.
+    const hash = opened.sha256 ?? new Sha256().update((await read()) ?? new Uint8Array()).hex();
+    const name = parsed.path.split("/").pop() as string;
+    return {
+      reference: {
+        uri: formatRunUri(parsed),
+        name,
+        size: opened.size,
+        type: mediaTypeOf(name),
+        hash,
+      },
+      content: opened.content,
     };
   }
 
@@ -610,6 +730,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           answer: structuredClone(entry.answer),
           answeredBy: structuredClone(entry.actor),
           answeredAt: entry.at,
+          ...(entry.uploadedBy ? { uploadedBy: structuredClone(entry.uploadedBy) } : {}),
         });
         break;
       }
@@ -723,5 +844,6 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     restore,
     resume,
     runs,
+    openFile,
   };
 }

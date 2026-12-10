@@ -6,10 +6,12 @@ import type {
   ChartEvent,
   ChoiceOption,
   DataSpecs,
+  FileLimits,
   OnExpiry,
   RequestKind,
 } from "../definitions/index.ts";
 import type { Actor } from "./ports.ts";
+import type { FileReference } from "./run-uri.ts";
 
 /** The state a handler runs in, as the chart declares it. */
 export type StateInfo = {
@@ -126,8 +128,17 @@ export type StateContext = {
   now(): number;
 };
 
-/** A block of content a state shows. More kinds (progress, file, citation) come later. */
-export type DisplayBlock = { kind: "markdown"; text: string };
+/**
+ * A block of content a state shows: Markdown; progress (a value from 0 to 1, absent when not
+ * known); a file of the run, named by a path in the instance's own files or a run URI, whose
+ * reference (`file`) the engine fills in when it publishes the block; a citation, linking to an
+ * http(s) URL or a run URI.
+ */
+export type DisplayBlock =
+  | { kind: "markdown"; text: string }
+  | { kind: "progress"; value?: number; label?: string }
+  | { kind: "file"; path?: string; uri?: string; label?: string; file?: FileReference }
+  | { kind: "citation"; title: string; quote?: string; url?: string };
 
 /** What `ctx.show` takes: Markdown text, a block, or blocks. */
 export type ShowContent = string | DisplayBlock | DisplayBlock[];
@@ -155,6 +166,10 @@ export type InputRequest = {
   /** When it stops waiting (milliseconds since the epoch), and what happens then. */
   deadline?: number;
   onExpiry?: OnExpiry;
+  /** A files request's limits: the declared ones under the host's ceilings. */
+  files?: FileLimits;
+  /** An edit-document's document: a file of the instance's own data. */
+  document?: { path: string };
   status: RequestStatus;
   /** The accepted answer write: its value, or a decline's reason. */
   answer?: AnswerWrite;
@@ -162,10 +177,17 @@ export type InputRequest = {
   answeredBy?: Actor | "deadline";
   /** Milliseconds since the epoch, from the engine's clock. */
   answeredAt?: number;
+  /** A files answer's uploaders: who uploaded each file, by its run URI. */
+  uploadedBy?: Record<string, Actor>;
 };
 
 /** An answer, as the state that asked gets it. */
-export type Answer = AnswerWrite & { answeredBy: Actor | "deadline"; answeredAt: number };
+export type Answer = AnswerWrite & {
+  answeredBy: Actor | "deadline";
+  answeredAt: number;
+  /** A files answer: who uploaded each file, by its run URI. */
+  uploadedBy?: Record<string, Actor>;
+};
 
 /** A run of a state's action. */
 export type ActionRunRecord = { input: Record<string, unknown>; actor: Actor; at: number };

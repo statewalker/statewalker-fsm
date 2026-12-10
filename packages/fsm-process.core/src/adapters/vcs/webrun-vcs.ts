@@ -5,13 +5,57 @@
 // run folder's files are the run's working state, read at each commit.
 import type { History, TreeEntry } from "@statewalker/vcs-core";
 import { createGitFilesBackend } from "@statewalker/vcs-store-files";
+import {
+  createFilesLfsStore,
+  createLfsPointer,
+  formatLfsPointer,
+  LFS_POINTER_MAX_SIZE,
+  parseLfsPointer,
+} from "@statewalker/vcs-transport-lfs";
 import type {
+  ByteRange,
   CommitOptions,
+  OpenedBlob,
   RunCommitInfo,
   RunFiles,
   RunRepository,
   RunVcs,
 } from "../../history/index.ts";
+
+/** Files above this size (1 MiB) are committed as Git LFS pointers. */
+export const LFS_THRESHOLD = 1024 * 1024;
+const ATTRIBUTES = ".gitattributes";
+const LFS_ATTRS = "filter=lfs diff=lfs merge=lfs -text";
+
+/** A path as an anchored .gitattributes pattern: glob characters escaped, C-quoted when needed. */
+function attributePattern(path: string): string {
+  const pattern = `/${path.replace(/[*?[\\]/g, (m) => `\\${m}`)}`;
+  const control = (c: string) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f;
+  const chars = [...pattern];
+  if (!chars.some((c) => c === " " || c === "\t" || c === '"' || control(c))) return pattern;
+  const quoted = chars
+    .map((c) =>
+      c === "\\" || c === '"'
+        ? `\\${c}`
+        : control(c)
+          ? `\\${c.charCodeAt(0).toString(8).padStart(3, "0")}`
+          : c,
+    )
+    .join("");
+  return `"${quoted}"`;
+}
+
+/** The engine's LFS lines of a .gitattributes file, by pattern, and every other line kept. */
+function parseAttributes(text: string | undefined) {
+  const lfs = new Map<string, string>();
+  const other: string[] = [];
+  for (const line of (text ?? "").split("\n")) {
+    if (!line) continue;
+    if (line.endsWith(` ${LFS_ATTRS}`)) lfs.set(line.slice(0, -LFS_ATTRS.length - 1), line);
+    else other.push(line);
+  }
+  return { lfs, other };
+}
 
 const MODE_FILE = 0o100644;
 const MODE_TREE = 0o040000;
@@ -55,6 +99,18 @@ function scopedFiles(files: RunFiles, dir: string): GitFiles {
   }
   return scoped;
 }
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+async function* once(bytes: Uint8Array) {
+  yield bytes;
+}
+async function* empty(): AsyncGenerator<Uint8Array> {}
+
+/** A pattern's path, quotes and escapes undone (for ordering). */
+const unquote = (pattern: string) =>
+  pattern.startsWith('"') ? pattern.slice(1, -1).replace(/\\(.)/g, "$1") : pattern;
 
 async function readAll(content: AsyncIterable<Uint8Array>): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
@@ -148,16 +204,69 @@ async function open(files: RunFiles, dir: string): Promise<RunRepository> {
     return entry;
   };
 
+  const lfs = createFilesLfsStore(
+    scopedFiles(files, dir) as unknown as Parameters<typeof createFilesLfsStore>[0],
+    ".git",
+  );
+
+  const blobAt = async (commit: string, path: string) => {
+    const entry = await entryAt(commit, path);
+    if (!entry || entry.mode === MODE_TREE) return undefined;
+    const content = await history.blobs.load(entry.id);
+    return content ? readAll(content) : undefined;
+  };
+
+  async function readText(commit: string, path: string) {
+    const bytes = await blobAt(commit, path);
+    return bytes ? decoder.decode(bytes) : undefined;
+  }
+
+  /** The LFS pointer a blob holds, when its path is marked filter=lfs at that commit. */
+  async function pointerOf(commit: string, path: string, blob: Uint8Array) {
+    if (blob.length > LFS_POINTER_MAX_SIZE) return undefined;
+    const pointer = parseLfsPointer(blob);
+    if (!pointer) return undefined;
+    const { lfs: marked } = parseAttributes(await readText(commit, ATTRIBUTES));
+    return marked.has(attributePattern(trimSlashes(path))) ? pointer : undefined;
+  }
+
   return {
     head,
     async commit(options: CommitOptions) {
       const branch = options.branch ?? DEFAULT_BRANCH;
       const parent = options.parent ?? (await head(branch));
       const changes: Changes = new Map();
+      const attributes = parseAttributes(parent ? await readText(parent, ATTRIBUTES) : undefined);
+      let attributesChanged = false;
       for (const path of options.paths) {
         const rel = trimSlashes(path);
         const full = `${base}/${rel}`;
-        changes.set(rel, (await files.exists(full)) ? await readAll(files.read(full)) : null);
+        let content = (await files.exists(full)) ? await readAll(files.read(full)) : null;
+        const pattern = attributePattern(rel);
+        if (content && content.length > LFS_THRESHOLD) {
+          // The content goes to .git/lfs/objects; the blob is its pointer.
+          const pointer = await createLfsPointer(content);
+          const put = await lfs.put(content, pointer);
+          if (!put.ok) throw new Error(`LFS object of ${rel}: ${put.reason}`);
+          content = encoder.encode(formatLfsPointer(pointer));
+          if (!attributes.lfs.has(pattern)) {
+            attributes.lfs.set(pattern, `${pattern} ${LFS_ATTRS}`);
+            attributesChanged = true;
+          }
+        } else if (attributes.lfs.delete(pattern)) {
+          attributesChanged = true;
+        }
+        changes.set(rel, content);
+      }
+      if (attributesChanged) {
+        // One anchored line per pointer path: git-lfs smudges only the paths marked filter=lfs.
+        const lines = [
+          ...attributes.other,
+          ...[...attributes.lfs.entries()]
+            .sort(([a], [b]) => (unquote(a) < unquote(b) ? -1 : 1))
+            .map(([, line]) => line),
+        ];
+        changes.set(ATTRIBUTES, lines.length ? encoder.encode(`${lines.join("\n")}\n`) : null);
       }
       const parentTree = parent ? await history.commits.getTree(parent) : undefined;
       const tree =
@@ -191,10 +300,31 @@ async function open(files: RunFiles, dir: string): Promise<RunRepository> {
       }
     },
     async read(commit, path) {
-      const entry = await entryAt(commit, path);
-      if (!entry || entry.mode === MODE_TREE) return undefined;
-      const content = await history.blobs.load(entry.id);
-      return content ? readAll(content) : undefined;
+      const blob = await blobAt(commit, path);
+      if (!blob) return undefined;
+      const pointer = await pointerOf(commit, path, blob);
+      return pointer ? readAll(lfs.read(pointer.oid)) : blob;
+    },
+    async open(commit, path, range: ByteRange = {}): Promise<OpenedBlob | undefined> {
+      const blob = await blobAt(commit, path);
+      if (!blob) return undefined;
+      const start = Math.max(0, range.start ?? 0);
+      const pointer = await pointerOf(commit, path, blob);
+      if (pointer) {
+        const length = range.length ?? pointer.size - start;
+        return {
+          size: pointer.size,
+          sha256: pointer.oid,
+          content:
+            start >= pointer.size || length <= 0
+              ? empty()
+              : lfs.read(pointer.oid, { offset: start, length }),
+        };
+      }
+      const end =
+        range.length === undefined ? blob.length : Math.min(blob.length, start + range.length);
+      const slice = blob.subarray(Math.min(start, blob.length), Math.max(start, end));
+      return { size: blob.length, content: once(slice) };
     },
     async list(commit, path) {
       const entry = await entryAt(commit, path);

@@ -10,16 +10,20 @@
 import { bind, type FieldSchema, ui } from "@statewalker/shared-views";
 import {
   type A2uiComponent,
-  type AnswerProperty,
   type AnswerSchema,
+  type DisplayBlock,
   type InputRequest,
   pointer,
+  type RequestProperty,
   type StateViewRecord,
   type Surfaces,
 } from "../hitl/index.ts";
 
 /** A draft's field schema: what the renderer's input holds. */
-function draftSchema(property: AnswerProperty): FieldSchema {
+function draftSchema(property: RequestProperty): FieldSchema {
+  if (property.type === "array") {
+    return { type: "array", ...(property.title ? { title: property.title } : {}) };
+  }
   if (property.enum) return { type: "array", ...(property.title ? { title: property.title } : {}) };
   const { type, title, minimum, maximum, minLength, maxLength } = property;
   return {
@@ -33,7 +37,8 @@ function draftSchema(property: AnswerProperty): FieldSchema {
 }
 
 /** A value as the renderer's input of its property holds it. */
-function toInput(property: AnswerProperty, value: unknown): unknown {
+function toInput(property: RequestProperty, value: unknown): unknown {
+  if (property.type === "array") return Array.isArray(value) ? value : [];
   if (property.enum) return value === undefined || value === null ? [] : [String(value)];
   if (property.type === "boolean") return value === true;
   return value === undefined || value === null ? "" : value;
@@ -41,8 +46,15 @@ function toInput(property: AnswerProperty, value: unknown): unknown {
 
 /** An input's value as the answer's: a ChoicePicker's list as its item, a number input's text as
  * a number; an empty input is absent. */
-function fromInput(property: AnswerProperty, raw: unknown): unknown {
+function fromInput(property: RequestProperty, raw: unknown): unknown {
   if (raw === undefined || raw === null) return undefined;
+  if (property.type === "array") {
+    // The staged uploads (`{upload, name, size, type}`, as uploadFile gave them): the answer names them.
+    if (!Array.isArray(raw) || !raw.length) return undefined;
+    return raw.map((f) =>
+      typeof f === "string" ? { upload: f } : { upload: (f as { upload?: unknown })?.upload },
+    );
+  }
   if (property.enum) return Array.isArray(raw) ? raw[0] : raw === "" ? undefined : raw;
   if (property.type === "number" || property.type === "integer") {
     if (typeof raw === "number") return raw;
@@ -56,7 +68,22 @@ function fromInput(property: AnswerProperty, raw: unknown): unknown {
   return raw === "" ? undefined : raw;
 }
 
-function inputs(schema: AnswerSchema, labels: Record<string, string>) {
+/** A button whose action is one of the profile's client functions (openFile, uploadFile). */
+function callButton(buttonId: string, label: string, call: string, args: Record<string, unknown>) {
+  const labelId = ui.id(`${ui.id(buttonId)}Label`);
+  return [
+    {
+      id: ui.id(buttonId),
+      component: "Button",
+      child: labelId,
+      action: { functionCall: { call, args } },
+    },
+    ui.text(labelId, label),
+  ] as A2uiComponent[];
+}
+
+function inputs(request: InputRequest, labels: Record<string, string>) {
+  const schema: AnswerSchema = request.schema;
   const ids: string[] = [];
   const components: A2uiComponent[] = [];
   const required = new Set(schema.required ?? []);
@@ -65,7 +92,18 @@ function inputs(schema: AnswerSchema, labels: Record<string, string>) {
     const path = `/draft/${pointer(key)}`;
     const label = property.title ?? key;
     ids.push(id);
-    if (property.enum) {
+    if (property.type === "array") {
+      // A files request: the renderer's uploadFile stages files and writes them to the draft.
+      const limits = request.files ?? {};
+      components.push(
+        ...callButton(`input_${key}`, `Upload ${label.toLowerCase()}`, "uploadFile", {
+          field: path,
+          ...(limits.maxFiles !== undefined ? { maxFiles: limits.maxFiles } : {}),
+          ...(limits.maxSize !== undefined ? { maxSize: limits.maxSize } : {}),
+          ...(limits.accept ? { accept: limits.accept } : {}),
+        }),
+      );
+    } else if (property.enum) {
       const requiredCheck = {
         condition: { "@call": "required", args: { value: bind(path) } },
         message: `${label} is required`,
@@ -85,6 +123,7 @@ function inputs(schema: AnswerSchema, labels: Record<string, string>) {
       components.push(
         ui.textField(id, path, label, draftSchema(property), {
           required: required.has(key),
+          long: request.kind === "edit-document",
           ...(property.description ? { placeholder: property.description } : {}),
         }),
       );
@@ -97,15 +136,13 @@ function inputs(schema: AnswerSchema, labels: Record<string, string>) {
  * Submit and Decline, the outcome of a run, and its status once answered. */
 function requestComponents(request: InputRequest): A2uiComponent[] {
   const labels = Object.fromEntries((request.options ?? []).map((o) => [o.value, o.label]));
-  const form = inputs(request.schema, labels);
-  const display = (request.display ?? []).map((_block, i) =>
-    ui.text(`display_${i}`, bind(`/request/display/${i}/text`)),
-  );
+  const form = inputs(request, labels);
+  const display = blockComponents(request.display ?? [], "/request/display", "display");
   return [
     ui.card("root", "body"),
     ui.column("body", [
       "heading",
-      ...display.map((c) => c.id),
+      ...display.ids,
       ...form.ids,
       "reason",
       "buttons",
@@ -114,7 +151,7 @@ function requestComponents(request: InputRequest): A2uiComponent[] {
       "status",
     ]),
     ui.text("heading", `## ${request.message}`),
-    ...display,
+    ...display.components,
     ...form.components,
     ui.textField("reason", "/decline/reason", "Reason (when declining)", { type: "string" }),
     ui.row("buttons", ["submit", "decline"]),
@@ -135,17 +172,44 @@ function requestComponents(request: InputRequest): A2uiComponent[] {
   ];
 }
 
+/**
+ * Display blocks: each one's text (its Markdown, or the plain text the state views give it), and
+ * for a file block a button calling the profile's openFile on its reference.
+ */
+function blockComponents(blocks: DisplayBlock[], at: string, prefix: string) {
+  const ids: string[] = [];
+  const components: A2uiComponent[] = [];
+  blocks.forEach((block, i) => {
+    const text = ui.text(`${prefix === "block" ? "block" : prefix}_${i}`, bind(`${at}/${i}/text`));
+    ids.push(text.id);
+    components.push(text);
+    if (block.kind === "file") {
+      const buttons = callButton(
+        `open${prefix === "block" ? "" : `_${prefix}`}_${i}`,
+        "Open",
+        "openFile",
+        {
+          uri: bind(`${at}/${i}/file/uri`),
+        },
+      );
+      ids.push(buttons[0].id);
+      components.push(...buttons);
+    }
+  });
+  return { ids, components };
+}
+
 /** A view: its blocks, then a button per action. */
 function viewComponents(record: StateViewRecord): A2uiComponent[] {
-  const blocks = record.blocks.map((_b, i) => ui.text(`block_${i}`, bind(`/blocks/${i}/text`)));
+  const blocks = blockComponents(record.blocks, "/blocks", "block");
   const buttons = Object.entries(record.actions ?? {}).flatMap(([name, a]) =>
     ui.button(`action_${name}`, a.label, name),
   );
   const buttonIds = Object.keys(record.actions ?? {}).map((name) => ui.id(`action_${name}`));
   return [
     ui.card("root", "body"),
-    ui.column("body", [...blocks.map((b) => b.id), ...(buttonIds.length ? ["actions"] : [])]),
-    ...blocks,
+    ui.column("body", [...blocks.ids, ...(buttonIds.length ? ["actions"] : [])]),
+    ...blocks.components,
     ...(buttonIds.length ? [ui.row("actions", buttonIds)] : []),
     ...buttons,
   ];

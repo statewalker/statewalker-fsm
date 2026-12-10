@@ -27,15 +27,16 @@ import {
 } from "@statewalker/shared-views";
 import {
   type Actor,
-  type AnswerProperty,
   type AnswerSchema,
   type AnswerWrite,
   answerProblem,
   type DataAddress,
   type DataOutcome,
+  type DisplayBlock,
   type Engine,
   type Extension,
   type InputRequest,
+  type RequestProperty,
   type RunData,
   type StateDataRecord,
   type SurfaceComponent,
@@ -50,11 +51,11 @@ export type Surfaces = {
   view(record: StateViewRecord): A2uiComponent[];
   draft: {
     /** A draft field's schema. */
-    schema(property: AnswerProperty): FieldSchema;
+    schema(property: RequestProperty): FieldSchema;
     /** A value as the input of its property holds it. */
-    toInput(property: AnswerProperty, value: unknown): unknown;
+    toInput(property: RequestProperty, value: unknown): unknown;
     /** An input's value as the answer's; undefined when empty. */
-    fromInput(property: AnswerProperty, raw: unknown): unknown;
+    fromInput(property: RequestProperty, raw: unknown): unknown;
   };
 };
 
@@ -75,6 +76,11 @@ export type StateViews = {
   connect(run: string, actor: Actor, port: Port): Promise<() => void>;
   /** The hub of a run, once it has views. */
   hub(run: string): Promise<ViewHub | undefined>;
+  /**
+   * The state data a surface id names (`<instance>/<state>/<visit>/<key>`), for transfers that
+   * name a surface; undefined when it is not one.
+   */
+  addressOf(run: string, surface: string): DataAddress | undefined;
 };
 
 /** The writer id of the engine's own writes. */
@@ -88,6 +94,39 @@ export const surfaceIdOf = (
   instance: string,
   record: { state: string; visit: number; key: string },
 ) => `${instance}/${record.state}/${record.visit}/${record.key}`;
+
+const formatSize = (size: number) =>
+  size < 1024
+    ? `${size} B`
+    : size < 1048576
+      ? `${(size / 1024).toFixed(1)} KiB`
+      : `${(size / 1048576).toFixed(1)} MiB`;
+
+/** A block's plain Markdown: what a renderer without the block's own component shows. */
+function blockText(block: DisplayBlock): string {
+  switch (block.kind) {
+    case "markdown":
+      return block.text;
+    case "progress": {
+      const percent = block.value === undefined ? "…" : `${Math.round(block.value * 100)}%`;
+      return block.label ? `${block.label}: ${percent}` : percent;
+    }
+    case "citation": {
+      const title = block.url ? `[${block.title}](${block.url})` : block.title;
+      return block.quote ? `> ${block.quote}\n\n— ${title}` : `— ${title}`;
+    }
+    case "file": {
+      const name = block.file?.name ?? block.path ?? block.uri ?? "";
+      const label = block.label ? `${block.label}: ` : "";
+      return `${label}${name}${block.file ? ` (${formatSize(block.file.size)})` : ""}`;
+    }
+  }
+}
+
+/** Display blocks as the surfaces' data model holds them: each with its plain `text`. */
+export function blockData(blocks: DisplayBlock[]) {
+  return blocks.map((block) => ({ ...block, text: blockText(block) }));
+}
 
 const draftField = (property: string) => `draft_${property}`;
 const REASON = "decline_reason";
@@ -320,7 +359,7 @@ class RunViews {
     object.type = "fsm.view";
     object.address = address;
     object.record = structuredClone(record);
-    object.data = { blocks: record.blocks };
+    object.data = { blocks: blockData(record.blocks) };
     for (const [name, action] of Object.entries(record.actions ?? {})) {
       object.defineAction(name, action.label, !action.run);
       this.handleViewAction(name);
@@ -330,7 +369,7 @@ class RunViews {
       create: (viewId) => new StateView(viewId),
       a2ui: {
         fields: {},
-        data: (o) => ({ blocks: o.record.blocks }),
+        data: (o) => ({ blocks: blockData(o.record.blocks) }),
         components: (o) => this.options.surfaces.view(o.record),
       },
     });
@@ -365,7 +404,8 @@ class RunViews {
     object.title = request.message;
     const required = new Set(request.schema.required ?? []);
     for (const [key, property] of Object.entries(request.schema.properties)) {
-      const initial = surfaces.draft.toInput(property, request.default?.[key] ?? property.default);
+      const fallback = "default" in property ? property.default : undefined;
+      const initial = surfaces.draft.toInput(property, request.default?.[key] ?? fallback);
       object.defineField(
         draftField(key),
         surfaces.draft.schema(property),
@@ -405,6 +445,9 @@ class RunViews {
         fields,
         data: (o) => {
           const { status: _s, answeredBy: _b, answeredAt: _a, answer: _w, ...envelope } = o.request;
+          if (envelope.display) {
+            return { request: { ...envelope, display: blockData(envelope.display) } };
+          }
           return { request: envelope };
         },
         components: (o) =>
@@ -542,5 +585,12 @@ export function createStateViews(options: StateViewsOptions): StateViews {
       };
     },
     hub: async (run) => (await runs.get(run))?.hub,
+    addressOf(_run, surface) {
+      const parts = surface.split("/");
+      if (parts.length !== 4 || !/^[1-9][0-9]*$/.test(parts[2]) || parts.some((p) => !p)) {
+        return undefined;
+      }
+      return { instance: parts[0], state: parts[1], key: parts[3] };
+    },
   };
 }

@@ -9,10 +9,12 @@ import {
   createEngine,
   type Engine,
   type EngineLimits,
+  type FileCeilings,
   importLoader,
   manualClock,
   type RunStore,
   singleUserPolicy,
+  type UploadCheck,
 } from "../core/index.ts";
 import { buildLibrary, type ProcessBundle } from "../definitions/index.ts";
 import { createHistory, type History, type HistoryEntry } from "../history/index.ts";
@@ -46,6 +48,8 @@ export async function setup(
     policy?: AccessPolicy;
     views?: boolean;
     agents?: AgentStates;
+    uploadCheck?: UploadCheck;
+    fileCeilings?: FileCeilings;
   } = {},
 ): Promise<Setup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
@@ -66,6 +70,8 @@ export async function setup(
       extensions: [history.extension, ...(views ? [views.extension] : [])],
       ...(options.limits ? { limits: options.limits } : {}),
       ...(options.agents ? { agents: options.agents } : {}),
+      ...(options.uploadCheck ? { uploadCheck: options.uploadCheck } : {}),
+      ...(options.fileCeilings ? { fileCeilings: options.fileCeilings } : {}),
     });
     return { engine, history, ...(views ? { views } : {}) };
   };

@@ -5,7 +5,7 @@
 // (`answeredBy`), after the same access and addressee checks as anyone's.
 import { ClientStub } from "@statewalker/shared-views";
 import type { Actor, InputRequest, RunFiles } from "../core/index.ts";
-import type { StateViews } from "../hitl/index.ts";
+import { blockData, type StateViews } from "../hitl/index.ts";
 import { consume } from "./agents.ts";
 import type { AgentAdapter, AgentCall, AgentOptions } from "./port.ts";
 
@@ -46,7 +46,7 @@ export function answerPrompt(request: InputRequest): string {
     request.message,
     "",
   ];
-  for (const block of request.display ?? []) lines.push(block.text, "");
+  for (const block of blockData(request.display ?? [])) lines.push(block.text, "");
   if (request.options?.length) {
     lines.push("## Options", "");
     for (const o of request.options) lines.push(`- ${JSON.stringify(o)}`);
