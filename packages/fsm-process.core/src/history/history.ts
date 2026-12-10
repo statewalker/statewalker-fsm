@@ -292,6 +292,19 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     watchers.delete(run);
     for (const w of set ?? []) w();
   };
+  /**
+   * Wakes a run's `settled` callers on the next turn: one timeout per run at a time (a runtime
+   * may cap the timeouts pending, and a run can emit thousands of events in one turn).
+   */
+  const wakeQueued = new Set<string>();
+  const wakeSoon = (run: string) => {
+    if (wakeQueued.has(run)) return;
+    wakeQueued.add(run);
+    setTimeout(() => {
+      wakeQueued.delete(run);
+      wake(run);
+    }, 0);
+  };
 
   const vcs = (): RunVcs => {
     if (!options.vcs) throw new Error("this history has no vcs: runs are not committed");
@@ -338,14 +351,14 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           if (left) busy.set(run, left);
           else {
             busy.delete(run);
-            if (watchers.has(run)) setTimeout(() => wake(run), 0);
+            if (watchers.has(run)) wakeSoon(run);
           }
         }
       });
     for (const type of RUN_EVENTS) {
       engine.bus.on(type, ({ run }: { run: string }) => {
         // After the emit: the engine acts on it (a run ends once its last instance's is done).
-        if (watchers.has(run)) setTimeout(() => wake(run), 0);
+        if (watchers.has(run)) wakeSoon(run);
       });
     }
     /** Whether the live run waits for an answer (its state data, without a whole snapshot). */
@@ -672,7 +685,15 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         state.record.status = rest.status;
         state.record.endedAt = clock.now();
       }
-      await commit(run, `${rest.instance} ${rest.status}`);
+      // A run commit at the run's end: the root's, and those of children outliving it. A child's
+      // end while the root runs is a checkpoint (its snapshot is frozen from there), committed with
+      // the next run commit (statewalker-root#664: a commit per child end rewrote the run's
+      // instances tree once per child).
+      if (rest.instance === "root" || state.record?.status !== "running") {
+        await commit(run, `${rest.instance} ${rest.status}`);
+      } else {
+        await checkpoint(run);
+      }
       // Recording stops once the engine let go of the run (every instance ended: children may
       // outlive the root) and no entry of it is being written (two ends may come at once).
       setTimeout(() => {

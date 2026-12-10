@@ -1109,7 +1109,9 @@ export function createEngine(options: EngineOptions): Engine {
         ...(m.parent ? { parent: m.parent } : {}),
         ...(m.item !== undefined ? { item: structuredClone(m.item) } : {}),
       };
-    const snapshot = (): InstanceSnapshot[] => [...members.values()].map(snapshotOf);
+    /** The run's instances in spawn order (the root first), whatever order they loaded in. */
+    const snapshot = (): InstanceSnapshot[] =>
+      [...members.values()].sort((a, b) => compareInstances(a.id, b.id)).map(snapshotOf);
 
     /**
      * Loads a parked member back into the hot set: a new instance object resumed from its

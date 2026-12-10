@@ -178,7 +178,8 @@ export async function runScale(
   host: ScenarioHost,
   options: { budgets?: ScaleBudgets } = {},
 ): Promise<ScaleMeasures> {
-  const size = scaleSize(host.scale);
+  // The replay-everything mode reloads the run twice at every checkpoint: a tenth of the size.
+  const size = scaleSize((host.scale ?? 1) * (host.replay ? 0.1 : 1));
   const begin = performance.now();
   const s: Setup = await setup(host, scaleLibrary(size));
   // The root's loop: as many rounds as the history needs to reach its entries. A part writes

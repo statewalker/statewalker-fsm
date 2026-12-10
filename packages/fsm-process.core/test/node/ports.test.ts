@@ -30,6 +30,30 @@ describe("run store port: nodeRunStore", () => {
     expect(await readFile(join(dir, "runs/r1/log/a.jsonl"), "utf8")).toBe("x\ny\n");
   });
 
+  it("writes atomically through a hidden temporary file, making the folder when missing", async () => {
+    const dir = await tempDir();
+    const store = nodeRunStore(dir);
+    const bytes = (text: string) => [new TextEncoder().encode(text)];
+    await store.files.write("/runs/r1/instances/root/data/a/b.txt", bytes("one"));
+    await store.files.write("/runs/r1/instances/root/data/a/b.txt", bytes("two"));
+    expect(await readFile(join(dir, "runs/r1/instances/root/data/a/b.txt"), "utf8")).toBe("two");
+    const names: string[] = [];
+    for await (const e of store.files.list("/runs/r1/instances/root/data/a")) names.push(e.name);
+    expect(names).toEqual(["b.txt"]);
+    expect(await readdir(join(dir, "runs/r1/instances/root/data/a"))).toEqual(["b.txt"]);
+    // A failed write leaves the old file and no temporary file behind.
+    const failing = (async function* () {
+      yield new TextEncoder().encode("par");
+      throw new Error("the source failed");
+    })();
+    await expect(
+      store.files.write("/runs/r1/instances/root/data/a/b.txt", failing),
+    ).rejects.toThrow();
+    expect(await readFile(join(dir, "runs/r1/instances/root/data/a/b.txt"), "utf8")).toBe("two");
+    expect(await readdir(join(dir, "runs/r1/instances/root/data/a"))).toEqual(["b.txt"]);
+    await expect(store.files.write("/../escape.txt", bytes("x"))).rejects.toThrow();
+  });
+
   it("refuses paths that leave its folder", async () => {
     const store = nodeRunStore(await tempDir());
     await expect(store.append?.("/../escape.txt", new Uint8Array())).rejects.toThrow();
