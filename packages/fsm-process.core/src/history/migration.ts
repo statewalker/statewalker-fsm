@@ -59,7 +59,14 @@ export async function applyMigration(
   // What was written after the head commit and no commit took yet joins this commit.
   const all = state.instances.map((s) => s.instance);
   const { paths } = await uncommitted(deps.runStore, deps.log, run, headStamp, all);
-  const stamp = createStamper(deps.clock, { start: state.stamp });
+  const stamper = createStamper(deps.clock, { start: state.stamp });
+  /** The act begins at the migration's first entry: its `close` and `write` entries are in it. */
+  let first: string | undefined;
+  const stamp = () => {
+    const next = stamper();
+    first ??= next;
+    return next;
+  };
   const at = deps.clock.now();
   const writers = new Map<string, ReturnType<History["writer"]>>();
   const append = async (entry: HistoryEntry) => {
@@ -97,7 +104,7 @@ export async function applyMigration(
 
   // 2. The act: one `migrate` entry per instance, stamped one after another.
   const stamps = plan.instances.map(() => stamp());
-  const act = { first: stamps[0] as string, last: stamps.at(-1) as string };
+  const act = { first: first as string, last: stamps.at(-1) as string };
   const snapshots: SnapshotRecord[] = [];
   for (const [i, m] of plan.instances.entries()) {
     const before = state.instances.find((s) => s.instance === m.instance);

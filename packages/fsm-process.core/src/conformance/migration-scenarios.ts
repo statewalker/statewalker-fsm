@@ -3,8 +3,8 @@
 // order, automatic remap of uniquely named leaves, checks, an agent-written script a person
 // approves) and a required dry run; only a clean dry run applies, as one `migrate` entry per
 // instance with a full run commit. Undo is Restart from here before it.
-import type { Actor } from "../core/index.ts";
-import type { EngineApi, MigrationReport } from "../debug/index.ts";
+import { type Actor, filesProcessLibrary } from "../core/index.ts";
+import { createEngineApi, type EngineApi, type MigrationReport } from "../debug/index.ts";
 import type { HistoryEntry, MigrateEntry, StepEntry } from "../history/index.ts";
 import { alice, apiSetup, bob, grantsPolicy, until } from "./api-scenarios.ts";
 import type { Scenario } from "./index.ts";
@@ -206,6 +206,73 @@ async function orderSetup(
 }
 
 export const migrationScenarios: Scenario[] = [
+  {
+    name: "migration: a live run whose migration fails to apply is resumed unchanged",
+    replay: true,
+    async run(host) {
+      const s = await orderSetup(host, [order.v1, order.v2]);
+      const [v2] = s.versions;
+      await s.api.publish(alice, v2);
+      // A history whose migration fails when it writes (a full disk, a run that moved on).
+      const api = createEngineApi({
+        engine: s.engine,
+        history: { ...s.history, migrate: () => Promise.reject(new Error("disk full")) },
+        library: filesProcessLibrary(s.runStore.files),
+      });
+      await refused(api.migrate(alice, "r1", { to: "Order" }), "Error");
+      check(s.engine.handle("r1"), "the run is live again");
+      const [root] = await s.api.instances(alice, "r1");
+      check(root.hash === hashOf(s.bundles), `the run is unchanged: ${json(root.hash)}`);
+      await s.api.answer(
+        alice,
+        "r1",
+        { instance: "root", state: "Fill", key: "details" },
+        accept({ amount: 5 }),
+      );
+      await until(
+        async () =>
+          (await s.api.stateData(alice, "r1")).some(
+            (i) => i.record.type === "request" && i.record.state === "Approve",
+          ),
+        "the run goes on",
+      );
+    },
+  },
+  {
+    name: "migration: a restore inside a migration's writes reads the run once migrated",
+    replay: true,
+    async run(host) {
+      const s = await orderSetup(host, [order.v1, order.v2]);
+      const [v2] = s.versions;
+      await s.api.publish(alice, v2);
+      await s.api.migrate(alice, "r1", { to: "Order" });
+      const entries = await entriesOf(s.api, "r1");
+      const migrate = migrateEntries(entries)[0] as MigrateEntry;
+      const write = entries.find((e) => e.type === "write" && e.stamp < migrate.stamp);
+      check(
+        write && migrate.act.first === write.stamp,
+        `the act begins at its writes: ${json(migrate.act)}`,
+      );
+      const inside = await s.history.restore("r1", write.stamp);
+      const [root] = inside.instances;
+      check(
+        inside.run.hash === hashOf(v2) &&
+          root?.hash === hashOf(v2) &&
+          (await inside.read("root", "notes.txt")) === "migrated from 1\n",
+        `inside the act, the run is migrated whole: ${json({ run: inside.run.hash, root: root?.hash })}`,
+      );
+      const step = entries
+        .filter((e) => e.type === "step" && e.stamp < write.stamp)
+        .pop() as StepEntry;
+      const before = await s.history.restore("r1", step.stamp);
+      check(
+        before.run.hash === hashOf(s.bundles) &&
+          before.instances[0]?.hash === hashOf(s.bundles) &&
+          (await before.read("root", "notes.txt")) === undefined,
+        "before the act, the run is not migrated at all",
+      );
+    },
+  },
   {
     name: "migration: a run at rest is released from memory and resumes from its checkpoint",
     replay: true,

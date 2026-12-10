@@ -886,6 +886,8 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     const shared = { ...record.shared };
     const sharedOverlay = new Map<string, string | null>();
     const writes: WriteEntry[] = [];
+    /** The end of a migration's act the stamp `at` falls inside: the restore reads it there. */
+    let actEnd: string | undefined;
     for (const instance of all) {
       let snapshot: SnapshotRecord | undefined;
       if (committed.has(instance)) {
@@ -893,9 +895,13 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         if (bytes) snapshot = decodeSnapshot(bytes);
       }
       for await (const entry of log.entries(run, instance, snapshot?.stamp)) {
-        // A stamp inside a migration's act reads the run at its end: never half migrated.
-        const inAct = entry.type === "migrate" && at !== undefined && entry.act.first <= at;
-        if (at !== undefined && entry.stamp > at && !inAct) break;
+        if (at !== undefined && entry.stamp > at) {
+          // A stamp inside a migration's act reads the run at its end: never half migrated. The
+          // act's own `close` and `write` entries may come first.
+          if (entry.type === "migrate" && entry.act.first <= at) actEnd = entry.act.last;
+          else if (entry.type === "close" || entry.type === "write") continue;
+          break;
+        }
         if (!snapshot) {
           if (entry.type !== "start") break;
           snapshot = startedSnapshot(entry);
@@ -905,7 +911,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         if (entry.stamp > last) last = entry.stamp;
       }
       if (snapshot) instances.push(snapshot);
+      if (actEnd) break;
     }
+    if (actEnd) return restore(run, actEnd);
     // Shared writes of every instance, in the run's order: the last one makes each file.
     writes.sort((a, b) => (a.stamp < b.stamp ? -1 : 1));
     for (const entry of writes) {

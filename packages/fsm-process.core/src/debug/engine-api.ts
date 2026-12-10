@@ -1024,20 +1024,26 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
           report.problems.push({ instance: "root", code: "busy", message: "it left its rest" });
           throw new MigrationError(report);
         }
-        await history.migrate(plan, {
-          actor,
-          ...(request.script ? { script: request.script } : {}),
-          base,
-        });
-        if (live) {
-          // Resumed as a debugger left it (resumeWithRunControl), on the new process.
-          await resumeWithRunControl(engine, run, {
+        // Resumed as a debugger left it (resumeWithRunControl): on the new process, or unchanged
+        // when the migration failed to apply.
+        const resume = () =>
+          resumeWithRunControl(engine, run, {
             resume: (hold) =>
               options.resume
                 ? options.resume(actor, run, { paused: hold, prepare: async () => {} })
                 : history.resume(run, { paused: hold }),
           });
+        try {
+          await history.migrate(plan, {
+            actor,
+            ...(request.script ? { script: request.script } : {}),
+            base,
+          });
+        } catch (error) {
+          if (live) await resume();
+          throw error;
         }
+        if (live) await resume();
         return report;
       } finally {
         migrating.delete(run);

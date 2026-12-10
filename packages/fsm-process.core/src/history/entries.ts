@@ -237,14 +237,18 @@ export type EditEntry = Base & {
 /**
  * The instance moved to another definition of its process (statewalker-root#663): one entry per
  * migrated instance, the entries of one migration stamped one after another (`act`); a restore at
- * a stamp inside an act reads the run at its end, so a run is never half migrated. It holds the
+ * a stamp inside an act (its `close` and `write` entries included) reads the run at its end, so a
+ * run is never half migrated. It holds the
  * instance after the migration, whole: the fold replaces the snapshot, and replay never runs a
  * migration again. Its data file changes are `write` entries, and its withdrawn requests `close`
  * entries, just before the act; a run commit follows it. Its trigger records are in `snapshot`.
  */
 export type MigrateEntry = Base & {
   type: "migrate";
-  /** The migration it belongs to: the stamps of its first and last `migrate` entries. */
+  /**
+   * The migration it belongs to: the stamps of its first entry (a `close` or `write` it made, or
+   * its first `migrate` entry) and of its last `migrate` entry.
+   */
   act: { first: string; last: string };
   from: { process: string; hash: string; version: number };
   to: { process: string; hash: string; version: number };
