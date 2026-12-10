@@ -151,13 +151,31 @@ async function startFan(
   options: Parameters<typeof fanLibrary>[0] & { hostLimits?: EngineLimits } = {},
 ) {
   const s = await setup(host, fanLibrary(options), { limits: options.hostLimits });
-  const run = await s.engine.start({
+  const commits: string[] = [];
+  s.engine.bus.on("run.committed", (c) => {
+    commits.push(c.stamp);
+  });
+  const started = await s.engine.start({
     process: s.hashes.get("Fan") as string,
     actor: user,
     parameters: variables,
     runId: "r1",
   });
-  return { ...s, run };
+  // The root may end while children it spawned still run (until a spawning state's exit cancels
+  // them): `finished` here waits for them too, and for the commit covering their last entries.
+  const finished = started.finished.then(async (end) => {
+    const tick = () => new Promise((r) => setTimeout(r, 5));
+    const running = () =>
+      started.snapshot().some((i) => i.status === "running" && i.machine.path.length > 0);
+    for (let i = 0; i < 400 && running(); i++) await tick();
+    let last = "";
+    for (const { instance } of started.snapshot()) {
+      for await (const e of s.history.entries("r1", instance)) if (e.stamp > last) last = e.stamp;
+    }
+    for (let i = 0; i < 400 && commits[commits.length - 1] !== last; i++) await tick();
+    return end;
+  });
+  return { ...s, run: { ...started, finished } };
 }
 
 /** The `failed` steps of an instance, with their facts. */
