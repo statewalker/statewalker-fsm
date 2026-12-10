@@ -12,6 +12,7 @@ import {
   createEngine,
   type Engine,
   filesProcessLibrary,
+  type JobExecutor,
   manualClock,
   type RunStore,
 } from "../core/index.ts";
@@ -67,6 +68,8 @@ export async function apiSetup(
     runStore?: RunStore;
     /** The host's resume over the setup's history (taking a lease); `history.resume` when absent. */
     resume?: (history: History) => NonNullable<EngineApiOptions["resume"]>;
+    /** The host's job executors, by kind. */
+    jobs?: Record<string, JobExecutor>;
   } = {},
 ): Promise<ApiSetup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
@@ -95,6 +98,7 @@ export async function apiSetup(
         : {}),
       extensions: [made.extension],
       ...(options.agents ? { agents: options.agents(made) } : {}),
+      ...(options.jobs ? { jobs: options.jobs } : {}),
     });
     return { engine: madeEngine, history: made };
   };

@@ -21,7 +21,9 @@ import {
   instancesFolder,
   isInstancePath,
   isRunId,
+  type JobBranchPolicy,
   type JsonSchema,
+  jobBranchPolicy,
   type ProcessBundle,
   type ProcessLibrary,
   type ProcessState,
@@ -82,6 +84,11 @@ export type RestartRequest = {
    * `recorded` adapter, and call no agent; `live`: they call agents, bound as in the original.
    */
   agents?: "recorded" | "live";
+  /**
+   * How it takes the original's jobs, by kind (`live` by default: a job runs again unless its
+   * outcome was recorded before the point; `recorded`: the original's outcomes are copied).
+   */
+  jobs?: JobBranchPolicy;
   /** Starts it paused (`run.control` too): its proposals wait for a debugger. */
   paused?: boolean;
 };
@@ -797,8 +804,9 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       const entries = await focusedEntries(session);
       return timelineOf(entries, windowOf(entries, session.window));
     },
-    async restartFrom(actor, run, { at, runId, agents = "recorded", paused }) {
+    async restartFrom(actor, run, { at, runId, agents = "recorded", jobs, paused }) {
       if (!isStamp(at)) throw new RangeError(`${JSON.stringify(at)} is not a stamp`);
+      const policy = jobs === undefined ? undefined : jobBranchPolicy(jobs);
       const info = await onRun(actor, "run.restore", run);
       if (paused) await demand(actor, "run.control", { run, process: info.process });
       const alt = runId ?? crypto.randomUUID();
@@ -824,6 +832,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
             alt,
             owner: actor,
             ...(binding ? { agents: binding } : {}),
+            ...(policy ? { jobs: policy } : {}),
           });
         const handle = options.resume
           ? await options.resume(actor, alt, { paused: paused === true, prepare })
