@@ -95,6 +95,10 @@ options. The CLI acts as one user with `singleUserPolicy()`. `run` resumes the h
 runs, prints each run's surfaces (`clientText`) and its Run control when they change, and takes
 typed commands: `answer <request> <json>`, `decline <request> <reason>`, `pause`, `continue`,
 `step`, `quit`; with `--stdio` it serves the stdio connector instead, its terminal view on stderr.
+`pause`, `continue` and `step` go through the host's engine API (`host.api`), so the stop reason
+is recorded, breakpoints apply and every debugger of the run sees the change. `--lease <ms>` sets
+the ttl of the run leases the CLI's host takes (30 s by default): a killed CLI's runs stay locked
+that long.
 `examples/processes` holds a sample library. Until `@statewalker/shared-views` is published, the
 built bin cannot load it (its checkout has no `dist`): run the CLI from source,
 `tsx --conditions=source src/node/bin.ts <command>`.

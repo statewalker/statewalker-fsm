@@ -234,7 +234,8 @@ describe("uploads", () => {
     const e = upload("bad.txt", "text/plain", ["EICAR"]);
     expect(await refused(e)).toBe("refused");
     expect(seen).toEqual(["ok.txt:fine", "bad.txt:EICAR"]);
-    expect((await listAll(runStore, "/uploads")).filter((p) => p.includes("bad"))).toEqual([]);
+    // Staged files are named by random ids: only ok.txt's content and its record are there.
+    expect((await listAll(runStore, "/uploads")).filter((p) => p.endsWith(".bin"))).toHaveLength(1);
   });
 
   it("uploads are checked as answering: run.answer and the addressee", async () => {

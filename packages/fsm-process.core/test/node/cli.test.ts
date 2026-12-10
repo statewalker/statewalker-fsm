@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { ClientStub } from "@statewalker/shared-views";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../../src/node/bin.ts";
-import { connectChannels, runCli, stdioTransport } from "../../src/node/index.ts";
+import { connectChannels, nodeRunStore, runCli, stdioTransport } from "../../src/node/index.ts";
+import { readLease } from "../../src/node/lease.ts";
 
 const sample = fileURLToPath(new URL("../../examples/processes", import.meta.url));
 const dirs: string[] = [];
@@ -123,6 +124,54 @@ describe("fsm-process CLI", { timeout: 20_000 }, () => {
     expect(result.out).toMatch(/Run control: paused/);
     expect(result.out).toMatch(/Run control: running/);
     expect(result.out).toMatch(/run r1: ended \(approve\)/);
+  });
+
+  it("run: pause, step and continue go through Run control (#119)", async () => {
+    const dir = await workspace();
+    const input = new PassThrough();
+    const done = cli(dir, ["run", "Expense", "--library", "processes", "--run", "r1"], input);
+    const type = async (line: string) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      input.write(`${line}\n`);
+    };
+    await type("pause");
+    await type('answer details {"title":"Taxi","amount":12}');
+    await type("step");
+    await type("continue");
+    await type('answer ok {"decision":"approve"}');
+    const result = await done;
+    expect(result.err).toBe("");
+    expect(result.code).toBe(0);
+    // The stop reasons are Run control's: what debuggers on the engine API see.
+    expect(result.out).toMatch(/Run control: paused \(pause by user\)/);
+    expect(result.out).toMatch(/Run control: paused \(step\)/);
+    expect(result.out).toMatch(/Run control: running/);
+    expect(result.out).toMatch(/run r1: ended \(approve\)/);
+  });
+
+  it("--lease sets the ttl of the run leases the host takes (#119)", async () => {
+    const dir = await workspace();
+    const input = new PassThrough();
+    const running = cli(
+      dir,
+      ["run", "Expense", "--library", "processes", "--run", "r1", "--lease", "4000"],
+      input,
+    );
+    let lease: Awaited<ReturnType<typeof readLease>>;
+    for (let i = 0; i < 400 && !lease; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      lease = await readLease(nodeRunStore(join(dir, ".fsm-process")), "r1");
+    }
+    expect(lease?.ttl).toBe(4000);
+    input.write("quit\n");
+    expect((await running).code).toBe(0);
+  });
+
+  it("--lease must be a positive number of ms (#119)", async () => {
+    const dir = await workspace();
+    const result = await cli(dir, ["start", "Expense", "--lease", "soon"]);
+    expect(result.code).toBe(2);
+    expect(result.err).toMatch(/--lease/);
   });
 
   it("refuses an unknown command and prints the usage", async () => {
