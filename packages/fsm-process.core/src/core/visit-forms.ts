@@ -27,7 +27,6 @@ import {
   isOpen,
   openRequest,
   toBlocks,
-  visitRecords,
 } from "./forms.ts";
 import type { Actor } from "./ports.ts";
 
@@ -51,35 +50,6 @@ export type VisitFormsOptions = {
   /** A publication failed (a show whose blocks do not resolve): the visit fails. */
   onError?(record: { state: string; visit: number; key: string }, error: unknown): void;
 };
-
-/**
- * The key of a handler context's form data (engine-side only): a process loader that runs
- * handlers elsewhere (worker-loader.ts) ships it with each call, so its `form` and `action`
- * answer synchronously there too.
- */
-export const FORMS_OF_VISIT: unique symbol = Symbol("forms of the visit");
-
-/** A visit's form data as a remote handler context starts from. */
-export type VisitFormsData = {
-  /** The visit's requests, by id, as they are now. */
-  forms: Record<string, InputRequest>;
-  /** The envelope each declared ask opens with, without overrides or a deadline. */
-  asks: Record<string, InputRequest>;
-  /** The visit's offered actions, by `JSON.stringify([view, name])`. */
-  actions: Record<string, ActionState>;
-};
-
-/** A visit's form data: what `form` and `action` would return now. */
-export function visitFormsData(
-  forms: VisitForms,
-  state: string,
-  visit: number,
-  asks: Record<string, AskSpec> = {},
-): VisitFormsData {
-  const asked: Record<string, InputRequest> = {};
-  for (const [id, spec] of Object.entries(asks)) asked[id] = openRequest(id, spec);
-  return { ...visitRecords(forms.list(), state, visit), asks: asked };
-}
 
 const CLOSED = new Set<FormChangeKind>(["answered", "expired", "withdrawn"]);
 

@@ -10,18 +10,19 @@
 // description of the state context (state, visit, item, a copy of the variables, the time) and a
 // host of function stubs; the shim rebuilds a local context from them:
 //   - async calls (files, shared) go to the host and wait for its answer;
-//   - jobs and spawns (`job`, `spawn`, statewalker-root#696) are tracked calls: the shim returns a
-//     pending view at once (a handler gets the recorded outcome only in-process for now; the
-//     shim's rework is statewalker-root#697), and a refused spawn fails the handler's result;
-//   - fire-and-forget calls (show, log, form, action) are tracked, and a handler's result waits
-//     for them first, so a result never overtakes them; `form` and `action` answer at once from
-//     the visit's form data the description carries (forms and actions are data);
+//   - `form`, `action`, `job` and `spawn` answer at once, locally, as the engine does: from the
+//     data the description carries (the visit's forms and actions, the state's asks with their
+//     deadlines, the instance's recorded jobs) and the engine's own rules, generated from their
+//     source (contextRuntimeSource, statewalker-root#697); their writes go to the engine;
+//   - fire-and-forget calls (show, log, form, action, job, spawn) are tracked, and a handler's
+//     result waits for them first, so a result never overtakes them;
 //   - the variables are local: every call to the host and every result carries what changed
 //     since (a diff by top-level key), which the engine applies in place to its variables. Changes
 //     the engine makes to the variables while a call runs are not seen by that call;
 //   - a state's exit handler (`exits/`) and a process's cleanup kind (`cleanups/`) run the same
 //     way, with the narrower exit context (statewalker-root#695); a handler returns nothing;
-//   - the host's stubs are released once the call's result and its lingering calls are done.
+//   - the calls end with the call: the host's stub is the call's parameter, released when it
+//     returns, so a context used after its handler returned throws.
 import type {
   BundleSource,
   CleanupHandler,
@@ -36,10 +37,11 @@ import type {
   TriggerResult,
 } from "../core/index.ts";
 import {
-  FORMS_OF_VISIT,
+  CONTEXT_DATA,
+  type ContextData,
+  contextRuntimeSource,
   invalidTrigger,
   type LoadedTrigger,
-  type VisitFormsData,
 } from "../core/index.ts";
 import {
   bundleFiles,
@@ -190,14 +192,14 @@ function errorData(error: unknown): Record<string, unknown> {
 }
 
 function describeContext(ctx: ExitContext) {
-  const forms = (ctx as { [FORMS_OF_VISIT]?: () => VisitFormsData })[FORMS_OF_VISIT]?.();
+  const data = (ctx as { [CONTEXT_DATA]?: () => ContextData })[CONTEXT_DATA]?.();
   return {
     state: ctx.state,
     visit: ctx.visit,
     item: ctx.item,
     variables: ctx.variables,
     now: ctx.now(),
-    ...(forms ? { forms } : {}),
+    ...(data ? { data } : {}),
   };
 }
 
@@ -306,6 +308,8 @@ const cleanups = mod.cleanups ?? {};
 const functionsOf = (o) => Object.keys(o).filter((k) => typeof o[k] === "function");
 // The engine's evaluator of declared triggers, generated from its own source.
 ${triggerRuntimeSource()}
+// The engine's answers of form, action, job and spawn, generated from its own source.
+${contextRuntimeSource()}
 // What changed in the variables since the last call: top-level keys set or deleted.
 function differ(vars) {
   const base = {};
@@ -360,9 +364,9 @@ export default class extends WorkerEntrypoint {
     return evaluateTrigger(t, input);
   }
 
-  async run(kind, layer, key, d, hostParam, params) {
-    // Parameters are disposed when this call returns: keep what code may still call later.
-    const host = { call: hostParam.call.dup() };
+  async run(kind, layer, key, d, host, params) {
+    // The host's stub is this call's parameter: the calls end with the call.
+    let ended = false;
     const vars = d.variables;
     const diff = differ(vars);
     const pending = new Set();
@@ -374,26 +378,24 @@ export default class extends WorkerEntrypoint {
     const flush = async () => {
       while (pending.size) await Promise.allSettled([...pending]);
     };
-    const call = (name, ...args) =>
-      host.call(diff(), name, ...args).then((r) => {
+    const call = (name, ...args) => {
+      if (ended) return Promise.reject(new Error("the call ended: its context writes nothing more"));
+      return host.call(diff(), name, ...args).then((r) => {
         if (!r.error) return r.value;
         const { name: errorName, message, ...props } = r.error;
         throw Object.assign(new Error(message), { name: errorName }, props);
       });
+    };
     const send = (name, ...args) => track(call(name, ...args));
     const fire = (name, ...args) => {
       send(name, ...args);
     };
-    let released = false;
-    const release = () => {
-      if (released) return;
-      released = true;
-      flush().finally(() => {
-          host.call[Symbol.dispose]();
-        });
-    };
     const started = Date.now();
-    const forms = d.forms || { forms: {}, asks: {}, actions: {} };
+    const now = () => d.now + (Date.now() - started);
+    const local = localAnswers(
+      d.data || { forms: {}, actions: {}, asks: {}, deadlines: {}, jobs: {} },
+      d.state.key,
+    );
     const ctx = {
       state: d.state,
       visit: d.visit,
@@ -412,43 +414,25 @@ export default class extends WorkerEntrypoint {
       },
       show: (k, c) => fire("show", k, c),
       log: (m, data) => fire("log", m, data),
+      // The write goes to the engine; the answer is here, as the engine's (statewalker-root#697).
       spawn(key, request) {
         send("spawn", key, request);
-        return { status: "pending" };
+        return local.spawn(key, request);
       },
       job(key, request) {
         send("job", key, request);
-        return { status: "pending" };
+        return local.job(key, request);
       },
-      // Forms and actions are data (statewalker-root#694): answered here from the visit's form
-      // data the engine sent, while the write goes to the engine like a show.
       form(id, o) {
         fire("form", id, o);
-        let r = forms.forms[id];
-        if (!r) {
-          const base = forms.asks[id];
-          if (!base) throw new Error(d.state.key + ' opens the form "' + id + '", which it does not declare in its asks');
-          r = structuredClone(base);
-          if (o && o.message !== undefined) r.message = o.message;
-          if (o && o.default !== undefined) r.default = structuredClone(o.default);
-          if (o && o.display !== undefined) {
-            r.display = typeof o.display === "string" ? [{ kind: "markdown", text: o.display }]
-              : Array.isArray(o.display) ? structuredClone(o.display) : [structuredClone(o.display)];
-          }
-          forms.forms[id] = r;
-        }
-        return structuredClone(r);
+        return local.form(id, o, now());
       },
       action(n, o) {
         fire("action", n, o);
-        const label = (o && o.label) || n;
-        const key = JSON.stringify([(o && o.on) || "actions", n]);
-        const a = forms.actions[key];
-        if (!a || (!a.run && a.label !== label)) forms.actions[key] = { label };
-        return structuredClone(forms.actions[key]);
+        return local.action(n, o);
       },
       onExit: (k, c, p) => fire("onExit", k, c, p),
-      now: () => d.now + (Date.now() - started),
+      now,
     };
     // An exit's context: no spawn, ask, action or onExit. Its time is the engine's at the call
     // (an exit runs once and short; the engine's clock is what a reload sees too).
@@ -484,7 +468,8 @@ export default class extends WorkerEntrypoint {
       await flush();
       return { vars: diff() };
     } finally {
-      release();
+      await flush();
+      ended = true;
     }
   }
 }

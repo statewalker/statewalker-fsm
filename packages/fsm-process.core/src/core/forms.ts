@@ -124,12 +124,27 @@ export function openRequest(
   overrides: AskOverrides = {},
   deadline?: number,
 ): InputRequest {
-  const display = overrides.display !== undefined ? toBlocks(overrides.display) : undefined;
-  const fallback = overrides.default ?? spec.default;
+  return openRequestWith(id, spec, overrides, deadline, toBlocks);
+}
+
+/**
+ * The envelope, self-contained (generated into a Worker Loader isolate, context-runtime.ts): the
+ * block normalization is given to it.
+ */
+export function openRequestWith(
+  id: string,
+  spec: AskSpec,
+  overrides: AskOverrides | undefined,
+  deadline: number | undefined,
+  blocksOf: (content: ShowContent) => DisplayBlock[],
+): InputRequest {
+  const o = overrides ?? {};
+  const display = o.display !== undefined ? blocksOf(o.display) : undefined;
+  const fallback = o.default ?? spec.default;
   return {
     id,
     kind: spec.kind,
-    message: overrides.message ?? spec.message,
+    message: o.message ?? spec.message,
     schema: structuredClone(spec.schema),
     ...(fallback !== undefined ? { default: structuredClone(fallback) } : {}),
     ...(spec.options ? { options: structuredClone(spec.options) } : {}),
@@ -141,6 +156,21 @@ export function openRequest(
     ...(spec.document ? { document: { ...spec.document } } : {}),
     status: "open",
   };
+}
+
+/**
+ * The offer rule, self-contained (generated into a Worker Loader isolate): an action already
+ * offered stays as it is once it ran or under the same label; otherwise it is offered (again)
+ * under `label`, and `changed` says so.
+ */
+export function offeredAction(
+  offered: ActionState | undefined,
+  label: string,
+): { action: ActionState; changed: boolean } {
+  if (offered && (offered.run || offered.label === label)) {
+    return { action: structuredClone(offered), changed: false };
+  }
+  return { action: { label }, changed: true };
 }
 
 // ---- codec -------------------------------------------------------------------------------------
@@ -218,9 +248,14 @@ export function draftOf(record: StateDataRecord): FormDraft | undefined {
   return record.type === "request" && record.draft ? structuredClone(record.draft) : undefined;
 }
 
+/** The key of an action among a visit's (`visitRecords`): its view and name. Self-contained. */
+export function actionKey(view: string, name: string): string {
+  return JSON.stringify([view, name]);
+}
+
 /**
  * The forms and actions of one visit, as its handlers' `form` and `action` would return them:
- * requests by id, actions by `JSON.stringify([view, name])`.
+ * requests by id, actions by `actionKey(view, name)`.
  */
 export function visitRecords(
   records: readonly StateDataRecord[],
@@ -236,7 +271,7 @@ export function visitRecords(
     if (record.type === "request") out.forms[record.key] = structuredClone(record.request);
     else {
       for (const [name, action] of Object.entries(record.actions ?? {})) {
-        out.actions[JSON.stringify([record.key, name])] = structuredClone(action);
+        out.actions[actionKey(record.key, name)] = structuredClone(action);
       }
     }
   }
@@ -372,12 +407,10 @@ export class Forms {
       this.entries.set(this.id(state, on), record);
     }
     if (record.type !== "view") throw new Error(`"${on}" of ${state} is a request, not a view`);
-    const offered = record.actions?.[name];
-    if (offered && (offered.run || offered.label === label)) {
-      return { action: structuredClone(offered) };
-    }
-    record.actions = { ...record.actions, [name]: { label } };
-    return { action: { label }, change: this.changed("shown", record) };
+    const { action, changed } = offeredAction(record.actions?.[name], label);
+    if (!changed) return { action };
+    record.actions = { ...record.actions, [name]: structuredClone(action) };
+    return { action, change: this.changed("shown", record) };
   }
 
   /**

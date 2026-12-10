@@ -101,7 +101,80 @@ function pairLibrary() {
   };
 }
 
+/**
+ * `Peek`: its one leaf requests a job and keeps what the handler read of it in `seen`; it waits
+ * for the form `go`, which the scenario never answers, so a reload runs the handler again.
+ */
+function peekLibrary() {
+  return {
+    "Peek/process.json": file({ name: "Peek", version: 1, description: "Read a job's view." }),
+    "Peek/process.fsm.json": file({
+      key: "Peek",
+      description: "Read a job's view.",
+      outcome: "Read.",
+      transitions: [
+        ["", "*", "Look"],
+        ["Look", "go", ""],
+      ],
+      states: [
+        {
+          key: "Look",
+          description: "Request a job and read it.",
+          outcome: "Read.",
+          outputs: { variables: [{ name: "seen", description: "The job's view, as read." }] },
+          events: { go: "Go on." },
+          asks: { go: { kind: "approval", message: "Go on?" } },
+        },
+      ],
+    }),
+    "Peek/handlers/main/look.ts": [
+      `export function Look(ctx: any) {`,
+      `  ctx.variables.seen = ctx.job("n", { kind: "notify", input: { to: "ann" } });`,
+      `  ctx.form("go");`,
+      `}`,
+      ``,
+    ].join("\n"),
+    "Peek/triggers/look.ts": [
+      `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+      `export const Look = observe({ watch: ["form:go"] }, (d) => ((d.get("form:go") as any)?.status === "answered" ? "go" : undefined));`,
+      ``,
+    ].join("\n"),
+  };
+}
+
 export const jobScenarios: Scenario[] = [
+  {
+    name: "jobs: a handler reads its job's view, and its recorded outcome once run again",
+    async run(host) {
+      const effect = counting();
+      const s = await setup(host, peekLibrary(), { jobs: { notify: effect.executor } });
+      const run = await s.engine.start({
+        process: s.hashes.get("Peek") as string,
+        actor: user,
+        runId: "r1",
+      });
+      const root = () => run.snapshot().find((i) => i.instance === "root");
+      for (let i = 0; i < 100 && !effect.calls.length; i++) {
+        await new Promise((r) => setTimeout(r, 2));
+      }
+      await s.history.settled("r1");
+      check(
+        json(root()?.variables.seen) === json({ status: "pending" }),
+        `the first run reads it pending: ${json(root()?.variables)}`,
+      );
+      // A new engine over the same store runs the handler again: the job is recorded done.
+      const again = counting();
+      const second = s.another({ jobs: { notify: again.executor } });
+      const resumed = await second.history.resume("r1");
+      await second.history.settled("r1");
+      const seen = resumed.snapshot().find((i) => i.instance === "root")?.variables.seen;
+      check(
+        json(seen) === json({ status: "done", outcome: "msg-ann" }),
+        `the handler run again reads its outcome: ${json(seen)}`,
+      );
+      check(again.calls.length === 0, `the job is not run again: ${again.calls.length}`);
+    },
+  },
   {
     name: "jobs: a handler's job starts once, and its trigger observes its outcome",
     replay: true,

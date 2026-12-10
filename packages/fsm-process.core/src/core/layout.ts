@@ -183,5 +183,8 @@ export const isRunId = (run: string): boolean =>
   typeof run === "string" && /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/.test(run) && run.length <= 128;
 
 /** An instance path: `root`, then `.<n>` per level (`root.2.1`). */
+export const INSTANCE_PATH = /^root(\.[1-9][0-9]*)*$/;
+
+/** Whether `instance` is an instance path. */
 export const isInstancePath = (instance: string): boolean =>
-  typeof instance === "string" && /^root(\.[1-9][0-9]*)*$/.test(instance);
+  typeof instance === "string" && INSTANCE_PATH.test(instance);

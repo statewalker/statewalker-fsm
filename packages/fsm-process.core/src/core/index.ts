@@ -42,6 +42,11 @@ export * from "./agent-states.ts";
 export { blockProblem, mediaTypeOf } from "./blocks.ts";
 export * from "./bus.ts";
 export type * from "./context.ts";
+export {
+  CONTEXT_DATA,
+  type ContextData,
+  contextRuntimeSource,
+} from "./context-runtime.ts";
 export * from "./engine.ts";
 export type * from "./events.ts";
 export {
@@ -189,4 +194,3 @@ export {
   type UploadInfo,
   type UploadOptions,
 } from "./uploads.ts";
-export { FORMS_OF_VISIT, type VisitFormsData } from "./visit-forms.ts";
