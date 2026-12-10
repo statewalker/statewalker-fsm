@@ -72,6 +72,28 @@ describe("run store port: nodeRunStore", () => {
     expect(await readFile(join(dir, "runs/r1/log/b.jsonl"), "utf8")).toBe("3\n");
   });
 
+  it("two stores over one folder write at once without taking each other's temporaries", async () => {
+    // Merge gate pass 3 of statewalker-fsm#167: temporary names were pid + counter, the same in
+    // two stores of one process; a writer then removed the other's temporary file.
+    const dir = await tempDir();
+    const [a, b] = [nodeRunStore(dir), nodeRunStore(dir)];
+    const big = (async function* () {
+      for (let i = 0; i < 4; i++) {
+        yield new Uint8Array(20_000).fill(97);
+        await new Promise((r) => setTimeout(r, 2));
+      }
+    })();
+    // A's temporary file exists while it streams; B writes then.
+    const writingBig = a.files.write("/d/big", big);
+    await new Promise((r) => setTimeout(r, 4));
+    await b.files.write("/d/small", [new TextEncoder().encode("abc")]);
+    await b.files.write("/d/other", [new TextEncoder().encode("xyz")]);
+    await writingBig;
+    expect((await readFile(join(dir, "d/big"))).length).toBe(80_000);
+    expect(await readFile(join(dir, "d/small"), "utf8")).toBe("abc");
+    expect((await readdir(join(dir, "d"))).sort()).toEqual(["big", "other", "small"]);
+  });
+
   it("refuses paths that leave its folder", async () => {
     const store = nodeRunStore(await tempDir());
     await expect(store.append?.("/../escape.txt", new Uint8Array())).rejects.toThrow();

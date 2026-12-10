@@ -1,4 +1,5 @@
 // The run store of a Node host.
+import { randomBytes } from "node:crypto";
 import {
   closeSync,
   mkdirSync,
@@ -32,15 +33,53 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
   const SMALL = 64 * 1024;
   const joined = (chunks: Uint8Array[]) =>
     chunks.length === 1 ? chunks[0] : Buffer.concat(chunks.map((c) => Buffer.from(c)));
-  /** Temporary names as NodeFilesApi names its own (hidden from its `list`): 16 hex digits. */
-  let tmpCount = 0;
-  const tmpPrefix = (process.pid % 0x10000).toString(16).padStart(4, "0");
-  const tmpName = () => `.webrun-tmp-${tmpPrefix}${(++tmpCount).toString(16).padStart(12, "0")}`;
   /**
-   * An atomic write in fewer calls than the FilesApi's: a temporary file beside the target (named
-   * as NodeFilesApi names its own, so its `list` hides it), then a rename over the target; the
-   * folder is made only when missing. Run store files are plain files: no symbolic links or
-   * modes to keep.
+   * Temporary names as NodeFilesApi names its own (hidden from its `list`): 16 hex digits, 32
+   * random bits per store and a counter. A name already taken (another store over the folder, a
+   * crash's leftover) is skipped: the exclusive open fails and the next name is tried. Only a
+   * temporary this writer created is ever removed.
+   */
+  let tmpCount = 0;
+  const tmpPrefix = randomBytes(4).toString("hex");
+  const tmpName = () =>
+    `.webrun-tmp-${tmpPrefix}${(++tmpCount % 0x100000000).toString(16).padStart(8, "0")}`;
+  const TRIES = 8;
+  const taken = (error: unknown) => (error as NodeJS.ErrnoException).code === "EEXIST";
+  const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
+
+  /** Creates a small temporary file with `bytes` beside `full`, synchronously; its path. */
+  const createSmall = (full: string, bytes: Uint8Array): string => {
+    for (let attempt = 0; ; attempt++) {
+      const tmp = join(dirname(full), tmpName());
+      try {
+        writeFileSync(tmp, bytes, { flag: "wx" });
+        return tmp;
+      } catch (error) {
+        if (missing(error) && attempt === 0) mkdirSync(dirname(full), { recursive: true });
+        else if (!taken(error) || attempt >= TRIES) throw error;
+      }
+    }
+  };
+
+  /** Opens a new temporary file beside `full` for writing; its path and handle. */
+  const openTmp = async (full: string) => {
+    for (let attempt = 0; ; attempt++) {
+      const tmp = join(dirname(full), tmpName());
+      try {
+        return { tmp, handle: await open(tmp, "wx") };
+      } catch (error) {
+        if (missing(error) && attempt === 0) await mkdir(dirname(full), { recursive: true });
+        else if (!taken(error) || attempt >= TRIES) throw error;
+      }
+    }
+  };
+
+  /**
+   * An atomic write in fewer calls than the FilesApi's: a temporary file beside the target, then
+   * a rename over the target; the folder is made only when missing. Run store files are plain
+   * files: no symbolic links or modes to keep. A small file given whole (a record, a snapshot, a
+   * data file) is written with synchronous calls: microseconds each, against a thread-pool round
+   * trip per call for the asynchronous ones. Anything larger, or streamed, stays asynchronous.
    */
   const write = async (
     path: string,
@@ -48,20 +87,10 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
   ): Promise<void> => {
     const full = onDisk(path);
     if (full === root) throw Object.assign(new Error(`EISDIR: ${path}`), { code: "EISDIR" });
-    const tmp = join(dirname(full), tmpName());
-    // A small file given whole (a record, a snapshot, a data file) is written with synchronous
-    // calls: microseconds each, against a thread-pool round trip per call for the asynchronous
-    // ones. Anything larger, or streamed, stays asynchronous.
     const whole = Array.isArray(content) ? (content as Uint8Array[]) : undefined;
     if (whole && whole.reduce((n, c) => n + c.length, 0) <= SMALL) {
+      const tmp = createSmall(full, joined(whole));
       try {
-        try {
-          writeFileSync(tmp, joined(whole), { flag: "wx" });
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-          mkdirSync(dirname(full), { recursive: true });
-          writeFileSync(tmp, joined(whole), { flag: "wx" });
-        }
         renameSync(tmp, full);
       } catch (error) {
         rmSync(tmp, { force: true });
@@ -69,14 +98,7 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
       }
       return;
     }
-    let handle: Awaited<ReturnType<typeof open>>;
-    try {
-      handle = await open(tmp, "wx");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      await mkdir(dirname(full), { recursive: true });
-      handle = await open(tmp, "wx");
-    }
+    const { tmp, handle } = await openTmp(full);
     try {
       try {
         for await (const chunk of content) await handle.write(chunk);
