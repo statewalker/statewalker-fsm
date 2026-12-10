@@ -406,6 +406,9 @@ describe("the spawn executor", () => {
     await jobs.idle();
     expect(log).toEqual(["allocate", "settle kid"]);
     expect(jobs.get("kid")).toEqual({ status: "cancelled" });
+  });
+});
+
 describe("an alternative's job records", () => {
   const record = (over: Partial<JobRecord>): JobRecord => ({
     version: 1,

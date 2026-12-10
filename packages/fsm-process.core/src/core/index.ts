@@ -145,16 +145,10 @@ export * from "./run-uri.ts";
 export { Sha256 } from "./sha256.ts";
 export {
   SPAWN_JOB,
-  SPAWN_JOB,
-  type SpawnInput,
   type SpawnInput,
   type SpawnPort,
-  type SpawnPort,
-  type SpawnRequest,
   type SpawnRequest,
   spawnExecutor,
-  spawnExecutor,
-  spawnJob,
   spawnJob,
 } from "./spawn-jobs.ts";
 export { type StagedChange, type StagedFiles, stagedFiles } from "./staged-files.ts";

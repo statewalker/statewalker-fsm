@@ -922,8 +922,15 @@ turns a push source (a child process's output, RPC notifications) into such a st
 **Recording and replay.** Each call is an `agent` history entry: the prompt, the summarised events,
 the outputs kept, the usage, the adapter and the model, or the error.
 - Restore folds a call's outputs and files from history, so replay never calls an agent.
-- A snapshot keeps the calls of active visits. A resumed visit with a recorded call is not called
-  again.
+- **A visit's call is a recorded job** (`core/agent-jobs.ts`, statewalker-root#696): the job
+  `agent.<State>.<visit>` of its instance, run by the engine's executor over the hook and the
+  adapter (both unchanged). A visit that runs again (a reload, a replay) gets the job's outcome back
+  and is not called again; the outcome is applied (variables, then the files that differ) and the
+  call recorded once (`applied` in the job's record). The call writes through **staged files**
+  (`core/staged-files.ts`, in `jobs/<key>.files/`), applied with the outcome: a crash mid-call
+  leaves no partial file. An agent call is not idempotent: found interrupted after a crash, it
+  fails (recovery `fail`), and the visit fails its `agent` check. Snapshots no longer keep
+  `agentCalls`.
 
 **Tool sets.** A state's `agent.tools` lists the call's tools by name:
 - engine tools: `ask` publishes an input request on the state (`agent-ask-<n>`) and waits for its
@@ -946,6 +953,17 @@ so the engine records the agent in `answeredBy`.
 **Refused at start.** A run is refused at start or resume (`EngineConfigError`) when one of its
 pinned processes has an agent state whose adapter is not registered, or cannot run on this runtime
 (`adapter.unavailable()` gives the reason: the CLI adapter where processes cannot be spawned).
+
+## Alternatives and job records
+
+**Restart from here** (`history.alternative`, `api.restartFrom`) takes the original's job records
+by where each stood in its history at the point (`branchJobRecord`, decision 12 of
+statewalker-root#687): a job whose outcome was in the history by then (its visit ended, its agent
+call recorded) is inherited and never repeated; one under way at the point or requested after it
+runs again (`live`, the default) or keeps the original's outcome (`AlternativeOptions.jobs`:
+`{ [kind]: "recorded" }`; a different input still supersedes it). A spawn whose child is in the
+alternative keeps that child, running or ended as it was. Recorded agents still replay through the
+host's `recorded` adapter (their calls are recorded as its calls).
 
 ## Durable Object runtime (`./durable-object`)
 
@@ -1034,10 +1052,19 @@ export class FsmRun {
   resumes the client and re-sends the surfaces it holds as they are now; the client sees no close.
   A socket whose attachment is missing, too large (the runtime's limit is 16 KiB) or from an
   unknown version is closed with 1012, and its client reconnects with `hello`.
-- **When an object hibernates:** only when it is idle. While process code awaits something from
-  the engine (a child's end), the loaded worker holds a call into the object, so the object stays
-  in memory. Forms and actions hold nothing: `ctx.form` and `ctx.action` answer in the loaded
-  worker from the visit's form data sent with each call. A run that waits on a timer, or whose triggers have returned, is idle.
+- **When an object hibernates:** only when it is idle. While a handler, an exit or a cleanup
+  runs, the loaded worker holds stubs into the object, so the object stays in memory; they are
+  released once the call returned. Forms and actions hold nothing (`ctx.form` and `ctx.action`
+  answer in the loaded worker from the visit's form data sent with each call): a run whose visits
+  wait (for a job run elsewhere, a person, the clock) is idle.
+- **Jobs run elsewhere** (`job-runner.ts`, decision 11 of statewalker-root#687): a long job must not
+  run inline (the object could not hibernate). `RunObjectOptions.jobs` takes the host's executors;
+  `runnerExecutor(send)` hands a job to a runner (its handle `runner`), and a `JobRunner` object
+  runs it from its alarm and posts the result to `POST …/<run>/deliver` (`run.change`), where
+  `engine.deliverJob` records it once. The run's object, evicted meanwhile, is created again by the
+  delivery and resumes the run first. A run's lease is held by the run object itself, not its
+  state, so a runtime that creates a new object over the same state (CellB's hibernation) takes
+  the run over (statewalker-fsm#114).
 
 **Tests:** `pnpm test:workerd` runs the port suites of these adapters, a FilesApi contract and
 every engine scenario (scale 0.1, each in its own Durable Object, on the SQLite store, processes
