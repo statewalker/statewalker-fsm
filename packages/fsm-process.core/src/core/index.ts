@@ -38,6 +38,22 @@ export type * from "./context.ts";
 export * from "./engine.ts";
 export type * from "./events.ts";
 export {
+  answerProblem,
+  answerRecord,
+  closeRecord,
+  type DataAddress,
+  type DataOutcome,
+  type DataRefusal,
+  draftOf,
+  draftRecord,
+  type FormChange,
+  type FormChangeKind,
+  type FormDraft,
+  newDraft,
+  type StateDataItem,
+  toBlocks,
+} from "./forms.ts";
+export {
   Gate,
   type GateInterceptor,
   type GateTarget,
@@ -78,16 +94,6 @@ export * from "./ports.ts";
 export * from "./run-uri.ts";
 export { Sha256 } from "./sha256.ts";
 export { createStamper, isStamp, stampTime } from "./stamps.ts";
-export {
-  answerProblem,
-  type DataAddress,
-  type DataOutcome,
-  type DataRefusal,
-  RequestExpiredError,
-  RequestWithdrawnError,
-  type StateDataItem,
-  toBlocks,
-} from "./state-data.ts";
 export { TIMED_OUT, type Timer } from "./timers.ts";
 export {
   copyRecord,
@@ -123,3 +129,4 @@ export {
   type UploadInfo,
   type UploadOptions,
 } from "./uploads.ts";
+export { FORMS_OF_VISIT, type VisitFormsData } from "./visit-forms.ts";

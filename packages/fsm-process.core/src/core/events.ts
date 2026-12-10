@@ -2,6 +2,7 @@
 // history writer) has handled it before the run moves on.
 import type { AgentBinding, AgentCallRecord } from "./agent-states.ts";
 import type { StateDataRecord } from "./context.ts";
+import type { FormChangeKind } from "./forms.ts";
 import type { OutputsBaseline } from "./outputs.ts";
 import type { Actor } from "./ports.ts";
 
@@ -104,12 +105,13 @@ export type EngineEvents = {
   /**
    * A visit's state data changed: a view shown (or its actions changed), a request opened, a
    * request answered or declined (by `actor`, or by its deadline), an action run (by `actor`), a
-   * request expired at its deadline, or withdrawn (a cancelled run). `record` is whole.
+   * request expired at its deadline, or withdrawn (a cancelled run), or an open request's draft
+   * kept (by `actor`). `record` is whole.
    */
   "state.data": {
     run: string;
     instance: string;
-    change: "shown" | "opened" | "answered" | "ran" | "expired" | "withdrawn";
+    change: FormChangeKind;
     record: StateDataRecord;
     actor?: Actor;
     /** For `ran`: the action that ran. */

@@ -38,7 +38,7 @@ export function replayLibrary(work: string[]): Record<string, string> {
     "P/handlers/main/p.ts": [
       `export async function Work(ctx: any) {`,
       ...work.map((line) => `  ${line}`),
-      `  await ctx.ask("go");`,
+      `  ctx.form("go");`,
       `}`,
       ``,
     ].join("\n"),

@@ -12,7 +12,7 @@ describe("edit-document", () => {
         {
           key: "Edit",
           events: { done: "Edited." },
-          outputs: { files: [{ path: "draft.md" }] },
+          outputs: { files: [{ path: "draft.md" }], variables: [{ name: "text" }] },
           asks: { doc: { kind: "edit-document", message: "Edit the draft", path: "draft.md" } },
         },
       ],
@@ -24,19 +24,30 @@ describe("edit-document", () => {
         "handlers/main/edit.ts": [
           `export async function Edit(ctx: any) {`,
           `  await ctx.files.write("draft.md", "# Draft");`,
-          `  const answer = await ctx.ask("doc");`,
-          `  await ctx.files.write("draft.md", answer.value.text);`,
+          `  ctx.form("doc");`,
           `}`,
           ``,
         ].join("\n"),
-        // Armed once the handler finished: the edited text is written.
-        "triggers/edit.ts": `export const Edit = { watch: [], observe: () => "done" };\n`,
+        // The edited text comes back as the answer; the trigger hands it to the state.
+        "triggers/edit.ts": [
+          `export const Edit = { watch: ["form:doc"], observe: (d: any) => {`,
+          `  const f = d.get("form:doc");`,
+          `  return f?.status === "answered" ? { event: "done", assign: { text: f.answer.value.text } } : undefined;`,
+          `} };`,
+          ``,
+        ].join("\n"),
       },
     );
     const { engine, hash } = await engineFor(files, { policy: everyone });
+    // The form is written at once; its document's text is filled in before it is published.
+    const opened: unknown[] = [];
+    engine.bus.on("state.data", (e) => {
+      if (e.change === "opened") opened.push(e.record);
+    });
     const run = await engine.start({ process: hash, actor: user, runId: "r1" });
     const data = engine.data("r1");
-    await until(() => (data?.list().length ?? 0) === 1);
+    await until(() => opened.length === 1);
+    expect(opened[0]).toEqual(data?.list()[0].record);
     const record = data?.list()[0].record;
     expect(record).toMatchObject({
       type: "request",
@@ -51,5 +62,6 @@ describe("edit-document", () => {
       accepted: true,
     });
     expect(await run.finished).toEqual({ status: "completed", event: "done" });
+    expect(run.snapshot()[0].variables.text).toBe("# Final");
   });
 });

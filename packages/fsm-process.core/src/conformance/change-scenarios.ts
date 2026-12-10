@@ -45,7 +45,7 @@ function approveLibrary() {
       ],
     },
     {
-      "handlers/main/review.ts": `export async function Review(ctx: any) {\n  await ctx.ask("ok").catch(() => {});\n}\n`,
+      "handlers/main/review.ts": `export function Review(ctx: any) {\n  ctx.form("ok");\n}\n`,
       "triggers/review.ts": [
         `import { observe } from "@statewalker/fsm-process.core/triggers";`,
         `export const Review = observe({ watch: ["form:ok"] }, (d) => {`,
@@ -195,6 +195,7 @@ export const changeScenarios: Scenario[] = [
   },
   {
     name: "debugger changes: answering as someone else needs run.change and records both",
+    replay: true,
     async run(host) {
       const policy = grantsPolicy({
         alice: ["*"],
