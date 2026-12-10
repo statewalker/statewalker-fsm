@@ -19,6 +19,8 @@ export type EngineEvents = {
     /** Numbered from the start of the run. */
     step: number;
     event: string;
+    /** The states the step entered, with the number of each one's new visit. */
+    visits: Record<string, number>;
     facts?: Record<string, unknown>;
     /** `trigger`: proposed by a trigger; `check`: a failed step check; `forced`: by an actor. */
     source: "trigger" | "check" | "forced";

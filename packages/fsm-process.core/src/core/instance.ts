@@ -6,6 +6,7 @@ import { FsmProcess, type FsmState, isStateTransitionEnabled } from "@statewalke
 import type { ChartEvent, DataSpecs, ProcessState } from "../definitions/index.ts";
 import type { Cleanup, Proposal, StateContext, StateFiles, StateInfo, Trigger } from "./context.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
+import { dataFolder } from "./layout.ts";
 import type { Actor, LoadedProcess, RunFiles } from "./ports.ts";
 
 /** The engine event a failed step check commits; a chart routes it like any event. */
@@ -16,6 +17,8 @@ export type StepCheck = "inputs" | "outputs" | "events" | "error";
 /** A committed step, as the instance reports it to its run. */
 export type CommittedStep = {
   event: string;
+  /** The states the step entered, with the number of each one's new visit. */
+  visits: Record<string, number>;
   facts?: Record<string, unknown>;
   source: "trigger" | "check" | "forced";
   from: string[];
@@ -24,6 +27,18 @@ export type CommittedStep = {
 };
 
 export type InstanceEnd = { status: "completed" | "failed"; event: string };
+
+/**
+ * An instance as a snapshot holds it: enough to rebuild it and continue. `machine` is the state
+ * machine at rest (`@statewalker/fsm`'s status and last event, and the active path).
+ */
+export type InstanceState = {
+  status: "running" | "completed" | "failed";
+  machine: { status: number; event?: string; path: string[] };
+  /** The number of visits of each state so far. */
+  visits: Record<string, number>;
+  variables: Record<string, unknown>;
+};
 
 export type InstanceOptions = {
   run: string;
@@ -65,7 +80,7 @@ function dataPath(path: string): string {
   return path;
 }
 
-/** The instance's own files: `/<run>/<instance>/data/<path>` in the run store. */
+/** The instance's own files: its data folder in the run store (see layout.ts). */
 function instanceFiles(files: RunFiles, base: string): StateFiles {
   const full = (path: string) => `${base}/${dataPath(path)}`;
   return {
@@ -114,11 +129,14 @@ export class Instance {
   private readonly visits = new Map<FsmState, Visit>();
   private readonly counts = new Map<string, number>();
   private ended = false;
+  private endStatus: InstanceEnd["status"] | undefined;
+  /** The states entered by the dispatch in progress. */
+  private entering: Record<string, number> | undefined;
 
   constructor(options: InstanceOptions) {
     this.options = options;
     this.id = options.id;
-    this.files = instanceFiles(options.files, `/${options.run}/${options.id}/data`);
+    this.files = instanceFiles(options.files, dataFolder(options.run, options.id));
     const chart = options.process.bundle.chart;
     this.fsm = new FsmProcess(chart);
     this.fsm.onStateCreate((state) => {
@@ -142,11 +160,55 @@ export class Instance {
     return path;
   }
 
-  /** Enters the chart's initial states. */
-  async start(): Promise<void> {
+  /** Enters the chart's initial states; resolves to the states entered and their visits. */
+  async start(): Promise<Record<string, number>> {
+    // A trigger's first proposal may commit as soon as the machine is idle, before this resumes:
+    // each dispatch keeps its own record of the states it entered.
+    const entered: Record<string, number> = {};
+    this.entering = entered;
     const alive = await this.fsm.dispatch("");
     await this.fsm.whenIdle();
+    if (this.entering === entered) this.entering = undefined;
     if (!alive) await this.end("");
+    return entered;
+  }
+
+  /** The instance as a snapshot holds it. */
+  state(): InstanceState {
+    return {
+      status: this.endStatus ?? "running",
+      machine: {
+        status: this.fsm.status,
+        ...(this.fsm.event !== undefined ? { event: this.fsm.event } : {}),
+        path: this.activePath(),
+      },
+      visits: Object.fromEntries(this.counts),
+      variables: structuredClone(this.options.variables),
+    };
+  }
+
+  /**
+   * Rebuilds the instance from a snapshot and restarts the visits of its active states: their
+   * handlers and the leaf's trigger run again, as the same visits (their numbers do not change).
+   */
+  async resume(state: InstanceState): Promise<void> {
+    if (state.status !== "running" || !state.machine.path.length) {
+      throw new Error(`instance ${this.id} has ended: it cannot be resumed`);
+    }
+    for (const [key, count] of Object.entries(state.visits)) this.counts.set(key, count);
+    // Restored states are created (onStateCreate) but not entered: their visits start below.
+    await this.fsm.restore({
+      status: state.machine.status,
+      ...(state.machine.event !== undefined ? { event: state.machine.event } : {}),
+      stack: state.machine.path.map((key) => ({ key, data: {} })),
+    });
+    const states: FsmState[] = [];
+    for (let s: FsmState | undefined = this.fsm.state; s; s = s.parent) states.unshift(s);
+    for (const fsmState of states) {
+      const chain = this.chains.get(fsmState) as ProcessState[];
+      const info = this.stateInfo(fsmState, chain);
+      this.startVisit(fsmState, chain, info, this.counts.get(info.key) ?? 1);
+    }
   }
 
   /** Whether a pending proposal may still commit: its visit is the active one and uncommitted. */
@@ -173,10 +235,14 @@ export class Instance {
     }
     if (visit) visit.committed = true;
     const from = this.activePath();
+    const visits: Record<string, number> = {};
+    this.entering = visits;
     const alive = await this.fsm.dispatch(event);
     await this.fsm.whenIdle();
+    if (this.entering === visits) this.entering = undefined;
     await this.options.onStep({
       event,
+      visits,
       ...(facts ? { facts } : {}),
       source,
       from,
@@ -190,6 +256,7 @@ export class Instance {
   private async end(event: string) {
     if (this.ended) return;
     this.ended = true;
+    this.endStatus = event === FAILED ? "failed" : "completed";
     await this.options.onEnd({ status: event === FAILED ? "failed" : "completed", event });
   }
 
@@ -211,6 +278,11 @@ export class Instance {
     const info = this.stateInfo(state, chain);
     const number = (this.counts.get(info.key) ?? 0) + 1;
     this.counts.set(info.key, number);
+    if (this.entering) this.entering[info.key] = number;
+    this.startVisit(state, chain, info, number);
+  }
+
+  private startVisit(state: FsmState, chain: ProcessState[], info: StateInfo, number: number) {
     const visit: Visit = {
       info,
       number,

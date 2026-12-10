@@ -2,7 +2,7 @@
 import { EventBus } from "./bus.ts";
 import type { EngineEvents } from "./events.ts";
 import { Gate, type HeldProposal } from "./gate.ts";
-import { Instance, type InstanceEnd } from "./instance.ts";
+import { Instance, type InstanceEnd, type InstanceState } from "./instance.ts";
 import { type Actor, missingPorts, type Ports } from "./ports.ts";
 
 /** Plugs into the engine through its bus and ports (the history writer is one). */
@@ -52,6 +52,26 @@ export type RunControl = {
   ): Promise<boolean>;
 };
 
+/** One instance of a run, as a snapshot holds it. */
+export type InstanceSnapshot = InstanceState & {
+  /** The instance path: `root` for the root instance. */
+  instance: string;
+  /** The process it runs: its name and definition hash. */
+  process: string;
+  hash: string;
+  /** The run's step counter: the number of the last committed step. */
+  step: number;
+};
+
+export type ResumeOptions = {
+  run: string;
+  /** The run's owner, who started it. */
+  owner: Actor;
+  /** The run's instances, as `snapshot()` gave them. */
+  snapshot: InstanceSnapshot[];
+  layers?: string[];
+};
+
 /** A started run, as its host sees it. */
 export type RunHandle = {
   readonly id: string;
@@ -59,6 +79,8 @@ export type RunHandle = {
   readonly control: RunControl;
   /** The root instance's active path; empty once it ended. */
   activePath(): string[];
+  /** The run's instances as they are now, between commits. */
+  snapshot(): InstanceSnapshot[];
   /** Resolves when the root instance ends. */
   readonly finished: Promise<InstanceEnd>;
 };
@@ -67,6 +89,8 @@ export type Engine = {
   readonly ports: Ports;
   readonly bus: EventBus<EngineEvents>;
   start(options: StartOptions): Promise<RunHandle>;
+  /** Continues a run from its snapshot (a run another engine advanced, then stopped). */
+  resume(options: ResumeOptions): Promise<RunHandle>;
 };
 
 export function createEngine(options: EngineOptions): Engine {
@@ -78,15 +102,21 @@ export function createEngine(options: EngineOptions): Engine {
   const ports: Ports = { runStore, clock, loader, policy };
   const bus = new EventBus<EngineEvents>();
 
-  async function start(start: StartOptions): Promise<RunHandle> {
-    const process = await loader.load(start.process);
+  type Launch = {
+    run: string;
+    owner: Actor;
+    hash: string;
+    variables: Record<string, unknown>;
+    layers?: string[];
+    /** The snapshot to resume from; a new run starts when absent. */
+    resume?: InstanceSnapshot;
+  };
+
+  async function launch(options: Launch): Promise<RunHandle> {
+    const process = await loader.load(options.hash);
     const name = process.bundle.manifest.name;
-    if (!(await policy.can(start.actor, "process.start", { process: name }))) {
-      throw new AccessDeniedError(`${start.actor.kind}:${start.actor.id} may not start ${name}`);
-    }
-    const run = start.runId ?? crypto.randomUUID();
-    const variables = structuredClone(start.parameters ?? {});
-    let step = 0;
+    const { run, variables } = options;
+    let step = options.resume?.step ?? 0;
     let settle: { resolve(end: InstanceEnd): void; reject(error: unknown): void } | undefined;
     const finished = new Promise<InstanceEnd>((resolve, reject) => {
       settle = { resolve, reject };
@@ -110,7 +140,7 @@ export function createEngine(options: EngineOptions): Engine {
       variables,
       files: runStore.files,
       gate,
-      layers: start.layers,
+      layers: options.layers,
       now: () => clock.now(),
       log: (state, message, data) =>
         void bus
@@ -123,19 +153,26 @@ export function createEngine(options: EngineOptions): Engine {
         settle?.resolve(end);
       },
     });
-    await bus.emit("instance.started", {
-      run,
-      instance: "root",
-      process: name,
-      hash: process.bundle.manifest.hash,
-      variables: structuredClone(variables),
-      actor: start.actor,
-    });
-    await instance.start();
+    if (options.resume) {
+      await instance.resume(options.resume);
+    } else {
+      await bus.emit("instance.started", {
+        run,
+        instance: "root",
+        process: name,
+        hash: options.hash,
+        variables: structuredClone(variables),
+        actor: options.owner,
+      });
+      await instance.start();
+    }
     return {
       id: run,
-      owner: start.actor,
+      owner: options.owner,
       activePath: () => instance.activePath(),
+      snapshot: () => [
+        { instance: "root", process: name, hash: options.hash, step, ...instance.state() },
+      ],
       finished,
       control: {
         get isHeld() {
@@ -152,7 +189,38 @@ export function createEngine(options: EngineOptions): Engine {
     };
   }
 
-  const engine: Engine = { ports, bus, start };
+  async function start(start: StartOptions): Promise<RunHandle> {
+    const process = await loader.load(start.process);
+    const name = process.bundle.manifest.name;
+    if (!(await policy.can(start.actor, "process.start", { process: name }))) {
+      throw new AccessDeniedError(`${start.actor.kind}:${start.actor.id} may not start ${name}`);
+    }
+    return launch({
+      run: start.runId ?? crypto.randomUUID(),
+      owner: start.actor,
+      hash: start.process,
+      variables: structuredClone(start.parameters ?? {}),
+      layers: start.layers,
+    });
+  }
+
+  async function resume(options: ResumeOptions): Promise<RunHandle> {
+    const root = options.snapshot.find((s) => s.instance === "root");
+    if (!root) throw new Error(`run ${options.run} has no root instance in its snapshot`);
+    if (root.status !== "running") {
+      throw new Error(`run ${options.run} has ended (${root.status}): it cannot be resumed`);
+    }
+    return launch({
+      run: options.run,
+      owner: options.owner,
+      hash: root.hash,
+      variables: structuredClone(root.variables),
+      layers: options.layers,
+      resume: root,
+    });
+  }
+
+  const engine: Engine = { ports, bus, start, resume };
   for (const extension of options.extensions ?? []) extension(engine);
   return engine;
 }
