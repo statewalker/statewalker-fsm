@@ -12,8 +12,11 @@ export type BundleManifest = ProcessManifest & {
   hash: string;
   /** SHA-256 of every definition file the bundle was built from, by path in the process folder. */
   inputs: Record<string, string>;
-  /** The processes this one may spawn. */
-  spawns: string[];
+  /**
+   * The processes this one may spawn, each with its definition hash: the build pins the closure,
+   * so a root's hash names the code of every process its runs can reach.
+   */
+  spawns: Record<string, string>;
   provenance?: Provenance;
 };
 

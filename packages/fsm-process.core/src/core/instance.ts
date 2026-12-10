@@ -4,7 +4,16 @@
 // the gate; the gate commits them here, one at a time, after the step checks.
 import { FsmProcess, type FsmState, isStateTransitionEnabled, STATUS_LEAF } from "@statewalker/fsm";
 import type { ChartEvent, DataSpecs, ProcessState } from "../definitions/index.ts";
-import type { Cleanup, Proposal, StateContext, StateFiles, StateInfo, Trigger } from "./context.ts";
+import type {
+  Child,
+  Cleanup,
+  Proposal,
+  SharedData,
+  StateContext,
+  StateFiles,
+  StateInfo,
+  Trigger,
+} from "./context.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
 import { dataFolder } from "./layout.ts";
 import type { Actor, LoadedProcess, RunFiles } from "./ports.ts";
@@ -12,7 +21,21 @@ import type { Actor, LoadedProcess, RunFiles } from "./ports.ts";
 /** The engine event a failed step check commits; a chart routes it like any event. */
 export const FAILED = "failed";
 
-export type StepCheck = "inputs" | "outputs" | "events" | "error";
+/** The engine event a failed child sends to the state that spawned it. */
+export const CHILD_FAILED = "childFailed";
+
+export type StepCheck = "inputs" | "outputs" | "events" | "error" | "spawn" | "child";
+
+/** A visit of a state of an instance: what a child instance's parent is. */
+export type VisitRef = { state: string; visit: number };
+
+/** Why a spawn was refused: a failed step check of the spawning visit. */
+export class SpawnError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SpawnError";
+  }
+}
 
 /** A committed step, as the instance reports it to its run. */
 export type CommittedStep = {
@@ -46,7 +69,11 @@ export type InstanceOptions = {
   id: string;
   process: LoadedProcess;
   variables: Record<string, unknown>;
+  /** The item of a child instance. */
+  item?: unknown;
   files: RunFiles;
+  /** The run's shared data, as this instance writes it. */
+  shared: SharedData;
   gate: Gate;
   /** The layers whose handlers run, in order; all of the bundle's when absent. */
   layers?: string[];
@@ -57,6 +84,19 @@ export type InstanceOptions = {
   onEnd(end: InstanceEnd): Promise<void>;
   /** Called after each write (`content`) or removal (`null`) of the instance's files. */
   onWrite(path: string, content: string | null): Promise<void>;
+  /**
+   * Spawns a child for a visit; `call` counts the visit's spawn calls from 0. Rejects with a
+   * {@link SpawnError} when a step check fails.
+   */
+  spawn(
+    visit: VisitRef,
+    call: number,
+    process: string,
+    parameters: Record<string, unknown>,
+    item: unknown,
+  ): Promise<Child>;
+  /** Called when a visit ends (its state exited). */
+  onVisitEnd?(visit: VisitRef): void;
 };
 
 type Visit = {
@@ -66,6 +106,8 @@ type Visit = {
   committed: boolean;
   controller: AbortController;
   cleanups: Cleanup[];
+  /** The spawn calls made so far. */
+  spawned: number;
   /** Declared outputs as they were on entry, to check they changed. */
   outputsOnEntry?: Promise<Map<string, string | undefined>>;
   /** The configs from the root down to this state. */
@@ -260,6 +302,14 @@ export class Instance {
     const visit = pending.visit as Visit | undefined;
     let { event, facts } = pending;
     let source = pending.source;
+    if (
+      source === "check" &&
+      event === CHILD_FAILED &&
+      !isStateTransitionEnabled(this.fsm, event)
+    ) {
+      // Unrouted, a child's failure is the parent's failure.
+      event = FAILED;
+    }
     if (source === "trigger" && visit && event !== FAILED) {
       const problem = this.checkEvent(visit, event) ?? (await this.checkOutputs(visit));
       if (problem) {
@@ -327,6 +377,7 @@ export class Instance {
       committed: false,
       controller: new AbortController(),
       cleanups: [],
+      spawned: 0,
       chain,
     };
     this.visits.set(state, visit);
@@ -339,6 +390,7 @@ export class Instance {
     this.visits.delete(state);
     visit.active = false;
     visit.controller.abort();
+    this.options.onVisitEnd?.({ state: visit.info.key, visit: visit.number });
     for (const cleanup of visit.cleanups.reverse()) {
       try {
         await cleanup();
@@ -354,11 +406,34 @@ export class Instance {
       visit: visit.number,
       files: this.files,
       variables: this.options.variables,
+      item: this.options.item,
+      shared: this.options.shared,
       signal: visit.controller.signal,
+      spawn: async (process, parameters = {}, item = undefined) => {
+        const ref = { state: visit.info.key, visit: visit.number };
+        try {
+          return await this.options.spawn(ref, visit.spawned++, process, parameters, item);
+        } catch (error) {
+          if (error instanceof SpawnError) this.fail(visit, "spawn", error.message);
+          throw error;
+        }
+      },
       propose: (proposal) => this.propose(visit, toProposal(proposal), "trigger"),
       log: (message, data) => this.options.log(visit.info.path, message, data),
       now: () => this.options.now(),
     };
+  }
+
+  /**
+   * A child of `ref` failed: `childFailed` is proposed in that visit, if it is still active, and
+   * committed as `failed` when the chart does not route it.
+   */
+  childFailed(ref: VisitRef, facts: Record<string, unknown>) {
+    for (const visit of this.visits.values()) {
+      if (visit.info.key === ref.state && visit.number === ref.visit && visit.active) {
+        this.propose(visit, { event: CHILD_FAILED, facts: { check: "child", ...facts } }, "check");
+      }
+    }
   }
 
   private propose(visit: Visit, proposal: Proposal, source: "trigger" | "check") {

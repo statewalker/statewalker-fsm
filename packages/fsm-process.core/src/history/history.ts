@@ -3,6 +3,7 @@
 // commits of each run repository; its reader gives entries back, restores a run at any stamp and
 // resumes a stopped one.
 import {
+  compareInstances,
   type Engine,
   type Extension,
   type InstanceSnapshot,
@@ -14,6 +15,7 @@ import {
 } from "../core/index.ts";
 import type {
   HistoryEntry,
+  StartEntry,
   StepEntry,
   UnstampedEntry,
   VariableChanges,
@@ -48,6 +50,10 @@ export type RunState = {
   instances: SnapshotRecord[];
   /** A file of an instance's own data at the stamp; undefined when it did not exist. */
   read(instance: string, path: string): Promise<string | undefined>;
+  /** The version of each file of the run's shared data at the stamp. */
+  shared: Record<string, string>;
+  /** A file of the run's shared data at the stamp; undefined when it did not exist. */
+  readShared(path: string): Promise<string | undefined>;
 };
 
 export type History = {
@@ -174,8 +180,11 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       return state;
     };
 
-    /** Writes an entry; steps and writes carry the variables changed since the last entry. */
-    const record = async (run: string, entry: UnstampedEntry) => {
+    /**
+     * Writes an entry; steps and writes carry the variables changed since the last entry.
+     * Returns its stamp.
+     */
+    const record = async (run: string, entry: UnstampedEntry): Promise<string> => {
       const state = recording(run);
       let writer = state.writers.get(entry.instance);
       if (!writer) {
@@ -200,6 +209,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       state.changed.add(entry.instance);
       const chunk = writer.chunk;
       if (chunk) state.dirty.add(chunk.slice(runFolder(run).length + 1));
+      return stamped.stamp;
     };
 
     /** A run commit: run.json, the changed instances' snapshots, their chunks and data. */
@@ -242,7 +252,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       return next;
     };
 
-    engine.bus.on("instance.started", async ({ run, ...rest }) => {
+    engine.bus.on("instance.started", async ({ run, pinned, ...rest }) => {
       await record(run, { type: "start", ...rest });
       if (rest.instance !== "root") return;
       const state = recording(run);
@@ -251,7 +261,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         run,
         process: rest.process,
         hash: rest.hash,
-        pinned: [rest.hash],
+        pinned: pinned ?? [rest.hash],
         owner: rest.actor,
         status: "running",
         startedAt: clock.now(),
@@ -259,10 +269,23 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       };
       await commit(run, "start");
     });
-    engine.bus.on("data.written", async ({ run, instance, path, content }) => {
-      await record(run, { type: "write", instance, path, content });
+    engine.bus.on("data.written", async (event) => {
+      const { run, instance, path, content, shared } = event;
+      const stamp = await record(run, {
+        type: "write",
+        instance,
+        path,
+        content,
+        ...(shared ? { shared: true as const } : {}),
+      });
       const state = recording(run);
-      state.dirty.add(`${instancePath(instance)}/data/${path}`);
+      if (shared) {
+        event.version = stamp;
+        if (state.record) state.record.shared = { ...state.record.shared, [path]: stamp };
+        state.dirty.add(`shared/${path}`);
+      } else {
+        state.dirty.add(`${instancePath(instance)}/data/${path}`);
+      }
       state.dataChanged = true;
     });
     engine.bus.on("step", async ({ run, ...rest }) => {
@@ -280,7 +303,12 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         state.record.endedAt = clock.now();
       }
       await commit(run, `${rest.instance} ${rest.status}`);
-      if (rest.instance === "root") recordings.delete(run);
+      // Recording stops once no instance runs (children may outlive the root; a child waiting
+      // its turn, with no states entered yet, does not count).
+      const running = (engine.snapshot(run) ?? []).some(
+        (s) => s.status === "running" && s.machine.path.length > 0,
+      );
+      if (!running) recordings.delete(run);
     });
   };
 
@@ -299,21 +327,49 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     if (!commit) throw new Error(`run ${run} has no commit at or before ${at}`);
     const record = JSON.parse(decoder.decode(await repo.read(commit, "run.json"))) as RunRecord;
     checkLayout(run, record);
-    const instances: SnapshotRecord[] = [];
-    for (const instance of await repo.list(commit, "instances")) {
-      const bytes = await repo.read(commit, `${instancePath(instance)}/snapshot.json`);
-      if (bytes) instances.push(JSON.parse(decoder.decode(bytes)));
+    // Instances with a snapshot at the commit, and those started after it (only logged yet).
+    const committed = new Set(await repo.list(commit, "instances"));
+    const logged = new Set<string>();
+    const folder = `${runFolder(run)}/instances`;
+    if (await runStore.files.exists(folder)) {
+      for await (const f of runStore.files.list(folder)) {
+        if (f.kind === "directory") logged.add(f.name);
+      }
     }
+    const instances: SnapshotRecord[] = [];
     let last = record.stamp;
     const overlay = new Map<string, string | null>();
-    for (const snapshot of instances) {
-      for await (const entry of log.entries(run, snapshot.instance, snapshot.stamp)) {
+    const shared = { ...record.shared };
+    const sharedOverlay = new Map<string, string | null>();
+    const writes: WriteEntry[] = [];
+    for (const instance of [...new Set([...committed, ...logged])].sort()) {
+      let snapshot: SnapshotRecord | undefined;
+      if (committed.has(instance)) {
+        const bytes = await repo.read(commit, `${instancePath(instance)}/snapshot.json`);
+        if (bytes) snapshot = JSON.parse(decoder.decode(bytes)) as SnapshotRecord;
+      }
+      for await (const entry of log.entries(run, instance, snapshot?.stamp)) {
         if (at !== undefined && entry.stamp > at) break;
+        if (!snapshot) {
+          if (entry.type !== "start") break;
+          snapshot = startedSnapshot(entry);
+        }
+        if (entry.type === "write" && entry.shared) writes.push(entry);
         fold(snapshot, entry, overlay);
         if (entry.stamp > last) last = entry.stamp;
       }
+      if (snapshot) instances.push(snapshot);
     }
+    // Shared writes of every instance, in the run's order: the last one makes each file.
+    writes.sort((a, b) => (a.stamp < b.stamp ? -1 : 1));
+    for (const entry of writes) {
+      sharedOverlay.set(entry.path, entry.content);
+      if (entry.content === null) delete shared[entry.path];
+      else shared[entry.path] = entry.stamp;
+    }
+    instances.sort((a, b) => compareInstances(a.instance, b.instance));
     record.stamp = last;
+    record.shared = shared;
     const root = instances.find((s) => s.instance === "root");
     record.status = root?.status ?? "running";
     if (record.status === "running") delete record.endedAt;
@@ -329,6 +385,29 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         const bytes = await repo.read(from, `${instancePath(instance)}/data/${path}`);
         return bytes ? decoder.decode(bytes) : undefined;
       },
+      shared,
+      async readShared(path) {
+        if (sharedOverlay.has(path)) return sharedOverlay.get(path) ?? undefined;
+        const bytes = await repo.read(from, `shared/${path}`);
+        return bytes ? decoder.decode(bytes) : undefined;
+      },
+    };
+  }
+
+  /** The snapshot of an instance that started after the last commit, from its start entry. */
+  function startedSnapshot(entry: StartEntry): SnapshotRecord {
+    return {
+      instance: entry.instance,
+      process: entry.process,
+      hash: entry.hash,
+      step: 0,
+      status: "running",
+      machine: { path: [] },
+      visits: {},
+      variables: structuredClone(entry.variables),
+      ...(entry.parent ? { parent: entry.parent } : {}),
+      ...(entry.item !== undefined ? { item: structuredClone(entry.item) } : {}),
+      stamp: entry.stamp,
     };
   }
 
@@ -337,7 +416,8 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     snapshot.stamp = entry.stamp;
     switch (entry.type) {
       case "write":
-        files.set(`${entry.instance}/${entry.path}`, entry.content);
+        // Shared files are folded across instances, in the run's order (see restore).
+        if (!entry.shared) files.set(`${entry.instance}/${entry.path}`, entry.content);
         applyVariableChanges(snapshot.variables, entry.variables);
         break;
       case "step":
@@ -366,10 +446,28 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       throw new Error(`run ${run} has ended (${state.run.status}): it cannot be resumed`);
     }
     recordings.set(run, newRecording(attached.ports.clock, state));
+    // Failed children whose parent committed no childFailed for them after their end.
+    const undelivered: string[] = [];
+    for (const child of state.instances) {
+      if (child.status !== "failed" || !child.parent) continue;
+      let delivered = false;
+      for await (const e of log.entries(run, child.parent.instance, child.stamp)) {
+        if (
+          e.type === "step" &&
+          (e.facts as { child?: string } | undefined)?.child === child.instance
+        ) {
+          delivered = true;
+          break;
+        }
+      }
+      if (!delivered) undelivered.push(child.instance);
+    }
     return attached.resume({
+      undelivered,
       run,
       owner: state.run.owner,
       snapshot: state.instances.map(({ stamp: _stamp, ...rest }) => rest as InstanceSnapshot),
+      shared: state.shared,
     });
   }
 

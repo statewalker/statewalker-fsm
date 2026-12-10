@@ -82,6 +82,13 @@ export class Gate {
     return this.enqueue(target, { event, ...(facts ? { facts } : {}), source: "forced", actor });
   }
 
+  /** Runs `task` between commits: after the commits queued before it, before the next ones. */
+  run<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.chain.then(task);
+    this.chain = next.catch((error) => this.options.onError?.(error));
+    return next;
+  }
+
   private dropStale() {
     this.heldQueue = this.heldQueue.filter(({ target, proposal }) => {
       if (target.isLive(proposal)) return true;

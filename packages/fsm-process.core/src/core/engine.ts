@@ -1,14 +1,52 @@
-// The engine: runs processes through the gate on the four required ports.
+// The engine: runs processes through the gate on the four required ports. A run is a root
+// instance and the child instances spawned from it, all committing through the run's one gate.
+import { checkSchema } from "../definitions/index.ts";
 import { EventBus } from "./bus.ts";
+import type { Child, ChildEnd, SharedData } from "./context.ts";
 import type { EngineEvents } from "./events.ts";
 import { Gate, type HeldProposal } from "./gate.ts";
-import { Instance, type InstanceEnd, type InstanceState } from "./instance.ts";
-import { type Actor, missingPorts, type Ports } from "./ports.ts";
+import {
+  Instance,
+  type InstanceEnd,
+  type InstanceState,
+  SpawnError,
+  type VisitRef,
+} from "./instance.ts";
+import { compareInstances, sharedFolder } from "./layout.ts";
+import { type Actor, type LoadedProcess, missingPorts, type Ports } from "./ports.ts";
 
 /** Plugs into the engine through its bus and ports (the history writer is one). */
 export type Extension = (engine: Engine) => void;
 
-export type EngineOptions = Ports & { extensions?: Extension[] };
+/**
+ * The spawn limits: children per spawning visit, instances per run (the root counts), and children
+ * of one spawning visit running at once (the others wait their turn, in spawn order). A host sets
+ * them; a process's manifest may only lower them.
+ */
+export type EngineLimits = {
+  spawnsPerState?: number;
+  instancesPerRun?: number;
+  concurrency?: number;
+};
+
+export const DEFAULT_LIMITS: Required<EngineLimits> = {
+  spawnsPerState: 1_000,
+  instancesPerRun: 10_000,
+  concurrency: 16,
+};
+
+export type EngineOptions = Ports & { extensions?: Extension[]; limits?: EngineLimits };
+
+/** A write to the run's shared data refused: the file is no longer at the version written on. */
+export class SharedWriteError extends Error {
+  readonly code = "stale";
+  readonly path: string;
+  constructor(path: string) {
+    super(`shared file "${path}" changed since the version written on`);
+    this.name = "SharedWriteError";
+    this.path = path;
+  }
+}
 
 export class EngineConfigError extends Error {
   constructor(message: string) {
@@ -61,6 +99,10 @@ export type InstanceSnapshot = InstanceState & {
   hash: string;
   /** The run's step counter: the number of the last committed step. */
   step: number;
+  /** A child instance's parent: the instance and the visit of the state that spawned it. */
+  parent?: { instance: string; state: string; visit: number };
+  /** A child instance's item. */
+  item?: unknown;
 };
 
 export type ResumeOptions = {
@@ -69,6 +111,13 @@ export type ResumeOptions = {
   owner: Actor;
   /** The run's instances, as `snapshot()` gave them. */
   snapshot: InstanceSnapshot[];
+  /** The version of each file of the run's shared data. */
+  shared?: Record<string, string>;
+  /**
+   * Failed children whose failure their parent had not received (no `childFailed` committed for
+   * them): it is proposed again. The others are not: their parent already handled them.
+   */
+  undelivered?: string[];
   layers?: string[];
 };
 
@@ -79,7 +128,7 @@ export type RunHandle = {
   readonly control: RunControl;
   /** The root instance's active path; empty once it ended. */
   activePath(): string[];
-  /** The run's instances as they are now, between commits. */
+  /** The run's instances as they are now, between commits: the root first, then its children in spawn order. */
   snapshot(): InstanceSnapshot[];
   /** Resolves when the root instance ends. */
   readonly finished: Promise<InstanceEnd>;
@@ -95,6 +144,49 @@ export type Engine = {
   resume(options: ResumeOptions): Promise<RunHandle>;
 };
 
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+/**
+ * A path inside the shared folder, normalized (`./a//b` is `a/b`), so that every alias of a file
+ * shares its version. Absolute paths, `..` and backslashes are refused.
+ */
+function sharedPath(path: string): string {
+  const parts = path.split("/").filter((p) => p !== "" && p !== ".");
+  if (path.startsWith("/") || path.includes("\\") || parts.includes("..") || !parts.length) {
+    throw new Error(`"${path}" is not a path inside the run's shared data`);
+  }
+  return parts.join("/");
+}
+
+type ParentRef = { instance: string; state: string; visit: number };
+
+/** One instance of a run, as the run tracks it. */
+type Member = {
+  id: string;
+  hash: string;
+  process: LoadedProcess;
+  instance: Instance;
+  parent?: ParentRef;
+  item?: unknown;
+  /** `waiting`: spawned, waiting its turn; `running`: entered its states; `ended`. */
+  status: "waiting" | "running" | "ended";
+  /** An instance that had ended when the run was resumed: its snapshot, frozen. */
+  frozen?: InstanceSnapshot;
+  finished: Promise<ChildEnd>;
+  settle(end: ChildEnd): void;
+};
+
+/** The children of one spawning visit. */
+type Group = {
+  members: string[];
+  running: number;
+  waiting: string[];
+  /** False once the spawning visit ended: waiting children no longer start. */
+  open: boolean;
+  concurrency: number;
+};
+
 export function createEngine(options: EngineOptions): Engine {
   const missing = missingPorts(options);
   if (missing.length) {
@@ -102,9 +194,24 @@ export function createEngine(options: EngineOptions): Engine {
   }
   const { runStore, clock, loader, policy } = options;
   const ports: Ports = { runStore, clock, loader, policy };
+  const limits: Required<EngineLimits> = { ...DEFAULT_LIMITS, ...options.limits };
   const bus = new EventBus<EngineEvents>();
   /** The runs this engine advances, until they end: their snapshots. */
   const live = new Map<string, () => InstanceSnapshot[]>();
+
+  /** The pinned closure: the root and every process it can reach, loaded by definition hash. */
+  async function loadClosure(root: string): Promise<Map<string, LoadedProcess>> {
+    const closure = new Map<string, LoadedProcess>();
+    const pending = [root];
+    while (pending.length) {
+      const hash = pending.shift() as string;
+      if (closure.has(hash)) continue;
+      const loaded = await loader.load(hash);
+      closure.set(hash, loaded);
+      pending.push(...Object.values(loaded.bundle.manifest.spawns ?? {}));
+    }
+    return closure;
+  }
 
   type Launch = {
     run: string;
@@ -112,15 +219,19 @@ export function createEngine(options: EngineOptions): Engine {
     hash: string;
     variables: Record<string, unknown>;
     layers?: string[];
-    /** The snapshot to resume from; a new run starts when absent. */
-    resume?: InstanceSnapshot;
+    /** The run's instances and shared versions to resume from; a new run starts when absent. */
+    resume?: {
+      snapshot: InstanceSnapshot[];
+      shared: Record<string, string>;
+      undelivered: string[];
+    };
   };
 
   async function launch(options: Launch): Promise<RunHandle> {
-    const process = await loader.load(options.hash);
-    const name = process.bundle.manifest.name;
-    const { run, variables } = options;
-    let step = options.resume?.step ?? 0;
+    const { run } = options;
+    const closure = await loadClosure(options.hash);
+    const rootProcess = closure.get(options.hash) as LoadedProcess;
+    let step = Math.max(0, ...(options.resume?.snapshot ?? []).map((s) => s.step));
     let settle: { resolve(end: InstanceEnd): void; reject(error: unknown): void } | undefined;
     const finished = new Promise<InstanceEnd>((resolve, reject) => {
       settle = { resolve, reject };
@@ -137,45 +248,269 @@ export function createEngine(options: EngineOptions): Engine {
           .catch(() => {}),
       onError: (error) => settle?.reject(error),
     });
-    const instance = new Instance({
-      run,
-      id: "root",
-      process,
-      variables,
-      files: runStore.files,
-      gate,
-      layers: options.layers,
-      now: () => clock.now(),
-      log: (state, message, data) =>
-        void bus
-          .emit("log", { run, instance: "root", state, message, ...(data ? { data } : {}) })
-          .catch(() => {}),
-      onStep: (committed) =>
-        bus.emit("step", { run, instance: "root", step: ++step, ...committed }),
-      onEnd: async (end) => {
-        await bus.emit("instance.ended", { run, instance: "root", ...end });
-        live.delete(run);
-        settle?.resolve(end);
-      },
-      onWrite: (path, content) =>
-        bus.emit("data.written", { run, instance: "root", path, content }),
+    const members = new Map<string, Member>();
+    const groups = new Map<string, Group>();
+    const childCounts = new Map<string, number>();
+    const groupKey = (instance: string, ref: VisitRef) => `${instance}|${ref.state}|${ref.visit}`;
+    const limit = (name: keyof EngineLimits, process: LoadedProcess) =>
+      Math.min(limits[name], process.bundle.manifest.limits?.[name] ?? Number.POSITIVE_INFINITY);
+
+    // The run's shared data: versions are the stamps of the writes that made them.
+    const versions = new Map(Object.entries(options.resume?.shared ?? {}));
+    let sharedQueue: Promise<unknown> = Promise.resolve();
+    let localVersion = 0;
+    const sharedFor = (instance: string): SharedData => {
+      const full = (path: string) => `${sharedFolder(run)}/${path}`;
+      return {
+        async read(given) {
+          const path = sharedPath(given);
+          const target = full(path);
+          if (!(await runStore.files.exists(target))) return undefined;
+          let content = "";
+          for await (const bytes of runStore.files.read(target)) {
+            content += decoder.decode(bytes, { stream: true });
+          }
+          return { content: content + decoder.decode(), version: versions.get(path) ?? "" };
+        },
+        write(given, content, written = {}) {
+          let path: string;
+          try {
+            path = sharedPath(given);
+          } catch (error) {
+            return Promise.reject(error);
+          }
+          const target = full(path);
+          const next = sharedQueue.then(async () => {
+            const exists = await runStore.files.exists(target);
+            const current = exists ? (versions.get(path) ?? "") : undefined;
+            if (written.version !== current) throw new SharedWriteError(path);
+            await runStore.files.write(target, [encoder.encode(content)]);
+            const event: EngineEvents["data.written"] = {
+              run,
+              instance,
+              path,
+              content,
+              shared: true,
+            };
+            await bus.emit("data.written", event);
+            const version = event.version ?? `local-${++localVersion}`;
+            versions.set(path, version);
+            return version;
+          });
+          sharedQueue = next.catch(() => {});
+          return next;
+        },
+      };
+    };
+
+    const handle = (member: Member): Child => ({
+      instance: member.id,
+      process: member.process.bundle.manifest.name,
+      finished: member.finished,
     });
-    const snapshot = (): InstanceSnapshot[] => [
-      { instance: "root", process: name, hash: options.hash, step, ...instance.state() },
-    ];
+
+    const createMember = (
+      id: string,
+      hash: string,
+      variables: Record<string, unknown>,
+      parent?: ParentRef,
+      item?: unknown,
+    ): Member => {
+      const process = closure.get(hash) as LoadedProcess;
+      let settleChild: (end: ChildEnd) => void = () => {};
+      const member = {
+        id,
+        hash,
+        process,
+        ...(parent ? { parent } : {}),
+        ...(item !== undefined ? { item } : {}),
+        status: "waiting",
+        finished: new Promise<ChildEnd>((resolve) => {
+          settleChild = resolve;
+        }),
+        settle: (end: ChildEnd) => settleChild(end),
+      } as Member;
+      member.instance = new Instance({
+        run,
+        id,
+        process,
+        variables,
+        ...(item !== undefined ? { item } : {}),
+        files: runStore.files,
+        shared: sharedFor(id),
+        gate,
+        layers: options.layers,
+        now: () => clock.now(),
+        log: (state, message, data) =>
+          void bus
+            .emit("log", { run, instance: id, state, message, ...(data ? { data } : {}) })
+            .catch(() => {}),
+        onStep: (committed) => bus.emit("step", { run, instance: id, step: ++step, ...committed }),
+        onEnd: (end) => ended(member, end),
+        onWrite: (path, content) => bus.emit("data.written", { run, instance: id, path, content }),
+        spawn: (ref, call, name, parameters, childItem) =>
+          spawn(member, ref, call, name, parameters, childItem),
+        onVisitEnd: (ref) => {
+          const group = groups.get(groupKey(id, ref));
+          if (group) {
+            group.open = false;
+            group.waiting.length = 0;
+          }
+        },
+      });
+      members.set(id, member);
+      return member;
+    };
+
+    const groupOf = (parent: Member, ref: VisitRef): Group => {
+      const key = groupKey(parent.id, ref);
+      let group = groups.get(key);
+      if (!group) {
+        const concurrency = limit("concurrency", parent.process);
+        group = { members: [], running: 0, waiting: [], open: true, concurrency };
+        groups.set(key, group);
+      }
+      return group;
+    };
+
+    /** Enters a child's first states (step 0), between commits. */
+    const enter = (member: Member) =>
+      gate.run(async () => {
+        member.status = "running";
+        await member.instance.start((visits) =>
+          bus.emit("step", {
+            run,
+            instance: member.id,
+            step: 0,
+            event: "",
+            visits,
+            source: "start",
+            from: [],
+            to: member.instance.activePath(),
+          }),
+        );
+      });
+
+    /** Starts waiting children while their spawning visit is open and has room. */
+    const startWaiting = (group: Group) => {
+      while (group.open && group.waiting.length && group.running < group.concurrency) {
+        const member = members.get(group.waiting.shift() as string) as Member;
+        group.running++;
+        void enter(member);
+      }
+    };
+
+    async function ended(member: Member, end: InstanceEnd) {
+      member.status = "ended";
+      await bus.emit("instance.ended", { run, instance: member.id, ...end });
+      const name = member.process.bundle.manifest.name;
+      member.settle({ instance: member.id, process: name, ...end });
+      // The run stays live while any instance runs: children may outlive the root.
+      if (![...members.values()].some((m) => m.status === "running")) live.delete(run);
+      if (!member.parent) {
+        settle?.resolve(end);
+        return;
+      }
+      const group = groups.get(groupKey(member.parent.instance, member.parent));
+      if (group) {
+        group.running--;
+        startWaiting(group);
+      }
+      if (end.status === "failed") {
+        members.get(member.parent.instance)?.instance.childFailed(member.parent, {
+          child: member.id,
+          process: name,
+          event: end.event,
+        });
+      }
+    }
+
+    async function spawn(
+      parent: Member,
+      ref: VisitRef,
+      call: number,
+      name: string,
+      parameters: Record<string, unknown>,
+      item: unknown,
+    ): Promise<Child> {
+      const group = groupOf(parent, ref);
+      const earlier = group.members[call];
+      if (earlier) return handle(members.get(earlier) as Member);
+      const manifest = parent.process.bundle.manifest;
+      const hash = manifest.spawns?.[name];
+      const child = hash ? closure.get(hash) : undefined;
+      if (!hash || !child) {
+        throw new SpawnError(`${manifest.name} does not declare "${name}" among its spawns`);
+      }
+      const schema = child.bundle.manifest.parameters;
+      const problems = schema ? checkSchema(schema, parameters) : [];
+      if (problems.length) {
+        throw new SpawnError(`the parameters of ${name}: ${problems.join("; ")}`);
+      }
+      const perState = limit("spawnsPerState", parent.process);
+      if (group.members.length >= perState) {
+        throw new SpawnError(`${ref.state} may spawn at most ${perState} children`);
+      }
+      const perRun = limit("instancesPerRun", rootProcess);
+      if (members.size >= perRun) {
+        throw new SpawnError(`the run may have at most ${perRun} instances`);
+      }
+      const number = (childCounts.get(parent.id) ?? 0) + 1;
+      childCounts.set(parent.id, number);
+      const id = `${parent.id}.${number}`;
+      const parentRef: ParentRef = { instance: parent.id, state: ref.state, visit: ref.visit };
+      const childItem = item === undefined ? undefined : structuredClone(item);
+      const variables = structuredClone({
+        ...parameters,
+        ...(childItem !== undefined ? { item: childItem } : {}),
+      });
+      const member = createMember(id, hash, variables, parentRef, childItem);
+      group.members.push(id);
+      await bus.emit("instance.started", {
+        run,
+        instance: id,
+        process: name,
+        hash,
+        variables: structuredClone(variables),
+        actor: options.owner,
+        parent: parentRef,
+        ...(childItem !== undefined ? { item: structuredClone(childItem) } : {}),
+      });
+      group.waiting.push(id);
+      startWaiting(group);
+      return handle(member);
+    }
+
+    const snapshot = (): InstanceSnapshot[] =>
+      [...members.values()].map(
+        (m) =>
+          m.frozen ?? {
+            instance: m.id,
+            process: m.process.bundle.manifest.name,
+            hash: m.hash,
+            step,
+            ...m.instance.state(),
+            ...(m.parent ? { parent: m.parent } : {}),
+            ...(m.item !== undefined ? { item: structuredClone(m.item) } : {}),
+          },
+      );
+
+    const root = createMember("root", options.hash, options.variables);
     live.set(run, snapshot);
     if (options.resume) {
-      await instance.resume(options.resume);
+      await resumeMembers(options.resume.snapshot, options.resume.undelivered);
     } else {
       await bus.emit("instance.started", {
         run,
         instance: "root",
-        process: name,
+        process: rootProcess.bundle.manifest.name,
         hash: options.hash,
-        variables: structuredClone(variables),
+        variables: structuredClone(options.variables),
         actor: options.owner,
+        pinned: [...closure.keys()],
       });
-      await instance.start((visits) =>
+      root.status = "running";
+      await root.instance.start((visits) =>
         bus.emit("step", {
           run,
           instance: "root",
@@ -184,14 +519,81 @@ export function createEngine(options: EngineOptions): Engine {
           visits,
           source: "start",
           from: [],
-          to: instance.activePath(),
+          to: root.instance.activePath(),
         }),
       );
     }
+
+    /**
+     * Rebuilds the run's instances from their snapshots, then restarts them: active visits run
+     * again (their spawn calls get back the children spawned before), waiting children wait.
+     */
+    async function resumeMembers(snapshots: InstanceSnapshot[], undelivered: string[]) {
+      const sorted = [...snapshots].sort((a, b) => compareInstances(a.instance, b.instance));
+      const byId = new Map(sorted.map((s) => [s.instance, s]));
+      /** Whether the visit that spawned a child is still active in its parent. */
+      const spawningVisitActive = (ref: ParentRef) => {
+        const parent = byId.get(ref.instance);
+        return (
+          parent?.status === "running" &&
+          parent.machine.path.includes(ref.state) &&
+          parent.visits[ref.state] === ref.visit
+        );
+      };
+      const running: Array<[Member, InstanceSnapshot]> = [];
+      for (const s of sorted) {
+        const member =
+          s.instance === "root"
+            ? root
+            : createMember(s.instance, s.hash, structuredClone(s.variables), s.parent, s.item);
+        if (s.parent) {
+          const number = Number(s.instance.slice(s.parent.instance.length + 1));
+          childCounts.set(
+            s.parent.instance,
+            Math.max(childCounts.get(s.parent.instance) ?? 0, number),
+          );
+          const parent = members.get(s.parent.instance) as Member;
+          const group = groupOf(parent, s.parent);
+          group.members.push(s.instance);
+          if (s.status !== "running") {
+            member.status = "ended";
+            member.frozen = s;
+            const end = { status: s.status, event: s.machine.event ?? "" } as InstanceEnd;
+            member.settle({ instance: s.instance, process: s.process, ...end });
+          } else if (s.machine.path.length) {
+            group.running++;
+            running.push([member, s]);
+          } else if (spawningVisitActive(s.parent)) {
+            group.waiting.push(s.instance);
+          } else {
+            // Its spawning visit ended before its turn came: it never starts.
+            group.open = false;
+          }
+        } else {
+          running.push([member, s]);
+        }
+      }
+      for (const [member, s] of running) {
+        member.status = "running";
+        await member.instance.resume(s);
+      }
+      for (const member of members.values()) {
+        const parent = member.parent && members.get(member.parent.instance);
+        if (parent && member.frozen?.status === "failed" && undelivered.includes(member.id)) {
+          parent.instance.childFailed(member.parent as ParentRef, {
+            child: member.id,
+            process: member.frozen.process,
+            event: member.frozen.machine.event ?? "",
+          });
+        }
+      }
+      for (const group of groups.values()) startWaiting(group);
+    }
+
     return {
       id: run,
       owner: options.owner,
-      activePath: () => instance.activePath(),
+      activePath: () => root.instance.activePath(),
       snapshot,
       finished,
       control: {
@@ -204,7 +606,7 @@ export function createEngine(options: EngineOptions): Engine {
         hold: () => gate.hold(),
         release: () => gate.release(),
         step: () => gate.step(),
-        force: (event, { actor, facts }) => gate.force(instance, event, actor, facts),
+        force: (event, { actor, facts }) => gate.force(root.instance, event, actor, facts),
       },
     };
   }
@@ -236,7 +638,11 @@ export function createEngine(options: EngineOptions): Engine {
       hash: root.hash,
       variables: structuredClone(root.variables),
       layers: options.layers,
-      resume: root,
+      resume: {
+        snapshot: options.snapshot,
+        shared: options.shared ?? {},
+        undelivered: options.undelivered ?? [],
+      },
     });
   }
 

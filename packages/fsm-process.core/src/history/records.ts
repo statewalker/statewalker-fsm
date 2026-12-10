@@ -33,6 +33,8 @@ export type RunRecord = {
   endedAt?: number;
   /** The last history entry this commit covers. */
   stamp: string;
+  /** The version of each file of the run's shared data: the stamp of its last write. */
+  shared?: Record<string, string>;
 };
 
 /** `snapshot.json`: one instance at a run commit. */

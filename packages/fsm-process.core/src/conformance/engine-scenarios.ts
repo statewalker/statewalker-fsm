@@ -6,6 +6,7 @@ import {
   type Actor,
   createEngine,
   type Engine,
+  type EngineLimits,
   importLoader,
   manualClock,
   type RunStore,
@@ -31,7 +32,11 @@ export type Setup = {
 };
 
 /** Builds `files`, and creates an engine over the host's run store with a manual clock. */
-export async function setup(host: ScenarioHost, files: Record<string, string>): Promise<Setup> {
+export async function setup(
+  host: ScenarioHost,
+  files: Record<string, string>,
+  options: { limits?: EngineLimits } = {},
+): Promise<Setup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
   check(built.valid, `the library must build: ${json(built.issues)}`);
   const byHash = new Map<string, ProcessBundle>(built.bundles.map((b) => [b.manifest.hash, b]));
@@ -47,6 +52,7 @@ export async function setup(host: ScenarioHost, files: Record<string, string>): 
       loader,
       policy: singleUserPolicy(user),
       extensions: [history.extension],
+      ...(options.limits ? { limits: options.limits } : {}),
     });
     return { engine, history };
   };

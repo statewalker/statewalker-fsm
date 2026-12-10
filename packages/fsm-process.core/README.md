@@ -79,11 +79,13 @@ const bundle = await loadBundle(bundleFiles(bundles[0]), { hash: bundles[0].mani
 | B1–B4 | spawned processes exist; parameters match the child's schema; no spawn cycles; the code bundles |
 
 A **process bundle** is `process.json` (the manifest plus `bundleFormat`, `hash`, the SHA-256 of
-every input file, `spawns`, optional `provenance`), `process.fsm.json` (events normalized to
+every input file, `spawns` as `{ Name: hash }`, optional `provenance`), `process.fsm.json` (events normalized to
 objects), `prompts/*.md` and `process.js`, one ES module exporting `triggers`, `handlers` by layer
 and `scripted`. The **definition hash** is the SHA-256 of the canonical JSON of the manifest
 (without `hash` and `provenance`), chart, prompts and module: it changes when any definition file
-changes and not otherwise. `loadBundle` checks only a known bundle format, that the chart parses
+changes and not otherwise. The build bundles children first and pins each child's hash in its
+parent's `spawns`, so a root's hash names the code of its whole **pinned closure**: a child's change
+gives every ancestor a new hash. `loadBundle` checks only a known bundle format, that the chart parses
 and that the hash matches.
 
 ## Run a process
@@ -139,11 +141,34 @@ outcome, inputs, outputs, events), `visit`, `files` (the instance's own files), 
 `instance.ended`, `run.committed`, `proposal.dropped`, `log`) is the only extension point besides layers. `emit` awaits every
 listener, so the history is written before the run moves on.
 
+**Sub-processes.** `ctx.spawn(name, parameters?, item?)` starts a child instance of a process the
+state's process declares in `spawns` and resolves to `{ instance, process, finished }`; `finished`
+resolves with `{ instance, process, status, event }`. A run loads its pinned closure at start (and
+at resume), walking `spawns` from the root's hash, and loads no other bundle. Parameters are checked
+against the child's manifest; they and the item become the child's initial variables
+(`ctx.item` too). Child instance paths are the parent's, a dot and a number: `root.1`, `root.1.2`.
+Limits: `createEngine({ limits: { spawnsPerState, instancesPerRun, concurrency } })`, by default
+1,000 children per spawning visit, 10,000 instances per run (the root counts) and 16 children of a
+visit running at once; the others wait their turn in spawn order. The spawning process's manifest
+may lower the first and the last, the root's the second; never raise them. A spawn past a limit, of
+an undeclared name or with bad parameters is a failed step check (`check: "spawn"`) and rejects. A
+failed child proposes `childFailed` (facts `{ check: "child", child, process, event }`) in the
+visit that spawned it; unrouted by the parent's chart, it commits as `failed`. A visit that runs
+again on resume gets back, call by call, the children its earlier calls spawned.
+
+**Shared data.** `ctx.shared` reads and writes the run's shared files: `read(path)` gives
+`{ content, version }`; `write(path, content, { version })` writes only if the file is still at
+`version` (absent: if it does not exist) and returns the new version, else rejects with a
+`SharedWriteError` of code `stale`. Writes are serialized; the first on a version wins. A version
+is the stamp of the history entry that wrote the file. A child writes only its own folder and the
+shared data, never its parent's files.
+
 **History.** `createHistory(runStore, { vcs }).extension` writes each instance's entries, stamped
 (`20261210T081608123Z-000000`: the UTC time and a counter, unique and ordered across the run), as
-JSONL to log chunks, appending each at once: `start`; a `step` per committed event (step 0 enters
+JSONL to log chunks, appending each at once: `start` (a child's, when it is spawned, with its
+`parent` `{ instance, state, visit }` and `item`); a `step` per committed event (step 0 enters
 the first states; each step lists the states it entered with their visit numbers); a `write` per
-file written or removed (its text inline); `end`. Steps and writes carry the variables changed
+file written or removed (its text inline; `shared: true` for the run's shared data); `end`. Steps and writes carry the variables changed
 since the instance's previous entry. A state's visit starts only once the step that entered it is
 recorded, so its writes always follow that step. A chunk closes at a run commit, 1 MiB or 10,000
 entries. `entries(run, instance, since?, { follow, signal })` reads across chunks, continues right
@@ -153,11 +178,12 @@ after `since`, and follows a live instance until its `end` entry.
 
 ```
 /runs/<run>/                    a git repository, written only through webrun-vcs
-  run.json                      { layout, run, process, hash, pinned, owner, status, startedAt, endedAt?, stamp }
-  instances/<instance>/         `root` for the root instance
+  run.json                      { layout, run, process, hash, pinned, owner, status, startedAt, endedAt?, stamp, shared? }
+  instances/<instance>/         `root` for the root instance, `root.1` for its first child
     log/<first stamp>.jsonl
-    snapshot.json               { instance, process, hash, stamp, step, status, machine: { path, event? }, visits, variables }
+    snapshot.json               { instance, process, hash, stamp, step, status, machine: { path, event? }, visits, variables, parent?, item? }
     data/…                      the instance's own files
+  shared/…                      the run's shared data; run.json's `shared` holds each file's version
 /index/runs/<run>.json          the run index: one small file per run
 ```
 
@@ -169,7 +195,10 @@ only the trees on changed paths are rewritten; no index or worktree is written. 
 with the last stamp it covers. Native `git fsck --strict` accepts it.
 
 **Restore and resume.** `history.restore(run, at?)` gives the run at any stamp: the last commit at
-or before it, plus the logged entries after it folded in (writes, variables, steps, end). Replay
+or before it, plus the logged entries after it folded in (writes, variables, steps, end; children
+started since the commit from their `start` entries; shared writes of every instance in stamp
+order). `readShared(path)` and `shared` give the shared data and its versions at the stamp. A child
+waiting its turn is restored `running` with an empty path, and resumes waiting. Replay
 never runs process code, so recorded values (the time, random numbers, later agent outputs and
 answers) come back as they were. `history.resume(run)` continues a stopped run where its history
 ends: the engine rebuilds each instance from its snapshot and restarts the visits of its active

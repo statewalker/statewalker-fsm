@@ -32,8 +32,9 @@ describe("buildLibrary", () => {
       name: "Review",
       version: 1,
       description: "Review a document.",
-      spawns: ["Check"],
     });
+    // The closure is pinned at build: a parent names each child with its definition hash.
+    expect(review.manifest.spawns).toEqual({ Check: bundles.get("Check")?.manifest.hash });
     expect(review.manifest.hash).toMatch(/^[0-9a-f]{64}$/);
     expect(Object.keys(review.manifest.inputs)).toEqual([
       "handlers/actions/draft.ts",
@@ -50,6 +51,22 @@ describe("buildLibrary", () => {
       Draft: "Write the draft about {{doc}}.\n",
     });
     expect(review.module).not.toMatch(/\bimport\b/);
+  });
+
+  it("a child's change gives its parent a new hash", async () => {
+    const before = await build(validLibrary());
+    const after = await build(
+      withFile(
+        validLibrary(),
+        "Check/triggers/run.ts",
+        `${validLibrary()["Check/triggers/run.ts"]}// changed\n`,
+      ),
+    );
+    expect(after.get("Check")?.manifest.hash).not.toBe(before.get("Check")?.manifest.hash);
+    expect(after.get("Review")?.manifest.hash).not.toBe(before.get("Review")?.manifest.hash);
+    expect(after.get("Review")?.manifest.spawns).toEqual({
+      Check: after.get("Check")?.manifest.hash,
+    });
   });
 
   it("the module exports the triggers, the handlers by layer and the scripted stand-ins", async () => {
