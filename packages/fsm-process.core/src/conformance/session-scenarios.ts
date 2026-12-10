@@ -2,6 +2,7 @@
 // state, watches, history window), never shown to other debuggers. Moving the cursor restores the
 // run at it, read-only, and fires nothing; History gives the entries in the window, Timeline the
 // visits and their durations (statewalker/statewalker-root#662).
+import { connectEngineApi, serveEngineApi } from "../adapters/wire/index.ts";
 import type { Actor } from "../core/index.ts";
 import type { DebugSessionView, EngineApi } from "../debug/index.ts";
 import type { StepEntry } from "../history/index.ts";
@@ -347,6 +348,53 @@ export const sessionScenarios: Scenario[] = [
         done.visits.length === 7 && done.visits.every((v) => v.end !== undefined),
         `once the run ended, every visit has ended: ${json(done)}`,
       );
+    },
+  },
+  {
+    name: "Debug session over webrun-rpc: each connection's actor has its own sessions",
+    async run(host) {
+      const policy = grantsPolicy({ alice: ["*"], bob: ["run.read", "run.debug"] });
+      const { api, bundles } = await apiSetup(host, loopLibrary(), policy);
+      await api.publish(alice, bundles);
+      await api.start(alice, { process: "Loop", runId: "r1" });
+      await ended(api, "r1");
+      const connect = (actor: Actor) => {
+        const { port1, port2 } = new MessageChannel();
+        const stop = serveEngineApi(port2, api, actor);
+        return {
+          client: connectEngineApi(port1),
+          close: () => {
+            stop();
+            port1.close();
+            port2.close();
+          },
+        };
+      };
+      const asAlice = connect(alice);
+      const asBob = connect(bob);
+      try {
+        const steps = await stepsOf(api, "r1");
+        const mine = await asAlice.client.attach("r1", {
+          cursor: steps[1].stamp,
+          watches: ["variables.n"],
+        });
+        check(mine.watches[0].values[0].value === 1, `alice's watch: ${json(mine.watches)}`);
+        await refused(asBob.client.session(mine.id), "UnknownSessionError");
+        const page = await asAlice.client.historyWindow(mine.id);
+        const timeline = await asAlice.client.timeline(mine.id);
+        check(
+          page.entries.length > 0 && timeline.visits.some((v) => v.state === "Count"),
+          `the window and the timeline cross the wire: ${json({ page, timeline })}`,
+        );
+        await refused(asBob.client.restartFrom("r1", { at: steps[1].stamp }), "AccessDeniedError");
+        const alt = await asAlice.client.restartFrom("r1", { at: steps[1].stamp, runId: "r2" });
+        check(alt.alternativeOf?.run === "r1", `restarted over the wire: ${json(alt)}`);
+        await ended(api, "r2");
+        await asAlice.client.detach(mine.id);
+      } finally {
+        asAlice.close();
+        asBob.close();
+      }
     },
   },
 ];
