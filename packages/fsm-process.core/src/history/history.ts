@@ -1046,7 +1046,6 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         snapshot.status = entry.status;
         snapshot.machine = { ...snapshot.machine, path: [] };
         delete snapshot.stateData;
-        delete snapshot.agentCalls;
         delete snapshot.triggers;
         // Failed cleanups stay visible after the end; nothing else is left.
         dropEndedCleanups(snapshot);
@@ -1091,17 +1090,8 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         break;
       }
       case "agent": {
+        // A call's memory is its job record (statewalker-root#696), not the snapshot.
         applyVariableChanges(snapshot.variables, entry.variables);
-        const marks = (snapshot.agentCalls ?? []).filter(
-          (m) => m.state !== entry.state || m.visit !== entry.visit,
-        );
-        marks.push({
-          state: entry.state,
-          visit: entry.visit,
-          calls: entry.call,
-          ...(entry.error ? { failure: entry.error } : {}),
-        });
-        snapshot.agentCalls = marks;
         break;
       }
       case "show": {
@@ -1156,19 +1146,12 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     }
   }
 
-  /** After a step: the reasons of the states it left, and the agent calls of ended visits gone. */
+  /** After a step: the reasons of the states it left. */
   function foldReasons(snapshot: SnapshotRecord, entry: StepEntry) {
     const reasons = { ...snapshot.reasons };
     exitReasons(reasons, entry, snapshot.visits);
     if (Object.keys(reasons).length) snapshot.reasons = reasons;
     else delete snapshot.reasons;
-    if (!snapshot.agentCalls) return;
-    const path = new Set(snapshot.machine.path);
-    const kept = snapshot.agentCalls.filter(
-      (m) => path.has(m.state) && snapshot.visits[m.state] === m.visit,
-    );
-    if (kept.length) snapshot.agentCalls = kept;
-    else delete snapshot.agentCalls;
   }
 
   function findData(snapshot: SnapshotRecord, state: string, key: string) {

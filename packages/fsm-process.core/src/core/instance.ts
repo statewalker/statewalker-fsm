@@ -17,9 +17,9 @@ import {
   parseDuration,
   parseKey,
 } from "../definitions/index.ts";
+import { AGENT_JOB, type AgentOutcome, agentExecutor, agentJobKey } from "./agent-jobs.ts";
 import {
   type AgentBinding,
-  type AgentCallMark,
   type AgentCallRecord,
   type AgentStates,
   exitReasons,
@@ -56,7 +56,7 @@ import type { FormChangeKind } from "./forms.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
 import { checkJobKey, type JobRecord, type JobRequest } from "./job-records.ts";
 import { type JobExecutor, Jobs, type JobView } from "./jobs.ts";
-import { dataFolder } from "./layout.ts";
+import { dataFolder, jobStagingFolder } from "./layout.ts";
 import {
   type OutputDigests,
   type OutputsBaseline,
@@ -189,8 +189,6 @@ export type InstanceState = {
   triggers?: TriggerRecord[];
   /** The cancel it received: it ends `cancelled` (unless it fails). */
   cancel?: CancelRecord;
-  /** The agent calls of the active visits (absent when there is none). */
-  agentCalls?: AgentCallMark[];
   /** The cleanups the active visits recorded (`ctx.onExit`; absent when none): exit-records.ts. */
   cleanups?: CleanupRecord[];
   /**
@@ -384,8 +382,6 @@ export class Instance {
   private readonly chains = new WeakMap<FsmState, ProcessState[]>();
   private readonly visits = new Map<FsmState, Visit>();
   private readonly counts = new Map<string, number>();
-  /** The agent calls of the active visits, by `<state>\u0000<visit>`. */
-  private readonly agentCalls = new Map<string, AgentCallMark>();
   /** The outputs baselines a resume restored, by `<state>\u0000<visit>`, until their visit reads them. */
   private readonly baselines = new Map<string, OutputDigests>();
   /** Why each state was last left, when with a reason. */
@@ -521,7 +517,6 @@ export class Instance {
   state(): InstanceState {
     const stateData = this.data.list();
     const triggers = this.ended ? undefined : storedRecords(this.activeRecords());
-    const agentCalls = [...this.agentCalls.values()].map((m) => ({ ...m }));
     const over = this.endStatus !== undefined;
     const cleanups = storedCleanups(this.cleanups);
     const transition = !over && this.transition ? copyTransition(this.transition) : undefined;
@@ -543,7 +538,6 @@ export class Instance {
       ...(stateData.length ? { stateData } : {}),
       ...(triggers ? { triggers } : {}),
       ...(this.cancelRecord ? { cancel: structuredClone(this.cancelRecord) } : {}),
-      ...(agentCalls.length ? { agentCalls } : {}),
       ...(cleanups ? { cleanups } : {}),
       ...(transition ? { transition } : {}),
       ...(Object.keys(reasons).length ? { reasons } : {}),
@@ -578,9 +572,6 @@ export class Instance {
     if (state.cancel) {
       this.cancelRecord = structuredClone(state.cancel);
       this.graceUntil = state.cancel.graceUntil;
-    }
-    for (const mark of state.agentCalls ?? []) {
-      this.agentCalls.set(callKey(mark.state, mark.visit), { ...mark });
     }
     Object.assign(this.reasons, state.reasons);
     for (const b of state.outputs ?? []) {
@@ -1209,7 +1200,6 @@ export class Instance {
     this.options.onTimers?.();
     visit.controller.abort();
     this.options.onVisitEnd?.({ state: visit.info.key, visit: visit.number });
-    this.agentCalls.delete(callKey(visit.info.key, visit.number));
     // Its pending jobs are cancelled: their executors aborted, late outcomes dropped.
     await this.jobTable?.cancelVisit(visit.info.key, visit.number);
     await this.data.end(visit.info.key, visit.number);
@@ -1463,7 +1453,10 @@ export class Instance {
       files: this.options.files,
       run: this.options.run,
       instance: this.id,
-      executors: this.options.executors ?? {},
+      executors: {
+        ...this.options.executors,
+        ...(this.options.agents ? { [AGENT_JOB]: this.agentExecutor() } : {}),
+      },
       now: () => this.options.now(),
       onChange: (key) => this.changed([jobKey(key)]),
       onRecord: (record) => this.options.onJob?.(record),
@@ -1816,7 +1809,7 @@ export class Instance {
       return this.fail(visit, "error", `a handler failed: ${(error as Error)?.message ?? error}`);
     }
     if (agentState && visit.active) {
-      const { failure, replayed } = await this.runAgent(visit, ctx);
+      const { failure, replayed } = await this.runAgent(visit);
       if (failure) return this.fail(visit, "agent", failure);
       if (replayed) visit.outputsOnEntry = undefined;
     }
@@ -1828,48 +1821,83 @@ export class Instance {
     await this.evaluate(visit);
   }
 
-  /** Does an agent state's work through the hook; returns why it failed, if it did. */
-  private async runAgent(
-    visit: Visit,
-    ctx: StateContext,
-  ): Promise<{ failure?: string; replayed?: boolean }> {
-    const agents = this.options.agents as AgentStates;
-    const key = callKey(visit.info.key, visit.number);
-    const recorded = this.agentCalls.get(key);
-    try {
-      const result = await agents.run({
-        run: this.options.run,
-        instance: this.id,
-        process: this.options.process,
-        ctx,
-        signal: visit.controller.signal,
-        ...(this.options.binding ? { binding: this.options.binding } : {}),
-        store: this.options.files,
-        folder: dataFolder(this.options.run, this.id),
-        ...(recorded ? { recorded: { ...recorded } } : {}),
-        wrote: async (path, content) => {
-          await this.options.onWrite(dataPath(path), content);
-          this.written([fileKey(dataPath(path))]);
-        },
-        ask: async (request) => {
-          if (!visit.active) throw new Error(`${visit.info.key} exited`);
-          return this.data.ask(visit.info.key, visit.number, structuredClone(request));
-        },
-        record: async (call) => {
-          if (!visit.active) return;
-          this.agentCalls.set(key, {
-            state: visit.info.key,
-            visit: visit.number,
-            calls: call.call,
-            ...(call.error ? { failure: call.error } : {}),
-          });
-          await this.options.onAgentCall?.(visit.info.key, visit.number, structuredClone(call));
-        },
-      });
-      return result ?? {};
-    } catch (error) {
-      return { failure: `the agent state failed: ${(error as Error)?.message ?? error}` };
+  /**
+   * Does an agent state's work as its visit's agent job (agent-jobs.ts): started once, awaited,
+   * then its outcome applied (files and variables made so, the call recorded once). Returns why
+   * the visit fails, if it does; `replayed` when the call ended before this run of the visit.
+   */
+  private async runAgent(visit: Visit): Promise<{ failure?: string; replayed?: boolean }> {
+    const jobs = this.jobTable as Jobs;
+    const key = agentJobKey(visit.info.key, visit.number);
+    const before = jobs.get(key);
+    const by = { state: visit.info.key, visit: visit.number };
+    if (!before || before.status === "cancelled") {
+      jobs.job(key, { kind: AGENT_JOB, input: { ...by } }, by);
     }
+    const view = await jobs.whenEnded(key);
+    if (!visit.active || !view || view.status === "cancelled") return {};
+    if (view.status !== "done") {
+      return { failure: `the agent state failed: ${view.error ?? view.status}` };
+    }
+    const outcome = view.outcome as AgentOutcome;
+    // Made so on every run of the visit: its variables, then the files that differ.
+    if (outcome.call?.outputs && !outcome.failure) {
+      Object.assign(this.options.variables, structuredClone(outcome.call.outputs));
+    }
+    for (const { path, content } of outcome.files) {
+      const now = await this.files.read(path);
+      if (content === null ? now === undefined : now === content) continue;
+      if (content === null) await this.files.remove(path);
+      else await this.files.write(path, content);
+    }
+    this.variablesChanged();
+    if (outcome.call && !jobs.record(key)?.applied && visit.active) {
+      await this.options.onAgentCall?.(visit.info.key, visit.number, structuredClone(outcome.call));
+      await jobs.markApplied(key);
+    }
+    return {
+      ...(outcome.failure ? { failure: outcome.failure } : {}),
+      ...(before?.status === "done" ? { replayed: true } : {}),
+    };
+  }
+
+  /** The agent executor of this instance: the live visit's call, its writes staged. */
+  private agentExecutor(): JobExecutor {
+    const base = dataFolder(this.options.run, this.id);
+    return agentExecutor({
+      hook: this.options.agents as AgentStates,
+      files: this.options.files,
+      base,
+      staging: (key) => jobStagingFolder(this.options.run, this.id, key),
+      visitFor: (by, store, signal, report) => {
+        const visit = [...this.visits.values()].find(
+          (v) => v.active && v.info.key === by.state && v.number === by.visit,
+        );
+        if (!visit) return undefined;
+        const live = this.context(visit);
+        const files = instanceFiles(store, base, async () => {});
+        const ctx: StateContext = {
+          ...live,
+          files,
+          variables: structuredClone(this.options.variables),
+        };
+        return {
+          signal: AbortSignal.any([visit.controller.signal, signal]),
+          run: this.options.run,
+          instance: this.id,
+          process: this.options.process,
+          ctx,
+          ...(this.options.binding ? { binding: this.options.binding } : {}),
+          store,
+          folder: base,
+          ...report,
+          ask: async (request) => {
+            if (!visit.active) throw new Error(`${visit.info.key} exited`);
+            return this.data.ask(visit.info.key, visit.number, structuredClone(request));
+          },
+        };
+      },
+    });
   }
 
   private async missingInputs(inputs: DataSpecs | undefined): Promise<string[]> {

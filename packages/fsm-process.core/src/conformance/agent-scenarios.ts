@@ -144,6 +144,7 @@ async function eventually(condition: () => boolean, what: string) {
 export const agentScenarios: Scenario[] = [
   {
     name: "agents: without an adapter, an agent state fails at its start with a reason",
+    replay: true,
     async run(host) {
       const { s, run } = await start(host, undefined);
       const end = await run.finished;
@@ -163,6 +164,7 @@ export const agentScenarios: Scenario[] = [
   },
   {
     name: "agents: scripted stand-ins run a process; the call is recorded and the files committed",
+    replay: true,
     async run(host) {
       const calls: AgentCall[] = [];
       const adapter = scriptedAdapter({ standIns: happy });
@@ -237,6 +239,7 @@ export const agentScenarios: Scenario[] = [
   },
   {
     name: "agents: only declared outputs are kept; other variables and file changes are not",
+    replay: true,
     async run(host) {
       const { s, run } = await start(host, {
         adapters: {
@@ -270,6 +273,7 @@ export const agentScenarios: Scenario[] = [
   },
   {
     name: "agents: an adapter error or a missing output is a failed step check, with no retry",
+    replay: true,
     async run(host) {
       for (const [standIn, expected] of [
         [
@@ -306,8 +310,8 @@ export const agentScenarios: Scenario[] = [
   },
   {
     name: "agents: the previous rejection reason goes into the next prompt",
+    replay: true,
     async run(host) {
-      let reviews = 0;
       const { s, run } = await start(host, {
         adapters: {
           scripted: scriptedAdapter({
@@ -316,7 +320,10 @@ export const agentScenarios: Scenario[] = [
                 await write(call, "/draft.md", `# Tides ${call.source.visit}\n`);
                 return { outputs: { title: `Tides ${call.source.visit}` } };
               },
-              Review: () => ({ outputs: { verdict: ++reviews === 1 ? "too short" : "ok" } }),
+              // A function of its call (the replay mode calls it again in copies of the run).
+              Review: (call) => ({
+                outputs: { verdict: call.source.visit === 1 ? "too short" : "ok" },
+              }),
             },
           }),
         },
@@ -333,6 +340,8 @@ export const agentScenarios: Scenario[] = [
   },
   {
     name: "agents: each call gets its tool set; ask publishes an input request, read_data reads",
+    // Not in the replay mode: its call waits for a person mid-call, and a reload there finds the
+    // call interrupted, which fails it (an agent call is not idempotent: recovery `fail`).
     async run(host) {
       const seen: AgentCall[] = [];
       const results: unknown[] = [];
@@ -346,7 +355,7 @@ export const agentScenarios: Scenario[] = [
                 const tool = (name: string) => call.tools.find((t) => t.name === name);
                 const data = await tool("read_data")?.run({}, { signal });
                 yield { type: "tool", name: "read_data", output: data };
-                results.push(data);
+                results.push({ read: data });
                 const asked = await tool("ask")?.run(
                   {
                     message: "Which angle?",
@@ -359,7 +368,7 @@ export const agentScenarios: Scenario[] = [
                   { signal },
                 );
                 yield { type: "tool", name: "ask", output: asked };
-                results.push(asked);
+                results.push({ asked });
                 await write(call, "/draft.md", "# Tides\n");
                 yield { type: "result", outputs: { title: "Tides" } };
               },
@@ -388,24 +397,27 @@ export const agentScenarios: Scenario[] = [
       );
       check(outcome?.accepted, `the answer is accepted: ${json(outcome)}`);
       await run.finished;
+      // By state and kind: the replay mode calls the agents again in copies of the run.
+      const draftCall = seen.find((c) => c.source.state === "Draft") as AgentCall;
+      const reviewCall = seen.find((c) => c.source.state === "Review") as AgentCall;
       check(
-        json(seen[0].tools.map((t) => t.name)) === json(["ask", "read_data"]) &&
-          json(seen[0].ownTools) === json(["web_search"]),
-        `Draft gets its tool set: ${json(seen[0].tools.map((t) => t.name))} ${json(seen[0].ownTools)}`,
+        json(draftCall.tools.map((t) => t.name)) === json(["ask", "read_data"]) &&
+          json(draftCall.ownTools) === json(["web_search"]),
+        `Draft gets its tool set: ${json(draftCall.tools.map((t) => t.name))} ${json(draftCall.ownTools)}`,
       );
       check(
-        seen[1].tools.length === 0 && seen[1].ownTools.length === 0,
+        reviewCall.tools.length === 0 && reviewCall.ownTools.length === 0,
         "Review lists no tools, and gets none",
       );
+      const read = (results.find((r) => "read" in (r as object)) as { read: unknown }).read;
+      const asked = (results.find((r) => "asked" in (r as object)) as { asked: unknown }).asked;
       check(
-        json(results[0]) ===
-          json({ state: "Draft", visit: 1, variables: { topic: "tides" }, files: [] }),
-        `read_data reads the run data: ${json(results[0])}`,
+        json(read) === json({ state: "Draft", visit: 1, variables: { topic: "tides" }, files: [] }),
+        `read_data reads the run data: ${json(read)}`,
       );
       check(
-        json(results[1]) ===
-          json({ action: "accept", value: { angle: "the moon" }, answeredBy: user }),
-        `ask returns the answer: ${json(results[1])}`,
+        json(asked) === json({ action: "accept", value: { angle: "the moon" }, answeredBy: user }),
+        `ask returns the answer: ${json(asked)}`,
       );
       const entries = await readEntries(s.history, "r1");
       check(
@@ -421,6 +433,7 @@ export const agentScenarios: Scenario[] = [
   },
   {
     name: "agents: hosts register adapters by name; a run binds a default and overrides",
+    replay: true,
     async run(host) {
       const adapters = {
         a: scriptedAdapter({ standIns: happy }),
@@ -458,6 +471,7 @@ export const agentScenarios: Scenario[] = [
   },
   {
     name: "agents: replay never calls an agent; a resumed run does not call a recorded visit",
+    replay: true,
     async run(host) {
       let calls = 0;
       const standIns: Record<string, StandIn> = {
@@ -479,12 +493,14 @@ export const agentScenarios: Scenario[] = [
       // Hold the gate: Draft's call is done, its step is not committed.
       run.control.hold();
       await eventually(() => run.control.held.length === 1, "Draft's proposal");
-      check(calls === 1, "Draft is called once");
+      // The replay mode calls it again in copies of the run: counted only without it.
+      const once = () => host.replay !== undefined || calls === 1;
+      check(once(), "Draft is called once");
       // Restore at every stamp: no agent is called.
       const all: HistoryEntry[] = [];
       for await (const e of s.history.entries("r1", "root")) all.push(e);
       for (const e of all) await s.history.restore("r1", e.stamp);
-      check(calls === 1, "restoring calls no agent");
+      check(once(), "restoring calls no agent");
       const state = await s.history.restore("r1");
       check(
         state.instances[0].variables.title === "Tides" &&
@@ -496,7 +512,7 @@ export const agentScenarios: Scenario[] = [
       const resumed = await other.history.resume("r1");
       const end = await resumed.finished;
       check(end.event === "approved", `the resumed run ends approved: ${json(end)}`);
-      check(calls === 1, `Draft is not called again: ${calls}`);
+      check(once(), `Draft is not called again: ${calls}`);
     },
   },
   {
@@ -667,6 +683,7 @@ agentScenarios.push(
   },
   {
     name: "agents: a call past the agent's timeout is a failed step check",
+    replay: true,
     async run(host) {
       const agents = createAgents({
         adapters: {

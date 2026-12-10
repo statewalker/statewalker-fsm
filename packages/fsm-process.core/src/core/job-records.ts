@@ -62,6 +62,11 @@ export type JobRecord = {
   handle?: unknown;
   outcome?: unknown;
   error?: string;
+  /**
+   * True once the engine applied the outcome where it goes (an agent call's files and variables,
+   * written and recorded in history): applying again after a reload records nothing new.
+   */
+  applied?: boolean;
   /** The digests of earlier generations under this key (a new input superseded them). */
   superseded?: string[];
 };

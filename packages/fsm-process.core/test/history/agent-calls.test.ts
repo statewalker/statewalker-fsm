@@ -44,7 +44,6 @@ function hook(seen: AgentVisit[]): AgentStates {
   return {
     async run(visit) {
       seen.push(visit);
-      if (visit.recorded) return;
       visit.ctx.variables.title = `Draft ${visit.ctx.visit}`;
       await visit.ctx.files.write("draft.md", `# Draft ${visit.ctx.visit}\n`);
       await visit.record({
@@ -122,7 +121,6 @@ describe("agent calls in history", () => {
     const state = await history.restore("r1", last?.stamp);
     expect(state.instances[0]).toMatchObject({
       variables: { title: "Draft 2" },
-      agentCalls: [{ state: "Draft", visit: 2, calls: 1 }],
       reasons: { Draft: "too short" },
     });
     expect(await state.read("root", "draft.md")).toBe("# Draft 2\n");
@@ -141,10 +139,13 @@ describe("agent calls in history", () => {
     // Another engine, with its own history, resumes the run from the run store.
     env.make();
     const resumed = await env.history().resume("r1");
-    await until(() => seen.length === 3);
-    expect(seen[2].recorded).toEqual({ state: "Draft", visit: 2, calls: 1 });
-    expect(seen[2].binding).toEqual({ default: "hand", states: { Draft: "other" } });
-    expect(seen[2].ctx.previousReason).toBe("too short");
+    // The resumed visit gets its agent job's outcome: the hook is not called again.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(seen).toHaveLength(2);
+    expect((await env.history().record("r1"))?.agents).toEqual({
+      default: "hand",
+      states: { Draft: "other" },
+    });
     await resumed.control.force("drafted", { actor: user });
     expect(await resumed.finished).toEqual({ status: "completed", event: "drafted" });
   });

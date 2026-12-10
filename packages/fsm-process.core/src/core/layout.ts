@@ -7,6 +7,7 @@
 //       snapshot.json                  the instance at the run's last checkpoint (commit, in git)
 //       data/                          its own files
 //       jobs/<key>.json                one record per recorded job (job-records.ts)
+//       jobs/<key>.files/              the files a job stages until its outcome is applied
 //     shared/                          the run's shared data
 //   /index/runs/<run>.json             the run index: one small file per run
 //
@@ -120,6 +121,10 @@ export const jobFileName = (key: string) => `${key}.json`;
 /** The job key of a record's file name; undefined when it is not one. */
 export const jobKeyOfFile = (name: string): string | undefined =>
   name.endsWith(".json") ? name.slice(0, -".json".length) : undefined;
+
+/** Where a job stages the files it writes until its outcome is applied (an agent call's). */
+export const jobStagingFolder = (run: string, instance: string, key: string) =>
+  `${jobsFolder(run, instance)}/${key}.files`;
 
 /** A job's record, relative to its run folder. */
 export const jobPath = (instance: string, key: string) =>

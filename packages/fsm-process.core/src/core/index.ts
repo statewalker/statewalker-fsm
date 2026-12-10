@@ -140,6 +140,7 @@ export {
   spawnExecutor,
   spawnJob,
 } from "./spawn-jobs.ts";
+export { type StagedChange, type StagedFiles, stagedFiles } from "./staged-files.ts";
 export { createStamper, isStamp, stampTime } from "./stamps.ts";
 export { TIMED_OUT, type Timer } from "./timers.ts";
 export {

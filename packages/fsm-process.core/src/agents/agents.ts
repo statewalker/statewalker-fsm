@@ -232,9 +232,6 @@ export function createAgents(options: AgentsOptions): AgentStates {
       return problems.length ? problems.join("; ") : undefined;
     },
     async run(visit) {
-      if (visit.recorded) {
-        return visit.recorded.failure ? { failure: visit.recorded.failure } : { replayed: true };
-      }
       const { ctx, process } = visit;
       const exited = visit.signal;
       const state = ctx.state;
