@@ -16,6 +16,7 @@ import { breakpointScenarios } from "./breakpoint-scenarios.ts";
 import { changeScenarios } from "./change-scenarios.ts";
 import { checkpointScenarios } from "./checkpoint-scenarios.ts";
 import { controlScenarios } from "./control-scenarios.ts";
+import { debugStateScenarios } from "./debug-state-scenarios.ts";
 import { engineScenarios } from "./engine-scenarios.ts";
 import { explorerScenarios } from "./explorer-scenarios.ts";
 import { filesScenarios } from "./files-scenarios.ts";
@@ -148,6 +149,7 @@ export const scenarios: Scenario[] = [
   ...breakpointScenarios,
   ...changeScenarios,
   ...sessionScenarios,
+  ...debugStateScenarios,
   ...alternativeScenarios,
   ...explorerScenarios,
   ...replayScenarios,

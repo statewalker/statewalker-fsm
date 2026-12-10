@@ -170,6 +170,23 @@ export class RunBreakpoints {
     return this.list();
   }
 
+  /**
+   * Sets breakpoints as they were stored, with their hits and last errors; new ids given later
+   * never take one of theirs.
+   */
+  restore(states: BreakpointState[]): BreakpointState[] {
+    this.set(states.map(({ hits: _, error: __, ...breakpoint }) => breakpoint));
+    this.armed.forEach((a, i) => {
+      a.state.hits = states[i].hits;
+      if (states[i].error !== undefined) a.state.error = states[i].error;
+    });
+    for (const { id } of states) {
+      const n = /^bp(\d+)$/.exec(id)?.[1];
+      if (n !== undefined) this.seq = Math.max(this.seq, Number(n));
+    }
+    return this.list();
+  }
+
   /** Before a proposal commits: an event breakpoint it hits, as a stop. */
   checkProposal(
     instance: string,
@@ -192,6 +209,7 @@ export class RunBreakpoints {
       hit && {
         reason: "breakpoint",
         breakpoint: hit.id,
+        event: proposal.event,
         description: `${instance}: ${proposal.event}`,
       }
     );

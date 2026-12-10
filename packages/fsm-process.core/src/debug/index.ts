@@ -3,6 +3,7 @@
 
 export * from "./breakpoints.ts";
 export * from "./cel.ts";
+export * from "./debug-store.ts";
 export * from "./debug-views.ts";
 export * from "./engine-api.ts";
 export * from "./recorded-calls.ts";
