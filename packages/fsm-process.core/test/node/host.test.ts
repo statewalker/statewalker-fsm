@@ -1,4 +1,5 @@
 // The Node host: a home folder with the run store, the published bundles and the run leases.
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -60,6 +61,15 @@ describe("createNodeHost", { timeout: 20_000 }, () => {
     const run = await h.start("Expense", { runId: "r1" });
     expect(await run.settle({ idle: 100 })).toBe("waiting");
     expect(run.openRequests().map((r) => r.key)).toEqual(["details"]);
+  });
+
+  it("keeps no reflog in its run repositories (decision 16)", async () => {
+    const dir = await home();
+    const { h } = await published(dir);
+    const run = await h.start("Expense", { runId: "r1" });
+    await run.settle({ idle: 100 });
+    expect(existsSync(join(dir, "runs", "r1", ".git", "HEAD"))).toBe(true);
+    expect(existsSync(join(dir, "runs", "r1", ".git", "logs"))).toBe(false);
   });
 
   it("answers a request through the A2UI profile and advances to the next one", async () => {
@@ -130,6 +140,24 @@ describe("createNodeHost", { timeout: 20_000 }, () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     expect(run.openRequests().map((r) => r.key)).toEqual(["ok"]);
+  });
+
+  it("opens a stopped run through its engine API, taking the run's lease", async () => {
+    const dir = await home();
+    const { h } = await published(dir);
+    const first = await h.start("Expense", { runId: "r1" });
+    await first.settle({ idle: 100 });
+    const next = await host(dir);
+    // The first host holds the lease: the engine API of the next one cannot open the run.
+    await expect(next.api.open(me, "r1", { paused: true })).rejects.toBeInstanceOf(RunLockedError);
+    await h.close();
+    const opened = await next.api.open(me, "r1", { paused: true });
+    expect(opened).toMatchObject({ run: "r1", live: true, status: "running" });
+    expect(next.runs().map((r) => r.id)).toEqual(["r1"]);
+    expect(next.runs()[0].lease.held).toBe(true);
+    expect((await next.api.control(me, "r1")).status).toBe("paused");
+    const [root] = await next.api.instances(me, "r1");
+    expect(root.machine.path).toEqual(["Expense", "Collect"]);
   });
 
   it("hosts an alternative made through its engine API, under its own lease", async () => {

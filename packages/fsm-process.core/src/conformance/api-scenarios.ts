@@ -12,6 +12,7 @@ import {
   type Engine,
   filesProcessLibrary,
   manualClock,
+  type RunStore,
 } from "../core/index.ts";
 import { createEngineApi, type EngineApi, type EngineApiEvent } from "../debug/index.ts";
 import { buildLibrary, type ProcessBundle } from "../definitions/index.ts";
@@ -19,6 +20,7 @@ import { createHistory, type History } from "../history/index.ts";
 import { stepsLibrary } from "./control-scenarios.ts";
 import { linearLibrary } from "./engine-scenarios.ts";
 import type { Scenario, ScenarioHost } from "./index.ts";
+import { fanLibrary } from "./spawn-scenarios.ts";
 import { check, json } from "./util.ts";
 
 const START = Date.UTC(2026, 0, 1);
@@ -40,6 +42,7 @@ export function grantsPolicy(grants: Record<string, Array<Act | "*">>): AccessPo
 export type ApiSetup = {
   api: EngineApi;
   engine: Engine;
+  runStore: RunStore;
   history: History;
   bundles: ProcessBundle[];
   clock: ReturnType<typeof manualClock>;
@@ -52,15 +55,19 @@ export async function apiSetup(
   host: ScenarioHost,
   files: Record<string, string>,
   policy: AccessPolicy = grantsPolicy({ alice: ["*"] }),
-  options: { agents?: (history: History) => AgentStates } = {},
+  options: {
+    agents?: (history: History) => AgentStates;
+    /** The run store (another host's, to take its runs over); the host's new one when absent. */
+    runStore?: RunStore;
+  } = {},
 ): Promise<ApiSetup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
   check(built.valid, `the library must build: ${json(built.issues)}`);
-  const runStore = await host.runStore();
+  const runStore = options.runStore ?? (await host.runStore());
   const clock = manualClock(START);
   const library = filesProcessLibrary(runStore.files);
   const audit = { refused: [] as AuditRecord[], accepted: [] as AuditRecord[] };
-  const history = createHistory(runStore, { vcs: webrunVcs() });
+  const history = createHistory(runStore, { vcs: webrunVcs({ reflog: false }) });
   const engine = createEngine({
     runStore,
     clock,
@@ -76,7 +83,7 @@ export async function apiSetup(
     ...(options.agents ? { agents: options.agents(history) } : {}),
   });
   const api = createEngineApi({ engine, history, library });
-  return { api, engine, history, bundles: built.bundles, clock, audit };
+  return { api, engine, runStore, history, bundles: built.bundles, clock, audit };
 }
 
 /** Waits (macrotask turns) until `ready()` holds. */
@@ -435,6 +442,81 @@ export const apiScenarios: Scenario[] = [
       await until(() => events.some((e) => e.type === "control"), "a Run control event for bob");
       await api.continue(alice, "r1");
       await watching;
+    },
+  },
+  {
+    name: "engine API: open a stopped run, paused, where a host that stopped left it",
+    async run(host) {
+      const policy = grantsPolicy({ alice: ["*"], bob: ["run.read"] });
+      const first = await apiSetup(host, fanLibrary(), policy);
+      await first.api.publish(alice, first.bundles);
+      await first.api.start(alice, {
+        process: "Fan",
+        runId: "r1",
+        paused: true,
+        parameters: { items: ["a", "b"] },
+      });
+      // The run rests: the root spread to its children, whose proposals are held.
+      await first.history.settled("r1");
+      // The first host stops (it advances nothing more); a second one opens the run.
+      const second = await apiSetup(host, fanLibrary(), policy, { runStore: first.runStore });
+      const before = await second.api.run(alice, "r1");
+      check(!before.live && before.status === "running", `not live yet: ${json(before)}`);
+      await refusedWith(second.api.open(bob, "r1", { paused: true }), "AccessDeniedError");
+      check(!second.engine.handle("r1"), "a refused open resumes nothing");
+      const opened = await second.api.open(alice, "r1", { paused: true });
+      check(opened.live && opened.status === "running", `opened: ${json(opened)}`);
+      // statewalker/statewalker-fsm#118, point 3: right after open, every instance has its path.
+      const paths = (await second.api.instances(alice, "r1")).map((i) => [
+        i.instance,
+        i.status,
+        i.machine.path,
+      ]);
+      check(
+        json(paths) ===
+          json([
+            ["root", "running", ["Fan", "Spread"]],
+            ["root.1", "running", ["Child", "Work"]],
+            ["root.2", "running", ["Child", "Work"]],
+          ]),
+        `the instances right after open: ${json(paths)}`,
+      );
+      await second.history.settled("r1");
+      const control = await second.api.control(alice, "r1");
+      check(
+        control.status === "paused" && control.held.length > 0,
+        `it is paused, its proposals held: ${json(control)}`,
+      );
+      // Opening it again gives the live run.
+      check((await second.api.open(alice, "r1")).live, "a second open finds it live");
+      await second.api.continue(alice, "r1");
+      await until(async () => (await second.api.run(alice, "r1")).status === "completed", "end");
+      await refusedWith(second.api.open(alice, "r1"), "RangeError");
+    },
+  },
+  {
+    name: "engine API: open resumes a stopped run unpaused through the host's resume",
+    async run(host) {
+      const first = await apiSetup(host, linearLibrary());
+      await first.api.publish(alice, first.bundles);
+      await first.api.start(alice, { process: "Linear", runId: "r1", paused: true });
+      await first.history.settled("r1");
+      const second = await apiSetup(host, linearLibrary(), undefined, {
+        runStore: first.runStore,
+      });
+      const hosted: string[] = [];
+      const api = createEngineApi({
+        engine: second.engine,
+        history: second.history,
+        resume: async (actor, run, { paused, prepare }) => {
+          hosted.push(`${actor.id}:${run}:${paused === true}`);
+          await prepare();
+          return second.history.resume(run, { paused: paused === true });
+        },
+      });
+      await api.open(alice, "r1");
+      check(json(hosted) === json(["alice:r1:false"]), `the host's resume: ${json(hosted)}`);
+      await until(async () => (await api.run(alice, "r1")).status === "completed", "the end");
     },
   },
 ];

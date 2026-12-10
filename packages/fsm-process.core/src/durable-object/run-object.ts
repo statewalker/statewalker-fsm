@@ -119,7 +119,7 @@ export class RunObject {
     const runStore = mountedRunStore(this.store, { [RUN_INDEX]: this.directory.indexFiles });
     this.clock = alarmClock(ctx.storage);
     this.history = createHistory(runStore, {
-      vcs: webrunVcs(),
+      vcs: webrunVcs({ reflog: false }),
       ...(options.logTimeout !== undefined ? { logTimeout: options.logTimeout } : {}),
     });
     this.views = createStateViews({ surfaces: requestSurfaces });

@@ -102,17 +102,17 @@ describe("the run repository", () => {
     expect(runJson.stamp).toBe(all[all.length - 1].stamp);
   });
 
-  it("commits at start, after a step that followed data writes, and at the end", async () => {
+  it("commits at start and at the end: data writes leave working checkpoints", async () => {
     const { engine, hash, commits, history } = await setup();
     const run = await engine.start({ process: hash, actor: user, runId: "r1" });
     await run.finished;
-    // Visits 1 and 3 of Work write: steps 1 and 3 follow them.
+    // Visits 1 and 3 of Work write; their steps are checkpoints, not commits (decision 13).
     expect(
       await labels(
         history,
         commits.map((c) => c.stamp),
       ),
-    ).toEqual(["start", "step 1", "step 3", "end"]);
+    ).toEqual(["start", "end"]);
   });
 
   it("commits at the next step once the log timeout passed", async () => {
@@ -143,7 +143,7 @@ describe("the run repository", () => {
     for await (const f of runStore.files.list(`${runFolder("r1")}/instances/root/log`)) {
       chunks.push(f.name.replace(/\.jsonl$/, ""));
     }
-    expect(await labels(history, chunks.sort())).toEqual(["start", "step 0", "step 2", "step 4"]);
+    expect(await labels(history, chunks.sort())).toEqual(["start", "step 0"]);
   });
 
   it("refuses a run repository of an unknown layout", async () => {

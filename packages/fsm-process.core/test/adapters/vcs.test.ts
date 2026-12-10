@@ -54,6 +54,40 @@ describe("webrunVcs", () => {
     ]);
   });
 
+  it("keeps no reflog with { reflog: false }, as run repositories do (decision 16)", async () => {
+    const reflogs = async (files: MemFilesApi) => {
+      const out: string[] = [];
+      if (!(await files.exists("/runs/r1/.git/logs"))) return out;
+      for await (const f of files.list("/runs/r1/.git/logs", { recursive: true })) {
+        if (f.kind === "file") out.push(f.path);
+      }
+      return out;
+    };
+    const commitTwice = async (files: MemFilesApi, vcs: ReturnType<typeof webrunVcs>) => {
+      const repo = await vcs.open(files, "/runs/r1");
+      await write(files, "/runs/r1/a.txt", "1");
+      await repo.commit({ paths: ["a.txt"], message: "one", time: T0 });
+      await write(files, "/runs/r1/a.txt", "2");
+      return repo.commit({ paths: ["a.txt"], message: "two", time: T0 + 1000 });
+    };
+    const withReflog = new MemFilesApi();
+    await commitTwice(withReflog, webrunVcs());
+    expect((await reflogs(withReflog)).length).toBeGreaterThan(0);
+
+    const without = new MemFilesApi();
+    const head = await commitTwice(without, webrunVcs({ reflog: false }));
+    expect(await reflogs(without)).toEqual([]);
+    // Reopened (a later host), it still writes none, and the history is whole.
+    const again = await webrunVcs({ reflog: false }).open(without, "/runs/r1");
+    await write(without, "/runs/r1/a.txt", "3");
+    const third = await again.commit({ paths: ["a.txt"], message: "three", time: T0 + 2000 });
+    expect(await reflogs(without)).toEqual([]);
+    const log = [];
+    for await (const c of again.log()) log.push(c.id);
+    expect(log[0]).toBe(third);
+    expect(log[1]).toBe(head);
+  });
+
   it("reopens an existing repository and keeps branches apart", async () => {
     const files = new MemFilesApi();
     const repo = await webrunVcs().open(files, "/runs/r1");

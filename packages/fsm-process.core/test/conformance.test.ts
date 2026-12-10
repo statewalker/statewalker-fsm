@@ -38,19 +38,19 @@ const git = (cwd: string, ...args: string[]) =>
     env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
   });
 
-/** Every history entry's stamp of a run, read from its log chunks on disk, in order. */
-async function historyStamps(runDir: string): Promise<string[]> {
-  const stamps: string[] = [];
+/** Every history entry of a run (its stamp and type), read from its log chunks on disk, in order. */
+async function historyEntries(runDir: string): Promise<Array<{ stamp: string; type: string }>> {
+  const entries: Array<{ stamp: string; type: string }> = [];
   const instances = join(runDir, "instances");
   for (const instance of await readdir(instances)) {
     const logDir = join(instances, instance, "log");
     for (const chunk of (await readdir(logDir)).sort()) {
       for (const line of (await readFile(join(logDir, chunk), "utf8")).split("\n")) {
-        if (line) stamps.push(JSON.parse(line).stamp);
+        if (line) entries.push(JSON.parse(line));
       }
     }
   }
-  return stamps.sort();
+  return entries.sort((a, b) => (a.stamp < b.stamp ? -1 : 1));
 }
 
 describe("conformance suite on the Node adapters, run repositories checked by native git", () => {
@@ -84,14 +84,27 @@ describe("conformance suite on the Node adapters, run repositories checked by na
           // covers, and the newest covers the whole history.
           const subjects = git(dir, "log", "--format=%s", "main").stdout.trim().split("\n");
           const commitStamps = subjects.map((s) => s.split(" ")[0]);
-          const stamps = await historyStamps(dir);
+          const entries = await historyEntries(dir);
+          const stamps = entries.map((e) => e.stamp);
           for (const stamp of commitStamps) expect(stamps, `${run}: ${stamp}`).toContain(stamp);
           expect(commitStamps, `${run}: newest first`).toEqual(
             [...new Set(commitStamps)].sort().reverse(),
           );
-          expect(commitStamps[0], `${run}: the head covers the history`).toBe(
-            stamps[stamps.length - 1],
-          );
+          // An ended run's head covers its history; a running one's last checkpoint (the working
+          // run.json) covers every leaf entry, and is never older than its head.
+          const working = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
+          if (working.status !== "running") {
+            expect(commitStamps[0], `${run}: the head covers the history`).toBe(
+              stamps[stamps.length - 1],
+            );
+          } else {
+            expect(working.stamp >= commitStamps[0], `${run}: the checkpoint is newer`).toBe(true);
+            const steps = entries.filter((e) => e.type === "step").map((e) => e.stamp);
+            expect(
+              steps.filter((stamp) => stamp > working.stamp),
+              `${run}: the last checkpoint covers every leaf entry`,
+            ).toEqual([]);
+          }
         }
       }
       if (/^(engine|history):/.test(scenario.name)) expect(checked).toBeGreaterThan(0);

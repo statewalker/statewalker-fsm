@@ -6,13 +6,18 @@ import wasmURL from "esbuild-wasm/esbuild.wasm?url";
 import { opfsRunStore } from "../../src/adapters/browser/index.ts";
 import { runStoreSuite, scenarios } from "../../src/conformance/index.ts";
 import { esbuildBundler } from "../../src/definitions/index.ts";
+import { bench } from "../checkpoint/bench.ts";
 import { freshDir } from "./opfs-util.ts";
 
 export type WorkerTestRequest = {
-  suite: "run store" | "torn lines" | "scenarios on OPFS";
+  suite: "run store" | "torn lines" | "scenarios on OPFS" | "bench on OPFS";
   dir: string;
+  /** For the bench: the leaf entries of each workload. */
+  steps?: number;
 };
-export type WorkerTestResult = { name: string; error?: string } | { done: true; names: string[] };
+export type WorkerTestResult =
+  | { name: string; error?: string; detail?: unknown }
+  | { done: true; names: string[] };
 
 let esbuildReady: Promise<void> | undefined;
 
@@ -33,6 +38,7 @@ async function tests(request: WorkerTestRequest) {
   if (request.suite === "torn lines") return tornLineTests(request.dir);
   esbuildReady ??= esbuild.initialize({ wasmURL, worker: false });
   await esbuildReady;
+  if (request.suite === "bench on OPFS") return benchTests(request.dir, request.steps ?? 100);
   return scenarios.map((s, i) => ({
     name: s.name,
     run: async () => {
@@ -55,12 +61,39 @@ async function tests(request: WorkerTestRequest) {
   }));
 }
 
+/** The checkpoint bench (test/checkpoint/bench.ts) on OPFS: each test's detail is its result. */
+function benchTests(dir: string, steps: number) {
+  return (["loop", "expense"] as const).map((workload) => ({
+    name: workload,
+    run: async () => {
+      const stores: Array<{ close(): Promise<void> }> = [];
+      try {
+        return await bench(
+          {
+            bundler: esbuildBundler(esbuild),
+            runStore: async () => {
+              const store = await opfsRunStore({ root: await freshDir(`${dir}/${workload}`) });
+              stores.push(store);
+              return store;
+            },
+            now: () => performance.now(),
+          },
+          workload,
+          steps,
+        );
+      } finally {
+        for (const store of stores) await store.close();
+      }
+    },
+  }));
+}
+
 self.onmessage = async (event: MessageEvent<WorkerTestRequest>) => {
-  const list = await tests(event.data);
+  const list: Array<{ name: string; run(): Promise<unknown> }> = await tests(event.data);
   for (const test of list) {
     try {
-      await test.run();
-      self.postMessage({ name: test.name } satisfies WorkerTestResult);
+      const detail = await test.run();
+      self.postMessage({ name: test.name, detail } satisfies WorkerTestResult);
     } catch (error) {
       const e = error as Error;
       self.postMessage({ name: test.name, error: `${e?.stack ?? e}` } satisfies WorkerTestResult);
