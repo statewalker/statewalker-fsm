@@ -3,4 +3,5 @@
 export type * from "./entries.ts";
 export { createHistory, type History } from "./history.ts";
 export { HistoryLog, type LogOptions, type LogWriter, logFolder, type ReadOptions } from "./log.ts";
+export type * from "./repository.ts";
 export { createStamper, isStamp, stampTime } from "./stamps.ts";
