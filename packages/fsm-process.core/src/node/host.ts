@@ -25,7 +25,7 @@ import {
   type RunLock,
   systemClock,
 } from "../core/index.ts";
-import { createEngineApi, type EngineApi } from "../debug/index.ts";
+import { createEngineApi, type EngineApi, resumeWithRunControl } from "../debug/index.ts";
 import type { ProcessBundle } from "../definitions/index.ts";
 import { createHistory, type History } from "../history/index.ts";
 import { createStateViews, REQUEST_PATHS, type StateViews, surfaceIdOf } from "../hitl/index.ts";
@@ -57,7 +57,10 @@ export type NodeHostOptions = {
   limits?: EngineLimits;
   /** A run commit happens at the next step once this many ms passed since the last. */
   logTimeout?: number;
-  /** The scan at start: resume every unfinished run whose lease is free (a long-lived host). */
+  /**
+   * The scan at start: resume every unfinished run whose lease is free (a long-lived host), each
+   * as a debugger left it (`open` without `paused`).
+   */
   resumeRuns?: boolean;
 };
 
@@ -118,7 +121,10 @@ export type NodeHost = {
       paused?: boolean;
     },
   ): Promise<HostedRun>;
-  /** Takes a stopped run's lease and resumes it; `RunLockedError` while another host holds it. */
+  /**
+   * Takes a stopped run's lease and resumes it; `RunLockedError` while another host holds it.
+   * Without `paused`, as a debugger left it: paused when one held it, its breakpoints armed.
+   */
   open(run: string, options?: { paused?: boolean }): Promise<HostedRun>;
   /** The runs this host advances. */
   runs(): HostedRun[];
@@ -336,7 +342,15 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
       if (existing) return existing;
       const lease = await take(run);
       try {
-        return await host(await history.resume(run, { paused: paused === true }), lease);
+        let hostedRun: HostedRun | undefined;
+        await resumeWithRunControl(engine, run, {
+          ...(paused !== undefined ? { paused } : {}),
+          resume: async (hold) => {
+            hostedRun = await host(await history.resume(run, { paused: hold }), lease);
+            return hostedRun.handle;
+          },
+        });
+        return hostedRun as HostedRun;
       } catch (error) {
         await lease.release();
         throw error;

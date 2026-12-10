@@ -42,8 +42,8 @@ import {
   readIndexEntry,
 } from "../history/index.ts";
 import type { Breakpoint, BreakpointState } from "./breakpoints.ts";
-import { debugStore } from "./debug-store.ts";
-import { type RunControlState, SharedRunControl, type StepRequest } from "./run-control.ts";
+import type { RunControlState, SharedRunControl, StepRequest } from "./run-control.ts";
+import { resumeWithRunControl, runControlsOf } from "./run-controls.ts";
 import {
   DebugSessions,
   type DebugSessionView,
@@ -358,47 +358,12 @@ export class RunNotLiveError extends Error {
 export function createEngineApi(options: EngineApiOptions): EngineApi {
   const { engine, history, library } = options;
   const { files } = engine.ports.runStore;
-  const now = () => engine.ports.clock.now();
 
-  /** Run control and Debug sessions, kept beside each run (not in its history). */
-  const debug = debugStore(files);
-
-  /**
-   * One Run control per live run, shared by every caller; dropped when the run ends. Created with
-   * what a debugger left in the debug store (its breakpoints, why it stopped), and kept there.
-   */
-  const controls = new Map<string, Promise<SharedRunControl>>();
-  function controlOf(handle: RunHandle): Promise<SharedRunControl> {
-    let control = controls.get(handle.id);
-    if (!control) {
-      const run = handle.id;
-      control = debug.readControl(run).then((stored) => {
-        const created = new SharedRunControl(handle, {
-          now,
-          bus: engine.bus,
-          ...(stored ? { restored: stored } : {}),
-          keep: (kept) => void debug.writeControl({ run, ...kept }),
-        });
-        const forget = () => {
-          controls.delete(run);
-          created.close();
-        };
-        handle.finished.then(forget, forget);
-        return created;
-      });
-      // A store that failed to read is asked again by the next caller.
-      control.catch(() => {
-        if (controls.get(run) === control) controls.delete(run);
-      });
-      controls.set(run, control);
-    }
-    return control;
-  }
-  /** Run control's state once what changed is stored. */
-  async function stateOf(control: SharedRunControl): Promise<RunControlState> {
-    await debug.flush(control.run);
-    return control.toJSON();
-  }
+  /** Run control (one per live run, shared with every other path) and Debug sessions. */
+  const runControls = runControlsOf(engine);
+  const debug = runControls.store;
+  const controlOf = (handle: RunHandle) => runControls.of(handle);
+  const stateOf = (control: SharedRunControl) => runControls.stateOf(control);
   /** A host's start: it ends in `engine.start`, which checks `process.start` (and audits it). */
   const startHosted = (actor: Actor, request: StartRequest & { hash: string }) =>
     (options.start as NonNullable<EngineApiOptions["start"]>)(actor, request);
@@ -697,19 +662,14 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       if (info.status !== "running") {
         throw new RangeError(`run ${run} has ended (${info.status}): it cannot be opened`);
       }
-      // Without `paused`, as a debugger left it. Stored breakpoints are armed before anything
-      // commits: the run resumes held, and is let go once they are.
-      const stored = await debug.readControl(run);
-      const pause = paused ?? stored?.paused ?? false;
-      const hold = pause || !!stored?.breakpoints.length;
-      const handle = options.resume
-        ? await options.resume(actor, run, { paused: hold, prepare: async () => {} })
-        : await history.resume(run, { paused: hold });
-      if (hold && engine.handle(run)) {
-        const control = await controlOf(handle);
-        if (!pause) control.continue();
-        await stateOf(control);
-      }
+      // Without `paused`, as a debugger left it (resumeWithRunControl).
+      await resumeWithRunControl(engine, run, {
+        ...(paused !== undefined ? { paused } : {}),
+        resume: (hold) =>
+          options.resume
+            ? options.resume(actor, run, { paused: hold, prepare: async () => {} })
+            : history.resume(run, { paused: hold }),
+      });
       return infoOf(run);
     },
     async history(actor, run, query = {}) {
