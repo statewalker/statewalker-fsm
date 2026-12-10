@@ -1,0 +1,343 @@
+// Recorded jobs (statewalker-root#696, decisions 7–9 of #687): the job-record owner module and an
+// instance's job table, without the engine.
+import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { describe, expect, it } from "vitest";
+import {
+  DEFERRED,
+  decodeJobRecord,
+  encodeJobRecord,
+  type JobExecutor,
+  type JobRequest,
+  Jobs,
+  jobDigest,
+  jobStore,
+  parseRunPath,
+  type RunFiles,
+  runFolder,
+} from "../../src/core/index.ts";
+
+const memFiles = () => new MemFilesApi() as unknown as RunFiles;
+
+/** An effect the test holds: every call is counted and waits until released. */
+function held<T>(result: (input: Record<string, unknown>) => T) {
+  const calls: Record<string, unknown>[] = [];
+  const signals: AbortSignal[] = [];
+  let release: () => void = () => {};
+  let gate = new Promise<void>((r) => {
+    release = r;
+  });
+  return {
+    calls,
+    signals,
+    release: () => release(),
+    open() {
+      gate = Promise.resolve();
+      release();
+    },
+    executor(extra: Partial<JobExecutor> = {}): JobExecutor {
+      return {
+        ...extra,
+        run: async (record, ctx) => {
+          calls.push(record.input);
+          signals.push(ctx.signal);
+          await gate;
+          return result(record.input);
+        },
+      };
+    },
+  };
+}
+
+const by = { state: "Send", visit: 1 };
+const notify = (to = "ann", extra: Partial<JobRequest> = {}): JobRequest => ({
+  kind: "notify",
+  input: { to, message: "hello" },
+  ...extra,
+});
+
+async function table(
+  files: RunFiles,
+  executors: Record<string, JobExecutor>,
+  changes: string[] = [],
+) {
+  return Jobs.load({
+    files,
+    run: "r1",
+    instance: "root",
+    executors,
+    now: () => 1000,
+    onChange: (key) => changes.push(key),
+  });
+}
+
+describe("job records", () => {
+  it("live at instances/<instance>/jobs/<key>.json, versioned, behind their owner", async () => {
+    const files = memFiles();
+    const effect = held(() => "sent");
+    effect.open();
+    const jobs = await table(files, { notify: effect.executor() });
+    jobs.job("notify", notify(), by);
+    await jobs.idle();
+    const path = `${runFolder("r1")}/instances/root/jobs/notify.json`;
+    expect(await files.exists(path)).toBe(true);
+    expect(parseRunPath("instances/root/jobs/notify.json")).toEqual({
+      kind: "job",
+      instance: "root",
+      key: "notify",
+    });
+    const [record] = await jobStore(files, "r1", "root").list();
+    expect(record).toMatchObject({
+      version: 1,
+      key: "notify",
+      kind: "notify",
+      status: "done",
+      outcome: "sent",
+      by,
+    });
+    expect(decodeJobRecord(encodeJobRecord(record))).toEqual(record);
+    expect(() => decodeJobRecord('{"version":2}')).toThrow(/version 2/);
+  });
+
+  it("identify a job by its key and the digest of its input, whatever the key order", () => {
+    const a = jobDigest({ kind: "k", input: { a: 1, b: [1, { c: 2, d: 3 }] } });
+    const b = jobDigest({ kind: "k", input: { b: [1, { d: 3, c: 2 }], a: 1 } });
+    expect(a).toBe(b);
+    expect(a).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(jobDigest({ kind: "k", input: { a: 2 } })).not.toBe(a);
+  });
+
+  it("refuse keys that are not plain names", async () => {
+    const jobs = await table(memFiles(), {});
+    for (const key of ["", "../x", "a/b", ".hidden"]) {
+      expect(() => jobs.job(key, notify(), by)).toThrow(/not a job key/);
+    }
+  });
+});
+
+describe("a job table", () => {
+  it("starts a job once however often it is requested (a handler re-run 10 times)", async () => {
+    const files = memFiles();
+    const effect = held(() => "sent");
+    const changes: string[] = [];
+    const jobs = await table(files, { notify: effect.executor() }, changes);
+    for (let i = 0; i < 10; i++) expect(jobs.job("notify", notify(), by).status).toBe("pending");
+    effect.release();
+    await jobs.idle();
+    expect(effect.calls).toHaveLength(1);
+    expect(jobs.get("notify")).toEqual({ status: "done", outcome: "sent" });
+    expect(changes).toEqual(["notify"]);
+    // Reloaded: the outcome is read back, nothing starts again.
+    const again = held(() => "again");
+    again.open();
+    const reloaded = await table(files, { notify: again.executor() });
+    expect(reloaded.job("notify", notify(), by)).toEqual({ status: "done", outcome: "sent" });
+    await reloaded.idle();
+    expect(again.calls).toHaveLength(0);
+  });
+
+  it("writes `started` before the effect begins", async () => {
+    const files = memFiles();
+    let seen: unknown;
+    const jobs = await table(files, {
+      notify: {
+        run: async () => {
+          seen = (await jobStore(files, "r1", "root").read("notify"))?.status;
+          return "sent";
+        },
+      },
+    });
+    jobs.job("notify", notify(), by);
+    await jobs.idle();
+    expect(seen).toBe("started");
+  });
+
+  it("supersedes a job when its input changes: the new one runs, the old outcome is dropped", async () => {
+    const files = memFiles();
+    const first = held(() => "first");
+    const jobs = await table(files, { notify: first.executor() });
+    jobs.job("notify", notify("ann"), by);
+    await new Promise((r) => setTimeout(r, 0));
+    const view = jobs.job("notify", notify("bob"), by);
+    expect(view.status).toBe("pending");
+    first.open();
+    await jobs.idle();
+    expect(first.calls.map((c) => c.to)).toEqual(["ann", "bob"]);
+    expect(first.signals[0].aborted).toBe(true);
+    const record = jobs.record("notify");
+    expect(record?.input.to).toBe("bob");
+    expect(record?.superseded).toEqual([jobDigest(notify("ann"))]);
+    // A late delivery of the old generation is dropped.
+    expect(await jobs.complete("notify", jobDigest(notify("ann")), { outcome: "late" })).toBe(
+      false,
+    );
+    expect(jobs.get("notify")).toEqual({ status: "done", outcome: "first" });
+  });
+
+  it("fails a job without an executor for its kind", async () => {
+    const jobs = await table(memFiles(), {});
+    jobs.job("x", { kind: "nobody", input: {} }, by);
+    await jobs.idle();
+    expect(jobs.get("x")).toEqual({
+      status: "failed",
+      error: 'no executor for job kind "nobody"',
+    });
+  });
+
+  it("records an executor's error as the job's failure", async () => {
+    const jobs = await table(memFiles(), {
+      notify: {
+        run: async () => {
+          throw new Error("refused");
+        },
+      },
+    });
+    jobs.job("notify", notify(), by);
+    await jobs.idle();
+    expect(jobs.get("notify")).toEqual({ status: "failed", error: "refused" });
+  });
+
+  it("delivers a deferred outcome once, through complete", async () => {
+    const changes: string[] = [];
+    const jobs = await table(memFiles(), { later: { run: async () => DEFERRED } }, changes);
+    jobs.job("later", { kind: "later", input: {} }, by);
+    await jobs.idle();
+    expect(jobs.get("later")?.status).toBe("pending");
+    const digest = jobDigest({ kind: "later", input: {} });
+    expect(await jobs.complete("later", digest, { outcome: 42 })).toBe(true);
+    expect(await jobs.complete("later", digest, { outcome: 43 })).toBe(false);
+    expect(jobs.get("later")).toEqual({ status: "done", outcome: 42 });
+    expect(changes).toEqual(["later"]);
+  });
+
+  it("cancels the pending jobs of a visit that ended: aborted, late outcome dropped", async () => {
+    const effect = held(() => "sent");
+    const changes: string[] = [];
+    const jobs = await table(memFiles(), { notify: effect.executor() }, changes);
+    jobs.job("notify", notify(), by);
+    jobs.job("other", notify("bob"), { state: "Other", visit: 1 });
+    await new Promise((r) => setTimeout(r, 0));
+    await jobs.cancelVisit("Send", 1);
+    expect(effect.signals[0].aborted).toBe(true);
+    expect(jobs.get("notify")).toEqual({ status: "cancelled" });
+    effect.release();
+    await jobs.idle();
+    expect(jobs.get("notify")).toEqual({ status: "cancelled" });
+    expect(jobs.get("other")).toEqual({ status: "done", outcome: "sent" });
+    // Requested again by a later visit: it starts again.
+    expect(jobs.job("notify", notify(), { state: "Send", visit: 2 }).status).toBe("pending");
+    await jobs.idle();
+    expect(effect.calls).toHaveLength(3);
+    expect(jobs.get("notify")).toEqual({ status: "done", outcome: "sent" });
+  });
+});
+
+describe("recovery after a crash between start and outcome", () => {
+  /** Starts a job and drops the table without its outcome, as a host that died would. */
+  async function crashed(request: JobRequest, executor?: JobExecutor) {
+    const files = memFiles();
+    const effect = held(() => "first");
+    const jobs = await table(files, { [request.kind]: executor ?? effect.executor() });
+    jobs.job("j", request, by);
+    await new Promise((r) => setTimeout(r, 5));
+    jobs.abandon();
+    effect.release();
+    if (!executor) await jobs.idle();
+    expect((await jobStore(files, "r1", "root").read("j"))?.status).toMatch(/started|running/);
+    return files;
+  }
+
+  it("fails a job that is neither idempotent nor deduplicated (the default)", async () => {
+    const files = await crashed(notify());
+    const again = held(() => "second");
+    again.open();
+    const jobs = await table(files, { notify: again.executor() });
+    expect(jobs.job("j", notify(), by).status).toBe("failed");
+    expect(jobs.get("j")?.error).toMatch(/interrupted/);
+    expect(again.calls).toHaveLength(0);
+  });
+
+  it("retries an idempotent job once", async () => {
+    const files = await crashed(notify("ann", { idempotent: true }));
+    const again = held(() => "second");
+    again.open();
+    const jobs = await table(files, { notify: again.executor() });
+    await jobs.idle();
+    expect(again.calls).toHaveLength(1);
+    expect(jobs.get("j")).toEqual({ status: "done", outcome: "second" });
+    expect(jobs.record("j")?.attempts.map((a) => a.error ?? "ok")).toEqual(["interrupted", "ok"]);
+  });
+
+  it("retries a deduplicated job with the same dedupe key", async () => {
+    const keys: (string | undefined)[] = [];
+    const executor: JobExecutor = {
+      run: async (record) => {
+        keys.push(record.dedupeKey);
+        return new Promise(() => {});
+      },
+    };
+    const files = await crashed(notify("ann", { dedupe: true }), executor);
+    const jobs = await table(files, {
+      notify: {
+        run: async (record) => {
+          keys.push(record.dedupeKey);
+          return "ok";
+        },
+      },
+    });
+    await jobs.idle();
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTypeOf("string");
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("blocks a job of policy ask until a person decides", async () => {
+    const files = await crashed(notify("ann", { recovery: "ask" }));
+    const again = held(() => "second");
+    again.open();
+    const jobs = await table(files, { notify: again.executor() });
+    expect(jobs.get("j")?.status).toBe("blocked");
+    jobs.job("j", notify("ann", { recovery: "ask" }), by);
+    await jobs.idle();
+    expect(again.calls).toHaveLength(0);
+    await jobs.decide("j", "retry");
+    await jobs.idle();
+    expect(again.calls).toHaveLength(1);
+    expect(jobs.get("j")).toEqual({ status: "done", outcome: "second" });
+  });
+
+  it("probes a job of policy probe: the effect happened, is under way, or starts again", async () => {
+    for (const [answer, expected, calls] of [
+      [{ happened: true, outcome: "found" }, { status: "done", outcome: "found" }, 0],
+      [{ happened: true, pending: true }, { status: "pending" }, 0],
+      [{ happened: false }, { status: "done", outcome: "second" }, 1],
+    ] as const) {
+      const files = await crashed(notify("ann", { recovery: "probe" }));
+      const again = held(() => "second");
+      again.open();
+      const jobs = await table(files, {
+        notify: again.executor({ probe: async () => answer }),
+      });
+      await jobs.idle();
+      expect(jobs.get("j")).toEqual(expected);
+      expect(again.calls).toHaveLength(calls);
+    }
+  });
+
+  it("keeps a handle recorded before the effect, and reuses it on a retry", async () => {
+    const handles: unknown[] = [];
+    const executor: JobExecutor = {
+      run: async (record, { started }) => {
+        handles.push(record.handle);
+        await started(record.handle ?? "child-1");
+        return new Promise(() => {});
+      },
+      probe: async () => ({ happened: false }),
+    };
+    const files = await crashed(notify("ann", { recovery: "probe" }), executor);
+    expect((await jobStore(files, "r1", "root").read("j"))?.handle).toBe("child-1");
+    const jobs = await table(files, { notify: executor });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(handles).toEqual([undefined, "child-1"]);
+    jobs.abandon();
+  });
+});
