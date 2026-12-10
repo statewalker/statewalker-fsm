@@ -6,6 +6,7 @@ export default defineConfig({
   entry: {
     index: "src/index.ts",
     "node/index": "src/node/index.ts",
+    "node/bin": "src/node/bin.ts",
     "conformance/index": "src/conformance/index.ts",
   },
   format: ["esm"],

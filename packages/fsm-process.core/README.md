@@ -14,7 +14,7 @@ restore at any stamp and resume, sub-processes and shared data, and asking peopl
 | Entry | Holds | Runs on |
 |---|---|---|
 | `@statewalker/fsm-process.core` | the portable engine, its portable adapters and the browser's (OPFS run store, MessagePort views) | every runtime, no `node:` imports |
-| `@statewalker/fsm-process.core/node` | `nodeBundler()` (native esbuild), `readLibrary(dir)`, `nodeRunStore(dir)` (Node FilesApi with `append`), `leaseRunLock(store)` (the clock is the main entry's `systemClock()`) | Node |
+| `@statewalker/fsm-process.core/node` | `nodeBundler()` (native esbuild), `readLibrary(dir)`, `nodeRunStore(dir)` (Node FilesApi with `append`), `leaseRunLock(store)` (the clock is the main entry's `systemClock()`), `createNodeHost`, the stdio and WebSocket connectors, the `fsm-process` CLI (`runCli`, bin `fsm-process`) | Node |
 | `@statewalker/fsm-process.core/conformance` | `scenarios` (engine scenarios) and one port suite per port | every runtime; no test framework |
 
 A host runs the conformance suite with its own runner, passing its ports:
@@ -50,6 +50,53 @@ file per run, `<store>/locks/<run>.lease`:
   gives it up again. A file that is not a lease counts as held until `ttl` after its last change.
 - `lease.held` is bounded by time: it reads false from `ttl / 4` before expiry, even when the
   renewal timer is late.
+
+## Node host
+
+`createNodeHost({ home, policy, actor? })` is a Node host in one folder: the run store
+(`runs/`, `index/runs/`), the published bundles (`bundles/<hash>/`, with
+`index/processes/<name>.json` listing each name's hashes, newest last; nothing is removed) and the
+run leases (`locks/`). It advances a run only while it holds the run's lease: `start(process)`
+and `open(run)` take it (`RunLockedError` while another host holds it), a lost lease holds the
+run's gate, and `close()` holds every gate, lets the writes settle and releases the leases. Any
+host reads any run (`host.history.restore(run)`). With `resumeRuns: true` it resumes, when it
+starts, every unfinished run whose lease is free (where due timers fire). A hosted run's
+`settle({ idle })` resolves `ended`, or `waiting` once nothing happened for `idle` ms;
+`answer(request, write)` answers through the A2UI profile as the host's actor.
+
+## Connectors
+
+A connector carries channels over one transport, through `@statewalker/webrun-rpc`'s port
+multiplexer: `stdioTransport(input, output)` (newline-delimited JSON; stdout carries frames only)
+and `webSocketTransport(socket)` (text messages; any `ws`-like socket). The host side
+`serveConnection(transport, { views, actor, api? })` connects each channel the peer opens by its
+name: `a2ui:<run>` is an A2UI profile connection to the run's state views as `actor`, `api` goes
+to the host's engine API handler (refused without one). The client side
+`connectChannels(transport).open(name)` gives a channel a `ClientStub` connects to. A refused or
+closed channel aborts its `closeSignal`; closing the transport closes every channel. A WebSocket
+server is the host's (for example `ws`'s `WebSocketServer`, calling `serveConnection` on each
+connection with the actor it authenticated).
+
+## The fsm-process CLI
+
+```
+fsm-process validate [library]          # ./processes by default
+fsm-process build [library]             # validates, builds, publishes into the home
+fsm-process start Expense --run r1      # runs until it waits or ends, prints its requests
+fsm-process answer r1 details --set title=Taxi --set amount=12
+fsm-process answer r1 ok --decline "not mine"
+fsm-process inspect r1 --history        # reads any run, even one another host advances
+fsm-process run Expense --library processes   # a local single-user host in the terminal
+```
+
+Every command takes `--home <dir>` (default `./.fsm-process`); `fsm-process --help` lists the
+options. The CLI acts as one user with `singleUserPolicy()`. `run` resumes the home's unfinished
+runs, prints each run's surfaces (`clientText`) and its Run control when they change, and takes
+typed commands: `answer <request> <json>`, `decline <request> <reason>`, `pause`, `continue`,
+`step`, `quit`; with `--stdio` it serves the stdio connector instead, its terminal view on stderr.
+`examples/processes` holds a sample library. Until `@statewalker/shared-views` is published, the
+built bin cannot load it (its checkout has no `dist`): run the CLI from source,
+`tsx --conditions=source src/node/bin.ts <command>`.
 
 ## Modules
 

@@ -13,7 +13,7 @@ const tempDir = async () => {
   return dir;
 };
 afterEach(async () => {
-  for (const dir of roots.splice(0)) await rm(dir, { recursive: true, force: true });
+  for (const dir of roots.splice(0)) await rm(dir, { recursive: true, force: true, maxRetries: 5 });
 });
 
 describe("run store port: nodeRunStore", () => {
