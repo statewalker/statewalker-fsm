@@ -186,12 +186,13 @@ const isObjectId = (value: string) => /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(value
  * `branch` (see worktree-link.ts); the branch is born by its first commit.
  */
 async function linkWorktree(
+  vcs: VcsOptions,
   files: RunFiles,
   dir: string,
   options: { repo: string; branch: string; name: string },
 ): Promise<RunRepository> {
   await writeWorktreeLink(files, dir, options);
-  return open(files, dir);
+  return open(vcs, files, dir);
 }
 
 /** Where the repository of the run folder `dir` is (its own `.git`, or a linked worktree's). */
@@ -206,20 +207,25 @@ async function locate(files: RunFiles, dir: string) {
 
 /** Opens the repository of `dir` to record into it: created only when absent (an existing one
  * keeps its config and HEAD). */
-async function open(files: RunFiles, dir: string): Promise<RunRepository> {
+async function open(vcs: VcsOptions, files: RunFiles, dir: string): Promise<RunRepository> {
   const where = await locate(files, dir);
-  return repository(files, dir, where, !where.exists);
+  return repository(vcs, files, dir, where, !where.exists);
 }
 
 /** Opens the existing repository of `dir` to read it: writes nothing; undefined when absent. */
-async function read(files: RunFiles, dir: string): Promise<RunRepositoryReader | undefined> {
+async function read(
+  vcs: VcsOptions,
+  files: RunFiles,
+  dir: string,
+): Promise<RunRepositoryReader | undefined> {
   const where = await locate(files, dir);
   if (!where.exists) return undefined;
-  const { commit: _commit, ...reader } = await repository(files, dir, where, false);
+  const { commit: _commit, ...reader } = await repository(vcs, files, dir, where, false);
   return reader;
 }
 
 async function repository(
+  vcs: VcsOptions,
   files: RunFiles,
   dir: string,
   where: { repoDir: string; branch: string },
@@ -230,6 +236,8 @@ async function repository(
     files: scopedFiles(files, where.repoDir),
     create,
     defaultBranch: DEFAULT_BRANCH,
+    // A FilesApi has no append: each reflog line would rewrite the whole reflog (decision 16).
+    ...(vcs.reflog === false ? { logAllRefUpdates: false } : {}),
   });
   const base = `/${trimSlashes(dir)}`;
 
@@ -386,7 +394,20 @@ async function repository(
   };
 }
 
+export type VcsOptions = {
+  /**
+   * Whether ref updates are logged in `.git/logs/` (git's reflog; default true). Run repositories
+   * turn it off: a FilesApi has no append, so each line rewrites the whole reflog, most of the
+   * bytes a commit writes (statewalker-root#687, decision 16). Nothing reads it.
+   */
+  reflog?: boolean;
+};
+
 /** The run store's git layer on webrun-vcs. */
-export function webrunVcs(): RunVcs {
-  return { open, read, worktree: linkWorktree };
+export function webrunVcs(options: VcsOptions = {}): RunVcs {
+  return {
+    open: (files, dir) => open(options, files, dir),
+    read: (files, dir) => read(options, files, dir),
+    worktree: (files, dir, link) => linkWorktree(options, files, dir, link),
+  };
 }

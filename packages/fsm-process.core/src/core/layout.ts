@@ -4,7 +4,7 @@
 //     run.json                         the run: layout version, process, owner, status, …
 //     instances/<instance>/            one per instance (`root` for the root instance)
 //       log/<first stamp>.jsonl        log chunks
-//       snapshot.json                  the instance at the run's last commit
+//       snapshot.json                  the instance at the run's last checkpoint (commit, in git)
 //       data/                          its own files
 //     shared/                          the run's shared data
 //   /index/runs/<run>.json             the run index: one small file per run

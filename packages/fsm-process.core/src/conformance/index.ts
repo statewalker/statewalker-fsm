@@ -14,6 +14,7 @@ import { alternativeScenarios } from "./alternative-scenarios.ts";
 import { apiScenarios } from "./api-scenarios.ts";
 import { breakpointScenarios } from "./breakpoint-scenarios.ts";
 import { changeScenarios } from "./change-scenarios.ts";
+import { checkpointScenarios } from "./checkpoint-scenarios.ts";
 import { controlScenarios } from "./control-scenarios.ts";
 import { engineScenarios } from "./engine-scenarios.ts";
 import { explorerScenarios } from "./explorer-scenarios.ts";
@@ -26,6 +27,12 @@ import { timerScenarios } from "./timer-scenarios.ts";
 import { triggerScenarios } from "./trigger-scenarios.ts";
 import { check, json, oneLeafProcess } from "./util.ts";
 
+// The identity check of the checkpoint scenarios, for a host's own tests and measurements.
+export {
+  type CheckpointWorkload,
+  checkIdentical,
+  checkpointLibrary,
+} from "./checkpoint-scenarios.ts";
 // The scenarios' helpers, for a host's own scenario tests: `setup` builds a library and creates an
 // engine over the host's run store with a manual clock, `user` is the person the scenarios act as,
 // `readEntries` reads a run's history entries without their stamps.
@@ -92,6 +99,7 @@ export const scenarios: Scenario[] = [
   },
   ...engineScenarios,
   ...historyScenarios,
+  ...checkpointScenarios,
   ...spawnScenarios,
   ...hitlScenarios,
   ...timerScenarios,

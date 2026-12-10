@@ -60,7 +60,7 @@ export async function setup(
   const clock = manualClock(START);
   const loader = host.loader?.(byHash) ?? importLoader(async (hash) => byHash.get(hash));
   const another = () => {
-    const history = createHistory(runStore, { vcs: webrunVcs() });
+    const history = createHistory(runStore, { vcs: webrunVcs({ reflog: false }) });
     const views = options.views ? createStateViews({ surfaces: requestSurfaces }) : undefined;
     const engine = createEngine({
       runStore,

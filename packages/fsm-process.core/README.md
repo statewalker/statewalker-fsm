@@ -135,7 +135,8 @@ stored bytes on their own and are not read.
 | Data keys | `definitions/data-keys.ts`, `definitions/trigger-api.ts` | what a trigger watches and reads (`var:`, `file:/`, `shared:/`, `form:`, `child:`, `state:`, `clock`, folder and kind patterns) and the one matching rule: `parseKey`, `kindOf`, `dataKey`, `folderPattern`, `isDataKey`, `isWatch`, `affects`, `covers`, `listCovered`, `KEY_RULES` |
 | Trigger declarations and the trigger helpers module | `definitions/trigger-api.ts` | `observe`, `subscribe`, `watchFolder`, `isTriggerDecl`, `evaluateTrigger`; `@statewalker/fsm-process.core/triggers` as the bundler serves it: `TRIGGERS_MODULE`, `triggersModuleSource`, `triggerRuntimeSource` |
 | Trigger records | `core/trigger-records.ts` | an instance snapshot's and a history entry's `triggers`: `newRecord`, `copyRecord`, `storedRecords`, `readRecords`, `recordsKey` |
-| Run records | `history/run-files.ts` | `run.json`, `snapshot.json`, run index entries: `readRunRecord`/`writeRunRecord`, `decodeRunRecord`, `decodeSnapshot`/`writeSnapshot`, `readIndexEntry`/`writeIndexEntry`/`listIndexedRuns`, `indexEntryOf`, `isHistoryPath` |
+| Run records | `history/run-files.ts` | `run.json`, `snapshot.json`, run index entries: `readRunRecord`/`writeRunRecord`, `decodeRunRecord`, `decodeSnapshot`/`readSnapshot`/`writeSnapshot`, `readIndexEntry`/`writeIndexEntry`/`listIndexedRuns`, `indexEntryOf`, `isHistoryPath` |
+| Run checkpoint | `history/checkpoint.ts` | the working `run.json` and `snapshot.json`s of a run folder, the run at its last leaf entry: `writeCheckpoint` (snapshots, then `run.json`), `readCheckpoint` (a torn one is ignored), `uncommitted` (what the next run commit takes, rebuilt from the folder) |
 | Run commit message | `history/run-files.ts` | `commitMessage`, `commitStamp` |
 | Log chunks | `history/log.ts` | `HistoryLog`, `listChunks`, `cutChunk` |
 | Run URIs and file references | `core/run-uri.ts` | `parseRunUri`, `formatRunUri`, `runUriPath`, `dataUri`, `inputsUri`, `fileNameOf`, `fileReference` |
@@ -383,12 +384,12 @@ when a leaf visit with declared outputs starts, before its handlers run: `{ stat
 the SHA-256 of each declared output (`file:<path>`, `variable:<name>` of its JSON; `null` when
 absent), so a resumed visit checks its outputs against its first start; `end`. Steps and writes carry the variables changed
 since the instance's previous entry. A state's visit starts only once the step that entered it is
-recorded, so its writes always follow that step. A chunk closes at a run commit, 1 MiB or 10,000
-entries. An entry other than `start` and `end` carries `triggers`, the instance's whole list of trigger
-records (`core/trigger-records.ts`: `{ state, visit, enteredAt, armed?, seen?, delivered? }` per active visit),
-when it changed since the instance's previous entry (`[]` once none is left). `close` records a request
-expired or withdrawn; `cancel` a cancel an instance received (`actor`, `at`, `handled`, and on
-the root `graceUntil`);
+recorded, so its writes always follow that step (and its checkpoint is written). A chunk closes
+at a run commit, 1 MiB or 10,000 entries. An entry other than `start` and `end` carries `triggers`, the instance's whole
+list of trigger records (`core/trigger-records.ts`: `{ state, visit, enteredAt, armed?, seen?,
+delivered? }` per active visit), when it changed since the instance's previous entry (`[]` once
+none is left). `close` records a request expired or withdrawn; `cancel` a cancel an instance
+received (`actor`, `at`, `handled`, and on the root `graceUntil`);
 `terminate` (on the root) a run terminated (`reason`: `requested` or `grace`). An `answer` given by
 a deadline has `actor: "deadline"`. `end` statuses: `completed`, `failed`, `cancelled`,
 `terminated`. A `cancel` or `terminate` entry makes a run commit. `entries(run, instance, since?, { follow, signal })` reads across chunks, continues right
@@ -402,27 +403,61 @@ after `since`, and follows a live instance until its `end` entry.
   instances/<instance>/         `root` for the root instance, `root.1` for its first child
     log/<first stamp>.jsonl
     snapshot.json               { instance, process, hash, stamp, step, status, machine: { path, event? }, visits, variables, parent?, item?, stateData?, triggers?, cancel?, outputs? }
+                                (working copy: the last checkpoint; committed copy: the last run commit)
     data/…                      the instance's own files
   shared/…                      the run's shared data; run.json's `shared` holds each file's version
 /index/runs/<run>.json          the run index: one small file per run
 ```
 
-A **run commit** happens at start, after a step that followed data writes, at the next step once
-the log timeout (`logTimeout`, 60 s) has passed, and at each instance's end. It rewrites `run.json`
-and the changed instances' snapshots, takes their chunks and data, closes the chunks and rewrites
-the run's index entry. `adapters/vcs` (`webrunVcs()`) writes it through webrun-vcs's History API:
-only the trees on changed paths are rewritten; no index or worktree is written. Its message starts
-with the last stamp it covers. Native `git fsck --strict` accepts it.
+**Checkpoints and commits** (statewalker-root#687, decisions 13 to 16). Every leaf entry (each
+`step`) is a **working checkpoint** (`history/checkpoint.ts`): the log append, then the working
+`snapshot.json` of each instance with entries since the last checkpoint, then `run.json`, in the
+run folder, uncommitted. The visits the step entered start once it is written. The log stays the
+truth: a reader folds in the log after each snapshot's stamp, and a checkpoint that does not read
+(a torn write) is ignored. No fsync: a process crash loses nothing, a power loss can lose the last
+steps.
+
+A **run commit** (git) happens only at start, at the next leaf entry once the log timeout
+(`logTimeout`, 60 s) has passed, at each instance's end, at a cancel, a terminate and an edit, and
+where a committed file is referenced (a file block shown, a files answer). Asks and data writes do
+not commit. It writes a checkpoint of the instances changed since the last commit, takes it with
+the chunks and files written since, closes those chunks and rewrites the run's index entry.
+`adapters/vcs` (`webrunVcs()`) writes it through webrun-vcs's History API: only the trees on
+changed paths are rewritten; no index or worktree is written. Its message starts with the last
+stamp it covers. Native `git fsck --strict` accepts it. Run repositories keep no reflog
+(`webrunVcs({ reflog: false })`: the Node host, the run object and the conformance setup): a
+FilesApi has no append, so each reflog line rewrote the whole reflog.
+
+The **run index entry** follows the checkpoint: rewritten at each run commit and whenever the run
+starts or stops waiting for an answer (an open request), not at every step; its `stamp` is the
+last checkpoint's, its `commit` the last run commit. `history.record(run)` reads the working
+`run.json` (the last checkpoint). Measured per step at 1000 leaf entries (`test/checkpoint/`,
+`BENCH=1`; a loop that writes files, and an expense run that asks at every leaf):
+
+| Runtime | Loop | Expense | Written per step |
+|---|---|---|---|
+| Node (`nodeRunStore`) | 2.2–3.3 ms | 3.5–3.9 ms | 1.2 KB, 2.5 KB |
+| Durable Object SQLite | 1.3–1.4 ms | 1.7–1.8 ms | 1.2 KB, 2.5 KB |
+| OPFS (a browser Worker) | 16.2 ms | 24.2 ms | 1.2 KB, 2.5 KB |
 
 **Restore and resume.** `history.restore(run, at?)` gives the run at any stamp: the last commit at
 or before it, plus the logged entries after it folded in (writes, variables, steps, end; children
 started since the commit from their `start` entries; shared writes of every instance in stamp
-order). `readShared(path)` and `shared` give the shared data and its versions at the stamp. A child
+order). Without `at` it prefers the working checkpoint: each instance's working snapshot (else its
+head commit's, else its `start` entry) with the log after it, and the files of the run folder. `readShared(path)` and `shared` give the shared data and its versions at the stamp. A child
 waiting its turn is restored `running` with an empty path, and resumes waiting. Replay
 never runs process code, so recorded values (the time, random numbers, later agent outputs and
 answers) come back as they were. `history.resume(run)` continues a stopped run where its history
 ends: the engine rebuilds each instance from its snapshot and restarts the visits of its active
-states (their handlers run again, as the same visit). A run repository of an unknown layout is
+states (their handlers run again, as the same visit). It rebuilds from the run folder what the
+history that wrote the run kept in memory: the chunks, files and snapshots written since the head
+commit, which its next run commit takes. A run reloaded at any leaf entry continues identically
+(the conformance suite's `checkpoint:` scenarios, on Node, workerd and OPFS; `checkIdentical` is
+exported for a host's own processes). `history.settled(run)` resolves once the run tree rests on
+the engine: every instance has ended or waits (its turn, an open request or offered action, a
+timer, a running child, a held proposal) and the run's last checkpoint is written (its last
+commit, once every instance ended); code still working outside the engine, or a leaf waiting only
+for a forced event, never rests. A run repository of an unknown layout is
 refused (`UnknownLayoutError`). `history.runs({ status?, pinned?, owner? })` lists runs from the
 run index.
 
@@ -449,8 +484,8 @@ write, actor)`, `run(address, action, input, actor)`, `mayAnswer(address, actor)
 its kinds; one of its roles by `hasRole`), else `not-writable`; it is refused `gone` (no such
 request, or its state exited), `stale` (already answered: the first answer wins), `invalid` (it
 does not fit the schema). The history records `show`, `request`, `answer` and `action` entries,
-answers and action runs with their actor; restore folds them, and opening a request makes a run
-commit (the run now waits for someone).
+answers and action runs with their actor; restore folds them, and opening or answering a request
+rewrites the run index entry (the run starts or stops waiting for someone); it makes no commit.
 
 **Display blocks**: `{ kind: "markdown", text }`, `{ kind: "progress", value?, label? }` (a value
 from 0 to 1, absent when not known), `{ kind: "file", path | uri, label? }` and `{ kind:
@@ -459,9 +494,9 @@ throw. The engine fills in a file block's `file` reference when it publishes it,
 commits the file first: uncommitted files cannot be shown.
 
 **Files.** A file is named by a **run URI**, `run:<instance>/data/<path>` (its own files),
-`run:<instance>/inputs/<request id>/<name>` (uploaded inputs) or `run:shared/<path>`, read at the
-latest run commit, or with `?at=<stamp>` as it was at that history entry. Nothing else of the run
-or outside it can be named. Surfaces, answers and blocks hold **file references** `{ uri, name,
+`run:<instance>/inputs/<request id>/<name>` (uploaded inputs) or `run:shared/<path>`, read as the
+run folder holds it (the last checkpoint, or a later write), or with `?at=<stamp>` as it was at
+that history entry. Nothing else of the run or outside it can be named. Surfaces, answers and blocks hold **file references** `{ uri, name,
 size, type, hash }` (`hash`: SHA-256, hex), never bytes.
 - `engine.uploadFile({ run, address, field, name, type, size }, bytes, actor)` stages an upload
   for an open files request under `/uploads/<run>/` (outside the run repository): checked as
@@ -528,6 +563,7 @@ the actor (what a connection serves for its peer).
 | `force(run, { event, instance?, facts? })`, `fireNow(run, { timer, instance? })`, `move(run, { path, instance? })`, `edit(run, { variables?, files?, instance? })`, `answer(run, address, write, { as })` | `run.change` |
 | `cancel(run, { grace? })`, `terminate(run)` | `run.cancel`, `run.terminate` |
 | `restartFrom(run, { at, runId?, agents?, paused? })` | `run.restore` (`paused`: also `run.control`) |
+| `open(run, { paused? })`: a stopped run, resumed by this engine through the host's `resume` (the Node host takes its lease: `RunLockedError` while another host holds it); a live run as it is; an ended one refused (`RangeError`) | `run.control` |
 
 `run.migrate` is checked by the operations of migration. The **process library** behind `publish` is portable:
 `filesProcessLibrary(files)` keeps `bundles/<hash>/` and `index/processes/<name>.json` in any

@@ -25,6 +25,7 @@ import {
   type WorkerLoaderLike,
   workerLoaderProcessLoader,
 } from "../../src/durable-object/index.ts";
+import { bench } from "../checkpoint/bench.ts";
 import { type FullFiles, filesContract } from "../durable-object/files-contract.ts";
 
 type Env = {
@@ -75,6 +76,7 @@ export class PortHarness {
   async fetch(request: Request): Promise<Response> {
     const { suite, test } = (await request.json()) as { suite: string; test: string };
     try {
+      if (suite === "bench") return Response.json({ ok: true, result: await this.bench(test) });
       if (suite === "scenario") await this.scenario(test);
       else await this.run(suite, test);
       return Response.json({ ok: true });
@@ -99,6 +101,29 @@ export class PortHarness {
         }),
       scale: 0.1,
     });
+  }
+
+  /**
+   * Measures a checkpointed run in this object, on its SQLite storage: `test` is
+   * `<workload>:<steps>:<label>` (test/checkpoint/bench.ts).
+   */
+  async bench(test: string) {
+    const [workload, steps] = test.split(":");
+    const store = sqlRunStore(this.state.storage);
+    return bench(
+      {
+        bundler: serviceBundler(this.env),
+        runStore: () => inFolder(store, "/bench"),
+        loader: (bundles) =>
+          workerLoaderProcessLoader({
+            loader: this.env.LOADER,
+            source: async (hash) => bundles.get(hash),
+          }),
+        now: () => performance.now(),
+      },
+      workload as "loop" | "expense",
+      Number(steps),
+    );
   }
 
   async alarm(): Promise<void> {

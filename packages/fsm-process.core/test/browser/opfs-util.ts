@@ -17,6 +17,7 @@ export async function freshDir(path: string): Promise<FileSystemDirectoryHandle>
 export async function inWorker(
   suite: string,
   dir: string,
+  options: { steps?: number; details?: Map<string, unknown> } = {},
 ): Promise<Map<string, string | undefined>> {
   const worker = new Worker(new URL("./worker-tests.ts", import.meta.url), { type: "module" });
   const results = new Map<string, string | undefined>();
@@ -26,8 +27,9 @@ export async function inWorker(
       worker.onmessage = (m) => {
         if (m.data.done) return resolve();
         results.set(m.data.name, m.data.error);
+        if (m.data.detail !== undefined) options.details?.set(m.data.name, m.data.detail);
       };
-      worker.postMessage({ suite, dir });
+      worker.postMessage({ suite, dir, ...(options.steps ? { steps: options.steps } : {}) });
     });
   } finally {
     worker.terminate();

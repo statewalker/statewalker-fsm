@@ -221,6 +221,8 @@ export type InstanceOptions = {
   ): Promise<void>;
   /** Called (awaited) when a record of the state data is removed (its visit ended). */
   onDataRemoved?(record: StateDataRecord): Promise<void>;
+  /** Called after each evaluation of a leaf's trigger. */
+  onEvaluated?(visit: VisitRef): void;
   /** Called when the instance's timers may have changed: the engine arms its alarm again. */
   onTimers?(): void;
   /** A child of this instance, as `child:<instance>` reads it (undefined when there is none). */
@@ -357,6 +359,8 @@ export class Instance {
   private readonly seenVariables = new Map<string, string>();
   /** Evaluations run one at a time. */
   private evaluating: Promise<void> = Promise.resolve();
+  /** The evaluations queued or running. */
+  private pendingEvaluations = 0;
   /** The end of a cancel's grace period, once armed. */
   private graceUntil: number | undefined;
   /** The states entered by the dispatch in progress. */
@@ -1244,6 +1248,7 @@ export class Instance {
 
   /** Evaluates the visit's trigger (one at a time); its proposal goes to the gate. */
   private evaluate(visit: Visit): Promise<void> {
+    this.pendingEvaluations++;
     const next = this.evaluating.then(async () => {
       const trigger = visit.trigger;
       if (!trigger || !visit.ready || this.ended || !visit.active || visit.committed) return;
@@ -1273,8 +1278,30 @@ export class Instance {
       visit.proposed = json;
       this.propose(visit, proposal, "trigger", result.seen);
     });
-    this.evaluating = next.catch(() => {});
-    return next;
+    const done = next.finally(() => {
+      this.pendingEvaluations--;
+      if (visit.ready) {
+        this.options.onEvaluated?.({ state: visit.info.key, visit: visit.number });
+      }
+    });
+    this.evaluating = done.catch(() => {});
+    return done;
+  }
+
+  /**
+   * Whether the instance waits for its data or the clock: its leaf's trigger is armed, was
+   * evaluated after the visit's handlers finished, proposed nothing still pending, and no
+   * evaluation is queued. A leaf whose handlers still work is not waiting (unless it waits for
+   * a request, a person's action or a child, which the run's records show).
+   */
+  waitsForData(): boolean {
+    if (this.ended || this.pendingEvaluations > 0) return false;
+    for (const visit of this.visits.values()) {
+      if (visit.active && visit.info.isLeaf && visit.trigger && visit.ready && !visit.committed) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Where the visit's trigger reads: the instance's data, as of now. */

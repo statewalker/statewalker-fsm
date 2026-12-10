@@ -278,6 +278,12 @@ export type Engine = {
   start(options: StartOptions): Promise<RunHandle>;
   /** The snapshot of a run this engine advances; undefined once it ended, or for another run. */
   snapshot(run: string): InstanceSnapshot[] | undefined;
+  /**
+   * The instances of a run this engine advances that wait for their data or the clock: their
+   * leaf's trigger was evaluated once its handlers finished, and nothing is pending. Empty for
+   * another run.
+   */
+  waitingForData(run: string): string[];
   /** Continues a run from its snapshot (a run another engine advanced, then stopped). */
   resume(options: ResumeOptions): Promise<RunHandle>;
   /** The state data of a run this engine advances; undefined once it ended, or for another run. */
@@ -368,6 +374,8 @@ export function createEngine(options: EngineOptions): Engine {
   const bus = new EventBus<EngineEvents>();
   /** The runs this engine advances, until they end: their snapshots. */
   const live = new Map<string, () => InstanceSnapshot[]>();
+  /** The runs this engine advances: their instances waiting for their data or the clock. */
+  const waiting = new Map<string, () => string[]>();
   const runData = new Map<string, RunData>();
   const uploaders = new Map<string, Engine["uploadFile"]>();
   const uploads = new Uploads(runStore.files, {
@@ -625,6 +633,10 @@ export function createEngine(options: EngineOptions): Engine {
           });
         },
         onTimers: () => reschedule(),
+        onEvaluated: (ref) =>
+          void bus
+            .emit("trigger.evaluated", { run, instance: id, state: ref.state, visit: ref.visit })
+            .catch(() => {}),
         child: (instance) => childData(id, instance),
         children: () =>
           [...members.values()].filter((m) => m.parent?.instance === id).map((m) => m.id),
@@ -731,6 +743,7 @@ export function createEngine(options: EngineOptions): Engine {
       // The run stays live while any instance runs: children may outlive the root.
       if (![...members.values()].some((m) => m.status === "running")) {
         live.delete(run);
+        waiting.delete(run);
         runData.delete(run);
         handles.delete(run);
         timerRuns.delete(timers);
@@ -820,16 +833,33 @@ export function createEngine(options: EngineOptions): Engine {
     const childrenOf = (m: Member) =>
       [...members.values()].filter((c) => c.parent?.instance === m.id && c.status !== "ended");
 
+    /** Cancels and stops under way: while any is, no instance of the run waits for its data. */
+    let stopping = 0;
+
     /** Cancels `top` and its descendants: `cancel` offered the deepest first, then stopped. */
     async function cancelTree(top: Member, actor?: Actor) {
-      for (const m of treeOf(top)) {
-        if (m.status === "running") await gate.run(() => m.instance.offerCancel(actor));
+      stopping++;
+      try {
+        for (const m of treeOf(top)) {
+          if (m.status === "running") await gate.run(() => m.instance.offerCancel(actor));
+        }
+        await stopTree(top);
+      } finally {
+        stopping--;
       }
-      await stopTree(top);
     }
 
     /** Stops `m` unless its chart handled `cancel`: its children first, then its states exit. */
     async function stopTree(m: Member): Promise<void> {
+      stopping++;
+      try {
+        await stopMember(m);
+      } finally {
+        stopping--;
+      }
+    }
+
+    async function stopMember(m: Member): Promise<void> {
       if (m.status === "ended") return;
       if (m.status === "waiting" && m.parent) {
         // It never starts: out of its turn at once, before a sibling's end could start it.
@@ -1016,6 +1046,14 @@ export function createEngine(options: EngineOptions): Engine {
 
     const root = createMember("root", options.hash, options.variables);
     live.set(run, snapshot);
+    waiting.set(run, () =>
+      // A cancel the engine started (a spawning state's exit, a run's cancel) is not waiting.
+      stopping > 0
+        ? []
+        : [...members.values()]
+            .filter((m) => m.status === "running" && m.instance.waitsForData())
+            .map((m) => m.id),
+    );
     if (options.resume) {
       await resumeMembers(options.resume.snapshot, options.resume.undelivered);
     } else {
@@ -1294,6 +1332,7 @@ export function createEngine(options: EngineOptions): Engine {
     start,
     resume,
     snapshot: (run) => live.get(run)?.(),
+    waitingForData: (run) => waiting.get(run)?.() ?? [],
     data: (run) => runData.get(run),
     async uploadFile(upload, content, actor) {
       const uploader = uploaders.get(upload.run);

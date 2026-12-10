@@ -95,23 +95,8 @@ async function started(host: ScenarioHost, options: Parameters<typeof setup>[2] 
   check(data, "the run is live");
   for (let i = 0; i < 400 && !data.list().length; i++) await new Promise((r) => setTimeout(r, 0));
   check(data.list().length === 1, "the receipts are asked");
-  await committed(s);
+  await s.history.settled("r1");
   return { s, run, data };
-}
-
-/** Waits until the run's last commit covers its history (asking makes a commit). */
-async function committed(s: Setup) {
-  const last = async () => {
-    let stamp = "";
-    for await (const e of s.history.entries("r1", "root")) stamp = e.stamp;
-    return stamp;
-  };
-  for (let i = 0; i < 400; i++) {
-    const [entry] = await s.history.runs();
-    if (entry && entry.stamp === (await last())) return;
-    await new Promise((r) => setTimeout(r, 0));
-  }
-  check(false, "the run is committed");
 }
 
 const upload = (s: Setup, name: string, parts: string[], size?: number) =>

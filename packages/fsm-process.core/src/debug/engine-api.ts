@@ -62,7 +62,7 @@ export type RunInfo = {
   status: RunStatus;
   startedAt?: number;
   endedAt?: number;
-  /** The last history entry of its last run commit. */
+  /** The last history entry of its last checkpoint the run index holds. */
   stamp?: string;
   /** True while an engine of this API advances it. */
   live: boolean;
@@ -158,6 +158,12 @@ export type EngineApi = {
   ): Promise<RunInfo[]>;
   /** A run (`run.read`). */
   run(actor: Actor, run: string): Promise<RunInfo>;
+  /**
+   * Opens a stopped run (`run.control`): this engine resumes it where its history ends, through
+   * the host's resume (which takes the run's lease), paused when asked. A run this engine already
+   * advances is given as it is (paused when asked). A run that ended is refused (`RangeError`).
+   */
+  open(actor: Actor, run: string, options?: { paused?: boolean }): Promise<RunInfo>;
   /** A run's history entries after a stamp, in a window (`run.read`). */
   history(actor: Actor, run: string, query?: HistoryQuery): Promise<HistoryPage>;
   /** A run's instances: live, as they are now; else at the run's last entry (`run.read`). */
@@ -289,6 +295,7 @@ export const ENGINE_API_METHODS = [
   "start",
   "runs",
   "run",
+  "open",
   "history",
   "instances",
   "control",
@@ -652,6 +659,22 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       return out;
     },
     run: (actor, run) => onRun(actor, "run.read", run),
+    async open(actor, run, { paused } = {}) {
+      const info = await onRun(actor, "run.control", run);
+      const live = engine.handle(run);
+      if (live) {
+        if (paused) controlOf(live).pause(actor);
+        return infoOf(run);
+      }
+      if (info.status !== "running") {
+        throw new RangeError(`run ${run} has ended (${info.status}): it cannot be opened`);
+      }
+      const handle = options.resume
+        ? await options.resume(actor, run, { paused: paused === true, prepare: async () => {} })
+        : await history.resume(run, { paused: paused === true });
+      if (paused && engine.handle(run)) controlOf(handle);
+      return infoOf(run);
+    },
     async history(actor, run, query = {}) {
       await onRun(actor, "run.read", run);
       if (query.instance !== undefined) checkInstance(query.instance);

@@ -34,6 +34,11 @@ export type EngineEvents = {
     visit: number;
     record: AgentCallRecord;
   };
+  /**
+   * A leaf's trigger was evaluated (statewalker-root#693), whatever it gave: a proposal goes to the
+   * gate and is reported by its step. Lets a waiter (`history.settled`) look again.
+   */
+  "trigger.evaluated": { run: string; instance: string; state: string; visit: number };
   /** A leaf visit read its declared outputs on entry, before its handlers ran. */
   "outputs.read": { run: string; instance: string } & OutputsBaseline;
   /** The gate committed an event: the instance moved from one active path to another. */
