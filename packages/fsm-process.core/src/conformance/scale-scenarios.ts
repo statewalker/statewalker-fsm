@@ -52,12 +52,14 @@ export function scaleLibrary(size: ScaleSize): Record<string, string> {
     }),
     "Scale/process.fsm.json": file({
       key: "Scale",
-      description: "Spawn the parts, join them, then loop.",
+      description: "Spawn the parts, join them, then loop; continue once as a new run.",
       outcome: "Every part completed and the loop ran.",
+      continue: ["more"],
       transitions: [
         ["", "*", "Spread"],
         ["Spread", "joined", "Loop"],
         ["Loop", "again", "Loop"],
+        ["Loop", "more", ""],
         ["Loop", "done", ""],
       ],
       states: [
@@ -66,7 +68,9 @@ export function scaleLibrary(size: ScaleSize): Record<string, string> {
           description: "Spawn one part per item and wait for all of them.",
           outcome: "Every part completed.",
           spawns: ["Part"],
-          outputs: { variables: [{ name: "parts", description: "The parts spawned." }] },
+          outputs: {
+            variables: [{ name: "parts", required: false, description: "The parts spawned." }],
+          },
           events: { joined: "Every part completed." },
         },
         {
@@ -74,13 +78,21 @@ export function scaleLibrary(size: ScaleSize): Record<string, string> {
           description: "Write the round's files.",
           outcome: "The round's files are written.",
           inputs: { variables: [{ name: "rounds", required: true, description: "Rounds." }] },
-          outputs: { files: [{ path: "f0.txt", description: "The round." }] },
-          events: { again: "Another round.", done: "The last round." },
+          outputs: {
+            files: [{ path: "f0.txt", description: "The round." }],
+            variables: [{ name: "continued", required: false, description: "Continued." }],
+          },
+          events: {
+            again: "Another round.",
+            more: "Continue as a new run.",
+            done: "The last round.",
+          },
         },
       ],
     }),
     "Scale/handlers/main/scale.ts": [
       `export function Spread(ctx: any) {`,
+      `  if (ctx.variables.continued) return;`,
       `  for (let i = 0; i < ${size.children}; i++) ctx.spawn("part-" + i, { process: "Part", item: i });`,
       `  ctx.variables.parts = ${size.children};`,
       `}`,
@@ -91,15 +103,18 @@ export function scaleLibrary(size: ScaleSize): Record<string, string> {
     ].join("\n"),
     "Scale/triggers/scale.ts": [
       `import { observe } from "@statewalker/fsm-process.core/triggers";`,
-      `export const Spread = observe({ watch: ["child:*"] }, (d) => {`,
+      `export const Spread = observe({ watch: ["child:*", "var:continued"] }, (d) => {`,
+      `  if (d.get("var:continued")) return "joined";`,
       `  const kids = d.list("child:");`,
       `  if (kids.length < ${size.children}) return undefined;`,
       `  const done = kids.every((c) => (d.get("child:" + c.name) as any)?.status === "completed");`,
       `  return done ? "joined" : undefined;`,
       `});`,
-      `export const Loop = observe({ watch: ["var:rounds"] }, (d) =>`,
-      `  (d.get("state:visit") as number) < (d.get("var:rounds") as number) ? "again" : "done",`,
-      `);`,
+      `export const Loop = observe({ watch: ["var:rounds", "var:continued"] }, (d) => {`,
+      `  if ((d.get("state:visit") as number) < (d.get("var:rounds") as number)) return "again";`,
+      `  if (d.get("var:continued")) return "done";`,
+      `  return { event: "more", assign: { continued: true, rounds: 2 } };`,
+      `});`,
       ``,
     ].join("\n"),
     "Part/process.json": file({ name: "Part", version: 1, description: "One part." }),
@@ -271,8 +286,22 @@ export async function runScale(
   }
   const answersMs = performance.now() - answerStart;
   const end = await resumed.finished;
-  check(end.status === "completed" && end.event === "done", `the run ends: ${json(end)}`);
+  check(end.status === "completed" && end.event === "more", `the run ends: ${json(end)}`);
   await other.history.settled(run);
+  // It continues as a new linked run, which skips the parts and loops twice.
+  const continuedAs = (await other.history.record(run))?.continuedAs;
+  check(continuedAs === `${run}.2`, `the run continues as ${run}.2: ${continuedAs}`);
+  await other.engine.handle(continuedAs)?.finished;
+  await other.history.settled(continuedAs);
+  const record = await other.history.record(continuedAs);
+  const continued = (await other.history.restore(continuedAs)).instances[0]?.machine;
+  check(
+    continued?.event === "done" &&
+      record?.continuedFrom === run &&
+      record.status === "completed" &&
+      record.hash === (await other.history.record(run))?.hash,
+    `the continuation ran on the same closure: ${json({ continued, record })}`,
+  );
   const loopMs = performance.now() - answerStart - answersMs;
 
   // The history holds the run's entries; a page from the middle reads fast.

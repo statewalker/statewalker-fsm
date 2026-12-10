@@ -1,6 +1,6 @@
 // The engine: runs processes through the gate on the four required ports. A run is a root
 // instance and the child instances spawned from it, all committing through the run's one gate.
-import { checkSchema, type DataKey } from "../definitions/index.ts";
+import { checkSchema, continuationId, continuesOn, type DataKey } from "../definitions/index.ts";
 import type { AgentBinding, AgentStates } from "./agent-states.ts";
 import { EventBus } from "./bus.ts";
 import type { AnswerWrite, ChildEnd, SharedData, StateDataRecord } from "./context.ts";
@@ -19,6 +19,8 @@ import {
 import type { JobExecutor, Jobs } from "./jobs.ts";
 import {
   compareInstances,
+  dataFolder,
+  dataPath,
   isRunId,
   runFilePath,
   runFolder,
@@ -96,6 +98,11 @@ export type EngineOptions = Ports & {
   /** The host's audit log: refused acts go there (accepted ones too, if it listens). */
   audit?: AuditPort;
   /**
+   * The id of a run's continuation (a root ending with an event its chart lists in `continue`):
+   * `<run>.2`, then `.3`, … when absent.
+   */
+  continuationId?: (run: string) => string;
+  /**
    * Holds only the hot set of a run in memory (default true): a child resting on its data or a
    * person leaves it, and loads again when something reaches it (statewalker-root#664).
    */
@@ -153,6 +160,11 @@ export type StartOptions = {
   agents?: AgentBinding;
   /** Starts with the gate held: the first proposals wait (a debugger starting a run paused). */
   paused?: boolean;
+  /**
+   * The run this one continues (statewalker-root#664): its root data and shared data are carried
+   * into the new run before its start commit. `process` is that run's root hash.
+   */
+  continuedFrom?: string;
 };
 
 /** The gate controls of a run, for debugging: hold, release, step and force. */
@@ -223,6 +235,8 @@ export type ResumeOptions = {
   agents?: AgentBinding;
   /** Resumes with the gate held: its proposals wait for a debugger. */
   paused?: boolean;
+  /** The run this one continues, when it is a continuation (its next one is numbered after it). */
+  continuedFrom?: string;
 };
 
 /** A started run, as its host sees it. */
@@ -453,6 +467,7 @@ export function createEngine(options: EngineOptions): Engine {
   const limits: Required<EngineLimits> = { ...DEFAULT_LIMITS, ...options.limits };
   const cancelGrace = options.cancelGrace ?? DEFAULT_CANCEL_GRACE;
   const hotSet = options.hotSet ?? true;
+  const continuationIdOf = options.continuationId;
   const hook = options.agents;
   const hostExecutors = options.jobs ?? {};
   const bus = new EventBus<EngineEvents>();
@@ -563,6 +578,7 @@ export function createEngine(options: EngineOptions): Engine {
     layers?: string[];
     agents?: AgentBinding;
     paused?: boolean;
+    continuedFrom?: string;
     /** The run's instances and shared versions to resume from; a new run starts when absent. */
     resume?: {
       snapshot: InstanceSnapshot[];
@@ -573,6 +589,7 @@ export function createEngine(options: EngineOptions): Engine {
 
   async function launch(options: Launch): Promise<RunHandle> {
     const { run } = options;
+    const launched = options;
     const closure = await loadClosure(options.hash);
     const refused = hook?.check?.([...closure.values()], options.agents);
     if (refused) throw new EngineConfigError(`run ${run} is refused: ${refused}`);
@@ -869,7 +886,32 @@ export function createEngine(options: EngineOptions): Engine {
       member.status = "ended";
       member.end = end;
       childChanged(member);
-      await bus.emit("instance.ended", { run, instance: member.id, ...end });
+      // A root ending with a continuing event names its continuation in its end (the history
+      // writes it in the run's last commit), then starts it (statewalker-root#664).
+      const continuedAs =
+        member.id === "root" &&
+        end.status === "completed" &&
+        continuesOn(member.process.bundle.chart, end.event)
+          ? (continuationIdOf?.(run) ?? continuationId(run, !!launched.continuedFrom))
+          : undefined;
+      const final = continuedAs ? member.instance.state().variables : undefined;
+      await bus.emit("instance.ended", {
+        run,
+        instance: member.id,
+        ...end,
+        ...(continuedAs ? { continuedAs } : {}),
+      });
+      if (continuedAs) {
+        await start({
+          process: launched.hash,
+          actor: launched.owner,
+          parameters: structuredClone(final),
+          runId: continuedAs,
+          ...(launched.layers ? { layers: launched.layers } : {}),
+          ...(launched.agents ? { agents: launched.agents } : {}),
+          continuedFrom: run,
+        });
+      }
       const name = member.process.bundle.manifest.name;
       member.settle({ instance: member.id, process: name, ...end });
       await deliverEnd(member, { instance: member.id, process: name, ...end });
@@ -1521,7 +1563,11 @@ export function createEngine(options: EngineOptions): Engine {
     if (options.resume) {
       await resumeMembers(options.resume.snapshot, options.resume.undelivered);
     } else {
+      const carried = options.continuedFrom
+        ? await carryOver(options.continuedFrom, run)
+        : undefined;
       await bus.emit("instance.started", {
+        ...(options.continuedFrom ? { continuedFrom: options.continuedFrom, carried } : {}),
         run,
         instance: "root",
         process: rootProcess.bundle.manifest.name,
@@ -1774,7 +1820,30 @@ export function createEngine(options: EngineOptions): Engine {
       layers: start.layers,
       ...(start.agents ? { agents: start.agents } : {}),
       ...(start.paused ? { paused: true } : {}),
+      ...(start.continuedFrom ? { continuedFrom: start.continuedFrom } : {}),
     });
+  }
+
+  /**
+   * Carries a run's root data and shared data into its continuation, before its start commit;
+   * resolves the paths written, relative to the new run's folder.
+   */
+  async function carryOver(from: string, to: string): Promise<string[]> {
+    const paths: string[] = [];
+    const areas: Array<[string, (path: string) => string]> = [
+      [dataFolder(from, "root"), (path) => dataPath("root", path)],
+      [sharedFolder(from), (path) => sharedFilePath(path)],
+    ];
+    for (const [folder, inRun] of areas) {
+      if (!(await runStore.files.exists(folder))) continue;
+      for await (const entry of runStore.files.list(folder, { recursive: true })) {
+        if (entry.kind !== "file") continue;
+        const path = inRun(entry.path.slice(folder.length + 1));
+        await runStore.files.write(runFilePath(to, path), runStore.files.read(entry.path));
+        paths.push(path);
+      }
+    }
+    return paths.sort();
   }
 
   async function resume(options: ResumeOptions): Promise<RunHandle> {
@@ -1791,6 +1860,7 @@ export function createEngine(options: EngineOptions): Engine {
       layers: options.layers,
       ...(options.agents ? { agents: options.agents } : {}),
       ...(options.paused ? { paused: true } : {}),
+      ...(options.continuedFrom ? { continuedFrom: options.continuedFrom } : {}),
       resume: {
         snapshot: options.snapshot,
         shared: options.shared ?? {},

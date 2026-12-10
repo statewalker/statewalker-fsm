@@ -179,6 +179,12 @@ export type History = {
    * own, for a read-only look; the run stays archived).
    */
   reload(run: string, options?: { into?: RunStore }): Promise<void>;
+  /**
+   * Starts the continuation a run named at its end (`continuedAs`) when it never started (the
+   * engine stopped between the two): once, on the engine this history is plugged in. Undefined
+   * when there is nothing to start. A host calls it for ended runs when it starts.
+   */
+  continuation(run: string): Promise<RunHandle | undefined>;
   /** The runs of the run index matching `query`. */
   runs(query?: RunQuery): Promise<RunIndexEntry[]>;
   /** A run's `run.json` as its last checkpoint wrote it; undefined when there is no such run. */
@@ -532,10 +538,12 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       return next;
     };
 
-    on("instance.started", async ({ run, pinned, agents, ...rest }) => {
+    on("instance.started", async ({ run, pinned, agents, continuedFrom, carried, ...rest }) => {
       await record(run, { type: "start", ...rest });
       if (rest.instance !== "root") return;
       const state = recording(run);
+      // A continuation's carried files are committed with its start.
+      for (const path of carried ?? []) state.dirty.add(path);
       state.record = {
         layout: LAYOUT_VERSION,
         run,
@@ -547,8 +555,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         startedAt: clock.now(),
         stamp: state.lastStamp,
         ...(agents ? { agents } : {}),
+        ...(continuedFrom ? { continuedFrom } : {}),
       };
-      await commit(run, "start");
+      await commit(run, continuedFrom ? `start, continuing ${continuedFrom}` : "start");
     });
     on("data.written", async (event) => {
       const { run, instance, path, content, shared } = event;
@@ -708,12 +717,14 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       await record(run, { type: "terminate", instance: "root", ...rest });
       await commit(run, "terminate");
     });
-    on("instance.ended", async ({ run, ...rest }) => {
+    on("instance.ended", async ({ run, continuedAs, ...rest }) => {
       await record(run, { type: "end", ...rest });
       const state = recording(run);
       if (rest.instance === "root" && state.record) {
         state.record.status = rest.status;
         state.record.endedAt = clock.now();
+        // Written ahead: the continuation starts only once this commit holds its id.
+        if (continuedAs) state.record.continuedAs = continuedAs;
       }
       // A run commit at the run's end: the root's, and those of children outliving it. A child's
       // end while the root runs is a checkpoint (its snapshot is frozen from there), committed with
@@ -1299,6 +1310,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       shared: state.shared,
       ...(state.run.agents ? { agents: state.run.agents } : {}),
       ...(resumeOptions.paused ? { paused: true } : {}),
+      ...(state.run.continuedFrom ? { continuedFrom: state.run.continuedFrom } : {}),
     });
   }
 
@@ -1315,6 +1327,12 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       watchers.set(run, set);
       const handle = engine.handle(run);
       const offHeld = handle?.control.onHeld(() => wake(run));
+      // The run's end may come with no later event of the run (its root's continuation starts
+      // while its last commit holds the gate): its end wakes this too.
+      void handle?.finished.then(
+        () => setTimeout(() => wake(run), 0),
+        () => {},
+      );
       // What the history is writing for the run, then a turn for anything it set off.
       let queue: Promise<unknown> | undefined;
       while (recordings.get(run)?.queue !== queue) {
@@ -1400,8 +1418,36 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     };
   };
 
+  async function continuation(run: string): Promise<RunHandle | undefined> {
+    const engine = attached;
+    if (!engine) throw new Error("this history is not plugged into an engine");
+    const record = await readRunRecord(runStore.files, run);
+    const next = record?.continuedAs;
+    if (!record || !next || engine.handle(next)) return undefined;
+    const started = await readIndexEntry(runStore.files, next);
+    if (started) {
+      if (started.continuedFrom !== run) {
+        throw new Error(`run ${next} exists but does not continue ${run}`);
+      }
+      return undefined;
+    }
+    // A start that carried files over but never committed: none of it is history yet.
+    if (await runStore.files.exists(runFolder(next))) await runStore.files.remove(runFolder(next));
+    const end = await restore(run);
+    const root = end.instances.find((i) => i.instance === "root");
+    return engine.start({
+      process: record.hash,
+      actor: record.owner,
+      parameters: structuredClone(root?.variables ?? {}),
+      runId: next,
+      ...(record.agents ? { agents: record.agents } : {}),
+      continuedFrom: run,
+    });
+  }
+
   const history: History = {
     extension,
+    continuation,
     archive: (run) => archiveRun(archiveContext(), run),
     reload: (run, reloadOptions) => reloadRun(archiveContext(), run, reloadOptions),
     page,

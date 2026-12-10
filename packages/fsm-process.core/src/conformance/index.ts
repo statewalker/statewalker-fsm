@@ -15,6 +15,7 @@ import { apiScenarios } from "./api-scenarios.ts";
 import { breakpointScenarios } from "./breakpoint-scenarios.ts";
 import { changeScenarios } from "./change-scenarios.ts";
 import { checkpointScenarios } from "./checkpoint-scenarios.ts";
+import { continuationScenarios } from "./continuation-scenarios.ts";
 import { controlScenarios } from "./control-scenarios.ts";
 import { debugStateScenarios } from "./debug-state-scenarios.ts";
 import { engineScenarios } from "./engine-scenarios.ts";
@@ -152,6 +153,7 @@ export const scenarios: Scenario[] = [
   ...checkpointScenarios,
   ...spawnScenarios,
   ...scaleScenarios,
+  ...continuationScenarios,
   ...jobScenarios,
   ...hitlScenarios,
   ...timerScenarios,
