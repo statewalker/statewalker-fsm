@@ -19,3 +19,13 @@ describe("engine scenarios in workerd", () => {
     });
   }
 });
+
+describe("engine scenarios in workerd, in the replay-everything mode", () => {
+  for (const scenario of scenarios.filter((s) => s.replay)) {
+    it(scenario.name, async () => {
+      expectPassed(
+        await workerd.call<Outcome>("/scenario", { suite: "replay", test: scenario.name }),
+      );
+    });
+  }
+});
