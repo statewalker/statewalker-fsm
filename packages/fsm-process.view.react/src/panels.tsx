@@ -1,0 +1,297 @@
+// The explorer's panels: catalog components rendering the surfaces the engine's explorer serves
+// (fsm-process.core, "The explorer"). Each reads its surface's data model and runs the surface's
+// actions through the client stub, as every A2UI action goes.
+
+import { ClientStub } from "@statewalker/shared-views";
+import { bindable, type ComponentProps, ViewsSurfaces } from "@statewalker/shared-views-react";
+import { useContext, useEffect, useState } from "react";
+import { ExplorerHostContext } from "./host.ts";
+import { StateChart } from "./state-chart.tsx";
+
+type Row = Record<string, unknown>;
+const rowsOf = (v: unknown): Row[] => (Array.isArray(v) ? (v as Row[]) : []);
+const text = (v: unknown) => (v === undefined || v === null ? "" : String(v));
+const time = (v: unknown) => (typeof v === "number" ? new Date(v).toLocaleString() : "");
+
+/** Runs an action of the panel's surface, on the version it shows. */
+function runAction(p: ComponentProps, name: string, context: Record<string, unknown> = {}) {
+  const base = p.client.version(p.surfaceId) ?? 0;
+  return p.client.run(p.surfaceId, { name, context: { base, ...context } as never });
+}
+
+/** The processes the person may start, each with a Start button (action `choose`). */
+export function ProcessLibrary(p: ComponentProps) {
+  const processes = rowsOf(p.props.processes);
+  if (!processes.length) return <p className="fsm-empty">No process you may start.</p>;
+  return (
+    <ul className="fsm-processes">
+      {processes.map((proc) => (
+        <li key={text(proc.name)} className="fsm-process">
+          <strong>{text(proc.name)}</strong>{" "}
+          <span className="fsm-version">v{text(proc.version)}</span>
+          <p>{text(proc.description)}</p>
+          <button type="button" onClick={() => void runAction(p, "choose", { process: proc.name })}>
+            Start {text(proc.name)}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The runs with their status and open requests; Open shows one (action `open`). */
+export function RunList(p: ComponentProps) {
+  const runs = rowsOf(p.props.runs);
+  if (!runs.length) return <p className="fsm-empty">No runs yet.</p>;
+  return (
+    <table className="fsm-runs">
+      <thead>
+        <tr>
+          <th>Process</th>
+          <th>Run</th>
+          <th>Status</th>
+          <th>Started</th>
+          <th>Open requests</th>
+          <th />
+        </tr>
+      </thead>
+      <tbody>
+        {runs.map((run) => {
+          const requests = rowsOf(run.requests);
+          return (
+            <tr
+              key={text(run.run)}
+              data-run={text(run.run)}
+              className={requests.length ? "fsm-run fsm-waiting" : "fsm-run"}
+            >
+              <td>{text(run.process)}</td>
+              <td className="fsm-run-id">{text(run.run)}</td>
+              <td className={`fsm-status fsm-status-${text(run.status)}`}>{text(run.status)}</td>
+              <td>{time(run.startedAt)}</td>
+              <td>
+                {requests.length ? (
+                  <ul>
+                    {requests.map((r) => (
+                      <li key={text(r.surface)}>{text(r.message)}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  "–"
+                )}
+              </td>
+              <td>
+                <button
+                  type="button"
+                  aria-label={`Open run ${text(run.run)}`}
+                  onClick={() => void runAction(p, "open", { run: run.run })}
+                >
+                  Open
+                </button>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+type ChartState = {
+  key?: string;
+  description?: string;
+  outcome?: string;
+  states?: ChartState[];
+};
+
+/** The states of a chart along a path (from the chart's own key down). */
+function statesAlong(chart: ChartState | undefined, path: string[]): ChartState[] {
+  const out: ChartState[] = [];
+  let level: ChartState | undefined = chart;
+  for (const key of path.slice(1)) {
+    level = level?.states?.find((s) => s.key === key);
+    if (!level) break;
+    out.push(level);
+  }
+  return out;
+}
+
+/** One run: process-centred by default (where each instance stands and what it asks), with the
+ * graph view (each process's chart, its active path highlighted) as the second view. */
+export function RunView(p: ComponentProps) {
+  const run = (p.props.run ?? {}) as Row;
+  const instances = rowsOf(p.props.instances);
+  const requests = rowsOf(p.props.requests);
+  const charts = (p.props.charts ?? {}) as Record<string, ChartState>;
+  const [view, setView] = useState<"process" | "graph">("process");
+  if (!run.run) return null;
+  const live = run.live === true;
+  return (
+    <article className="fsm-run-view" data-run={text(run.run)}>
+      <header>
+        <h2>
+          {text(run.process)} <span className="fsm-run-id">{text(run.run)}</span>
+        </h2>
+        <span className={`fsm-status fsm-status-${text(run.status)}`} data-testid="run-status">
+          {text(run.status)}
+        </span>
+        {live ? (
+          <button type="button" onClick={() => void runAction(p, "cancel")}>
+            Cancel the run
+          </button>
+        ) : null}
+      </header>
+      <div role="tablist" className="fsm-tabs">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "process"}
+          onClick={() => setView("process")}
+        >
+          Process
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "graph"}
+          onClick={() => setView("graph")}
+        >
+          Graph
+        </button>
+      </div>
+      {view === "process" ? (
+        <section className="fsm-process-view" role="tabpanel" aria-label="Process">
+          {instances.map((instance) => {
+            const chart = charts[text(instance.hash)];
+            const path = (instance.path as string[] | undefined) ?? [];
+            const depth = text(instance.instance).split(".").length - 1;
+            return (
+              <div
+                key={text(instance.instance)}
+                className="fsm-instance"
+                data-instance={text(instance.instance)}
+                style={{ marginLeft: `${depth * 1.5}em` }}
+              >
+                <h3>
+                  {text(instance.process)}{" "}
+                  <span className={`fsm-status fsm-status-${text(instance.status)}`}>
+                    {text(instance.status)}
+                  </span>
+                </h3>
+                {chart?.description ? <p>{chart.description}</p> : null}
+                <ol className="fsm-path" aria-label="Active states">
+                  {statesAlong(chart, path).map((s) => (
+                    <li key={s.key}>
+                      <strong>{s.key}</strong>
+                      {s.description ? `: ${s.description}` : ""}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            );
+          })}
+          <RunRequests run={text(run.run)} live={live} requests={requests} />
+        </section>
+      ) : (
+        <section className="fsm-graph-view" role="tabpanel" aria-label="Graph">
+          {instances.map((instance) => {
+            const chart = charts[text(instance.hash)];
+            return chart ? (
+              <figure key={text(instance.instance)} data-instance={text(instance.instance)}>
+                <figcaption>
+                  {text(instance.process)} ({text(instance.instance)})
+                </figcaption>
+                <StateChart
+                  chart={chart as never}
+                  path={(instance.path as string[] | undefined) ?? []}
+                />
+              </figure>
+            ) : null;
+          })}
+        </section>
+      )}
+    </article>
+  );
+}
+
+/**
+ * The open requests of a live run, answerable: the run's own state views over a connection the
+ * host gives (without a host, their messages only).
+ */
+export function RunRequests({
+  run,
+  live,
+  requests,
+}: {
+  run: string;
+  live: boolean;
+  requests: Row[];
+}) {
+  const host = useContext(ExplorerHostContext);
+  const [client, setClient] = useState<{ stub: ClientStub; files?: unknown }>();
+  useEffect(() => {
+    if (!host || !live) return;
+    const connection = host.connectRun(run);
+    const stub = new ClientStub(`explorer-${run}`);
+    stub.connect(connection.port);
+    setClient({ stub, files: connection.files });
+    return () => {
+      stub.close();
+      connection.close?.();
+      setClient(undefined);
+    };
+  }, [host, run, live]);
+  if (!live) return null;
+  return (
+    <section className="fsm-requests" aria-label="Requests">
+      <h3>Requests</h3>
+      {client ? (
+        <ViewsSurfaces client={client.stub} files={client.files as never} />
+      ) : requests.length ? (
+        <ul>
+          {requests.map((r) => (
+            <li key={text(r.surface)}>{text(r.message)}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="fsm-empty">Nothing asked.</p>
+      )}
+    </section>
+  );
+}
+
+const list = bindable({ type: "array" });
+const object = bindable({ type: "object" });
+
+/** The panels as catalog entries (their JSON schemas let web_core resolve their bindings). */
+export const explorerComponents = {
+  ProcessLibrary: {
+    render: ProcessLibrary,
+    schema: {
+      type: "object",
+      properties: { component: { const: "ProcessLibrary" }, processes: list },
+      required: ["component", "processes"],
+    },
+  },
+  RunList: {
+    render: RunList,
+    schema: {
+      type: "object",
+      properties: { component: { const: "RunList" }, runs: list },
+      required: ["component", "runs"],
+    },
+  },
+  RunView: {
+    render: RunView,
+    schema: {
+      type: "object",
+      properties: {
+        component: { const: "RunView" },
+        run: object,
+        instances: list,
+        requests: list,
+        charts: object,
+      },
+      required: ["component", "run", "instances", "requests", "charts"],
+    },
+  },
+};
