@@ -1,6 +1,14 @@
 // Port suites: the tests every adapter of a port passes on its runtime. Runner-neutral: a test
 // throws a ConformanceError when the adapter fails it.
-import type { AccessPolicy, Actor, Clock, ProcessLoader, RunStore } from "../core/index.ts";
+import type {
+  AccessPolicy,
+  Actor,
+  Clock,
+  ProcessLoader,
+  RunLease,
+  RunLock,
+  RunStore,
+} from "../core/index.ts";
 import { type Bundler, buildLibrary, type ProcessBundle } from "../definitions/index.ts";
 import { check, json, oneLeafProcess } from "./util.ts";
 
@@ -139,6 +147,95 @@ export const runStoreSuite: PortSuite<RunStoreSubject> = {
         await runStore.append("/r1/root/log/c.jsonl", text.encode("two\n"));
         const read = await readAll(runStore, "/r1/root/log/c.jsonl");
         check(read === "one\ntwo\n", `appended: ${json(read)}`);
+      },
+    },
+  ],
+};
+
+/**
+ * Run locks under test: `lock()` gives a lock of another host over the same storage (another
+ * process, another tab); a lease expires `ttl` ms after its last renewal; `abandon(lease)` makes
+ * its holder stop renewing without releasing (a host that died); `wait(ms)` lets time pass.
+ */
+export type RunLockSubject = {
+  lock(): RunLock | Promise<RunLock>;
+  ttl: number;
+  abandon(lease: RunLease): Promise<void>;
+  wait(ms: number): Promise<void>;
+};
+
+async function held(lock: RunLock, run: string): Promise<RunLease> {
+  const lease = await lock.acquire(run);
+  check(lease?.held, `expected to take the lease of ${run}`);
+  return lease;
+}
+
+export const runLockSuite: PortSuite<RunLockSubject> = {
+  port: "run lock",
+  tests: [
+    {
+      name: "run lock: one holder per run; another run is free",
+      async run({ lock }) {
+        const a = await lock();
+        const b = await lock();
+        const lease = await held(a, "r1");
+        check(lease.run === "r1", `the lease names its run: ${lease.run}`);
+        check((await b.acquire("r1")) === undefined, "another host must not take a held run");
+        check((await a.acquire("r1")) === undefined, "a held run is not taken twice");
+        const other = await held(b, "r2");
+        await lease.release();
+        await other.release();
+      },
+    },
+    {
+      name: "run lock: a released lease is free at once, and is no longer held",
+      async run({ lock }) {
+        const a = await lock();
+        const b = await lock();
+        const lease = await held(a, "r1");
+        let lost = 0;
+        lease.onLost(() => lost++);
+        await lease.release();
+        check(!lease.held, "a released lease is not held");
+        check(lost === 0, "a release is not a loss");
+        const next = await held(b, "r1");
+        await next.release();
+      },
+    },
+    {
+      name: "run lock: a renewed lease is never taken over",
+      async run({ lock, ttl, wait }) {
+        const a = await lock();
+        const b = await lock();
+        const lease = await held(a, "r1");
+        await wait(ttl * 3);
+        check(lease.held, "a renewed lease stays held");
+        check((await b.acquire("r1")) === undefined, "a renewed lease must not be taken over");
+        await lease.release();
+      },
+    },
+    {
+      name: "run lock: an abandoned lease is taken over only after it expires, and its holder learns it lost it",
+      async run({ lock, ttl, abandon, wait }) {
+        const a = await lock();
+        const b = await lock();
+        const lease = await held(a, "r1");
+        let lost = 0;
+        lease.onLost(() => lost++);
+        await abandon(lease);
+        check((await b.acquire("r1")) === undefined, "an unexpired lease must not be taken over");
+        await wait(ttl * 2);
+        const next = await held(b, "r1");
+        await wait(ttl);
+        check(!lease.held, "the abandoned lease is no longer held");
+        check(lost === 1, `the abandoned holder learns once that it lost the lease: ${lost}`);
+        await lease.release();
+        const third = await lock();
+        check(
+          (await third.acquire("r1")) === undefined,
+          "the old holder's release must not free a lease it lost",
+        );
+        await next.release();
       },
     },
   ],
