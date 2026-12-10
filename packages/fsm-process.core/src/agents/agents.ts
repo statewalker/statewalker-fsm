@@ -69,16 +69,55 @@ async function readText(files: RunFiles, path: string): Promise<string> {
   return text + decoder.decode();
 }
 
-/** Every file of a view, path (relative, no leading slash) to text. */
-async function contents(files: RunFiles): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  if (!(await files.exists("/"))) return out;
-  for await (const entry of files.list("/", { recursive: true })) {
-    if (entry.kind !== "file") continue;
-    const path = entry.path.replace(/^\/+/, "");
-    out.set(path, await readText(files, `/${path}`));
-  }
-  return out;
+const relative = (path: string) =>
+  path
+    .split("/")
+    .filter((p) => p && p !== ".")
+    .join("/");
+
+async function textOf(files: RunFiles, path: string): Promise<string | undefined> {
+  return (await files.exists(`/${path}`)) ? readText(files, `/${path}`) : undefined;
+}
+
+/**
+ * The view an adapter gets: it remembers, for every path the call writes or removes, the text it
+ * had before (only the call's own changes are recorded or undone, never another visit's), and
+ * refuses writes once the call has ended.
+ */
+function trackedFiles(files: RunFiles) {
+  const touched = new Map<string, string | undefined>();
+  let closed = false;
+  const open = async (path: string) => {
+    if (closed) throw new Error("the agent call has ended: its files are closed");
+    const key = relative(path);
+    if (!touched.has(key)) touched.set(key, await textOf(files, key));
+  };
+  const view: RunFiles = {
+    read: (path, options) => files.read(path, options),
+    list: (path, options) => files.list(path, options),
+    exists: (path) => files.exists(path),
+    async write(path, content) {
+      await open(path);
+      return files.write(path, content);
+    },
+    async remove(path) {
+      await open(path);
+      return files.remove(path);
+    },
+  };
+  return {
+    view,
+    touched,
+    close() {
+      closed = true;
+    },
+  };
+}
+
+/** Puts a file back as it was (`undefined`: it did not exist). */
+async function restoreFile(files: RunFiles, path: string, was: string | undefined) {
+  if (was === undefined) await files.remove(`/${path}`);
+  else await files.write(`/${path}`, [encoder.encode(was)]);
 }
 
 /** The state's config at each level of its path, as @statewalker/fsm resolves keys. */
@@ -184,8 +223,16 @@ export function createAgents(options: AgentsOptions): AgentStates {
         present,
         ...(ctx.previousReason ? { previousReason: ctx.previousReason } : {}),
       });
-      const files = options.files?.(visit) ?? scopedFiles(visit.store, visit.folder);
-      const before = await contents(files);
+      const store = options.files?.(visit) ?? scopedFiles(visit.store, visit.folder);
+      const tracked = trackedFiles(store);
+      const files = tracked.view;
+      /** Undoes every change the call made: an aborted call leaves nothing behind. */
+      const undoAll = async () => {
+        tracked.close();
+        for (const [path, was] of tracked.touched) {
+          if ((await textOf(store, path)) !== was) await restoreFile(store, path, was);
+        }
+      };
 
       // The call's signal: the visit's, and the agent's timeout.
       const signals = [ctx.signal];
@@ -256,25 +303,30 @@ export function createAgents(options: AgentsOptions): AgentStates {
         });
         if (!result) error = "the agent returned no result";
       } catch (e) {
-        if (ctx.signal.aborted) return undefined; // The state exited: nothing to record.
+        if (ctx.signal.aborted) {
+          // The state exited: nothing is recorded, and the call's changes are undone.
+          await undoAll();
+          return undefined;
+        }
         error = signal.aborted
           ? `the agent timed out after ${timeout} ms`
           : `the agent failed: ${message(e)}`;
       }
-      if (ctx.signal.aborted) return undefined;
+      if (ctx.signal.aborted) {
+        await undoAll();
+        return undefined;
+      }
 
-      // Files: declared outputs are recorded, every other change is undone.
-      const after = await contents(files);
+      // Files the call changed: declared outputs are recorded, every other change is undone.
+      tracked.close();
       const outputPaths = (state.outputs?.files ?? []).map((f) => f.path);
-      for (const path of new Set([...before.keys(), ...after.keys()])) {
-        const was = before.get(path);
-        const now = after.get(path);
+      for (const [path, was] of tracked.touched) {
+        const now = await textOf(store, path);
         if (was === now) continue;
         if (declaredPath(outputPaths, path)) {
           await visit.wrote(path, now ?? null);
         } else {
-          if (was === undefined) await files.remove(`/${path}`);
-          else await files.write(`/${path}`, [encoder.encode(was)]);
+          await restoreFile(store, path, was);
           ctx.log(`an agent change to ${path} was not kept: it is not a declared output`);
         }
       }
@@ -290,10 +342,12 @@ export function createAgents(options: AgentsOptions): AgentStates {
         }
         const missing = [
           ...declared.filter((v) => v.required !== false && !(v.name in kept)).map((v) => v.name),
-          ...(state.outputs?.files ?? [])
-            .filter((f) => f.required !== false && !after.has(f.path.replace(/^\.?\/+/, "")))
-            .map((f) => f.path),
         ];
+        for (const f of state.outputs?.files ?? []) {
+          if (f.required !== false && !(await store.exists(`/${relative(f.path)}`))) {
+            missing.push(f.path);
+          }
+        }
         if (missing.length) error = `the agent left outputs missing: ${missing.join(", ")}`;
         else Object.assign(ctx.variables, structuredClone(kept));
       }

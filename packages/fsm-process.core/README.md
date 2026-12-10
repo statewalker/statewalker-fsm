@@ -483,8 +483,11 @@ turns a push source (a child process's output, RPC notifications) into such a st
 
 **What is kept.**
 - Only declared output variables are kept.
-- Changes to declared output files are recorded as writes and committed with the step. Every other
-  file change is undone.
+- The call's own file changes (made through `call.files`; another visit's writes are never
+  touched) are kept for declared output files, recorded as writes and committed with the step;
+  every other change is undone. An aborted call's changes are all undone, and its files refuse
+  writes once it has ended. An adapter writes through `call.files` (a CLI adapter syncs its
+  directory back through it).
 - An adapter error, a stream without a result, a missing required output, or a timeout is a failed
   step check `agent`. There are no retries.
 
