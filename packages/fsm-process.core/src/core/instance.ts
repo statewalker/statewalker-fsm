@@ -35,6 +35,7 @@ import type {
   StateFiles,
   StateInfo,
 } from "./context.ts";
+import type { FormChangeKind } from "./forms.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
 import { checkJobKey, type JobRecord, type JobRequest } from "./job-records.ts";
 import { type JobExecutor, Jobs, type JobView } from "./jobs.ts";
@@ -48,7 +49,6 @@ import {
 } from "./outputs.ts";
 import type { Actor, LoadedProcess, RunFiles } from "./ports.ts";
 import { type SpawnInput, spawnJob } from "./spawn-jobs.ts";
-import { openRequest, StateData } from "./state-data.ts";
 import {
   byFireAt,
   deadlineRequest,
@@ -77,6 +77,7 @@ import {
   triggerInput,
   varKey,
 } from "./triggers.ts";
+import { FORMS_OF_VISIT, VisitForms, visitFormsData } from "./visit-forms.ts";
 
 /** A debugger's change that cannot be made: no such instance, timer or path. */
 export class RunChangeError extends Error {
@@ -212,7 +213,7 @@ export type InstanceOptions = {
   onVisitEnd?(visit: VisitRef): void;
   /** Called (awaited) for each change of the state data. */
   onData?(
-    change: "shown" | "opened" | "answered" | "ran" | "expired" | "withdrawn",
+    change: FormChangeKind,
     record: StateDataRecord,
     actor?: Actor,
     action?: string,
@@ -337,8 +338,8 @@ export class Instance {
   private readonly options: InstanceOptions;
   private readonly fsm: FsmProcess;
   private readonly files: StateFiles;
-  /** The state data of the active visits. */
-  readonly data: StateData;
+  /** The form records of the active visits (visit-forms.ts). */
+  readonly data: VisitForms;
   private readonly chains = new WeakMap<FsmState, ProcessState[]>();
   private readonly visits = new Map<FsmState, Visit>();
   private readonly counts = new Map<string, number>();
@@ -379,16 +380,25 @@ export class Instance {
         this.written([fileKey(path)]);
       },
     );
-    this.data = new StateData({
+    this.data = new VisitForms({
       now: () => options.now(),
       resolve: (blocks) => resolveBlocks(blocks, options.files, options.run, options.id),
+      readFile: (path) => this.files.read(path),
       onChange: async (change, record, actor, action) => {
         await options.onData?.(change, record, actor, action);
-        this.changed([formKey(record.key)]);
       },
       onRemoved: async (record) => {
         await options.onDataRemoved?.(record);
-        this.changed([formKey(record.key)]);
+      },
+      changed: (key) => this.changed([formKey(key)]),
+      onError: (record, error) => {
+        const visit = [...this.visits.values()].find(
+          (v) => v.active && v.info.key === record.state && v.number === record.visit,
+        );
+        if (!visit) return;
+        this.options.log(visit.info.path, "show failed", { error: String(error) });
+        const message = error instanceof Error ? error.message : String(error);
+        this.fail(visit, "show", `${record.key}: ${message}`);
       },
     });
     const chart = options.process.bundle.chart;
@@ -456,7 +466,7 @@ export class Instance {
 
   /** The instance as a snapshot holds it. */
   state(): InstanceState {
-    const stateData = this.data.records();
+    const stateData = this.data.list();
     const triggers = this.ended ? undefined : storedRecords(this.activeRecords());
     const agentCalls = [...this.agentCalls.values()].map((m) => ({ ...m }));
     const reasons = { ...this.reasons };
@@ -550,6 +560,8 @@ export class Instance {
   /** Commits a proposal through the step checks; called by the gate, one at a time. */
   async commit(pending: PendingProposal): Promise<boolean> {
     await this.fsm.whenIdle();
+    // The form writes made so far are recorded before the step: a trigger may have seen one.
+    await this.data.idle();
     if (!this.isLive(pending)) return false;
     const visit = pending.visit as Visit | undefined;
     let { event, facts } = pending;
@@ -658,7 +670,7 @@ export class Instance {
         timers.push(triggerWakeTimer(visit.record, Math.min(...visit.wakes)));
       }
     }
-    timers.push(...requestTimers(this.data.records()));
+    timers.push(...requestTimers(this.data.list()));
     if (this.graceUntil !== undefined) {
       timers.push(graceTimer(this.options.process.bundle.chart.key, this.graceUntil));
     }
@@ -1060,7 +1072,7 @@ export class Instance {
         return version;
       },
     };
-    return {
+    const ctx: StateContext = {
       state: visit.info,
       visit: visit.number,
       ...(this.reasons[visit.info.key] ? { previousReason: this.reasons[visit.info.key] } : {}),
@@ -1084,45 +1096,41 @@ export class Instance {
         return this.requestJob(visit, key, job);
       },
       show: (key, content) => {
-        const blocks = checkedBlocks(content);
+        checkedBlocks(content);
         if (!visit.active) return;
-        void this.data.show(visit.info.key, visit.number, key, blocks).catch((error) => {
-          this.options.log(visit.info.path, "show failed", { error: String(error) });
-          this.fail(visit, "show", `${key}: ${error instanceof Error ? error.message : error}`);
-        });
+        this.data.show(visit.info.key, visit.number, key, content);
       },
-      ask: async (id, overrides) => {
+      form: (id, overrides) => {
         const config = visit.chain[visit.chain.length - 1];
         const spec = config.asks?.[id];
         if (!spec) {
-          const message = `${visit.info.key} asks "${id}", which it does not declare in its asks`;
+          const message = `${visit.info.key} opens the form "${id}", which it does not declare in its asks`;
           this.fail(visit, "ask", message);
           throw new Error(message);
         }
         if (!visit.active) throw new Error(`${visit.info.key} exited`);
-        const key = visit.info.key;
-        let given = overrides;
-        if (spec.document && overrides?.default === undefined) {
-          // An edit-document opens with its document's text (empty when there is none yet).
-          const text = (await this.files.read(spec.document.path)) ?? "";
-          given = { ...overrides, default: { text } };
-        }
         const ms = parseDuration(spec.deadline);
-        // A request asked again (a resumed visit) keeps its deadline (its timer is recomputed
-        // from it while it is open).
-        const deadline =
-          ms !== undefined && !this.data.get(key, id) ? this.options.now() + ms : undefined;
-        return this.data.ask(key, visit.number, () => openRequest(id, spec, given, deadline));
+        return this.data.open(visit.info.key, visit.number, id, spec, overrides, ms);
       },
-      action: async (name, options = {}) => {
+      action: (name, options = {}) => {
         if (!visit.active) throw new Error(`${visit.info.key} exited`);
         const label = options.label ?? name;
-        return this.data.action(visit.info.key, visit.number, name, label, options.on ?? "actions");
+        return this.data.offer(visit.info.key, visit.number, name, label, options.on ?? "actions");
       },
       job: (key, request) => this.requestJob(visit, key, request),
       log: (message, data) => this.options.log(visit.info.path, message, data),
       now: () => this.options.now(),
     };
+    // The visit's form data, for a loader that runs handlers elsewhere (worker-loader.ts).
+    return Object.assign(ctx, {
+      [FORMS_OF_VISIT]: () =>
+        visitFormsData(
+          this.data,
+          visit.info.key,
+          visit.number,
+          visit.chain[visit.chain.length - 1].asks,
+        ),
+    });
   }
 
   /** Loads its job records (recovering interrupted ones): `job` is synchronous after it. */
@@ -1332,6 +1340,15 @@ export class Instance {
   }
 
   /**
+   * Resolves once the form changes published so far are recorded and the trigger evaluations
+   * they queued are done (their proposals are then at the gate).
+   */
+  async settled(): Promise<void> {
+    await this.data.idle();
+    await this.evaluating;
+  }
+
+  /**
    * Whether the instance waits for its data or the clock: its leaf's trigger is armed, was
    * evaluated after the visit's handlers finished, proposed nothing still pending, and no
    * evaluation is queued. A leaf whose handlers still work is not waiting (unless it waits for
@@ -1407,7 +1424,7 @@ export class Instance {
             return Object.keys(this.options.variables).map((name) => ({ name }));
           case "form":
             return this.data
-              .records()
+              .list()
               .filter((r) => r.state === visit.info.key)
               .map((r) => ({ name: r.key }));
           case "child":
@@ -1518,7 +1535,7 @@ export class Instance {
         },
         ask: async (request) => {
           if (!visit.active) throw new Error(`${visit.info.key} exited`);
-          return this.data.ask(visit.info.key, visit.number, () => structuredClone(request));
+          return this.data.ask(visit.info.key, visit.number, structuredClone(request));
         },
         record: async (call) => {
           if (!visit.active) return;

@@ -49,11 +49,13 @@ export type SpawnPort = {
 export function spawnExecutor(port: SpawnPort): JobExecutor {
   return {
     handsOver: true,
-    async run(record, { started }) {
+    async run(record, { started, signal }) {
       try {
         const child = (record.handle as string | undefined) ?? port.allocate();
         // Recorded durably before the child exists: a retry creates this one, never another.
         await started(child);
+        // Cancelled meanwhile (its visit exited): no child is created.
+        if (signal.aborted) return DEFERRED;
         await port.create(child, record.input as SpawnInput, record.by);
         return DEFERRED;
       } finally {

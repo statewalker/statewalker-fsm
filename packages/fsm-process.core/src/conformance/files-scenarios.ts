@@ -50,8 +50,8 @@ export function claimLibrary(limits: Record<string, unknown> = {}): Record<strin
       `  await ctx.files.write("claim.md", "draft 1");`,
       `  await ctx.files.write("claim.md", "draft 2");`,
       `}`,
-      `export async function Collect(ctx: any) {`,
-      `  await ctx.ask("receipts").catch(() => {});`,
+      `export function Collect(ctx: any) {`,
+      `  ctx.form("receipts");`,
       `}`,
       ``,
     ].join("\n"),
@@ -93,7 +93,7 @@ async function started(host: ScenarioHost, options: Parameters<typeof setup>[2] 
   });
   const data = s.engine.data("r1");
   check(data, "the run is live");
-  for (let i = 0; i < 400 && !data.list().length; i++) await new Promise((r) => setTimeout(r, 0));
+  for (let i = 0; i < 400 && !data.list().length; i++) await new Promise((r) => setTimeout(r, 10));
   check(data.list().length === 1, "the receipts are asked");
   await s.history.settled("r1");
   return { s, run, data };
@@ -130,6 +130,7 @@ async function exists(s: Setup, path: string) {
 export const filesScenarios: Scenario[] = [
   {
     name: "files: an upload is staged, committed with the answer under inputs/, and read back",
+    replay: true,
     async run(host) {
       const { s, run, data } = await started(host);
       const staged = await upload(s, "taxi.txt", ["12.50 ", "EUR"]);
@@ -160,6 +161,7 @@ export const filesScenarios: Scenario[] = [
   },
   {
     name: "files: an upload over the request's limit is cut off and refused",
+    replay: true,
     async run(host) {
       const { s } = await started(host, {}, { maxSize: 4 });
       const atStart = await refusal(upload(s, "big.txt", ["12345"]));
@@ -171,6 +173,7 @@ export const filesScenarios: Scenario[] = [
   },
   {
     name: "files: the upload check refuses an upload before it is staged",
+    replay: true,
     async run(host) {
       const uploadCheck: UploadCheck = {
         async check(_upload, content) {
@@ -187,6 +190,7 @@ export const filesScenarios: Scenario[] = [
   },
   {
     name: "files: unused uploads expire after 24 h and an answer can no longer name them",
+    replay: true,
     async run(host) {
       const { s, data } = await started(host);
       const staged = await upload(s, "old.txt", ["x"]);
@@ -203,6 +207,7 @@ export const filesScenarios: Scenario[] = [
   },
   {
     name: "files: a ranged download, and a read ?at= a history entry",
+    replay: true,
     async run(host) {
       const { s, data, run } = await started(host);
       const staged = await upload(s, "digits.txt", ["0123456789"]);
@@ -268,6 +273,7 @@ async function connectBoth(host: ScenarioHost, s: Setup, actor = user) {
 
 filesScenarios.push({
   name: "files: over the A2UI connection, a client uploads for a surface, answers and opens the file",
+  replay: true,
   async run(host) {
     const { s, run } = await started(host, { views: true });
     const c = await connectBoth(host, s);

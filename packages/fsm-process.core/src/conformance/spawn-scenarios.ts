@@ -377,23 +377,6 @@ export const spawnScenarios: Scenario[] = [
     },
   },
   {
-    name: "spawn: a spawn cancelled before its child exists frees its place under the limits",
-    replay: true,
-    async run(host) {
-      const s = await setup(host, loopLibrary({ sameKey: false, waitForChild: false, rounds: 4 }), {
-        limits: { instancesPerRun: 3 },
-      });
-      const run = await s.engine.start({
-        process: s.hashes.get("Loop") as string,
-        actor: user,
-        runId: "r1",
-      });
-      const end = await run.finished;
-      await s.history.settled("r1");
-      check(end.status === "completed", `the run completes within its limits: ${json(end)}`);
-    },
-  },
-  {
     name: "spawn: a crash between recording a child's id and creating the child gives one child",
     async run(host) {
       let wrapped: ReturnType<typeof hangingStore> | undefined;

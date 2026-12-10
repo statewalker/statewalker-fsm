@@ -339,20 +339,19 @@ describe("request deadlines", () => {
         ["Review", "expired", ""],
       ],
       {
-        "handlers/main/review.ts": [
-          `export async function Review(ctx: any) {`,
-          `  try {`,
-          `    const answer = await ctx.ask("ok");`,
-          `    ctx.variables.by = answer.answeredBy;`,
-          `    ctx.variables.decision = answer.value.decision;`,
-          `  } catch (error: any) {`,
-          `    ctx.variables.error = error.name;`,
-          `    ctx.variables.decision = "expired";`,
-          `  }`,
-          `}`,
+        "handlers/main/review.ts": `export function Review(ctx: any) {\n  ctx.form("ok");\n}\n`,
+        // An expired form moves the run on as `expired`; an answer, the deadline's default
+        // included, as its decision.
+        "triggers/review.ts": [
+          `export const Review = { watch: ["form:ok"], observe: (d: any) => {`,
+          `  const f = d.get("form:ok");`,
+          `  if (f?.status === "expired") return { event: "expired", assign: { decision: "expired", status: f.status } };`,
+          `  if (f?.status !== "answered") return undefined;`,
+          `  const decision = f.answer.value.decision;`,
+          `  return { event: decision, assign: { decision, by: f.answeredBy } };`,
+          `} };`,
           ``,
         ].join("\n"),
-        "triggers/review.ts": `export const Review = { watch: ["var:decision"], observe: (d: any) => d.get("var:decision") };\n`,
       },
     );
 
@@ -367,7 +366,7 @@ describe("request deadlines", () => {
       deadline: T0 + 60 * MIN,
       onExpiry: "expire",
     });
-    expect(clock.alarm).toBe(T0 + 60 * MIN);
+    await until(() => clock.alarm === T0 + 60 * MIN);
     expect("timers" in run.snapshot()[0]).toBe(false);
     const changes: string[] = [];
     engine.bus.on("state.data", (e) => {
@@ -376,7 +375,7 @@ describe("request deadlines", () => {
     clock.advance(60 * MIN);
     expect(await run.finished).toEqual({ status: "completed", event: "expired" });
     expect(changes).toEqual(["expired:expired"]);
-    expect(run.snapshot()[0].variables.error).toBe("RequestExpiredError");
+    expect(run.snapshot()[0].variables.status).toBe("expired");
   });
 
   it("answer with the default when onExpiry is default, answered by the deadline", async () => {
@@ -395,7 +394,7 @@ describe("request deadlines", () => {
     const run = await engine.start({ process: hash, actor: user });
     const data = engine.data(run.id);
     await until(() => (data?.list().length ?? 0) === 1);
-    expect(clock.alarm).toBe(T0 + 60 * MIN);
+    await until(() => clock.alarm === T0 + 60 * MIN);
     const answer = { action: "accept" as const, value: { decision: "approve" } };
     const address = { instance: "root", state: "Review", key: "ok" };
     expect(await data?.answer(address, answer, user)).toEqual({ accepted: true });
@@ -449,8 +448,8 @@ describe("timers of a resumed run", () => {
   });
 });
 
-describe("an expired request asked again by a resumed visit", () => {
-  it("rejects again instead of waiting forever", async () => {
+describe("an expired request opened again by a resumed visit", () => {
+  it("is expired still instead of open again, waiting forever", async () => {
     const files = library(
       [
         {
@@ -469,27 +468,40 @@ describe("an expired request asked again by a resumed visit", () => {
         ["Review", "expired", ""],
       ],
       {
+        // The handler opens "ok", and "again" once "ok" expired: a resumed visit runs it again
+        // and finds "ok" expired, so it opens "again" without waiting for anything.
         "handlers/main/review.ts": [
-          `export async function Review(ctx: any) {`,
-          `  try {`,
-          `    await ctx.ask("ok");`,
-          `    ctx.variables.decision = "approve";`,
-          `  } catch {`,
-          `    await ctx.ask("again");`,
-          `    ctx.variables.decision = "expired";`,
-          `  }`,
+          `export function Review(ctx: any) {`,
+          `  if (ctx.form("ok").status === "expired") ctx.form("again");`,
           `}`,
           ``,
         ].join("\n"),
-        "triggers/review.ts": `export const Review = { watch: ["var:decision"], observe: (d: any) => d.get("var:decision") };\n`,
+        "triggers/review.ts": [
+          `export const Review = { watch: ["form:ok", "form:again"], observe: (d: any) => {`,
+          `  const ok = d.get("form:ok");`,
+          `  if (ok?.status === "answered") return { event: "approve", assign: { decision: "approve" } };`,
+          `  const again = d.get("form:again");`,
+          `  if (ok?.status === "expired" && again?.status === "answered")`,
+          `    return { event: "expired", assign: { decision: "expired" } };`,
+          `  return undefined;`,
+          `} };`,
+          ``,
+        ].join("\n"),
       },
     );
     const first = await engineFor(files, { policy: everyone });
     const run = await first.engine.start({ process: first.hash, actor: user, runId: "r1" });
     const data = first.engine.data(run.id);
     await until(() => (data?.list().length ?? 0) === 1);
+    await until(() => first.clock.alarm === T0 + 60 * MIN);
     first.clock.advance(60 * MIN);
-    await until(() => (data?.list().length ?? 0) === 2);
+    // "ok" expired; nothing opens "again" in this visit, so the run waits.
+    const status = () => {
+      const record = data?.list()[0]?.record;
+      return record?.type === "request" ? record.request.status : undefined;
+    };
+    await until(() => status() === "expired");
+    expect(data?.list()).toHaveLength(1);
     const snapshot = run.snapshot();
     const second = first.make();
     const resumed = await second.engine.resume({ run: "r1", owner: user, snapshot });

@@ -101,7 +101,7 @@ function treeLibrary() {
       `export async function Ask(ctx: any) {`,
       `  await new Promise((r) => setTimeout(r, 2));`,
       `  ctx.variables.before = true;`,
-      `  await ctx.ask("ok").catch(() => {});`,
+      `  ctx.form("ok");`,
       `}`,
       ``,
     ].join("\n"),

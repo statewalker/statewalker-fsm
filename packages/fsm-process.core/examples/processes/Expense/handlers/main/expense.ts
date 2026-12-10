@@ -1,13 +1,12 @@
-// The Expense process's handlers: each state asks its question; the triggers (triggers/) read the
-// answer and propose the event it decides.
-type Answer = { action: "accept"; value: Record<string, unknown> } | { action: "decline" };
-type Context = { variables: Record<string, unknown>; ask(id: string): Promise<Answer> };
+// The Expense process's handlers: each state opens its form and returns; nothing waits for a
+// person. The triggers (triggers/) observe the answer, propose the event it decides and assign
+// the variables it gives.
+type Context = { form(id: string): unknown };
 
-export async function Collect(ctx: Context) {
-  const answer = await ctx.ask("details");
-  if (answer.action === "accept") ctx.variables.expense = answer.value;
+export function Collect(ctx: Context) {
+  ctx.form("details");
 }
 
-export async function Review(ctx: Context) {
-  await ctx.ask("ok").catch(() => {});
+export function Review(ctx: Context) {
+  ctx.form("ok");
 }

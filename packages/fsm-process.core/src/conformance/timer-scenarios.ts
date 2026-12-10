@@ -90,8 +90,8 @@ function deadlineLibrary(ask: Record<string, unknown>) {
     ],
     {
       "handlers/main/review.ts": [
-        `export async function Review(ctx: any) {`,
-        `  await ctx.ask("ok").catch(() => {});`,
+        `export function Review(ctx: any) {`,
+        `  ctx.form("ok");`,
         `}`,
         ``,
       ].join("\n"),
@@ -139,8 +139,8 @@ function cancelLibrary(options: { handled?: boolean; stuck?: boolean } = {}) {
     ],
     {
       "handlers/main/work.ts": [
-        `export async function Work(ctx: any) {`,
-        `  await ctx.ask("ok").catch(() => {});`,
+        `export function Work(ctx: any) {`,
+        `  ctx.form("ok");`,
         `}`,
         ``,
       ].join("\n"),
@@ -331,6 +331,7 @@ export const timerScenarios: Scenario[] = [
   },
   {
     name: "timers: a deadline expires its request, or answers with its default",
+    replay: true,
     async run(host) {
       const expiring = await setup(host, deadlineLibrary({}));
       const run = await expiring.engine.start({
@@ -372,6 +373,7 @@ export const timerScenarios: Scenario[] = [
   },
   {
     name: "cancel: unhandled, the request is withdrawn, the states exit and the run ends cancelled",
+    replay: true,
     async run(host) {
       const s = await setup(host, cancelLibrary());
       const run = await s.engine.start({
@@ -417,6 +419,7 @@ export const timerScenarios: Scenario[] = [
   },
   {
     name: "cancel: the chart handles cancel with a compensation state",
+    replay: true,
     async run(host) {
       const s = await setup(host, cancelLibrary({ handled: true }));
       const run = await s.engine.start({
@@ -443,6 +446,7 @@ export const timerScenarios: Scenario[] = [
   },
   {
     name: "cancel: past the grace period, the run is terminated",
+    replay: true,
     async run(host) {
       const s = await setup(host, cancelLibrary({ handled: true, stuck: true }));
       const run = await s.engine.start({

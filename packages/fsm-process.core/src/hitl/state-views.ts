@@ -33,9 +33,12 @@ import {
   type DataAddress,
   type DataOutcome,
   type DisplayBlock,
+  draftOf,
   type Engine,
   type Extension,
+  type FormDraft,
   type InputRequest,
+  newDraft,
   type RequestProperty,
   type RunData,
   type StateDataRecord,
@@ -122,6 +125,7 @@ export function blockData(blocks: DisplayBlock[]) {
 
 const draftField = (property: string) => `draft_${property}`;
 const REASON = "decline_reason";
+const isDraftField = (field: string) => field === REASON || field.startsWith("draft_");
 const STATUS_FIELDS = ["status", "answeredBy", "answeredAt"] as const;
 
 /** Who answered a request, as a client sees it: an actor's id, or `deadline`. */
@@ -185,8 +189,14 @@ class RunHub extends ViewHub {
 
   override write(w: FieldWrite): Outcome {
     const object = this.get(w.id);
-    if (!(object instanceof RequestView) || w.field !== "answer" || w.by === ENGINE_WRITER) {
-      return super.write(w);
+    if (!(object instanceof RequestView) || w.by === ENGINE_WRITER) return super.write(w);
+    if (w.field !== "answer") {
+      const outcome = super.write(w);
+      // A draft written by a subscriber is kept in the request's record (statewalker-root#694).
+      if (outcome.accepted && !outcome.duplicate && isDraftField(w.field)) {
+        void this.views.draft(object, w.by);
+      }
+      return outcome;
     }
     if (!this.canSee(w.by, object)) return { accepted: false, refusal: "gone" };
     if (!this.canWrite(w.by, object, w.field)) {
@@ -279,6 +289,21 @@ class RunViews {
     return outcome;
   }
 
+  /**
+   * Keeps the request's drafts (every draft field as its input holds it, and a decline's reason)
+   * in its record, written by the client's actor; a refusal changes nothing here.
+   */
+  async draft(object: RequestView, client: string): Promise<void> {
+    const actor = this.clients.get(client)?.actor;
+    if (!actor || object.answered) return;
+    const value: Record<string, unknown> = {};
+    for (const key of Object.keys(object.request.schema.properties)) {
+      value[key] = object.value(draftField(key));
+    }
+    const draft = newDraft(value, object.value(REASON));
+    await this.data.draft(object.address, draft, actor).catch(() => undefined);
+  }
+
   /** Access of a client to one request: `run.answer` and the addressee, asked once. */
   private async resolve(client: Client, object: RequestView) {
     client.answer.set(object.id, await this.data.mayAnswer(object.address, client.actor));
@@ -318,10 +343,11 @@ class RunViews {
     }
     if (current instanceof RequestView) {
       this.updateStatus(current, record.request);
+      if (record.request.status === "open") this.updateDraft(current, draftOf(record));
       return;
     }
     const surfaces = await this.surfacesOf(instance, record.state);
-    const object = this.requestObject(id, address, record.request, surfaces[record.key]);
+    const object = this.requestObject(id, address, record, surfaces[record.key]);
     for (const client of this.clients.values()) await this.resolve(client, object);
     if (this.hub.get(id)) return;
     this.hub.publish(object);
@@ -329,6 +355,18 @@ class RunViews {
 
   remove(instance: string, record: { state: string; visit: number; key: string }) {
     this.hub.remove(surfaceIdOf(instance, record));
+  }
+
+  /** A draft the record holds (written elsewhere, or restored) shown in the draft fields. */
+  private updateDraft(object: RequestView, draft: FormDraft | undefined) {
+    if (!draft) return;
+    const fields: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(draft.value)) fields[draftField(key)] = value;
+    if (draft.reason !== undefined) fields[REASON] = draft.reason;
+    for (const [field, value] of Object.entries(fields)) {
+      if (JSON.stringify(object.value(field)) === JSON.stringify(value)) continue;
+      this.hub.write({ id: object.id, field, value, by: ENGINE_WRITER });
+    }
   }
 
   private updateStatus(object: RequestView, request: InputRequest) {
@@ -383,10 +421,12 @@ class RunViews {
   private requestObject(
     id: string,
     address: DataAddress,
-    request: InputRequest,
+    record: RequestRecord,
     surface: SurfaceComponent[] | undefined,
   ) {
     const { surfaces } = this.options;
+    const { request } = record;
+    const draft = draftOf(record);
     const object = new RequestView(id);
     const properties = Object.keys(request.schema.properties);
     object.type = `fsm.request:${JSON.stringify(properties)}${surface ? `:${id}` : ""}`;
@@ -397,7 +437,11 @@ class RunViews {
     const required = new Set(request.schema.required ?? []);
     for (const [key, property] of Object.entries(request.schema.properties)) {
       const fallback = "default" in property ? property.default : undefined;
-      const initial = surfaces.draft.toInput(property, request.default?.[key] ?? fallback);
+      // A draft kept in the record (a restored run) is what the inputs held.
+      const initial =
+        draft && Object.hasOwn(draft.value, key)
+          ? draft.value[key]
+          : surfaces.draft.toInput(property, request.default?.[key] ?? fallback);
       object.defineField(
         draftField(key),
         surfaces.draft.schema(property),
@@ -406,7 +450,7 @@ class RunViews {
         required.has(key),
       );
     }
-    object.defineField(REASON, { type: "string", title: "Reason" }, "", "draft");
+    object.defineField(REASON, { type: "string", title: "Reason" }, draft?.reason ?? "", "draft");
     object.defineField("answer", { type: "object", nullable: true }, null, "versioned");
     for (const field of STATUS_FIELDS) {
       const initial = field === "status" ? request.status : null;

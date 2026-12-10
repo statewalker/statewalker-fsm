@@ -5,6 +5,7 @@ import type { AgentBinding, AgentStates } from "./agent-states.ts";
 import { EventBus } from "./bus.ts";
 import type { AnswerWrite, ChildEnd, SharedData } from "./context.ts";
 import type { EngineEvents } from "./events.ts";
+import type { DataAddress, DataOutcome, FormDraft, StateDataItem } from "./forms.ts";
 import { Gate, type GateInterceptor, type HeldProposal } from "./gate.ts";
 import {
   Instance,
@@ -34,7 +35,6 @@ import {
   type Ports,
 } from "./ports.ts";
 import { SPAWN_JOB, type SpawnInput, spawnExecutor } from "./spawn-jobs.ts";
-import type { DataAddress, DataOutcome, StateDataItem } from "./state-data.ts";
 import type { Timer } from "./timers.ts";
 import { childKey, sharedKey } from "./triggers.ts";
 import {
@@ -245,8 +245,10 @@ export type RunData = {
   /** Every record of the run's active visits: the root's first, then its children's. */
   list(): StateDataItem[];
   /**
-   * Answers an open request. Refused `not-writable` (the actor may not answer it), `gone` (no
-   * such request, or its state exited), `stale` (already answered), `invalid` (does not fit).
+   * Answers an open request: a data write, recorded, after which the triggers it woke run and
+   * their proposals commit (unless the gate holds them) before it resolves. Refused
+   * `not-writable` (the actor may not answer it), `gone` (no such request, or its state exited),
+   * `stale` (already answered), `invalid` (does not fit).
    */
   answer(
     address: DataAddress,
@@ -260,6 +262,12 @@ export type RunData = {
       by?: Actor;
     },
   ): Promise<DataOutcome>;
+  /**
+   * Keeps the draft of an open request in its record (what a person filled in so far), so it
+   * survives an unload until the request is answered. Checked like an answer: `run.answer` and
+   * the addressee. Refused `gone`, `stale` (no longer open) or `invalid` (not its properties).
+   */
+  draft(address: DataAddress, draft: FormDraft, actor: Actor): Promise<DataOutcome>;
   /** Runs an action offered on a view: `run.answer` needed; refused `disabled` once it ran. */
   run(
     address: DataAddress,
@@ -270,8 +278,8 @@ export type RunData = {
   /** Whether the actor may answer the request at `address`: `run.answer` and the addressee. */
   mayAnswer(address: DataAddress, actor: Actor): Promise<boolean>;
   /**
-   * Why an answer would be refused now, access aside: `gone`, `stale` (answered, or an answer to
-   * it is being made: answers claim their request when they are called) or `invalid`.
+   * Why an answer would be refused now, access aside: `gone`, `stale` (no longer open) or
+   * `invalid`. The first answer written wins: one checked here may still be refused `stale`.
    */
   check(address: DataAddress, write: AnswerWrite): DataOutcome | undefined;
 };
@@ -570,6 +578,8 @@ export function createEngine(options: EngineOptions): Engine {
 
     /** The actor answering as another, per request being answered (`instance/state/key`). */
     const answeringAs = new Map<string, Actor>();
+    /** The files requests whose answer is moving its uploads into the inputs now. */
+    const committingFiles = new Set<string>();
     const answerKey = (instance: string, record: { state: string; key: string }) =>
       `${instance}/${record.state}/${record.key}`;
 
@@ -1004,35 +1014,33 @@ export function createEngine(options: EngineOptions): Engine {
       refusal: "gone",
       detail: `no state ${address.state} in ${address.instance}`,
     });
+    /**
+     * After a data write: the triggers it woke are evaluated, and the proposals they made commit
+     * (unless the gate holds them).
+     */
+    const settleData = async (member: Member) => {
+      await member.instance.settled();
+      await gate.run(async () => {});
+    };
     runData.set(run, {
       list: () =>
         [...members.values()].flatMap((m) =>
           m.status === "running"
-            ? m.instance.data.records().map((record) => ({ instance: m.id, record }))
+            ? m.instance.data.list().map((record) => ({ instance: m.id, record }))
             : [],
         ),
       async answer(address, write, actor, answerOptions = {}) {
         const member = runningMember(address.instance);
         if (!member) return gone(address);
-        // Claimed at once, so the first answer called wins, whoever checks access faster.
-        const claim = member.instance.data.claim(address.state, address.key, write);
-        if ("refused" in claim) return claim.refused;
+        const forms = member.instance.data;
+        const early = forms.check(address.state, address.key, write);
+        if (early) return early;
         const { by } = answerOptions;
         if (by) {
           if (!(await allowed(by, "run.change", target, `answer as ${actor.kind}:${actor.id}`))) {
-            claim.release();
             return notWritable(by);
           }
-          const key = answerKey(address.instance, address);
-          answeringAs.set(key, by);
-          try {
-            return await claim.apply(actor);
-          } finally {
-            answeringAs.delete(key);
-          }
-        }
-        if (!(await mayAnswer(address, actor))) {
-          claim.release();
+        } else if (!(await mayAnswer(address, actor))) {
           await refuse(
             actor,
             "run.answer",
@@ -1040,42 +1048,90 @@ export function createEngine(options: EngineOptions): Engine {
             "not among the request's addressees, or no run.answer",
           );
           return notWritable(actor);
+        } else {
+          await report(true, actor, "run.answer", target);
         }
-        await report(true, actor, "run.answer", target);
-        const record = member.instance.data.get(address.state, address.key);
+        // The answer is a data write: the first one written wins (forms.ts), then it is recorded,
+        // then the triggers watching it run and their proposals commit.
+        const answered = async (recorded: AnswerWrite, uploadedBy?: Record<string, Actor>) => {
+          const key = answerKey(address.instance, address);
+          if (by) answeringAs.set(key, by);
+          try {
+            const outcome = await forms.answer(
+              address.state,
+              address.key,
+              recorded,
+              actor,
+              uploadedBy,
+            );
+            if (outcome.accepted) await settleData(member);
+            return outcome;
+          } finally {
+            if (by) answeringAs.delete(key);
+          }
+        };
+        const record = forms.get(address.state, address.key);
         if (record?.type === "request" && record.request.kind === "files") {
+          const key = answerKey(address.instance, address);
+          if (committingFiles.has(key)) {
+            return {
+              accepted: false,
+              refusal: "stale",
+              detail: `${address.key} is being answered`,
+            };
+          }
           if (write.action === "decline") {
-            const outcome = await claim.apply(actor);
-            await uploads.drop(run, address);
+            const outcome = await answered(write);
+            if (outcome.accepted) await uploads.drop(run, address);
             return outcome;
           }
+          const stale = forms.check(address.state, address.key, write);
+          if (stale) return stale;
+          // Moving uploads into the instance's inputs takes time: one files answer at a time per
+          // request, from its check to its write, so a losing answer never moves its files over
+          // the winner's.
+          committingFiles.add(key);
           // The named uploads move into the instance's inputs; the answer holds their references.
           try {
             const named = await uploads.named(run, address, write.value.files as unknown[]);
             const { files, uploadedBy } = await uploads.commitTo(run, address.key, named);
-            return await claim.apply(
-              actor,
+            return await answered(
               { action: "accept", value: { ...write.value, files } },
               uploadedBy,
             );
           } catch (error) {
-            claim.release();
             if (!(error instanceof FileTransferError)) throw error;
             return { accepted: false, refusal: "invalid", detail: error.message };
+          } finally {
+            committingFiles.delete(key);
           }
         }
-        return claim.apply(actor);
+        return answered(write);
       },
       check(address, write) {
         const member = runningMember(address.instance);
         if (!member) return gone(address);
         return member.instance.data.check(address.state, address.key, write);
       },
+      async draft(address, draft, actor) {
+        const member = runningMember(address.instance);
+        if (!member) return gone(address);
+        if (!(await mayAnswer(address, actor))) return notWritable(actor);
+        return member.instance.data.draft(address.state, address.key, draft, actor);
+      },
       async run(address, action, input, actor) {
         if (!(await allowed(actor, "run.answer", target))) return notWritable(actor);
         const member = runningMember(address.instance);
         if (!member) return gone(address);
-        return member.instance.data.run(address.state, address.key, action, input, actor);
+        const outcome = await member.instance.data.run(
+          address.state,
+          address.key,
+          action,
+          input,
+          actor,
+        );
+        if (outcome.accepted) await settleData(member);
+        return outcome;
       },
       mayAnswer,
     });

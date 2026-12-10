@@ -8,6 +8,7 @@
 // the other instances' proposals wait.
 import type { Actor, Engine, HeldProposal, PendingProposal, RunHandle } from "../core/index.ts";
 import { type Breakpoint, type BreakpointState, RunBreakpoints } from "./breakpoints.ts";
+import type { StoredControl } from "./debug-store.ts";
 
 /** Why a paused run stopped. */
 export type StopReason = "entry" | "pause" | "step" | "breakpoint";
@@ -22,6 +23,8 @@ export type Stop = {
   actor?: Actor;
   /** The breakpoint that stopped it. */
   breakpoint?: string;
+  /** The event whose proposal an event breakpoint stopped before (it waits, held). */
+  event?: string;
   /** What it stopped at, readable. */
   description?: string;
 };
@@ -54,6 +57,9 @@ export class RunControlError extends Error {
   }
 }
 
+/** What of Run control outlives its host: the debug store keeps it beside the run. */
+export type KeptControl = Omit<StoredControl, "layout" | "run">;
+
 type Mode = { kind: "over" | "out"; instance: string; depth: number; focus: boolean };
 
 /**
@@ -76,9 +82,29 @@ export class SharedRunControl {
   private readonly offHeld: () => void;
   /** The proposal a breakpoint stopped at: continuing or stepping lets it through once. */
   private stoppedAt: PendingProposal | undefined;
+  /**
+   * Restored from a stop before an event: that proposal, made again on this host, passes once
+   * (as `stoppedAt` would have let it).
+   */
+  private passOnce: { instance: string; event: string } | undefined;
   private readonly breakpoints: RunBreakpoints;
+  private readonly keep: ((kept: KeptControl) => void) | undefined;
+  /** What `keep` was last given, as JSON: an unchanged state is not given again. */
+  private kept: string | undefined;
 
-  constructor(handle: RunHandle, options: { now(): number; bus: Engine["bus"] }) {
+  /**
+   * `restored`: the state a debugger left (its breakpoints, and why it stopped while the run is
+   * still held); `keep` receives each change of what outlives the host.
+   */
+  constructor(
+    handle: RunHandle,
+    options: {
+      now(): number;
+      bus: Engine["bus"];
+      restored?: KeptControl;
+      keep?: (kept: KeptControl) => void;
+    },
+  ) {
     this.run = handle.id;
     this.handle = handle;
     this.now = options.now;
@@ -92,6 +118,29 @@ export class SharedRunControl {
       () => this.notify(),
     );
     this.addCheck((instance, proposal) => this.breakpoints.checkProposal(instance, proposal));
+    const restored = options.restored;
+    if (restored) {
+      this.breakpoints.restore(restored.breakpoints);
+      if (restored.paused && restored.stopped && handle.control.isHeld) {
+        this.stopped = { ...restored.stopped };
+        const { instance, event } = restored.stopped;
+        if (instance !== undefined && event !== undefined) this.passOnce = { instance, event };
+      }
+    }
+    this.keep = options.keep;
+    // What is stored now: a restored state that no longer holds (the run runs) is stored again.
+    this.kept = restored ? JSON.stringify(restored) : undefined;
+    this.save();
+  }
+
+  /** What outlives the host: whether a debugger holds the run, why it stopped, the breakpoints. */
+  toKept(): KeptControl {
+    return {
+      // Stepping (over or out) holds it too: it stops once the step is done.
+      paused: !!(this.stopped || this.mode),
+      ...(this.stopped ? { stopped: { ...this.stopped } } : {}),
+      breakpoints: this.breakpoints.list(),
+    };
   }
 
   /** The state every debugger sees. */
@@ -206,6 +255,11 @@ export class SharedRunControl {
       this.stoppedAt = undefined;
       return false;
     }
+    const pass = this.passOnce;
+    if (pass && pass.instance === instance && pass.event === proposal.event) {
+      this.passOnce = undefined;
+      return false;
+    }
     for (const check of this.checks) {
       const stop = check(instance, proposal);
       if (stop) {
@@ -217,7 +271,18 @@ export class SharedRunControl {
     return false;
   }
 
+  /** Gives `keep` what outlives the host, when it changed. */
+  private save() {
+    if (!this.keep) return;
+    const kept = this.toKept();
+    const json = JSON.stringify(kept);
+    if (json === this.kept) return;
+    this.kept = json;
+    this.keep(kept);
+  }
+
   private notify() {
+    this.save();
     if (!this.listeners.size) return;
     const state = this.toJSON();
     for (const listener of [...this.listeners]) {

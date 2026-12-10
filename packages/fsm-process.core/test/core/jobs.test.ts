@@ -14,6 +14,9 @@ import {
   parseRunPath,
   type RunFiles,
   runFolder,
+  type SpawnPort,
+  spawnExecutor,
+  spawnJob,
 } from "../../src/core/index.ts";
 
 const memFiles = () => new MemFilesApi() as unknown as RunFiles;
@@ -340,4 +343,66 @@ describe("recovery after a crash between start and outcome", () => {
     expect(handles).toEqual([undefined, "child-1"]);
     jobs.abandon();
   });
+});
+
+describe("the spawn executor", () => {
+  /** A port that records what it is asked; `gate` holds `allocate` until released. */
+  function port() {
+    const log: string[] = [];
+    const p: SpawnPort = {
+      allocate: () => {
+        log.push("allocate");
+        return "root.1";
+      },
+      create: async (child) => {
+        log.push(`create ${child}`);
+      },
+      settle: (key) => {
+        log.push(`settle ${key}`);
+      },
+      status: () => "absent",
+    };
+    return { log, port: p };
+  }
+  const request = spawnJob({ process: "Kid" });
+
+  it("records the child's id before it creates the child, then frees its place", async () => {
+    const { log, port: p } = port();
+    const jobs = await table(memFiles(), { spawn: spawnExecutor(p) });
+    jobs.job("kid", request, by);
+    await jobs.idle();
+    expect(log).toEqual(["allocate", "create root.1", "settle kid"]);
+    expect(jobs.record("kid")).toMatchObject({ status: "running", handle: "root.1" });
+  });
+
+  it("frees the place of a spawn cancelled before its executor ran, and creates no child", async () => {
+    const { log, port: p } = port();
+    const jobs = await table(memFiles(), { spawn: spawnExecutor(p) });
+    jobs.job("kid", request, by);
+    await jobs.cancelVisit(by.state, by.visit); // during its write-ahead
+    await jobs.idle();
+    expect(log).toEqual(["settle kid"]);
+    expect(jobs.get("kid")).toEqual({ status: "cancelled" });
+  });
+
+  it("creates no child once cancelled while the child's id was being recorded, and frees its place", async () => {
+    const { log, port: p } = port();
+    let jobs: Jobs | undefined;
+    jobs = await Jobs.load({
+      files: memFiles(),
+      run: "r1",
+      instance: "root",
+      executors: { spawn: spawnExecutor(p) },
+      now: () => 1000,
+      // The visit exits while the record with the child's id is written.
+      onRecord: (record) => {
+        if (record.status === "running") void jobs?.cancelVisit(by.state, by.visit);
+      },
+    });
+    jobs.job("kid", request, by);
+    await jobs.idle();
+    expect(log).toEqual(["allocate", "settle kid"]);
+    expect(jobs.get("kid")).toEqual({ status: "cancelled" });
+  });
+
 });
