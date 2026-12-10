@@ -7,6 +7,7 @@ import {
   type Clock,
   createEngine,
   type EngineEvents,
+  type EngineLimits,
   type Extension,
   type FileCeilings,
   filesRunStore,
@@ -55,6 +56,7 @@ export type EngineSetup = {
   agents?: AgentStates;
   uploadCheck?: UploadCheck;
   fileCeilings?: FileCeilings;
+  limits?: EngineLimits;
 };
 
 /** Builds the library, then an engine over it; records its steps and dropped proposals. */
@@ -75,6 +77,7 @@ export async function engineFor(files: Record<string, string>, setup: EngineSetu
       ...(setup.agents ? { agents: setup.agents } : {}),
       uploadCheck: setup.uploadCheck,
       fileCeilings: setup.fileCeilings,
+      ...(setup.limits ? { limits: setup.limits } : {}),
     });
     const steps: EngineEvents["step"][] = [];
     const dropped: EngineEvents["proposal.dropped"][] = [];

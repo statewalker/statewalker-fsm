@@ -13,7 +13,7 @@ const MANIFEST_FIELDS = new Set([
   "bundleFormat",
   "limits",
 ]);
-const LIMIT_FIELDS = new Set(["spawnsPerState", "instancesPerRun", "concurrency"]);
+const LIMIT_FIELDS = new Set(["spawnsPerState", "instancesPerRun", "concurrency", "exitTimeout"]);
 
 const isPositiveInteger = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v > 0;
 

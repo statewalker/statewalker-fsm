@@ -35,6 +35,7 @@ import type {
   StateFiles,
   StateInfo,
 } from "./context.ts";
+import { DeadlineError, withDeadline } from "./deadline.ts";
 import {
   type CleanupRecord,
   copyTransition,
@@ -53,7 +54,7 @@ import {
   storedCleanups,
   type TransitionRecord,
 } from "./exit-records.ts";
-import { exitContext, runCleanup } from "./exits.ts";
+import { attemptContext, exitContext, runCleanup } from "./exits.ts";
 import type { FormChangeKind } from "./forms.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
 import { checkJobKey, type JobRecord, type JobRequest } from "./job-records.ts";
@@ -115,6 +116,16 @@ export const CHILD_FAILED = ENGINE_EVENTS.childFailed;
 
 /** The event a cancel delivers; a chart may handle it (a compensation state). */
 export const CANCEL = ENGINE_EVENTS.cancel;
+
+/**
+ * Whether a running instance's snapshot is of one that started: it entered states (a child
+ * waiting its turn has not). One with an empty path has started and not ended yet when an
+ * unwinding's exits are all done, or its last step is recorded, while its end retries cleanups.
+ */
+export const hasStarted = (state: Pick<InstanceState, "machine" | "transition" | "visits">) =>
+  state.machine.path.length > 0 ||
+  state.transition !== undefined ||
+  Object.keys(state.visits).length > 0;
 
 /** The event a terminated instance ends on. */
 export const TERMINATE = "terminate";
@@ -209,6 +220,8 @@ export type InstanceState = {
 
 export type InstanceOptions = {
   run: string;
+  /** Milliseconds each exit handler and cleanup attempt has (absent: no deadline). */
+  exitTimeout?: number;
   /** The instance path: `root` for the root instance. */
   id: string;
   process: LoadedProcess;
@@ -563,7 +576,7 @@ export class Instance {
    * trigger is evaluated (a change made while the run was unloaded is seen then).
    */
   async resume(state: InstanceState): Promise<void> {
-    if (state.status !== "running" || !state.machine.path.length) {
+    if (state.status !== "running" || !hasStarted(state)) {
       throw new Error(`instance ${this.id} has ended: it cannot be resumed`);
     }
     for (const [key, count] of Object.entries(state.visits)) this.counts.set(key, count);
@@ -578,6 +591,11 @@ export class Instance {
     Object.assign(this.reasons, state.reasons);
     for (const b of state.outputs ?? []) {
       this.baselines.set(callKey(b.state, b.visit), { ...b.entry });
+    }
+    // Its last step is recorded and its end was retrying cleanups (statewalker-fsm#150): it ends.
+    if (!state.machine.path.length && !state.transition) {
+      this.rememberVariables();
+      return this.end(state.machine.event ?? "");
     }
     // A transition under way: the machine stands where it began; the states it already exited
     // get no visit (their exits are not run again).
@@ -1262,11 +1280,23 @@ export class Instance {
     const { module } = this.options.process;
     const handler = module.exits?.[key];
     if (typeof handler === "function") {
+      const attempt = attemptContext(ctx, `the exit handler of ${key}`);
       try {
-        await handler(ctx);
+        await withDeadline(
+          () => handler(attempt.ctx),
+          this.exitTimeout,
+          `the exit handler of ${key}`,
+        );
         this.variablesChanged();
       } catch (error) {
-        this.options.log(visit.info.path, "an exit handler failed", { error: String(error) });
+        // A hung one goes on in the background, ignored: the exit goes on (statewalker-fsm#150).
+        const message =
+          error instanceof DeadlineError
+            ? "an exit handler missed its deadline"
+            : "an exit handler failed";
+        this.options.log(visit.info.path, message, { error: String(error) });
+      } finally {
+        attempt.close();
       }
     }
     for (const record of pendingCleanups(this.cleanups, key, visit.number)) {
@@ -1280,15 +1310,29 @@ export class Instance {
    * and is `failed` after the last one (exit-records.ts). Either way it is recorded.
    */
   private async tryCleanup(record: CleanupRecord, ctx: ExitContext, path: string[]) {
+    const what = `the cleanup ${record.key}`;
+    const attempt = attemptContext(ctx, what);
     try {
-      await runCleanup(record, this.options.process.module, ctx);
+      // An attempt that misses its deadline is a failed one (statewalker-fsm#150).
+      await withDeadline(
+        () => runCleanup(record, this.options.process.module, attempt.ctx),
+        this.exitTimeout,
+        what,
+      );
       this.variablesChanged();
       await this.recordCleanup({ ...record, done: true });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.options.log(path, "a cleanup failed", { error: `${record.key}: ${message}` });
       await this.recordCleanup(failedAttempt(record, message));
+    } finally {
+      attempt.close();
     }
+  }
+
+  /** The deadline of each exit handler and cleanup attempt (statewalker-fsm#150). */
+  private get exitTimeout(): number {
+    return this.options.exitTimeout ?? Number.POSITIVE_INFINITY;
   }
 
   /** The records of exited visits that are done are gone; pending and failed ones stay. */

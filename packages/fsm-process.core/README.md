@@ -188,7 +188,7 @@ A library holds one folder per process, `<Name>/`:
 
 | File | What it is |
 |---|---|
-| `process.json` | the manifest: `name` (the folder's), integer `version`, `description`, `parameters` (a JSON Schema of `type: "object"`), optional `bundleFormat` and lower `limits` |
+| `process.json` | the manifest: `name` (the folder's), integer `version`, `description`, `parameters` (a JSON Schema of `type: "object"`), optional `bundleFormat` and lower `limits` (`spawnsPerState`, `instancesPerRun`, `concurrency`, `exitTimeout`) |
 | `process.fsm.json` | the chart: states with `transitions`, `states`, `events`, `inputs`, `outputs`, `spawns`, `asks`, `after`, `at`, `timeout` |
 | `triggers/*.ts` | one trigger per leaf, a declaration (`observe`, `subscribe`) exported under the state's name |
 | `handlers/<layer>/*.ts` | state handlers by layer, exports named after states |
@@ -367,6 +367,14 @@ and is tried again after the next step, on the next load, and at the latest when
 ends, `MAX_CLEANUP_ATTEMPTS` (3) times in all. After the last attempt it is `failed`: it stays in
 the snapshot, also after the end, and the explorer shows it on its instance (`failedCleanups`).
 The other cleanups still run, and the run still ends.
+**Deadline** (statewalker-fsm#150): each exit handler call and each cleanup attempt has
+`exitTimeout` milliseconds (60 s by default, `DEFAULT_EXIT_TIMEOUT`; the host sets it with
+`createEngine({ limits: { exitTimeout } })`, and a process's manifest may lower it with
+`limits.exitTimeout`). One that misses it goes on in the background, ignored (its writes reject):
+an exit handler's miss is logged (`an exit handler missed its deadline`), a cleanup's is a failed
+attempt under the rule above (its `error`: `the cleanup <key> missed its deadline of <ms> ms`). So
+an exit, a cancel and a terminate (the grace period's too) always end: at most one deadline per
+exit handler and `MAX_CLEANUP_ATTEMPTS` per cleanup.
 Recording the same key again replaces the cleanup, so a handler that runs again records it once.
 Exit handlers and cleanup kinds must be idempotent: a run reloaded in the middle of one runs it
 again.
@@ -451,7 +459,8 @@ that child on resume, never a second one (its recovery is `probe`). A trigger ob
 walking `spawns` from the root's hash, and loads no other bundle. Parameters are checked against
 the child's manifest; they and the item become the child's initial variables (`ctx.item` too).
 Child instance paths are the parent's, a dot and a number: `root.1`, `root.1.2`. Limits:
-`createEngine({ limits: { spawnsPerState, instancesPerRun, concurrency } })`, by default 1,000
+`createEngine({ limits: { spawnsPerState, instancesPerRun, concurrency } })` (and `exitTimeout`,
+the exits' deadline, under **Exits**), by default 1,000
 children per spawning visit, 10,000 instances per run (the root counts) and 16 children of a visit
 running at once; the others wait their turn in spawn order. The spawning process's manifest may
 lower the first and the last, the root's the second; never raise them. A spawn past a limit, of an
