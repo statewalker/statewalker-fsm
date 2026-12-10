@@ -1,0 +1,360 @@
+// Spawn scenarios: a parent fans out to child instances and joins them, children exchange data
+// through the run's shared data, limits and failing children are routed by the parent's chart,
+// and a run with children restores and resumes.
+import { type EngineLimits, runFolder } from "../core/index.ts";
+import type { HistoryEntry } from "../history/index.ts";
+import { readEntries, setup, user } from "./engine-scenarios.ts";
+import type { Scenario, ScenarioHost } from "./index.ts";
+import { check, json } from "./util.ts";
+
+const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+/**
+ * `Fan` spawns one `Child` per item of its `items` variable (with `{ prefix }`), joins them and
+ * ends; a failing child is routed to `Recover` when `recover` is set. A child counts itself in
+ * the shared `count.txt` (a versioned write, retried when stale), writes `results/<item>.txt` to
+ * the shared data and `out.txt` to its own folder; the item `bad` makes it fail.
+ */
+export function fanLibrary(
+  options: { recover?: boolean; limits?: EngineLimits; childName?: string } = {},
+) {
+  const recover = options.recover ?? true;
+  return {
+    "Fan/process.json": file({
+      name: "Fan",
+      version: 1,
+      description: "Fan out to children and join them.",
+      ...(options.limits ? { limits: options.limits } : {}),
+    }),
+    "Fan/process.fsm.json": file({
+      key: "Fan",
+      description: "Fan out, then join.",
+      outcome: "Every child ended.",
+      transitions: [
+        ["", "*", "Spread"],
+        ["Spread", "joined", ""],
+        ...(recover ? [["Spread", "childFailed", "Recover"]] : []),
+        ...(recover ? [["Recover", "recovered", ""]] : []),
+        ["*", "failed", "Failed"],
+        ["Failed", "failed", ""],
+      ],
+      states: [
+        {
+          key: "Spread",
+          description: "Spawn a child per item and wait for all of them.",
+          outcome: "Every child completed.",
+          spawns: ["Child"],
+          events: { joined: "Every child completed." },
+        },
+        ...(recover
+          ? [
+              {
+                key: "Recover",
+                description: "Note the failed child.",
+                outcome: "The failure is noted.",
+                events: { recovered: "The failure is noted." },
+              },
+            ]
+          : []),
+        {
+          key: "Failed",
+          description: "End failed.",
+          outcome: "The run failed.",
+          events: { failed: "The run failed." },
+        },
+      ],
+    }),
+    "Fan/triggers/spread.ts": [
+      `export async function Spread(ctx: any) {`,
+      `  const name = ctx.variables.child ?? ${JSON.stringify(options.childName ?? "Child")};`,
+      `  const children = [];`,
+      `  for (const item of ctx.variables.items ?? []) {`,
+      `    children.push(await ctx.spawn(name, { prefix: ctx.variables.prefix ?? "r" }, item));`,
+      `  }`,
+      `  const ends = await Promise.all(children.map((c: any) => c.finished));`,
+      `  if (ends.every((e: any) => e.status === "completed")) ctx.propose("joined");`,
+      `}`,
+      `export function Failed() {`,
+      `  return "failed";`,
+      `}`,
+      ``,
+    ].join("\n"),
+    ...(recover
+      ? { "Fan/triggers/recover.ts": `export function Recover() {\n  return "recovered";\n}\n` }
+      : {}),
+    "Child/process.json": file({
+      name: "Child",
+      version: 1,
+      description: "Work on one item.",
+      parameters: {
+        type: "object",
+        properties: { prefix: { type: "string" } },
+        required: ["prefix"],
+      },
+    }),
+    "Child/process.fsm.json": file({
+      key: "Child",
+      description: "Work on one item.",
+      outcome: "The item is done.",
+      transitions: [
+        ["", "*", "Work"],
+        ["Work", "done", ""],
+        ["Work", "failed", ""],
+      ],
+      states: [
+        {
+          key: "Work",
+          description: "Work on the item.",
+          outcome: "The result is in the shared data.",
+          events: { done: "The result is written." },
+        },
+      ],
+    }),
+    "Child/triggers/work.ts": [
+      `export async function Work(ctx: any) {`,
+      `  if (ctx.item === "bad") throw new Error("a bad item");`,
+      `  await ctx.files.write("out.txt", String(ctx.item));`,
+      `  for (;;) {`,
+      `    const current = await ctx.shared.read("count.txt");`,
+      `    const next = String(Number(current?.content ?? 0) + 1);`,
+      `    try {`,
+      `      await ctx.shared.write("count.txt", next, { version: current?.version });`,
+      `      break;`,
+      `    } catch (error: any) {`,
+      `      if (error?.code !== "stale") throw error;`,
+      `    }`,
+      `  }`,
+      `  const result = await ctx.shared.read(\`results/\${ctx.item}.txt\`);`,
+      `  await ctx.shared.write(\`results/\${ctx.item}.txt\`, \`\${ctx.variables.prefix}:\${ctx.item}\`, {`,
+      `    version: result?.version,`,
+      `  });`,
+      `  ctx.propose("done");`,
+      `}`,
+      ``,
+    ].join("\n"),
+  };
+}
+
+const decoder = new TextDecoder();
+
+async function readStore(host: Awaited<ReturnType<typeof setup>>, path: string) {
+  const files = host.runStore.files;
+  if (!(await files.exists(path))) return undefined;
+  let text = "";
+  for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
+  return text + decoder.decode();
+}
+
+async function startFan(
+  host: ScenarioHost,
+  variables: Record<string, unknown>,
+  options: Parameters<typeof fanLibrary>[0] & { hostLimits?: EngineLimits } = {},
+) {
+  const s = await setup(host, fanLibrary(options), { limits: options.hostLimits });
+  const run = await s.engine.start({
+    process: s.hashes.get("Fan") as string,
+    actor: user,
+    parameters: variables,
+    runId: "r1",
+  });
+  return { ...s, run };
+}
+
+/** The `failed` steps of an instance, with their facts. */
+async function failures(history: Awaited<ReturnType<typeof setup>>["history"], instance: string) {
+  return (await readEntries(history, "r1", instance)).filter(
+    (e) => e.type === "step" && (e.event === "failed" || e.event === "childFailed"),
+  );
+}
+
+export const spawnScenarios: Scenario[] = [
+  {
+    name: "spawn: a parent fans out to children and joins them through the shared data",
+    async run(host) {
+      const s = await startFan(host, { items: ["a", "b", "c"], prefix: "p" });
+      const end = await s.run.finished;
+      check(end.status === "completed" && end.event === "joined", `the run: ${json(end)}`);
+      const shared = `${runFolder("r1")}/shared`;
+      check((await readStore(s, `${shared}/count.txt`)) === "3", "every child counted itself once");
+      for (const [i, item] of ["a", "b", "c"].entries()) {
+        const instance = `root.${i + 1}`;
+        const got = await readStore(s, `${shared}/results/${item}.txt`);
+        check(got === `p:${item}`, `${instance} wrote its result: ${got}`);
+        const own = await readStore(s, `${runFolder("r1")}/instances/${instance}/data/out.txt`);
+        check(own === item, `${instance} wrote its own folder: ${own}`);
+        const [start] = await readEntries(s.history, "r1", instance);
+        check(
+          json(start) ===
+            json({
+              type: "start",
+              instance,
+              process: "Child",
+              hash: s.hashes.get("Child"),
+              variables: { prefix: "p", item },
+              actor: user,
+              parent: { instance: "root", state: "Spread", visit: 1 },
+              item,
+            }),
+          `${instance} starts with its parameters and item: ${json(start)}`,
+        );
+      }
+      check(
+        !(await s.runStore.files.exists(`${runFolder("r1")}/instances/root/data/out.txt`)),
+        "no child wrote its parent's files",
+      );
+      const record = JSON.parse((await readStore(s, `${runFolder("r1")}/run.json`)) ?? "{}");
+      check(
+        json(record.pinned) === json([s.hashes.get("Fan"), s.hashes.get("Child")]),
+        `the run pins its closure: ${json(record.pinned)}`,
+      );
+    },
+  },
+  {
+    name: "spawn: a spawn past the limit is a failed step check",
+    async run(host) {
+      // The manifest lowers the host's limit of 3 to 2; it could not raise it.
+      const lowered = await startFan(
+        host,
+        { items: ["a", "b", "c"] },
+        { limits: { spawnsPerState: 2 }, hostLimits: { spawnsPerState: 3 } },
+      );
+      const end = await lowered.run.finished;
+      check(end.status === "failed", `the run fails: ${json(end)}`);
+      const [step] = await failures(lowered.history, "root");
+      check(
+        (step?.facts as Record<string, unknown>)?.check === "spawn",
+        `the spawn check failed: ${json(step)}`,
+      );
+      const raised = await startFan(
+        host,
+        { items: ["a", "b", "c"] },
+        { limits: { spawnsPerState: 5 }, hostLimits: { spawnsPerState: 2 } },
+      );
+      check((await raised.run.finished).status === "failed", "a manifest cannot raise a limit");
+      const perRun = await startFan(
+        host,
+        { items: ["a", "b", "c"] },
+        { hostLimits: { instancesPerRun: 3 } },
+      );
+      check((await perRun.run.finished).status === "failed", "the run's limit counts the root");
+    },
+  },
+  {
+    name: "spawn: children beyond the concurrency limit wait their turn in spawn order",
+    async run(host) {
+      const s = await setup(host, fanLibrary(), { limits: { concurrency: 2 } });
+      let running = 0;
+      let most = 0;
+      const started: string[] = [];
+      s.engine.bus.on("step", (e) => {
+        if (e.instance === "root" || e.step !== 0) return;
+        started.push(e.instance);
+        most = Math.max(most, ++running);
+      });
+      s.engine.bus.on("instance.ended", (e) => {
+        if (e.instance !== "root") running--;
+      });
+      const run = await s.engine.start({
+        process: s.hashes.get("Fan") as string,
+        actor: user,
+        parameters: { items: ["a", "b", "c", "d", "e"] },
+        runId: "r1",
+      });
+      check((await run.finished).status === "completed", "the run completes");
+      check(most === 2, `at most 2 children ran at once: ${most}`);
+      check(
+        json(started) === json(["root.1", "root.2", "root.3", "root.4", "root.5"]),
+        `children start in spawn order: ${json(started)}`,
+      );
+    },
+  },
+  {
+    name: "spawn: parameters are checked against the child's schema, names against the closure",
+    async run(host) {
+      const badParams = await startFan(host, { items: ["a"], prefix: 5 });
+      check((await badParams.run.finished).status === "failed", "bad parameters fail the spawn");
+      const [step] = await failures(badParams.history, "root");
+      check(
+        String((step?.facts as Record<string, unknown>)?.message).includes("prefix"),
+        `the failure names the parameter: ${json(step)}`,
+      );
+      const unknown = await startFan(host, { items: ["a"], child: "Fan" });
+      check((await unknown.run.finished).status === "failed", "only declared children spawn");
+    },
+  },
+  {
+    name: "spawn: a failing child reaches its parent as childFailed",
+    async run(host) {
+      const routed = await startFan(host, { items: ["a", "bad"] });
+      const end = await routed.run.finished;
+      check(end.event === "recovered", `the parent's chart routes childFailed: ${json(end)}`);
+      const [step] = await failures(routed.history, "root");
+      check(
+        step?.event === "childFailed" &&
+          json(step.facts) ===
+            json({ check: "child", child: "root.2", process: "Child", event: "failed" }),
+        `childFailed carries the child: ${json(step)}`,
+      );
+      const unrouted = await startFan(host, { items: ["bad"] }, { recover: false });
+      const end2 = await unrouted.run.finished;
+      check(end2.status === "failed", `unrouted, the parent fails: ${json(end2)}`);
+      const [step2] = await failures(unrouted.history, "root");
+      check(
+        step2?.event === "failed" && (step2.facts as Record<string, unknown>).check === "child",
+        `the failure is the child's: ${json(step2)}`,
+      );
+    },
+  },
+  {
+    name: "spawn: a run with children restores at any stamp and resumes without spawning twice",
+    async run(host) {
+      const first = await setup(host, fanLibrary(), { limits: { concurrency: 1 } });
+      const run = await first.engine.start({
+        process: first.hashes.get("Fan") as string,
+        actor: user,
+        parameters: { items: ["a", "b", "c"] },
+        runId: "r1",
+      });
+      run.control.hold();
+      for (let i = 0; i < 400 && run.control.held.length === 0; i++) {
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      check(await run.control.step(), "the first child's done is committed");
+      for (let i = 0; i < 400 && run.control.held.length === 0; i++) {
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      // root.1 ended, root.2 runs with its proposal held, root.3 waits its turn.
+      const state = await first.history.restore("r1");
+      const status = Object.fromEntries(
+        state.instances.map((i) => [i.instance, [i.status, i.machine.path]]),
+      );
+      check(
+        json(status) ===
+          json({
+            root: ["running", ["Fan", "Spread"]],
+            "root.1": ["completed", []],
+            "root.2": ["running", ["Child", "Work"]],
+            "root.3": ["running", []],
+          }),
+        `restored: ${json(status)}`,
+      );
+      check((await state.readShared("results/a.txt")) === "r:a", "shared data is restored");
+      check(typeof state.shared["results/a.txt"] === "string", "with its version");
+
+      const second = first.another();
+      const resumed = await second.history.resume("r1");
+      check((await resumed.finished).status === "completed", "the resumed run completes");
+      const children = resumed.snapshot().filter((i) => i.instance !== "root");
+      check(
+        json(children.map((c) => c.instance)) === json(["root.1", "root.2", "root.3"]),
+        `no child was spawned twice: ${json(children.map((c) => c.instance))}`,
+      );
+      const entries: HistoryEntry[] = [];
+      for await (const e of second.history.entries("r1", "root.3")) entries.push(e);
+      check(
+        entries.filter((e) => e.type === "start").length === 1,
+        "root.3 started once, after its turn came",
+      );
+    },
+  },
+];

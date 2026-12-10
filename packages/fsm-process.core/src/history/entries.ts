@@ -15,6 +15,10 @@ export type StartEntry = Base & {
   hash: string;
   variables: Record<string, unknown>;
   actor: Actor;
+  /** A child instance's parent: the instance and the visit of the state that spawned it. */
+  parent?: { instance: string; state: string; visit: number };
+  /** A child instance's item. */
+  item?: unknown;
 };
 
 /** A committed event: the active path before and after it. */
@@ -38,11 +42,15 @@ export type StepEntry = Base & {
   variables?: VariableChanges;
 };
 
-/** A file of the instance's own data written (its text) or removed (`null`). */
+/**
+ * A file of the instance's own data, or of the run's shared data (`shared`), written (its text) or
+ * removed (`null`). A shared file's version is the stamp of the entry that wrote it.
+ */
 export type WriteEntry = Base & {
   type: "write";
-  /** Relative to the instance's data folder. */
+  /** Relative to the instance's data folder, or to the run's shared folder. */
   path: string;
+  shared?: true;
   content: string | null;
   /** The instance's variables changed since its previous entry. */
   variables?: VariableChanges;

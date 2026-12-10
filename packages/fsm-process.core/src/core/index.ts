@@ -7,11 +7,14 @@ export * from "./engine.ts";
 export type * from "./events.ts";
 export { Gate, type GateTarget, type HeldProposal, type PendingProposal } from "./gate.ts";
 export {
+  CHILD_FAILED,
   type CommittedStep,
   FAILED,
   type InstanceEnd,
   type InstanceState,
+  SpawnError,
   type StepCheck,
+  type VisitRef,
 } from "./instance.ts";
 export * from "./layout.ts";
 export * from "./ports.ts";

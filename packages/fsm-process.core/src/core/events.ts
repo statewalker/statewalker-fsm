@@ -3,7 +3,10 @@
 import type { Actor } from "./ports.ts";
 
 export type EngineEvents = {
-  /** An instance started (the root instance of a new run). */
+  /**
+   * An instance started: the root instance of a new run, or a child instance when it is spawned
+   * (a child waiting its turn has started, and enters its first states when its turn comes).
+   */
   "instance.started": {
     run: string;
     instance: string;
@@ -11,6 +14,12 @@ export type EngineEvents = {
     hash: string;
     variables: Record<string, unknown>;
     actor: Actor;
+    /** A child's parent: the instance and the visit of the state that spawned it. */
+    parent?: { instance: string; state: string; visit: number };
+    /** A child's item. */
+    item?: unknown;
+    /** The root's: the pinned closure, the definition hashes of every process the run can reach. */
+    pinned?: string[];
   };
   /** The gate committed an event: the instance moved from one active path to another. */
   step: {
@@ -38,8 +47,19 @@ export type EngineEvents = {
     status: "completed" | "failed";
     event: string;
   };
-  /** A file of an instance's own data was written (`content`) or removed (`null`). */
-  "data.written": { run: string; instance: string; path: string; content: string | null };
+  /**
+   * A file of an instance's own data, or of the run's shared data (`shared`), was written
+   * (`content`) or removed (`null`). For a shared file, a listener that stamps the write (the
+   * history) sets `version` to its stamp: that is the file's new version.
+   */
+  "data.written": {
+    run: string;
+    instance: string;
+    path: string;
+    content: string | null;
+    shared?: boolean;
+    version?: string;
+  };
   /** A run commit was made: the run's repository now holds everything up to `stamp`. */
   "run.committed": { run: string; commit: string; stamp: string };
   /** A proposal was dropped: its visit had ended, or the instance had. */

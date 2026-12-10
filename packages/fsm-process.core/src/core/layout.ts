@@ -6,9 +6,27 @@
 //       log/<first stamp>.jsonl        log chunks
 //       snapshot.json                  the instance at the run's last commit
 //       data/                          its own files
+//     shared/                          the run's shared data
 //   /index/runs/<run>.json             the run index: one small file per run
 //
 // Core places instance files here; history writes everything else.
+
+/**
+ * Instance paths: `root`, then a child's is its parent's, a dot, and its number among the
+ * parent's children (`root.2`, `root.2.1`). Ordered as they were spawned (`root.2` before
+ * `root.10`).
+ */
+export function compareInstances(a: string, b: string): number {
+  const x = a.split(".");
+  const y = b.split(".");
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    if (x[i] === y[i]) continue;
+    const [m, n] = [Number(x[i]), Number(y[i])];
+    if (Number.isNaN(m) || Number.isNaN(n)) return x[i] < y[i] ? -1 : 1;
+    return m - n;
+  }
+  return x.length - y.length;
+}
 
 /** The run repository's folder. */
 export const runFolder = (run: string) => `/runs/${run}`;
@@ -19,6 +37,9 @@ export const instancePath = (instance: string) => `instances/${instance}`;
 /** An instance's own files. */
 export const dataFolder = (run: string, instance: string) =>
   `${runFolder(run)}/${instancePath(instance)}/data`;
+
+/** The run's shared data. */
+export const sharedFolder = (run: string) => `${runFolder(run)}/shared`;
 
 /** The folder of the run index. */
 export const RUN_INDEX = "/index/runs";
