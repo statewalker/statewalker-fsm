@@ -6,6 +6,7 @@ import type {
   ChartEvent,
   ChoiceOption,
   DataSpecs,
+  OnExpiry,
   RequestKind,
 } from "../definitions/index.ts";
 import type { Actor } from "./ports.ts";
@@ -39,7 +40,7 @@ export type StateFiles = {
 export type ChildEnd = {
   instance: string;
   process: string;
-  status: "completed" | "failed";
+  status: "completed" | "failed" | "cancelled" | "terminated";
   /** The event that ended it. */
   event: string;
 };
@@ -146,16 +147,20 @@ export type InputRequest = {
   other?: boolean;
   display?: DisplayBlock[];
   addressee?: Addressee;
+  /** When it stops waiting (milliseconds since the epoch), and what happens then. */
+  deadline?: number;
+  onExpiry?: OnExpiry;
   status: RequestStatus;
   /** The accepted answer write: its value, or a decline's reason. */
   answer?: AnswerWrite;
-  answeredBy?: Actor;
+  /** The actor who answered, or `deadline` for a default its deadline gave. */
+  answeredBy?: Actor | "deadline";
   /** Milliseconds since the epoch, from the engine's clock. */
   answeredAt?: number;
 };
 
 /** An answer, as the state that asked gets it. */
-export type Answer = AnswerWrite & { answeredBy: Actor; answeredAt: number };
+export type Answer = AnswerWrite & { answeredBy: Actor | "deadline"; answeredAt: number };
 
 /** A run of a state's action. */
 export type ActionRunRecord = { input: Record<string, unknown>; actor: Actor; at: number };

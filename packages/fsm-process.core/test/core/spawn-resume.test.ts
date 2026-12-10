@@ -17,7 +17,8 @@ const shape = (s: { instance: string; status: string; machine: { path: string[] 
 
 describe("resume of a run with children", () => {
   it("does not start the waiting children of a spawning visit that ended", async () => {
-    // A failing first child moves Fan to Recover, which waits: root.3 and root.4 never start.
+    // A failing first child moves Fan to Recover, which waits: Spread's exit cancels root.2,
+    // which was running, and root.3 and root.4, which never start.
     const files = { ...fanLibrary(), "Fan/triggers/recover.ts": `export function Recover() {}\n` };
     const first = await setup(host, files, { limits: { concurrency: 1 } });
     const run = await first.engine.start({
@@ -29,9 +30,10 @@ describe("resume of a run with children", () => {
     for (let i = 0; i < 200 && run.activePath().join("/") !== "Fan/Recover"; i++) await tick();
     for (let i = 0; i < 20; i++) await tick();
     const before = run.snapshot().map(shape);
-    expect(before.filter(([, status, path]) => status === "running" && path === "")).toEqual([
-      ["root.3", "running", ""],
-      ["root.4", "running", ""],
+    expect(before.filter(([, status]) => status === "cancelled")).toEqual([
+      ["root.2", "cancelled", ""],
+      ["root.3", "cancelled", ""],
+      ["root.4", "cancelled", ""],
     ]);
     const resumed = await first.another().history.resume("r1");
     for (let i = 0; i < 50; i++) await tick();

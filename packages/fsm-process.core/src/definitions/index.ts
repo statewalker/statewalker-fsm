@@ -40,6 +40,7 @@ export {
   type ChoiceOption,
   normalizeAsk,
   normalizeAsks,
+  type OnExpiry,
   OTHER_CHOICE,
   REQUEST_KINDS,
   type RequestKind,
@@ -48,5 +49,6 @@ export {
 } from "./requests.ts";
 export { type BuildRuleId, buildRules } from "./rules.ts";
 export { checkSchema } from "./schema.ts";
+export { isVariablePath, parseDuration } from "./timers.ts";
 export type * from "./types.ts";
 export { CONTRACT_PACKAGE, validateLibrary } from "./validate.ts";

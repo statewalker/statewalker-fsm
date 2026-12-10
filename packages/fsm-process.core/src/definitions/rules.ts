@@ -10,6 +10,7 @@ export const buildRules = {
   P6: "Process code imports only its own files and the engine's contract types (no engine imports)",
   P7: "Process code imports no node: modules",
   H1: "A state's asks are well formed: a kind this engine runs, a message, an answer schema in the subset Claude structured outputs and MCP elicitation accept, a default that fits it, a valid addressee",
+  T1: "A state's timers are well formed: after maps durations to declared events, at maps paths in the instance's variables to declared events, only a leaf has a timeout, a duration",
   H2: "Hand-written surfaces (surfaces/<State>.json) name a state, map its asks to A2UI components with a root",
   B1: "Spawned processes exist in the library",
   B2: "Parameters passed to a sub-process match its parameter schema",

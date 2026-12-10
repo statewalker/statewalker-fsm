@@ -3,6 +3,7 @@
 // The answer schema is the subset of JSON Schema both Claude structured outputs and MCP
 // elicitation accept: a flat object of string, number, integer and boolean properties.
 import { checkSchema } from "./schema.ts";
+import { durationHint, parseDuration } from "./timers.ts";
 import type { JsonSchema } from "./types.ts";
 
 /** The request kinds this engine runs (files and edit-document come later). */
@@ -56,7 +57,30 @@ export type AskSpec = {
   options?: ChoiceOption[];
   /** A choice that also takes free text: the value `other` with the text in `other`. */
   other?: boolean;
+  /** How long the request stays open (a duration from when it is asked). */
+  deadline?: string;
+  /** What its deadline does: expire the request, or answer it with its default. */
+  onExpiry?: OnExpiry;
 };
+
+/** What a request's deadline does when it passes. */
+export type OnExpiry = "expire" | "default";
+
+/** The problems of a request's `deadline` and `onExpiry`; `onExpiry` defaults to `expire`. */
+function deadlineProblems(raw: Record<string, unknown>): string[] {
+  const problems: string[] = [];
+  if (raw.deadline !== undefined && parseDuration(raw.deadline) === undefined) {
+    problems.push(`the deadline ${JSON.stringify(raw.deadline)} is not a duration ${durationHint}`);
+  }
+  if (raw.onExpiry === undefined) return problems;
+  if (raw.onExpiry !== "expire" && raw.onExpiry !== "default") {
+    problems.push('onExpiry is "expire" or "default"');
+  } else if (raw.deadline === undefined) problems.push("onExpiry needs a deadline");
+  else if (raw.onExpiry === "default" && raw.default === undefined) {
+    problems.push('onExpiry "default" needs a default');
+  }
+  return problems;
+}
 
 /** The value of a choice's `choice` that stands for free text. */
 export const OTHER_CHOICE = "other";
@@ -251,6 +275,7 @@ export function normalizeAsk(raw: unknown): { ask?: AskSpec; problems: string[] 
       for (const p of checkSchema(partial, raw.default, "default")) problems.push(p);
     }
   }
+  problems.push(...deadlineProblems(raw));
   if (problems.length || !schema) return { problems };
   const ask: AskSpec = {
     kind: kind as RequestKind,
@@ -260,6 +285,9 @@ export function normalizeAsk(raw: unknown): { ask?: AskSpec; problems: string[] 
     ...(raw.addressee !== undefined ? { addressee: raw.addressee as Addressee } : {}),
     ...(options ? { options } : {}),
     ...(kind === "choice" && other ? { other: true } : {}),
+    ...(raw.deadline !== undefined
+      ? { deadline: raw.deadline as string, onExpiry: (raw.onExpiry ?? "expire") as OnExpiry }
+      : {}),
   };
   return { ask, problems };
 }

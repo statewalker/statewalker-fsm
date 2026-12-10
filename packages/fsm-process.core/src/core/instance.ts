@@ -3,7 +3,12 @@
 // visit runs detached from the machine, so a long handler never blocks a commit. Proposals go to
 // the gate; the gate commits them here, one at a time, after the step checks.
 import { FsmProcess, type FsmState, isStateTransitionEnabled, STATUS_LEAF } from "@statewalker/fsm";
-import type { ChartEvent, DataSpecs, ProcessState } from "../definitions/index.ts";
+import {
+  type ChartEvent,
+  type DataSpecs,
+  type ProcessState,
+  parseDuration,
+} from "../definitions/index.ts";
 import type {
   Child,
   Cleanup,
@@ -19,6 +24,14 @@ import type { Gate, PendingProposal } from "./gate.ts";
 import { dataFolder } from "./layout.ts";
 import type { Actor, LoadedProcess, RunFiles } from "./ports.ts";
 import { openRequest, StateData } from "./state-data.ts";
+import {
+  byFireAt,
+  deadlineRequest,
+  deadlineTimerId,
+  stateTimers,
+  type Timer,
+  timerKind,
+} from "./timers.ts";
 
 /** The engine event a failed step check commits; a chart routes it like any event. */
 export const FAILED = "failed";
@@ -26,7 +39,28 @@ export const FAILED = "failed";
 /** The engine event a failed child sends to the state that spawned it. */
 export const CHILD_FAILED = "childFailed";
 
-export type StepCheck = "inputs" | "outputs" | "events" | "error" | "spawn" | "child" | "ask";
+/** The event a cancel delivers; a chart may handle it (a compensation state). */
+export const CANCEL = "cancel";
+
+/** The event a terminated instance ends on. */
+export const TERMINATE = "terminate";
+
+/**
+ * A cancel an instance received: who asked (absent when the engine did, its spawning state having
+ * exited), when, and whether its chart handled the `cancel` event.
+ */
+export type CancelRecord = { actor?: Actor; at: number; handled: boolean };
+
+export type StepCheck =
+  | "inputs"
+  | "outputs"
+  | "events"
+  | "error"
+  | "spawn"
+  | "child"
+  | "ask"
+  | "timer"
+  | "timeout";
 
 /** A visit of a state of an instance: what a child instance's parent is. */
 export type VisitRef = { state: string; visit: number };
@@ -45,26 +79,33 @@ export type CommittedStep = {
   /** The states the step entered, with the number of each one's new visit. */
   visits: Record<string, number>;
   facts?: Record<string, unknown>;
-  source: "start" | "trigger" | "check" | "forced";
+  source: "start" | "trigger" | "check" | "forced" | "timer";
   from: string[];
   to: string[];
   actor?: Actor;
 };
 
-export type InstanceEnd = { status: "completed" | "failed"; event: string };
+export type InstanceEnd = {
+  status: "completed" | "failed" | "cancelled" | "terminated";
+  event: string;
+};
 
 /**
  * An instance as a snapshot holds it: enough to rebuild it and continue. `machine` is the state
  * machine at rest: its last event and the active path (empty once it ended).
  */
 export type InstanceState = {
-  status: "running" | "completed" | "failed";
+  status: "running" | InstanceEnd["status"];
   machine: { event?: string; path: string[] };
   /** The number of visits of each state so far. */
   visits: Record<string, number>;
   variables: Record<string, unknown>;
   /** The state data of the active visits (absent when there is none). */
   stateData?: StateDataRecord[];
+  /** The pending timers, in firing order (absent when there is none). */
+  timers?: Timer[];
+  /** The cancel it received: it ends `cancelled` (unless it fails). */
+  cancel?: CancelRecord;
 };
 
 export type InstanceOptions = {
@@ -103,13 +144,19 @@ export type InstanceOptions = {
   onVisitEnd?(visit: VisitRef): void;
   /** Called (awaited) for each change of the state data. */
   onData?(
-    change: "shown" | "opened" | "answered" | "ran",
+    change: "shown" | "opened" | "answered" | "ran" | "expired" | "withdrawn",
     record: StateDataRecord,
     actor?: Actor,
     action?: string,
   ): Promise<void>;
   /** Called (awaited) when a record of the state data is removed (its visit ended). */
   onDataRemoved?(record: StateDataRecord): Promise<void>;
+  /** Called when the instance's timers changed: the engine arms its alarm again. */
+  onTimers?(): void;
+  /** Called (awaited) when it receives a cancel, before it handles it. */
+  onCancel?(record: CancelRecord): Promise<void>;
+  /** Called when the grace period of a cancel it received passed (its `cancel` timer). */
+  onGraceOver?(): void;
 };
 
 type Visit = {
@@ -125,6 +172,10 @@ type Visit = {
   outputsOnEntry?: Promise<Map<string, string | undefined>>;
   /** The configs from the root down to this state. */
   chain: ProcessState[];
+  /** Why its timers could not be armed on entry: the visit fails its `timer` check. */
+  timerProblems?: string[];
+  /** True while its cleanups run (after it exited): they may still write. */
+  cleaning?: boolean;
 };
 
 const encoder = new TextEncoder();
@@ -203,6 +254,10 @@ export class Instance {
   private readonly counts = new Map<string, number>();
   private ended = false;
   private endStatus: InstanceEnd["status"] | undefined;
+  private cancelRecord: CancelRecord | undefined;
+  /** The pending timers, by id, and those fired whose firing is not committed yet. */
+  private readonly timers = new Map<string, Timer>();
+  private readonly firing = new Set<string>();
   /** The states entered by the dispatch in progress. */
   private entering: { visits: Record<string, number>; started: Visit[] } | undefined;
 
@@ -213,6 +268,8 @@ export class Instance {
     this.data = new StateData({
       now: () => options.now(),
       onChange: async (change, record, actor, action) => {
+        // An answered request's deadline is gone (an expired one's went when it fired).
+        if (change === "answered") this.dropTimers([deadlineTimerId(record.state, record.key)]);
         await options.onData?.(change, record, actor, action);
       },
       onRemoved: async (record) => {
@@ -235,8 +292,14 @@ export class Instance {
     return this.ended;
   }
 
+  /** The cancel it received, if any. */
+  get cancelled(): CancelRecord | undefined {
+    return this.cancelRecord;
+  }
+
   /** The keys of the active states, from the root down; empty once the instance ended. */
   activePath(): string[] {
+    if (this.endStatus === "terminated") return [];
     const path: string[] = [];
     for (let s: FsmState | undefined = this.fsm.state; s; s = s.parent) path.unshift(s.key);
     return path;
@@ -269,12 +332,14 @@ export class Instance {
 
   /** Starts the visits of a dispatch, detached: the machine rests on the leaf while they work. */
   private run(visits: Visit[]) {
+    if (this.ended) return;
     for (const visit of visits) void this.runVisit(visit);
   }
 
   /** The instance as a snapshot holds it. */
   state(): InstanceState {
     const stateData = this.data.records();
+    const timers = [...this.timers.values()].sort(byFireAt);
     return {
       status: this.endStatus ?? "running",
       machine: {
@@ -284,6 +349,8 @@ export class Instance {
       visits: Object.fromEntries(this.counts),
       variables: structuredClone(this.options.variables),
       ...(stateData.length ? { stateData } : {}),
+      ...(timers.length ? { timers: structuredClone(timers) } : {}),
+      ...(this.cancelRecord ? { cancel: structuredClone(this.cancelRecord) } : {}),
     };
   }
 
@@ -297,6 +364,8 @@ export class Instance {
     }
     for (const [key, count] of Object.entries(state.visits)) this.counts.set(key, count);
     this.data.restore(state.stateData ?? []);
+    for (const timer of state.timers ?? []) this.timers.set(timer.id, structuredClone(timer));
+    if (state.cancel) this.cancelRecord = structuredClone(state.cancel);
     // Restored states are created (onStateCreate) but not entered: their visits start below.
     await this.fsm.restore({
       // At rest, a running machine always stands on a leaf.
@@ -329,6 +398,33 @@ export class Instance {
     const visit = pending.visit as Visit | undefined;
     let { event, facts } = pending;
     let source = pending.source;
+    const timer = pending.timer;
+    if (source === "timer" && timer) {
+      if (!this.timers.has(timer.id)) return false;
+      this.dropTimers([timer.id]);
+      const fired = { timer: timer.id, fireAt: timer.fireAt, firedAt: pending.firedAt };
+      const kind = timerKind(timer);
+      if (kind === "ask") {
+        // A deadline answers or expires its request: no step of its own.
+        await this.data.expire(
+          timer.armingState,
+          deadlineRequest(timer),
+          timer.event as "expire" | "default",
+        );
+        return true;
+      }
+      facts = { ...fired, ...facts };
+      if (!isStateTransitionEnabled(this.fsm, event)) {
+        const check: StepCheck = kind === "timeout" ? "timeout" : "events";
+        const message =
+          kind === "timeout"
+            ? `${timer.armingState} timed out`
+            : `no transition takes "${event}" from ${timer.armingState}`;
+        facts = { check, message, ...fired };
+        event = FAILED;
+        source = "check";
+      }
+    }
     if (
       source === "check" &&
       event === CHILD_FAILED &&
@@ -345,9 +441,12 @@ export class Instance {
         source = "check";
       }
     }
-    if (visit) visit.committed = true;
+    // A timer of a composite state may leave it active: its visit may still commit.
+    if (visit && (pending.source !== "timer" || visit.info.isLeaf)) visit.committed = true;
     const from = this.activePath();
     const { alive, visits, started } = await this.dispatch(event);
+    // Terminated during the dispatch: nothing more is reported.
+    if (this.endStatus === "terminated") return true;
     await this.options.onStep({
       event,
       visits,
@@ -362,11 +461,137 @@ export class Instance {
     return true;
   }
 
+  /** The earliest `fireAt` of the timers not fired yet; undefined when there is none. */
+  nextFireAt(): number | undefined {
+    let next: number | undefined;
+    for (const timer of this.timers.values()) {
+      if (this.firing.has(timer.id)) continue;
+      if (next === undefined || timer.fireAt < next) next = timer.fireAt;
+    }
+    return next;
+  }
+
+  /** The timers due at `now` and not fired yet, in firing order. */
+  dueTimers(now: number): Timer[] {
+    return [...this.timers.values()]
+      .filter((t) => t.fireAt <= now && !this.firing.has(t.id))
+      .sort(byFireAt);
+  }
+
+  /**
+   * Fires a due timer: its event goes to the gate, as a proposal of its arming state's visit (held
+   * while the run is paused); a timeout first aborts the visit's signal. The timer stays in the
+   * snapshot until its firing commits, so a run stopped in between fires it again on load.
+   */
+  fire(timer: Timer, firedAt: number) {
+    if (this.ended || !this.timers.has(timer.id)) return;
+    const visit = [...this.visits.values()].find(
+      (v) => v.active && v.info.key === timer.armingState,
+    );
+    if (!visit) {
+      this.dropTimers([timer.id]);
+      return;
+    }
+    this.firing.add(timer.id);
+    if (timerKind(timer) === "cancel") {
+      this.options.onGraceOver?.();
+      return;
+    }
+    if (timerKind(timer) === "timeout") visit.controller.abort();
+    this.options.gate.propose(this, {
+      event: timer.event,
+      source: "timer",
+      visit,
+      timer,
+      firedAt,
+    });
+  }
+
+  /** Arms timers (replacing those of the same id). */
+  private armTimers(timers: Timer[]) {
+    if (!timers.length) return;
+    for (const timer of timers) {
+      this.timers.set(timer.id, timer);
+      this.firing.delete(timer.id);
+    }
+    this.options.onTimers?.();
+  }
+
+  private dropTimers(ids: string[]) {
+    let changed = false;
+    for (const id of ids) {
+      changed = this.timers.delete(id) || changed;
+      this.firing.delete(id);
+    }
+    if (changed) this.options.onTimers?.();
+  }
+
   private async end(event: string) {
     if (this.ended) return;
     this.ended = true;
-    this.endStatus = event === FAILED ? "failed" : "completed";
-    await this.options.onEnd({ status: event === FAILED ? "failed" : "completed", event });
+    this.dropTimers([...this.timers.keys()]);
+    const status = event === FAILED ? "failed" : this.cancelRecord ? "cancelled" : "completed";
+    this.endStatus = status;
+    await this.options.onEnd({ status, event });
+  }
+
+  /**
+   * Delivers a cancel (between commits): when the active path handles `cancel` (a transition
+   * takes it, innermost state first), it commits like an event forced by `actor`; the instance
+   * goes on, and ends `cancelled`. Resolves whether it was handled. A second cancel is ignored.
+   */
+  async offerCancel(actor?: Actor): Promise<boolean> {
+    if (this.ended) return false;
+    if (this.cancelRecord) return this.cancelRecord.handled;
+    await this.fsm.whenIdle();
+    const handled = isStateTransitionEnabled(this.fsm, CANCEL);
+    this.cancelRecord = { ...(actor ? { actor } : {}), at: this.options.now(), handled };
+    await this.options.onCancel?.(structuredClone(this.cancelRecord));
+    if (handled)
+      await this.commit({ event: CANCEL, source: "forced", ...(actor ? { actor } : {}) });
+    return handled;
+  }
+
+  /**
+   * Stops a cancelled instance (between commits) whose chart did not handle `cancel`: its open
+   * requests are withdrawn, its timers dropped, its active states exit innermost first (their
+   * cleanups run), and it ends `cancelled`.
+   */
+  async stop(): Promise<void> {
+    if (this.ended) return;
+    this.cancelRecord ??= { at: this.options.now(), handled: false };
+    await this.data.withdraw();
+    this.dropTimers([...this.timers.keys()]);
+    await this.fsm.whenIdle();
+    await this.fsm.shutdown(CANCEL);
+    await this.fsm.whenIdle();
+    await this.end(CANCEL);
+  }
+
+  /**
+   * Ends the instance at once, without exits: its visits stop (their signals abort; their
+   * cleanups do not run), its state data and timers go, and it ends `terminated`. Does not wait
+   * for the gate: a commit in progress is not reported.
+   */
+  async terminate(): Promise<void> {
+    if (this.ended) return;
+    this.ended = true;
+    this.endStatus = "terminated";
+    const visits = [...this.visits.values()];
+    this.visits.clear();
+    for (const visit of visits) {
+      visit.active = false;
+      visit.controller.abort();
+    }
+    this.dropTimers([...this.timers.keys()]);
+    for (const visit of visits) await this.data.end(visit.info.key, visit.number);
+    await this.options.onEnd({ status: "terminated", event: TERMINATE });
+  }
+
+  /** Arms the grace period of a cancel: its end, a `cancel` timer of the root state. */
+  armGrace(fireAt: number) {
+    const state = this.options.process.bundle.chart.key;
+    this.armTimers([{ id: `${state}/cancel`, armingState: state, fireAt, event: TERMINATE }]);
   }
 
   private stateInfo(state: FsmState, chain: ProcessState[]): StateInfo {
@@ -384,10 +609,19 @@ export class Instance {
   }
 
   private enter(state: FsmState, chain: ProcessState[]) {
+    if (this.ended) return;
     const info = this.stateInfo(state, chain);
     const number = (this.counts.get(info.key) ?? 0) + 1;
     this.counts.set(info.key, number);
     const visit = this.newVisit(state, chain, info, number);
+    const { timers, problems } = stateTimers(
+      chain[chain.length - 1],
+      this.options.now(),
+      this.options.variables,
+      info.isLeaf,
+    );
+    if (problems.length) visit.timerProblems = problems;
+    this.armTimers(timers);
     if (this.entering) {
       this.entering.visits[info.key] = number;
       this.entering.started.push(visit);
@@ -416,9 +650,13 @@ export class Instance {
     if (!visit) return;
     this.visits.delete(state);
     visit.active = false;
+    this.dropTimers(
+      [...this.timers.values()].filter((t) => t.armingState === visit.info.key).map((t) => t.id),
+    );
     visit.controller.abort();
     this.options.onVisitEnd?.({ state: visit.info.key, visit: visit.number });
     await this.data.end(visit.info.key, visit.number);
+    visit.cleaning = true;
     for (const cleanup of visit.cleanups.reverse()) {
       try {
         await cleanup();
@@ -426,16 +664,41 @@ export class Instance {
         this.options.log(visit.info.path, "a cleanup failed", { error: String(error) });
       }
     }
+    visit.cleaning = false;
   }
 
   private context(visit: Visit): StateContext {
+    // Code still running once its visit exited (but for its cleanups) writes nothing more.
+    const open = () => {
+      if (this.ended || (!visit.active && !visit.cleaning)) {
+        throw new Error(`${visit.info.key} exited: it writes nothing more`);
+      }
+    };
+    const files: StateFiles = {
+      ...this.files,
+      write: async (path, content) => {
+        open();
+        return this.files.write(path, content);
+      },
+      remove: async (path) => {
+        open();
+        return this.files.remove(path);
+      },
+    };
+    const shared: SharedData = {
+      read: (path) => this.options.shared.read(path),
+      write: async (path, content, options) => {
+        open();
+        return this.options.shared.write(path, content, options);
+      },
+    };
     return {
       state: visit.info,
       visit: visit.number,
-      files: this.files,
+      files,
       variables: this.options.variables,
       item: this.options.item,
-      shared: this.options.shared,
+      shared,
       signal: visit.controller.signal,
       spawn: async (process, parameters = {}, item = undefined) => {
         const ref = { state: visit.info.key, visit: visit.number };
@@ -462,7 +725,22 @@ export class Instance {
           throw new Error(message);
         }
         if (!visit.active) throw new Error(`${visit.info.key} exited`);
-        return this.data.ask(visit.info.key, visit.number, () => openRequest(id, spec, overrides));
+        const key = visit.info.key;
+        const ms = parseDuration(spec.deadline);
+        let deadline: number | undefined;
+        // A request asked again (a resumed visit) keeps its deadline and its timer.
+        if (ms !== undefined && !this.data.get(key, id)) {
+          deadline = this.options.now() + ms;
+          this.armTimers([
+            {
+              id: deadlineTimerId(key, id),
+              armingState: key,
+              fireAt: deadline,
+              event: spec.onExpiry ?? "expire",
+            },
+          ]);
+        }
+        return this.data.ask(key, visit.number, () => openRequest(id, spec, overrides, deadline));
       },
       action: async (name, options = {}) => {
         if (!visit.active) throw new Error(`${visit.info.key} exited`);
@@ -501,6 +779,7 @@ export class Instance {
 
   private async runVisit(visit: Visit) {
     const ctx = this.context(visit);
+    if (visit.timerProblems) return this.fail(visit, "timer", visit.timerProblems.join("; "));
     if (visit.info.isLeaf) {
       const missing = await this.missingInputs(visit.info.inputs);
       if (missing.length) {
@@ -519,7 +798,15 @@ export class Instance {
         const cleanup = await handler(ctx);
         if (typeof cleanup === "function") {
           if (visit.active) visit.cleanups.push(cleanup);
-          else await cleanup();
+          else {
+            // Its state already exited: the cleanup runs now, and may still write.
+            visit.cleaning = true;
+            try {
+              await cleanup();
+            } finally {
+              visit.cleaning = false;
+            }
+          }
         }
       }
     } catch (error) {
