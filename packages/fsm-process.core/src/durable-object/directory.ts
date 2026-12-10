@@ -67,8 +67,9 @@ export class RunDirectory {
     const [prev, last] = parts.slice(-2);
     let route: string | undefined;
     let name: string | undefined;
-    if (prev !== undefined && NAMED.has(prev)) [route, name] = [prev, last];
-    else if (last !== undefined && UNNAMED.has(last)) route = last;
+    const final = last ?? prev;
+    if (last !== undefined && prev !== undefined && NAMED.has(prev)) [route, name] = [prev, last];
+    else if (final !== undefined && UNNAMED.has(final)) route = final;
     if (!route) return notFound();
     const method = request.method;
     switch (route) {

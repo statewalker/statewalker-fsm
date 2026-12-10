@@ -78,6 +78,8 @@ export type RunObjectOptions = {
 type RunStatusRecord = { run: string; status: string; process: string; hash: string };
 
 const decoder = new TextDecoder();
+/** A run id: one path segment of safe characters, not starting with a dot (as the Node host). */
+const RUN_ID = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
 const text = (body: string, status: number) => new Response(body, { status });
@@ -108,6 +110,8 @@ export class RunObject {
   handle?: RunHandle;
   private lease?: RunLease;
   private lastEvent = 0;
+  /** A start is under way. */
+  private starting = false;
   private readonly ready: Promise<void>;
 
   constructor(ctx: DurableObjectStateLike, options: RunObjectOptions) {
@@ -215,6 +219,7 @@ export class RunObject {
     const parts = new URL(request.url).pathname.split("/").filter(Boolean).map(decodeURIComponent);
     const [run, action] = parts.slice(-2);
     if (!run || !action) return text("not found", 404);
+    if (!RUN_ID.test(run)) return text(`"${run}" is not a run id`, 400);
     if (this.runId && run !== this.runId) {
       return text(`this object holds run ${this.runId}, not ${run}`, 404);
     }
@@ -250,7 +255,22 @@ export class RunObject {
   }
 
   private async start(run: string, actor: Actor, request: Request): Promise<Response> {
-    if (this.runId) return text(`run ${this.runId} is already started`, 409);
+    // Claimed before the first await: a second start at the same time is refused, never lets go
+    // of the run this one starts.
+    if (this.runId || this.starting)
+      return text(`run ${this.runId ?? run} is already started`, 409);
+    this.starting = true;
+    try {
+      return await this.startClaimed(run, actor, request);
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  private async startClaimed(run: string, actor: Actor, request: Request): Promise<Response> {
+    if (await this.store.files.exists(runFolder(run))) {
+      return text(`run ${run} is already in this object`, 409);
+    }
     const body = (await request.json().catch(() => undefined)) as
       | { process?: unknown; parameters?: Record<string, unknown> }
       | undefined;

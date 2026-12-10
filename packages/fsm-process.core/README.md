@@ -624,7 +624,8 @@ export class FsmRun {
 ```
 
 - **`RunObject`** serves `…/<run>/start` (`POST {process, parameters?}`: a published name or
-  hash; 409 once the object holds a run), `…/<run>/status` and `…/<run>/connect` (a WebSocket).
+  hash; 409 once the object holds a run or a start is under way; a run id is one path segment
+  of `A-Z a-z 0-9 . _ -`, not starting with a dot, else 400), `…/<run>/status` and `…/<run>/connect` (a WebSocket).
   The runtime runs one instance of an object id, so the run's object is the run lock between
   hosts. It keeps the run repository in its own SQLite store, the run index in the run directory
   (`mountedRunStore` at `/index/runs`), its timers on its storage alarm, and loads processes

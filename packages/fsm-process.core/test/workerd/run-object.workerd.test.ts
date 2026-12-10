@@ -107,6 +107,31 @@ describe("run object in workerd", () => {
     await expect(workerd.call("/runs/u1/start", { process: "Nothing" })).rejects.toThrow(/404/);
   });
 
+  it("of two starts at once, one starts the run and the other is refused", async () => {
+    const both = await Promise.allSettled([
+      workerd.call("/runs/c1/start", { process: "Expense" }),
+      workerd.call("/runs/c1/start", { process: "Expense" }),
+    ]);
+    expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const refused = both.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(String(refused.reason)).toMatch(/409/);
+    const status = await workerd.call<{ status: string }>("/runs/c1/status");
+    expect(status.status).toBe("running");
+  });
+
+  it("refuses a run id that is not one path segment of safe characters", async () => {
+    await expect(workerd.call("/runs/a%2Fb/start", { process: "Expense" })).rejects.toThrow(/400/);
+    await expect(workerd.call("/runs/.hidden/start", { process: "Expense" })).rejects.toThrow(
+      /400/,
+    );
+  });
+
+  it("the run directory serves its routes without a path prefix too", async () => {
+    const entries = await workerd.call<unknown[]>("/bare-directory/runs", {});
+    expect(Array.isArray(entries)).toBe(true);
+    await workerd.call("/bare-directory/publish", { bundles: [] });
+  });
+
   it("refuses to start a run that is already there", async () => {
     await workerd.call("/runs/s2/start", { process: "Expense" });
     await expect(workerd.call("/runs/s2/start", { process: "Expense" })).rejects.toThrow(/409/);

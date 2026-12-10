@@ -293,6 +293,18 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const body = await request.text();
+    if (url.pathname.startsWith("/bare-directory/")) {
+      // The directory object called with its own paths, no host prefix.
+      const stub = env.DIRECTORY.get(env.DIRECTORY.idFromName("directory"));
+      const path = url.pathname.slice("/bare-directory".length);
+      return stub.fetch(
+        new Request(`https://directory${path}`, {
+          method: request.method,
+          body,
+          headers: request.headers,
+        }),
+      );
+    }
     if (url.pathname.startsWith("/directory/")) {
       const stub = env.DIRECTORY.get(env.DIRECTORY.idFromName("directory"));
       return stub.fetch(
