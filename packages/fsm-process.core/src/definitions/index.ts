@@ -27,6 +27,11 @@ export {
   esbuildBundler,
 } from "./bundler.ts";
 export { indexStates, normalizeChart, normalizeEvent, type StateNode } from "./chart.ts";
+export {
+  ENGINE_EVENT_DESCRIPTIONS,
+  ENGINE_EVENTS,
+  type EngineEvent,
+} from "./engine-events.ts";
 export { canonicalJson, sha256Hex } from "./hash.ts";
 export { BUNDLE_FORMAT, KNOWN_BUNDLE_FORMATS, manifestProblems } from "./manifest.ts";
 export {

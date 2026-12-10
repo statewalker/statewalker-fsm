@@ -1,3 +1,4 @@
+import { ENGINE_EVENT_DESCRIPTIONS } from "./engine-events.ts";
 import type { ChartEvent, ChartEventInput, ProcessState, SpawnSpec } from "./types.ts";
 
 const EVENT_FIELDS = new Set(["description", "label", "source", "condition"]);
@@ -133,8 +134,21 @@ export function indexStates(chart: ProcessState): StateNode[] {
   return out;
 }
 
-/** The chart as `@statewalker/fsm-validator` reads it: events as their descriptions. */
-export function toValidatorConfig(state: ProcessState): Record<string, unknown> & { key: string } {
+/**
+ * The chart as `@statewalker/fsm-validator` reads it: events as their descriptions, and the
+ * engine's own events ({@link ENGINE_EVENT_DESCRIPTIONS}) declared on the root, so every state may
+ * route them.
+ */
+export function toValidatorConfig(chart: ProcessState): Record<string, unknown> & { key: string } {
+  const out = toValidatorState(chart);
+  out.events = {
+    ...ENGINE_EVENT_DESCRIPTIONS,
+    ...(out.events as Record<string, string> | undefined),
+  };
+  return out;
+}
+
+function toValidatorState(state: ProcessState): Record<string, unknown> & { key: string } {
   const out: Record<string, unknown> & { key: string } = { ...state };
   if (state.events) {
     out.events = Object.fromEntries(
@@ -143,7 +157,7 @@ export function toValidatorConfig(state: ProcessState): Record<string, unknown> 
   }
   if (Array.isArray(state.states)) {
     out.states = state.states.map((s) =>
-      typeof s === "object" && s !== null ? toValidatorConfig(s) : s,
+      typeof s === "object" && s !== null ? toValidatorState(s) : s,
     );
   }
   return out;

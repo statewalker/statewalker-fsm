@@ -28,6 +28,11 @@ for (const s of scenarios) test(s.name, () => s.run({ bundler, runStore: () => m
 // runStoreSuite, runLockSuite
 ```
 
+A host's own scenario tests use the same helpers: `setup(host, files, options?)` builds a library
+and creates an engine (with its history, and state views on request) over the host's run store with
+a manual clock; `user` is the person the scenarios act as; `readEntries(history, run, instance?)`
+reads a run's history entries without their stamps (`test/conformance-helpers.test.ts`).
+
 ## Run lock
 
 The optional `RunLock` port decides which host advances a run: `acquire(run)` gives a `RunLease`
@@ -100,8 +105,11 @@ is recorded, breakpoints apply and every debugger of the run sees the change. `-
 the ttl of the run leases the CLI's host takes (30 s by default): a killed CLI's runs stay locked
 that long.
 `examples/processes` holds a sample library. Until `@statewalker/shared-views` is published, the
-built bin cannot load it (its checkout has no `dist`): run the CLI from source,
-`tsx --conditions=source src/node/bin.ts <command>`.
+built bin cannot load it (its checkout has no `dist`), and Node cannot run the sources (it does not
+strip types under `node_modules`): run the CLI from source with `pnpm cli <command>`, which bundles
+`src/node/bin.ts` with esbuild (`scripts/cli.mjs`, about a second) and runs the bundle. A test that
+needs the CLI in a process of its own calls `bundleCli(outfile)` from that script
+(`test/node/cli-from-source.test.ts`).
 
 ## Modules
 
@@ -261,7 +269,9 @@ must be declared by the leaf or an ancestor and lead somewhere, and every declar
 `required: false`) must have changed during the visit. A handler or trigger that throws fails too.
 A failed check commits the engine event `failed` with facts `{ check, message, proposed? }`; the
 chart routes it like any event (`["*", "failed", "Failed"]`). An instance that ends on `failed`
-ends `failed`.
+ends `failed`. The engine's events (`failed`, `childFailed`, `timedOut`, `cancel`: `ENGINE_EVENTS`
+in `definitions`) need no declaration: the build declares them on the chart's root for
+fsm-validator, so routing them raises no `fsm/M2`.
 
 **State context** (`StateContext`, also `TriggerContext`): `state` (key, path, description,
 outcome, inputs, outputs, events), `visit`, `files` (the instance's own files), `variables`,
@@ -877,6 +887,12 @@ presets' parsers with recorded line shapes; no test calls a model.
 statewalker-shared's sources, pinned at a commit of its `main` in the catalog
 (`pnpm-workspace.yaml`: `github:statewalker/statewalker-shared#<commit>&path:/packages/shared-views`),
 its `workspace:` dependency on shared-baseclass pinned to npm by an override, and read from its
-`src` (a git checkout has no `dist`) through `tsconfig.json` `paths` and the vitest alias. To move
-to a newer commit, change the commit in the catalog and run `pnpm install`. At the release, both
-become npm ranges and the `paths` and alias go.
+`src` (a git checkout has no `dist`) through the `source` condition (below). To move to a newer
+commit, change the commit in the catalog and run `pnpm install`. At the release, both become npm
+ranges.
+
+The tests and the type checker read every workspace package (`@statewalker/fsm`,
+`@statewalker/fsm-validator`, shared-views) from its sources through the `source` export condition:
+`vitest.workspace-sources.ts` at the repository root, merged into each Vitest config, and
+`customConditions` in `tsconfig.json`. So `pnpm test` and `pnpm typecheck` run in a fresh checkout
+without building them first, and never against a stale `dist`.
