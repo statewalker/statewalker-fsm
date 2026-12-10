@@ -182,6 +182,14 @@ export function readCleanups(value: unknown): CleanupRecord[] {
 //
 // The snapshot holds it as `transition`; a history `transition` entry carries it, whole, when the
 // commit begins and after each exit; the step (or the end) that finishes it clears it.
+//
+// A debugger's move (`run.control.move`) is stored the same way, with `source: "moved"` and the
+// event "": its ops exit the states it leaves and enter those of its target, which is `from`
+// without its exits, then its entries (`moveTarget`). A reload finishes it at that target.
+//
+//   { "event": "", "source": "moved", "actor": { "kind": "user", "id": "alice" },
+//     "from": ["P", "Work"], "ops": [{ "op": "exit", "state": "Work" },
+//             { "op": "enter", "state": "After" }], "done": 0 }
 
 /** How a commit's step was proposed (as the step entry records it). */
 export type TransitionSource = "start" | "trigger" | "check" | "forced" | "timer" | "moved";
@@ -222,6 +230,19 @@ export function copyTransition(t: TransitionRecord): TransitionRecord {
 /** The exits of a transition, in order. */
 export const exitsOf = (t: TransitionRecord): string[] =>
   t.ops.filter((o) => o.op === "exit").map((o) => o.state);
+
+/**
+ * Whether a transition is a debugger's move (statewalker-fsm#151): the active path jumps to its
+ * target without an event. Its ops exit the states left, leaf first, then enter the target's
+ * states below the path both share, outermost first.
+ */
+export const isMove = (t: TransitionRecord) => t.source === "moved";
+
+/** A move's target path: the states it keeps, then the states it enters. */
+export const moveTarget = (t: TransitionRecord): string[] => [
+  ...t.from.slice(0, t.from.length - exitsOf(t).length),
+  ...t.ops.filter((o) => o.op === "enter").map((o) => o.state),
+];
 
 /** The active path while a transition is under way: `from` without the states exited so far. */
 export const pathOf = (t: TransitionRecord): string[] =>

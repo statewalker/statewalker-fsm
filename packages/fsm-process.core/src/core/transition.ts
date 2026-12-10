@@ -38,3 +38,21 @@ export async function planTransition(
 /** The ops of an unwinding (a cancel the chart does not handle, a terminate): every exit. */
 export const unwindingOps = (path: string[]): TransitionOp[] =>
   [...path].reverse().map((state) => ({ op: "exit" as const, state }));
+
+/**
+ * The ops of a debugger's move from `from` to `path` (both paths from the root to a leaf): the
+ * states below the path both share exit, leaf first, then those of `path` are entered. Moving
+ * onto the active path restarts its leaf.
+ */
+export function moveOps(from: string[], path: string[]): TransitionOp[] {
+  let common = 0;
+  while (common < from.length && common < path.length && from[common] === path[common]) common++;
+  common = Math.min(common, path.length - 1);
+  return [
+    ...from
+      .slice(common)
+      .reverse()
+      .map((state) => ({ op: "exit" as const, state })),
+    ...path.slice(common).map((state) => ({ op: "enter" as const, state })),
+  ];
+}
