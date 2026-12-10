@@ -112,6 +112,12 @@ export type AgentStates = {
    */
   // biome-ignore lint/suspicious/noConfusingVoidType: a hook may return nothing
   run(visit: AgentVisit): Promise<{ failure?: string; replayed?: boolean } | undefined | void>;
+  /**
+   * Checked when a run starts or resumes, over its pinned processes and binding: why its agent
+   * states cannot run here (an adapter not registered, or one this runtime cannot run), which
+   * refuses the run with an EngineConfigError; undefined when they can.
+   */
+  check?(processes: LoadedProcess[], binding?: AgentBinding): string | undefined;
 };
 
 /** Whether `state` is an agent state of `process`: it has a prompt. */

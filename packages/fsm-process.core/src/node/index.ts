@@ -3,6 +3,31 @@
 
 export { type CliIo, runCli, USAGE } from "./cli.ts";
 export {
+  type CliAdapterOptions,
+  cliAdapter,
+  expandTemplate,
+} from "./cli-agent/adapter.ts";
+export {
+  AGENT_ENV,
+  MCP_SERVER,
+  mcpToolName,
+  PLACEHOLDERS,
+  type Placeholder,
+  SUBMIT_TOOL,
+} from "./cli-agent/contract.ts";
+export {
+  type CliLineEvent,
+  type CliParser,
+  type CliParserFactory,
+  type CommandTemplate,
+  claudeParser,
+  codexParser,
+  PRESETS,
+  type Preset,
+  type PresetName,
+  textParser,
+} from "./cli-agent/presets.ts";
+export {
   type Channel,
   type Connection,
   connectChannels,

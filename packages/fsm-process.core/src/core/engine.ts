@@ -453,6 +453,8 @@ export function createEngine(options: EngineOptions): Engine {
   async function launch(options: Launch): Promise<RunHandle> {
     const { run } = options;
     const closure = await loadClosure(options.hash);
+    const refused = hook?.check?.([...closure.values()], options.agents);
+    if (refused) throw new EngineConfigError(`run ${run} is refused: ${refused}`);
     const rootProcess = closure.get(options.hash) as LoadedProcess;
     let step = Math.max(0, ...(options.resume?.snapshot ?? []).map((s) => s.step));
     let settle: { resolve(end: InstanceEnd): void; reject(error: unknown): void } | undefined;
