@@ -1,0 +1,306 @@
+// The explorer's panels: catalog components rendering the surfaces the engine's explorer serves
+// (fsm-process.core, "The explorer"). Each reads its surface's data model and runs the surface's
+// actions through the client stub, as every A2UI action goes.
+
+import {
+  EXPLORER_ACTIONS as A,
+  type CancelInput,
+  type ChooseInput,
+  EXPLORER_COMPONENTS,
+  EXPLORER_FIELDS,
+  type ExplorerModels,
+  type OpenInput,
+  type ProjectedSurface,
+} from "@statewalker/fsm-process.core";
+import { ClientStub } from "@statewalker/shared-views";
+import { bindable, type ComponentProps, ViewsSurfaces } from "@statewalker/shared-views-react";
+import { useContext, useEffect, useState } from "react";
+import { ExplorerHostContext } from "./host.ts";
+import { StateChart } from "./state-chart.tsx";
+
+type Models = ExplorerModels;
+/** A projected surface's model as its component's props carry it (each field possibly absent). */
+const modelOf = <S extends ProjectedSurface>(p: ComponentProps, surface: S) =>
+  Object.fromEntries(Object.keys(EXPLORER_FIELDS[surface]).map((f) => [f, p.props[f]])) as Partial<
+    Models[S]
+  >;
+
+/** A list of the surface's data model (absent or not a list: none). */
+const listOf = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+const text = (v: unknown) => (v === undefined || v === null ? "" : String(v));
+const time = (v: unknown) => (typeof v === "number" ? new Date(v).toLocaleString() : "");
+
+/** Runs a navigation action of the panel's surface: without a base, as the contract says (the
+ * engine refreshes the projection under it). */
+function runAction(p: ComponentProps, name: string, context: Record<string, unknown> = {}) {
+  return p.client.run(p.surfaceId, { name, context: context as never });
+}
+
+/** The processes the person may start, each with a Start button (action `choose`). */
+export function ProcessLibrary(p: ComponentProps) {
+  const processes = listOf<Models["library"]["processes"][number]>(modelOf(p, "library").processes);
+  if (!processes.length) return <p className="fsm-empty">No process you may start.</p>;
+  return (
+    <ul className="fsm-processes">
+      {processes.map((proc) => (
+        <li key={text(proc.name)} className="fsm-process">
+          <strong>{text(proc.name)}</strong>{" "}
+          <span className="fsm-version">v{text(proc.version)}</span>
+          <p>{text(proc.description)}</p>
+          <button
+            type="button"
+            onClick={() =>
+              void runAction(p, A.choose, { process: proc.name } satisfies ChooseInput)
+            }
+          >
+            Start {text(proc.name)}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The runs with their status and open requests; Open shows one (action `open`). */
+export function RunList(p: ComponentProps) {
+  const runs = listOf<Models["runs"]["runs"][number]>(modelOf(p, "runs").runs);
+  if (!runs.length) return <p className="fsm-empty">No runs yet.</p>;
+  return (
+    <table className="fsm-runs">
+      <thead>
+        <tr>
+          <th>Process</th>
+          <th>Run</th>
+          <th>Status</th>
+          <th>Started</th>
+          <th>Open requests</th>
+          <th />
+        </tr>
+      </thead>
+      <tbody>
+        {runs.map((run) => {
+          const requests = listOf<Models["runs"]["runs"][number]["requests"][number]>(run.requests);
+          return (
+            <tr
+              key={text(run.run)}
+              data-run={text(run.run)}
+              className={requests.length ? "fsm-run fsm-waiting" : "fsm-run"}
+            >
+              <td>{text(run.process)}</td>
+              <td className="fsm-run-id">{text(run.run)}</td>
+              <td className={`fsm-status fsm-status-${text(run.status)}`}>{text(run.status)}</td>
+              <td>{time(run.startedAt)}</td>
+              <td>
+                {requests.length ? (
+                  <ul>
+                    {requests.map((r) => (
+                      <li key={text(r.surface)}>{text(r.message)}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  "–"
+                )}
+              </td>
+              <td>
+                <button
+                  type="button"
+                  aria-label={`Open run ${text(run.run)}`}
+                  onClick={() => void runAction(p, A.open, { run: run.run } satisfies OpenInput)}
+                >
+                  Open
+                </button>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+type ChartState = {
+  key?: string;
+  description?: string;
+  outcome?: string;
+  states?: ChartState[];
+};
+
+/** The states of a chart along a path (from the chart's own key down). */
+function statesAlong(chart: ChartState | undefined, path: string[]): ChartState[] {
+  const out: ChartState[] = [];
+  let level: ChartState | undefined = chart;
+  for (const key of path.slice(1)) {
+    level = level?.states?.find((s) => s.key === key);
+    if (!level) break;
+    out.push(level);
+  }
+  return out;
+}
+
+/** One run: process-centred by default (where each instance stands and what it asks), with the
+ * graph view (each process's chart, its active path highlighted) as the second view. */
+export function RunView(p: ComponentProps) {
+  const model = modelOf(p, "run");
+  const run = (model.run ?? {}) as Partial<Models["run"]["run"]>;
+  const instances = listOf<Models["run"]["instances"][number]>(model.instances);
+  const requests = listOf<Models["run"]["requests"][number]>(model.requests);
+  const charts = (model.charts ?? {}) as Record<string, ChartState>;
+  const [view, setView] = useState<"process" | "graph">("process");
+  if (!run.run) return null;
+  const live = run.live === true;
+  return (
+    <article className="fsm-run-view" data-run={text(run.run)}>
+      <header>
+        <h2>
+          {text(run.process)} <span className="fsm-run-id">{text(run.run)}</span>
+        </h2>
+        <span className={`fsm-status fsm-status-${text(run.status)}`} data-testid="run-status">
+          {text(run.status)}
+        </span>
+        {live ? (
+          <button
+            type="button"
+            onClick={() =>
+              void runAction(p, A.cancel, { run: String(run.run) } satisfies CancelInput)
+            }
+          >
+            Cancel the run
+          </button>
+        ) : null}
+      </header>
+      <div role="tablist" className="fsm-tabs">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "process"}
+          onClick={() => setView("process")}
+        >
+          Process
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "graph"}
+          onClick={() => setView("graph")}
+        >
+          Graph
+        </button>
+      </div>
+      {view === "process" ? (
+        <section className="fsm-process-view" role="tabpanel" aria-label="Process">
+          {instances.map((instance) => {
+            const chart = charts[text(instance.hash)];
+            const path = instance.path ?? [];
+            const depth = text(instance.instance).split(".").length - 1;
+            return (
+              <div
+                key={text(instance.instance)}
+                className="fsm-instance"
+                data-instance={text(instance.instance)}
+                style={{ marginLeft: `${depth * 1.5}em` }}
+              >
+                <h3>
+                  {text(instance.process)}{" "}
+                  <span className={`fsm-status fsm-status-${text(instance.status)}`}>
+                    {text(instance.status)}
+                  </span>
+                </h3>
+                {chart?.description ? <p>{chart.description}</p> : null}
+                <ol className="fsm-path" aria-label="Active states">
+                  {statesAlong(chart, path).map((s) => (
+                    <li key={s.key}>
+                      <strong>{s.key}</strong>
+                      {s.description ? `: ${s.description}` : ""}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            );
+          })}
+          <RunRequests run={text(run.run)} live={live} requests={requests} />
+        </section>
+      ) : (
+        <section className="fsm-graph-view" role="tabpanel" aria-label="Graph">
+          {instances.map((instance) => {
+            const chart = charts[text(instance.hash)];
+            return chart ? (
+              <figure key={text(instance.instance)} data-instance={text(instance.instance)}>
+                <figcaption>
+                  {text(instance.process)} ({text(instance.instance)})
+                </figcaption>
+                <StateChart chart={chart as never} path={instance.path ?? []} />
+              </figure>
+            ) : null;
+          })}
+        </section>
+      )}
+    </article>
+  );
+}
+
+/**
+ * The open requests of a live run, answerable: the run's own state views over a connection the
+ * host gives (without a host, their messages only).
+ */
+export function RunRequests({
+  run,
+  live,
+  requests,
+}: {
+  run: string;
+  live: boolean;
+  requests: Models["run"]["requests"];
+}) {
+  const host = useContext(ExplorerHostContext);
+  const [client, setClient] = useState<{ stub: ClientStub; files?: unknown }>();
+  useEffect(() => {
+    if (!host || !live) return;
+    const connection = host.connectRun(run);
+    const stub = new ClientStub(`explorer-${run}`);
+    stub.connect(connection.port);
+    setClient({ stub, files: connection.files });
+    return () => {
+      stub.close();
+      connection.close?.();
+      setClient(undefined);
+    };
+  }, [host, run, live]);
+  if (!live) return null;
+  return (
+    <section className="fsm-requests" aria-label="Requests">
+      <h3>Requests</h3>
+      {client ? (
+        <ViewsSurfaces client={client.stub} files={client.files as never} />
+      ) : requests.length ? (
+        <ul>
+          {requests.map((r) => (
+            <li key={text(r.surface)}>{text(r.message)}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="fsm-empty">Nothing asked.</p>
+      )}
+    </section>
+  );
+}
+
+/** A panel's catalog schema: its component name and a bindable prop per projected field. */
+function panelSchema(surface: ProjectedSurface) {
+  const fields = EXPLORER_FIELDS[surface] as Record<string, "array" | "object">;
+  return {
+    type: "object",
+    properties: {
+      component: { const: EXPLORER_COMPONENTS[surface] },
+      ...Object.fromEntries(Object.entries(fields).map(([f, type]) => [f, bindable({ type })])),
+    },
+    required: ["component", ...Object.keys(fields)],
+  };
+}
+
+/** The panels as catalog entries, by the contract's component names (their JSON schemas let
+ * web_core resolve their bindings). */
+export const explorerComponents = {
+  [EXPLORER_COMPONENTS.library]: { render: ProcessLibrary, schema: panelSchema("library") },
+  [EXPLORER_COMPONENTS.runs]: { render: RunList, schema: panelSchema("runs") },
+  [EXPLORER_COMPONENTS.run]: { render: RunView, schema: panelSchema("run") },
+};

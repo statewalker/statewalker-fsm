@@ -1,0 +1,72 @@
+name: Explorer end to end
+
+# The FSM process explorer (apps/fsm-process-explorer) built and driven in headless Chromium
+# (Playwright from Vitest): its engine runs in a Worker on OPFS. On pull requests touching the
+# explorer, its views or the engine, and on main.
+on:
+  pull_request:
+    paths:
+      - "apps/fsm-process-explorer/**"
+      - "packages/fsm-process.view.react/**"
+      - "packages/fsm-process.core/**"
+      - "packages/fsm/**"
+      - "packages/fsm-validator/**"
+      - "packages/fsm-charts/**"
+      - "packages/fsm-viewer/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/explorer-e2e.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/fsm-process-explorer/**"
+      - "packages/fsm-process.view.react/**"
+      - "packages/fsm-process.core/**"
+      - "packages/fsm/**"
+      - "packages/fsm-validator/**"
+      - "packages/fsm-charts/**"
+      - "packages/fsm-viewer/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/explorer-e2e.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: explorer-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/fsm-process-explorer
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # The app bundles the engine and the views from their sources; their own workspace
+      # dependencies (fsm, fsm-validator, fsm-charts, fsm-viewer) are typed from their dist.
+      - name: Build the workspace libraries read from dist
+        run: pnpm --filter "@statewalker/fsm-viewer..." --filter "@statewalker/fsm-process.core^..." run build
+
+      - name: Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: End-to-end tests
+        run: pnpm test:e2e
