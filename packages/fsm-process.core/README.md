@@ -352,7 +352,8 @@ const engine = createEngine({
   extensions: [history.extension, views.extension],
 });
 serveViews(self, views, me);
-const lease = await webLocksRunLock().acquire(runId); // undefined: another tab advances it
+const lease = await webLocksRunLock().acquire(runId);
+if (!lease) throw new Error(`run ${runId} is advanced in another tab`); // read it, never advance it
 const run = await engine.start({ process: hash, actor: me, runId });
 run.finished.then(() => lease.release());
 
