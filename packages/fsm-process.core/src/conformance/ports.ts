@@ -154,15 +154,19 @@ export const runStoreSuite: PortSuite<RunStoreSubject> = {
 
 /**
  * Run locks under test: `lock()` gives a lock of another host over the same storage (another
- * process, another tab); a lease expires `ttl` ms after its last renewal; `abandon(lease)` makes
- * its holder stop renewing without releasing (a host that died); `wait(ms)` lets time pass.
+ * process, another tab); `wait(ms)` lets time pass. Leases that expire (a lease file) also give
+ * `ttl`, the ms a lease lasts after its last renewal, and `abandon(lease)`, which makes its holder
+ * stop renewing without releasing (a host that died); without them (a Web Lock, freed when its
+ * holder dies) the expiry test is skipped.
  */
 export type RunLockSubject = {
   lock(): RunLock | Promise<RunLock>;
-  ttl: number;
-  abandon(lease: RunLease): Promise<void>;
   wait(ms: number): Promise<void>;
+  ttl?: number;
+  abandon?(lease: RunLease): Promise<void>;
 };
+
+const TTL = 50;
 
 async function held(lock: RunLock, run: string): Promise<RunLease> {
   const lease = await lock.acquire(run);
@@ -204,7 +208,7 @@ export const runLockSuite: PortSuite<RunLockSubject> = {
     },
     {
       name: "run lock: a renewed lease is never taken over",
-      async run({ lock, ttl, wait }) {
+      async run({ lock, ttl = TTL, wait }) {
         const a = await lock();
         const b = await lock();
         const lease = await held(a, "r1");
@@ -215,8 +219,9 @@ export const runLockSuite: PortSuite<RunLockSubject> = {
       },
     },
     {
-      name: "run lock: an abandoned lease is taken over only after it expires, and its holder learns it lost it",
+      name: "run lock: an abandoned lease is taken over only after it expires, and its holder learns it lost it (expiring leases only)",
       async run({ lock, ttl, abandon, wait }) {
+        if (ttl === undefined || !abandon) return;
         const a = await lock();
         const b = await lock();
         const lease = await held(a, "r1");
