@@ -49,7 +49,14 @@ export type InterpreterOptions = {
   /** Replay everything after every checkpoint (needs a MemStore to compare). */
   replay?: boolean;
   /** Counts what the run did, for the measurements. */
-  stats?: { checkpoints: number; replays: number; handlerRuns: number; triggerRuns: number };
+  stats?: {
+    checkpoints: number;
+    replays: number;
+    handlerRuns: number;
+    triggerRuns: number;
+    /** Exit handlers (option i) and recorded cleanups (option ii) run, by `<instance>/<state or key>`. */
+    exitRuns?: Record<string, number>;
+  };
 };
 
 const isLeaf = (c: ProcessState) => !c.states?.length && !c.transitions?.length;
@@ -110,6 +117,18 @@ export class Interpreter {
     return undefined;
   }
 
+  /**
+   * Cancels (or terminates) an instance: every active state exits, leaf first, running its exit
+   * handlers and recorded cleanups; its running children are cancelled the same way.
+   */
+  async cancel(run: string, instance = "root", end: "cancelled" | "terminated" = "cancelled") {
+    const r = await R.readRecord(this.o.store, run, instance);
+    if (r.status !== "running" || r.transition) return;
+    R.beginUnwind(r, end === "cancelled" ? "cancel" : "terminate", end);
+    await this.checkpoint(r);
+    await this.settle(run);
+  }
+
   /** The clock moved (the host's alarm): triggers observe the time. */
   async tick(run: string) {
     await this.settle(run);
@@ -126,7 +145,11 @@ export class Interpreter {
     for (let guard = 0; guard < 1000; guard++) {
       let progressed = false;
       for (const r of await R.listRecords(this.o.store, run)) {
-        if (r.status === "new") {
+        if (r.transition) {
+          // A commit that did not finish (a crash, or an unwinding to do): resume it first.
+          await this.finishTransition(r);
+          progressed = true;
+        } else if (r.status === "new") {
           await this.begin(r);
           progressed = true;
         } else if (r.status === "running") {
@@ -188,6 +211,9 @@ export class Interpreter {
         }
       },
       remove: (p: string) => store.remove(R.filePath(r.run, r.instance, p)),
+      removeFolder: async (p: string) => {
+        for (const f of await store.list(R.folderPrefix(r.run, r.instance, p))) await store.remove(f);
+      },
     };
   }
 
@@ -238,6 +264,7 @@ export class Interpreter {
         return child;
       },
       show: (k, content) => R.showView(r, key, k, R.toBlocks(content)),
+      onExit: (k, kind, params = {}) => R.recordCleanup(r, key, k, kind, params),
       now: () => r.entered[key] ?? 0,
     };
   }
@@ -273,6 +300,7 @@ export class Interpreter {
     for (const [k, s] of Object.entries(d.spawn ?? {})) ctx.spawn(k, s.process, s.parameters, s.item);
     for (const [k, v] of Object.entries(d.set ?? {})) r.variables[k] = structuredClone(v);
     for (const [p, text] of Object.entries(d.files ?? {})) await ctx.files.write(p, text);
+    for (const [k, c] of Object.entries(d.onExit ?? {})) ctx.onExit(k, c.kind, c.params);
     return toProposal(d.event);
   }
 
@@ -311,77 +339,123 @@ export class Interpreter {
     await this.commit(r, { event: "" });
   }
 
-  /** Commits `p`: exits (exit actions, then the visit's data is dropped), entries, handlers, checkpoint. */
+  /**
+   * Commits `p` in two phases. First the transition is computed and written (a checkpoint), then
+   * its ops are applied one by one: an exit runs its exit handler (option i) and its recorded
+   * cleanups (option ii, each marked done with a checkpoint), drops the visit's data and cancels
+   * its running children; an entry counts the visit and arms its timers. Last, the entered
+   * states' handlers run and the transition is cleared. A crash anywhere resumes from the stored
+   * transition (settle), so an exit runs even after an unload and reload in between.
+   */
   private async commit(r: InstanceRecord, p: Proposal) {
-    const now = this.o.clock();
     let event = p.event;
     if (p.assign) for (const [k, v] of Object.entries(p.assign)) r.variables[k] = structuredClone(v);
-    const chart = this.o.library[r.process].chart;
-    const fsm = new FsmProcessSync(chart);
-    const ops: { op: "enter" | "exit"; state: FsmStateSync }[] = [];
-    fsm.onStateCreate((state) => {
-      state.onEnter(() => ops.push({ op: "enter", state }));
-      state.onExit(() => ops.push({ op: "exit", state }));
+    const fsm = new FsmProcessSync(this.o.library[r.process].chart);
+    const ops: { op: "enter" | "exit"; state: string }[] = [];
+    fsm.onStateCreate((state: FsmStateSync) => {
+      state.onEnter(() => ops.push({ op: "enter", state: state.key }));
+      state.onExit(() => ops.push({ op: "exit", state: state.key }));
     });
     if (r.path.length) {
       fsm.restore({ status: STATUS_LEAF, event: r.event, stack: r.path.map((key) => ({ key, data: {} })) });
       if (!isStateTransitionEnabled(fsm, event)) event = isStateTransitionEnabled(fsm, FAILED) ? FAILED : event;
     }
     const alive = fsm.dispatch(event);
-    const entered: string[] = [];
-    let path = [...r.path];
-    for (const { op, state } of ops) {
+    R.beginTransition(r, event, ops, alive ? undefined : event === FAILED ? "failed" : "completed");
+    if (ops.some((o) => o.op === "exit")) await this.checkpoint(r);
+    await this.finishTransition(r);
+  }
+
+  private async finishTransition(r: InstanceRecord) {
+    const t = r.transition as R.TransitionRecord;
+    const now = this.o.clock();
+    while (t.done < t.ops.length) {
+      const { op, state } = t.ops[t.done];
       if (op === "exit") {
-        await this.exitState(r, path, state.key);
-        path = path.slice(0, path.indexOf(state.key));
+        await this.exitState(r, state);
+        r.path = r.path.slice(0, r.path.indexOf(state));
+        t.done++;
+        await this.checkpoint(r);
       } else {
-        path = [...path, state.key];
-        r.visits[state.key] = (r.visits[state.key] ?? 0) + 1;
-        r.entered[state.key] = now;
-        const chain = this.chains(r, path).get(state.key) as ProcessState[];
+        r.path = [...r.path, state];
+        r.visits[state] = (r.visits[state] ?? 0) + 1;
+        r.entered[state] = now;
+        const chain = this.chains(r, r.path).get(state) as ProcessState[];
         const config = chain[chain.length - 1];
         r.timers.push(...stateTimers(config, now, r.variables, isLeaf(config)).timers);
-        entered.push(state.key);
+        t.entered.push(state);
+        t.done++;
       }
     }
-    r.path = alive ? path : [];
-    r.event = event;
-    if (!alive || !r.path.length) {
-      r.status = event === FAILED ? "failed" : "completed";
+    r.event = t.event;
+    if (t.end) {
+      R.endTransition(r);
+      r.status = t.end;
       r.path = [];
       await this.checkpoint(r);
-      if (r.parent) await this.updateParent(r, r.status, event);
+      if (r.parent) await this.updateParent(r, r.status, t.event);
       return;
     }
-    await this.runHandlers(r, entered, now);
+    await this.runHandlers(r, t.entered, now);
+    R.endTransition(r);
     await this.checkpoint(r);
   }
 
-  private async exitState(r: InstanceRecord, path: string[], key: string) {
-    const chain = this.chains(r, path).get(key);
-    const exit = this.isDesired(r.process) ? undefined : (this.code(r.process) as ProcessCode).exits?.[key];
+  private countExit(r: InstanceRecord, what: string) {
+    const runs = this.o.stats ? (this.o.stats.exitRuns ??= {}) : undefined;
+    if (runs) runs[`${r.instance}/${what}`] = (runs[`${r.instance}/${what}`] ?? 0) + 1;
+  }
+
+  /** Runs `step`; in replay mode runs it again and fails if the second run changed anything. */
+  private async idempotent(r: InstanceRecord, what: string, step: () => Promise<void>) {
+    await step();
+    if (!this.o.replay) return;
+    const store = this.o.store as MemStore;
+    const once = [R.encodeRecord(r), canonicalJson([...store.snapshot()])];
+    await step();
+    const twice = [R.encodeRecord(r), canonicalJson([...store.snapshot()])];
+    if (once[0] !== twice[0] || once[1] !== twice[1]) throw new NonIdempotentError(`${what} is not idempotent`);
+  }
+
+  private async exitState(r: InstanceRecord, key: string) {
+    const chain = this.chains(r, r.path).get(key);
+    const code = this.code(r.process);
+    // Option (i): the state's exit handler, over the stored data.
+    const exit = "states" in code ? undefined : code.exits?.[key];
     if (exit && chain) {
-      await exit(this.handlerContext(r, chain));
-      if (this.o.replay) {
-        const once = R.encodeRecord(r);
+      await this.idempotent(r, `the exit action of ${key}`, async () => {
+        this.countExit(r, key);
         await exit(this.handlerContext(r, chain));
-        if (R.encodeRecord(r) !== once) throw new NonIdempotentError(`the exit action of ${key} is not idempotent`);
-      }
+      });
     }
+    // Option (ii): the cleanups the visit recorded, each marked done once it ran.
+    for (const c of R.pendingCleanups(r, key)) {
+      await this.idempotent(r, `the cleanup ${c.key} of ${key}`, async () => {
+        this.countExit(r, c.key);
+        await this.runCleanup(r, c);
+      });
+      R.markCleanupDone(r, c);
+      await this.checkpoint(r);
+    }
+    // Running children are cancelled: they unwind (their own exits and cleanups) in settle.
     for (const child of R.dropVisit(r, key)) {
       R.setChildStatus(r, child.instance, "cancelled", "cancel");
-      const c = await R.readRecord(this.o.store, r.run, child.instance).catch(() => undefined);
       const pending = this.pendingChildren.find((x) => x.instance === child.instance);
-      for (const rec of [c, pending]) {
-        if (!rec) continue;
-        rec.status = "cancelled";
-        rec.event = "cancel";
-        rec.path = [];
-        rec.data = [];
-        rec.timers = [];
-        if (rec === c) await R.writeRecord(this.o.store, rec);
-      }
+      const c = pending ?? (await R.readRecord(this.o.store, r.run, child.instance));
+      if (c.status === "new") Object.assign(c, { status: "cancelled", event: "cancel" });
+      else if (c.status === "running" && !c.transition) R.beginUnwind(c, "cancel", "cancelled");
+      if (!pending) await R.writeRecord(this.o.store, c);
     }
+  }
+
+  private async runCleanup(r: InstanceRecord, c: R.CleanupRecord) {
+    const files = this.files(r);
+    const path = String(c.params.path ?? "");
+    if (c.kind === "removeFolder") return files.removeFolder(path);
+    if (c.kind === "removeFile") return void (await files.remove(path));
+    const fn = this.code(r.process).cleanups?.[c.kind];
+    if (!fn) throw new Error(`no cleanup kind ${c.kind} in ${r.process}`);
+    await fn(c.params, files);
   }
 
   private async updateParent(r: InstanceRecord, status: R.ChildStatus, event?: string) {
@@ -393,7 +467,8 @@ export class Interpreter {
   /** The checkpoint: the record (and children spawned meanwhile) written; then, in replay mode, the check. */
   private async checkpoint(r: InstanceRecord) {
     // Style B: data is at rest only once the desired state is reconciled with it.
-    if (this.isDesired(r.process) && r.status === "running") await this.runHandlers(r, r.path, this.o.clock());
+    // ...but never while a transition is under way: it would re-create what an exit removed.
+    if (this.isDesired(r.process) && r.status === "running" && !r.transition) await this.runHandlers(r, r.path, this.o.clock());
     const children = this.pendingChildren;
     this.pendingChildren = [];
     for (const c of children) await R.writeRecord(this.o.store, c);
@@ -411,7 +486,7 @@ export class Interpreter {
     // A fresh interpreter: nothing of this one's memory is shared; the clock has moved a little.
     const fresh = new Interpreter({ ...this.o, replay: false, stats: undefined, clock: () => this.o.clock() + 1 });
     for (const r of await R.listRecords(store, run)) {
-      if (r.status !== "running") continue;
+      if (r.status !== "running" || r.transition) continue;
       await fresh.runHandlers(r, r.path, this.o.clock() + 1);
       for (const c of fresh.pendingChildren) await R.writeRecord(store, c);
       fresh.pendingChildren = [];

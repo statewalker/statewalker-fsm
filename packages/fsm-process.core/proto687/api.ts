@@ -21,6 +21,16 @@ export type ReadFiles = {
   exists(path: string): Promise<boolean>;
 };
 
+export type WriteFiles = ReadFiles & {
+  write(path: string, content: string): Promise<void>;
+  remove(path: string): Promise<boolean>;
+  /** Removes a folder and everything under it; a folder already gone is fine. */
+  removeFolder(path: string): Promise<void>;
+};
+
+/** Option (ii): a process's own cleanup kind; idempotent, given only its params and the files. */
+export type CleanupFn = (params: Record<string, unknown>, files: WriteFiles) => void | Promise<void>;
+
 /** What handlers and triggers both read: the current data of one visit. */
 export type StateView = {
   readonly state: StateInfo;
@@ -43,10 +53,13 @@ export type StateView = {
  */
 export type HandlerContext = Omit<StateView, "variables" | "files" | "form" | "action"> & {
   readonly variables: Record<string, unknown>;
-  readonly files: ReadFiles & {
-    write(path: string, content: string): Promise<void>;
-    remove(path: string): Promise<boolean>;
-  };
+  readonly files: WriteFiles;
+  /**
+   * Option (ii): records a cleanup the engine runs when this visit exits (also after a reload):
+   * a built-in kind (`removeFolder` / `removeFile`, params `{ path }`) or `cleanups[kind]`. Keyed:
+   * the same call changes nothing.
+   */
+  onExit(key: string, kind: string, params?: Record<string, unknown>): void;
   /** Opens the declared form `asks[id]` (or updates its overrides while open) and returns it. */
   form(id: string, overrides?: AskOverrides): InputRequest;
   /** Offers an action (view `on`, default `actions`) and returns it, with its run once it ran. */
@@ -74,7 +87,11 @@ export type Handler = (ctx: HandlerContext) => void | Promise<void>;
 export type Trigger = (
   ctx: TriggerContext,
 ) => string | Proposal | undefined | Promise<string | Proposal | undefined>;
-/** An idempotent action run when its state exits, before the state data of the visit is dropped. */
+/**
+ * Option (i): an exit handler, run when its state exits (also after a reload) over the stored
+ * data, before the visit's state data is dropped (its writes to forms and views are lost; to
+ * variables and files they stay). Idempotent: a crash mid-exit runs it again.
+ */
 export type ExitAction = Handler;
 
 /** Style A: handlers, triggers and exit actions, by state key. */
@@ -82,6 +99,7 @@ export type ProcessCode = {
   handlers?: Record<string, Handler>;
   triggers?: Record<string, Trigger>;
   exits?: Record<string, ExitAction>;
+  cleanups?: Record<string, CleanupFn>;
 };
 
 // ---- style B: a state returns its desired state --------------------------------------------
@@ -99,7 +117,8 @@ export type Desired = {
   spawn?: Record<string, { process: string; parameters?: Record<string, unknown>; item?: unknown }>;
   set?: Record<string, unknown>;
   files?: Record<string, string>;
+  onExit?: Record<string, { kind: string; params?: Record<string, unknown> }>;
   event?: string | Proposal;
 };
 export type StateFn = (view: StateView & { now(): number }) => Desired | undefined | Promise<Desired | undefined>;
-export type DesiredCode = { states: Record<string, StateFn> };
+export type DesiredCode = { states: Record<string, StateFn>; cleanups?: Record<string, CleanupFn> };

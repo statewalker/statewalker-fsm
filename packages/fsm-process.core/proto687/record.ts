@@ -22,7 +22,35 @@ import type { Store } from "./store.ts";
 
 export const RECORD_FORMAT = 1;
 
-export type ChildStatus = "new" | "running" | "completed" | "failed" | "cancelled";
+export type ChildStatus = "new" | "running" | "completed" | "failed" | "cancelled" | "terminated";
+
+/**
+ * Option (ii): a cleanup an activation recorded as data, run by the engine when its visit exits.
+ * `kind` is a built-in (`removeFolder`, `removeFile`) or a process's `cleanups[kind]`. `done`
+ * once it ran: a re-run after a crash skips it.
+ */
+export type CleanupRecord = {
+  state: string;
+  visit: number;
+  key: string;
+  kind: string;
+  params: Record<string, unknown>;
+  done?: boolean;
+};
+
+/**
+ * A transition in progress: written before its first exit, so a crash mid-exit resumes it on
+ * reload. `done` counts the ops applied (the record's path follows them); `entered` the states
+ * entered so far, whose handlers run at the end.
+ */
+export type TransitionRecord = {
+  event: string;
+  ops: { op: "enter" | "exit"; state: string }[];
+  done: number;
+  entered: string[];
+  /** How the instance ends once the ops are applied; absent when it rests on a leaf. */
+  end?: Exclude<ChildStatus, "new" | "running">;
+};
 
 /** A child, as its parent's record holds it: spawned by a visit, under a key of that visit. */
 export type ChildRecord = {
@@ -57,6 +85,10 @@ export type InstanceRecord = {
   children: ChildRecord[];
   /** The number of children spawned so far (child ids are `<instance>.<n>`). */
   spawned: number;
+  /** Option (ii): the cleanups the active visits recorded. */
+  cleanups: CleanupRecord[];
+  /** The transition in progress, if a commit has not finished. */
+  transition?: TransitionRecord;
 };
 
 // ---- paths -----------------------------------------------------------------------------------
@@ -69,6 +101,10 @@ export const filePath = (run: string, instance: string, path: string) => {
   }
   return `${base(run, instance)}/data/${path}`;
 };
+
+/** The prefix of a folder of the instance's files (everything under it). */
+export const folderPrefix = (run: string, instance: string, path: string) =>
+  `${filePath(run, instance, path.replace(/\/+$/, ""))}/`;
 
 // ---- codec -----------------------------------------------------------------------------------
 
@@ -107,6 +143,7 @@ export function newRecord(
     timers: [],
     children: [],
     spawned: 0,
+    cleanups: [],
   };
 }
 
@@ -250,6 +287,7 @@ export function dropVisit(r: InstanceRecord, state: string): ChildRecord[] {
   const visit = visitOf(r, state);
   r.data = r.data.filter((d) => !(d.state === state && d.visit === visit));
   r.timers = r.timers.filter((t) => t.armingState !== state);
+  r.cleanups = r.cleanups.filter((c) => !(c.state === state && c.visit === visit));
   delete r.entered[state];
   return r.children.filter(
     (c) => c.state === state && c.visit === visit && (c.status === "new" || c.status === "running"),
@@ -293,4 +331,54 @@ export function openForms(records: InstanceRecord[]) {
     }
   }
   return out;
+}
+
+// ---- cleanups and transitions (exit handling) -------------------------------------------------
+
+/** Records a cleanup of the active visit of `state` under `key`: the same call changes nothing. */
+export function recordCleanup(
+  r: InstanceRecord,
+  state: string,
+  key: string,
+  kind: string,
+  params: Record<string, unknown>,
+) {
+  const visit = visitOf(r, state);
+  const found = r.cleanups.find((c) => c.state === state && c.visit === visit && c.key === key);
+  if (found) {
+    if (!found.done) Object.assign(found, { kind, params: structuredClone(params) });
+    return;
+  }
+  r.cleanups.push({ state, visit, key, kind, params: structuredClone(params) });
+}
+
+/** The cleanups of the active visit of `state` still to run, latest recorded first. */
+export function pendingCleanups(r: InstanceRecord, state: string): CleanupRecord[] {
+  const visit = visitOf(r, state);
+  return r.cleanups.filter((c) => c.state === state && c.visit === visit && !c.done).reverse();
+}
+
+export function markCleanupDone(r: InstanceRecord, cleanup: CleanupRecord) {
+  const found = r.cleanups.find(
+    (c) => c.state === cleanup.state && c.visit === cleanup.visit && c.key === cleanup.key,
+  );
+  if (found) found.done = true;
+}
+
+export function beginTransition(
+  r: InstanceRecord,
+  event: string,
+  ops: TransitionRecord["ops"],
+  end?: TransitionRecord["end"],
+) {
+  r.transition = { event, ops, done: 0, entered: [], ...(end ? { end } : {}) };
+}
+
+/** An unwinding: every active state exits, leaf first, and the instance ends `end`. */
+export function beginUnwind(r: InstanceRecord, event: string, end: NonNullable<TransitionRecord["end"]>) {
+  beginTransition(r, event, [...r.path].reverse().map((state) => ({ op: "exit" as const, state })), end);
+}
+
+export function endTransition(r: InstanceRecord) {
+  delete r.transition;
 }
