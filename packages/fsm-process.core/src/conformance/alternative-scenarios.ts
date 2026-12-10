@@ -56,6 +56,7 @@ function paperStandIns() {
 export const alternativeScenarios: Scenario[] = [
   {
     name: "Restart from here: an alternative continues from a step; the original is unchanged",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, loopLibrary());
       await api.publish(alice, bundles);
@@ -119,6 +120,7 @@ export const alternativeScenarios: Scenario[] = [
   },
   {
     name: "Restart from here: a point inside a step's work branches from that step",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, paperLibrary(), undefined, {
         agents: (history) =>
@@ -149,6 +151,9 @@ export const alternativeScenarios: Scenario[] = [
   },
   {
     name: "Restart from here: with recorded agents nothing is called; with live agents, the agents",
+    replay: false,
+    // Not in the replay mode: it counts the calls of the host's agents, which the reloads (in
+    // their copies) call too.
     async run(host) {
       const live = paperStandIns();
       const { api, bundles } = await apiSetup(host, paperLibrary(), undefined, {
@@ -203,6 +208,7 @@ export const alternativeScenarios: Scenario[] = [
   },
   {
     name: "Restart from here: it needs run.restore, and a refusal is audited",
+    replay: true,
     async run(host) {
       const { api, bundles, audit } = await apiSetup(
         host,
@@ -224,6 +230,7 @@ export const alternativeScenarios: Scenario[] = [
   },
   {
     name: "Restart from here: an alternative started paused waits for a debugger",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(
         host,

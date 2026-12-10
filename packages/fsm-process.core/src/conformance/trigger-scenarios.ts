@@ -71,6 +71,7 @@ async function started(s: Setup) {
 export const triggerScenarios: Scenario[] = [
   {
     name: "triggers: a file added while the run was unloaded fires its subscription after a reload",
+    replay: true,
     async run(host) {
       const first = await setup(host, inboxLibrary());
       const run = await started(first);
@@ -97,6 +98,7 @@ export const triggerScenarios: Scenario[] = [
   },
   {
     name: "triggers: the leaf entry stores its trigger records and cursor; no timers are stored",
+    replay: true,
     async run(host) {
       const first = await setup(host, inboxLibrary());
       const run = await started(first);
@@ -121,6 +123,7 @@ export const triggerScenarios: Scenario[] = [
   },
   {
     name: "triggers: a timer that came due while the run was unloaded fires after a reload",
+    replay: true,
     async run(host) {
       const first = await setup(host, inboxLibrary());
       const run = await started(first);

@@ -35,13 +35,17 @@ reads a run's history entries without their stamps (`test/conformance-helpers.te
 
 ### The replay-everything mode
 
-Process code must be idempotent: the engine may reload a run at any checkpoint and run its active
-handlers and triggers again. The replay-everything mode checks it. After every checkpoint of every
-engine that `setup` creates, it copies the run store, reloads the run there twice with new engines
-and a later clock (each reload re-runs every active handler and evaluates every trigger again), and
-fails when the two rests differ: what the engine holds for each instance, and every data and shared
-file. The checkpoints in the middle of an exit (a stored transition) are checked too: a reload
-finishes the transition first. The run under test continues undisturbed.
+Process code must be idempotent ([docs/authoring.md](docs/authoring.md)): the engine may reload a
+run at any checkpoint and run its active handlers and triggers again. The replay-everything mode
+checks it. After every checkpoint of every engine that `setup` creates (each leaf entry, and each
+checkpoint during an exit), it copies the run store and reloads the run there twice, with new
+engines and a later clock: each reload re-runs every active handler and evaluates every trigger
+again, and the two rests must be equal (what the engine holds for each instance, every data and
+shared file). Within each reload, the engines load the process through a checking loader: every
+trigger is evaluated twice on the same data (the answers must match, the data must be left as it
+was), and every exit handler and cleanup kind runs twice (the second run must change no variable
+and no file). A reload that does not rest within 15 s fails. The run under test continues
+undisturbed.
 
 ```ts
 import { runScenario, scenarios } from "@statewalker/fsm-process.core/conformance";
@@ -50,13 +54,17 @@ for (const s of scenarios.filter((s) => s.replay)) {
 }
 ```
 
-A scenario whose process code follows the rules is marked `replay: true`; `runScenario` then also
-fails if the mode checked no checkpoint (the scenario made no engine through `setup`). A host's
-own test drives the mode itself: `replayEverything()` goes in the host as `replay`, and
-`replay.verify()` throws its first `NonIdempotentError`. The negative controls (the `replay:`
-scenarios) are a handler that counts its runs, one that appends to its file, and one that appends
-to a shared file: each passes without the mode and fails in it. Node, the browser and workerd run
-every marked scenario in the mode.
+Every scenario of the suite says whether it runs in the mode (`replay: true`, or `false` with a
+comment saying why: it starts no run, it counts calls to the host's executors or agents, which the
+reloads call too, or it waits for something only the scenario gives); Node, the browser and
+workerd run every marked one in it. `runScenario` also fails if the mode checked no checkpoint (the
+scenario made no engine through `setup`). A host's own test drives the mode itself:
+`replayEverything()` goes in the host as `replay`, and `replay.verify()` throws its first
+`NonIdempotentError`. The negative controls (the `replay:` scenarios) each pass without the mode
+and fail in it: a handler that counts its runs, one that appends to its file, one that appends to
+a shared file, a trigger with hidden memory, a trigger that writes (through a handler's context it
+kept; workerd's isolates refuse that write themselves), an exit handler that counts its runs, a
+cleanup that appends to a file.
 
 ## Run lock
 
@@ -300,6 +308,11 @@ handler never blocks a commit. A handler returns nothing (a returned function fa
 what a state's exit undoes is recorded, see **Exits**. Every proposal goes through the **gate**, which commits one at a time; `run.control` holds,
 releases, steps and forces (a forced event records its actor). A proposal of a visit that has
 ended, or a second one of the same visit, is dropped.
+
+**Authoring rules.** All process code is idempotent: handlers make the data so, triggers only
+observe, exits and cleanups run again harmlessly. What that means for each kind of code, how to
+write forms, triggers, jobs and exits, and what replaces `await ctx.ask`, generator triggers,
+`ctx.propose`, cleanup closures and `child.finished`: [docs/authoring.md](docs/authoring.md).
 
 **Triggers** (statewalker-root#693) are declarations that observe the data they name, never
 functions that run on:

@@ -228,6 +228,7 @@ function envelopeLibrary(): Record<string, string> {
 export const hitlScenarios: Scenario[] = [
   {
     name: "hitl: what a handler's ctx.form and ctx.action return is what the engine records",
+    replay: true,
     async run(host) {
       const s = await setup(host, envelopeLibrary());
       const run = await s.engine.start({
