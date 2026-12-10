@@ -14,7 +14,7 @@ restore at any stamp and resume, sub-processes and shared data, and asking peopl
 | Entry | Holds | Runs on |
 |---|---|---|
 | `@statewalker/fsm-process.core` | the portable engine, its portable adapters and the browser's (OPFS run store, MessagePort views) | every runtime, no `node:` imports |
-| `@statewalker/fsm-process.core/node` | `nodeBundler()` (native esbuild), `readLibrary(dir)`, `nodeRunStore(dir)` (Node FilesApi with `append`), `nodeClock()`, `leaseRunLock(store)` | Node |
+| `@statewalker/fsm-process.core/node` | `nodeBundler()` (native esbuild), `readLibrary(dir)`, `nodeRunStore(dir)` (Node FilesApi with `append`), `leaseRunLock(store)` (the clock is the main entry's `systemClock()`) | Node |
 | `@statewalker/fsm-process.core/conformance` | `scenarios` (engine scenarios) and one port suite per port | every runtime; no test framework |
 
 A host runs the conformance suite with its own runner, passing its ports:

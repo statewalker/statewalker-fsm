@@ -12,7 +12,7 @@ export {
   type LeaseRecord,
   leaseRunLock,
 } from "./lease.ts";
-export { nodeClock, nodeRunStore } from "./run-store.ts";
+export { nodeRunStore } from "./run-store.ts";
 
 /** The build's bundler on Node: native esbuild. */
 export function nodeBundler(): Bundler {

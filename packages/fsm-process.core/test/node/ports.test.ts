@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { clockSuite, runLockSuite, runStoreSuite } from "../../src/conformance/index.ts";
-import { abandonLease, leaseRunLock, nodeClock, nodeRunStore } from "../../src/node/index.ts";
+import { runLockSuite, runStoreSuite } from "../../src/conformance/index.ts";
+import { abandonLease, leaseRunLock, nodeRunStore } from "../../src/node/index.ts";
 
 const roots: string[] = [];
 const tempDir = async () => {
@@ -33,35 +33,6 @@ describe("run store port: nodeRunStore", () => {
   it("refuses paths that leave its folder", async () => {
     const store = nodeRunStore(await tempDir());
     await expect(store.append?.("/../escape.txt", new Uint8Array())).rejects.toThrow();
-  });
-});
-
-describe("clock port: nodeClock", () => {
-  for (const test of clockSuite.tests) {
-    it(test.name, () => {
-      const clock = nodeClock();
-      return test.run({
-        clock,
-        advance: (ms) => new Promise((resolve) => setTimeout(resolve, ms + 5)),
-      });
-    });
-  }
-
-  it("arms alarms further away than setTimeout's 24.8-day limit without firing early", () => {
-    const clock = nodeClock();
-    let fired = false;
-    const off = clock.onAlarm(() => {
-      fired = true;
-    });
-    clock.setAlarm(clock.now() + 40 * 24 * 3600 * 1000);
-    return new Promise<void>((resolve) =>
-      setTimeout(() => {
-        expect(fired).toBe(false);
-        clock.setAlarm(undefined);
-        off();
-        resolve();
-      }, 20),
-    );
   });
 });
 
