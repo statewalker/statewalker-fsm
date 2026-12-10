@@ -4,6 +4,7 @@
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
+import { nodeBundler } from "../../src/node/index.ts";
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const sharedViews = here("../../node_modules/@statewalker/shared-views/src/index.ts");
@@ -35,6 +36,18 @@ export type Workerd = {
 
 let bundled: Promise<string> | undefined;
 
+const bundler = nodeBundler();
+async function bundleService(request: { json(): Promise<unknown> }) {
+  const { Response } = await import("miniflare");
+  try {
+    const code = await bundler((await request.json()) as Parameters<typeof bundler>[0]);
+    return new Response(code);
+  } catch (error) {
+    const problems = (error as { problems?: unknown }).problems;
+    return Response.json({ message: (error as Error).message, problems }, { status: 422 });
+  }
+}
+
 /** Starts the test worker in workerd. */
 export async function startWorkerd(): Promise<Workerd> {
   bundled ??= bundleWorker();
@@ -46,6 +59,8 @@ export async function startWorkerd(): Promise<Workerd> {
       HARNESS: { className: "PortHarness", useSQLite: true },
     },
     workerLoaders: { LOADER: {} },
+    // esbuild cannot run in workerd: the worker's bundler calls the Node one.
+    serviceBindings: { BUNDLER: bundleService },
   });
   await mf.ready;
   return {

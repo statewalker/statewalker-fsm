@@ -6,3 +6,10 @@ export { type AlarmClock, alarmClock } from "./clock.ts";
 export { durableObjectRunLock } from "./lock.ts";
 export { mountedRunStore } from "./mounted.ts";
 export type * from "./types.ts";
+export {
+  SHIM,
+  type WorkerCodeLike,
+  type WorkerLoaderLike,
+  type WorkerLoaderProcessLoaderOptions,
+  workerLoaderProcessLoader,
+} from "./worker-loader.ts";

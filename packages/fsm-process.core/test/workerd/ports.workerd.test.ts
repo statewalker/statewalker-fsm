@@ -1,6 +1,11 @@
 // The port suites of the durable-object adapters, run in workerd (Miniflare).
 import { afterAll, beforeAll, describe, it } from "vitest";
-import { clockSuite, type PortSuite, runLockSuite } from "../../src/conformance/index.ts";
+import {
+  clockSuite,
+  type PortSuite,
+  processLoaderSuite,
+  runLockSuite,
+} from "../../src/conformance/index.ts";
 import { expectPassed, type Outcome, startWorkerd, type Workerd } from "./harness.ts";
 
 let workerd: Workerd;
@@ -21,3 +26,4 @@ function inWorkerd<S>(suite: PortSuite<S>, adapter: string) {
 
 inWorkerd(clockSuite, "alarmClock");
 inWorkerd(runLockSuite, "durableObjectRunLock");
+inWorkerd(processLoaderSuite, "workerLoaderProcessLoader");
