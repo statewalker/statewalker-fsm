@@ -1,0 +1,58 @@
+// The browser setup end to end: the engine runs in a page Worker on OPFS, and the page answers an
+// input request through views connected over a MessageChannel.
+import { ClientStub } from "@statewalker/shared-views";
+import { expect, it } from "vitest";
+import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
+import { connectViews } from "../../src/index.ts";
+
+function next<T>(worker: Worker, pick: (data: Record<string, unknown>) => T | undefined) {
+  return new Promise<T>((resolve, reject) => {
+    worker.addEventListener("error", (e) => reject(new Error(e.message)));
+    worker.addEventListener("message", function on(m) {
+      const found = pick(m.data);
+      if (found === undefined) return;
+      worker.removeEventListener("message", on);
+      resolve(found);
+    });
+  });
+}
+
+async function surface(client: ClientStub, key: string) {
+  for (let i = 0; i < 2_000; i++) {
+    const id = client
+      .surfaceIds()
+      .find((s) => s.endsWith(`/${key}`) && client.version(s) !== undefined);
+    if (id) return id;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  throw new Error(`no surface ${key}: ${JSON.stringify(client.surfaceIds())}`);
+}
+
+it("the engine in a page Worker runs a process whose requests the page answers over a MessageChannel", async () => {
+  const worker = new Worker(new URL("./engine-worker.ts", import.meta.url), { type: "module" });
+  try {
+    const started = next(worker, (d) => d.run as string | undefined);
+    const ended = next(worker, (d) => d.ended as { run: string; status: string } | undefined);
+    worker.postMessage({ start: expenseLibrary(), dir: "page-worker" });
+    const run = await started;
+
+    const client = new ClientStub("page").connect(connectViews(worker, run));
+    const details = await surface(client, "details");
+    const first = await client.write(details, "/answer", {
+      action: "accept",
+      value: { title: "Taxi", amount: 12 },
+    });
+    expect(first.accepted).toBe(true);
+    const ok = await surface(client, "ok");
+    const second = await client.write(ok, "/answer", {
+      action: "accept",
+      value: { decision: "approve" },
+    });
+    expect(second.accepted).toBe(true);
+
+    expect(await ended).toEqual({ run, status: "completed" });
+    client.close();
+  } finally {
+    worker.terminate();
+  }
+});

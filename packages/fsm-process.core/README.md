@@ -13,8 +13,8 @@ restore at any stamp and resume, sub-processes and shared data, and asking peopl
 
 | Entry | Holds | Runs on |
 |---|---|---|
-| `@statewalker/fsm-process.core` | the portable engine and its portable adapters | every runtime, no `node:` imports |
-| `@statewalker/fsm-process.core/node` | `nodeBundler()` (native esbuild), `readLibrary(dir)` | Node |
+| `@statewalker/fsm-process.core` | the portable engine, its portable adapters and the browser's (OPFS run store, MessagePort views) | every runtime, no `node:` imports |
+| `@statewalker/fsm-process.core/node` | `nodeBundler()` (native esbuild), `readLibrary(dir)`, `nodeRunStore(dir)` (Node FilesApi with `append`), `leaseRunLock(store)` (the clock is the main entry's `systemClock()`) | Node |
 | `@statewalker/fsm-process.core/conformance` | `scenarios` (engine scenarios) and one port suite per port | every runtime; no test framework |
 
 A host runs the conformance suite with its own runner, passing its ports:
@@ -23,8 +23,33 @@ A host runs the conformance suite with its own runner, passing its ports:
 import { scenarios } from "@statewalker/fsm-process.core/conformance";
 for (const s of scenarios) test(s.name, () => s.run({ bundler, runStore: () => myRunStore() }));
 // optional: checkFrame(direction, frame) checks the A2UI frames of the hitl scenarios (web_core)
-// and each adapter against its port's suite: clockSuite, accessPolicySuite, processLoaderSuite, runStoreSuite
+// and each adapter against its port's suite: clockSuite, accessPolicySuite, processLoaderSuite,
+// runStoreSuite, runLockSuite
 ```
+
+## Run lock
+
+The optional `RunLock` port decides which host advances a run: `acquire(run)` gives a `RunLease`
+(`held`, `onLost`, `release`), or undefined while another host holds it. A locked run may be read
+by anyone, never advanced by another host. On Node, `leaseRunLock(store, { ttl })` keeps one lease
+file per run, `<store>/locks/<run>.lease`:
+
+```json
+{"version":1,"run":"r1","holder":"<uuid of the lock>","pid":123,"host":"<hostname>","ttl":30000,"acquiredAt":0,"expiresAt":0}
+```
+
+- Taken by writing the lease whole to a temporary file and linking it into place (`link` fails when
+  a lease exists, and no host ever reads a half-written one).
+- Renewed every `ttl / 3` (default ttl 30 s) by a temporary file renamed over the lease, only while
+  it is still ours and more than `ttl / 4` from its expiry; past that margin its holder has lost it
+  (`onLost`) and stops advancing the run.
+- Taken over by another host only after `expiresAt`: the expired file is renamed to a unique
+  tombstone first (one rename wins); if the renamed file is not the lease judged expired, it is
+  linked back and the takeover gives up (if something is there already, the tombstone stays). A
+  tombstone younger than `ttl` means a takeover is under way: a host that just created the lease
+  gives it up again. A file that is not a lease counts as held until `ttl` after its last change.
+- `lease.held` is bounded by time: it reads false from `ttl / 4` before expiry, even when the
+  renewal timer is late.
 
 ## Modules
 
@@ -295,6 +320,52 @@ agents write the answer whole there; people fill the drafts and press Submit or 
 `submit` and `decline` actions). Every answer goes through `engine.data(run)`. A subscriber needs
 `run.read` to see the run's surfaces; one that may not answer a request sees its inputs read-only.
 A state's `surfaces/<State>.json` replaces the generated form, bound to the same paths.
+
+## Run in the browser
+
+The engine runs in a page **Worker** (not a Service or Shared Worker), for local single-user use.
+The browser needs no entry of its own:
+
+```ts
+// engine.worker.ts
+import {
+  createEngine, createHistory, createStateViews, importLoader, opfsRunStore, requestSurfaces,
+  serveViews, singleUserPolicy, systemClock, webrunVcs,
+} from "@statewalker/fsm-process.core";
+
+const me = { kind: "person", id: "me" } as const;
+const runStore = await opfsRunStore(); // the origin's OPFS root, or { root: aDirectoryHandle }
+const history = createHistory(runStore, { vcs: webrunVcs() });
+const views = createStateViews({ surfaces: requestSurfaces });
+const engine = createEngine({
+  runStore,
+  clock: systemClock(), // timers fire while the page lives; overdue ones on the next load
+  loader: importLoader(async (hash) => bundles.get(hash)),
+  policy: singleUserPolicy(me),
+  extensions: [history.extension, views.extension],
+});
+serveViews(self, views, me);
+
+// the page
+import { ClientStub } from "@statewalker/shared-views";
+import { connectViews } from "@statewalker/fsm-process.core";
+const worker = new Worker(new URL("./engine.worker.ts", import.meta.url), { type: "module" });
+const client = new ClientStub("page").connect(connectViews(worker, runId));
+```
+
+- **`opfsRunStore`** (`@statewalker/webrun-files-browser`): in a Worker, log appends go through a
+  sync access handle kept open while they continue (under 1 ms each), flushed after each. Outside
+  a Worker they go through `createWritable`. A torn last line is cut back when a file is next
+  appended to. Reads return one whole version of a file, even when a rewrite commits during the
+  read (statewalker/webrun-files#70).
+- **`systemClock()`**: `Date.now()` and one `setTimeout` alarm. An alarm already due fires on the
+  next tick.
+- **Tests:** `pnpm test:browser` runs every engine scenario in headless Chromium (Vitest browser
+  mode, Playwright): in the page on an in-memory store, and in a Worker on OPFS. The scale
+  scenarios run at a tenth of their size there (`ScenarioHost.scale`). It also runs the port
+  suites of the browser adapters and an end-to-end page-Worker run. CI runs it on pull requests
+  touching the engine (`.github/workflows/engine-browser.yml`). Locally it needs Playwright's
+  Chromium (`pnpm exec playwright install chromium`).
 
 ## @statewalker/shared-views from source
 
