@@ -8,6 +8,7 @@
 // Runner-neutral: it measures, and checks the budgets only when the host passes them (the Node
 // test does, at scale 1). Its counts are multiplied by the host's `scale`.
 import { SCALE_BUDGETS, type ScaleBudgets } from "../core/index.ts";
+import { createEngineApi } from "../debug/index.ts";
 import type { History } from "../history/index.ts";
 import { type Setup, setup, user } from "./engine-scenarios.ts";
 import type { Scenario, ScenarioHost } from "./index.ts";
@@ -206,6 +207,34 @@ export async function runScale(
   check(
     heldWaiting <= 1,
     `only the hot set is held while the parts wait (the root): ${json(s.engine.held(run))}`,
+  );
+
+  // The run tree groups the parts under their spawning state, summed up and collapsed; the
+  // timeline of the whole run sums the parts' tracks up per group.
+  const api = createEngineApi({ engine: s.engine, history: s.history });
+  const tree = await api.runTree(user, run);
+  const [parts] = tree.groups;
+  check(
+    tree.groups.length === 1 &&
+      parts.key === "root|Spread|Part" &&
+      parts.count === size.children &&
+      parts.counts.completed === size.children - size.waiting &&
+      parts.members === undefined,
+    `the run tree groups the parts: ${json(tree.groups)}`,
+  );
+  const half = Math.floor(size.children / 2);
+  const page = await api.runTree(user, run, { expand: [parts.key], limit: half });
+  check(
+    page.groups[0].members?.length === half && page.groups[0].next === `root.${half}`,
+    "an expanded group gives a page of its members",
+  );
+  const session = await api.attach(user, run, { window: { limit: size.entries } });
+  const timeline = await api.timeline(user, session.id, { maxTracks: 5 });
+  check(
+    timeline.groups.length === 1 &&
+      timeline.groups[0].instances === size.children &&
+      timeline.visits.every((v) => v.instance === "root"),
+    `the timeline sums the parts up: ${json(timeline.groups)}`,
   );
 
   // Another engine reloads the run: the parts that ended are not loaded, the waiting ones are not

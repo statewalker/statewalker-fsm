@@ -53,13 +53,20 @@ import type { Breakpoint, BreakpointState } from "./breakpoints.ts";
 import type { RunControlState, SharedRunControl, StepRequest } from "./run-control.ts";
 import { resumeWithRunControl, runControlsOf } from "./run-controls.ts";
 import {
+  type GroupedTimeline,
+  groupTimeline,
+  type RunTreeNode,
+  type RunTreeOptions,
+  runTree,
+} from "./run-tree.ts";
+import {
   DebugSessions,
   type DebugSessionView,
   focusedProcess,
   type SessionChanges,
   sessionReader,
 } from "./sessions.ts";
-import { type HistoryPage, type Timeline, timelineOf, windowOf } from "./timeline.ts";
+import { type HistoryPage, timelineOf, windowOf } from "./timeline.ts";
 
 /** A run as the engine API shows it. */
 export type RunInfo = {
@@ -236,6 +243,11 @@ export type EngineApi = {
   history(actor: Actor, run: string, query?: HistoryQuery): Promise<HistoryPage>;
   /** A run's instances: live, as they are now; else at the run's last entry (`run.read`). */
   instances(actor: Actor, run: string): Promise<InstanceSnapshot[]>;
+  /**
+   * The run tree (`run.read`): the children one spawning state spawned of one process grouped and
+   * summed up, the groups `expand` names expanded a page of members at a time.
+   */
+  runTree(actor: Actor, run: string, options?: RunTreeOptions): Promise<RunTreeNode>;
   /** A live run's Run control (`run.debug`). */
   control(actor: Actor, run: string): Promise<RunControlState>;
   /** Pauses a live run (`run.control`): proposals wait from now on. */
@@ -309,8 +321,15 @@ export type EngineApi = {
   updateSession(actor: Actor, session: string, changes: SessionChanges): Promise<DebugSessionView>;
   /** The entries of the session's history window, narrowed to its focus (`run.debug`). */
   historyWindow(actor: Actor, session: string): Promise<HistoryPage>;
-  /** The visits and their durations the session's window overlaps, in its focus (`run.debug`). */
-  timeline(actor: Actor, session: string): Promise<Timeline>;
+  /**
+   * The visits and their durations the session's window overlaps, in its focus (`run.debug`).
+   * With more instance tracks than `maxTracks`, the child tracks are summed up per group.
+   */
+  timeline(
+    actor: Actor,
+    session: string,
+    options?: { maxTracks?: number },
+  ): Promise<GroupedTimeline>;
   /**
    * Restart from here (`run.restore`): a new run, owned by the actor, continuing the run from a
    * point of its history on a branch of its run repository. The original is not changed.
@@ -857,6 +876,9 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       if (handle) return handle.snapshot();
       return (await history.restore(run)).instances.map(({ stamp: _, ...instance }) => instance);
     },
+    async runTree(actor, run, options) {
+      return runTree(await api.instances(actor, run), options);
+    },
     async control(actor, run) {
       return stateOf(await controlOf(await onLive(actor, "run.debug", run)));
     },
@@ -961,10 +983,14 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       const session = await sessionOf(actor, id);
       return windowOf(await focusedEntries(session), session.window);
     },
-    async timeline(actor, id) {
+    async timeline(actor, id, options = {}) {
       const session = await sessionOf(actor, id);
       const entries = await focusedEntries(session);
-      return timelineOf(entries, windowOf(entries, session.window));
+      const timeline = timelineOf(entries, windowOf(entries, session.window));
+      if (options.maxTracks === undefined) return { ...timeline, groups: [] };
+      return groupTimeline(timeline, await api.instances(actor, session.run), {
+        maxTracks: options.maxTracks,
+      });
     },
     async restartFrom(actor, run, { at, runId, agents = "recorded", jobs, paused }) {
       if (!isStamp(at)) throw new RangeError(`${JSON.stringify(at)} is not a stamp`);

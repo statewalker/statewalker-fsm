@@ -216,10 +216,8 @@ export async function restartFrom(
   }
 
   // 4. The snapshots at the cursor, and the run record with where the alternative comes from.
-  for (const snapshot of state.instances) {
-    await writeSnapshot(files, alt, snapshot);
-    paths.push(snapshotPath(snapshot.instance));
-  }
+  for (const snapshot of state.instances)
+    paths.push(...(await writeSnapshot(files, alt, snapshot)));
   const { agents: _agents, endedAt: _ended, ...base } = state.run;
   const agents = options.agents ?? state.run.agents;
   const record: RunRecord = {

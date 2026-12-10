@@ -1,0 +1,131 @@
+// Archiving finished runs (statewalker-root#664): the lifecycle of a run's archive. A finished
+// run's repository goes to the host's archive store as one bundle (the vcs layer's `bundle`), its
+// run index entry says `archived`, and its run folder leaves the run store. A reload brings it back
+// (into the run store, or into another store for a read-only look) from the bundle, which stays.
+// The bundle's bytes are the vcs layer's; this module never reads them.
+import { archivePath, RUNS_ROOT, type RunFiles, type RunStore, runFolder } from "../core/index.ts";
+import { checkLayout, type RunIndexEntry } from "./records.ts";
+import type { RunVcs } from "./repository.ts";
+import { readIndexEntry, readRunRecord, writeIndexEntry } from "./run-files.ts";
+
+/** A run that is archived: it must be reloaded before it is read. */
+export class ArchivedRunError extends Error {
+  constructor(
+    readonly run: string,
+    readonly path: string,
+  ) {
+    super(`run ${run} is archived at ${path}: reload it first`);
+    this.name = "ArchivedRunError";
+  }
+}
+
+/** A run that cannot be archived now, and why. */
+export class ArchiveRefusedError extends Error {
+  constructor(run: string, why: string) {
+    super(`run ${run} cannot be archived: ${why}`);
+    this.name = "ArchiveRefusedError";
+  }
+}
+
+export type ArchiveContext = {
+  runStore: RunStore;
+  vcs: RunVcs;
+  /** The host's archive store. */
+  archive: RunFiles;
+  now(): number;
+  /** Whether an engine advances the run now. */
+  live(run: string): boolean;
+};
+
+async function readAll(content: AsyncIterable<Uint8Array>): Promise<Uint8Array> {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of content) {
+    parts.push(part);
+    size += part.length;
+  }
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+/**
+ * Archives a finished run: writes its bundle, reads it back to check it, marks its index entry,
+ * then removes its run folder. Refused for a run that runs, is live, has no commit, or has an
+ * alternative still in the run store (an alternative is a branch of its repository).
+ */
+export async function archiveRun(
+  ctx: ArchiveContext,
+  run: string,
+): Promise<{ bytes: number; commit: string; path: string }> {
+  const { runStore, vcs, archive } = ctx;
+  const files = runStore.files;
+  if (!vcs.bundle) throw new ArchiveRefusedError(run, "the vcs layer cannot write bundles");
+  const record = await readRunRecord(files, run);
+  const entry = await readIndexEntry(files, run);
+  if (!record || !entry) throw new ArchiveRefusedError(run, "there is no such run");
+  checkLayout(run, record);
+  if (entry.archived) throw new ArchiveRefusedError(run, "it is archived already");
+  if (record.status === "running" || ctx.live(run)) {
+    throw new ArchiveRefusedError(run, "it has not ended");
+  }
+  const repo = await vcs.read(files, runFolder(run));
+  const commit = await repo?.head();
+  if (!repo || !commit || repo.folder !== runFolder(run)) {
+    throw new ArchiveRefusedError(run, "its folder holds no repository of its own");
+  }
+  for await (const other of files.list(RUNS_ROOT)) {
+    if (other.kind !== "directory" || other.name === run) continue;
+    const otherRecord = await readRunRecord(files, other.name).catch(() => undefined);
+    if (otherRecord?.alternativeOf?.run === run) {
+      throw new ArchiveRefusedError(run, `its alternative ${other.name} is in the run store`);
+    }
+  }
+  const bytes = await vcs.bundle(files, runFolder(run));
+  const path = archivePath(run);
+  await archive.write(path, [bytes]);
+  // Checked before anything is removed: the stored bundle reads back.
+  const stored = await readAll(archive.read(path));
+  if (stored.length !== bytes.length) throw new Error(`the archive of ${run} did not store whole`);
+  const archived: RunIndexEntry = {
+    ...entry,
+    archived: { at: ctx.now(), path, bytes: bytes.length },
+  };
+  await writeIndexEntry(files, archived);
+  await files.remove(runFolder(run));
+  return { bytes: bytes.length, commit, path };
+}
+
+/**
+ * Reloads an archived run from its bundle: into the run store (the run is no longer archived), or
+ * into `into` (a store of its own, for a read-only look: the run stays archived).
+ */
+export async function reloadRun(
+  ctx: ArchiveContext,
+  run: string,
+  options: { into?: RunStore } = {},
+): Promise<void> {
+  const { runStore, vcs, archive } = ctx;
+  if (!vcs.unbundle) throw new Error("the vcs layer cannot read bundles");
+  const entry = await readIndexEntry(runStore.files, run);
+  if (!entry?.archived) throw new Error(`run ${run} is not archived`);
+  const target = options.into ?? runStore;
+  if (await target.files.exists(runFolder(run))) {
+    throw new Error(`run ${run} has a folder in the store it would be reloaded into`);
+  }
+  const bytes = await readAll(archive.read(entry.archived.path));
+  await vcs.unbundle(target.files, runFolder(run), bytes);
+  const { archived: _archived, ...reloaded } = entry;
+  await writeIndexEntry(target.files, options.into ? entry : reloaded);
+}
+
+/** Throws an `ArchivedRunError` when the run is archived and its folder is not in the store. */
+export async function checkNotArchived(runStore: RunStore, run: string): Promise<void> {
+  if (await runStore.files.exists(runFolder(run))) return;
+  const entry = await readIndexEntry(runStore.files, run);
+  if (entry?.archived) throw new ArchivedRunError(run, entry.archived.path);
+}

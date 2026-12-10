@@ -74,4 +74,8 @@ export type RunVcs = {
     dir: string,
     options: { repo: string; branch: string; name: string },
   ): Promise<RunRepository>;
+  /** The repository of `dir` as one archive file (a git bundle with its LFS objects). */
+  bundle?(files: RunFiles, dir: string): Promise<Uint8Array>;
+  /** Loads an archive `bundle` wrote into `dir` (empty or absent), with its working files. */
+  unbundle?(files: RunFiles, dir: string, bytes: Uint8Array): Promise<string>;
 };

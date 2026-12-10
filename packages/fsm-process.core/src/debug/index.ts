@@ -10,5 +10,6 @@ export * from "./recorded-calls.ts";
 export * from "./resume-running.ts";
 export * from "./run-control.ts";
 export * from "./run-controls.ts";
+export * from "./run-tree.ts";
 export * from "./sessions.ts";
 export * from "./timeline.ts";

@@ -22,6 +22,7 @@ import type {
   RunRepositoryReader,
   RunVcs,
 } from "../../history/index.ts";
+import { readBundle, writeBundle } from "./bundle.ts";
 import { readWorktreeLink, writeWorktreeLink } from "./worktree-link.ts";
 
 /** Files above this size (1 MiB) are committed as Git LFS pointers. */
@@ -69,7 +70,7 @@ type GitFiles = Parameters<typeof createGitFilesBackend>[0]["files"];
 const trimSlashes = (path: string) => path.replace(/^\/+|\/+$/g, "");
 
 /** A FilesApi seen from inside `dir` of another one: what webrun-vcs opens as the repository. */
-function scopedFiles(files: RunFiles, dir: string): GitFiles {
+export function scopedFiles(files: RunFiles, dir: string): GitFiles {
   const full = files as unknown as GitFiles;
   const base = `/${trimSlashes(dir)}`;
   const inner = (path: string) => {
@@ -409,5 +410,7 @@ export function webrunVcs(options: VcsOptions = {}): RunVcs {
     open: (files, dir) => open(options, files, dir),
     read: (files, dir) => read(options, files, dir),
     worktree: (files, dir, link) => linkWorktree(options, files, dir, link),
+    bundle: (files, dir) => writeBundle(files, dir),
+    unbundle: (files, dir, bytes) => readBundle(files, dir, bytes),
   };
 }
