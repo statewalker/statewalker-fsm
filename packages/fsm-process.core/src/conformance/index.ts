@@ -25,6 +25,10 @@ import { spawnScenarios } from "./spawn-scenarios.ts";
 import { timerScenarios } from "./timer-scenarios.ts";
 import { check, json, oneLeafProcess } from "./util.ts";
 
+// The scenarios' helpers, for a host's own scenario tests: `setup` builds a library and creates an
+// engine over the host's run store with a manual clock, `user` is the person the scenarios act as,
+// `readEntries` reads a run's history entries without their stamps.
+export { readEntries, type Setup, setup, user } from "./engine-scenarios.ts";
 export * from "./ports.ts";
 export { ConformanceError } from "./util.ts";
 

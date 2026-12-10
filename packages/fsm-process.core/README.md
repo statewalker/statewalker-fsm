@@ -28,6 +28,11 @@ for (const s of scenarios) test(s.name, () => s.run({ bundler, runStore: () => m
 // runStoreSuite, runLockSuite
 ```
 
+A host's own scenario tests use the same helpers: `setup(host, files, options?)` builds a library
+and creates an engine (with its history, and state views on request) over the host's run store with
+a manual clock; `user` is the person the scenarios act as; `readEntries(history, run, instance?)`
+reads a run's history entries without their stamps (`test/conformance-helpers.test.ts`).
+
 ## Run lock
 
 The optional `RunLock` port decides which host advances a run: `acquire(run)` gives a `RunLease`
