@@ -7,10 +7,21 @@ export type {
   AnswerProperty,
   AnswerSchema,
   AnswerWrite,
+  DataAddress,
+  DisplayBlock,
+  FileReference,
   InputRequest,
+  RequestProperty,
   StateDataRecord,
 } from "../core/index.ts";
 export {
+  FileTransferError,
+  type StagedUpload,
+  type TransferRefusal,
+  type UploadOptions,
+} from "../core/index.ts";
+export {
+  blockData,
   createStateViews,
   ENGINE_WRITER,
   pointer,

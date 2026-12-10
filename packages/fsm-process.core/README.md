@@ -138,7 +138,10 @@ An answer schema is the subset Claude structured outputs and MCP elicitation acc
 of `string` (`enum`, `format` uri/email/date/date-time, `minLength`/`maxLength`), `number`,
 `integer` (`minimum`/`maximum`) and `boolean` properties, with `title`, `description`,
 `default` and `required`. The addressee is `{ kinds?: ["person" | "agent" | "autopilot"], roles? }`.
-`files` and `edit-document` are not run yet. A request may have a `deadline` (a duration from when
+`files` (optional `maxFiles`, `maxSize` in bytes, `accept`: MIME types, `type/*` or `.ext`; its
+answer is `{ files: [file reference…] }`) and `edit-document` (`path`, a file of the instance's own
+data; it opens with that file's text, and its answer is `{ text }`).
+A request may have a `deadline` (a duration from when
 it is asked) and `onExpiry`: `expire` (the default) or `default` (answered with its default, which
 it then needs).
 
@@ -358,6 +361,45 @@ does not fit the schema). The history records `show`, `request`, `answer` and `a
 answers and action runs with their actor; restore folds them, and opening a request makes a run
 commit (the run now waits for someone).
 
+**Display blocks**: `{ kind: "markdown", text }`, `{ kind: "progress", value?, label? }` (a value
+from 0 to 1, absent when not known), `{ kind: "file", path | uri, label? }` and `{ kind:
+"citation", title, quote?, url? }` (an http(s) URL or a run URI). A bad block makes `ctx.show`
+throw. The engine fills in a file block's `file` reference when it publishes it, and the history
+commits the file first: uncommitted files cannot be shown.
+
+**Files.** A file is named by a **run URI**, `run:<instance>/data/<path>` (its own files),
+`run:<instance>/inputs/<request id>/<name>` (uploaded inputs) or `run:shared/<path>`, read at the
+latest run commit, or with `?at=<stamp>` as it was at that history entry. Nothing else of the run
+or outside it can be named. Surfaces, answers and blocks hold **file references** `{ uri, name,
+size, type, hash }` (`hash`: SHA-256, hex), never bytes.
+- `engine.uploadFile({ run, address, field, name, type, size }, bytes, actor)` stages an upload
+  for an open files request under `/uploads/<run>/` (outside the run repository): checked as
+  answering it, refused at the start over `maxSize` or off `accept`, sized and hashed while it
+  streams (cut off past its declared size), within the host's ceilings (`fileCeilings`: 100 MiB
+  per file, 1 GiB per request; a request may only lower them), then offered to the optional
+  **upload check** port (`uploadCheck`), which may refuse it. It resolves with `{ upload, name,
+  type, size, hash }`; refusals are `FileTransferError`s with a `code`.
+- An accepted answer names its uploads (`{ files: [{ upload }] }`): they move to the instance's
+  `inputs/<request id>/` and are committed with the answer, which records their references and,
+  in `uploadedBy` (by URI), who uploaded each. Names git reserves (`.git`, `.gitattributes`,
+  `.gitmodules`) are refused, and concurrent uploads of a request share its ceiling. A
+  decline, or the request's state exiting, drops them at once; `engine.expireUploads()` removes
+  those no answer named within 24 h.
+- `history.openFile(run, uri, { actor, range? })` gives `{ reference, content }`; it needs
+  `run.read`.
+- **LFS:** `webrunVcs()` commits files above 1 MiB (`LFS_THRESHOLD`) as Git LFS pointers. The
+  content goes to `.git/lfs/objects/<aa>/<bb>/<oid>` and an anchored `.gitattributes` line marks
+  each pointer path, because git-lfs smudges only marked paths. A path that shrinks or is removed
+  loses its line. Reads, `open(commit, path, range)` and restore go through the pointer.
+- **Transfer streams** (`adapters/wire`): `serveFileTransfers(port, { files: { openFile:
+  history.openFile, uploadFile: engine.uploadFile }, actor, run?, addressOf? })` serves the bytes
+  of downloads and uploads over webrun-rpc on the same port as `views.connect` (A2UI frames are
+  JSON strings, webrun-rpc's are structured messages, and each side ignores the other's).
+  `fileTransfersClient(port)` gives a client `openFile(uri, { range? })` and `uploadFile({ surface,
+  field, name, type, size }, bytes)`, as the profile's client functions name them. Engine API
+  clients name `run` and `address` instead of `surface`. A refusal reaches the client as a
+  `FileTransferError` with its code.
+
 **State views** (`hitl`, `views`): `createStateViews({ surfaces: requestSurfaces })` is an
 extension; `views.connect(run, actor, port)` serves a run's state data to an actor the host
 identified, over any MessagePort-like port, as A2UI surfaces (one per record, id
@@ -367,7 +409,11 @@ replaced). A request's surface binds `/request` (the envelope, read-only), `/dra
 agents write the answer whole there; people fill the drafts and press Submit or Decline (the
 `submit` and `decline` actions). Every answer goes through `engine.data(run)`. A subscriber needs
 `run.read` to see the run's surfaces; one that may not answer a request sees its inputs read-only.
-A state's `surfaces/<State>.json` replaces the generated form, bound to the same paths.
+A state's `surfaces/<State>.json` replaces the generated form, bound to the same paths. Every
+display block gets a plain `text` in the data model (`/blocks/<n>/text`, `/request/display/<n>/text`);
+a file block adds a Button calling the profile's client function `openFile` with its `uri`, and a
+files request a Button calling `uploadFile` with `field: "/draft/<property>"` and its limits: the
+renderer stages the files and writes their `{ upload, name, size, type }` list to that draft.
 
 ## Run in the browser
 

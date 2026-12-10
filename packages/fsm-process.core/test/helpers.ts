@@ -8,12 +8,14 @@ import {
   createEngine,
   type EngineEvents,
   type Extension,
+  type FileCeilings,
   filesRunStore,
   importLoader,
   type ManualClock,
   manualClock,
   type RunStore,
   singleUserPolicy,
+  type UploadCheck,
 } from "../src/core/index.ts";
 import { buildLibrary, type ProcessBundle } from "../src/definitions/index.ts";
 import { nodeBundler } from "../src/node/index.ts";
@@ -51,6 +53,8 @@ export type EngineSetup = {
   extensions?: (runStore: RunStore) => Extension[];
   /** The agent-states hook (the agents module gives one). */
   agents?: AgentStates;
+  uploadCheck?: UploadCheck;
+  fileCeilings?: FileCeilings;
 };
 
 /** Builds the library, then an engine over it; records its steps and dropped proposals. */
@@ -69,6 +73,8 @@ export async function engineFor(files: Record<string, string>, setup: EngineSetu
       policy: setup.policy ?? singleUserPolicy(user),
       extensions: setup.extensions?.(runStore),
       ...(setup.agents ? { agents: setup.agents } : {}),
+      uploadCheck: setup.uploadCheck,
+      fileCeilings: setup.fileCeilings,
     });
     const steps: EngineEvents["step"][] = [];
     const dropped: EngineEvents["proposal.dropped"][] = [];

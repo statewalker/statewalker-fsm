@@ -6,12 +6,9 @@ import { checkSchema } from "./schema.ts";
 import { durationHint, parseDuration } from "./timers.ts";
 import type { JsonSchema } from "./types.ts";
 
-/** The request kinds this engine runs (files and edit-document come later). */
-export const REQUEST_KINDS = ["questions", "approval", "choice"] as const;
+/** The request kinds. */
+export const REQUEST_KINDS = ["questions", "approval", "choice", "files", "edit-document"] as const;
 export type RequestKind = (typeof REQUEST_KINDS)[number];
-
-/** The request kinds decided for the engine that this version does not run yet. */
-const LATER_KINDS = ["files", "edit-document"];
 
 /** Who may answer: a person, an answerer agent or the autopilot. */
 export const ANSWERER_KINDS = ["person", "agent", "autopilot"] as const;
@@ -35,10 +32,25 @@ export type AnswerProperty = {
   default?: unknown;
 };
 
+/**
+ * The answer property of a files request: a list of file references. Not in the subset questions
+ * use (no structured output or MCP elicitation carries files); only the files kind has it.
+ */
+export type FilesProperty = {
+  type: "array";
+  title?: string;
+  minItems?: number;
+  maxItems?: number;
+  items: { type: "object" };
+};
+
+/** A property of a request's answer schema: a question's, or a files request's list. */
+export type RequestProperty = AnswerProperty | FilesProperty;
+
 /** The JSON Schema of an answer's value. */
 export type AnswerSchema = {
   type: "object";
-  properties: Record<string, AnswerProperty>;
+  properties: Record<string, RequestProperty>;
   required?: string[];
   title?: string;
   description?: string;
@@ -61,6 +73,10 @@ export type AskSpec = {
   deadline?: string;
   /** What its deadline does: expire the request, or answer it with its default. */
   onExpiry?: OnExpiry;
+  /** A files request's limits, as declared (the host's ceilings apply on top). */
+  files?: FileLimits;
+  /** An edit-document's document: a file of the instance's own data. */
+  document?: { path: string };
 };
 
 /** What a request's deadline does when it passes. */
@@ -81,6 +97,13 @@ function deadlineProblems(raw: Record<string, unknown>): string[] {
   }
   return problems;
 }
+
+/**
+ * What a files request accepts: at most `maxFiles` files of at most `maxSize` bytes each, of the
+ * `accept` types (MIME types, `type/*`, or extensions such as `.pdf`). A host's ceilings apply
+ * on top: a request may lower them, never raise them.
+ */
+export type FileLimits = { maxFiles?: number; maxSize?: number; accept?: string[] };
 
 /** The value of a choice's `choice` that stands for free text. */
 export const OTHER_CHOICE = "other";
@@ -171,6 +194,58 @@ export function answerSchemaProblems(schema: unknown): string[] {
   return problems;
 }
 
+const filesSchema = (limits: FileLimits): AnswerSchema => ({
+  type: "object",
+  properties: {
+    files: {
+      type: "array",
+      title: "Files",
+      minItems: 1,
+      ...(limits.maxFiles !== undefined ? { maxItems: limits.maxFiles } : {}),
+      items: { type: "object" },
+    },
+  },
+  required: ["files"],
+});
+
+const editSchema = (): AnswerSchema => ({
+  type: "object",
+  properties: { text: { type: "string", title: "Document" } },
+  required: ["text"],
+});
+
+const ACCEPT =
+  /^(\.[A-Za-z0-9][A-Za-z0-9._-]*|[a-z0-9][a-z0-9.+-]*\/(\*|[A-Za-z0-9][A-Za-z0-9.+_-]*))$/;
+
+function fileLimits(raw: Record<string, unknown>, problems: string[]): FileLimits {
+  const limits: FileLimits = {};
+  const positive = (key: "maxFiles" | "maxSize") => {
+    const v = raw[key];
+    if (v === undefined) return;
+    if (!Number.isInteger(v) || (v as number) < 1)
+      problems.push(`${key} is an integer of at least 1`);
+    else limits[key] = v as number;
+  };
+  positive("maxFiles");
+  positive("maxSize");
+  if (raw.accept !== undefined) {
+    const ok =
+      Array.isArray(raw.accept) &&
+      raw.accept.length > 0 &&
+      raw.accept.every((a) => typeof a === "string" && ACCEPT.test(a));
+    if (!ok) problems.push("accept lists MIME types (type/subtype, type/*) or extensions (.pdf)");
+    else limits.accept = [...(raw.accept as string[])];
+  }
+  return limits;
+}
+
+/** Whether `path` is a relative path inside a folder: no `..`, `.`, empty parts or backslashes. */
+export function isInnerPath(path: unknown): path is string {
+  if (typeof path !== "string" || !path || path.startsWith("/") || path.includes("\\"))
+    return false;
+  return path.split("/").every((p) => p !== "" && p !== "." && p !== "..");
+}
+
 const approvalSchema = (): AnswerSchema => ({
   type: "object",
   properties: {
@@ -238,9 +313,6 @@ export function normalizeAsk(raw: unknown): { ask?: AskSpec; problems: string[] 
   if (!isObject(raw)) return { problems: ["a request is an object"] };
   const problems: string[] = [];
   const kind = raw.kind;
-  if (LATER_KINDS.includes(kind as string)) {
-    return { problems: [`the request kind "${kind}" is not run by this engine version`] };
-  }
   if (!REQUEST_KINDS.includes(kind as RequestKind)) {
     return { problems: [`the kind must be one of ${REQUEST_KINDS.join(", ")}`] };
   }
@@ -254,6 +326,22 @@ export function normalizeAsk(raw: unknown): { ask?: AskSpec; problems: string[] 
     const p = answerSchemaProblems(raw.schema);
     problems.push(...p);
     if (!p.length) schema = raw.schema as AnswerSchema;
+  }
+  let files: FileLimits | undefined;
+  let document: { path: string } | undefined;
+  if ((kind === "files" || kind === "edit-document") && raw.schema !== undefined) {
+    problems.push(`a ${kind} request has its own schema`);
+    schema = undefined;
+  }
+  if (kind === "files") {
+    files = fileLimits(raw, problems);
+    schema = filesSchema(files);
+  }
+  if (kind === "edit-document") {
+    if (!isInnerPath(raw.path))
+      problems.push("an edit-document names its document's path in the instance's files");
+    else document = { path: raw.path };
+    schema = editSchema();
   }
   if (kind === "questions" && raw.schema === undefined) {
     problems.push("questions declare the schema of their answer");
@@ -288,6 +376,8 @@ export function normalizeAsk(raw: unknown): { ask?: AskSpec; problems: string[] 
     ...(raw.deadline !== undefined
       ? { deadline: raw.deadline as string, onExpiry: (raw.onExpiry ?? "expire") as OnExpiry }
       : {}),
+    ...(files ? { files } : {}),
+    ...(document ? { document } : {}),
   };
   return { ask, problems };
 }

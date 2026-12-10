@@ -110,6 +110,8 @@ export type AnswerEntry = Base & {
   actor: Actor | "deadline";
   /** Milliseconds since the epoch, from the engine's clock. */
   at: number;
+  /** A files answer: who uploaded each file, by its run URI. */
+  uploadedBy?: Record<string, Actor>;
 };
 
 /** An input request closed unanswered: expired at its deadline, or withdrawn (a cancel). */

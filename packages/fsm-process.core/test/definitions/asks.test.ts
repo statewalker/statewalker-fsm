@@ -83,9 +83,72 @@ describe("a state's asks (H1)", () => {
     });
   });
 
+  it("gives files their schema: a list of file references within the limits", () => {
+    const files = withAsks({
+      scans: {
+        kind: "files",
+        message: "Upload the scans",
+        maxFiles: 3,
+        maxSize: 1048576,
+        accept: ["application/pdf", "image/*", ".txt"],
+      },
+    });
+    expect(issuesOf(files, "H1")).toEqual([]);
+    const scans = draftOf(files).asks.scans;
+    expect(scans.files).toEqual({
+      maxFiles: 3,
+      maxSize: 1048576,
+      accept: ["application/pdf", "image/*", ".txt"],
+    });
+    expect(scans.schema).toEqual({
+      type: "object",
+      properties: {
+        files: {
+          type: "array",
+          title: "Files",
+          minItems: 1,
+          maxItems: 3,
+          items: { type: "object" },
+        },
+      },
+      required: ["files"],
+    });
+  });
+
+  it("gives an edit-document the document's path and a text answer", () => {
+    const files = withAsks({
+      draft: { kind: "edit-document", message: "Edit the draft", path: "draft.md" },
+    });
+    expect(issuesOf(files, "H1")).toEqual([]);
+    const draft = draftOf(files).asks.draft;
+    expect(draft.document).toEqual({ path: "draft.md" });
+    expect(draft.schema).toEqual({
+      type: "object",
+      properties: { text: { type: "string", title: "Document" } },
+      required: ["text"],
+    });
+  });
+
   it.each([
     ["an unknown kind", { kind: "poll", message: "?" }, /kind/],
-    ["a kind this version does not run", { kind: "files", message: "?" }, /files/],
+    ["files with maxFiles below 1", { kind: "files", message: "?", maxFiles: 0 }, /maxFiles/],
+    [
+      "files with a size that is not bytes",
+      { kind: "files", message: "?", maxSize: 1.5 },
+      /maxSize/,
+    ],
+    [
+      "files with an accept that is not types",
+      { kind: "files", message: "?", accept: ["pdf"] },
+      /accept/,
+    ],
+    ["files with a schema", { kind: "files", message: "?", schema: {} }, /schema/],
+    ["an edit-document without a path", { kind: "edit-document", message: "?" }, /path/],
+    [
+      "an edit-document out of its files",
+      { kind: "edit-document", message: "?", path: "../x.md" },
+      /path/,
+    ],
     ["no message", { kind: "approval" }, /message/],
     ["questions without a schema", { kind: "questions", message: "?" }, /schema/],
     [

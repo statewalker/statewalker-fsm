@@ -17,6 +17,14 @@ import { compareInstances, sharedFolder } from "./layout.ts";
 import { type Actor, type LoadedProcess, missingPorts, type Ports } from "./ports.ts";
 import type { DataAddress, DataOutcome, StateDataItem } from "./state-data.ts";
 import type { Timer } from "./timers.ts";
+import {
+  type FileCeilings,
+  FileTransferError,
+  type StagedUpload,
+  type UploadCheck,
+  type UploadOptions,
+  Uploads,
+} from "./uploads.ts";
 
 /** Plugs into the engine through its bus and ports (the history writer is one). */
 export type Extension = (engine: Engine) => void;
@@ -48,6 +56,10 @@ export type EngineOptions = Ports & {
   cancelGrace?: number;
   /** The agent-states hook (the agents module gives one); without it, agent states fail. */
   agents?: AgentStates;
+  /** The optional upload check port: it may refuse an upload before it is staged. */
+  uploadCheck?: UploadCheck;
+  /** The host's ceilings on uploads (100 MiB per file, 1 GiB per request by default). */
+  fileCeilings?: FileCeilings;
 };
 
 /** A write to the run's shared data refused: the file is no longer at the version written on. */
@@ -199,6 +211,19 @@ export type Engine = {
   resume(options: ResumeOptions): Promise<RunHandle>;
   /** The state data of a run this engine advances; undefined once it ended, or for another run. */
   data(run: string): RunData | undefined;
+  /**
+   * Stages an upload for an open files request of a live run, checked as answering it
+   * (`run.answer` and the addressee), sized and hashed while it streams, against the request's
+   * limits under the host's ceilings, then by the upload check. Rejects with a
+   * `FileTransferError` naming why. An accepted answer names the upload to commit it.
+   */
+  uploadFile(
+    options: UploadOptions,
+    content: AsyncIterable<Uint8Array>,
+    actor: Actor,
+  ): Promise<StagedUpload>;
+  /** Removes uploads no accepted answer named within 24 h. */
+  expireUploads(): Promise<void>;
 };
 
 const encoder = new TextEncoder();
@@ -264,6 +289,12 @@ export function createEngine(options: EngineOptions): Engine {
   /** The runs this engine advances, until they end: their snapshots. */
   const live = new Map<string, () => InstanceSnapshot[]>();
   const runData = new Map<string, RunData>();
+  const uploaders = new Map<string, Engine["uploadFile"]>();
+  const uploads = new Uploads(runStore.files, {
+    now: () => clock.now(),
+    check: options.uploadCheck,
+    ceilings: options.fileCeilings,
+  });
 
   // The one alarm: armed for the earliest timer of every live run, through the clock port.
   const timerRuns = new Set<RunTimers>();
@@ -461,14 +492,18 @@ export function createEngine(options: EngineOptions): Engine {
             ...(actor ? { actor } : {}),
             ...(action ? { action } : {}),
           }),
-        onDataRemoved: (record) =>
-          bus.emit("state.data.removed", {
+        onDataRemoved: async (record) => {
+          if (record.type === "request" && record.request.kind === "files") {
+            await uploads.drop(run, { instance: id, state: record.state, key: record.key });
+          }
+          await bus.emit("state.data.removed", {
             run,
             instance: id,
             state: record.state,
             visit: record.visit,
             key: record.key,
-          }),
+          });
+        },
         onTimers: () => reschedule(),
         onCancel: (record) => bus.emit("instance.cancel", { run, instance: id, ...record }),
         onGraceOver: () => void terminateRun(undefined, "grace").catch((e) => settle?.reject(e)),
@@ -546,6 +581,7 @@ export function createEngine(options: EngineOptions): Engine {
         runData.delete(run);
         timerRuns.delete(timers);
         reschedule();
+        uploaders.delete(run);
       }
       if (!member.parent) {
         settle?.resolve(end);
@@ -725,6 +761,28 @@ export function createEngine(options: EngineOptions): Engine {
           claim.release();
           return notWritable(actor);
         }
+        const record = member.instance.data.get(address.state, address.key);
+        if (record?.type === "request" && record.request.kind === "files") {
+          if (write.action === "decline") {
+            const outcome = await claim.apply(actor);
+            await uploads.drop(run, address);
+            return outcome;
+          }
+          // The named uploads move into the instance's inputs; the answer holds their references.
+          try {
+            const named = await uploads.named(run, address, write.value.files as unknown[]);
+            const { files, uploadedBy } = await uploads.commitTo(run, address.key, named);
+            return await claim.apply(
+              actor,
+              { action: "accept", value: { ...write.value, files } },
+              uploadedBy,
+            );
+          } catch (error) {
+            claim.release();
+            if (!(error instanceof FileTransferError)) throw error;
+            return { accepted: false, refusal: "invalid", detail: error.message };
+          }
+        }
         return claim.apply(actor);
       },
       check(address, write) {
@@ -763,6 +821,24 @@ export function createEngine(options: EngineOptions): Engine {
         ),
     };
     timerRuns.add(timers);
+
+    uploaders.set(run, async (upload, content, actor) => {
+      const { address } = upload;
+      const record = runningMember(address.instance)?.instance.data.get(address.state, address.key);
+      if (record?.type !== "request" || record.request.status !== "open") {
+        throw new FileTransferError("gone", `no open request ${address.key} in ${address.state}`);
+      }
+      const request = record.request;
+      const property = request.schema.properties[upload.field];
+      if (request.kind !== "files" || property?.type !== "array") {
+        throw new FileTransferError("invalid", `${upload.field} of ${address.key} takes no files`);
+      }
+      if (!(await mayAnswer(address, actor))) {
+        throw new FileTransferError("not-writable", `${actor.kind}:${actor.id} may not answer it`);
+      }
+      return uploads.stage(upload, request, content, actor);
+    });
+
     const root = createMember("root", options.hash, options.variables);
     live.set(run, snapshot);
     if (options.resume) {
@@ -953,6 +1029,12 @@ export function createEngine(options: EngineOptions): Engine {
     resume,
     snapshot: (run) => live.get(run)?.(),
     data: (run) => runData.get(run),
+    async uploadFile(upload, content, actor) {
+      const uploader = uploaders.get(upload.run);
+      if (!uploader) throw new FileTransferError("gone", `run ${upload.run} is not live here`);
+      return uploader(upload, content, actor);
+    },
+    expireUploads: () => uploads.expire(),
   };
   for (const extension of options.extensions ?? []) extension(engine);
   return engine;

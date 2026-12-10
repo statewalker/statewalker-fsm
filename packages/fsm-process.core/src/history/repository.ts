@@ -19,6 +19,13 @@ export type CommitOptions = {
   parent?: string;
 };
 
+/** A byte range: from `start` (0), `length` bytes (to the end). */
+export type ByteRange = { start?: number; length?: number };
+
+/** A file opened at a commit: its whole size, its SHA-256 when known (an LFS file's oid), and
+ * the bytes of the range asked for. */
+export type OpenedBlob = { size: number; sha256?: string; content: AsyncIterable<Uint8Array> };
+
 export type RunRepository = {
   /** The branch's last commit, if any. */
   head(branch?: string): Promise<string | undefined>;
@@ -26,8 +33,10 @@ export type RunRepository = {
   commit(options: CommitOptions): Promise<string>;
   /** The commits of a branch (or from a commit), newest first, following first parents. */
   log(from?: string): AsyncIterable<RunCommitInfo>;
-  /** A file's content at a commit; undefined when it is not there. */
+  /** A file's content at a commit (an LFS file's, through its pointer); undefined when absent. */
   read(commit: string, path: string): Promise<Uint8Array | undefined>;
+  /** A range of a file at a commit, streamed (an LFS file's from its object, not read whole). */
+  open(commit: string, path: string, range?: ByteRange): Promise<OpenedBlob | undefined>;
   /** The entry names of a folder at a commit (`""`: the run folder), sorted. */
   list(commit: string, path: string): Promise<string[]>;
   /** The tree id of a folder at a commit, if there is one. */

@@ -17,6 +17,7 @@ import {
   exitReasons,
   isAgentState,
 } from "./agent-states.ts";
+import { checkedBlocks, resolveBlocks } from "./blocks.ts";
 import type {
   Child,
   Cleanup,
@@ -69,7 +70,8 @@ export type StepCheck =
   | "ask"
   | "timer"
   | "timeout"
-  | "agent";
+  | "agent"
+  | "show";
 
 /** A visit of a state of an instance: what a child instance's parent is. */
 export type VisitRef = { state: string; visit: number };
@@ -293,6 +295,7 @@ export class Instance {
     this.files = instanceFiles(options.files, dataFolder(options.run, options.id), options.onWrite);
     this.data = new StateData({
       now: () => options.now(),
+      resolve: (blocks) => resolveBlocks(blocks, options.files, options.run, options.id),
       onChange: async (change, record, actor, action) => {
         // An answered request's deadline is gone (an expired one's went when it fired).
         if (change === "answered") this.dropTimers([deadlineTimerId(record.state, record.key)]);
@@ -752,9 +755,11 @@ export class Instance {
       },
       propose: (proposal) => this.propose(visit, toProposal(proposal), "trigger"),
       show: (key, content) => {
+        const blocks = checkedBlocks(content);
         if (!visit.active) return;
-        void this.data.show(visit.info.key, visit.number, key, content).catch((error) => {
+        void this.data.show(visit.info.key, visit.number, key, blocks).catch((error) => {
           this.options.log(visit.info.path, "show failed", { error: String(error) });
+          this.fail(visit, "show", `${key}: ${error instanceof Error ? error.message : error}`);
         });
       },
       ask: async (id, overrides) => {
@@ -767,6 +772,12 @@ export class Instance {
         }
         if (!visit.active) throw new Error(`${visit.info.key} exited`);
         const key = visit.info.key;
+        let given = overrides;
+        if (spec.document && overrides?.default === undefined) {
+          // An edit-document opens with its document's text (empty when there is none yet).
+          const text = (await this.files.read(spec.document.path)) ?? "";
+          given = { ...overrides, default: { text } };
+        }
         const ms = parseDuration(spec.deadline);
         let deadline: number | undefined;
         // A request asked again (a resumed visit) keeps its deadline and its timer.
@@ -781,7 +792,7 @@ export class Instance {
             },
           ]);
         }
-        return this.data.ask(key, visit.number, () => openRequest(id, spec, overrides, deadline));
+        return this.data.ask(key, visit.number, () => openRequest(id, spec, given, deadline));
       },
       action: async (name, options = {}) => {
         if (!visit.active) throw new Error(`${visit.info.key} exited`);
