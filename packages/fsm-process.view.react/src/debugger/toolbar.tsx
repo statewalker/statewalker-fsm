@@ -36,7 +36,7 @@ export function RunToolbar(p: ComponentProps) {
   const status = control?.status;
   const stopped = control?.stopped;
   const mode = !live
-    ? "finished: read-only"
+    ? `finished: read-only${behind ? `, at ${stampTime(context.cursor)}` : ""}`
     : behind
       ? `behind the live edge, at ${stampTime(context.cursor)}`
       : `live, ${text(status)}`;

@@ -298,8 +298,14 @@ class Connection {
     const pick = async ({ instance, state }: Partial<PickInput>) => {
       if (typeof instance !== "string") throw new RangeError("pick an instance");
       const view = await this.api.session(this.actor, this.sessionId());
-      const path = view.instances.find((i) => i.instance === instance)?.machine.path ?? [];
-      const picked = state ?? path[path.length - 1] ?? "";
+      // An instance out of the session's view (another's focus) is read from the run.
+      const snapshot =
+        view.instances.find((i) => i.instance === instance) ??
+        (await this.api.instances(this.actor, this.needRun())).find((i) => i.instance === instance);
+      if (!snapshot) throw new RangeError(`no instance ${instance}`);
+      // Its innermost active state; an ended instance's own (its process's root state).
+      const path = snapshot.machine.path;
+      const picked = state ?? path[path.length - 1] ?? snapshot.process;
       await this.changeSession({ picked: { instance, state: picked } });
     };
     this.handle<SeekInput>("timeline", A.timeline.seek, seek);

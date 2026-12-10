@@ -1,0 +1,163 @@
+// End-to-end: the built debugger in Chromium, its engine in a Worker on OPFS (a local engine, no
+// server). Each test has its own browser context, so its own OPFS.
+import { mkdtemp, rm } from "node:fs/promises";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Browser, expect as baseExpect, chromium, type Page } from "playwright/test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from "vitest";
+// @ts-expect-error: a plain ES module without declarations
+import { build, serve } from "../build.mjs";
+
+// The first run of a context starts the engine cold (OPFS, the library's publish): room for it.
+const expect = baseExpect.configure({ timeout: 20_000 });
+
+let browser: Browser;
+let server: Server;
+let url: string;
+let outdir: string;
+let page: Page;
+
+beforeAll(async () => {
+  outdir = await mkdtemp(join(tmpdir(), "fsm-debugger-"));
+  await build({ outdir });
+  ({ server, url } = await serve(outdir));
+  browser = await chromium.launch();
+});
+
+afterAll(async () => {
+  await browser?.close();
+  server?.close();
+  await rm(outdir, { recursive: true, force: true });
+});
+
+let errors: string[] = [];
+beforeEach(async () => {
+  page = await (await browser.newContext()).newPage();
+  errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(url);
+});
+afterEach(async (ctx) => {
+  if (ctx.task.result?.state === "fail" && process.env.E2E_SHOTS) {
+    await page.screenshot({ path: `${process.env.E2E_SHOTS}/${ctx.task.name.slice(0, 40)}.png` });
+  }
+  await page.context().close();
+  if (errors.length) throw new Error(`page errors: ${errors.join("\n")}`);
+});
+
+const region = (name: string) => page.getByRole("region", { name, exact: true });
+const toolbar = () => region("Run control");
+const button = (name: string) => toolbar().getByRole("button", { name, exact: true });
+
+/** Opens a process definition and starts it, paused or not; resolves once the run is open. */
+async function start(process: string, paused: boolean) {
+  await expect(page.getByRole("option", { name: `${process} (definition)` })).toBeAttached();
+  await page.getByLabel("Target").selectOption({ label: `${process} (definition)` });
+  await expect(toolbar()).toContainText("no run yet");
+  await button(paused ? "Start paused" : "Start").click();
+  await expect(page).toHaveURL(/#run=/);
+  await expect(toolbar()).toContainText(/live|finished/);
+}
+
+describe("the debugger", () => {
+  it("opens a definition without a run, its chart and no history; Start paused opens the run paused", async () => {
+    await start("Steps", true);
+    await expect(toolbar()).toContainText("live, paused");
+    await expect(region("Held events")).toContainText("go");
+    await expect(region("Data")).toContainText("Steps / Main / Prep");
+    await expect(region("State chart").locator("[data-process='Steps']")).toBeVisible();
+    await expect(region("Timeline").locator("[data-visit][data-state='Prep']")).toBeAttached();
+  });
+
+  it("drives Run control at the live edge, moves the cursor behind it, and goes live again", async () => {
+    await start("Steps", true);
+    await button("Step into").click();
+    await expect(region("Data")).toContainText("Steps / Main / Inner / A");
+    // the event log: back to the first step
+    await page.getByRole("tab", { name: "Event log" }).click();
+    await region("History")
+      .getByRole("button", { name: /^Go to step/ })
+      .first()
+      .click();
+    await expect(toolbar()).toContainText("behind the live edge");
+    await expect(region("Data")).toContainText("Steps / Main / Prep");
+    // behind the edge a step moves the cursor only
+    await button("Step into").click();
+    await expect(region("Data")).toContainText("Inner / A");
+    await expect(toolbar()).toContainText("behind the live edge");
+    await button("Back").click();
+    await expect(region("Data")).toContainText("Main / Prep");
+    // Continue goes live; Continue again runs the run to its end
+    await button("Continue").click();
+    await expect(toolbar()).toContainText("live, paused");
+    await button("Continue").click();
+    await expect(toolbar()).toContainText("finished: read-only");
+  });
+
+  it("stops at a breakpoint, shows watches, and evaluates the console", async () => {
+    await start("Steps", true);
+    const bps = region("Breakpoints");
+    await bps.getByLabel("Kind").selectOption("state");
+    await bps.getByLabel("Target").fill("B");
+    await bps.getByRole("button", { name: "Add" }).click();
+    await expect(bps).toContainText("state B");
+    const watches = region("Watches");
+    await watches.getByLabel("Expression").fill("state");
+    await watches.getByRole("button", { name: "Add" }).click();
+    await expect(watches).toContainText('"Prep"');
+    await button("Continue").click();
+    await expect(toolbar()).toContainText("stopped: breakpoint");
+    await expect(watches).toContainText('"B"');
+    const query = region("Query console");
+    await query.getByLabel("Expression").fill("size(path)");
+    await query.getByRole("button", { name: "Run" }).click();
+    await expect(query).toContainText("root: 4");
+  });
+
+  it("opens finished runs read-only, after a reload too", async () => {
+    await start("Steps", false);
+    await expect(toolbar()).toContainText("finished: read-only");
+    await page.reload();
+    await expect(toolbar()).toContainText("finished: read-only");
+    await expect(button("Pause")).toBeDisabled();
+    await expect(region("Breakpoints").getByRole("button", { name: "Add" })).toBeDisabled();
+    await expect(region("Held events").getByRole("button", { name: "Force" })).toBeDisabled();
+    // the commands still move the cursor
+    await button("Back").click();
+    await expect(toolbar()).toContainText("finished: read-only, at");
+  });
+
+  it("shows a run at scale as a grouped run tree that expands a page at a time", async () => {
+    await start("Batch", false);
+    const tree = region("Run tree");
+    await expect(tree).toContainText(/Item ×120: 120 done/, { timeout: 60_000 });
+    const group = tree.locator("[data-group]");
+    await group.getByRole("button", { name: "Expand" }).click();
+    await expect(tree.locator("[data-group] [data-instance]")).toHaveCount(100);
+    await tree.getByRole("button", { name: "Next members" }).click();
+    await expect(tree.locator("[data-group] [data-instance]")).toHaveCount(20);
+    await group.getByRole("button", { name: "Collapse" }).first().click();
+    await expect(tree.locator("[data-group] [data-instance]")).toHaveCount(0);
+    // the timeline (a window of the last entries) sums the items' tracks up per group
+    await expect(region("Timeline").getByRole("list", { name: "Grouped tracks" })).toContainText(
+      /Item ×\d+ in Spread/,
+    );
+    await expect(region("Timeline").locator("[data-track^='root.']")).toHaveCount(0);
+  });
+
+  it("places each panel in a tab of its own, all following the picked state", async () => {
+    await start("Batch", false);
+    await page.getByLabel("Layout").selectOption("tabs");
+    await expect(page).toHaveURL(/layout=tabs/);
+    await page.getByRole("tab", { name: "Run tree" }).click();
+    const tree = region("Run tree");
+    await expect(tree).toContainText(/Item ×120/, { timeout: 60_000 });
+    await tree.getByRole("button", { name: "Expand" }).click();
+    await tree.getByRole("button", { name: /^root\.7 / }).click();
+    await page.getByRole("tab", { name: "Data", exact: true }).click();
+    await expect(region("Data")).toContainText("root.7 (Item)");
+    await page.getByRole("tab", { name: "State chart" }).click();
+    await expect(region("State chart").locator("[data-process='Item']")).toBeVisible();
+  });
+});
