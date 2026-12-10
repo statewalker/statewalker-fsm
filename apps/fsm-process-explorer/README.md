@@ -1,0 +1,39 @@
+# FSM process explorer (private app)
+
+People browse the process library, start processes from forms generated from their parameter
+schemas, see the runs with their status and open requests, and answer them in a browser
+([statewalker-root#667](https://github.com/statewalker/statewalker-root/issues/667)). Not
+published.
+
+- **The engine runs in a page Worker** (`src/engine.worker.ts`, the browser host of
+  statewalker-root#665): OPFS run store, page-lifetime clock, one Web Lock per run taken before a
+  run starts, history and state views, the engine API and the explorer (`createExplorer`). The
+  sample library (`processes/`) is built at build time into `library.json` and published at start.
+- **The page** (`src/main.tsx`) renders `Explorer` from `@statewalker/fsm-process.view.react`:
+  the explorer's surfaces over one MessagePort (`{ "fsm-process": "explorer" }`), and each run's
+  state views and file transfers over another (`connectViews`). It reuses `fsm-viewer` and
+  `fsm-charts` through the graph view.
+
+## Run it
+
+```sh
+pnpm dev            # builds into dist/ and serves it on http://localhost:5173
+pnpm build          # minified build into dist/
+pnpm test:e2e       # builds into a temporary folder and drives it in Chromium (Playwright)
+```
+
+`build.mjs` bundles with esbuild, reading every workspace and statewalker-shared package from its
+sources (the `source` export condition); fsm-viewer's workspace dependencies come from their
+`dist` (`pnpm --filter "@statewalker/fsm-viewer..." run build`). Locally the end-to-end tests need
+Playwright's Chromium (`pnpm exec playwright install chromium`). CI runs them in
+`.github/workflows/explorer-e2e.yml`.
+
+## End-to-end tests
+
+`test/e2e.test.ts`, each test in its own browser context (its own OPFS): the library and a Start
+form (a required parameter refused, then an enum and a boolean); requests of every kind (questions
+with a choice, a files request refusing a type it does not accept and uploading one it does, a
+sandboxed preview of a file the run shows, an approval); a decline with a reason; the graph view
+with the active state; runs kept across a reload.
+
+The sample processes' code imports only `import type` from the engine, as process code must.

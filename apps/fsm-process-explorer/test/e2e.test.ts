@@ -1,0 +1,166 @@
+// End-to-end: the built explorer in Chromium, its engine in a Worker on OPFS (a local engine, no
+// server). Each test has its own browser context, so its own OPFS.
+
+import { mkdtemp, rm } from "node:fs/promises";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Browser, chromium, expect, type Page } from "playwright/test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from "vitest";
+// @ts-expect-error: a plain ES module without declarations
+import { build, serve } from "../build.mjs";
+
+let browser: Browser;
+let server: Server;
+let url: string;
+let outdir: string;
+let page: Page;
+
+beforeAll(async () => {
+  outdir = await mkdtemp(join(tmpdir(), "fsm-explorer-"));
+  await build({ outdir });
+  ({ server, url } = await serve(outdir));
+  browser = await chromium.launch();
+});
+
+afterAll(async () => {
+  await browser?.close();
+  server?.close();
+  await rm(outdir, { recursive: true, force: true });
+});
+
+let errors: string[] = [];
+beforeEach(async () => {
+  page = await (await browser.newContext()).newPage();
+  errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(url);
+});
+afterEach(async () => {
+  await page.context().close();
+  if (errors.length) throw new Error(`page errors: ${errors.join("\n")}`);
+});
+
+const library = () => page.getByRole("complementary", { name: "Library" });
+const runs = () => page.getByRole("region", { name: "Runs" });
+const run = () => page.getByRole("main", { name: "Run" });
+const requests = () => run().getByRole("region", { name: "Requests" });
+
+async function startExpense(employee = "Ada") {
+  await library().getByRole("button", { name: "Start Expense" }).click();
+  await library()
+    .getByLabel(/Employee/)
+    .fill(employee);
+  await library().getByRole("radio", { name: "USD" }).check();
+  await library().getByRole("checkbox", { name: "Urgent" }).check();
+  await library().getByRole("button", { name: "Start", exact: true }).click();
+  await expect(run().getByTestId("run-status")).toHaveText("running");
+}
+
+describe("the explorer", () => {
+  it("lists the library and starts a process from a form generated from its parameter schema", async () => {
+    await expect(library().getByText("Claim an expense", { exact: false })).toBeVisible();
+    await expect(library().getByRole("button", { name: "Start Hello" })).toBeVisible();
+    // an empty required parameter is refused
+    await library().getByRole("button", { name: "Start Expense" }).click();
+    await library().getByRole("button", { name: "Start", exact: true }).click();
+    await expect(
+      library().getByRole("alert").or(library().locator(".sw-tone-error")),
+    ).toContainText(/Employee/i);
+    await startExpense();
+    // the runs list shows it with its open request
+    const row = runs().locator("tr.fsm-run");
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("running");
+    await expect(row).toContainText("Describe the expense");
+  });
+
+  it("answers requests of every kind: questions, files, approval, with a file preview", async () => {
+    await startExpense();
+    const process = run().getByRole("tabpanel", { name: "Process" });
+    await expect(process.getByLabel("Active states")).toContainText("Describe");
+
+    // questions: text, number, choice
+    await requests().getByLabel(/Title/).fill("Train to Basel");
+    await requests()
+      .getByLabel(/Amount/)
+      .fill("42.5");
+    await requests().getByRole("radio", { name: "travel" }).check();
+    await requests().getByRole("button", { name: "Submit" }).click();
+    await expect(process.getByLabel("Active states")).toContainText("Attach");
+
+    // files: a type the request does not accept is refused before anything is sent
+    let chooser = page.waitForEvent("filechooser");
+    await requests()
+      .getByRole("button", { name: /^Upload/ })
+      .click();
+    await (await chooser).setFiles({
+      name: "tool.exe",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from("MZ"),
+    });
+    await expect(requests().getByRole("status")).toContainText("not accepted");
+    // an accepted one is uploaded over the Worker's transfer streams and submitted
+    chooser = page.waitForEvent("filechooser");
+    await requests()
+      .getByRole("button", { name: /^Upload/ })
+      .click();
+    await (await chooser).setFiles({
+      name: "receipt.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Basel 42.50"),
+    });
+    await expect(requests().getByRole("status")).toContainText("done");
+    await requests().getByRole("button", { name: "Submit" }).click();
+    await expect(process.getByLabel("Active states")).toContainText("Approve");
+
+    // the summary the run shows opens in a sandboxed preview
+    await requests().getByRole("button", { name: "Open" }).click();
+    const preview = requests().getByRole("dialog", { name: /summary\.md/ });
+    await expect(preview).toBeVisible();
+    const frame = preview.locator("iframe");
+    await expect(frame).toHaveAttribute("sandbox", "");
+    await expect(page.frameLocator(".sw-preview iframe").locator("h1")).toHaveText(
+      "Train to Basel",
+    );
+    await expect(preview.getByRole("link", { name: "Download" })).toHaveAttribute(
+      "download",
+      "summary.md",
+    );
+    await preview.getByRole("button", { name: "Close" }).click();
+
+    // approval
+    await requests().getByRole("radio", { name: "approve" }).check();
+    await requests().getByRole("button", { name: "Submit" }).click();
+    await expect(run().getByTestId("run-status")).toHaveText("completed");
+    await expect(runs().locator("tr.fsm-run")).toContainText("completed");
+  });
+
+  it("declines a request with a reason", async () => {
+    await startExpense("Bob");
+    await requests()
+      .getByLabel(/Reason/)
+      .fill("Not mine");
+    await requests().getByRole("button", { name: "Decline" }).click();
+    await expect(run().getByTestId("run-status")).toHaveText("completed");
+  });
+
+  it("shows a run in the graph view, its active state highlighted", async () => {
+    await startExpense();
+    await run().getByRole("tab", { name: "Graph" }).click();
+    const graph = run().getByRole("tabpanel", { name: "Graph" });
+    await expect(graph.locator("svg").first()).toBeVisible();
+    await expect(graph.locator("[data-path]")).toHaveAttribute("data-path", "Expense/Describe");
+    await expect(
+      graph.locator(".state--active").filter({ hasText: "Describe" }).first(),
+    ).toBeVisible();
+  });
+
+  it("keeps its runs across a reload (OPFS)", async () => {
+    await startExpense();
+    await run().getByRole("button", { name: "Cancel the run" }).click();
+    await expect(run().getByTestId("run-status")).toHaveText("cancelled");
+    await page.reload();
+    await expect(runs().locator("tr.fsm-run")).toContainText("cancelled");
+  });
+});
