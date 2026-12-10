@@ -129,6 +129,8 @@ stored bytes on their own and are not read.
 | Log chunks | `history/log.ts` | `HistoryLog`, `listChunks`, `cutChunk` |
 | Run URIs and file references | `core/run-uri.ts` | `parseRunUri`, `formatRunUri`, `runUriPath`, `dataUri`, `inputsUri`, `fileNameOf`, `fileReference` |
 | History stamps | `core/stamps.ts` | `createStamper`, `isStamp`, `stampTime` |
+| Process library layout | `core/library-layout.ts` | `/bundles/<hash>/…`, `/index/processes/<name>.json`: `writeBundle`, `readBundleFiles`, `readBundleName`, `isPublished`, `indexBundle`, `readLibraryEntry`, `listLibraryEntries`, `isDefinitionHash`, `isProcessName` |
+| Process source folder | `definitions/source-layout.ts` | `process.json`, `process.fsm.json` and the definition folders of a library's process folder: `SOURCE_FILES`, `SOURCE_FOLDERS`, `folderOf`, `isDefinitionFile`, `isInCodeFolder`, `promptFile`/`promptOf`, `surfaceStateOf`, `sourcePath` |
 
 ## The process format
 
