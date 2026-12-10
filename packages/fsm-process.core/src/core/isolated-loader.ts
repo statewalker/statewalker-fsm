@@ -1,0 +1,400 @@
+// The process loader that runs process code in workers and stops a call that exceeds its step
+// budget (statewalker-fsm#115): worker threads on Node (node/worker-threads.ts), Web Workers in
+// the browser (adapters/browser/web-workers.ts). The runtime gives the workers; this module owns
+// the pool, the call protocol and the budget.
+//
+// Each bundle gets a pool of workers, each running the shim (isolate.ts) over the bundle's module.
+// A worker runs one call at a time, so what it uses during the call is the call's own:
+//   - the wall budget is a timer from the call's start to its result;
+//   - the CPU budget is the worker thread's CPU time since the call's start, sampled every few
+//     milliseconds (only where the runtime measures it: `IsolateRuntime.cpuMs`); time the call
+//     awaits the engine (its context's files, shared data) or a timer uses no CPU;
+//   - a call that exceeds either is stopped by terminating its worker, and rejects with a
+//     `StepBudgetError`; the pool starts another worker for the next call.
+// Loading a bundle in a worker runs its module's top-level code: under the same budget.
+//
+// The call protocol between the engine and a worker (messages, structured-cloned):
+//   engine → worker  { t: "load", shim, process }            the shim's text and the module's
+//                    { t: "call", id, method, args, hosts }  hosts: arg index → function names
+//                    { t: "host-result", hid, value?, error? }
+//   worker → engine  { t: "loaded", error? }
+//                    { t: "result", id, value?, error? }
+//                    { t: "host", id, hid, arg, name, args } a call of a host function argument
+// An error crosses as data (`{ name, message, ...own properties }`) and is thrown again.
+import { bundleFiles, loadBundle, type ProcessBundle } from "../definitions/index.ts";
+import type { BundleSource } from "./adapters.ts";
+import { type StepBudget, StepBudgetError, stepBudgetOf } from "./budgets.ts";
+import { type Description, type Entrypoint, moduleOf, shimSource } from "./isolate.ts";
+import type { LoadedProcess, ProcessLoader } from "./ports.ts";
+
+/** One worker of a runtime, running {@link isolateWorkerSource}. */
+export type IsolateWorker = {
+  post(message: unknown): void;
+  onMessage(handler: (message: unknown) => void): void;
+  /** The worker failed or exited on its own. */
+  onError(handler: (error: unknown) => void): void;
+  terminate(): unknown;
+};
+
+/** What a runtime gives the loader: its workers and, where it can, their CPU time. */
+export type IsolateRuntime = {
+  /** The runtime's name, in errors ("the browser"). */
+  name: string;
+  /** A new worker. */
+  spawn(): IsolateWorker;
+  /** The CPU milliseconds `worker` used so far; absent where the runtime cannot measure it. */
+  cpuMs?(worker: IsolateWorker): Promise<number>;
+};
+
+export type IsolatedLoaderOptions = {
+  /** Where the bundles are, by definition hash: built bundles or their stored files. */
+  source: BundleSource;
+  /**
+   * The step budget of every call; what it leaves out is DEFAULT_STEP_BUDGET's. A CPU budget on a
+   * runtime that cannot measure CPU time throws a `StepBudgetUnsupportedError`.
+   */
+  budget?: StepBudget;
+  /** Workers per bundle, each running one call at a time (default 4). */
+  poolSize?: number;
+};
+
+/** A process loader over workers; `close()` terminates them. */
+export type IsolatedLoader = ProcessLoader & {
+  readonly budget: StepBudget;
+  close(): Promise<void>;
+};
+
+/** How often a call's CPU time is sampled, in milliseconds. */
+const CPU_SAMPLE_MS = 5;
+
+/**
+ * The script a worker runs, after the runtime's `prelude`, which defines `post(message)`,
+ * `listen(handler)` (each message's data) and `urlOf(code)` (an importable URL of module text).
+ */
+export function isolateWorkerSource(prelude: string): string {
+  return `${prelude}
+let entry;
+const hosts = new Map();
+let nextHost = 0;
+const errorData = (e) => {
+  if (!(e instanceof Error)) return { name: "Error", message: String(e) };
+  const out = { name: e.name, message: e.message };
+  for (const [k, v] of Object.entries(e)) {
+    try { out[k] = structuredClone(v); } catch {}
+  }
+  return out;
+};
+const toError = ({ name, message, ...props }) => Object.assign(new Error(message), { name }, props);
+const hostOf = (id, arg, names) =>
+  Object.fromEntries(names.map((name) => [name, (...args) => new Promise((resolve, reject) => {
+    const hid = ++nextHost;
+    hosts.set(hid, { resolve, reject });
+    post({ t: "host", id, hid, arg, name, args });
+  })]));
+listen(async (m) => {
+  if (m.t === "host-result") {
+    const h = hosts.get(m.hid);
+    hosts.delete(m.hid);
+    if (h) m.error ? h.reject(toError(m.error)) : h.resolve(m.value);
+  } else if (m.t === "load") {
+    try {
+      const shim = m.shim.replace('"%PROCESS%"', JSON.stringify(urlOf(m.process)));
+      const mod = await import(urlOf(shim));
+      entry = new mod.default();
+      post({ t: "loaded" });
+    } catch (e) {
+      post({ t: "loaded", error: errorData(e) });
+    }
+  } else if (m.t === "call") {
+    const args = [...m.args];
+    for (const [i, names] of Object.entries(m.hosts)) args[i] = hostOf(m.id, Number(i), names);
+    try {
+      post({ t: "result", id: m.id, value: await entry[m.method](...args) });
+    } catch (e) {
+      post({ t: "result", id: m.id, error: errorData(e) });
+    }
+  }
+});
+`;
+}
+
+/** The shim as a worker loads it: the bundle's module is `"%PROCESS%"`, replaced by its URL. */
+const WORKER_SHIM = shimSource(
+  ['import * as mod from "%PROCESS%";', "class WorkerEntrypoint {}"].join("\n"),
+);
+
+type Message = Record<string, unknown> & { t: string };
+
+const toError = (data: Record<string, unknown>) => {
+  const { name, message, ...props } = data;
+  return Object.assign(new Error(String(message)), { name: String(name) }, props);
+};
+
+const errorData = (error: unknown): Record<string, unknown> => {
+  if (!(error instanceof Error)) return { name: "Error", message: String(error) };
+  const out: Record<string, unknown> = { name: error.name, message: error.message };
+  for (const [key, value] of Object.entries(error)) {
+    try {
+      out[key] = structuredClone(value);
+    } catch {
+      // Not cloneable: left out.
+    }
+  }
+  return out;
+};
+
+/** An object whose every property is a function: a host the worker calls back. */
+const isHost = (value: unknown): value is Record<string, (...args: unknown[]) => unknown> =>
+  typeof value === "object" &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.keys(value).length > 0 &&
+  Object.values(value).every((v) => typeof v === "function");
+
+/** One worker of a pool, loaded with its bundle, running one call at a time. */
+class PooledWorker {
+  private readonly worker: IsolateWorker;
+  private nextId = 0;
+  private current?: {
+    id: number;
+    hosts: Record<number, Record<string, (...args: unknown[]) => unknown>>;
+    settle(error: unknown, value?: unknown): void;
+  };
+  private loading?: (error?: Record<string, unknown>) => void;
+  alive = true;
+
+  constructor(
+    private readonly runtime: IsolateRuntime,
+    private readonly budget: StepBudget,
+  ) {
+    this.worker = runtime.spawn();
+    this.worker.onMessage((m) => this.receive(m as Message));
+    this.worker.onError((error) => this.died(error));
+  }
+
+  /** Loads the shim over the bundle's module, under the budget's wall time. */
+  load(process: string): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const timer = this.budget.wallMs
+        ? setTimeout(() => {
+            this.kill();
+            reject(new StepBudgetError("wall", this.budget.wallMs as number));
+          }, this.budget.wallMs)
+        : undefined;
+      this.loading = (error) => {
+        clearTimeout(timer);
+        this.loading = undefined;
+        error ? reject(toError(error)) : resolve();
+      };
+      this.worker.post({ t: "load", shim: WORKER_SHIM, process });
+    });
+  }
+
+  /** Calls the entrypoint's `method`; a budget exceeded terminates the worker. */
+  async call(method: string, args: unknown[]): Promise<unknown> {
+    const { wallMs, cpuMs } = this.budget;
+    const measure = cpuMs && this.runtime.cpuMs ? this.runtime.cpuMs : undefined;
+    const base = measure ? await measure(this.worker) : 0;
+    const id = ++this.nextId;
+    const hosts: Record<number, Record<string, (...args: unknown[]) => unknown>> = {};
+    const names: Record<number, string[]> = {};
+    const sent = args.map((arg, i) => {
+      if (!isHost(arg)) return arg;
+      hosts[i] = arg;
+      names[i] = Object.keys(arg);
+      return null;
+    });
+    return new Promise((resolve, reject) => {
+      let wall: ReturnType<typeof setTimeout> | undefined;
+      let sample: ReturnType<typeof setTimeout> | undefined;
+      const stop = (error: StepBudgetError) => {
+        if (this.current?.id !== id) return;
+        this.kill();
+        this.current.settle(error);
+      };
+      this.current = {
+        id,
+        hosts,
+        settle: (error, value) => {
+          clearTimeout(wall);
+          clearTimeout(sample);
+          this.current = undefined;
+          error ? reject(error) : resolve(value);
+        },
+      };
+      if (wallMs) wall = setTimeout(() => stop(new StepBudgetError("wall", wallMs)), wallMs);
+      if (measure && cpuMs) {
+        const tick = () => {
+          sample = setTimeout(async () => {
+            if (this.current?.id !== id) return;
+            const used = (await measure(this.worker).catch(() => base)) - base;
+            if (used > cpuMs) stop(new StepBudgetError("cpu", cpuMs));
+            else tick();
+          }, CPU_SAMPLE_MS);
+        };
+        tick();
+      }
+      this.worker.post({ t: "call", id, method, args: sent, hosts: names });
+    });
+  }
+
+  private receive(m: Message) {
+    if (m.t === "loaded") return this.loading?.(m.error as Record<string, unknown> | undefined);
+    const current = this.current;
+    if (!current || m.id !== current.id) return;
+    if (m.t === "result") {
+      return current.settle(
+        m.error ? toError(m.error as Record<string, unknown>) : undefined,
+        m.value,
+      );
+    }
+    if (m.t === "host") {
+      const fn = current.hosts[m.arg as number]?.[m.name as string];
+      Promise.resolve()
+        .then(() => {
+          if (!fn) throw new Error(`unknown host call ${String(m.name)}`);
+          return fn(...(m.args as unknown[]));
+        })
+        .then(
+          (value) => this.alive && this.worker.post({ t: "host-result", hid: m.hid, value }),
+          (error) =>
+            this.alive &&
+            this.worker.post({ t: "host-result", hid: m.hid, error: errorData(error) }),
+        );
+    }
+  }
+
+  private died(error: unknown) {
+    if (!this.alive) return;
+    this.alive = false;
+    const failure = error instanceof Error ? error : new Error(`the worker failed: ${error}`);
+    this.loading?.(errorData(failure));
+    this.current?.settle(failure);
+  }
+
+  kill() {
+    if (!this.alive) return;
+    this.alive = false;
+    void Promise.resolve(this.worker.terminate()).catch(() => {});
+  }
+}
+
+/** The workers of one bundle: at most `size`, each lent to one call at a time. */
+class Pool {
+  private readonly idle: PooledWorker[] = [];
+  private readonly all = new Set<PooledWorker>();
+  private readonly waiting: Array<() => void> = [];
+
+  constructor(
+    private readonly runtime: IsolateRuntime,
+    private readonly budget: StepBudget,
+    private readonly process: string,
+    private readonly size: number,
+  ) {}
+
+  private async acquire(): Promise<PooledWorker> {
+    for (;;) {
+      const idle = this.idle.pop();
+      if (idle?.alive) return idle;
+      if (idle) continue;
+      if (this.all.size < this.size) {
+        const worker = new PooledWorker(this.runtime, this.budget);
+        this.all.add(worker);
+        try {
+          await worker.load(this.process);
+          return worker;
+        } catch (error) {
+          this.discard(worker);
+          throw error;
+        }
+      }
+      await new Promise<void>((resolve) => this.waiting.push(resolve));
+    }
+  }
+
+  private release(worker: PooledWorker) {
+    if (!worker.alive) this.discard(worker);
+    else this.idle.push(worker);
+    this.waiting.shift()?.();
+  }
+
+  private discard(worker: PooledWorker) {
+    worker.kill();
+    this.all.delete(worker);
+    this.waiting.shift()?.();
+  }
+
+  async call(method: string, args: unknown[]): Promise<unknown> {
+    const worker = await this.acquire();
+    try {
+      return await worker.call(method, args);
+    } finally {
+      this.release(worker);
+    }
+  }
+
+  close() {
+    for (const worker of this.all) worker.kill();
+    this.all.clear();
+    this.idle.length = 0;
+  }
+}
+
+/** The bundle a source holds for `hash`, checked (`loadBundle`: known format, chart, hash). */
+export async function readBundle(source: BundleSource, hash: string): Promise<ProcessBundle> {
+  const found = await source(hash);
+  if (!found) throw new Error(`no process bundle ${hash}`);
+  const files =
+    "manifest" in found && typeof found.manifest === "object"
+      ? bundleFiles(found as ProcessBundle)
+      : (found as Record<string, string>);
+  return loadBundle(files, { hash });
+}
+
+/**
+ * A process loader whose code runs in `runtime`'s workers, each call within the step budget
+ * (`options.budget`). Loaded processes are cached by hash.
+ */
+export function isolatedLoader(
+  runtime: IsolateRuntime,
+  options: IsolatedLoaderOptions,
+): IsolatedLoader {
+  const budget = stepBudgetOf(
+    options.budget,
+    { wall: true, cpu: runtime.cpuMs !== undefined },
+    runtime.name,
+  );
+  const size = options.poolSize ?? 4;
+  const pools = new Set<Pool>();
+  const cache = new Map<string, Promise<LoadedProcess>>();
+  const load = async (hash: string): Promise<LoadedProcess> => {
+    const bundle = await readBundle(options.source, hash);
+    const pool = new Pool(runtime, budget, bundle.module, size);
+    pools.add(pool);
+    const entry = new Proxy({} as Entrypoint, {
+      get:
+        (_, method: string) =>
+        (...args: unknown[]) =>
+          pool.call(method, args),
+    });
+    const description = (await entry.describe()) as Description;
+    return { bundle, module: moduleOf(entry, description) };
+  };
+  return {
+    budget,
+    load(hash) {
+      let loaded = cache.get(hash);
+      if (!loaded) {
+        loaded = load(hash);
+        loaded.catch(() => cache.delete(hash));
+        cache.set(hash, loaded);
+      }
+      return loaded;
+    },
+    async close() {
+      for (const pool of pools) pool.close();
+      pools.clear();
+      cache.clear();
+    },
+  };
+}

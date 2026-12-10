@@ -1,7 +1,7 @@
 // The conformance entry (`@statewalker/fsm-process.core/conformance`): engine scenarios a host
 // runs on its runtime with its own test runner. Runner-neutral: a scenario throws on failure and
 // imports no test framework.
-import type { ProcessLoader, RunStore } from "../core/index.ts";
+import type { ProcessLoader, RunStore, StepBudget } from "../core/index.ts";
 import {
   type Bundler,
   buildLibrary,
@@ -13,6 +13,7 @@ import { agentScenarios } from "./agent-scenarios.ts";
 import { alternativeScenarios } from "./alternative-scenarios.ts";
 import { apiScenarios } from "./api-scenarios.ts";
 import { breakpointScenarios } from "./breakpoint-scenarios.ts";
+import { budgetScenarios } from "./budget-scenarios.ts";
 import { changeScenarios } from "./change-scenarios.ts";
 import { checkpointScenarios } from "./checkpoint-scenarios.ts";
 import { continuationScenarios } from "./continuation-scenarios.ts";
@@ -92,6 +93,12 @@ export type ScenarioHost = {
    */
   loader?(bundles: Map<string, ProcessBundle>): ProcessLoader;
   /**
+   * The host's isolating loader over the scenario's bundles, enforcing `budget` (statewalker-fsm
+   * #115): it throws `StepBudgetUnsupportedError` for a resource its runtime cannot measure (the
+   * browser measures no CPU time). The budget scenarios fail without it.
+   */
+  budgetLoader?(bundles: Map<string, ProcessBundle>, budget: StepBudget): ProcessLoader;
+  /**
    * Checks an A2UI frame of the scenarios' connections (`in`: to a client, `out`: from it), e.g.
    * against @a2ui/web_core's schemas; returns why it is wrong, or undefined. Optional.
    */
@@ -166,6 +173,7 @@ export const scenarios: Scenario[] = [
   ...timerScenarios,
   ...triggerScenarios,
   ...exitScenarios,
+  ...budgetScenarios,
   ...agentScenarios,
   ...filesScenarios,
   ...apiScenarios,
