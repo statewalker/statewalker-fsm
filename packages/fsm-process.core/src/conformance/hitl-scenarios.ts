@@ -228,7 +228,11 @@ function envelopeLibrary(): Record<string, string> {
 export const hitlScenarios: Scenario[] = [
   {
     name: "hitl: what a handler's ctx.form and ctx.action return is what the engine records",
-    replay: true,
+    replay: false,
+    // Not in the replay mode: its handler copies what ctx.form returns into a variable, and on
+    // workerd the deadline the isolate returns when the form opens may differ from the recorded
+    // one by the call's own time (the drift this scenario allows), so the variable depends on
+    // whether the form opened in that reload.
     async run(host) {
       const s = await setup(host, envelopeLibrary());
       const run = await s.engine.start({
