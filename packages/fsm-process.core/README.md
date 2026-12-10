@@ -14,7 +14,7 @@ restore at any stamp and resume, sub-processes and shared data, and asking peopl
 | Entry | Holds | Runs on |
 |---|---|---|
 | `@statewalker/fsm-process.core` | the portable engine, its portable adapters and the browser's (OPFS run store, MessagePort views) | every runtime, no `node:` imports |
-| `@statewalker/fsm-process.core/node` | `nodeBundler()` (native esbuild), `readLibrary(dir)` | Node |
+| `@statewalker/fsm-process.core/node` | `nodeBundler()` (native esbuild), `readLibrary(dir)`, `nodeRunStore(dir)` (Node FilesApi with `append`), `leaseRunLock(store)` (the clock is the main entry's `systemClock()`) | Node |
 | `@statewalker/fsm-process.core/conformance` | `scenarios` (engine scenarios) and one port suite per port | every runtime; no test framework |
 
 A host runs the conformance suite with its own runner, passing its ports:
@@ -23,8 +23,33 @@ A host runs the conformance suite with its own runner, passing its ports:
 import { scenarios } from "@statewalker/fsm-process.core/conformance";
 for (const s of scenarios) test(s.name, () => s.run({ bundler, runStore: () => myRunStore() }));
 // optional: checkFrame(direction, frame) checks the A2UI frames of the hitl scenarios (web_core)
-// and each adapter against its port's suite: clockSuite, accessPolicySuite, processLoaderSuite, runStoreSuite
+// and each adapter against its port's suite: clockSuite, accessPolicySuite, processLoaderSuite,
+// runStoreSuite, runLockSuite
 ```
+
+## Run lock
+
+The optional `RunLock` port decides which host advances a run: `acquire(run)` gives a `RunLease`
+(`held`, `onLost`, `release`), or undefined while another host holds it. A locked run may be read
+by anyone, never advanced by another host. On Node, `leaseRunLock(store, { ttl })` keeps one lease
+file per run, `<store>/locks/<run>.lease`:
+
+```json
+{"version":1,"run":"r1","holder":"<uuid of the lock>","pid":123,"host":"<hostname>","ttl":30000,"acquiredAt":0,"expiresAt":0}
+```
+
+- Taken by writing the lease whole to a temporary file and linking it into place (`link` fails when
+  a lease exists, and no host ever reads a half-written one).
+- Renewed every `ttl / 3` (default ttl 30 s) by a temporary file renamed over the lease, only while
+  it is still ours and more than `ttl / 4` from its expiry; past that margin its holder has lost it
+  (`onLost`) and stops advancing the run.
+- Taken over by another host only after `expiresAt`: the expired file is renamed to a unique
+  tombstone first (one rename wins); if the renamed file is not the lease judged expired, it is
+  linked back and the takeover gives up (if something is there already, the tombstone stays). A
+  tombstone younger than `ttl` means a takeover is under way: a host that just created the lease
+  gives it up again. A file that is not a lease counts as held until `ttl` after its last change.
+- `lease.held` is bounded by time: it reads false from `ttl / 4` before expiry, even when the
+  renewal timer is late.
 
 ## Modules
 

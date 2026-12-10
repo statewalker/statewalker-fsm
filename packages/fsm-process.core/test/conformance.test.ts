@@ -5,11 +5,10 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
-import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Scenario, scenarios } from "../src/conformance/index.ts";
 import { filesRunStore } from "../src/core/index.ts";
-import { nodeBundler } from "../src/node/index.ts";
+import { nodeBundler, nodeRunStore } from "../src/node/index.ts";
 import { frameProblem } from "./hitl/support.ts";
 
 describe("conformance suite", () => {
@@ -54,7 +53,7 @@ async function historyStamps(runDir: string): Promise<string[]> {
   return stamps.sort();
 }
 
-describe("conformance suite on Node, run repositories checked by native git", () => {
+describe("conformance suite on the Node adapters, run repositories checked by native git", () => {
   const roots: string[] = [];
   afterEach(async () => {
     for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
@@ -68,7 +67,7 @@ describe("conformance suite on Node, run repositories checked by native git", ()
         runStore: async () => {
           const root = await mkdtemp(join(tmpdir(), "fsm-conformance-"));
           roots.push(root);
-          return filesRunStore(new NodeFilesApi({ rootDir: root }));
+          return nodeRunStore(root);
         },
       });
       let checked = 0;

@@ -72,6 +72,27 @@ export type RunStore = {
   append?(path: string, bytes: Uint8Array): Promise<void>;
 };
 
+/** A run's lease, held by one host: while it holds it, only that host advances the run. */
+export type RunLease = {
+  readonly run: string;
+  /** False once the lease is released or lost (it expired and may be taken over): stop advancing. */
+  readonly held: boolean;
+  /** Called once if the lease is lost while held (not on release); returns an unsubscribe. */
+  onLost(handler: () => void): () => void;
+  /** Gives the lease up; another host may take the run at once. */
+  release(): Promise<void>;
+};
+
+/**
+ * Who may advance a run: a lease per run (a renewed lease file on Node, a Web Lock in the browser,
+ * the run's Durable Object on workerd). A locked run may be read by anyone, never advanced by
+ * another host. Optional: a host that is the only one advancing its runs needs none.
+ */
+export type RunLock = {
+  /** Takes the run's lease; undefined while another holder has it. */
+  acquire(run: string): Promise<RunLease | undefined>;
+};
+
 /** The code of a process bundle: what its generated entry exports. */
 export type ProcessModule = {
   triggers: Record<string, Trigger>;

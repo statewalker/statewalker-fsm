@@ -1,0 +1,106 @@
+// The port suites of the conformance entry, run against the Node adapters of the `./node` entry.
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { runLockSuite, runStoreSuite } from "../../src/conformance/index.ts";
+import { abandonLease, leaseRunLock, nodeRunStore } from "../../src/node/index.ts";
+
+const roots: string[] = [];
+const tempDir = async () => {
+  const dir = await mkdtemp(join(tmpdir(), "fsm-node-"));
+  roots.push(dir);
+  return dir;
+};
+afterEach(async () => {
+  for (const dir of roots.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
+describe("run store port: nodeRunStore", () => {
+  for (const test of runStoreSuite.tests) {
+    it(test.name, async () => test.run({ runStore: nodeRunStore(await tempDir()) }));
+  }
+
+  it("has append, which writes through to the file on disk", async () => {
+    const dir = await tempDir();
+    const store = nodeRunStore(dir);
+    expect(store.append).toBeTypeOf("function");
+    await store.append?.("/runs/r1/log/a.jsonl", new TextEncoder().encode("x\n"));
+    await store.append?.("/runs/r1/log/a.jsonl", new TextEncoder().encode("y\n"));
+    expect(await readFile(join(dir, "runs/r1/log/a.jsonl"), "utf8")).toBe("x\ny\n");
+  });
+
+  it("refuses paths that leave its folder", async () => {
+    const store = nodeRunStore(await tempDir());
+    await expect(store.append?.("/../escape.txt", new Uint8Array())).rejects.toThrow();
+  });
+});
+
+describe("run lock port: leaseRunLock", () => {
+  const ttl = 60;
+  for (const test of runLockSuite.tests) {
+    it(test.name, async () => {
+      const dir = await tempDir();
+      await test.run({
+        ttl,
+        lock: () => leaseRunLock(nodeRunStore(dir), { ttl }),
+        abandon: async (lease) => abandonLease(lease),
+        wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      });
+    });
+  }
+});
+
+describe("leaseRunLock on disk", () => {
+  const ttl = 100;
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it("never shows a half-written lease: one being created is held, not expired", async () => {
+    const dir = await tempDir();
+    await mkdir(join(dir, "locks"), { recursive: true });
+    // What another host's create would leave visible between creating the file and writing it.
+    await writeFile(join(dir, "locks/r1.lease"), "");
+    const lock = leaseRunLock(nodeRunStore(dir), { ttl });
+    expect(await lock.acquire("r1")).toBeUndefined();
+    await sleep(ttl * 1.5);
+    const lease = await lock.acquire("r1");
+    expect(lease?.held).toBe(true);
+    await lease?.release();
+  });
+
+  it("writes the lease whole, with its ttl", async () => {
+    const dir = await tempDir();
+    const lease = await leaseRunLock(nodeRunStore(dir), { ttl }).acquire("r1");
+    const record = JSON.parse(await readFile(join(dir, "locks/r1.lease"), "utf8"));
+    expect(record).toMatchObject({ version: 1, run: "r1", ttl, pid: process.pid });
+    expect(record.expiresAt - record.acquiredAt).toBeGreaterThanOrEqual(ttl);
+    await lease?.release();
+    expect((await readdir(join(dir, "locks"))).length).toBe(0);
+  });
+
+  it("does not take a run while a takeover of it is under way (a fresh tombstone)", async () => {
+    const dir = await tempDir();
+    await mkdir(join(dir, "locks"), { recursive: true });
+    // Another host renamed the run's lease away and is putting it back, or taking it over.
+    await writeFile(join(dir, "locks/r1.lease.0000.expired"), "{}");
+    const lock = leaseRunLock(nodeRunStore(dir), { ttl });
+    expect(await lock.acquire("r1")).toBeUndefined();
+    expect(await readdir(join(dir, "locks"))).toEqual(["r1.lease.0000.expired"]);
+    await sleep(ttl * 1.5);
+    const lease = await lock.acquire("r1");
+    expect(lease?.held).toBe(true);
+    await lease?.release();
+  });
+
+  it("a lease past its expiry is not held, even before its renewal timer runs", async () => {
+    const dir = await tempDir();
+    const lease = await leaseRunLock(nodeRunStore(dir), { ttl }).acquire("r1");
+    let lost = 0;
+    lease?.onLost(() => lost++);
+    // Block the event loop past the expiry: the renewal timer cannot run.
+    const until = Date.now() + ttl * 1.2;
+    while (Date.now() < until) {}
+    expect(lease?.held).toBe(false);
+    expect(lost).toBe(1);
+  });
+});

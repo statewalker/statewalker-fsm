@@ -5,6 +5,15 @@ import { join, relative } from "node:path";
 import * as esbuild from "esbuild";
 import { type Bundler, esbuildBundler, type LibraryFiles } from "../definitions/index.ts";
 
+export {
+  abandonLease,
+  LEASE_VERSION,
+  type LeaseOptions,
+  type LeaseRecord,
+  leaseRunLock,
+} from "./lease.ts";
+export { nodeRunStore } from "./run-store.ts";
+
 /** The build's bundler on Node: native esbuild. */
 export function nodeBundler(): Bundler {
   return esbuildBundler(esbuild);
