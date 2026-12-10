@@ -358,8 +358,9 @@ export default {
       );
     }
     if (url.pathname === "/port" || url.pathname === "/scenario") {
-      const { test } = JSON.parse(body) as { test: string };
-      const stub = env.HARNESS.get(env.HARNESS.idFromName(test));
+      // One object per suite and test: a scenario run again in the replay mode gets fresh storage.
+      const { suite, test } = JSON.parse(body) as { suite: string; test: string };
+      const stub = env.HARNESS.get(env.HARNESS.idFromName(`${suite}:${test}`));
       return stub.fetch(new Request("http://harness/", { method: "POST", body }));
     }
     return new Response("not found", { status: 404 });
