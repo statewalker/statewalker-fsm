@@ -51,6 +51,41 @@ export function manualClock(start = 0): ManualClock {
 }
 
 /**
+ * The real-time clock: `Date.now()` and one `setTimeout` alarm. It wakes the engine only while the
+ * process (a page, a Worker, a Node process) lives; an alarm already due fires on the next tick, so
+ * timers that came due while nothing ran fire when the engine loads again.
+ */
+export function systemClock(): Clock {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const handlers = new Set<() => void>();
+  // setTimeout's delay is a 32-bit signed integer: longer waits are re-armed in steps.
+  const MAX_DELAY = 2 ** 31 - 1;
+  const arm = (at: number) => {
+    const delay = at - Date.now();
+    timer = setTimeout(
+      () => {
+        timer = undefined;
+        if (at > Date.now()) return arm(at);
+        for (const handler of [...handlers]) handler();
+      },
+      Math.min(Math.max(delay, 0), MAX_DELAY),
+    );
+  };
+  return {
+    now: () => Date.now(),
+    setAlarm(at) {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      if (at !== undefined) arm(at);
+    },
+    onAlarm(handler) {
+      handlers.add(handler);
+      return () => handlers.delete(handler);
+    },
+  };
+}
+
+/**
  * The access policy of standalone use: `user` may do everything, nobody else anything. There is
  * no silent default: a host selects it explicitly.
  */

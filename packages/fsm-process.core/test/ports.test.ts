@@ -7,7 +7,13 @@ import {
   processLoaderSuite,
   runStoreSuite,
 } from "../src/conformance/index.ts";
-import { filesRunStore, importLoader, manualClock, singleUserPolicy } from "../src/core/index.ts";
+import {
+  filesRunStore,
+  importLoader,
+  manualClock,
+  singleUserPolicy,
+  systemClock,
+} from "../src/core/index.ts";
 import { nodeBundler } from "../src/node/index.ts";
 
 describe("clock port: manualClock", () => {
@@ -43,4 +49,19 @@ describe("run store port: filesRunStore over MemFilesApi", () => {
   for (const test of runStoreSuite.tests) {
     it(test.name, () => test.run({ runStore: filesRunStore(new MemFilesApi()) }));
   }
+});
+
+describe("clock port: systemClock", () => {
+  for (const test of clockSuite.tests) {
+    it(test.name, () => {
+      const clock = systemClock();
+      return test.run({ clock, advance: (ms) => new Promise((r) => setTimeout(r, ms + 5)) });
+    });
+  }
+  it("an alarm already due fires promptly", async () => {
+    const clock = systemClock();
+    const fired = new Promise<void>((resolve) => clock.onAlarm(resolve));
+    clock.setAlarm(clock.now() - 1_000);
+    await fired;
+  });
 });
