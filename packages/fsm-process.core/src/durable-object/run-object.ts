@@ -178,7 +178,16 @@ export class RunObject {
     if (runs.length > 1) throw new Error(`a run object holds one run, found ${runs.join(", ")}`);
     this.runId = runs[0];
     const record = await this.record();
-    if (record?.status === "running") await this.advance(() => this.history.resume(runs[0]));
+    if (record?.status === "running") await this.resume(runs[0]);
+  }
+
+  /**
+   * Resumes the run it found running: the object's one resume point. A debugger's stored Run
+   * control (pause, breakpoints) is to be restored here, through `resumeWithRunControl`
+   * (statewalker/statewalker-fsm#146).
+   */
+  private resume(run: string): Promise<RunHandle> {
+    return this.advance(() => this.history.resume(run));
   }
 
   /** The run's `run.json` at its last commit. */
