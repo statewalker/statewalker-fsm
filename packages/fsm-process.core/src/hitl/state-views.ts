@@ -41,6 +41,7 @@ import {
   type StateDataRecord,
   type SurfaceComponent,
 } from "../core/index.ts";
+import { parseSurfaceId, REQUEST_PATHS, requestDraftPath, surfaceIdOf } from "./surface-model.ts";
 
 export type StateViewRecord = Extract<StateDataRecord, { type: "view" }>;
 export type RequestRecord = Extract<StateDataRecord, { type: "request" }>;
@@ -85,15 +86,6 @@ export type StateViews = {
 
 /** The writer id of the engine's own writes. */
 export const ENGINE_WRITER = "engine";
-
-/** A key as one JSON Pointer segment. */
-export const pointer = (key: string) => key.replace(/~/g, "~0").replace(/\//g, "~1");
-
-/** The surface id of a record. */
-export const surfaceIdOf = (
-  instance: string,
-  record: { state: string; visit: number; key: string },
-) => `${instance}/${record.state}/${record.visit}/${record.key}`;
 
 const formatSize = (size: number) =>
   size < 1024
@@ -431,13 +423,13 @@ class RunViews {
   private requestType(type: string, properties: string[], surface?: SurfaceComponent[]) {
     if (this.types[type]) return;
     const fields: Record<string, string> = {
-      "/answer": "answer",
-      "/decline/reason": REASON,
-      "/request/status": "status",
-      "/request/answeredBy": "answeredBy",
-      "/request/answeredAt": "answeredAt",
+      [REQUEST_PATHS.answer]: "answer",
+      [REQUEST_PATHS.declineReason]: REASON,
+      [REQUEST_PATHS.status]: "status",
+      [REQUEST_PATHS.answeredBy]: "answeredBy",
+      [REQUEST_PATHS.answeredAt]: "answeredAt",
     };
-    for (const p of properties) fields[`/draft/${pointer(p)}`] = draftField(p);
+    for (const p of properties) fields[requestDraftPath(p)] = draftField(p);
     this.types[type] = defineViewType<RequestView>({
       type,
       create: (id) => new RequestView(id),
@@ -586,11 +578,8 @@ export function createStateViews(options: StateViewsOptions): StateViews {
     },
     hub: async (run) => (await runs.get(run))?.hub,
     addressOf(_run, surface) {
-      const parts = surface.split("/");
-      if (parts.length !== 4 || !/^[1-9][0-9]*$/.test(parts[2]) || parts.some((p) => !p)) {
-        return undefined;
-      }
-      return { instance: parts[0], state: parts[1], key: parts[3] };
+      const id = parseSurfaceId(surface);
+      return id && { instance: id.instance, state: id.state, key: id.key };
     },
   };
 }

@@ -24,11 +24,17 @@ export {
   blockData,
   createStateViews,
   ENGINE_WRITER,
-  pointer,
   type RequestRecord,
   type StateViewRecord,
   type StateViews,
   type StateViewsOptions,
   type Surfaces,
-  surfaceIdOf,
 } from "./state-views.ts";
+export {
+  BLOCKS_PATH,
+  draftPropertyOf,
+  parseSurfaceId,
+  REQUEST_PATHS,
+  requestDraftPath,
+  surfaceIdOf,
+} from "./surface-model.ts";

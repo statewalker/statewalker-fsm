@@ -39,6 +39,7 @@ export {
   type StepCheck,
   type VisitRef,
 } from "./instance.ts";
+export { pointer, unpointer } from "./json-pointer.ts";
 export * from "./layout.ts";
 export * from "./library.ts";
 export {

@@ -19,6 +19,7 @@ import {
 import {
   type Actor,
   type DataAddress,
+  draftPropertyOf,
   type FileReference,
   FileTransferError,
   type StagedUpload,
@@ -125,12 +126,6 @@ const wire = (error: unknown) =>
     ? refusal(error.code, error.message)
     : refusal("invalid", error instanceof Error ? error.message : String(error));
 
-/** A request's files property from a client's field: its draft's path, or the property. */
-const propertyOf = (field: string) =>
-  field.startsWith("/draft/")
-    ? field.slice("/draft/".length).replace(/~1/g, "/").replace(/~0/g, "~")
-    : field;
-
 /** Serves the transfer streams of one connection; returns the function that stops them. */
 export function serveFileTransfers(port: MessageTarget, options: ServeFileTransfersOptions) {
   const { files, actor } = options;
@@ -162,7 +157,14 @@ export function serveFileTransfers(port: MessageTarget, options: ServeFileTransf
           const address = h.surface ? options.addressOf?.(h.surface) : h.address;
           if (!address) throw refusal("gone", `no surface ${h.surface ?? "(none)"}`);
           const staged = await files.uploadFile(
-            { run, address, field: propertyOf(h.field), name: h.name, type: h.type, size: h.size },
+            {
+              run,
+              address,
+              field: draftPropertyOf(h.field),
+              name: h.name,
+              type: h.type,
+              size: h.size,
+            },
             rest,
             actor,
           );

@@ -42,6 +42,10 @@ export type LeaseOptions = {
 };
 
 const DEFAULT_TTL = 30_000;
+
+/** The folder of the lease files, and a run's lease file name in it. */
+const leaseFolder = (store: { rootDir: string }) => join(store.rootDir, "locks");
+const leaseName = (run: string) => `${run}.lease`;
 const abandoners = new WeakMap<RunLease, () => void>();
 
 /** Stops renewing `lease` without releasing it, as a host that died would: tests only. */
@@ -94,7 +98,7 @@ export async function readLease(
   store: { rootDir: string },
   run: string,
 ): Promise<LeaseRecord | undefined> {
-  const found = await readFound(join(store.rootDir, "locks", `${run}.lease`));
+  const found = await readFound(join(leaseFolder(store), leaseName(run)));
   return found.kind === "lease" ? found.lease : undefined;
 }
 
@@ -103,12 +107,12 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
   const ttl = options.ttl ?? DEFAULT_TTL;
   const margin = ttl / 4;
   const holder = randomUUID();
-  const folder = join(store.rootDir, "locks");
+  const folder = leaseFolder(store);
   const fileOf = (run: string) => {
     if (!/^[A-Za-z0-9._-]+$/.test(run) || run.startsWith(".")) {
       throw new Error(`"${run}" is not a run id a lease can name`);
     }
-    return join(folder, `${run}.lease`);
+    return join(folder, leaseName(run));
   };
   const record = (run: string, acquiredAt: number): LeaseRecord => ({
     version: LEASE_VERSION,
@@ -169,7 +173,7 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
 
   /** Whether a tombstone of `run` younger than `ttl` exists: a takeover is under way. */
   const takeoverUnderWay = async (run: string) => {
-    const prefix = `${run}.lease.`;
+    const prefix = `${leaseName(run)}.`;
     for (const name of await readdir(folder).catch(() => [] as string[])) {
       if (!name.startsWith(prefix) || !name.endsWith(".expired")) continue;
       const modified = await stat(join(folder, name)).then(

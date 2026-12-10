@@ -11,10 +11,12 @@ import { bind, type FieldSchema, ui } from "@statewalker/shared-views";
 import {
   type A2uiComponent,
   type AnswerSchema,
+  BLOCKS_PATH,
   type DisplayBlock,
   type InputRequest,
-  pointer,
+  REQUEST_PATHS,
   type RequestProperty,
+  requestDraftPath,
   type StateViewRecord,
   type Surfaces,
 } from "../hitl/index.ts";
@@ -89,7 +91,7 @@ function inputs(request: InputRequest, labels: Record<string, string>) {
   const required = new Set(schema.required ?? []);
   for (const [key, property] of Object.entries(schema.properties)) {
     const id = ui.id(`input_${key}`);
-    const path = `/draft/${pointer(key)}`;
+    const path = requestDraftPath(key);
     const label = property.title ?? key;
     ids.push(id);
     if (property.type === "array") {
@@ -137,7 +139,7 @@ function inputs(request: InputRequest, labels: Record<string, string>) {
 function requestComponents(request: InputRequest): A2uiComponent[] {
   const labels = Object.fromEntries((request.options ?? []).map((o) => [o.value, o.label]));
   const form = inputs(request, labels);
-  const display = blockComponents(request.display ?? [], "/request/display", "display");
+  const display = blockComponents(request.display ?? [], REQUEST_PATHS.display, "display");
   return [
     ui.card("root", "body"),
     ui.column("body", [
@@ -153,7 +155,9 @@ function requestComponents(request: InputRequest): A2uiComponent[] {
     ui.text("heading", `## ${request.message}`),
     ...display.components,
     ...form.components,
-    ui.textField("reason", "/decline/reason", "Reason (when declining)", { type: "string" }),
+    ui.textField("reason", REQUEST_PATHS.declineReason, "Reason (when declining)", {
+      type: "string",
+    }),
     ui.row("buttons", ["submit", "decline"]),
     ...ui.button("submit", "Submit", "submit", { primary: true }),
     ...ui.button("decline", "Decline", "decline"),
@@ -201,7 +205,7 @@ function blockComponents(blocks: DisplayBlock[], at: string, prefix: string) {
 
 /** A view: its blocks, then a button per action. */
 function viewComponents(record: StateViewRecord): A2uiComponent[] {
-  const blocks = blockComponents(record.blocks, "/blocks", "block");
+  const blocks = blockComponents(record.blocks, BLOCKS_PATH, "block");
   const buttons = Object.entries(record.actions ?? {}).flatMap(([name, a]) =>
     ui.button(`action_${name}`, a.label, name),
   );
