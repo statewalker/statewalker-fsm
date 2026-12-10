@@ -3,7 +3,7 @@
 // trigger observes its outcome as `job:<key>`. A crash between start and outcome follows the job's
 // recovery policy; the exit of the visit that requested a pending job cancels it.
 import { type JobExecutor, jobStore } from "../core/index.ts";
-import { setup, user } from "./engine-scenarios.ts";
+import { readEntries, setup, user } from "./engine-scenarios.ts";
 import type { Scenario } from "./index.ts";
 import { check, json } from "./util.ts";
 
@@ -68,6 +68,37 @@ function counting(options: { hold?: boolean } = {}) {
     },
   };
   return { calls, executor };
+}
+
+/** `Pair` sends two notifications, one per state: `n1` in `First`, then `n2` in `Second`. */
+function pairLibrary() {
+  const state = (key: string, next: string) => ({
+    key,
+    description: `Send ${key}.`,
+    outcome: "Sent.",
+    outputs: { variables: [{ name: key, description: "The message id." }] },
+    events: { [next]: "Sent." },
+  });
+  const trigger = (key: string, job: string, event: string) =>
+    `import { observe } from "@statewalker/fsm-process.core/triggers";\nexport const ${key} = observe({ watch: ["job:${job}"] }, (d) => {\n  const job = d.get("job:${job}") as any;\n  return job?.status === "done" ? { event: "${event}", assign: { ${key}: job.outcome } } : undefined;\n});\n`;
+  return {
+    "Pair/process.json": file({ name: "Pair", version: 1, description: "Two notifications." }),
+    "Pair/process.fsm.json": file({
+      key: "Pair",
+      description: "Send two notifications.",
+      outcome: "Both are sent.",
+      transitions: [
+        ["", "*", "First"],
+        ["First", "next", "Second"],
+        ["Second", "done", ""],
+      ],
+      states: [state("First", "next"), state("Second", "done")],
+    }),
+    "Pair/handlers/main/first.ts": `export function First(ctx: any) {\n  ctx.job("n1", { kind: "notify", input: { to: "ann" } });\n}\n`,
+    "Pair/handlers/main/second.ts": `export function Second(ctx: any) {\n  ctx.job("n2", { kind: "notify", input: { to: "bob" } });\n}\n`,
+    "Pair/triggers/first.ts": trigger("First", "n1", "next"),
+    "Pair/triggers/second.ts": trigger("Second", "n2", "done"),
+  };
 }
 
 export const jobScenarios: Scenario[] = [
@@ -200,6 +231,47 @@ export const jobScenarios: Scenario[] = [
       );
       const record = await jobStore(s.runStore.files, "r1", "root").read("slow");
       check(record?.status === "cancelled", `the slow job's record: ${json(record)}`);
+    },
+  },
+  {
+    name: "jobs: an alternative inherits the jobs ended before its point; later ones run again, or are copied when recorded",
+    async run(host) {
+      const effect = counting();
+      const s = await setup(host, pairLibrary(), { jobs: { notify: effect.executor } });
+      const run = await s.engine.start({
+        process: s.hashes.get("Pair") as string,
+        actor: user,
+        runId: "r1",
+      });
+      check((await run.finished).event === "done", "the original ends");
+      await s.history.settled("r1");
+      const sent = () => effect.calls.map((c) => (c.input as { to: string }).to);
+      check(json(sent()) === json(["ann", "bob"]), `the original's calls: ${json(sent())}`);
+      const steps: Array<{ stamp: string; event: string }> = [];
+      for await (const e of s.history.entries("r1", "root")) {
+        if (e.type === "step") steps.push({ stamp: e.stamp, event: e.event });
+      }
+      const entered = steps.find((e) => e.event === "") as { stamp: string };
+      const second = steps.find((e) => e.event === "next") as { stamp: string };
+      const alternative = async (alt: string, at: string, jobs?: Record<string, "recorded">) => {
+        effect.calls.length = 0;
+        await s.history.alternative({ run: "r1", at, alt, owner: user, ...(jobs ? { jobs } : {}) });
+        const resumed = await s.history.resume(alt);
+        check((await resumed.finished).event === "done", `${alt} ends`);
+        await s.history.settled(alt);
+        return sent();
+      };
+      // From Second's entry: n1 ended before the point (inherited), n2 runs again.
+      const a = await alternative("a1", second.stamp);
+      check(json(a) === json(["bob"]), `a1 sends only n2 again: ${json(a)}`);
+      // From First's entry, live: n1 was under way at the point, so it runs again too.
+      const b = await alternative("a2", entered.stamp);
+      check(json(b) === json(["ann", "bob"]), `a2 sends both again: ${json(b)}`);
+      // From First's entry, recorded: the original's outcomes are copied, nothing is sent.
+      const c = await alternative("a3", entered.stamp, { notify: "recorded" });
+      check(json(c) === json([]), `a3 sends nothing: ${json(c)}`);
+      const entries = await readEntries(s.history, "a3");
+      check(entries.length > 0, "a3 has its history");
     },
   },
 ];

@@ -3,10 +3,12 @@
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import {
+  branchJobRecord,
   DEFERRED,
   decodeJobRecord,
   encodeJobRecord,
   type JobExecutor,
+  type JobRecord,
   type JobRequest,
   Jobs,
   jobDigest,
@@ -14,6 +16,7 @@ import {
   parseRunPath,
   type RunFiles,
   runFolder,
+  runningJobRecord,
   type SpawnPort,
   spawnExecutor,
   spawnJob,
@@ -403,5 +406,45 @@ describe("the spawn executor", () => {
     await jobs.idle();
     expect(log).toEqual(["allocate", "settle kid"]);
     expect(jobs.get("kid")).toEqual({ status: "cancelled" });
+describe("an alternative's job records", () => {
+  const record = (over: Partial<JobRecord>): JobRecord => ({
+    version: 1,
+    key: "j",
+    kind: "notify",
+    input: {},
+    digest: "sha256:0",
+    recovery: "fail",
+    by,
+    status: "done",
+    attempts: [{ startedAt: 10, endedAt: 20 }],
+    outcome: "sent",
+    ...over,
+  });
+  it("keep an outcome recorded before the branch point, and drop a job requested after it", () => {
+    expect(branchJobRecord(record({}), { requested: true, ended: true })).toEqual(record({}));
+    expect(branchJobRecord(record({}), { requested: false, ended: false })).toBeUndefined();
+  });
+  it("drop a job under way at the point or requested after it (live), or copy its outcome (recorded)", () => {
+    const point = { requested: true, ended: false };
+    const later = { requested: false, ended: false };
+    expect(branchJobRecord(record({}), later, "recorded")).toEqual(record({}));
+    expect(branchJobRecord(record({}), point)).toBeUndefined();
+    expect(branchJobRecord(record({}), point, "recorded")).toEqual(record({}));
+    const pending = record({
+      status: "started",
+      attempts: [{ startedAt: 10 }],
+      outcome: undefined,
+    });
+    expect(branchJobRecord(pending, point, "recorded")).toBeUndefined();
+  });
+  it("turn a spawn whose child runs at the point into a running record, with no outcome", () => {
+    const spawn = record({ kind: "spawn", handle: "root.1", outcome: { status: "completed" } });
+    const kept = runningJobRecord(spawn);
+    expect(kept).toMatchObject({
+      status: "running",
+      handle: "root.1",
+      attempts: [{ startedAt: 10 }],
+    });
+    expect(kept).not.toHaveProperty("outcome");
   });
 });
