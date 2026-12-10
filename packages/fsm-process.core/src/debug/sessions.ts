@@ -9,6 +9,15 @@ import { isInstancePath } from "../core/index.ts";
 import { type History, isStamp } from "../history/index.ts";
 import { type CelProgram, compileCel } from "./cel.ts";
 
+const PROCESS_FOCUS = "process:";
+
+/** The focus on every instance of a process. */
+export const processFocus = (name: string) => `${PROCESS_FOCUS}${name}`;
+
+/** The process a focus names; undefined when it names an instance. */
+export const focusedProcess = (focus: string): string | undefined =>
+  focus.startsWith(PROCESS_FOCUS) ? focus.slice(PROCESS_FOCUS.length) : undefined;
+
 /**
  * The entries a session's History shows: after `since`, at most `limit` of them; or, following the
  * run, its last `limit` entries.
@@ -78,7 +87,7 @@ type Session = {
   window: SessionWindow;
 };
 
-const PROCESS_FOCUS = /^process:[A-Za-z0-9_-]+$/;
+const VALID_PROCESS_FOCUS = /^process:[A-Za-z0-9_-]+$/;
 
 const sameActor = (a: Actor, b: Actor) => a.kind === b.kind && a.id === b.id;
 
@@ -168,7 +177,7 @@ export class DebugSessions {
     }
     if (changes.focus !== undefined) {
       if (changes.focus === null) delete session.focus;
-      else if (!isInstancePath(changes.focus) && !PROCESS_FOCUS.test(changes.focus)) {
+      else if (!isInstancePath(changes.focus) && !VALID_PROCESS_FOCUS.test(changes.focus)) {
         throw new RangeError(
           `${JSON.stringify(changes.focus)} is neither an instance path nor process:<name>`,
         );
@@ -206,8 +215,8 @@ export class DebugSessions {
     const instances = at.instances.filter((i) =>
       focus === undefined
         ? true
-        : focus.startsWith("process:")
-          ? i.process === focus.slice("process:".length)
+        : focusedProcess(focus) !== undefined
+          ? i.process === focusedProcess(focus)
           : i.instance === focus,
     );
     const watches = session.watches.map(({ expression, program, error }) => ({
