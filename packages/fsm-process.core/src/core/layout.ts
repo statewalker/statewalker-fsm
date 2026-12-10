@@ -164,10 +164,10 @@ export const RUN_INDEX = "/index/runs";
 /** A run's entry in the run index. */
 export const runIndexPath = (run: string) => `${RUN_INDEX}/${run}.json`;
 
-/** The run of a run index file, from its name; undefined when it is not an entry. */
 /** A file of the run index, by its name (`<run>.json`), as a store mount reads and writes it. */
 export const runIndexFile = (fileName: string) => `${RUN_INDEX}/${fileName}`;
 
+/** The run of a run index file, from its name; undefined when it is not an entry. */
 export const runOfIndexFile = (name: string): string | undefined =>
   name.endsWith(".json") ? name.slice(0, -".json".length) : undefined;
 
