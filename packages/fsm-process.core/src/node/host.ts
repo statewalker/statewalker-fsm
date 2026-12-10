@@ -28,7 +28,7 @@ import {
 import { createEngineApi, type EngineApi } from "../debug/index.ts";
 import type { ProcessBundle } from "../definitions/index.ts";
 import { createHistory, type History } from "../history/index.ts";
-import { createStateViews, type StateViews, surfaceIdOf } from "../hitl/index.ts";
+import { createStateViews, REQUEST_PATHS, type StateViews, surfaceIdOf } from "../hitl/index.ts";
 import { requestSurfaces } from "../views/index.ts";
 import { abandonLease, type LeaseOptions, leaseRunLock } from "./lease.ts";
 import { nodeRunStore } from "./run-store.ts";
@@ -242,7 +242,7 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
           throw new Error(`no open request "${request}" in run ${id}; open: ${open.join(", ")}`);
         }
         for (let i = 0; i < 400 && !client.surfaceIds().includes(found.surface); i++) await tick();
-        const outcome = await client.write(found.surface, "/answer", write);
+        const outcome = await client.write(found.surface, REQUEST_PATHS.answer, write);
         if (outcome.accepted) {
           // Accepted by the hub; recorded once the engine closed the request.
           const stillOpen = () => openRequests().some((r) => r.surface === found.surface);

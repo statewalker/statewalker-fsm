@@ -5,7 +5,7 @@
 // (`answeredBy`), after the same access and addressee checks as anyone's.
 import { ClientStub } from "@statewalker/shared-views";
 import type { Actor, InputRequest, RunFiles } from "../core/index.ts";
-import { blockData, type StateViews } from "../hitl/index.ts";
+import { blockData, parseSurfaceId, REQUEST_PATHS, type StateViews } from "../hitl/index.ts";
 import { consume } from "./agents.ts";
 import type { AgentAdapter, AgentCall, AgentOptions } from "./port.ts";
 
@@ -71,14 +71,18 @@ export async function answerer(options: AnswererOptions): Promise<() => void> {
     const model = client.serverModel(surfaceId) as { request?: InputRequest } | undefined;
     const request = model?.request;
     if (request?.status !== "open") return;
-    if (!client.policy(surfaceId, "/answer")) return; // Not addressed to it.
+    if (!client.policy(surfaceId, REQUEST_PATHS.answer)) return; // Not addressed to it.
     if (options.accept && !options.accept(request)) return;
     taken.add(surfaceId);
     void answer(surfaceId, request);
   };
 
   const answer = async (surfaceId: string, request: InputRequest) => {
-    const [instance, state, visit] = surfaceId.split("/");
+    const { instance, state, visit } = parseSurfaceId(surfaceId) ?? {
+      instance: "",
+      state: "",
+      visit: Number.NaN,
+    };
     const call: AgentCall = {
       prompt: answerPrompt(request),
       outputs: request.schema,
@@ -92,7 +96,7 @@ export async function answerer(options: AnswererOptions): Promise<() => void> {
         process: "",
         hash: "",
         state,
-        visit: Number(visit),
+        visit,
         call: 1,
       },
     };
@@ -103,7 +107,7 @@ export async function answerer(options: AnswererOptions): Promise<() => void> {
         () => {},
       );
       if (!result) throw new Error("the agent returned no result");
-      const outcome = await client.write(surfaceId, "/answer", {
+      const outcome = await client.write(surfaceId, REQUEST_PATHS.answer, {
         action: "accept",
         value: result.outputs,
       });

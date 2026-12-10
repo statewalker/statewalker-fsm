@@ -46,6 +46,7 @@ import { type RunControlState, SharedRunControl, type StepRequest } from "./run-
 import {
   DebugSessions,
   type DebugSessionView,
+  focusedProcess,
   type SessionChanges,
   sessionReader,
 } from "./sessions.ts";
@@ -550,9 +551,8 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     const { run, focus } = session;
     const all = await instancesOf(run);
     if (focus === undefined) return mergedEntries(run, all);
-    if (!focus.startsWith("process:"))
-      return mergedEntries(run, all.includes(focus) ? [focus] : []);
-    const name = focus.slice("process:".length);
+    const name = focusedProcess(focus);
+    if (name === undefined) return mergedEntries(run, all.includes(focus) ? [focus] : []);
     const entries = await mergedEntries(run, all);
     const of = new Set(
       entries.filter((e) => e.type === "start" && e.process === name).map((e) => e.instance),

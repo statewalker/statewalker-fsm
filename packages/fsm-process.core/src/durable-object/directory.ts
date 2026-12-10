@@ -9,8 +9,18 @@
 // Run objects reach it over `fetch` (any runtime's object stubs have it), through
 // `runDirectoryClient`.
 
-import { RUN_INDEX, type RunFiles } from "../core/index.ts";
-import { bundleFiles, type ProcessBundle } from "../definitions/index.ts";
+import {
+  indexBundle,
+  isDefinitionHash,
+  isProcessName,
+  isPublished,
+  RUN_INDEX,
+  type RunFiles,
+  readBundleFiles,
+  readLibraryEntry,
+  writeBundle,
+} from "../core/index.ts";
+import type { ProcessBundle } from "../definitions/index.ts";
 import { listIndexedRuns, type RunIndexEntry, readIndexEntry } from "../history/index.ts";
 import { type SqlRunStore, sqlRunStore } from "./sql-store.ts";
 import type { DurableObjectStateLike } from "./types.ts";
@@ -20,14 +30,11 @@ export type FetcherLike = {
   fetch(input: string | Request, init?: RequestInit): Promise<Response>;
 };
 
-const HASH = /^[0-9a-f]{64}$/;
 const NAMED = new Set(["index", "bundles", "resolve"]);
 const UNNAMED = new Set(["index", "publish", "runs"]);
-/** A run index file's name or a process name: one path segment. */
+/** A run index file's name: one path segment. */
 const NAME = /^[A-Za-z0-9._-]+$/;
-const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const toJson = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 async function readText(store: SqlRunStore, path: string): Promise<string | undefined> {
   if (!(await store.files.exists(path))) return undefined;
@@ -81,7 +88,7 @@ export class RunDirectory {
         await this.publish(((await request.json()) as { bundles: ProcessBundle[] }).bundles);
         return new Response(null, { status: 204 });
       case "bundles": {
-        if (!name || !HASH.test(name)) return notFound();
+        if (!name || !isDefinitionHash(name)) return notFound();
         const files = await this.bundle(name);
         return files ? json(files) : notFound();
       }
@@ -133,47 +140,26 @@ export class RunDirectory {
     const files = this.store.files;
     for (const bundle of bundles) {
       const { hash, name } = bundle.manifest;
-      if (!HASH.test(hash) || !NAME.test(name)) throw new Error(`bad bundle ${name} ${hash}`);
-      const folder = `/bundles/${hash}`;
-      if (!(await files.exists(folder))) {
-        for (const [path, text] of Object.entries(bundleFiles(bundle))) {
-          await files.write(`${folder}/${path}`, [encoder.encode(text)]);
-        }
+      if (!isDefinitionHash(hash) || !isProcessName(name)) {
+        throw new Error(`bad bundle ${name} ${hash}`);
       }
-      const indexPath = `/index/processes/${name}.json`;
-      const index = JSON.parse((await readText(this.store, indexPath)) ?? "null") ?? {
-        name,
-        hashes: [],
-      };
-      if (index.hashes[index.hashes.length - 1] !== hash) {
-        index.hashes = [...index.hashes.filter((h: string) => h !== hash), hash];
-        await files.write(indexPath, [encoder.encode(toJson(index))]);
-      }
+      await writeBundle(files, bundle);
+      await indexBundle(files, name, hash);
     }
   }
 
   /** A published bundle's files, by path in the bundle. */
-  async bundle(hash: string): Promise<Record<string, string> | undefined> {
-    const folder = `/bundles/${hash}`;
-    if (!HASH.test(hash) || !(await this.store.files.exists(folder))) return undefined;
-    const out: Record<string, string> = {};
-    for await (const entry of this.store.files.list(folder, { recursive: true })) {
-      if (entry.kind !== "file") continue;
-      out[entry.path.slice(folder.length + 1)] = (await readText(this.store, entry.path)) ?? "";
-    }
-    return out;
+  bundle(hash: string): Promise<Record<string, string> | undefined> {
+    return readBundleFiles(this.store.files, hash);
   }
 
   /** A process's definition hash: a published name's newest, or a published hash itself. */
   async resolve(process: string): Promise<string | undefined> {
-    if (HASH.test(process)) {
-      return (await this.store.files.exists(`/bundles/${process}`)) ? process : undefined;
+    if (isDefinitionHash(process)) {
+      return (await isPublished(this.store.files, process)) ? process : undefined;
     }
-    if (!NAME.test(process)) return undefined;
-    const index = JSON.parse(
-      (await readText(this.store, `/index/processes/${process}.json`)) ?? "null",
-    );
-    return index?.hashes?.[index.hashes.length - 1];
+    if (!isProcessName(process)) return undefined;
+    return (await readLibraryEntry(this.store.files, process))?.hashes.at(-1);
   }
 
   /** The run index entries, with `status` when given. */

@@ -39,8 +39,20 @@ export {
   type StepCheck,
   type VisitRef,
 } from "./instance.ts";
+export { pointer, unpointer } from "./json-pointer.ts";
 export * from "./layout.ts";
 export * from "./library.ts";
+export {
+  indexBundle,
+  isDefinitionHash,
+  isProcessName,
+  isPublished,
+  listLibraryEntries,
+  readBundleFiles,
+  readBundleName,
+  readLibraryEntry,
+  writeBundle,
+} from "./library-layout.ts";
 export {
   type OutputDigests,
   type OutputsBaseline,

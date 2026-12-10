@@ -7,6 +7,7 @@ import {
 import type { Bundler, BundlerProblem } from "./bundler.ts";
 import { sha256Hex } from "./hash.ts";
 import { BUNDLE_FORMAT } from "./manifest.ts";
+import { folderOf, isInCodeFolder } from "./source-layout.ts";
 import type { BuildIssue, LibraryFiles, ParsedProcess } from "./types.ts";
 import { validateLibrary } from "./validate.ts";
 
@@ -39,9 +40,10 @@ export function generateEntry(sources: Record<string, string>): string {
     .sort()
     .forEach((path, i) => {
       const id = `m${i}`;
-      if (path.startsWith("triggers/")) triggers.push(id);
-      else if (path.startsWith("scripted/")) scripted.push(id);
-      else if (path.startsWith("handlers/")) {
+      const folder = folderOf(path);
+      if (folder === "triggers") triggers.push(id);
+      else if (folder === "scripted") scripted.push(id);
+      else if (folder === "handlers") {
         const layer = path.split("/")[1];
         layers.set(layer, [...(layers.get(layer) ?? []), id]);
       } else return;
@@ -58,14 +60,10 @@ export function generateEntry(sources: Record<string, string>): string {
   return `${lines.join("\n")}\n`;
 }
 
-const CODE_FOLDERS = ["triggers/", "handlers/", "scripted/", "lib/"];
-
 /** Every file of the code folders: code, and the data files (`lib/data.json`) code may import. */
 function bundledFiles(process: ParsedProcess): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(process.definitionFiles).filter(([path]) =>
-      CODE_FOLDERS.some((folder) => path.startsWith(folder)),
-    ),
+    Object.entries(process.definitionFiles).filter(([path]) => isInCodeFolder(path)),
   );
 }
 

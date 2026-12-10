@@ -129,6 +129,15 @@ stored bytes on their own and are not read.
 | Log chunks | `history/log.ts` | `HistoryLog`, `listChunks`, `cutChunk` |
 | Run URIs and file references | `core/run-uri.ts` | `parseRunUri`, `formatRunUri`, `runUriPath`, `dataUri`, `inputsUri`, `fileNameOf`, `fileReference` |
 | History stamps | `core/stamps.ts` | `createStamper`, `isStamp`, `stampTime` |
+| Process library layout | `core/library-layout.ts` | `/bundles/<hash>/…`, `/index/processes/<name>.json`: `writeBundle`, `readBundleFiles`, `readBundleName`, `isPublished`, `indexBundle`, `readLibraryEntry`, `listLibraryEntries`, `isDefinitionHash`, `isProcessName` |
+| Process source folder | `definitions/source-layout.ts` | `process.json`, `process.fsm.json` and the definition folders of a library's process folder: `SOURCE_FILES`, `SOURCE_FOLDERS`, `folderOf`, `isDefinitionFile`, `isInCodeFolder`, `promptFile`/`promptOf`, `surfaceStateOf`, `sourcePath` |
+| Request surfaces | `hitl/surface-model.ts` | surface ids and the data-model paths of a request or view surface: `surfaceIdOf`/`parseSurfaceId`, `REQUEST_PATHS`, `BLOCKS_PATH`, `requestDraftPath`/`draftPropertyOf` |
+| JSON Pointer segments | `core/json-pointer.ts` | `pointer`/`unpointer` |
+| Run lease file | `node/lease.ts` | `<run store>/locks/<run>.lease`: `leaseRunLock`, `readLease` |
+| Git worktree links | `adapters/vcs/worktree-link.ts` | an alternative's `.git` file and its admin folder in the original's `.git/worktrees/`: `readWorktreeLink`, `writeWorktreeLink` |
+| Alternative branches | `history/alternatives.ts` | `alternatives/<alt>`: `alternativeBranch` |
+| Connection channels | `adapters/wire/channels.ts` | `a2ui:<run>`, `api`: `channelName`, `parseChannel`, `channelMeta`, `channelNameOf` |
+| Debug focus | `debug/sessions.ts` | an instance path or `process:<name>`: `processFocus`, `focusedProcess` |
 
 ## The process format
 
