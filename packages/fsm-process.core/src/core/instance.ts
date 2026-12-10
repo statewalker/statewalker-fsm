@@ -676,12 +676,10 @@ export class Instance {
     }
     if (visit && pending.seen !== undefined) visit.record.seen = structuredClone(pending.seen);
     const from = this.activePath();
-    const plan = await planTransition(
-      this.options.process.bundle.chart,
-      from,
-      this.fsm.event,
-      event,
-    );
+    // Worked out only when an active state has exit work: otherwise nothing is stored.
+    const plan = this.hasExitWork(from)
+      ? await planTransition(this.options.process.bundle.chart, from, this.fsm.event, event)
+      : { ops: [], alive: true };
     const transition: TransitionRecord = {
       event,
       source,

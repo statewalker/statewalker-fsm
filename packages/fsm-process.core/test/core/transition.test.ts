@@ -365,3 +365,48 @@ describe("a child cancelled by its parent's exit", () => {
     await resumed.terminate({ actor: user });
   });
 });
+
+describe("a terminate of a run with children", () => {
+  it("stopped in the middle, goes on after a reload: the deepest first, every instance ends terminated", async () => {
+    g.__runs = {};
+    g.__hang = { c: true };
+    const files: Record<string, string> = fanLibrary();
+    files["Fan/handlers/main/spread.ts"] = [
+      `export async function Spread(ctx: any) {`,
+      `  ctx.onExit("s", "note", {});`,
+      `  await ctx.spawn("Child", {}, "a");`,
+      `}`,
+      ``,
+    ].join("\n");
+    files["Fan/cleanups/note.ts"] = `export function note(_p: any, ctx: any) { ctx.log("note"); }\n`;
+    const setup = await engineFor(files);
+    const fan = [...setup.bundles.values()].find((b) => b.manifest.name === "Fan");
+    const first = await setup.engine.start({
+      process: fan?.manifest.hash as string,
+      actor: user,
+      runId: "r1",
+    });
+    await until(() => first.snapshot()[1]?.cleanups?.length === 1);
+    void first.terminate({ actor: user });
+    await until(() => g.__runs?.c === 1);
+    await settle();
+    const snapshot = first.snapshot();
+    expect(snapshot.map((s) => [s.instance, s.status, s.transition?.end])).toEqual([
+      ["root", "running", "terminated"],
+      ["root.1", "running", "terminated"],
+    ]);
+
+    g.__hang = {};
+    const second = setup.make();
+    const logs = logsOf(second.engine);
+    const ends: string[] = [];
+    second.engine.bus.on("instance.ended", (e) => {
+      ends.push(`${e.instance} ${e.status}`);
+    });
+    const resumed = await second.engine.resume({ run: "r1", owner: user, snapshot });
+    expect(await resumed.finished).toEqual({ status: "terminated", event: "terminate" });
+    await until(() => ends.length === 2);
+    expect(ends).toEqual(["root.1 terminated", "root terminated"]);
+    expect(logs).toEqual(["root.1: step c", "note"]);
+  });
+});

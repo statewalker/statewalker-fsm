@@ -1141,10 +1141,16 @@ export function createEngine(options: EngineOptions): Engine {
           running.push([member, s]);
         }
       }
+      for (const [member] of running) member.status = "running";
+      // An unwinding a run stopped in the middle of (a terminate, an unhandled cancel) goes on
+      // after the others resumed, the deepest instance first, as it began (statewalker-root#695).
+      const unwinding = running
+        .filter(([, s]) => s.transition?.end !== undefined)
+        .sort(([a], [b]) => depth(b.id) - depth(a.id) || compareInstances(a.id, b.id));
       for (const [member, s] of running) {
-        member.status = "running";
-        await member.instance.resume(s);
+        if (!unwinding.some(([m]) => m === member)) await member.instance.resume(s);
       }
+      for (const [member, s] of unwinding) await member.instance.resume(s);
       for (const member of members.values()) {
         const parent = member.parent && members.get(member.parent.instance);
         if (parent && member.frozen?.status === "failed" && undelivered.includes(member.id)) {
