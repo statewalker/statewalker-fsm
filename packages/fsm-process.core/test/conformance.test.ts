@@ -97,7 +97,10 @@ async function historyEntries(runDir: string): Promise<Array<{ stamp: string; ty
 describe("conformance suite on the Node adapters, run repositories checked by native git", () => {
   const roots: string[] = [];
   afterEach(async () => {
-    for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+    // A run a scenario left may still write for a moment (ENOTEMPTY): retried.
+    for (const root of roots.splice(0)) {
+      await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    }
   });
 
   for (const scenario of scenarios) {
