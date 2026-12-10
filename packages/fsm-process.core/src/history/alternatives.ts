@@ -7,22 +7,33 @@
 import {
   type Actor,
   type AgentBinding,
+  dataPath,
   type Engine,
-  instancePath,
-  RUN_INDEX,
   type RunHandle,
   runFolder,
+  sharedPath,
 } from "../core/index.ts";
-import type { HistoryEntry } from "./entries.ts";
 import type { History } from "./history.ts";
-import type { AlternativeOf, RunIndexEntry, RunRecord } from "./records.ts";
+import { chunkPath, chunkStart, cutChunk, listChunks, logFolder } from "./log.ts";
+import type { RunRecord } from "./records.ts";
 import type { RunRepository, RunVcs } from "./repository.ts";
+import {
+  commitMessage,
+  indexEntryOf,
+  isHistoryPath,
+  RUN_RECORD,
+  snapshotPath,
+  writeIndexEntry,
+  writeRunRecord,
+  writeSnapshot,
+} from "./run-files.ts";
 
+/** The branch of an alternative in its original's run repository. */
 export const alternativeBranch = (alt: string) => `alternatives/${alt}`;
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-const toJson = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+/** The message of an alternative's first commit: it starts with its stamp, as every run commit. */
+const alternativeMessage = (stamp: string, run: string) =>
+  commitMessage(stamp, `alternative of ${run} at ${stamp}`);
 
 async function readBytes(files: Engine["ports"]["runStore"]["files"], path: string) {
   const parts: Uint8Array[] = [];
@@ -51,10 +62,6 @@ async function* treeFiles(repo: RunRepository, commit: string, path = ""): Async
     else yield full;
   }
 }
-
-/** What the history writes itself at a commit: rewritten for the alternative, not checked out. */
-const isRecordPath = (path: string) =>
-  path === "run.json" || /^instances\/[^/]+\/(snapshot\.json|log\/)/.test(path);
 
 export type AlternativeOptions = {
   /** The original run. */
@@ -98,7 +105,7 @@ export async function restartFrom(
   const original = await vcs.open(files, from);
   const parent = state.commit;
   const repo = await vcs.worktree(files, to, {
-    repo: original.branch === "main" ? from : await repoOf(files, from),
+    repo: original.folder,
     branch: alternativeBranch(alt),
     name: alt,
   });
@@ -109,7 +116,7 @@ export async function restartFrom(
 
   // 1. The parent commit's files, checked out (except what the history rewrites below).
   for await (const path of treeFiles(original, parent)) {
-    if (isRecordPath(path)) continue;
+    if (isHistoryPath(path)) continue;
     const bytes = await original.read(parent, path);
     if (bytes) await write(path, bytes);
   }
@@ -117,33 +124,14 @@ export async function restartFrom(
   // 2. The log chunks up to the cursor: whole chunks copied as they are (same blobs), the chunk
   // the cursor falls in cut after it. Only chunks the parent commit does not hold are committed.
   const cursor = state.stamp;
-  if (await files.exists(`${from}/instances`)) {
-    for await (const dir of files.list(`${from}/instances`)) {
-      if (dir.kind !== "directory") continue;
-      const logDir = `${from}/${instancePath(dir.name)}/log`;
-      if (!(await files.exists(logDir))) continue;
-      const names: string[] = [];
-      for await (const f of files.list(logDir)) {
-        if (f.kind === "file" && f.name.endsWith(".jsonl")) names.push(f.name);
-      }
-      for (const name of names.sort()) {
-        if (name.replace(/\.jsonl$/, "") > cursor) break;
-        const bytes = await readBytes(files, `${logDir}/${name}`);
-        const text = decoder.decode(bytes);
-        const lines = text
-          .slice(0, text.lastIndexOf("\n") + 1)
-          .split("\n")
-          .filter(Boolean);
-        const kept = lines.filter((l) => (JSON.parse(l) as HistoryEntry).stamp <= cursor);
-        if (!kept.length) continue;
-        const out =
-          kept.length === lines.length && text.endsWith("\n")
-            ? bytes
-            : encoder.encode(`${kept.join("\n")}\n`);
-        const path = `${instancePath(dir.name)}/log/${name}`;
-        await write(path, out);
-        if (!same(await original.read(parent, path), out)) paths.push(path);
-      }
+  for (const { instance } of state.instances) {
+    for (const name of await listChunks(engine.ports.runStore, run, instance)) {
+      if (chunkStart(name) > cursor) break;
+      const out = cutChunk(await readBytes(files, `${logFolder(run, instance)}/${name}`), cursor);
+      if (!out) continue;
+      const path = chunkPath(instance, name);
+      await write(path, out);
+      if (!same(await original.read(parent, path), out)) paths.push(path);
     }
   }
 
@@ -152,9 +140,7 @@ export async function restartFrom(
     for await (const entry of history.entries(run, instance.instance)) {
       if (entry.stamp > cursor) break;
       if (entry.type !== "write") continue;
-      const path = entry.shared
-        ? `shared/${entry.path}`
-        : `${instancePath(entry.instance)}/data/${entry.path}`;
+      const path = entry.shared ? sharedPath(entry.path) : dataPath(entry.instance, entry.path);
       if (paths.includes(path)) continue;
       const bytes = await state.readFile(path);
       const before = await original.read(parent, path);
@@ -165,15 +151,14 @@ export async function restartFrom(
     }
   }
 
-  // 4. The snapshots at the cursor, and run.json with where the alternative comes from.
+  // 4. The snapshots at the cursor, and the run record with where the alternative comes from.
   for (const snapshot of state.instances) {
-    const path = `${instancePath(snapshot.instance)}/snapshot.json`;
-    await write(path, encoder.encode(toJson(snapshot)));
-    paths.push(path);
+    await writeSnapshot(files, alt, snapshot);
+    paths.push(snapshotPath(snapshot.instance));
   }
   const { agents: _agents, endedAt: _ended, ...base } = state.run;
   const agents = options.agents ?? state.run.agents;
-  const record: RunRecord & { alternativeOf: AlternativeOf } = {
+  const record: RunRecord = {
     ...base,
     run: alt,
     owner: options.owner,
@@ -183,30 +168,18 @@ export async function restartFrom(
     ...(agents ? { agents } : {}),
     alternativeOf: { run, stamp: cursor, commit: parent },
   };
-  await write("run.json", encoder.encode(toJson(record)));
-  paths.push("run.json");
+  await writeRunRecord(files, alt, record);
+  paths.push(RUN_RECORD);
 
   // 5. The alternative's first commit, on its branch, off the original's commit.
   const commit = await repo.commit({
     paths,
-    message: `${cursor} alternative of ${run} at ${cursor}`,
+    message: alternativeMessage(cursor, run),
     time: engine.ports.clock.now(),
     parent,
   });
-  const { layout: _layout, ...rest } = record;
-  const entry: RunIndexEntry & { alternativeOf: AlternativeOf } = { ...rest, commit };
-  await files.write(`${RUN_INDEX}/${alt}.json`, [encoder.encode(toJson(entry))]);
+  await writeIndexEntry(files, indexEntryOf(record, commit));
 
   // 6. It runs on, live, from there.
   return history.resume(alt, { paused: options.paused === true });
-}
-
-/** The run folder holding the repository a linked run folder's `.git` file names. */
-async function repoOf(files: Engine["ports"]["runStore"]["files"], dir: string): Promise<string> {
-  const text = decoder.decode(await readBytes(files, `${dir}/.git`));
-  const admin = /^gitdir: (.+)$/m.exec(text)?.[1].trim() ?? "";
-  // `../<orig>/.git/worktrees/<name>` → `/runs/<orig>`
-  const m = /^\.\.\/([^/]+)\/\.git\/worktrees\/[^/]+$/.exec(admin);
-  if (!m) throw new Error(`unexpected gitdir ${admin}`);
-  return runFolder(m[1]);
 }

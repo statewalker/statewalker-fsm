@@ -21,7 +21,6 @@ import {
   isRunId,
   type ProcessBundle,
   type ProcessLibrary,
-  RUN_INDEX,
   type RunData,
   type RunHandle,
   RunIdError,
@@ -29,11 +28,13 @@ import {
   type StateDataItem,
 } from "../core/index.ts";
 import {
+  type AlternativeOf,
   type History,
   type HistoryEntry,
   isStamp,
   type RunIndexEntry,
   type RunStatus,
+  readIndexEntry,
 } from "../history/index.ts";
 import type { Breakpoint, BreakpointState } from "./breakpoints.ts";
 import { type RunControlState, SharedRunControl, type StepRequest } from "./run-control.ts";
@@ -60,7 +61,7 @@ export type RunInfo = {
   /** True while an engine of this API advances it. */
   live: boolean;
   /** An alternative's origin: the run it restarted from, and the step it restarted at. */
-  alternativeOf?: { run: string; stamp: string };
+  alternativeOf?: Pick<AlternativeOf, "run" | "stamp">;
 };
 
 /** Restart from here: where, as which run, with which agents. */
@@ -423,24 +424,6 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     return handle;
   }
 
-  /**
-   * Reads a JSON file another writer may be rewriting (the run index at each run commit): a torn
-   * read is tried again.
-   */
-  const readJson = async <T>(path: string): Promise<T | undefined> => {
-    for (let attempt = 0; ; attempt++) {
-      if (!(await files.exists(path))) return undefined;
-      let text = "";
-      for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
-      try {
-        return JSON.parse(text + decoder.decode()) as T;
-      } catch (error) {
-        if (attempt >= 20) throw error;
-        await new Promise((resolve) => setTimeout(resolve, 5));
-      }
-    }
-  };
-
   const needLibrary = () => {
     if (!library) throw new Error("this engine API has no process library");
     return library;
@@ -473,7 +456,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     // Ids name folders: one that could leave its folder never reaches the store.
     if (!isRunId(run)) throw new RangeError(`${JSON.stringify(run)} is not a run id`);
     const handle = engine.handle(run);
-    const entry = await readJson<RunIndexEntry>(`${RUN_INDEX}/${run}.json`);
+    const entry = await readIndexEntry(files, run);
     if (entry) return fromIndex(entry, handle);
     if (handle) {
       const root = handle.snapshot().find((s) => s.instance === "root");

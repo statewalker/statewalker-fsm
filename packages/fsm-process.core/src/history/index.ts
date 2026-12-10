@@ -12,4 +12,5 @@ export {
 export { HistoryLog, type LogOptions, type LogWriter, logFolder, type ReadOptions } from "./log.ts";
 export * from "./records.ts";
 export type * from "./repository.ts";
+export { readIndexEntry, readRunRecord } from "./run-files.ts";
 export { createStamper, isStamp, stampTime } from "./stamps.ts";

@@ -1,22 +1,10 @@
 // The recorded adapter: an alternative's agent states replay the results the original run's agents
 // gave, without calling an agent (Restart from here with recorded agents). Where the recording comes
 // from is the host's: the debug module's `recordedCalls(history)` finds it in the original run.
-import type { AgentUsage } from "../core/index.ts";
-import type { AgentAdapter, AgentCallSource } from "./port.ts";
+import type { RecordedCall, RecordedCalls } from "../core/index.ts";
+import type { AgentAdapter } from "./port.ts";
 
-/** A call as the original run recorded it: its result (or failure) and the files it wrote. */
-export type RecordedCall = {
-  outputs?: Record<string, unknown>;
-  summary?: string;
-  usage?: AgentUsage;
-  /** Why the original call failed: the replay fails the same way. */
-  error?: string;
-  /** The instance's files the call wrote (their text) or removed (`null`), relative to its data. */
-  files: Array<{ path: string; content: string | null }>;
-};
-
-/** Finds the recorded call of the same instance, state, visit and call number; undefined: none. */
-export type RecordedCalls = (source: AgentCallSource) => Promise<RecordedCall | undefined>;
+export type { RecordedCall, RecordedCalls };
 
 const encoder = new TextEncoder();
 

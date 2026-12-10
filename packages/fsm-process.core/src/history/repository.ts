@@ -29,6 +29,8 @@ export type OpenedBlob = { size: number; sha256?: string; content: AsyncIterable
 export type RunRepository = {
   /** The branch this run folder commits to: `main`, or a linked worktree's (an alternative's). */
   readonly branch: string;
+  /** The run folder whose `.git` holds the repository (another run's, for an alternative). */
+  readonly folder: string;
   /** The branch's last commit, if any. */
   head(branch?: string): Promise<string | undefined>;
   /** Commits `paths` on top of the parent's tree, rewriting only the trees on their way. */

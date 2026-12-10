@@ -15,7 +15,6 @@ import {
   instancePath,
   mediaTypeOf,
   parseRunUri,
-  RUN_INDEX,
   type RunHandle,
   type RunStore,
   runFolder,
@@ -43,6 +42,21 @@ import {
   type SnapshotRecord,
 } from "./records.ts";
 import type { ByteRange, OpenedBlob, RunRepository, RunVcs } from "./repository.ts";
+import {
+  commitMessage,
+  commitStamp,
+  decodeRunRecord,
+  decodeSnapshot,
+  indexEntryOf,
+  listIndexedRuns,
+  RUN_RECORD,
+  readIndexEntry,
+  readRunRecord,
+  snapshotPath,
+  writeIndexEntry,
+  writeRunRecord,
+  writeSnapshot,
+} from "./run-files.ts";
 import { createStamper } from "./stamps.ts";
 
 export type HistoryOptions = LogOptions & {
@@ -121,15 +135,6 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const DEFAULT_LOG_TIMEOUT = 60_000;
 
-const toJson = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
-
-async function readText(store: RunStore, path: string): Promise<string | undefined> {
-  if (!(await store.files.exists(path))) return undefined;
-  let text = "";
-  for await (const bytes of store.files.read(path)) text += decoder.decode(bytes, { stream: true });
-  return text + decoder.decode();
-}
-
 /** What changed between two variable sets, compared as JSON. */
 function variableChanges(
   before: Record<string, unknown>,
@@ -159,9 +164,6 @@ function applyVariableChanges(
 function timersKey(timers: Timer[] | undefined): string {
   return JSON.stringify((timers ?? []).map((t) => [t.id, t.armingState, t.fireAt, t.event]));
 }
-
-/** The stamp a run commit's message starts with. */
-const commitStamp = (message: string) => message.split(/\s/, 1)[0];
 
 /** Everything the extension tracks of one run it records. */
 type Recording = {
@@ -281,20 +283,18 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       const next = state.queue.then(async () => {
         if (!options.vcs || !state.record) return;
         state.repo ??= await openRepo(run);
-        const folder = runFolder(run);
         const stamp = state.lastStamp;
         const live = engine.snapshot(run) ?? [];
         for (const instance of state.changed) {
           const snapshot = live.find((s) => s.instance === instance);
           if (!snapshot) continue;
-          const path = `${instancePath(instance)}/snapshot.json`;
           const stored: SnapshotRecord = { ...snapshot, stamp };
-          await runStore.files.write(`${folder}/${path}`, [encoder.encode(toJson(stored))]);
-          state.dirty.add(path);
+          await writeSnapshot(runStore.files, run, stored);
+          state.dirty.add(snapshotPath(instance));
         }
         state.record.stamp = stamp;
-        await runStore.files.write(`${folder}/run.json`, [encoder.encode(toJson(state.record))]);
-        state.dirty.add("run.json");
+        await writeRunRecord(runStore.files, run, state.record);
+        state.dirty.add(RUN_RECORD);
         const paths = [...state.dirty];
         state.dirty.clear();
         for (const instance of state.changed) state.writers.get(instance)?.closeChunk();
@@ -303,12 +303,10 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         state.lastCommit = clock.now();
         const id = await state.repo.commit({
           paths,
-          message: `${stamp} ${summary}`,
+          message: commitMessage(stamp, summary),
           time: clock.now(),
         });
-        const { layout: _layout, ...rest } = state.record;
-        const entry: RunIndexEntry = { ...rest, commit: id };
-        await runStore.files.write(`${RUN_INDEX}/${run}.json`, [encoder.encode(toJson(entry))]);
+        await writeIndexEntry(runStore.files, indexEntryOf(state.record, id));
         await engine.bus.emit("run.committed", { run, commit: id, stamp });
       });
       state.queue = next.catch(() => {});
@@ -491,7 +489,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     const repo = await openRepo(run);
     const head = await repo.head();
     if (!head) throw new Error(`run ${run} has no commits`);
-    checkLayout(run, JSON.parse(decoder.decode(await repo.read(head, "run.json"))));
+    checkLayout(run, decodeRunRecord((await repo.read(head, RUN_RECORD)) ?? "{}"));
     let commit: string | undefined;
     for await (const c of repo.log()) {
       if (at === undefined || commitStamp(c.message) <= at) {
@@ -500,7 +498,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       }
     }
     if (!commit) throw new Error(`run ${run} has no commit at or before ${at}`);
-    const record = JSON.parse(decoder.decode(await repo.read(commit, "run.json"))) as RunRecord;
+    const record = decodeRunRecord((await repo.read(commit, RUN_RECORD)) ?? "{}");
     checkLayout(run, record);
     // Instances with a snapshot at the commit, and those started after it (only logged yet).
     const committed = new Set(await repo.list(commit, "instances"));
@@ -520,8 +518,8 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     for (const instance of [...new Set([...committed, ...logged])].sort()) {
       let snapshot: SnapshotRecord | undefined;
       if (committed.has(instance)) {
-        const bytes = await repo.read(commit, `${instancePath(instance)}/snapshot.json`);
-        if (bytes) snapshot = JSON.parse(decoder.decode(bytes)) as SnapshotRecord;
+        const bytes = await repo.read(commit, snapshotPath(instance));
+        if (bytes) snapshot = decodeSnapshot(bytes);
       }
       for await (const entry of log.entries(run, instance, snapshot?.stamp)) {
         if (at !== undefined && entry.stamp > at) break;
@@ -851,12 +849,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
 
   async function runs(query: RunQuery = {}): Promise<RunIndexEntry[]> {
     const found: RunIndexEntry[] = [];
-    if (!(await runStore.files.exists(RUN_INDEX))) return found;
-    for await (const file of runStore.files.list(RUN_INDEX)) {
-      if (file.kind !== "file" || !file.name.endsWith(".json")) continue;
-      const text = await readText(runStore, `${RUN_INDEX}/${file.name}`);
-      if (!text) continue;
-      const entry = JSON.parse(text) as RunIndexEntry;
+    for (const id of await listIndexedRuns(runStore.files)) {
+      const entry = await readIndexEntry(runStore.files, id);
+      if (!entry) continue;
       if (query.status && entry.status !== query.status) continue;
       if (query.pinned && !entry.pinned.includes(query.pinned)) continue;
       const owner = query.owner;
@@ -866,14 +861,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     return found.sort((a, b) => (a.run < b.run ? -1 : a.run > b.run ? 1 : 0));
   }
 
-  async function record(run: string): Promise<RunRecord | undefined> {
-    const text = await readText(runStore, `${runFolder(run)}/run.json`);
-    return text === undefined ? undefined : (JSON.parse(text) as RunRecord);
-  }
-
   const history: History = {
     extension,
-    record,
+    record: (run) => readRunRecord(runStore.files, run),
     alternative(alternative) {
       if (!attached) throw new Error("this history is not plugged into an engine");
       if (!options.vcs) throw new Error("this history has no vcs: runs are not committed");

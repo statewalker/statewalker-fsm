@@ -42,6 +42,30 @@ export type AgentCallRecord = {
   error?: string;
 };
 
+/** Which call of which visit: what a recording of agent calls is looked up by. */
+export type AgentCallKey = {
+  run: string;
+  instance: string;
+  state: string;
+  visit: number;
+  call: number;
+};
+
+/**
+ * A call as a run recorded it, to replay it (an alternative's recorded agents): its result (or
+ * failure) and the instance's files it wrote (their text) or removed (`null`).
+ */
+export type RecordedCall = {
+  outputs?: Record<string, unknown>;
+  summary?: string;
+  usage?: AgentUsage;
+  error?: string;
+  files: Array<{ path: string; content: string | null }>;
+};
+
+/** Finds the recorded call of the same instance, state, visit and call number; undefined: none. */
+export type RecordedCalls = (key: AgentCallKey) => Promise<RecordedCall | undefined>;
+
 /** The agent calls made in a visit, as a snapshot keeps them (only for active visits). */
 export type AgentCallMark = {
   state: string;
