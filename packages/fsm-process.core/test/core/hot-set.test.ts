@@ -191,6 +191,18 @@ describe("hot set", () => {
     expect(kids.map((k) => k.status)).toEqual(["cancelled", "cancelled"]);
   });
 
+  it("a released run leaves nothing of its hot set behind, and resumes", async () => {
+    const s = await started(2);
+    expect(s.engine.release("r1")).toBe(true);
+    expect(s.engine.held("r1")).toEqual([]);
+    expect(s.engine.instance("r1", "root")).toBeUndefined();
+    expect(s.engine.rests("r1")).toBe(true);
+    const resumed = await s.history.resume("r1");
+    await s.history.settled("r1");
+    expect(s.engine.held("r1")).toEqual(["root"]);
+    expect(resumed.snapshot()).toHaveLength(3);
+  });
+
   it("a reloaded run's waiting children leave memory, and an answer still reaches them", async () => {
     const s = await started(2);
     const other = s.another();

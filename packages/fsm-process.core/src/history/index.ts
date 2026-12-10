@@ -3,7 +3,7 @@
 
 export { createStamper, isStamp, stampTime } from "../core/index.ts";
 export { type AlternativeOptions, alternativeBranch } from "./alternatives.ts";
-export { ArchivedRunError, ArchiveRefusedError } from "./archive.ts";
+export { ArchivedRunError, ArchiveRefusedError, type ArchiveStore } from "./archive.ts";
 export { writeCheckpoint } from "./checkpoint.ts";
 export type * from "./entries.ts";
 export {

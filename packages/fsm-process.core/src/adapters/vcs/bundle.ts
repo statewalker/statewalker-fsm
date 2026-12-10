@@ -3,8 +3,8 @@
 // object reachable from the repository's branches, written with a delta search. The branches are
 // `HEAD` and every `refs/heads/*` (an alternative's included). Git LFS objects ride in the same
 // pack as extra blobs named by `refs/lfs/<sha256>` lines, so one file holds the whole run, and
-// native git still reads it (`git bundle verify`, `git clone`). Pending the human's decision on
-// #664 (the recommended format A).
+// native git still reads it (`git bundle verify`, `git clone`). Decided on #664 (the human
+// approved the recommended format, 2026-12-10).
 import { importPack, listObjects, writePack } from "@statewalker/vcs-core";
 import { createGitFilesBackend } from "@statewalker/vcs-store-files";
 import { createFilesLfsStore } from "@statewalker/vcs-transport-lfs";

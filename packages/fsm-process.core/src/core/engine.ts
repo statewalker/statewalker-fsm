@@ -918,22 +918,7 @@ export function createEngine(options: EngineOptions): Engine {
       // An ended child keeps only its snapshot, once the run rests (sweep).
       sweep();
       // The run stays live while any instance runs: children may outlive the root.
-      if (![...members.values()].some((m) => m.status === "running")) {
-        live.delete(run);
-        heldOf.delete(run);
-        oneOf.delete(run);
-        wakers.delete(run);
-        restsOf.delete(run);
-        waiting.delete(run);
-        busyRuns.delete(run);
-        jobTables.delete(run);
-        runData.delete(run);
-        handles.delete(run);
-        timerRuns.delete(timers);
-        reschedule();
-        uploaders.delete(run);
-        releasers.delete(run);
-      }
+      if (![...members.values()].some((m) => m.status === "running")) forget();
       if (!member.parent) {
         settle?.resolve(end);
         return;
@@ -1466,18 +1451,19 @@ export function createEngine(options: EngineOptions): Engine {
         ),
     };
     timerRuns.add(timers);
-    releasers.set(run, () => {
-      live.delete(run);
-      waiting.delete(run);
-      busyRuns.delete(run);
-      jobTables.delete(run);
+    /** Lets go of the run: what it ended, or `release` dropped it (one list for both). */
+    const forget = () => {
+      for (const map of [live, heldOf, oneOf, wakers, restsOf, waiting, busyRuns, jobTables]) {
+        map.delete(run);
+      }
       runData.delete(run);
       handles.delete(run);
-      timerRuns.delete(timers);
       uploaders.delete(run);
       releasers.delete(run);
+      timerRuns.delete(timers);
       reschedule();
-    });
+    };
+    releasers.set(run, forget);
 
     uploaders.set(run, async (upload, content, actor) => {
       const { address } = upload;

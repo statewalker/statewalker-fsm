@@ -52,7 +52,13 @@ import {
   snapshotPath,
 } from "../core/index.ts";
 import { type AlternativeOptions, restartFrom } from "./alternatives.ts";
-import { type ArchiveContext, archiveRun, checkNotArchived, reloadRun } from "./archive.ts";
+import {
+  type ArchiveContext,
+  type ArchiveStore,
+  archiveRun,
+  checkNotArchived,
+  reloadRun,
+} from "./archive.ts";
 import { readCheckpoint, uncommitted, writeCheckpoint } from "./checkpoint.ts";
 import type {
   AgentEntry,
@@ -103,7 +109,7 @@ export type HistoryOptions = LogOptions & {
   /**
    * The host's archive store: finished runs archived there as bundles (`archive`, `reload`).
    */
-  archive?: RunFiles;
+  archive?: ArchiveStore;
   /**
    * A run commit happens at the next leaf entry once this many ms passed since the last (60 s);
    * the leaf entries before it are working checkpoints, not commits.

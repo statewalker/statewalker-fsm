@@ -6,8 +6,8 @@
 // hashed. The snapshot names them in `refs`, by JSON pointer (`/variables/<name>`, `/item`,
 // `/stateData/<n>`); a moved variable or item is left out, a moved state data slot is `null`.
 // Blobs never change once written, and are written before the snapshot naming them. A snapshot
-// without large data has no `refs` and is layout 1's byte for byte. Pending the human's decision
-// on #664 (the recommended layout B).
+// without large data has no `refs` and is layout 1's byte for byte. Decided on #664 (the human
+// approved the recommended layout, keeping layout 1, 2026-12-10).
 import { INLINE_DATA_LIMIT, pointer, Sha256, unpointer } from "../core/index.ts";
 import type { SnapshotRecord } from "./records.ts";
 

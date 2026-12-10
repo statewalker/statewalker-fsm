@@ -1,7 +1,7 @@
 // Continuation (statewalker-root#664): a chart's root may list end events that continue the run
 // as a new linked run, `"continue": ["more"]`, instead of growing one history without bound. The
 // one owner of that chart key: its reading, its validation rule (C1) and the default id of a
-// continuation. Pending the human's decision on #664 (the recommended shape A).
+// continuation. Decided on #664 (the human approved the recommended shape, 2026-12-10).
 import type { ProcessState } from "./types.ts";
 
 /** The chart key listing the root's end events that continue the run. */

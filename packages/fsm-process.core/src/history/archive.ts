@@ -27,11 +27,14 @@ export class ArchiveRefusedError extends Error {
   }
 }
 
+/** The host's archive store (a port): where finished runs' bundles go, cold storage or not. */
+export type ArchiveStore = { files: RunFiles };
+
 export type ArchiveContext = {
   runStore: RunStore;
   vcs: RunVcs;
   /** The host's archive store. */
-  archive: RunFiles;
+  archive: ArchiveStore;
   now(): number;
   /** Whether an engine advances the run now. */
   live(run: string): boolean;
@@ -87,9 +90,9 @@ export async function archiveRun(
   }
   const bytes = await vcs.bundle(files, runFolder(run));
   const path = archivePath(run);
-  await archive.write(path, [bytes]);
+  await archive.files.write(path, [bytes]);
   // Checked before anything is removed: the stored bundle reads back.
-  const stored = await readAll(archive.read(path));
+  const stored = await readAll(archive.files.read(path));
   if (stored.length !== bytes.length) throw new Error(`the archive of ${run} did not store whole`);
   const archived: RunIndexEntry = {
     ...entry,
@@ -117,7 +120,7 @@ export async function reloadRun(
   if (await target.files.exists(runFolder(run))) {
     throw new Error(`run ${run} has a folder in the store it would be reloaded into`);
   }
-  const bytes = await readAll(archive.read(entry.archived.path));
+  const bytes = await readAll(archive.files.read(entry.archived.path));
   await vcs.unbundle(target.files, runFolder(run), bytes);
   const { archived: _archived, ...reloaded } = entry;
   await writeIndexEntry(target.files, options.into ? entry : reloaded);

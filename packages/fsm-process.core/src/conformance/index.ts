@@ -53,7 +53,13 @@ export {
   replayEverything,
 } from "./replay.ts";
 // The scale workload, for a host measuring it against the budgets (core/budgets.ts).
-export { runScale, type ScaleMeasures, type ScaleSize, scaleSize } from "./scale-scenarios.ts";
+export {
+  runScale,
+  type ScaleMeasures,
+  type ScaleSize,
+  scaleLibrary,
+  scaleSize,
+} from "./scale-scenarios.ts";
 export { ConformanceError } from "./util.ts";
 
 /**

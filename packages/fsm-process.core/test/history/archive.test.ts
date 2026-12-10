@@ -42,7 +42,10 @@ async function finishedRun(
   );
   const s = await setup({ bundler: nodeBundler(), runStore }, files);
   const archive = new MemFilesApi();
-  const history = createHistory(s.runStore, { vcs: webrunVcs({ reflog: false }), archive });
+  const history = createHistory(s.runStore, {
+    vcs: webrunVcs({ reflog: false }),
+    archive: { files: archive },
+  });
   const engine = createEngine({
     ...s.engine.ports,
     policy: singleUserPolicy(user),
@@ -124,7 +127,10 @@ describe("archive", () => {
       fanLibrary(),
     );
     const archive = new MemFilesApi();
-    const history = createHistory(s.runStore, { vcs: webrunVcs({ reflog: false }), archive });
+    const history = createHistory(s.runStore, {
+      vcs: webrunVcs({ reflog: false }),
+      archive: { files: archive },
+    });
     const engine = createEngine({
       ...s.engine.ports,
       policy: singleUserPolicy(user),
