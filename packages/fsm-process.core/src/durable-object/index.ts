@@ -28,6 +28,7 @@ export {
   ATTACHMENT_VERSION,
   type Channel,
   type ChannelHandler,
+  type ChannelRoute,
   type ConnectionAttachment,
   type HibernatingConnections,
   hibernatingConnections,

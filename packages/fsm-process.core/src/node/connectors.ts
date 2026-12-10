@@ -1,22 +1,23 @@
 // The stdio and WebSocket connectors of a Node host. One transport (a child's stdin and stdout,
-// or one WebSocket) carries channels through webrun-rpc's port multiplexer, each opened with its
-// name as meta (`{ ch }`):
-//
-//   a2ui:<run>    an A2UI profile connection to a run's state views, as the connection's actor
-//   api           the engine API (the host's `api` handler; refused without one)
+// or one WebSocket) carries the channels of adapters/wire's channels.ts: `a2ui:<run>` and `api`
+// (the host's `api` handler; refused without one).
 //
 // Frames are text: newline-delimited JSON on stdio, text messages on a WebSocket.
 import type { Readable, Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
-import type { Port } from "@statewalker/shared-views";
+import { type MessageTarget, multiplexPort } from "@statewalker/webrun-rpc";
 import {
-  getPortCloseSignal,
-  type MessageTarget,
-  multiplexPort,
-  type PortCodec,
-} from "@statewalker/webrun-rpc";
+  buffered,
+  type Channel,
+  channelMeta,
+  jsonCodec,
+  serveChannels,
+  serveViewsChannel,
+} from "../adapters/wire/index.ts";
 import type { Actor } from "../core/index.ts";
 import type { StateViews } from "../hitl/index.ts";
+
+export type { Channel };
 
 type Listener = (event: { data: unknown }) => void;
 
@@ -26,9 +27,6 @@ export type Transport = MessageTarget & {
   readonly closeSignal: AbortSignal;
   close(reason?: unknown): void;
 };
-
-/** A channel: a port of the connection, closed when it or its transport closes. */
-export type Channel = Port & MessageTarget & { readonly closeSignal?: AbortSignal };
 
 function textTransport(send: (text: string) => void, end: () => void) {
   const listeners = new Set<Listener>();
@@ -114,44 +112,6 @@ export function webSocketTransport(socket: WebSocketLike): Transport {
   return transport;
 }
 
-/** Envelopes as JSON text on the transport. */
-const jsonCodec: PortCodec = {
-  post(port, envelope) {
-    port.postMessage(JSON.stringify(envelope));
-  },
-  read(event) {
-    if (typeof event.data !== "string") return undefined;
-    try {
-      return JSON.parse(event.data);
-    } catch {
-      return undefined;
-    }
-  },
-} as PortCodec;
-
-/** Holds a channel's frames until its first listener, so none is lost while it is being set up. */
-function buffered(port: MessageTarget): Channel {
-  const early: Array<{ data: unknown }> = [];
-  let listening = false;
-  const hold: Listener = (event) => {
-    if (!listening) early.push(event);
-  };
-  port.addEventListener("message", hold as never);
-  const channel = Object.create(port) as Channel;
-  channel.addEventListener = ((type: string, listener: Listener) => {
-    port.addEventListener(type as "message", listener as never);
-    if (!listening) {
-      listening = true;
-      port.removeEventListener("message", hold as never);
-      for (const event of early.splice(0)) listener(event);
-    }
-  }) as Channel["addEventListener"];
-  channel.postMessage = (data: unknown) => port.postMessage(data);
-  const closeSignal = getPortCloseSignal(port);
-  Object.defineProperty(channel, "closeSignal", { value: closeSignal });
-  return channel;
-}
-
 export type ServeConnectionOptions = {
   views: StateViews;
   /** Who the connection's peer is, as the host identified it (the transport authenticates). */
@@ -172,24 +132,15 @@ export function serveConnection(
     codec: jsonCodec,
     side: "responder",
     signal: transport.closeSignal,
-    onPort(port, meta) {
-      const ch = (meta as { ch?: unknown } | undefined)?.ch;
-      if (typeof ch !== "string") return false;
-      if (ch.startsWith("a2ui:")) {
-        const channel = buffered(port);
-        const run = ch.slice("a2ui:".length);
-        options.views.connect(run, options.actor, channel).then(
-          (disconnect) => channel.closeSignal?.addEventListener("abort", disconnect),
-          () => port.close?.(),
-        );
+    onPort: serveChannels((channel, route) => {
+      if (route.type === "a2ui") {
+        serveViewsChannel(options.views, route.run, options.actor, channel);
         return true;
       }
-      if (ch === "api" && options.api) {
-        options.api(buffered(port));
-        return true;
-      }
-      return false;
-    },
+      if (!options.api) return false;
+      options.api(channel);
+      return true;
+    }),
   });
   return () => mux.close();
 }
@@ -209,7 +160,7 @@ export function connectChannels(transport: Transport): Connection {
   });
   return {
     async open(ch) {
-      return buffered(await mux.openPort({ ch }));
+      return buffered(await mux.openPort(channelMeta(ch)));
     },
     close: () => mux.close(),
   };
