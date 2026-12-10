@@ -42,6 +42,7 @@ import {
   readIndexEntry,
 } from "../history/index.ts";
 import type { Breakpoint, BreakpointState } from "./breakpoints.ts";
+import { debugStore } from "./debug-store.ts";
 import { type RunControlState, SharedRunControl, type StepRequest } from "./run-control.ts";
 import {
   DebugSessions,
@@ -359,21 +360,40 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
   const { files } = engine.ports.runStore;
   const now = () => engine.ports.clock.now();
 
-  /** One Run control per live run, shared by every caller; dropped when the run ends. */
-  const controls = new Map<string, SharedRunControl>();
-  function controlOf(handle: RunHandle): SharedRunControl {
+  /** Run control and Debug sessions, kept beside each run (not in its history). */
+  const debug = debugStore(files);
+
+  /**
+   * One Run control per live run, shared by every caller; dropped when the run ends. Created with
+   * what a debugger left in the debug store (its breakpoints, why it stopped), and kept there.
+   */
+  const controls = new Map<string, Promise<SharedRunControl>>();
+  function controlOf(handle: RunHandle): Promise<SharedRunControl> {
     let control = controls.get(handle.id);
     if (!control) {
-      const created = new SharedRunControl(handle, { now, bus: engine.bus });
-      controls.set(handle.id, created);
-      const forget = () => {
-        controls.delete(handle.id);
-        created.close();
-      };
-      handle.finished.then(forget, forget);
-      control = created;
+      const run = handle.id;
+      control = debug.readControl(run).then((stored) => {
+        const created = new SharedRunControl(handle, {
+          now,
+          bus: engine.bus,
+          ...(stored ? { restored: stored } : {}),
+          keep: (kept) => void debug.writeControl({ run, ...kept }),
+        });
+        const forget = () => {
+          controls.delete(run);
+          created.close();
+        };
+        handle.finished.then(forget, forget);
+        return created;
+      });
+      controls.set(run, control);
     }
     return control;
+  }
+  /** Run control's state once what changed is stored. */
+  async function stateOf(control: SharedRunControl): Promise<RunControlState> {
+    await debug.flush(control.run);
+    return control.toJSON();
   }
   /** A host's start: it ends in `engine.start`, which checks `process.start` (and audits it). */
   const startHosted = (actor: Actor, request: StartRequest & { hash: string }) =>
@@ -428,7 +448,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     let control: SharedRunControl | undefined;
     const { process } = await infoOf(run);
     if (await engine.ports.policy.can(actor, "run.debug", { run, process })) {
-      control = controlOf(handle);
+      control = await controlOf(handle);
       offs.push(control.onUpdate((state) => push({ type: "control", run, state })));
       push({ type: "control", run, state: control.toJSON() });
     }
@@ -584,7 +604,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
   /** Alternatives being made, by id: a second restart with the same id is refused. */
   const restarting = new Set<string>();
 
-  const sessions = new DebugSessions(sessionReader(engine, history));
+  const sessions = new DebugSessions(sessionReader(engine, history), debug);
   /** The actor's session, once `run.debug` on its run is checked again. */
   async function sessionOf(actor: Actor, id: string) {
     const session = sessions.get(actor, id);
@@ -645,7 +665,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
             ...(request.runId ? { runId: request.runId } : {}),
             ...(request.paused ? { paused: true } : {}),
           });
-      if (request.paused && engine.handle(handle.id)) controlOf(handle);
+      if (request.paused && engine.handle(handle.id)) await stateOf(await controlOf(handle));
       return infoOf(handle.id);
     },
     async runs(actor, query = {}) {
@@ -663,16 +683,29 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       const info = await onRun(actor, "run.control", run);
       const live = engine.handle(run);
       if (live) {
-        if (paused) controlOf(live).pause(actor);
+        if (paused) {
+          const control = await controlOf(live);
+          control.pause(actor);
+          await stateOf(control);
+        }
         return infoOf(run);
       }
       if (info.status !== "running") {
         throw new RangeError(`run ${run} has ended (${info.status}): it cannot be opened`);
       }
+      // Without `paused`, as a debugger left it. Stored breakpoints are armed before anything
+      // commits: the run resumes held, and is let go once they are.
+      const stored = await debug.readControl(run);
+      const pause = paused ?? stored?.paused ?? false;
+      const hold = pause || !!stored?.breakpoints.length;
       const handle = options.resume
-        ? await options.resume(actor, run, { paused: paused === true, prepare: async () => {} })
-        : await history.resume(run, { paused: paused === true });
-      if (paused && engine.handle(run)) controlOf(handle);
+        ? await options.resume(actor, run, { paused: hold, prepare: async () => {} })
+        : await history.resume(run, { paused: hold });
+      if (hold && engine.handle(run)) {
+        const control = await controlOf(handle);
+        if (!pause) control.continue();
+        await stateOf(control);
+      }
       return infoOf(run);
     },
     async history(actor, run, query = {}) {
@@ -692,22 +725,22 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       return (await history.restore(run)).instances.map(({ stamp: _, ...instance }) => instance);
     },
     async control(actor, run) {
-      return controlOf(await onLive(actor, "run.debug", run)).toJSON();
+      return stateOf(await controlOf(await onLive(actor, "run.debug", run)));
     },
     async pause(actor, run) {
-      const control = controlOf(await onLive(actor, "run.control", run));
+      const control = await controlOf(await onLive(actor, "run.control", run));
       control.pause(actor);
-      return control.toJSON();
+      return stateOf(control);
     },
     async continue(actor, run) {
-      const control = controlOf(await onLive(actor, "run.control", run));
+      const control = await controlOf(await onLive(actor, "run.control", run));
       control.continue();
-      return control.toJSON();
+      return stateOf(control);
     },
     async step(actor, run, request = {}) {
-      const control = controlOf(await onLive(actor, "run.control", run));
+      const control = await controlOf(await onLive(actor, "run.control", run));
       await control.step(request);
-      return control.toJSON();
+      return stateOf(control);
     },
     async stateData(actor, run) {
       await onLive(actor, "run.read", run);
@@ -831,7 +864,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
         const handle = options.resume
           ? await options.resume(actor, alt, { paused: paused === true, prepare })
           : await prepare().then(() => history.resume(alt, { paused: paused === true }));
-        if (paused && engine.handle(alt)) controlOf(handle);
+        if (paused && engine.handle(alt)) await stateOf(await controlOf(handle));
       } finally {
         restarting.delete(alt);
       }
@@ -841,7 +874,10 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       sessions.detach(actor, id);
     },
     async setBreakpoints(actor, run, breakpoints) {
-      return controlOf(await onLive(actor, "run.control", run)).setBreakpoints(breakpoints);
+      const control = await controlOf(await onLive(actor, "run.control", run));
+      const set = control.setBreakpoints(breakpoints);
+      await debug.flush(run);
+      return set;
     },
   };
   return api;

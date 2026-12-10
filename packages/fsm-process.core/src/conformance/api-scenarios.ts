@@ -531,7 +531,8 @@ export const apiScenarios: Scenario[] = [
           return second.history.resume(run, { paused: paused === true });
         },
       });
-      await api.open(alice, "r1");
+      // It was started paused: without `paused: false`, open would keep it paused (#118).
+      await api.open(alice, "r1", { paused: false });
       check(json(hosted) === json(["alice:r1:false"]), `the host's resume: ${json(hosted)}`);
       await until(async () => (await api.run(alice, "r1")).status === "completed", "the end");
     },

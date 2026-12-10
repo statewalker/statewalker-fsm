@@ -175,6 +175,7 @@ stored bytes on their own and are not read.
 | Alternative branches | `history/alternatives.ts` | `alternatives/<alt>`: `alternativeBranch` |
 | Connection channels | `adapters/wire/channels.ts` | `a2ui:<run>`, `api`: `channelName`, `parseChannel`, `channelMeta`, `channelNameOf` |
 | Debug focus | `debug/sessions.ts` | an instance path or `process:<name>`: `processFocus`, `focusedProcess` |
+| Debug state | `debug/debug-store.ts` | a run's Run control and Debug sessions beside it (`/debug/runs/<run>/`), never in its history: `debugStore` |
 
 ## The process format
 
@@ -622,7 +623,7 @@ the actor (what a connection serves for its peer).
 | `force(run, { event, instance?, facts? })`, `fireNow(run, { timer, instance? })`, `move(run, { path, instance? })`, `edit(run, { variables?, files?, instance? })`, `answer(run, address, write, { as })` | `run.change` |
 | `cancel(run, { grace? })`, `terminate(run)` | `run.cancel`, `run.terminate` |
 | `restartFrom(run, { at, runId?, agents?, paused? })` | `run.restore` (`paused`: also `run.control`) |
-| `open(run, { paused? })`: a stopped run, resumed by this engine through the host's `resume` (the Node host takes its lease: `RunLockedError` while another host holds it); a live run as it is; an ended one refused (`RangeError`) | `run.control` |
+| `open(run, { paused? })`: a stopped run, resumed by this engine through the host's `resume` (the Node host takes its lease: `RunLockedError` while another host holds it), paused as its debugger left it unless `paused` says otherwise; a live run as it is; an ended one refused (`RangeError`) | `run.control` |
 
 `run.migrate` is checked by the operations of migration. The **process library** behind `publish` is portable:
 `filesProcessLibrary(files)` keeps `bundles/<hash>/` and `index/processes/<name>.json` in any
@@ -660,6 +661,15 @@ watch's value (or error) in each of them. **History** (`historyWindow`) is the e
 window, in focus; **Timeline** (`timeline`) is the visits the window overlaps, computed from the
 history: each state's visit with its `depth`, `from`/`start` and, once it ended, `to`/`end` and
 `duration` (ms).
+
+**Debug state outlives the host.** Run control (paused or not, why it stopped, the breakpoints
+with their hits) and every Debug session (owner, cursor, focus, picked state, watches, window) are
+kept in the run store beside the run, never in its history (`/debug/runs/<run>/`, owned by
+`debug/debug-store.ts`). Opening a stopped run restores its Run control: without `paused`, it
+opens paused if a debugger held it; its breakpoints are armed before anything commits. An
+`attach` restores the actor's most recently used session on the run that is not attached now
+(detached ones too), with its id and settings; `changes` apply on top; the next attach gets a new
+one.
 
 **Restart from here** (`restartFrom`) makes an **alternative**: a new run, owned by its actor,
 that continues the run from the last step at or before `at` (a point inside a step's work restarts
