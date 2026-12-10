@@ -343,6 +343,11 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         if (watchers.has(run)) setTimeout(() => wake(run), 0);
       });
     }
+    /** Whether the live run waits for an answer (its state data, without a whole snapshot). */
+    const waitsNow = (run: string) =>
+      (engine.data(run)?.list() ?? []).some(
+        ({ record }) => record.type === "request" && record.request.status === "open",
+      );
     const liveSnapshot = (run: string, instance: string) =>
       engine.snapshot(run)?.find((s) => s.instance === instance);
 
@@ -441,7 +446,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           time: clock.now(),
         });
         state.commitId = id;
-        state.waiting = waitingOf(engine.snapshot(run) ?? []);
+        state.waiting = waitsNow(run);
         await writeIndexEntry(runStore.files, indexEntryOf(state.record, id));
         await engine.bus.emit("run.committed", { run, commit: id, stamp });
       });
@@ -468,7 +473,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       const state = recording(run);
       const next = state.queue.then(async () => {
         if (!options.vcs || !state.record) return;
-        const waiting = waitingOf(engine.snapshot(run) ?? []);
+        const waiting = waitsNow(run);
         if (waiting === state.waiting) return;
         state.waiting = waiting;
         await writeIndexEntry(runStore.files, indexEntryOf(state.record, state.commitId ?? ""));
@@ -604,7 +609,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       }
       // The run may start or stop waiting for someone: the run index follows (asks no longer
       // commit; the log holds the request until the next checkpoint).
-      if (waitingOf(engine.snapshot(run) ?? []) !== rec.waiting) await reindex(run);
+      if (waitsNow(run) !== rec.waiting) await reindex(run);
     });
     on("agent.call", async ({ run, instance, state, visit, record: call }) => {
       await record(run, { type: "agent", instance, state, visit, ...call });

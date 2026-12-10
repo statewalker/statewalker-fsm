@@ -391,8 +391,8 @@ last checkpoint's, its `commit` the last run commit. `history.record(run)` reads
 
 | Runtime | Loop | Expense | Written per step |
 |---|---|---|---|
-| Node (`nodeRunStore`) | 2.2 ms | 3.7 ms | 1.2 KB, 2.5 KB |
-| Durable Object SQLite | 1.3 ms | 1.7 ms | 1.2 KB, 2.5 KB |
+| Node (`nodeRunStore`) | 2.2–3.3 ms | 3.5–3.9 ms | 1.2 KB, 2.5 KB |
+| Durable Object SQLite | 1.3–1.4 ms | 1.7–1.8 ms | 1.2 KB, 2.5 KB |
 | OPFS (a browser Worker) | 16.2 ms | 24.2 ms | 1.2 KB, 2.5 KB |
 
 **Restore and resume.** `history.restore(run, at?)` gives the run at any stamp: the last commit at
