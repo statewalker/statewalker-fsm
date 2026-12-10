@@ -35,7 +35,8 @@ async function cli(cwd: string, args: string[], input?: PassThrough) {
   return { code, out: out.join(""), err: err.join("") };
 }
 
-describe("fsm-process CLI", () => {
+// Each test runs whole commands (a build, a host, a run): slow on a busy CI runner.
+describe("fsm-process CLI", { timeout: 20_000 }, () => {
   it("validate: reports a valid library, and the issues of a broken one", async () => {
     const dir = await workspace();
     const ok = await cli(dir, ["validate"]);

@@ -37,7 +37,9 @@ describe("run store port: nodeRunStore", () => {
 });
 
 describe("run lock port: leaseRunLock", () => {
-  const ttl = 60;
+  // A renewal runs every ttl / 3 and must land before ttl / 4 of expiry: ttl 600 leaves 250 ms for
+  // a late timer (CI runners running several suites at once are late by tens of ms).
+  const ttl = 600;
   for (const test of runLockSuite.tests) {
     it(test.name, async () => {
       const dir = await tempDir();
@@ -52,7 +54,7 @@ describe("run lock port: leaseRunLock", () => {
 });
 
 describe("leaseRunLock on disk", () => {
-  const ttl = 100;
+  const ttl = 300;
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   it("never shows a half-written lease: one being created is held, not expired", async () => {
