@@ -33,9 +33,12 @@ import {
   type DataAddress,
   type DataOutcome,
   type DisplayBlock,
+  draftOf,
   type Engine,
   type Extension,
+  type FormDraft,
   type InputRequest,
+  newDraft,
   type RequestProperty,
   type RunData,
   type StateDataRecord,
@@ -297,8 +300,7 @@ class RunViews {
     for (const key of Object.keys(object.request.schema.properties)) {
       value[key] = object.value(draftField(key));
     }
-    const reason = object.value(REASON);
-    const draft = { value, ...(typeof reason === "string" && reason ? { reason } : {}) };
+    const draft = newDraft(value, object.value(REASON));
     await this.data.draft(object.address, draft, actor).catch(() => undefined);
   }
 
@@ -341,7 +343,7 @@ class RunViews {
     }
     if (current instanceof RequestView) {
       this.updateStatus(current, record.request);
-      if (record.request.status === "open") this.updateDraft(current, record.draft);
+      if (record.request.status === "open") this.updateDraft(current, draftOf(record));
       return;
     }
     const surfaces = await this.surfacesOf(instance, record.state);
@@ -356,7 +358,7 @@ class RunViews {
   }
 
   /** A draft the record holds (written elsewhere, or restored) shown in the draft fields. */
-  private updateDraft(object: RequestView, draft: RequestRecord["draft"]) {
+  private updateDraft(object: RequestView, draft: FormDraft | undefined) {
     if (!draft) return;
     const fields: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(draft.value)) fields[draftField(key)] = value;
@@ -423,7 +425,8 @@ class RunViews {
     surface: SurfaceComponent[] | undefined,
   ) {
     const { surfaces } = this.options;
-    const { request, draft } = record;
+    const { request } = record;
+    const draft = draftOf(record);
     const object = new RequestView(id);
     const properties = Object.keys(request.schema.properties);
     object.type = `fsm.request:${JSON.stringify(properties)}${surface ? `:${id}` : ""}`;

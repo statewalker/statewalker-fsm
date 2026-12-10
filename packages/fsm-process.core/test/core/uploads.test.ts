@@ -97,6 +97,23 @@ const refused = async (p: Promise<unknown>) => {
 };
 
 describe("uploads", () => {
+  it("two files answers at once: the loser moves nothing, the winner's file is its own", async () => {
+    const { upload, data, run, runStore } = await started();
+    const other: Actor = { kind: "person", id: "other" };
+    const mine = await upload("a.pdf", "application/pdf", ["AAAA-from-me"]);
+    const theirs = await upload("a.pdf", "application/pdf", ["BBBB-from-other"], undefined, other);
+    const [first, second] = await Promise.all([
+      data.answer(address, { action: "accept", value: { files: [mine] } }, user),
+      data.answer(address, { action: "accept", value: { files: [theirs] } }, other),
+    ]);
+    expect(first).toEqual({ accepted: true });
+    expect(second).toMatchObject({ accepted: false });
+    await run.finished;
+    const inputs = await listAll(runStore, "/runs/r1/instances/root/inputs");
+    expect(inputs).toEqual(["/runs/r1/instances/root/inputs/scans/a.pdf"]);
+    expect(await readText(runStore, inputs[0])).toBe("AAAA-from-me");
+  });
+
   it("stages an upload outside the run repository, checked while it streams", async () => {
     const { upload, runStore } = await started();
     const staged = await upload("a.pdf", "application/pdf", ["%PDF", "-1.7"]);

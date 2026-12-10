@@ -566,6 +566,8 @@ export function createEngine(options: EngineOptions): Engine {
 
     /** The actor answering as another, per request being answered (`instance/state/key`). */
     const answeringAs = new Map<string, Actor>();
+    /** The files requests whose answer is moving its uploads into the inputs now. */
+    const committingFiles = new Set<string>();
     const answerKey = (instance: string, record: { state: string; key: string }) =>
       `${instance}/${record.state}/${record.key}`;
 
@@ -994,6 +996,14 @@ export function createEngine(options: EngineOptions): Engine {
         };
         const record = forms.get(address.state, address.key);
         if (record?.type === "request" && record.request.kind === "files") {
+          const key = answerKey(address.instance, address);
+          if (committingFiles.has(key)) {
+            return {
+              accepted: false,
+              refusal: "stale",
+              detail: `${address.key} is being answered`,
+            };
+          }
           if (write.action === "decline") {
             const outcome = await answered(write);
             if (outcome.accepted) await uploads.drop(run, address);
@@ -1001,6 +1011,10 @@ export function createEngine(options: EngineOptions): Engine {
           }
           const stale = forms.check(address.state, address.key, write);
           if (stale) return stale;
+          // Moving uploads into the instance's inputs takes time: one files answer at a time per
+          // request, from its check to its write, so a losing answer never moves its files over
+          // the winner's.
+          committingFiles.add(key);
           // The named uploads move into the instance's inputs; the answer holds their references.
           try {
             const named = await uploads.named(run, address, write.value.files as unknown[]);
@@ -1012,6 +1026,8 @@ export function createEngine(options: EngineOptions): Engine {
           } catch (error) {
             if (!(error instanceof FileTransferError)) throw error;
             return { accepted: false, refusal: "invalid", detail: error.message };
+          } finally {
+            committingFiles.delete(key);
           }
         }
         return answered(write);

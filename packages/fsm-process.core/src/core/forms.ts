@@ -11,6 +11,8 @@ import { type AskSpec, checkSchema, type JsonSchema, OTHER_CHOICE } from "../def
 import { checkedBlocks } from "./blocks.ts";
 import type {
   ActionRunRecord,
+  ActionState,
+  Answer,
   AnswerWrite,
   AskOverrides,
   DisplayBlock,
@@ -200,6 +202,64 @@ export function draftRecord(record: StateDataRecord, draft: FormDraft) {
   record.draft = {
     value: structuredClone(draft.value),
     ...(draft.reason !== undefined ? { reason: draft.reason } : {}),
+  };
+}
+
+/** A draft from what the inputs hold now, and a decline's reason (left out when empty). */
+export function newDraft(value: Record<string, unknown>, reason?: unknown): FormDraft {
+  return {
+    value: structuredClone(value),
+    ...(typeof reason === "string" && reason ? { reason } : {}),
+  };
+}
+
+/** A request record's draft, if it has one. */
+export function draftOf(record: StateDataRecord): FormDraft | undefined {
+  return record.type === "request" && record.draft ? structuredClone(record.draft) : undefined;
+}
+
+/**
+ * The forms and actions of one visit, as its handlers' `form` and `action` would return them:
+ * requests by id, actions by `JSON.stringify([view, name])`.
+ */
+export function visitRecords(
+  records: readonly StateDataRecord[],
+  state: string,
+  visit: number,
+): { forms: Record<string, InputRequest>; actions: Record<string, ActionState> } {
+  const out = {
+    forms: {} as Record<string, InputRequest>,
+    actions: {} as Record<string, ActionState>,
+  };
+  for (const record of records) {
+    if (record.state !== state || record.visit !== visit) continue;
+    if (record.type === "request") out.forms[record.key] = structuredClone(record.request);
+    else {
+      for (const [name, action] of Object.entries(record.actions ?? {})) {
+        out.actions[JSON.stringify([record.key, name])] = structuredClone(action);
+      }
+    }
+  }
+  return out;
+}
+
+/** Whether a request record is still open. */
+export function isOpen(record: StateDataRecord | undefined): boolean {
+  return record?.type === "request" && record.request.status === "open";
+}
+
+/** The answer of a closed request record, as an agent's ask gets it; throws when unanswered. */
+export function answerOf(record: StateDataRecord): Answer {
+  if (record.type !== "request") throw new Error(`${record.key} is not a request`);
+  const { answer, answeredBy, answeredAt, uploadedBy, status } = record.request;
+  if (!answer || !answeredBy || answeredAt === undefined) {
+    throw new Error(`the request ${record.key} was ${status}`);
+  }
+  return {
+    ...structuredClone(answer),
+    answeredBy: structuredClone(answeredBy),
+    answeredAt,
+    ...(uploadedBy ? { uploadedBy: structuredClone(uploadedBy) } : {}),
   };
 }
 

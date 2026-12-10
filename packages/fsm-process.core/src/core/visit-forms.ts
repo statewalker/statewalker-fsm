@@ -18,13 +18,16 @@ import type {
   StateDataRecord,
 } from "./context.ts";
 import {
+  answerOf,
   type DataOutcome,
   type FormChange,
   type FormChangeKind,
   type FormDraft,
   Forms,
+  isOpen,
   openRequest,
   toBlocks,
+  visitRecords,
 } from "./forms.ts";
 import type { Actor } from "./ports.ts";
 
@@ -73,18 +76,9 @@ export function visitFormsData(
   visit: number,
   asks: Record<string, AskSpec> = {},
 ): VisitFormsData {
-  const data: VisitFormsData = { forms: {}, asks: {}, actions: {} };
-  for (const record of forms.list()) {
-    if (record.state !== state || record.visit !== visit) continue;
-    if (record.type === "request") data.forms[record.key] = record.request;
-    else {
-      for (const [name, action] of Object.entries(record.actions ?? {})) {
-        data.actions[JSON.stringify([record.key, name])] = action;
-      }
-    }
-  }
-  for (const [id, spec] of Object.entries(asks)) data.asks[id] = openRequest(id, spec);
-  return data;
+  const asked: Record<string, InputRequest> = {};
+  for (const [id, spec] of Object.entries(asks)) asked[id] = openRequest(id, spec);
+  return { ...visitRecords(forms.list(), state, visit), asks: asked };
 }
 
 const CLOSED = new Set<FormChangeKind>(["answered", "expired", "withdrawn"]);
@@ -266,9 +260,7 @@ export class VisitForms {
     const { change } = this.records.open(state, visit, request.id, () => structuredClone(request));
     if (change) await this.publish(change);
     const current = this.records.get(state, request.id);
-    if (current?.type === "request" && current.request.status !== "open") {
-      return answerOf(current);
-    }
+    if (current && !isOpen(current)) return answerOf(current);
     const id = `${state}\u0000${request.id}`;
     const record = await new Promise<StateDataRecord | undefined>((resolve) => {
       const set = this.waiting.get(id) ?? new Set();
@@ -286,19 +278,4 @@ export class VisitForms {
     this.waiting.delete(id);
     for (const resolve of set) resolve(record && structuredClone(record));
   }
-}
-
-/** The answer of a closed request record; throws when it closed unanswered. */
-function answerOf(record: StateDataRecord): Answer {
-  if (record.type !== "request") throw new Error(`${record.key} is not a request`);
-  const { answer, answeredBy, answeredAt, uploadedBy, status } = record.request;
-  if (!answer || !answeredBy || answeredAt === undefined) {
-    throw new Error(`the request ${record.key} was ${status}`);
-  }
-  return {
-    ...structuredClone(answer),
-    answeredBy: structuredClone(answeredBy),
-    answeredAt,
-    ...(uploadedBy ? { uploadedBy: structuredClone(uploadedBy) } : {}),
-  };
 }

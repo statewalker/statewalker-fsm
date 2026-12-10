@@ -44,10 +44,12 @@ export {
   type DataAddress,
   type DataOutcome,
   type DataRefusal,
+  draftOf,
   draftRecord,
   type FormChange,
   type FormChangeKind,
   type FormDraft,
+  newDraft,
   type StateDataItem,
   toBlocks,
 } from "./forms.ts";
