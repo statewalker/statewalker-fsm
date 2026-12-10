@@ -1,0 +1,260 @@
+// Debug sessions: one per debugger on a run (spec statewalker-root#650, "Debug objects"). A session
+// holds the debugger's cursor (a stamp of the run's history, or none: the run as it is now), its
+// focus (an instance, or `process:<name>`), its picked state, its watches (CEL subset) and its
+// history window. It is never shown to another debugger: only the actor who attached reads or
+// changes it. Moving the cursor restores the run at it, read-only: nothing fires, nothing is
+// written (time travel only reads).
+import type { Actor, Engine, InstanceSnapshot } from "../core/index.ts";
+import { isInstancePath } from "../core/index.ts";
+import { type History, isStamp } from "../history/index.ts";
+import { type CelProgram, compileCel } from "./cel.ts";
+
+/**
+ * The entries a session's History shows: after `since`, at most `limit` of them; or, following the
+ * run, its last `limit` entries.
+ */
+export type SessionWindow = { since?: string; limit?: number } | { follow: true; limit?: number };
+
+/** A state the debugger picked (to show its data, its chart node). */
+export type PickedState = { instance: string; state: string };
+
+/** What a debugger changes in its session; `null` clears a field. */
+export type SessionChanges = {
+  /** A stamp of the run's history: the session sees the run as it was there. */
+  cursor?: string | null;
+  /** An instance path, or `process:<name>` (every instance of that process). */
+  focus?: string | null;
+  picked?: PickedState | null;
+  /** The watches' expressions (CEL subset), replacing the previous ones. */
+  watches?: string[];
+  window?: SessionWindow;
+};
+
+/** A watch's value in one instance: its value, or why it has none. */
+export type WatchValue = { instance: string; value?: unknown; error?: string };
+
+export type WatchView = { expression: string; values: WatchValue[] };
+
+/** A Debug session as its debugger sees it: its settings and the run at its cursor. */
+export type DebugSessionView = {
+  id: string;
+  run: string;
+  /** The cursor as set; absent: the session follows the run as it is now. */
+  cursor?: string;
+  /** The last history entry folded in at the cursor (at the end of an ended run without one). */
+  stamp?: string;
+  focus?: string;
+  picked?: PickedState;
+  window: SessionWindow;
+  /** The instances in focus (all without a focus), at the cursor. */
+  instances: InstanceSnapshot[];
+  /** Each watch evaluated in each instance in focus, at the cursor. */
+  watches: WatchView[];
+};
+
+/** A session id that names no session of this actor (detached, or another debugger's). */
+export class UnknownSessionError extends Error {
+  readonly session: string;
+  constructor(session: string) {
+    super(`no debug session ${session}`);
+    this.name = "UnknownSessionError";
+    this.session = session;
+  }
+}
+
+/** The window of a new session: following the run, its last 100 entries. */
+export const DEFAULT_WINDOW: SessionWindow = { follow: true, limit: 100 };
+
+type Watch = { expression: string; program?: CelProgram; error?: string };
+
+type Session = {
+  id: string;
+  run: string;
+  owner: Actor;
+  cursor?: string;
+  focus?: string;
+  picked?: PickedState;
+  watches: Watch[];
+  window: SessionWindow;
+};
+
+const PROCESS_FOCUS = /^process:[A-Za-z0-9_-]+$/;
+
+const sameActor = (a: Actor, b: Actor) => a.kind === b.kind && a.id === b.id;
+
+function checkWindow(window: SessionWindow) {
+  const limit = window.limit;
+  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
+    throw new RangeError(`a window's limit must be a positive integer, not ${limit}`);
+  }
+  if ("since" in window && window.since !== undefined && !isStamp(window.since)) {
+    throw new RangeError(`${JSON.stringify(window.since)} is not a stamp`);
+  }
+}
+
+/** The CEL context of an instance: the names breakpoint conditions see. */
+export function celContextOf(snapshot: InstanceSnapshot): Record<string, unknown> {
+  const path = snapshot.machine.path;
+  return {
+    instance: snapshot.instance,
+    process: snapshot.process,
+    path,
+    state: path[path.length - 1] ?? "",
+    variables: snapshot.variables,
+    status: snapshot.status,
+    visits: snapshot.visits,
+  };
+}
+
+/** The run at a session's cursor (or now): its instances, and the stamp folded in. */
+export type SessionReader = (
+  run: string,
+  cursor: string | undefined,
+) => Promise<{ instances: InstanceSnapshot[]; stamp?: string }>;
+
+/** The sessions of one engine API: every debugger's, each readable by its owner only. */
+export class DebugSessions {
+  private readonly sessions = new Map<string, Session>();
+
+  constructor(private readonly readAt: SessionReader) {}
+
+  async attach(owner: Actor, run: string, changes: SessionChanges = {}): Promise<Session> {
+    const session: Session = {
+      id: crypto.randomUUID(),
+      run,
+      owner,
+      watches: [],
+      window: { ...DEFAULT_WINDOW },
+    };
+    this.apply(session, changes);
+    // The view is computed before the session is kept: a cursor it cannot restore refuses it.
+    await this.view(session);
+    this.sessions.set(session.id, session);
+    return session;
+  }
+
+  /** The actor's session `id`; another's is unknown to it. */
+  get(actor: Actor, id: string): Session {
+    const session = this.sessions.get(id);
+    if (!session || !sameActor(session.owner, actor)) throw new UnknownSessionError(id);
+    return session;
+  }
+
+  async update(actor: Actor, id: string, changes: SessionChanges): Promise<Session> {
+    const session = this.get(actor, id);
+    const next: Session = { ...session, watches: [...session.watches] };
+    this.apply(next, changes);
+    await this.view(next);
+    this.sessions.set(id, next);
+    return next;
+  }
+
+  detach(actor: Actor, id: string) {
+    this.get(actor, id);
+    this.sessions.delete(id);
+  }
+
+  /** Drops every session of a run (it no longer exists for the API). */
+  dropRun(run: string) {
+    for (const [id, s] of this.sessions) if (s.run === run) this.sessions.delete(id);
+  }
+
+  private apply(session: Session, changes: SessionChanges) {
+    if (changes.cursor !== undefined) {
+      if (changes.cursor === null) delete session.cursor;
+      else if (!isStamp(changes.cursor)) {
+        throw new RangeError(`${JSON.stringify(changes.cursor)} is not a stamp`);
+      } else session.cursor = changes.cursor;
+    }
+    if (changes.focus !== undefined) {
+      if (changes.focus === null) delete session.focus;
+      else if (!isInstancePath(changes.focus) && !PROCESS_FOCUS.test(changes.focus)) {
+        throw new RangeError(
+          `${JSON.stringify(changes.focus)} is neither an instance path nor process:<name>`,
+        );
+      } else session.focus = changes.focus;
+    }
+    if (changes.picked !== undefined) {
+      if (changes.picked === null) delete session.picked;
+      else {
+        const { instance, state } = changes.picked;
+        if (!isInstancePath(instance) || typeof state !== "string" || !state) {
+          throw new RangeError(`${JSON.stringify(changes.picked)} is not a state of an instance`);
+        }
+        session.picked = { instance, state };
+      }
+    }
+    if (changes.watches !== undefined) {
+      session.watches = changes.watches.map((expression) => {
+        try {
+          return { expression, program: compileCel(expression) };
+        } catch (error) {
+          return { expression, error: (error as Error).message };
+        }
+      });
+    }
+    if (changes.window !== undefined) {
+      checkWindow(changes.window);
+      session.window = { ...changes.window };
+    }
+  }
+
+  /** The session as its debugger sees it: the run at its cursor, its watches evaluated. */
+  async view(session: Session): Promise<DebugSessionView> {
+    const at = await this.readAt(session.run, session.cursor);
+    const focus = session.focus;
+    const instances = at.instances.filter((i) =>
+      focus === undefined
+        ? true
+        : focus.startsWith("process:")
+          ? i.process === focus.slice("process:".length)
+          : i.instance === focus,
+    );
+    const watches = session.watches.map(({ expression, program, error }) => ({
+      expression,
+      values: instances.map((i): WatchValue => {
+        if (!program) return { instance: i.instance, error: error as string };
+        try {
+          return { instance: i.instance, value: program(celContextOf(i)) };
+        } catch (e) {
+          return { instance: i.instance, error: (e as Error).message };
+        }
+      }),
+    }));
+    return {
+      id: session.id,
+      run: session.run,
+      ...(session.cursor !== undefined ? { cursor: session.cursor } : {}),
+      ...(at.stamp !== undefined ? { stamp: at.stamp } : {}),
+      ...(session.focus !== undefined ? { focus: session.focus } : {}),
+      ...(session.picked ? { picked: { ...session.picked } } : {}),
+      window: { ...session.window },
+      instances,
+      watches,
+    };
+  }
+}
+
+/** Reads a run at a cursor through its history; live runs without a cursor, from the engine. */
+export function sessionReader(engine: Engine, history: History): SessionReader {
+  return async (run, cursor) => {
+    if (cursor === undefined) {
+      const handle = engine.handle(run);
+      if (handle) return { instances: handle.snapshot() };
+    }
+    let state: Awaited<ReturnType<History["restore"]>>;
+    try {
+      state = await history.restore(run, cursor);
+    } catch (error) {
+      // A cursor before the run's first commit.
+      if (cursor !== undefined && /no commit at or before/.test((error as Error).message)) {
+        throw new RangeError(`run ${run} has no history at or before ${cursor}`);
+      }
+      throw error;
+    }
+    return {
+      instances: state.instances.map(({ stamp: _, ...instance }) => instance as InstanceSnapshot),
+      stamp: state.stamp,
+    };
+  };
+}

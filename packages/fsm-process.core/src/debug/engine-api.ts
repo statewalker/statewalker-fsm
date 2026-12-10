@@ -29,6 +29,12 @@ import {
 import type { History, HistoryEntry, RunIndexEntry, RunStatus } from "../history/index.ts";
 import type { Breakpoint, BreakpointState } from "./breakpoints.ts";
 import { type RunControlState, SharedRunControl, type StepRequest } from "./run-control.ts";
+import {
+  DebugSessions,
+  type DebugSessionView,
+  type SessionChanges,
+  sessionReader,
+} from "./sessions.ts";
 
 /** A run as the engine API shows it. */
 export type RunInfo = {
@@ -163,6 +169,17 @@ export type EngineApi = {
     run: string,
     options?: { signal?: AbortSignal },
   ): AsyncIterable<EngineApiEvent>;
+  /**
+   * Attaches a Debug session to a run (`run.debug`): the debugger's own cursor, focus, picked
+   * state, watches and history window, never shown to another debugger.
+   */
+  attach(actor: Actor, run: string, changes?: SessionChanges): Promise<DebugSessionView>;
+  /** The actor's session: the run at its cursor, its watches evaluated (`run.debug`). */
+  session(actor: Actor, session: string): Promise<DebugSessionView>;
+  /** Changes the actor's session (`run.debug`): moving the cursor only reads, nothing fires. */
+  updateSession(actor: Actor, session: string, changes: SessionChanges): Promise<DebugSessionView>;
+  /** Ends the actor's session. */
+  detach(actor: Actor, session: string): Promise<void>;
   /** The same operations, each made by `actor`: what a connection serves for its peer. */
   as(actor: Actor): ActorApi;
 };
@@ -225,6 +242,10 @@ export const ENGINE_API_METHODS = [
   "cancel",
   "terminate",
   "watch",
+  "attach",
+  "session",
+  "updateSession",
+  "detach",
 ] as const satisfies ReadonlyArray<keyof ActorApi>;
 
 function bindActor(api: EngineApi, actor: Actor): ActorApi {
@@ -450,6 +471,14 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     return out;
   }
 
+  const sessions = new DebugSessions(sessionReader(engine, history));
+  /** The actor's session, once `run.debug` on its run is checked again. */
+  async function sessionOf(actor: Actor, id: string) {
+    const session = sessions.get(actor, id);
+    await onRun(actor, "run.debug", session.run);
+    return session;
+  }
+
   const api: EngineApi = {
     async publish(actor, bundles) {
       await demand(actor, "process.publish", {});
@@ -601,6 +630,20 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     async edit(actor, run, { instance = "root", ...changes }) {
       const handle = await onLive(actor, "run.change", run);
       await handle.control.edit(instance, changes, { actor });
+    },
+    async attach(actor, run, changes) {
+      await onRun(actor, "run.debug", run);
+      return sessions.view(await sessions.attach(actor, run, changes));
+    },
+    async session(actor, id) {
+      return sessions.view(await sessionOf(actor, id));
+    },
+    async updateSession(actor, id, changes) {
+      await sessionOf(actor, id);
+      return sessions.view(await sessions.update(actor, id, changes));
+    },
+    async detach(actor, id) {
+      sessions.detach(actor, id);
     },
     async setBreakpoints(actor, run, breakpoints) {
       return controlOf(await onLive(actor, "run.control", run)).setBreakpoints(breakpoints);

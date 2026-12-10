@@ -5,3 +5,4 @@ export * from "./breakpoints.ts";
 export * from "./cel.ts";
 export * from "./engine-api.ts";
 export * from "./run-control.ts";
+export * from "./sessions.ts";
