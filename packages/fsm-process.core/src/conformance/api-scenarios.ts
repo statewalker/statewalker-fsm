@@ -358,10 +358,10 @@ export const apiScenarios: Scenario[] = [
       for (const run of ["A", "B"]) {
         await until(async () => (await api.run(bob, run)).status === "completed", "the end");
       }
-      const escape = "../../B/instances/root";
-      await refusedWith(api.readFile(alice, "A", escape, "draft.md"), "RangeError");
-      await refusedWith(api.files(alice, "A", escape), "RangeError");
-      await refusedWith(api.history(alice, "A", { instance: escape }), "RangeError");
+      const outside = "../../B/instances/root";
+      await refusedWith(api.readFile(alice, "A", outside, "draft.md"), "RangeError");
+      await refusedWith(api.files(alice, "A", outside), "RangeError");
+      await refusedWith(api.history(alice, "A", { instance: outside }), "RangeError");
       await refusedWith(api.run(alice, "A/../B"), "RangeError");
       await refusedWith(
         api.readFile(alice, "A", "root", "../../../B/instances/root/data/draft.md"),
