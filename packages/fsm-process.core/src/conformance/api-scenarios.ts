@@ -53,6 +53,8 @@ export type ApiSetup = {
   runStore: RunStore;
   history: History;
   bundles: ProcessBundle[];
+  /** The bundles of each later version of the library (`versions`), built but not published. */
+  versions: ProcessBundle[][];
   clock: ReturnType<typeof manualClock>;
   /** What the host's audit received. */
   audit: { refused: AuditRecord[]; accepted: AuditRecord[] };
@@ -71,17 +73,29 @@ export async function apiSetup(
     resume?: (history: History) => NonNullable<EngineApiOptions["resume"]>;
     /** The host's job executors, by kind. */
     jobs?: Record<string, JobExecutor>;
+    /** Later versions of the library, each built on its own (a process changed since). */
+    versions?: Array<Record<string, string>>;
+    /** The host's migration agent (statewalker-root#663). */
+    migrationAgent?: EngineApiOptions["migrationAgent"];
   } = {},
 ): Promise<ApiSetup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
   check(built.valid, `the library must build: ${json(built.issues)}`);
+  const versions: ProcessBundle[][] = [];
+  for (const version of options.versions ?? []) {
+    const later = await buildLibrary(version, { bundler: host.bundler });
+    check(later.valid, `a later version must build: ${json(later.issues)}`);
+    versions.push(later.bundles);
+  }
   const runStore = options.runStore ?? (await host.runStore());
   const clock = manualClock(START);
   const library = filesProcessLibrary(runStore.files);
   const audit = { refused: [] as AuditRecord[], accepted: [] as AuditRecord[] };
   // The host's loader when it has one (workerd cannot import code); the library's otherwise.
   const loader =
-    host.loader?.(new Map(built.bundles.map((b) => [b.manifest.hash, b]))) ?? library.loader;
+    host.loader?.(
+      new Map([...built.bundles, ...versions.flat()].map((b) => [b.manifest.hash, b])),
+    ) ?? library.loader;
   const engines = (
     store: RunStore,
     engineClock: Clock,
@@ -121,8 +135,9 @@ export async function apiSetup(
     history,
     library,
     ...(options.resume ? { resume: options.resume(history) } : {}),
+    ...(options.migrationAgent ? { migrationAgent: options.migrationAgent } : {}),
   });
-  return { api, engine, runStore, history, bundles: built.bundles, clock, audit };
+  return { api, engine, runStore, history, bundles: built.bundles, versions, clock, audit };
 }
 
 /** Waits (macrotask turns) until `ready()` holds. */

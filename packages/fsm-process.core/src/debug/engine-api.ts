@@ -9,6 +9,7 @@ import {
   type Act,
   type Actor,
   type AgentBinding,
+  type AgentScript,
   type AnswerWrite,
   type DataAddress,
   type DataEdit,
@@ -17,6 +18,7 @@ import {
   dataPath,
   type Engine,
   type EngineEvents,
+  type InstanceMigration,
   type InstanceSnapshot,
   instancesFolder,
   isInstancePath,
@@ -24,9 +26,13 @@ import {
   type JobBranchPolicy,
   type JsonSchema,
   jobBranchPolicy,
+  jobStore,
+  type MigrationPlan,
+  type MigrationProblem,
   type ProcessBundle,
   type ProcessLibrary,
   type ProcessState,
+  planMigration,
   type RunData,
   type RunHandle,
   RunIdError,
@@ -125,7 +131,61 @@ export type ProcessDefinition = {
   spawns: Record<string, string>;
 };
 
+/** A migration asked for (statewalker-root#663). */
+export type MigrationRequest = {
+  /** The new process: a published name (its newest version) or a root definition hash. */
+  to: string;
+  /** An agent-written script to apply too; `migrate` applies it only for a person. */
+  script?: AgentScript;
+  /** On a dry run that leaves problems: ask the host's migration agent for a script. */
+  agent?: boolean;
+};
+
+/** What a migration does, or would do, to a run: its dry run's result. */
+export type MigrationReport = {
+  run: string;
+  /** The root's definition hashes, before and after. */
+  from: string;
+  to: string;
+  /** The run already runs `to`: nothing to do. */
+  same: boolean;
+  /** No problem: it applies. */
+  clean: boolean;
+  problems: MigrationProblem[];
+  instances: Array<
+    Pick<
+      InstanceMigration,
+      "instance" | "process" | "from" | "to" | "scripts" | "remap" | "path" | "withdrawn"
+    >
+  >;
+  /** The script the host's migration agent proposed, for a person to approve. */
+  proposal?: AgentScript;
+};
+
+/** A migration refused: its dry run left problems. */
+export class MigrationError extends Error {
+  readonly report: MigrationReport;
+  constructor(report: MigrationReport) {
+    super(
+      `run ${report.run} cannot migrate: ${report.problems.map((p) => `${p.instance}: ${p.message}`).join("; ")}`,
+    );
+    this.name = "MigrationError";
+    this.report = report;
+  }
+}
+
+/** The host's migration agent: given a dry run's problems, it proposes a script. */
+export type MigrationAgent = (request: {
+  run: string;
+  from: string;
+  to: string;
+  problems: MigrationProblem[];
+  instances: InstanceSnapshot[];
+}) => Promise<AgentScript>;
+
 export type EngineApiOptions = {
+  /** The host's migration agent, asked on a dry run with `agent` (statewalker-root#663). */
+  migrationAgent?: MigrationAgent;
   engine: Engine;
   history: History;
   /** The process library: publish and start by name need it. */
@@ -258,6 +318,19 @@ export type EngineApi = {
   restartFrom(actor: Actor, run: string, request: RestartRequest): Promise<RunInfo>;
   /** Ends the actor's session. */
   detach(actor: Actor, session: string): Promise<void>;
+  /**
+   * The dry run of a migration (`run.migrate`, statewalker-root#663): what moving the run to
+   * another process would do, computed on a copy; nothing is written. With `agent`, a dry run
+   * that leaves problems asks the host's migration agent for a script (`proposal`).
+   */
+  dryRunMigration(actor: Actor, run: string, request: MigrationRequest): Promise<MigrationReport>;
+  /**
+   * Migrates a run at a quiet point (`run.migrate`): its dry run first, then, only when clean,
+   * one `migrate` entry per instance and a run commit. A live run is released, migrated and
+   * resumed. Throws a {@link MigrationError} with the report otherwise (an agent-written script
+   * applied by an actor who is not a person, too). Undo: Restart from here before it.
+   */
+  migrate(actor: Actor, run: string, request: MigrationRequest): Promise<MigrationReport>;
   /** The same operations, each made by `actor`: what a connection serves for its peer. */
   as(actor: Actor): ActorApi;
 };
@@ -329,6 +402,8 @@ export const ENGINE_API_METHODS = [
   "timeline",
   "restartFrom",
   "detach",
+  "dryRunMigration",
+  "migrate",
 ] as const satisfies ReadonlyArray<keyof ActorApi>;
 
 function bindActor(api: EngineApi, actor: Actor): ActorApi {
@@ -575,6 +650,94 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       if (name) processes[name] = "recorded";
     }
     return { default: "recorded", ...(Object.keys(processes).length ? { processes } : {}) };
+  }
+
+  /** Runs being migrated: a second migration of one run at once is refused. */
+  const migrating = new Set<string>();
+
+  /** The paths of an instance's data files, as its run folder holds them now. */
+  async function dataFiles(run: string, instance: string): Promise<string[]> {
+    const folder = dataFolder(run, instance);
+    if (!(await files.exists(folder))) return [];
+    const out: string[] = [];
+    for await (const entry of files.list(folder, { recursive: true })) {
+      if (entry.kind === "file") out.push(entry.path.slice(folder.length + 1));
+    }
+    return out.sort();
+  }
+
+  /**
+   * A migration's dry run: the run at rest (its last checkpoint and log), planned on a copy; a
+   * live run must be quiet. Resolves the plan, its report and the stamp it was planned at.
+   */
+  async function planFor(actor: Actor, run: string, request: MigrationRequest, apply: boolean) {
+    await onRun(actor, "run.migrate", run);
+    const to = library ? await library.resolve(request.to) : request.to;
+    const live = engine.handle(run);
+    const busy: MigrationProblem[] = [];
+    if (live) {
+      if (live.control.held.length) {
+        busy.push({ instance: "root", code: "busy", message: "a proposal is held" });
+      } else if (!engine.isBusy(run)) await history.settled(run);
+      if (engine.isBusy(run)) {
+        busy.push({ instance: "root", code: "busy", message: "the engine is at work on it" });
+      }
+    }
+    const state = await history.restore(run);
+    if (state.run.status !== "running") {
+      throw new RangeError(`run ${run} has ended (${state.run.status}): it cannot migrate`);
+    }
+    const plan: MigrationPlan = await planMigration(
+      {
+        run,
+        instances: state.instances.map(({ stamp: _, ...instance }) => instance),
+        files: (instance) => dataFiles(run, instance),
+        read: (instance, path) => state.read(instance, path),
+        jobs: (instance) => jobStore(files, run, instance).list(),
+      },
+      {
+        loader: engine.ports.loader,
+        to,
+        now: engine.ports.clock.now(),
+        ...(request.script ? { script: request.script } : {}),
+      },
+    );
+    plan.problems.unshift(...busy);
+    if (apply && request.script && actor.kind !== "person") {
+      plan.problems.push({
+        instance: "root",
+        code: "approval",
+        message: `an agent-written script applies only once a person approves it, not ${actor.kind}:${actor.id}`,
+      });
+    }
+    const report: MigrationReport = {
+      run,
+      from: plan.from,
+      to: plan.to,
+      same: plan.same,
+      clean: plan.problems.length === 0,
+      problems: plan.problems,
+      instances: plan.instances.map((m) => ({
+        instance: m.instance,
+        process: m.process,
+        from: m.from,
+        to: m.to,
+        scripts: m.scripts,
+        remap: m.remap,
+        path: m.path,
+        withdrawn: m.withdrawn,
+      })),
+    };
+    if (!apply && request.agent && !report.clean && options.migrationAgent) {
+      report.proposal = await options.migrationAgent({
+        run,
+        from: plan.from,
+        to: plan.to,
+        problems: structuredClone(plan.problems),
+        instances: state.instances.map(({ stamp: _, ...instance }) => structuredClone(instance)),
+      });
+    }
+    return { plan, report, base: state.stamp, live: !!live };
   }
 
   /** Alternatives being made, by id: a second restart with the same id is refused. */
@@ -845,6 +1008,46 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     },
     async detach(actor, id) {
       sessions.detach(actor, id);
+    },
+    async dryRunMigration(actor, run, request) {
+      return (await planFor(actor, run, request, false)).report;
+    },
+    async migrate(actor, run, request) {
+      if (migrating.has(run)) throw new RangeError(`run ${run} is being migrated`);
+      migrating.add(run);
+      try {
+        const { plan, report, base, live } = await planFor(actor, run, request, true);
+        if (!report.clean) throw new MigrationError(report);
+        if (report.same) return report;
+        if (live && !engine.release(run)) {
+          report.clean = false;
+          report.problems.push({ instance: "root", code: "busy", message: "it left its rest" });
+          throw new MigrationError(report);
+        }
+        // Resumed as a debugger left it (resumeWithRunControl): on the new process, or unchanged
+        // when the migration failed to apply.
+        const resume = () =>
+          resumeWithRunControl(engine, run, {
+            resume: (hold) =>
+              options.resume
+                ? options.resume(actor, run, { paused: hold, prepare: async () => {} })
+                : history.resume(run, { paused: hold }),
+          });
+        try {
+          await history.migrate(plan, {
+            actor,
+            ...(request.script ? { script: request.script } : {}),
+            base,
+          });
+        } catch (error) {
+          if (live) await resume();
+          throw error;
+        }
+        if (live) await resume();
+        return report;
+      } finally {
+        migrating.delete(run);
+      }
     },
     async setBreakpoints(actor, run, breakpoints) {
       const control = await controlOf(await onLive(actor, "run.control", run));

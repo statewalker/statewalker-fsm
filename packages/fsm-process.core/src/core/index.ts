@@ -146,6 +146,7 @@ export {
   readLibraryEntry,
   writeBundle,
 } from "./library-layout.ts";
+export * from "./migration.ts";
 export {
   type OutputDigests,
   type OutputsBaseline,

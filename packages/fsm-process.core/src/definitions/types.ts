@@ -1,3 +1,4 @@
+import type { BundledMigrationStep } from "./migrations.ts";
 import type { AskSpec, StateSurfaces } from "./requests.ts";
 
 /** The files of a process library, keyed by their path relative to the library folder (`<Name>/process.json`). */
@@ -106,6 +107,8 @@ export type ParsedProcess = {
   definitionFiles: Record<string, string>;
   /** Names of the processes this one may spawn (chart and code), sorted. */
   spawns: string[];
+  /** Its migration steps (`migrations/`), checked, in order; empty when it has none. */
+  migrations: BundledMigrationStep[];
 };
 
 export type LibraryValidation = {

@@ -344,6 +344,13 @@ export type Engine = {
   /** The handle of a run this engine advances; undefined once it ended, or for another run. */
   handle(run: string): RunHandle | undefined;
   /**
+   * Drops a run this engine advances from memory, at rest (statewalker-root#663): its last
+   * checkpoint holds it, and `history.resume` brings it back. Refused (false) while the engine is
+   * at work on it or its gate holds a proposal; false too for a run this engine does not advance.
+   * Its handle's `finished` never settles.
+   */
+  release(run: string): boolean;
+  /**
    * Asks the access policy whether `actor` may perform `act` on `target`, and tells the host's
    * audit: a refusal always, an acceptance when it listens.
    */
@@ -429,6 +436,8 @@ export function createEngine(options: EngineOptions): Engine {
     ceilings: options.fileCeilings,
   });
   const handles = new Map<string, RunHandle>();
+  /** The runs this engine advances: how each is dropped from memory (Engine.release). */
+  const releasers = new Map<string, () => void>();
   const audit = options.audit;
 
   async function report(
@@ -807,6 +816,7 @@ export function createEngine(options: EngineOptions): Engine {
         timerRuns.delete(timers);
         reschedule();
         uploaders.delete(run);
+        releasers.delete(run);
       }
       if (!member.parent) {
         settle?.resolve(end);
@@ -1191,6 +1201,18 @@ export function createEngine(options: EngineOptions): Engine {
         ),
     };
     timerRuns.add(timers);
+    releasers.set(run, () => {
+      live.delete(run);
+      waiting.delete(run);
+      busyRuns.delete(run);
+      jobTables.delete(run);
+      runData.delete(run);
+      handles.delete(run);
+      timerRuns.delete(timers);
+      uploaders.delete(run);
+      releasers.delete(run);
+      reschedule();
+    });
 
     uploaders.set(run, async (upload, content, actor) => {
       const { address } = upload;
@@ -1532,6 +1554,12 @@ export function createEngine(options: EngineOptions): Engine {
     },
     expireUploads: () => uploads.expire(),
     handle: (run) => handles.get(run),
+    release(run) {
+      const release = releasers.get(run);
+      if (!release || busyRuns.get(run)?.() || handles.get(run)?.control.held.length) return false;
+      release();
+      return true;
+    },
     allowed,
   };
   for (const extension of options.extensions ?? []) extension(engine);

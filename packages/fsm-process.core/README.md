@@ -182,6 +182,7 @@ stored bytes on their own and are not read.
 | Run URIs and file references | `core/run-uri.ts` | `parseRunUri`, `formatRunUri`, `runUriPath`, `dataUri`, `inputsUri`, `fileNameOf`, `fileReference` |
 | History stamps | `core/stamps.ts` | `createStamper`, `isStamp`, `stampTime` |
 | Process library layout | `core/library-layout.ts` | `/bundles/<hash>/…`, `/index/processes/<name>.json`: `writeBundle`, `readBundleFiles`, `readBundleName`, `isPublished`, `indexBundle`, `readLibraryEntry`, `listLibraryEntries`, `isDefinitionHash`, `isProcessName` |
+| Migration steps | `definitions/migrations.ts` (the folder: `definitions/source-layout.ts`) | `migrations/<from>-<to>.json` and `.ts` of a process folder, checked by rule M1 and kept in the bundle's manifest (`migrations`): `readMigrationSteps`, `stepsBetween`, `stepId`, `MigrationStep`, `Migrate` |
 | Process source folder | `definitions/source-layout.ts` | `process.json`, `process.fsm.json` and the definition folders of a library's process folder: `SOURCE_FILES`, `SOURCE_FOLDERS`, `folderOf`, `isDefinitionFile`, `isInCodeFolder`, `promptFile`/`promptOf`, `surfaceStateOf`, `sourcePath` |
 | Request surfaces | `hitl/surface-model.ts` | surface ids and the data-model paths of a request or view surface: `surfaceIdOf`/`parseSurfaceId`, `REQUEST_PATHS`, `BLOCKS_PATH`, `requestDraftPath`/`draftPropertyOf` |
 | JSON Pointer segments | `core/json-pointer.ts` | `pointer`/`unpointer` |
@@ -719,7 +720,7 @@ lease, and with the run's stored Run control): it resolves `{ opened, locked, fa
 another host holds (`RunLockedError`, exported by the main entry) in `locked`, never throwing for
 one run. The explorer app runs it at its Worker's start.
 
-`run.migrate` is checked by the operations of migration. The **process library** behind `publish` is portable:
+`run.migrate` is checked by the operations of migration (`dryRunMigration`, `migrate`: see [Migrating runs](#migrating-runs)). The **process library** behind `publish` is portable:
 `filesProcessLibrary(files)` keeps `bundles/<hash>/` and `index/processes/<name>.json` in any
 FilesApi (the Node host's is one).
 
@@ -1009,6 +1010,51 @@ so the engine records the agent in `answeredBy`.
 **Refused at start.** A run is refused at start or resume (`EngineConfigError`) when one of its
 pinned processes has an agent state whose adapter is not registered, or cannot run on this runtime
 (`adapter.unavailable()` gives the reason: the CLI adapter where processes cannot be spawned).
+
+## Migrating runs
+
+A run executes its pinned closure until it ends: publishing a new version changes nothing for the
+runs already running (`api.runs(actor, { pinned: hash })` lists them by pinned hash). An operator
+moves one run to a changed process only on request (statewalker-root#663):
+
+- `api.dryRunMigration(actor, run, { to })` (`run.migrate`): what the migration would do, planned on
+  a copy of the run at rest (`planMigration`, core's `migration.ts`); nothing is written. It
+  reports, per instance, the steps that ran, the renames, the new active path, the requests
+  withdrawn, and its problems (`busy`, `process`, `version`, `path`, `inputs`, `cleanup`, `script`,
+  `approval`).
+- `api.migrate(actor, run, { to })`: the dry run again, applied only when clean. A live run must be
+  quiet (no transition, cancel, held proposal or job in flight); it is released from memory
+  (`engine.release`), migrated (`history.migrate`, history's `migration.ts`) and resumed. Otherwise
+  it throws a `MigrationError` carrying the report, and nothing changes.
+
+`to` is a published name (its newest version) or a root hash. Each instance moves to its process's
+hash in the new closure, by its own process's ladder:
+
+1. the same hash: nothing;
+2. the new version's **migration steps**, from the run's version to the new one, in order: each
+   step's `states` renames (the active path, the visit counters, and every record of a visit:
+   forms with their drafts, views, trigger records with their `enteredAt`, so timers keep their
+   time, job records, cleanups, outputs), then its `migrate`;
+3. an **agent-written script**, data only (`AgentScript`: per instance, renames, variables set or
+   unset, files), proposed by the host's `migrationAgent` on `dryRunMigration(…, { agent: true })`
+   and applied only by a person (`actor.kind === "person"`);
+4. the **automatic remap** of the active leaf, when its name appears once in the new chart;
+5. the **checks**: the active path ends at a leaf of the new chart, the data fits the active
+   states' declared inputs, a removed state's recorded cleanups still have their kind. An open
+   request stays when its ask is still declared and accepts its draft; otherwise it is withdrawn
+   (a `close` entry) and asked again when the handler runs on resume.
+
+A process folder writes its steps as `migrations/<from>-<to>.json` (`{ "from": 1, "to": 2,
+"states": { "Fill": "Enter" } }`), with an optional `migrations/<from>-<to>.ts` exporting a pure,
+deterministic `migrate(input, ctx)` that returns `{ variables?, path?, files? }` (`ctx.now` is the
+migration's time; `ctx.readFile` reads the instance's data). The build checks them (rule M1): they
+go forward, make one chain up to the process's version, and rename to states of the chart.
+
+A migration is stored as one `migrate` entry per instance, holding the instance after it whole,
+stamped one after another (`act`), after the `close` and `write` entries it made, with a full run
+commit. Replay folds the entry and never runs a migration again; a restore at a stamp inside an act
+reads the run at its end. **Undo** is Restart from here at the step before the migration: the
+alternative runs the old version.
 
 ## Alternatives and job records
 
