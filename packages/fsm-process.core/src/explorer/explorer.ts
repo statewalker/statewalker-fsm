@@ -13,6 +13,9 @@
 //                                 charts of its processes by hash; action `cancel`
 //
 // Projection fields are written by the engine only (writer `engine`); a subscriber writes drafts.
+// The engine refreshes the projections whenever the engine moves, so `choose`, `open` and
+// `cancel` carry no `base` (a base would be refused `stale` by any refresh after it); only the
+// Start form's submit, on drafts the person filled, carries the version it was filled on.
 import {
   type A2uiComponent,
   type ActionHandler,
