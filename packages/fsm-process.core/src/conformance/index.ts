@@ -1,8 +1,14 @@
 // The conformance entry (`@statewalker/fsm-process.core/conformance`): engine scenarios a host
 // runs on its runtime with its own test runner. Runner-neutral: a scenario throws on failure and
 // imports no test framework.
-import type { RunStore } from "../core/index.ts";
-import { type Bundler, buildLibrary, bundleFiles, loadBundle } from "../definitions/index.ts";
+import type { ProcessLoader, RunStore } from "../core/index.ts";
+import {
+  type Bundler,
+  buildLibrary,
+  bundleFiles,
+  loadBundle,
+  type ProcessBundle,
+} from "../definitions/index.ts";
 import { agentScenarios } from "./agent-scenarios.ts";
 import { apiScenarios } from "./api-scenarios.ts";
 import { breakpointScenarios } from "./breakpoint-scenarios.ts";
@@ -25,6 +31,12 @@ export type ScenarioHost = {
   bundler: Bundler;
   /** A new, empty run store: the host's run store adapter (in-memory or on a temporary folder). */
   runStore(): RunStore | Promise<RunStore>;
+  /**
+   * The host's process loader over the scenario's built bundles (by hash). Optional: `import()` of
+   * the bundle's module (`importLoader`) by default; workerd, which cannot import code, gives its
+   * Worker Loader one.
+   */
+  loader?(bundles: Map<string, ProcessBundle>): ProcessLoader;
   /**
    * Checks an A2UI frame of the scenarios' connections (`in`: to a client, `out`: from it), e.g.
    * against @a2ui/web_core's schemas; returns why it is wrong, or undefined. Optional.

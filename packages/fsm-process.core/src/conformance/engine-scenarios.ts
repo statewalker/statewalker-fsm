@@ -58,7 +58,7 @@ export async function setup(
   const hashes = new Map(built.bundles.map((b) => [b.manifest.name, b.manifest.hash]));
   const runStore = await host.runStore();
   const clock = manualClock(START);
-  const loader = importLoader(async (hash) => byHash.get(hash));
+  const loader = host.loader?.(byHash) ?? importLoader(async (hash) => byHash.get(hash));
   const another = () => {
     const history = createHistory(runStore, { vcs: webrunVcs() });
     const views = options.views ? createStateViews({ surfaces: requestSurfaces }) : undefined;
