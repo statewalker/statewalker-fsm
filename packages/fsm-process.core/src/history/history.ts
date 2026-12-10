@@ -566,7 +566,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       await commit(run, continuedFrom ? `start, continuing ${continuedFrom}` : "start");
     });
     on("data.written", async (event) => {
-      const { run, instance, path, content, shared } = event;
+      const { run, instance, path, content, shared, stored } = event;
       const stamp = await record(run, {
         type: "write",
         instance,
@@ -574,6 +574,16 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         content,
         ...(shared ? { shared: true as const } : {}),
       });
+      // A run commit reads the file: it takes it only once it is stored (a failed write leaves
+      // the file as it was, which the next commit takes as it is).
+      if (
+        stored &&
+        !(await stored.then(
+          () => true,
+          () => false,
+        ))
+      )
+        return;
       const state = recording(run);
       if (shared) {
         event.version = stamp;
@@ -1323,6 +1333,12 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
   async function settled(run: string): Promise<void> {
     const engine = attached;
     if (!engine) throw new Error("this history is not plugged into an engine");
+    // The run's end may come with no later event of the run (its root's continuation starts
+    // while its last commit holds the gate): its end wakes this too, once per call.
+    void engine.handle(run)?.finished.then(
+      () => wakeSoon(run),
+      () => {},
+    );
     for (;;) {
       let woken: () => void = () => {};
       const next = new Promise<void>((resolve) => {
@@ -1333,12 +1349,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       watchers.set(run, set);
       const handle = engine.handle(run);
       const offHeld = handle?.control.onHeld(() => wake(run));
-      // The run's end may come with no later event of the run (its root's continuation starts
-      // while its last commit holds the gate): its end wakes this too.
-      void handle?.finished.then(
-        () => setTimeout(() => wake(run), 0),
-        () => {},
-      );
+
       // What the history is writing for the run, then a turn for anything it set off.
       let queue: Promise<unknown> | undefined;
       while (recordings.get(run)?.queue !== queue) {

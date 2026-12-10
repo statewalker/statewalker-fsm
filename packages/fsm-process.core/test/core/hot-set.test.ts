@@ -13,7 +13,10 @@ const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
  * `Parent` spawns `count` `Asker`s and joins them once each ended; an `Asker` asks for an approval
  * and ends with the answer's decision, or with `poked` when its `poke.txt` exists (`notify`).
  */
-function library(count: number) {
+function library(
+  count: number,
+  askHandler = `export function Ask(ctx: any) {\n  ctx.form("ok");\n}\n`,
+) {
   return {
     "Parent/process.json": json({ name: "Parent", version: 1, description: "Spawn askers." }),
     "Parent/process.fsm.json": json({
@@ -67,7 +70,7 @@ function library(count: number) {
         },
       ],
     }),
-    "Asker/handlers/main/ask.ts": `export function Ask(ctx: any) {\n  ctx.form("ok");\n}\n`,
+    "Asker/handlers/main/ask.ts": askHandler,
     "Asker/triggers/ask.ts": [
       `import { observe } from "@statewalker/fsm-process.core/triggers";`,
       `export const Ask = observe({ watch: ["form:ok", "file:/poke.txt"] }, (d) => {`,
@@ -82,8 +85,9 @@ function library(count: number) {
 
 const host = { bundler: nodeBundler(), runStore: () => filesRunStore(new MemFilesApi()) };
 
-async function started(count = 3, options: { hotSet?: boolean } = {}) {
-  const s = await setup(host, library(count), options);
+async function started(count = 3, options: { hotSet?: boolean; askHandler?: string } = {}) {
+  const { askHandler, ...rest } = options;
+  const s = await setup(host, library(count, askHandler), rest);
   const handle = await s.engine.start({
     process: s.hashes.get("Parent") as string,
     actor: user,
@@ -116,6 +120,29 @@ describe("hot set", () => {
     expect(s.engine.instance("r1", "root.2")?.machine.path).toEqual(["Asker", "Ask"]);
     expect(open(s).map((i) => i.instance)).toEqual(["root.1", "root.2", "root.3"]);
     expect(s.engine.rests("r1")).toBe(true);
+  });
+
+  it("never parks a child whose handler still works, though its form is open", async () => {
+    // The form opens, then the handler works on (merge gate pass 1 of statewalker-fsm#167): the
+    // child must not leave memory until its handler finished, or its end is lost.
+    const s = await started(2, {
+      askHandler: [
+        `export async function Ask(ctx: any) {`,
+        `  ctx.form("ok");`,
+        `  await new Promise((r) => setTimeout(r, 5));`,
+        `  await ctx.files.write("poke.txt", "x");`,
+        `}`,
+        ``,
+      ].join("\n"),
+    });
+    expect((await s.handle.finished).event).toBe("joined");
+    await s.history.settled("r1");
+    const state = await s.history.restore("r1");
+    expect(state.instances.map((i) => [i.instance, i.status])).toEqual([
+      ["root", "completed"],
+      ["root.1", "completed"],
+      ["root.2", "completed"],
+    ]);
   });
 
   it("keeps every instance with the hot set off", async () => {

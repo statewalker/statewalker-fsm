@@ -114,6 +114,11 @@ export type EngineEvents = {
     content: string | null;
     shared?: boolean;
     version?: string;
+    /**
+     * An instance file's write, when its entry goes to the store while the file is still being
+     * written: settles once the file is stored (a run commit takes the file only after it).
+     */
+    stored?: Promise<void>;
   };
   /** A run commit was made: the run's repository now holds everything up to `stamp`. */
   "run.committed": { run: string; commit: string; stamp: string };

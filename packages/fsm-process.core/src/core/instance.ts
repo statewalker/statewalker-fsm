@@ -241,8 +241,11 @@ export type InstanceOptions = {
   /** Called for each commit, awaited before the next one. */
   onStep(step: CommittedStep): Promise<void>;
   onEnd(end: InstanceEnd): Promise<void>;
-  /** Called after each write (`content`) or removal (`null`) of the instance's files. */
-  onWrite(path: string, content: string | null): Promise<void>;
+  /**
+   * Called for each write (`content`) or removal (`null`) of the instance's files: after a
+   * removal; with a write while it is stored (`stored` settles once the file is stored).
+   */
+  onWrite(path: string, content: string | null, stored?: Promise<void>): Promise<void>;
   /**
    * Checks a new spawn of a visit (statewalker-root#696): throws a {@link SpawnError} when a step
    * check fails (an undeclared process, bad parameters, a limit). Its job's executor (`spawn`
@@ -444,7 +447,7 @@ export class Instance {
       dataFolder(options.run, options.id),
       async (path, content, stored) => {
         // The file and its entry together; the triggers read it only once both are done.
-        const both = await Promise.allSettled([stored, options.onWrite(path, content)]);
+        const both = await Promise.allSettled([stored, options.onWrite(path, content, stored)]);
         for (const result of both) if (result.status === "rejected") throw result.reason;
         this.written([fileKey(path)]);
       },
@@ -1746,6 +1749,19 @@ export class Instance {
   async settled(): Promise<void> {
     await this.data.idle();
     await this.evaluating;
+  }
+
+  /**
+   * Whether nothing of the instance is at work: the handlers of every active leaf visit finished,
+   * no evaluation is queued and no job is being started. Only such an instance may leave the hot
+   * set (a handler still running would act on a dropped instance).
+   */
+  handlersDone(): boolean {
+    if (this.ended || this.pendingEvaluations > 0 || this.jobTable?.starting) return false;
+    for (const visit of this.visits.values()) {
+      if (visit.active && visit.info.isLeaf && !visit.ready) return false;
+    }
+    return true;
   }
 
   /**

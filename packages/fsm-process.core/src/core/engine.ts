@@ -741,7 +741,14 @@ export function createEngine(options: EngineOptions): Engine {
           sweep();
         },
         onEnd: (end) => ended(member, end),
-        onWrite: (path, content) => bus.emit("data.written", { run, instance: id, path, content }),
+        onWrite: (path, content, stored) =>
+          bus.emit("data.written", {
+            run,
+            instance: id,
+            path,
+            content,
+            ...(stored ? { stored } : {}),
+          }),
         checkSpawn: (ref, input, key) => checkSpawn(member, ref, input, key),
         onData: (change, record, actor, action) => {
           const by = change === "answered" ? answeringAs.get(answerKey(id, record)) : undefined;
@@ -902,15 +909,28 @@ export function createEngine(options: EngineOptions): Engine {
         ...(continuedAs ? { continuedAs } : {}),
       });
       if (continuedAs) {
-        await start({
-          process: launched.hash,
-          actor: launched.owner,
-          parameters: structuredClone(final),
-          runId: continuedAs,
-          ...(launched.layers ? { layers: launched.layers } : {}),
-          ...(launched.agents ? { agents: launched.agents } : {}),
-          continuedFrom: run,
-        });
+        // A refused start (the id taken, the owner no longer allowed, a bundle missing) does not
+        // fail the run, which ended: its `continuedAs` stays, and the refusal goes to its log.
+        try {
+          await start({
+            process: launched.hash,
+            actor: launched.owner,
+            parameters: structuredClone(final),
+            runId: continuedAs,
+            ...(launched.layers ? { layers: launched.layers } : {}),
+            ...(launched.agents ? { agents: launched.agents } : {}),
+            continuedFrom: run,
+          });
+        } catch (error) {
+          await bus
+            .emit("log", {
+              run,
+              instance: member.id,
+              state: [],
+              message: `the continuation ${continuedAs} did not start: ${(error as Error).message}`,
+            })
+            .catch(() => {});
+        }
       }
       const name = member.process.bundle.manifest.name;
       member.settle({ instance: member.id, process: name, ...end });
@@ -1192,6 +1212,8 @@ export function createEngine(options: EngineOptions): Engine {
       if (parents.has(m.id) || heldFor.has(m.id)) return false;
       const instance = m.instance;
       if (!instance.activePath().length || instance.cancelled) return false;
+      // Its handlers finished and nothing is queued: a form open mid-handler is not a rest.
+      if (!instance.handlersDone()) return false;
       if (instance.nextFireAt() !== undefined) return false;
       const pending = ["started", "running", "interrupted"];
       if (instance.jobs?.list().some((r) => pending.includes(r.status))) {
