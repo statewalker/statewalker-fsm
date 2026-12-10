@@ -10,6 +10,7 @@ import {
   type ProcessBundle,
 } from "../definitions/index.ts";
 import { agentScenarios } from "./agent-scenarios.ts";
+import { alternativeScenarios } from "./alternative-scenarios.ts";
 import { apiScenarios } from "./api-scenarios.ts";
 import { breakpointScenarios } from "./breakpoint-scenarios.ts";
 import { changeScenarios } from "./change-scenarios.ts";
@@ -95,4 +96,5 @@ export const scenarios: Scenario[] = [
   ...breakpointScenarios,
   ...changeScenarios,
   ...sessionScenarios,
+  ...alternativeScenarios,
 ];

@@ -8,6 +8,7 @@ import {
   type AccessTarget,
   type Act,
   type Actor,
+  type AgentBinding,
   type AnswerWrite,
   type DataAddress,
   type DataEdit,
@@ -23,10 +24,17 @@ import {
   RUN_INDEX,
   type RunData,
   type RunHandle,
+  RunIdError,
   runFolder,
   type StateDataItem,
 } from "../core/index.ts";
-import type { History, HistoryEntry, RunIndexEntry, RunStatus } from "../history/index.ts";
+import {
+  type History,
+  type HistoryEntry,
+  isStamp,
+  type RunIndexEntry,
+  type RunStatus,
+} from "../history/index.ts";
 import type { Breakpoint, BreakpointState } from "./breakpoints.ts";
 import { type RunControlState, SharedRunControl, type StepRequest } from "./run-control.ts";
 import {
@@ -51,6 +59,21 @@ export type RunInfo = {
   stamp?: string;
   /** True while an engine of this API advances it. */
   live: boolean;
+  /** An alternative's origin: the run it restarted from, and the step it restarted at. */
+  alternativeOf?: { run: string; stamp: string };
+};
+
+/** Restart from here: where, as which run, with which agents. */
+export type RestartRequest = {
+  /** A stamp of the run's history; the alternative starts at the last step at or before it. */
+  at: string;
+  /** The alternative's run id (a new one when absent). */
+  runId?: string;
+  /**
+   * `recorded` (the default): agent states replay the original's results through the host's
+   * `recorded` adapter, and call no agent; `live`: they call agents, bound as in the original.
+   */
+  agents?: "recorded" | "live";
 };
 
 export type StartRequest = {
@@ -176,6 +199,11 @@ export type EngineApi = {
   historyWindow(actor: Actor, session: string): Promise<HistoryPage>;
   /** The visits and their durations the session's window overlaps, in its focus (`run.debug`). */
   timeline(actor: Actor, session: string): Promise<Timeline>;
+  /**
+   * Restart from here (`run.restore`): a new run, owned by the actor, continuing the run from a
+   * point of its history on a branch of its run repository. The original is not changed.
+   */
+  restartFrom(actor: Actor, run: string, request: RestartRequest): Promise<RunInfo>;
   /** Ends the actor's session. */
   detach(actor: Actor, session: string): Promise<void>;
   /** The same operations, each made by `actor`: what a connection serves for its peer. */
@@ -245,6 +273,7 @@ export const ENGINE_API_METHODS = [
   "updateSession",
   "historyWindow",
   "timeline",
+  "restartFrom",
   "detach",
 ] as const satisfies ReadonlyArray<keyof ActorApi>;
 
@@ -432,6 +461,9 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     ...(entry.endedAt !== undefined && !handle ? { endedAt: entry.endedAt } : {}),
     stamp: entry.stamp,
     live: !!handle,
+    ...(entry.alternativeOf
+      ? { alternativeOf: { run: entry.alternativeOf.run, stamp: entry.alternativeOf.stamp } }
+      : {}),
   });
 
   /** A run as known now: the run index, or the live handle before its first commit. */
@@ -494,6 +526,23 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     );
     return entries.filter((e) => of.has(e.instance));
   }
+
+  /**
+   * The binding of an alternative with recorded agents: every agent state of the run's pinned
+   * closure on the host's `recorded` adapter (by process name, which outranks a chart's own
+   * adapter), and the default for any process the library cannot name.
+   */
+  async function recordedBinding(run: string): Promise<AgentBinding> {
+    const processes: Record<string, string> = {};
+    for (const hash of (await history.record(run))?.pinned ?? []) {
+      const name = await library?.nameOf(hash);
+      if (name) processes[name] = "recorded";
+    }
+    return { default: "recorded", ...(Object.keys(processes).length ? { processes } : {}) };
+  }
+
+  /** Alternatives being made, by id: a second restart with the same id is refused. */
+  const restarting = new Set<string>();
 
   const sessions = new DebugSessions(sessionReader(engine, history));
   /** The actor's session, once `run.debug` on its run is checked again. */
@@ -670,6 +719,34 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       const session = await sessionOf(actor, id);
       const entries = await focusedEntries(session);
       return timelineOf(entries, windowOf(entries, session.window));
+    },
+    async restartFrom(actor, run, { at, runId, agents = "recorded" }) {
+      if (!isStamp(at)) throw new RangeError(`${JSON.stringify(at)} is not a stamp`);
+      await onRun(actor, "run.restore", run);
+      const alt = runId ?? crypto.randomUUID();
+      if (!isRunId(alt)) throw new RunIdError(alt, "is not a valid run id");
+      if (restarting.has(alt) || engine.handle(alt) || (await files.exists(runFolder(alt)))) {
+        throw new RunIdError(alt, "is taken by an existing run");
+      }
+      restarting.add(alt);
+      try {
+        // A point inside a step's work restarts from the step: resumed, the visit runs again.
+        const steps = (await mergedEntries(run, await instancesOf(run))).filter(
+          (e) => e.type === "step" && e.stamp <= at,
+        );
+        const step = steps[steps.length - 1];
+        if (!step) throw new RangeError(`run ${run} has no step at or before ${at}`);
+        await history.alternative({
+          run,
+          at: step.stamp,
+          alt,
+          owner: actor,
+          ...(agents === "recorded" ? { agents: await recordedBinding(run) } : {}),
+        });
+      } finally {
+        restarting.delete(alt);
+      }
+      return infoOf(alt);
     },
     async detach(actor, id) {
       sessions.detach(actor, id);

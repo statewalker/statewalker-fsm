@@ -179,15 +179,92 @@ async function applyChanges(
 
 const isObjectId = (value: string) => /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(value);
 
+/** `path` (relative or absolute) resolved from the folder `from`, `.` and `..` folded. */
+function resolvePath(from: string, path: string): string {
+  const parts = path.startsWith("/") ? [] : trimSlashes(from).split("/").filter(Boolean);
+  for (const part of path.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") parts.pop();
+    else parts.push(part);
+  }
+  return `/${parts.join("/")}`;
+}
+
+/** `to` relative to the folder `from` (both absolute FilesApi paths). */
+function relativePath(from: string, to: string): string {
+  const a = trimSlashes(from).split("/").filter(Boolean);
+  const b = trimSlashes(to).split("/").filter(Boolean);
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return [...a.slice(i).map(() => ".."), ...b.slice(i)].join("/") || ".";
+}
+
+async function readFileText(files: RunFiles, path: string): Promise<string | undefined> {
+  if (!(await files.exists(path))) return undefined;
+  return decoder.decode(await readAll(files.read(path)));
+}
+
+/**
+ * Where a run folder's git is: its own `.git` folder, or (a `.git` file, as git writes for a
+ * linked worktree) the repository of another folder and the branch the worktree's HEAD names.
+ */
+async function locate(files: RunFiles, dir: string) {
+  const base = `/${trimSlashes(dir)}`;
+  const dotGit = `${base}/.git`;
+  if (!(await files.exists(dotGit)) || (await files.exists(`${dotGit}/HEAD`))) {
+    return { repoDir: base, branch: DEFAULT_BRANCH, linked: false };
+  }
+  const text = (await readFileText(files, dotGit)) ?? "";
+  const m = /^gitdir: (.+)$/m.exec(text);
+  if (!m) throw new Error(`${dotGit} is neither a git folder nor a gitdir file`);
+  const admin = resolvePath(base, m[1].trim());
+  const common = resolvePath(
+    admin,
+    ((await readFileText(files, `${admin}/commondir`)) ?? ".").trim(),
+  );
+  const head = ((await readFileText(files, `${admin}/HEAD`)) ?? "").trim();
+  const ref = /^ref: refs\/heads\/(.+)$/.exec(head);
+  if (!ref) throw new Error(`the worktree HEAD of ${base} names no branch: ${head}`);
+  if (!common.endsWith("/.git")) throw new Error(`the common git folder ${common} is not a .git`);
+  return { repoDir: common.slice(0, -"/.git".length) || "/", branch: ref[1], linked: true };
+}
+
+/**
+ * Links the run folder `dir` to the repository of the run folder `repo` as a linked worktree
+ * on `branch` (git's layout: `<repo>/.git/worktrees/<name>/{HEAD,commondir,gitdir}` and a
+ * `<dir>/.git` file), every path relative. The branch is born by the first commit.
+ */
+async function linkWorktree(
+  files: RunFiles,
+  dir: string,
+  options: { repo: string; branch: string; name: string },
+): Promise<RunRepository> {
+  const base = `/${trimSlashes(dir)}`;
+  const repoBase = `/${trimSlashes(options.repo)}`;
+  if (await files.exists(`${base}/.git`)) throw new Error(`${base} already has a .git`);
+  const admin = `${repoBase}/.git/worktrees/${options.name}`;
+  if (await files.exists(admin)) throw new Error(`worktree ${options.name} exists in ${repoBase}`);
+  const put = (path: string, text: string) => files.write(path, [encoder.encode(text)]);
+  await put(`${admin}/HEAD`, `ref: refs/heads/${options.branch}\n`);
+  await put(`${admin}/commondir`, "../..\n");
+  await put(`${admin}/gitdir`, `${relativePath(admin, `${base}/.git`)}\n`);
+  await put(`${base}/.git`, `gitdir: ${relativePath(base, admin)}\n`);
+  return open(files, dir);
+}
+
 async function open(files: RunFiles, dir: string): Promise<RunRepository> {
+  const where = await locate(files, dir);
+  const DEFAULT = where.branch;
+  // Created only when absent: opening an existing repository rewrites neither config nor HEAD.
+  const fresh = !(await files.exists(`${where.repoDir}/.git/HEAD`));
   const { history } = await createGitFilesBackend({
-    files: scopedFiles(files, dir),
-    create: true,
+    files: scopedFiles(files, where.repoDir),
+    create: fresh,
     defaultBranch: DEFAULT_BRANCH,
   });
   const base = `/${trimSlashes(dir)}`;
 
-  const head = async (branch = DEFAULT_BRANCH) =>
+  const head = async (branch = DEFAULT) =>
     (await history.refs.resolve(`refs/heads/${branch}`))?.objectId;
 
   /** The entry at `path` in `commit`'s tree (the root tree for `""`). */
@@ -205,7 +282,7 @@ async function open(files: RunFiles, dir: string): Promise<RunRepository> {
   };
 
   const lfs = createFilesLfsStore(
-    scopedFiles(files, dir) as unknown as Parameters<typeof createFilesLfsStore>[0],
+    scopedFiles(files, where.repoDir) as unknown as Parameters<typeof createFilesLfsStore>[0],
     ".git",
   );
 
@@ -231,9 +308,10 @@ async function open(files: RunFiles, dir: string): Promise<RunRepository> {
   }
 
   return {
+    branch: DEFAULT,
     head,
     async commit(options: CommitOptions) {
-      const branch = options.branch ?? DEFAULT_BRANCH;
+      const branch = options.branch ?? DEFAULT;
       const parent = options.parent ?? (await head(branch));
       const changes: Changes = new Map();
       const attributes = parseAttributes(parent ? await readText(parent, ATTRIBUTES) : undefined);
@@ -340,5 +418,5 @@ async function open(files: RunFiles, dir: string): Promise<RunRepository> {
 
 /** The run store's git layer on webrun-vcs. */
 export function webrunVcs(): RunVcs {
-  return { open };
+  return { open, worktree: linkWorktree };
 }

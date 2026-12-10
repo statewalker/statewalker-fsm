@@ -22,6 +22,7 @@ import {
   runUriPath,
   Sha256,
 } from "../core/index.ts";
+import { type AlternativeOptions, restartFrom } from "./alternatives.ts";
 import type {
   AgentEntry,
   EditEntry,
@@ -95,6 +96,14 @@ export type History = {
   resume(run: string): Promise<RunHandle>;
   /** The runs of the run index matching `query`. */
   runs(query?: RunQuery): Promise<RunIndexEntry[]>;
+  /** A run's `run.json` as its last run commit wrote it; undefined when there is no such run. */
+  record(run: string): Promise<RunRecord | undefined>;
+  /**
+   * Restart from here: a new run `alt`, owned by `owner`, continuing `run` from the stamp `at` on
+   * a branch of its run repository, resumed on the engine this history is plugged in. The
+   * original is not changed.
+   */
+  alternative(options: AlternativeOptions): Promise<RunHandle>;
   /**
    * Opens a file of a run by its run URI: at the latest run commit, or with `?at=` as it was at
    * that history entry. Needs `run.read` (the engine this history is plugged in asks its policy).
@@ -856,8 +865,19 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     return found.sort((a, b) => (a.run < b.run ? -1 : a.run > b.run ? 1 : 0));
   }
 
-  return {
+  async function record(run: string): Promise<RunRecord | undefined> {
+    const text = await readText(runStore, `${runFolder(run)}/run.json`);
+    return text === undefined ? undefined : (JSON.parse(text) as RunRecord);
+  }
+
+  const history: History = {
     extension,
+    record,
+    alternative(alternative) {
+      if (!attached) throw new Error("this history is not plugged into an engine");
+      if (!options.vcs) throw new Error("this history has no vcs: runs are not committed");
+      return restartFrom(history, attached, options.vcs, alternative);
+    },
     writer: (run, instance) => log.writer(run, instance),
     entries: (run, instance, since, readOptions) => log.entries(run, instance, since, readOptions),
     restore,
@@ -865,4 +885,5 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     runs,
     openFile,
   };
+  return history;
 }

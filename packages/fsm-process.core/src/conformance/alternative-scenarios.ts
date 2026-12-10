@@ -1,0 +1,211 @@
+// Restart from here scenarios: from any point of a run's history, a debugger with `run.restore`
+// creates an alternative, a run that continues from the state at that point, with the agents'
+// recorded results or live agents. The original run is never changed
+// (statewalker/statewalker-root#662).
+import {
+  type AgentCall,
+  createAgents,
+  recordedAdapter,
+  type StandIn,
+  scriptedAdapter,
+} from "../agents/index.ts";
+import { type EngineApi, recordedCalls } from "../debug/index.ts";
+import type { HistoryEntry, StepEntry } from "../history/index.ts";
+import { paperLibrary } from "./agent-scenarios.ts";
+import { alice, apiSetup, bob, grantsPolicy, until } from "./api-scenarios.ts";
+import { loopLibrary } from "./breakpoint-scenarios.ts";
+import type { Scenario } from "./index.ts";
+import { check, json } from "./util.ts";
+
+async function refused(promise: Promise<unknown>, name: string) {
+  try {
+    await promise;
+  } catch (error) {
+    check((error as Error).name === name, `expected ${name}, got ${error}`);
+    return;
+  }
+  check(false, `expected ${name}, but it was accepted`);
+}
+
+const ended = (api: EngineApi, run: string) =>
+  until(async () => (await api.run(alice, run)).status !== "running", `the end of ${run}`);
+
+const stepsOf = (entries: HistoryEntry[]) =>
+  entries.filter((e): e is StepEntry => e.type === "step");
+
+const encoder = new TextEncoder();
+
+/** Paper's stand-ins, listing their calls: Review asks for rework on its first visit only. */
+function paperStandIns() {
+  const calls: string[] = [];
+  const standIns: Record<string, StandIn> = {
+    async Draft(call: AgentCall) {
+      calls.push(`Draft/${call.source.visit}`);
+      await call.files.write("/draft.md", [encoder.encode(`# Tides ${call.source.visit}\n`)]);
+      return { outputs: { title: `Tides ${call.source.visit}` } };
+    },
+    Review(call: AgentCall) {
+      calls.push(`Review/${call.source.visit}`);
+      return { outputs: { verdict: call.source.visit === 1 ? "add a figure" : "ok" } };
+    },
+  };
+  return { calls, standIns };
+}
+
+export const alternativeScenarios: Scenario[] = [
+  {
+    name: "Restart from here: an alternative continues from a step; the original is unchanged",
+    async run(host) {
+      const { api, bundles } = await apiSetup(host, loopLibrary());
+      await api.publish(alice, bundles);
+      await api.start(alice, { process: "Loop", runId: "r1" });
+      await ended(api, "r1");
+      const original = await api.history(alice, "r1");
+      const info = await api.run(alice, "r1");
+      const steps = stepsOf(original.entries);
+      const at = steps[1].stamp; // n is 1, Count's second visit begins
+      const alt = await api.restartFrom(alice, "r1", { at, runId: "r1-alt" });
+      check(
+        alt.run === "r1-alt" &&
+          json(alt.alternativeOf) === json({ run: "r1", stamp: at }) &&
+          alt.owner.id === "alice",
+        `the alternative names where it branched: ${json(alt)}`,
+      );
+      await ended(api, "r1-alt");
+      const [root] = await api.instances(alice, "r1-alt");
+      check(
+        (await api.run(alice, "r1-alt")).status === "completed" && root.variables.n === 3,
+        `the alternative counted on from 1 to 3: ${json(root)}`,
+      );
+      // The alternative's history: the original's up to the branch point, then its own.
+      const own = (await api.history(alice, "r1-alt")).entries;
+      const upTo = original.entries.filter((e) => e.stamp <= at);
+      check(
+        json(own.slice(0, upTo.length)) === json(upTo) &&
+          own.length > upTo.length &&
+          own.slice(upTo.length).every((e) => e.stamp > at),
+        `the alternative's history: ${json(own.map((e) => [e.stamp, e.type]))}`,
+      );
+      // The original is unchanged.
+      check(
+        json(await api.history(alice, "r1")) === json(original) &&
+          json(await api.run(alice, "r1")) === json(info),
+        "the original run is unchanged",
+      );
+      // A cursor inside the alternative before its branch point reads the original's state.
+      const session = await api.attach(alice, "r1-alt", { cursor: steps[0].stamp });
+      check(
+        session.instances[0].variables.n === undefined,
+        `before the branch point: ${json(session)}`,
+      );
+      const runs = (await api.runs(alice)).map((r) => r.run);
+      check(json(runs) === json(["r1", "r1-alt"]), `both runs are listed: ${json(runs)}`);
+      await refused(api.restartFrom(alice, "r1", { at, runId: "r1-alt" }), "RunIdError");
+    },
+  },
+  {
+    name: "Restart from here: a point inside a step's work branches from that step",
+    async run(host) {
+      const { api, bundles } = await apiSetup(host, paperLibrary(), undefined, {
+        agents: (history) =>
+          createAgents({
+            adapters: {
+              scripted: scriptedAdapter({ standIns: paperStandIns().standIns }),
+              recorded: recordedAdapter(recordedCalls(history)),
+            },
+            default: "scripted",
+          }),
+      });
+      await api.publish(alice, bundles);
+      await api.start(alice, { process: "Paper", runId: "r1", parameters: { topic: "tides" } });
+      await ended(api, "r1");
+      const entries = (await api.history(alice, "r1")).entries;
+      const write = entries.find((e) => e.type === "write") as HistoryEntry;
+      const step = stepsOf(entries)
+        .filter((s) => s.stamp < write.stamp)
+        .pop() as StepEntry;
+      const alt = await api.restartFrom(alice, "r1", { at: write.stamp, runId: "r2" });
+      check(
+        json(alt.alternativeOf) === json({ run: "r1", stamp: step.stamp }),
+        `the branch point is the step before the write: ${json({ alt, step })}`,
+      );
+      await ended(api, "r2");
+      check((await api.run(alice, "r2")).status === "completed", "the alternative ends");
+    },
+  },
+  {
+    name: "Restart from here: with recorded agents nothing is called; with live agents, the agents",
+    async run(host) {
+      const live = paperStandIns();
+      const { api, bundles } = await apiSetup(host, paperLibrary(), undefined, {
+        agents: (history) =>
+          createAgents({
+            adapters: {
+              scripted: scriptedAdapter({ standIns: live.standIns }),
+              recorded: recordedAdapter(recordedCalls(history)),
+            },
+            default: "scripted",
+          }),
+      });
+      await api.publish(alice, bundles);
+      await api.start(alice, { process: "Paper", runId: "r1", parameters: { topic: "tides" } });
+      await ended(api, "r1");
+      check(
+        json(live.calls) === json(["Draft/1", "Review/1", "Draft/2", "Review/2"]),
+        `the original's calls: ${json(live.calls)}`,
+      );
+      const entries = (await api.history(alice, "r1")).entries;
+      // The step that entered Review's first visit, before its call.
+      const review = stepsOf(entries).find((s) => s.visits.Review === 1) as StepEntry;
+      live.calls.length = 0;
+      await api.restartFrom(alice, "r1", { at: review.stamp, runId: "recorded" });
+      await ended(api, "recorded");
+      const [replayed] = await api.instances(alice, "recorded");
+      check(
+        live.calls.length === 0 &&
+          (await api.run(alice, "recorded")).status === "completed" &&
+          replayed.variables.verdict === "ok" &&
+          replayed.variables.title === "Tides 2" &&
+          (await api.readFile(alice, "recorded", "root", "draft.md")) === "# Tides 2\n",
+        `recorded: the original's results, no call: ${json({ calls: live.calls, replayed })}`,
+      );
+      const recordedEntries = (await api.history(alice, "recorded")).entries.filter(
+        (e) => e.stamp > review.stamp && e.type === "agent",
+      );
+      check(
+        recordedEntries.length === 3 &&
+          recordedEntries.every((e) => e.type === "agent" && e.adapter === "recorded"),
+        `each replayed call is recorded as the recorded adapter's: ${json(recordedEntries)}`,
+      );
+      await api.restartFrom(alice, "r1", { at: review.stamp, runId: "live", agents: "live" });
+      await ended(api, "live");
+      const [called] = await api.instances(alice, "live");
+      check(
+        json(live.calls) === json(["Review/1", "Draft/2", "Review/2"]) &&
+          called.variables.verdict === "ok",
+        `live: the agents are called again: ${json({ calls: live.calls, called })}`,
+      );
+    },
+  },
+  {
+    name: "Restart from here: it needs run.restore, and a refusal is audited",
+    async run(host) {
+      const { api, bundles, audit } = await apiSetup(
+        host,
+        loopLibrary(),
+        grantsPolicy({ alice: ["*"], bob: ["run.read", "run.debug", "process.start"] }),
+      );
+      await api.publish(alice, bundles);
+      await api.start(alice, { process: "Loop", runId: "r1" });
+      await ended(api, "r1");
+      const [step0] = stepsOf((await api.history(alice, "r1")).entries);
+      await refused(api.restartFrom(bob, "r1", { at: step0.stamp }), "AccessDeniedError");
+      check(
+        audit.refused.some((r) => r.actor.id === "bob" && r.act === "run.restore"),
+        `the refusal is audited: ${json(audit.refused)}`,
+      );
+      await refused(api.restartFrom(alice, "r1", { at: "nope" }), "RangeError");
+      check((await api.runs(alice)).length === 1, "no alternative was made");
+    },
+  },
+];

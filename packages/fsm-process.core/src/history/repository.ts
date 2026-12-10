@@ -27,6 +27,8 @@ export type ByteRange = { start?: number; length?: number };
 export type OpenedBlob = { size: number; sha256?: string; content: AsyncIterable<Uint8Array> };
 
 export type RunRepository = {
+  /** The branch this run folder commits to: `main`, or a linked worktree's (an alternative's). */
+  readonly branch: string;
   /** The branch's last commit, if any. */
   head(branch?: string): Promise<string | undefined>;
   /** Commits `paths` on top of the parent's tree, rewriting only the trees on their way. */
@@ -45,5 +47,15 @@ export type RunRepository = {
 
 /** Opens (creating when absent) the git repository of a run folder. */
 export type RunVcs = {
+  /** A folder with a `.git` file (a linked worktree) opens the repository it names, on its branch. */
   open(files: RunFiles, dir: string): Promise<RunRepository>;
+  /**
+   * Links `dir` to the repository of the run folder `repo` as a linked worktree on `branch`
+   * (born by its first commit), named `name` in `<repo>/.git/worktrees/`.
+   */
+  worktree?(
+    files: RunFiles,
+    dir: string,
+    options: { repo: string; branch: string; name: string },
+  ): Promise<RunRepository>;
 };
