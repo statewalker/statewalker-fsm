@@ -446,7 +446,12 @@ export const spawnScenarios: Scenario[] = [
       for (let i = 0; i < 400 && run.snapshot().some((x) => x.status === "running"); i++) {
         await new Promise((r) => setTimeout(r, 5));
       }
-      const logged = await readEntries(s.history, "r1", "root.1");
+      // The instance reports its end before its end entry is written: wait for the entry.
+      let logged = await readEntries(s.history, "r1", "root.1");
+      for (let i = 0; i < 400 && logged[logged.length - 1]?.type !== "end"; i++) {
+        await new Promise((r) => setTimeout(r, 5));
+        logged = await readEntries(s.history, "r1", "root.1");
+      }
       const last = logged[logged.length - 1];
       check(last?.type === "end", `the child's end is logged: ${json(last)}`);
       let lastStamp = "";

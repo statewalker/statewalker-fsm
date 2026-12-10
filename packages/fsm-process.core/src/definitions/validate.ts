@@ -1,6 +1,7 @@
 import { validate as validateChart } from "@statewalker/fsm-validator";
 import { indexStates, normalizeChart, toValidatorConfig } from "./chart.ts";
 import { manifestProblems } from "./manifest.ts";
+import { normalizeAsks, type StateSurfaces, surfaceProblems } from "./requests.ts";
 import { checkSchema } from "./schema.ts";
 import { exportNames, proposedEvents, scanImports, spawnedNames } from "./sources.ts";
 import type {
@@ -14,7 +15,7 @@ import type {
 } from "./types.ts";
 
 /** Folders of a process whose files are its definition; anything else (examples/, README.md) is not. */
-const DEFINITION_FOLDERS = ["triggers/", "handlers/", "scripted/", "lib/", "prompts/"];
+const DEFINITION_FOLDERS = ["triggers/", "handlers/", "scripted/", "lib/", "prompts/", "surfaces/"];
 const DEFINITION_FILES = ["process.json", "process.fsm.json"];
 const CODE_FOLDERS = ["triggers/", "handlers/", "scripted/", "lib/"];
 const CODE_FILE = /\.(ts|js|mjs)$/;
@@ -259,6 +260,37 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
         if (problem) add("P5", name, node.path, `path ${JSON.stringify(spec.path)} ${problem}`);
       }
       for (const s of c.spawns ?? []) spawns.push({ state: node.path, ...s });
+      // H1: the requests the state asks.
+      if (c.asks !== undefined) {
+        const normalized = normalizeAsks(c.asks);
+        for (const p of normalized.problems) add("H1", name, node.path, p);
+        if (normalized.asks) c.asks = normalized.asks;
+        else delete c.asks;
+      }
+    }
+
+    // H2: hand-written surfaces.
+    const surfaces: Record<string, StateSurfaces> = {};
+    const configs = new Map([chart, ...nodes.map((n) => n.config)].map((c) => [c.key, c]));
+    for (const [path, text] of Object.entries(definitionFiles)) {
+      if (!path.startsWith("surfaces/")) continue;
+      const where = [`${name}/${path}`];
+      const m = /^surfaces\/([^/]+)\.json$/.exec(path);
+      const config = m ? configs.get(m[1]) : undefined;
+      if (!m || !config) {
+        add("H2", name, where, "a surface file is surfaces/<State>.json, named after a state");
+        continue;
+      }
+      let content: unknown;
+      try {
+        content = JSON.parse(text);
+      } catch (e) {
+        add("H2", name, where, `does not parse: ${(e as Error).message}`);
+        continue;
+      }
+      const problems = surfaceProblems(content, config.asks);
+      for (const p of problems) add("H2", name, where, p);
+      if (!problems.length) surfaces[m[1]] = content as StateSurfaces;
     }
     chartSpawns.set(name, spawns);
 
@@ -269,6 +301,7 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
         manifest,
         chart,
         prompts,
+        surfaces,
         sources,
         definitionFiles,
         spawns: [...names].sort(),

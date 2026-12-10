@@ -1,6 +1,14 @@
 // The contract between the engine and process code: what a state handler or a trigger is given.
 // Process code imports these types with `import type`, so it carries no engine code.
-import type { ChartEvent, DataSpecs } from "../definitions/index.ts";
+import type {
+  Addressee,
+  AnswerSchema,
+  ChartEvent,
+  ChoiceOption,
+  DataSpecs,
+  RequestKind,
+} from "../definitions/index.ts";
+import type { Actor } from "./ports.ts";
 
 /** The state a handler runs in, as the chart declares it. */
 export type StateInfo = {
@@ -90,9 +98,86 @@ export type StateContext = {
    * children its earlier calls spawned, call by call, instead of new ones.
    */
   spawn(process: string, parameters?: Record<string, unknown>, item?: unknown): Promise<Child>;
+  /**
+   * Shows content under `key` while the visit lasts (shown again under the same key, it replaces
+   * the content). Subscribers see it as a surface; it is removed when the state exits.
+   */
+  show(key: string, content: ShowContent): void;
+  /**
+   * Asks the input request the state declares as `asks[id]` in the chart, and resolves with its
+   * answer: the first accepted answer write, accepted or declined. A visit that runs again (a
+   * resumed run) gets back the request it asked, answered or still open. Asking an id the state
+   * does not declare fails the visit.
+   */
+  ask(id: string, overrides?: AskOverrides): Promise<Answer>;
+  /**
+   * Offers an action on the view `options.on` (default `actions`, created empty when absent) and
+   * resolves with its first run; later runs are refused.
+   */
+  action(name: string, options?: { label?: string; on?: string }): Promise<ActionRunRecord>;
   log(message: string, data?: Record<string, unknown>): void;
   /** The time, from the engine's clock. */
   now(): number;
+};
+
+/** A block of content a state shows. More kinds (progress, file, citation) come later. */
+export type DisplayBlock = { kind: "markdown"; text: string };
+
+/** What `ctx.show` takes: Markdown text, a block, or blocks. */
+export type ShowContent = string | DisplayBlock | DisplayBlock[];
+
+/** An answer write: accept with a value, or decline with a reason. The first accepted one wins. */
+export type AnswerWrite =
+  | { action: "accept"; value: Record<string, unknown> }
+  | { action: "decline"; reason: string };
+
+export type RequestStatus = "open" | "answered" | "declined" | "expired" | "withdrawn";
+
+/** The input request envelope: what a state asks, and once answered, the answer. */
+export type InputRequest = {
+  id: string;
+  kind: RequestKind;
+  message: string;
+  schema: AnswerSchema;
+  default?: Record<string, unknown>;
+  /** A choice's options. */
+  options?: ChoiceOption[];
+  /** A choice that also takes free text. */
+  other?: boolean;
+  display?: DisplayBlock[];
+  addressee?: Addressee;
+  status: RequestStatus;
+  /** The accepted answer write: its value, or a decline's reason. */
+  answer?: AnswerWrite;
+  answeredBy?: Actor;
+  /** Milliseconds since the epoch, from the engine's clock. */
+  answeredAt?: number;
+};
+
+/** An answer, as the state that asked gets it. */
+export type Answer = AnswerWrite & { answeredBy: Actor; answeredAt: number };
+
+/** A run of a state's action. */
+export type ActionRunRecord = { input: Record<string, unknown>; actor: Actor; at: number };
+
+/** A visit's state data: one record per key (a view's key, a request's id). */
+export type StateDataRecord =
+  | {
+      type: "view";
+      state: string;
+      visit: number;
+      key: string;
+      blocks: DisplayBlock[];
+      /** The actions offered on this view, by name; `run` once one ran. */
+      actions?: Record<string, { label: string; run?: ActionRunRecord }>;
+    }
+  | { type: "request"; state: string; visit: number; key: string; request: InputRequest };
+
+/** What `ctx.ask` may change of a declared request when it asks. */
+export type AskOverrides = {
+  message?: string;
+  default?: Record<string, unknown>;
+  display?: ShowContent;
 };
 
 /** The context a trigger gets: the state context. */

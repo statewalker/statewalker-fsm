@@ -3,8 +3,15 @@
 import type { ProcessBundle } from "../definitions/index.ts";
 import type { StateHandler, Trigger } from "./context.ts";
 
-/** Who performs an act: a person, an agent or a service, as the host identifies it. */
-export type Actor = { kind: "person" | "agent" | "service"; id: string; name?: string };
+/**
+ * Who performs an act, as the host identifies it: a person, an agent, a service (an agent call
+ * acting for the run) or the autopilot (the scripted answerer).
+ */
+export type Actor = {
+  kind: "person" | "agent" | "service" | "autopilot";
+  id: string;
+  name?: string;
+};
 
 /** The acts the engine checks before doing them. `process.start` may be narrowed by name. */
 export type Act =

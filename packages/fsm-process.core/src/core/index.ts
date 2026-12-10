@@ -18,3 +18,11 @@ export {
 } from "./instance.ts";
 export * from "./layout.ts";
 export * from "./ports.ts";
+export {
+  answerProblem,
+  type DataAddress,
+  type DataOutcome,
+  type DataRefusal,
+  type StateDataItem,
+  toBlocks,
+} from "./state-data.ts";

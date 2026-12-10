@@ -195,7 +195,7 @@ describe("step checks", () => {
 });
 
 describe("the state context", () => {
-  it("is narrow: the state, its visit, files, variables, item, shared data, signal, propose, spawn, log and now", async () => {
+  it("is narrow: the state, its visit, files, variables, item, shared data, signal, propose, spawn, show, ask, action, log and now", async () => {
     const files = library(
       [{ key: "Look", outputs: { variables: [{ name: "seen" }] }, events: { done: "Done." } }],
       [
@@ -235,12 +235,15 @@ describe("the state context", () => {
         message: "looked",
         data: {
           keys: [
+            "action",
+            "ask",
             "files",
             "item",
             "log",
             "now",
             "propose",
             "shared",
+            "show",
             "signal",
             "spawn",
             "state",
