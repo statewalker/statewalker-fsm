@@ -1926,6 +1926,10 @@ export class Instance {
       if (view.status !== "done") break;
       const pending = pendingOf((view.outcome as AgentOutcome).transcript);
       if (!pending) break;
+      // Its next turn is there already (the form closed before; or an alternative copied the
+      // call's turns, without its forms): it goes on with it.
+      const next = jobs.get(agentTurnKey(visit.info.key, visit.number, turn + 1));
+      if (next && next.status !== "cancelled") continue;
       const closed = await this.data.whenClosed(visit.info.key, pending.id);
       if (!visit.active) return {};
       if (!closed) return { failure: `the agent call's ask ${pending.id} is gone` };

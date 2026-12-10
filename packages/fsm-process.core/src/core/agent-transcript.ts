@@ -118,12 +118,34 @@ export function transcriptUsage(t: Transcript | undefined): AgentUsage {
   return sum;
 }
 
+/** A copy of an entry as data; a tool result or input that is no data is kept as an error. */
+function asData(e: TranscriptEntry): TranscriptEntry {
+  try {
+    return structuredClone(e);
+  } catch (error) {
+    if (e.type !== "call" && e.type !== "tool") throw error;
+    const { output: _output, input: _input, ...rest } = e;
+    let input: unknown;
+    try {
+      input = structuredClone(e.input);
+    } catch {
+      input = undefined;
+    }
+    return {
+      ...structuredClone(rest),
+      ...(input !== undefined ? { input } : e.type === "call" ? { input: null } : {}),
+      error: `not data: ${(error as Error)?.message ?? error}`,
+    } as TranscriptEntry;
+  }
+}
+
 /** Writes one turn's slice. */
 export function sliceWriter() {
   const entries: TranscriptEntry[] = [];
   return {
+    /** Adds a copy; a tool's result (or input) that is no data is kept as an error. */
     add(e: TranscriptEntry) {
-      entries.push(structuredClone(e));
+      entries.push(asData(e));
     },
     /** The slice of a turn that ended on `pending`, with the files it first touched. */
     end(

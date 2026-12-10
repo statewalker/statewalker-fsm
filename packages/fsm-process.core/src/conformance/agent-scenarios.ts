@@ -639,6 +639,110 @@ export const agentScenarios: Scenario[] = [
     },
   },
   {
+    name: "agents: a host tool's result reaches the call as it is, whether the adapter resumes or not",
+    replay: true,
+    async run(host) {
+      const got: unknown[] = [];
+      const standIns: Record<string, StandIn> = {
+        ...happy,
+        async Draft(call, { signal }) {
+          const search = call.tools.find((t) => t.name === "web_search") as AgentTool;
+          const result = (await search.run({ q: "tides" }, { signal })) as {
+            hits: number;
+            more: () => number;
+          };
+          got.push(result.more());
+          await write(call, "/draft.md", "# Tides\n");
+          return { outputs: { title: "Tides" } };
+        },
+      };
+      const scripted = scriptedAdapter({ standIns });
+      // A result that is no data (a function in it): the call gets it; the transcript cannot.
+      const web_search: AgentTool = {
+        name: "web_search",
+        description: "Searches.",
+        inputSchema: { type: "object" },
+        run: async () => ({ hits: 1, more: () => 2 }),
+      };
+      const holding: AgentAdapter = { run: (call, options) => scripted.run(call, options) };
+      const sets: Array<Record<string, AgentAdapter>> = [{ scripted }, { holding }];
+      for (const adapters of sets) {
+        got.length = 0;
+        const { s, run } = await start(host, { adapters, tools: { web_search } });
+        const end = await run.finished;
+        check(end.event === "approved", `${Object.keys(adapters)}: approved: ${json(end)}`);
+        check(got[0] === 2, `${Object.keys(adapters)}: the tool's result as it is: ${json(got)}`);
+        check((await failedSteps(s)).length === 0, "no step failed");
+      }
+    },
+  },
+  {
+    name: "agents: an alternative of a call its ask split into turns inherits or copies the call",
+    replay: true,
+    async run(host) {
+      let calls = 0;
+      const scripted = scriptedAdapter({
+        standIns: {
+          ...happy,
+          async *Draft(call, { signal }) {
+            calls++;
+            const ask = call.tools.find((t) => t.name === "ask") as AgentTool;
+            const asked = (await ask.run({ message: "Which angle?" }, { signal })) as {
+              value: { answer: string };
+            };
+            await write(call, "/draft.md", `# Tides: ${asked.value.answer}\n`);
+            yield { type: "result", outputs: { title: "Tides" } };
+          },
+        },
+      });
+      const { s, run } = await start(host, { adapters: { scripted } });
+      const data = s.engine.data("r1");
+      await eventually(
+        () => !!data?.list().some((i) => i.record.type === "request"),
+        "the ask's request",
+      );
+      await data?.answer(
+        { instance: "root", state: "Draft", key: "agent-ask-1" },
+        { action: "accept", value: { answer: "the moon" } },
+        user,
+      );
+      await run.finished;
+      const entriesOf = async (r: string) => {
+        const out: HistoryEntry[] = [];
+        for await (const e of s.history.entries(r, "root")) out.push(e);
+        return out;
+      };
+      const entries = await entriesOf("r1");
+      const first = entries.find((e) => e.type === "step") as HistoryEntry;
+      const recorded = entries.find((e) => e.type === "agent") as HistoryEntry;
+      const branch = async (alt: string, at: string, jobs?: Record<string, "recorded">) => {
+        const before = calls;
+        await s.history.alternative({ run: "r1", at, alt, owner: user, ...(jobs ? { jobs } : {}) });
+        const end = await (await s.history.resume(alt)).finished;
+        const agents = (await entriesOf(alt)).filter((e) => e.type === "agent" && e.stamp > at);
+        return { end, called: calls - before, agents };
+      };
+      // From before the call, its jobs copied: every turn is, and nothing is asked or called.
+      const copied = await branch("r2", first.stamp, { agent: "recorded" });
+      check(
+        copied.end.event === "approved",
+        `copied: the alternative ends approved: ${json(copied.end)}`,
+      );
+      if (!host.replay) check(copied.called === 0, `copied: no call: ${copied.called}`);
+      // From the call's record, live: the call is the alternative's own, never made again.
+      const inherited = await branch("r3", recorded.stamp);
+      check(
+        inherited.end.event === "approved",
+        `inherited: the alternative ends approved: ${json(inherited.end)}`,
+      );
+      if (!host.replay) check(inherited.called === 0, `inherited: no call: ${inherited.called}`);
+      check(
+        inherited.agents.every((e) => e.type === "agent" && e.state !== "Draft"),
+        `inherited: Draft is not recorded again: ${json(inherited.agents)}`,
+      );
+    },
+  },
+  {
     name: "agents: hosts register adapters by name; a run binds a default and overrides",
     replay: true,
     async run(host) {

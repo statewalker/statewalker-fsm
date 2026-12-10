@@ -28,6 +28,9 @@ export const agentJobKey = (state: string, visit: number) =>
 export const agentTurnKey = (state: string, visit: number, turn: number) =>
   turn === 1 ? agentJobKey(state, visit) : `${agentJobKey(state, visit)}.t${turn}`;
 
+/** The key of the call a turn's job key belongs to: its first turn's key (`agentJobKey`). */
+export const agentCallKey = (turnKey: string) => turnKey.replace(/\.t\d+$/, "");
+
 /** What an agent call's job records as its outcome. */
 export type AgentOutcome = {
   /**

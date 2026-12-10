@@ -35,6 +35,7 @@ export {
   AGENT_JOB,
   type AgentJobPort,
   type AgentOutcome,
+  agentCallKey,
   agentExecutor,
   agentJobKey,
   agentTurnKey,

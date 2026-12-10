@@ -322,7 +322,7 @@ export function createAgents(options: AgentsOptions): AgentStates {
         async run(input, o) {
           try {
             const output = await tool.run(input, o);
-            writer.add({ type: "call", tool: tool.name, input: structuredClone(input), output });
+            writer.add({ type: "call", tool: tool.name, input, output });
             return output;
           } catch (e) {
             if (e !== turnEnded) {
@@ -332,6 +332,9 @@ export function createAgents(options: AgentsOptions): AgentStates {
           }
         },
       });
+
+      /** Only an adapter that resumes has its tool calls kept in the transcript. */
+      const keptIn = (tool: AgentTool) => (resumes ? logged(tool) : tool);
 
       const signals = [exited, turn.signal];
       if (typeof timeout === "number" && timeout > 0) signals.push(AbortSignal.timeout(timeout));
@@ -346,8 +349,8 @@ export function createAgents(options: AgentsOptions): AgentStates {
       for (const name of Array.isArray(toolNames) ? (toolNames as unknown[]) : []) {
         if (typeof name !== "string") continue;
         if ((ENGINE_TOOLS as readonly string[]).includes(name)) {
-          tools.push(logged(offered[name as EngineToolName]));
-        } else if (options.tools?.[name]) tools.push(logged(options.tools[name]));
+          tools.push(keptIn(offered[name as EngineToolName]));
+        } else if (options.tools?.[name]) tools.push(keptIn(options.tools[name]));
         else ownTools.push(name);
       }
 
@@ -397,7 +400,7 @@ export function createAgents(options: AgentsOptions): AgentStates {
       try {
         result = await consume(adapter.run(call, { signal }), signal, (event) => {
           events.push(event);
-          if (event.type === "text" || event.type === "tool") writer.add(event);
+          if (resumes && (event.type === "text" || event.type === "tool")) writer.add(event);
           if (event.type === "text") {
             const added = event.text.split("\n").filter((l) => l.trim());
             progress.lines = [...progress.lines, ...added].slice(-lines);
