@@ -156,6 +156,11 @@ export type RunData = {
   ): Promise<DataOutcome>;
   /** Whether the actor may answer the request at `address`: `run.answer` and the addressee. */
   mayAnswer(address: DataAddress, actor: Actor): Promise<boolean>;
+  /**
+   * Why an answer would be refused now, access aside: `gone`, `stale` (answered, or an answer to
+   * it is being made: answers claim their request when they are called) or `invalid`.
+   */
+  check(address: DataAddress, write: AnswerWrite): DataOutcome | undefined;
 };
 
 export type Engine = {
@@ -576,10 +581,21 @@ export function createEngine(options: EngineOptions): Engine {
             : [],
         ),
       async answer(address, write, actor) {
-        if (!(await mayAnswer(address, actor))) return notWritable(actor);
         const member = runningMember(address.instance);
         if (!member) return gone(address);
-        return member.instance.data.answer(address.state, address.key, write, actor);
+        // Claimed at once, so the first answer called wins, whoever checks access faster.
+        const claim = member.instance.data.claim(address.state, address.key, write);
+        if ("refused" in claim) return claim.refused;
+        if (!(await mayAnswer(address, actor))) {
+          claim.release();
+          return notWritable(actor);
+        }
+        return claim.apply(actor);
+      },
+      check(address, write) {
+        const member = runningMember(address.instance);
+        if (!member) return gone(address);
+        return member.instance.data.check(address.state, address.key, write);
       },
       async run(address, action, input, actor) {
         if (!(await policy.can(actor, "run.answer", target))) return notWritable(actor);

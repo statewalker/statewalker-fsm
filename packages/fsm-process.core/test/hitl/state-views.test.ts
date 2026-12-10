@@ -430,3 +430,51 @@ describe("state views", () => {
     expect(await resumed.finished).toEqual({ status: "completed", event: "reject" });
   });
 });
+
+describe("state views racing the engine", () => {
+  /** Checks for `slowFor` take 30 ms; everyone may do everything. */
+  const slowPolicy = (slowFor: string[]): AccessPolicy => ({
+    can: (actor) =>
+      slowFor.includes(actor.id) ? new Promise((r) => setTimeout(() => r(true), 30)) : true,
+    hasRole: () => false,
+  });
+
+  it("a hub answer is refused stale while another answer is being recorded", async () => {
+    const { engine, hash, views } = await setup(expenseLibrary(), slowPolicy(["api"]));
+    await engine.start({ process: hash, actor: user, runId: "r1" });
+    const client = await join(views, "r1", bob);
+    const details = await waitSurface(client, "details");
+    const data = engine.data("r1");
+    if (!data) throw new Error("no run data");
+    const api: Actor = { kind: "service", id: "api" };
+    const recorded = data.answer(
+      { instance: "root", state: "Collect", key: "details" },
+      { action: "accept", value: { title: "API", amount: 1 } },
+      api,
+    );
+    const outcome = await client.write(details, "/answer", {
+      action: "accept",
+      value: { title: "HUB", amount: 2 },
+    });
+    expect(outcome).toMatchObject({ accepted: false, refusal: "stale" });
+    expect(await recorded).toEqual({ accepted: true });
+  });
+
+  it("a client connecting while a request opens may answer it", async () => {
+    const { engine, hash, views } = await setup(expenseLibrary(), slowPolicy(["late"]));
+    await engine.start({ process: hash, actor: user, runId: "r1" });
+    const first = await join(views, "r1", bob);
+    const details = await waitSurface(first, "details");
+    const late: Actor = { kind: "person", id: "late" };
+    const joining = join(views, "r1", late);
+    // Its read check takes 30 ms, then its check of the open request another 30 ms: the next
+    // request opens during that one.
+    await new Promise((r) => setTimeout(r, 40));
+    await first.write(details, "/answer", { action: "accept", value: { title: "A", amount: 1 } });
+    const client = await joining;
+    const ok = await waitSurface(client, "ok");
+    expect(
+      await client.write(ok, "/answer", { action: "accept", value: { decision: "approve" } }),
+    ).toMatchObject({ accepted: true });
+  });
+});

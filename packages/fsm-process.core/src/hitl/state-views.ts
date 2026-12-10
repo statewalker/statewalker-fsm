@@ -162,6 +162,9 @@ class RunHub extends ViewHub {
     if (closed) return closed;
     const problem = answerProblem(object.request, w.value as AnswerWrite);
     if (problem) return { accepted: false, refusal: "invalid", detail: problem };
+    // The engine's own view: an answer it is recording, or a state that exited, refuses this one.
+    const refused = this.views.check(object, w.value as AnswerWrite);
+    if (refused) return refused;
     const outcome = super.write(w);
     if (outcome.accepted && !outcome.duplicate) {
       void this.views.answer(object, w.value as AnswerWrite, w.by);
@@ -212,15 +215,30 @@ class RunViews {
     };
   }
 
-  /** Records an answer accepted by the hub; if the engine refuses it after all, it is undone. */
+  /** The engine's refusal of an answer now, as the hub's outcome. */
+  check(object: RequestView, write: AnswerWrite): Outcome | undefined {
+    const refused = this.data.check(object.address, write);
+    return refused && !refused.accepted ? (refused as Outcome) : undefined;
+  }
+
+  /**
+   * Records an answer accepted by the hub. The engine claims the request at once (this runs
+   * synchronously up to its first wait), so only an access change since the client connected can
+   * still refuse it; the hub then shows the engine's record again.
+   */
   async answer(object: RequestView, write: AnswerWrite, client: string): Promise<DataOutcome> {
     const actor = this.clients.get(client)?.actor;
     if (!actor) return { accepted: false, refusal: "not-writable" };
     object.answered = true;
     const outcome = await this.data.answer(object.address, write, actor);
-    if (!outcome.accepted) {
-      object.answered = false;
-      if (this.hub.get(object.id) === object) {
+    if (!outcome.accepted && this.hub.get(object.id) === object) {
+      const record = this.data
+        .list()
+        .find((i) => surfaceIdOf(i.instance, i.record) === object.id)?.record;
+      if (record?.type === "request" && record.request.status !== "open") {
+        this.updateStatus(object, record.request);
+      } else {
+        object.answered = false;
         this.hub.write({ id: object.id, field: "answer", value: null, by: ENGINE_WRITER });
       }
     }
@@ -232,17 +250,20 @@ class RunViews {
     client.answer.set(object.id, await this.data.mayAnswer(object.address, client.actor));
   }
 
+  /**
+   * Registers a client, then resolves its access. Registered first, it is resolved for every
+   * request opened from now on too (see `sync`), so none opened meanwhile is missed.
+   */
   async addClient(id: string, actor: Actor) {
-    const target = { run: this.run };
-    const client: Client = {
-      actor,
-      read: await this.engine.ports.policy.can(actor, "run.read", target),
-      answer: new Map(),
-    };
-    for (const object of this.hub.list()) {
-      if (object instanceof RequestView) await this.resolve(client, object);
-    }
+    const client: Client = { actor, read: false, answer: new Map() };
     this.clients.set(id, client);
+    const target = { run: this.run };
+    client.read = await this.engine.ports.policy.can(actor, "run.read", target);
+    for (const object of this.hub.list()) {
+      if (object instanceof RequestView && !client.answer.has(object.id)) {
+        await this.resolve(client, object);
+      }
+    }
   }
 
   /** Brings the hub in line with the run's data (on start, and after a resume). */

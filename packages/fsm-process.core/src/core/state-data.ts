@@ -226,13 +226,59 @@ export class StateData {
     return { promise: waiting.promise };
   }
 
+  /** Requests claimed by an answer being made: the first claim wins, at call time. */
+  private readonly claimed = new Set<string>();
+
   /**
-   * Answers an open request: refused `gone` when the state has no such request, `stale` once it
-   * is answered, `invalid` when the write does not fit. The check and the change happen at once,
-   * so of two answers the first wins.
+   * Why an answer to a request would be refused now: `gone` (no such request), `stale` (answered,
+   * or claimed by an answer being made), `invalid` (the write does not fit); undefined when not.
    */
+  check(state: string, key: string, write: AnswerWrite): DataOutcome | undefined {
+    const entry = this.entries.get(this.id(state, key));
+    if (entry?.record.type !== "request") return refuse("gone", `no request ${key} in ${state}`);
+    const request = entry.record.request;
+    if (request.status !== "open") {
+      return refuse("stale", `${key} is ${request.status} by ${request.answeredBy?.id ?? "?"}`);
+    }
+    if (this.claimed.has(this.id(state, key))) return refuse("stale", `${key} is being answered`);
+    const problem = answerProblem(request, write);
+    return problem ? refuse("invalid", problem) : undefined;
+  }
+
+  /**
+   * Claims a request for an answer at once (refused as {@link check} says): from now on other
+   * answers are refused `stale`. The claim is then either applied with its actor, which records
+   * the answer, or released.
+   */
+  claim(
+    state: string,
+    key: string,
+    write: AnswerWrite,
+  ): { refused: DataOutcome } | { apply(actor: Actor): Promise<DataOutcome>; release(): void } {
+    const refused = this.check(state, key, write);
+    if (refused) return { refused };
+    const id = this.id(state, key);
+    this.claimed.add(id);
+    const release = () => {
+      this.claimed.delete(id);
+    };
+    return {
+      release,
+      apply: (actor) =>
+        this.serial(async () => {
+          try {
+            return await this.answerNow(state, key, write, actor);
+          } finally {
+            release();
+          }
+        }),
+    };
+  }
+
+  /** Answers an open request: claimed at once, then recorded (see {@link claim}). */
   answer(state: string, key: string, write: AnswerWrite, actor: Actor): Promise<DataOutcome> {
-    return this.serial(() => this.answerNow(state, key, write, actor));
+    const claim = this.claim(state, key, write);
+    return "refused" in claim ? Promise.resolve(claim.refused) : claim.apply(actor);
   }
 
   private async answerNow(

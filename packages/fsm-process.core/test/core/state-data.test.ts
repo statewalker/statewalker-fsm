@@ -434,3 +434,46 @@ describe("state data across a resume", () => {
     expect(resumed.snapshot()[0].variables).toMatchObject({ expense: { title: "C", amount: 3 } });
   });
 });
+
+describe("first wins at call time", () => {
+  it("an answer claims its request at once: while its access is checked, others are refused stale", async () => {
+    const slow: AccessPolicy = {
+      can: () => new Promise((resolve) => setTimeout(() => resolve(true), 20)),
+      hasRole: () => false,
+    };
+    const { engine, hash } = await engineFor(expenseLibrary(), { policy: slow });
+    await engine.start({ process: hash, actor: user, runId: "r1" });
+    const data = engine.data("r1");
+    if (!data) throw new Error("no run data");
+    await until(() => data.list().length === 2);
+    const details = at("Collect", "details");
+    const write = { action: "accept" as const, value: { title: "A", amount: 1 } };
+    expect(data.check(details, write)).toBeUndefined();
+    const first = data.answer(details, write, bob);
+    expect(data.check(details, write)).toMatchObject({ refusal: "stale" });
+    const second = data.answer(details, write, user);
+    expect(await first).toEqual({ accepted: true });
+    expect(await second).toMatchObject({ accepted: false, refusal: "stale" });
+    expect(data.check(details, write)).toMatchObject({
+      refusal: "stale",
+      detail: expect.stringMatching(/answered by bob/),
+    });
+  });
+
+  it("a claim refused by the access policy is released", async () => {
+    const policy: AccessPolicy = {
+      can: async (actor) => actor.id !== "bob",
+      hasRole: () => false,
+    };
+    const { engine, hash } = await engineFor(expenseLibrary(), { policy });
+    await engine.start({ process: hash, actor: user, runId: "r1" });
+    const data = engine.data("r1");
+    if (!data) throw new Error("no run data");
+    await until(() => data.list().length === 2);
+    const details = at("Collect", "details");
+    const write = { action: "accept" as const, value: { title: "A", amount: 1 } };
+    expect(await data.answer(details, write, bob)).toMatchObject({ refusal: "not-writable" });
+    expect(data.check(details, write)).toBeUndefined();
+    expect(await data.answer(details, write, user)).toEqual({ accepted: true });
+  });
+});
