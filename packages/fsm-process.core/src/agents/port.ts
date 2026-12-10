@@ -1,7 +1,7 @@
 // The agent-adapter port: what an agent state's agent call gives an adapter, and what the adapter
 // streams back. Adapters: scripted stand-ins (./scripted.ts), the CLI adapter (node entry), later
 // harness sessions and Flue agents.
-import type { AgentUsage, JsonSchema, RunFiles } from "../core/index.ts";
+import type { AgentUsage, JsonSchema, RunFiles, TranscriptEntry } from "../core/index.ts";
 
 /** A tool of a call's tool set: an engine tool (`ask`, `read_data`) or one of the host's. */
 export type AgentTool = {
@@ -45,6 +45,13 @@ export type AgentCall = {
   /** The agent options, the model alias resolved. */
   agent: AgentOptions;
   source: AgentCallSource;
+  /**
+   * The call's earlier turns, when an ask ended the turn before this one (adapters that resume
+   * only): what the agent did (its text, the tools it called with their results) up to the ask,
+   * whose answer is the last `call` entry. The adapter goes on from there: an LLM adapter renders
+   * it as the conversation so far; the scripted adapter serves its tool results again.
+   */
+  transcript?: TranscriptEntry[];
 };
 
 /** What a call returns. `usage`, when given, is the whole call's (it replaces the events' sum). */
@@ -70,6 +77,13 @@ export type AgentEvent =
  * at the agent's timeout: the adapter stops its agent (a child process, a remote session) then.
  */
 export type AgentAdapter = {
+  /**
+   * The adapter goes on from `call.transcript`. Only then does a mid-call ask whose form is open
+   * end the call's turn: the `ask` tool throws, the call's signal aborts, and a fresh call follows
+   * the answer, even after a reload. Otherwise the ask waits inside the call, and a reload while
+   * it waits fails the visit.
+   */
+  resumes?: boolean;
   run(call: AgentCall, options: { signal: AbortSignal }): AsyncIterable<AgentEvent>;
   /**
    * Why the adapter cannot run on this runtime (the CLI adapter where processes cannot be

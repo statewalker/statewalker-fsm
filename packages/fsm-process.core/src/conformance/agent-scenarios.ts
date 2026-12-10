@@ -7,6 +7,7 @@ import {
   type AgentCall,
   type AgentEvent,
   type AgentsOptions,
+  type AgentTool,
   answerer,
   createAgents,
   PROGRESS_KEY,
@@ -16,8 +17,10 @@ import {
 import {
   type AccessPolicy,
   type Actor,
+  dataFolder,
   EngineConfigError,
   type EngineEvents,
+  jobStore,
 } from "../core/index.ts";
 import type { AgentEntry, HistoryEntry } from "../history/index.ts";
 import type { StateViews } from "../hitl/index.ts";
@@ -121,6 +124,18 @@ async function start(
     ...(options.binding ? { agents: options.binding } : {}),
   });
   return { s, run };
+}
+
+/** The text of a file of the root instance's data, or undefined. */
+async function readText(s: Setup, path: string): Promise<string | undefined> {
+  const full = `${dataFolder("r1", "root")}/${path}`;
+  if (!(await s.runStore.files.exists(full))) return undefined;
+  const decoder = new TextDecoder();
+  let text = "";
+  for await (const bytes of s.runStore.files.read(full)) {
+    text += decoder.decode(bytes, { stream: true });
+  }
+  return text + decoder.decode();
 }
 
 async function agentEntries(s: Setup): Promise<AgentEntry[]> {
@@ -340,9 +355,7 @@ export const agentScenarios: Scenario[] = [
   },
   {
     name: "agents: each call gets its tool set; ask publishes an input request, read_data reads",
-    replay: false,
-    // Not in the replay mode: its call waits for a person mid-call, and a reload there finds the
-    // call interrupted, which fails it (an agent call is not idempotent: recovery `fail`).
+    replay: true,
     async run(host) {
       const seen: AgentCall[] = [];
       const results: unknown[] = [];
@@ -429,6 +442,304 @@ export const agentScenarios: Scenario[] = [
       check(
         json(draft.events.map((e) => e.type === "tool" && e.name)) === json(["read_data", "ask"]),
         `the summarised events name the tool calls: ${json(draft.events)}`,
+      );
+    },
+  },
+  {
+    name: "agents: a reload while a call waits on its ask; the answer given after it goes on with the call",
+    replay: true,
+    async run(host) {
+      const angle: AgentTool["inputSchema"] = {
+        type: "object",
+        properties: { angle: { type: "string", title: "Angle" } },
+        required: ["angle"],
+      };
+      const scripted = scriptedAdapter({
+        standIns: {
+          ...happy,
+          async *Draft(call, { signal }) {
+            const ask = call.tools.find((t) => t.name === "ask") as AgentTool;
+            yield { type: "text", text: "Thinking about the angle." };
+            const asked = (await ask.run(
+              { message: "Which angle?", schema: angle },
+              { signal },
+            )) as {
+              value: { angle: string };
+            };
+            yield { type: "tool", name: "ask", input: { message: "Which angle?" }, output: asked };
+            await write(call, "/draft.md", `# Tides: ${asked.value.angle}\n`);
+            yield { type: "result", outputs: { title: `Tides: ${asked.value.angle}` } };
+          },
+        },
+      });
+      const { s } = await start(host, { adapters: { scripted } });
+      const first = s.engine.data("r1");
+      await eventually(
+        () => !!first?.list().some((i) => i.record.type === "request"),
+        "the ask's request",
+      );
+      await s.history.settled("r1");
+      // The host died here, the call waiting on its ask: a new engine over the same store resumes.
+      const second = s.another();
+      const resumed = await second.history.resume("r1");
+      const data = second.engine.data("r1");
+      const request = data?.list().find((i) => i.record.type === "request");
+      check(
+        request?.record.type === "request" &&
+          request.record.request.message === "Which angle?" &&
+          request.record.request.status === "open",
+        `the ask is still open after the reload: ${json(request)}`,
+      );
+      const outcome = await data?.answer(
+        { instance: "root", state: "Draft", key: request?.record.key as string },
+        { action: "accept", value: { angle: "the moon" } },
+        user,
+      );
+      check(outcome?.accepted, `the answer is accepted: ${json(outcome)}`);
+      const end = await resumed.finished;
+      check(end.event === "approved", `the run ends approved: ${json(end)}`);
+      check((await failedSteps(s)).length === 0, `no step failed: ${json(await failedSteps(s))}`);
+      const text = await readText(s, "draft.md");
+      check(text === "# Tides: the moon\n", `the call went on with the answer: ${json(text)}`);
+      const drafts = (await agentEntries(s)).filter((e) => e.state === "Draft");
+      check(drafts.length === 1, `the call is recorded once: ${json(drafts)}`);
+      check(
+        !drafts[0].error && json(drafts[0].outputs) === json({ title: "Tides: the moon" }),
+        `the recorded call has the answer's outputs: ${json(drafts[0])}`,
+      );
+      check(
+        drafts[0].events.some((e) => e.type === "tool" && e.name === "ask"),
+        `the recorded call names its ask: ${json(drafts[0].events)}`,
+      );
+      const answers = (await readEntries(s.history, "r1")).filter((e) => e.type === "answer");
+      check(answers.length === 1, `the person was asked once: ${json(answers)}`);
+    },
+  },
+  {
+    name: "agents: a call its asks split into turns keeps one call's rules: undeclared writes undone, usage summed, asks numbered on",
+    replay: true,
+    async run(host) {
+      const text: AgentTool["inputSchema"] = {
+        type: "object",
+        properties: { answer: { type: "string", title: "Answer" } },
+        required: ["answer"],
+      };
+      const scripted = scriptedAdapter({
+        standIns: {
+          ...happy,
+          async *Draft(call, { signal }) {
+            const ask = call.tools.find((t) => t.name === "ask") as AgentTool;
+            const answerOf = async (message: string) =>
+              (
+                (await ask.run({ message, schema: text }, { signal })) as {
+                  value: { answer: string };
+                }
+              ).value.answer;
+            await write(call, "/scratch.txt", "notes\n");
+            yield { type: "usage", usage: { inputTokens: 5 } };
+            const angle = await answerOf("Which angle?");
+            yield { type: "usage", usage: { inputTokens: 7 } };
+            const tone = await answerOf("Which tone?");
+            yield { type: "usage", usage: { inputTokens: 11 } };
+            await write(call, "/draft.md", `# Tides: ${angle}, ${tone}\n`);
+            yield { type: "result", outputs: { title: "Tides" } };
+          },
+        },
+      });
+      const { s, run } = await start(host, { adapters: { scripted } });
+      const data = s.engine.data("r1");
+      const answer = async (message: string, value: string) => {
+        await eventually(
+          () =>
+            !!data
+              ?.list()
+              .some(
+                (i) =>
+                  i.record.type === "request" &&
+                  i.record.request.message === message &&
+                  i.record.request.status === "open",
+              ),
+          `the ask "${message}"`,
+        );
+        const item = data
+          ?.list()
+          .find((i) => i.record.type === "request" && i.record.request.message === message);
+        await data?.answer(
+          { instance: "root", state: "Draft", key: item?.record.key as string },
+          { action: "accept", value: { answer: value } },
+          user,
+        );
+        return item?.record.key;
+      };
+      const first = await answer("Which angle?", "the moon");
+      const second = await answer("Which tone?", "calm");
+      check(
+        first === "agent-ask-1" && second === "agent-ask-2",
+        `the asks are numbered across turns: ${first}, ${second}`,
+      );
+      const end = await run.finished;
+      check(end.event === "approved", `the run ends approved: ${json(end)}`);
+      check(
+        (await readText(s, "draft.md")) === "# Tides: the moon, calm\n",
+        `the call has both answers: ${json(await readText(s, "draft.md"))}`,
+      );
+      check(
+        (await readText(s, "scratch.txt")) === undefined,
+        "a file the call wrote before its ask, not a declared output, is not kept",
+      );
+      const drafts = (await agentEntries(s)).filter((e) => e.state === "Draft");
+      check(drafts.length === 1, `the call is recorded once: ${json(drafts)}`);
+      check(
+        drafts[0].usage?.inputTokens === 23,
+        `the usage of every turn is summed: ${json(drafts[0].usage)}`,
+      );
+    },
+  },
+  {
+    name: "agents: an adapter that does not resume holds its ask in the call, in one turn",
+    replay: false,
+    // Not in the replay mode: this is the limit the mode would show, a reload while the call holds
+    // its ask finds the call interrupted (recovery `fail`). Adapters that resume pass it (above).
+    async run(host) {
+      const scripted = scriptedAdapter({
+        standIns: {
+          ...happy,
+          async Draft(call, { signal }) {
+            const ask = call.tools.find((t) => t.name === "ask") as AgentTool;
+            const asked = (await ask.run({ message: "Which angle?" }, { signal })) as {
+              value: { answer: string };
+            };
+            await write(call, "/draft.md", `# Tides: ${asked.value.answer}\n`);
+            return { outputs: { title: "Tides" } };
+          },
+        },
+      });
+      const holding: AgentAdapter = { run: (call, options) => scripted.run(call, options) };
+      const { s, run } = await start(host, { adapters: { holding } });
+      const data = s.engine.data("r1");
+      await eventually(
+        () => !!data?.list().some((i) => i.record.type === "request"),
+        "the ask's request",
+      );
+      await data?.answer(
+        { instance: "root", state: "Draft", key: "agent-ask-1" },
+        { action: "accept", value: { answer: "the moon" } },
+        user,
+      );
+      const end = await run.finished;
+      check(end.event === "approved", `the run ends approved: ${json(end)}`);
+      check(
+        (await readText(s, "draft.md")) === "# Tides: the moon\n",
+        "the held ask gave its answer to the call",
+      );
+      const keys = (await jobStore(s.runStore.files, "r1", "root").list()).map((r) => r.key);
+      check(
+        json(keys.filter((k) => k.startsWith("agent.Draft"))) === json(["agent.Draft.1"]),
+        `the call took one turn: ${json(keys)}`,
+      );
+    },
+  },
+  {
+    name: "agents: a host tool's result reaches the call as it is, whether the adapter resumes or not",
+    replay: true,
+    async run(host) {
+      const got: unknown[] = [];
+      const standIns: Record<string, StandIn> = {
+        ...happy,
+        async Draft(call, { signal }) {
+          const search = call.tools.find((t) => t.name === "web_search") as AgentTool;
+          const result = (await search.run({ q: "tides" }, { signal })) as {
+            hits: number;
+            more: () => number;
+          };
+          got.push(result.more());
+          await write(call, "/draft.md", "# Tides\n");
+          return { outputs: { title: "Tides" } };
+        },
+      };
+      const scripted = scriptedAdapter({ standIns });
+      // A result that is no data (a function in it): the call gets it; the transcript cannot.
+      const web_search: AgentTool = {
+        name: "web_search",
+        description: "Searches.",
+        inputSchema: { type: "object" },
+        run: async () => ({ hits: 1, more: () => 2 }),
+      };
+      const holding: AgentAdapter = { run: (call, options) => scripted.run(call, options) };
+      const sets: Array<Record<string, AgentAdapter>> = [{ scripted }, { holding }];
+      for (const adapters of sets) {
+        got.length = 0;
+        const { s, run } = await start(host, { adapters, tools: { web_search } });
+        const end = await run.finished;
+        check(end.event === "approved", `${Object.keys(adapters)}: approved: ${json(end)}`);
+        check(got[0] === 2, `${Object.keys(adapters)}: the tool's result as it is: ${json(got)}`);
+        check((await failedSteps(s)).length === 0, "no step failed");
+      }
+    },
+  },
+  {
+    name: "agents: an alternative of a call its ask split into turns inherits or copies the call",
+    replay: true,
+    async run(host) {
+      let calls = 0;
+      const scripted = scriptedAdapter({
+        standIns: {
+          ...happy,
+          async *Draft(call, { signal }) {
+            calls++;
+            const ask = call.tools.find((t) => t.name === "ask") as AgentTool;
+            const asked = (await ask.run({ message: "Which angle?" }, { signal })) as {
+              value: { answer: string };
+            };
+            await write(call, "/draft.md", `# Tides: ${asked.value.answer}\n`);
+            yield { type: "result", outputs: { title: "Tides" } };
+          },
+        },
+      });
+      const { s, run } = await start(host, { adapters: { scripted } });
+      const data = s.engine.data("r1");
+      await eventually(
+        () => !!data?.list().some((i) => i.record.type === "request"),
+        "the ask's request",
+      );
+      await data?.answer(
+        { instance: "root", state: "Draft", key: "agent-ask-1" },
+        { action: "accept", value: { answer: "the moon" } },
+        user,
+      );
+      await run.finished;
+      const entriesOf = async (r: string) => {
+        const out: HistoryEntry[] = [];
+        for await (const e of s.history.entries(r, "root")) out.push(e);
+        return out;
+      };
+      const entries = await entriesOf("r1");
+      const first = entries.find((e) => e.type === "step") as HistoryEntry;
+      const recorded = entries.find((e) => e.type === "agent") as HistoryEntry;
+      const branch = async (alt: string, at: string, jobs?: Record<string, "recorded">) => {
+        const before = calls;
+        await s.history.alternative({ run: "r1", at, alt, owner: user, ...(jobs ? { jobs } : {}) });
+        const end = await (await s.history.resume(alt)).finished;
+        const agents = (await entriesOf(alt)).filter((e) => e.type === "agent" && e.stamp > at);
+        return { end, called: calls - before, agents };
+      };
+      // From before the call, its jobs copied: every turn is, and nothing is asked or called.
+      const copied = await branch("r2", first.stamp, { agent: "recorded" });
+      check(
+        copied.end.event === "approved",
+        `copied: the alternative ends approved: ${json(copied.end)}`,
+      );
+      if (!host.replay) check(copied.called === 0, `copied: no call: ${copied.called}`);
+      // From the call's record, live: the call is the alternative's own, never made again.
+      const inherited = await branch("r3", recorded.stamp);
+      check(
+        inherited.end.event === "approved",
+        `inherited: the alternative ends approved: ${json(inherited.end)}`,
+      );
+      if (!host.replay) check(inherited.called === 0, `inherited: no call: ${inherited.called}`);
+      check(
+        inherited.agents.every((e) => e.type === "agent" && e.state !== "Draft"),
+        `inherited: Draft is not recorded again: ${json(inherited.agents)}`,
       );
     },
   },

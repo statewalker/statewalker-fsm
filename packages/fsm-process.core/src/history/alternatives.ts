@@ -6,7 +6,9 @@
 // The original is never changed (only its `.git` gains the branch and the worktree's link files).
 import {
   type Actor,
+  AGENT_JOB,
   type AgentBinding,
+  agentCallKey,
   agentJobKey,
   branchJobRecord,
   branchPointOf,
@@ -202,7 +204,8 @@ export async function restartFrom(
           time: branchTime,
           count,
           active,
-          called: called.has(r.key),
+          // Every turn of a call recorded by the point (agent-jobs.ts).
+          called: called.has(r.kind === AGENT_JOB ? agentCallKey(r.key) : r.key),
         });
         kept = branchJobRecord(r, point, options.jobs?.[r.kind]);
       }

@@ -168,6 +168,7 @@ stored bytes on their own and are not read.
 | Data keys | `definitions/data-keys.ts`, `definitions/trigger-api.ts` | what a trigger watches and reads (`var:`, `file:/`, `shared:/`, `form:`, `child:`, `state:`, `clock`, folder and kind patterns) and the one matching rule: `parseKey`, `kindOf`, `dataKey`, `folderPattern`, `isDataKey`, `isWatch`, `affects`, `covers`, `listCovered`, `KEY_RULES` |
 | Trigger declarations and the trigger helpers module | `definitions/trigger-api.ts` | `observe`, `subscribe`, `watchFolder`, `isTriggerDecl`, `evaluateTrigger`; `@statewalker/fsm-process.core/triggers` as the bundler serves it: `TRIGGERS_MODULE`, `triggersModuleSource`, `triggerRuntimeSource` |
 | Job records | `core/job-records.ts` | `instances/<instance>/jobs/<key>.json`, versioned and written ahead: `jobStore`, `encodeJobRecord`, `decodeJobRecord`, `newJobRecord`, `jobDigest`, `checkJobKey`, `recoveryOf` |
+| Agent call transcripts | `core/agent-transcript.ts` | a turn's slice in an agent job's outcome (`transcript`), versioned: what the call did before the ask that ended its turn, the ask, the files it touched first; joined, the transcript a later turn is given: `encodeSlice`, `decodeSlice`, `pendingOf`, `sliceWriter`, `joinSlices`, `asksIn`, `transcriptUsage`, `toolReplay` |
 | Remote handler context data (what a Worker Loader shim answers form, action, job and spawn from) | `core/context-runtime.ts` | what the engine ships with each handler call and the shim answers from, with the owners' own rules generated from their source: `CONTEXT_DATA`, `contextData`, `localAnswersWith`, `contextRuntimeSource` |
 | Job tasks and deliveries | `durable-object/job-runner.ts` | what a run object hands a runner and the runner posts back: `encodeMessage`, `decodeTask`, `decodeDelivery`, `deliveryOf`, `taskId` |
 | Trigger records | `core/trigger-records.ts` | an instance snapshot's and a history entry's `triggers`: `newRecord`, `copyRecord`, `storedRecords`, `readRecords`, `recordsKey` |
@@ -928,7 +929,9 @@ await engine.start({ process, actor, agents: { default: "claude", states: { Revi
   `ctx.previousReason`.
 
 **The port** (`AgentAdapter`): `run(call, { signal })` streams `text`, `tool` and `usage` events,
-ending with one `result` (`outputs`, `summary`, `usage`). The call carries:
+ending with one `result` (`outputs`, `summary`, `usage`). `resumes: true` declares that the adapter
+goes on from `call.transcript`, given on a call's later turns (see "An ask ends the call's turn",
+below). The call carries:
 - the prompt and the system prompt;
 - the outputs, as a JSON Schema;
 - a FilesApi view of the run, by default the instance's data folder (`files` in `createAgents`
@@ -963,10 +966,28 @@ the outputs kept, the usage, the adapter and the model, or the error.
   leaves no partial file. An agent call is not idempotent: found interrupted after a crash, it
   fails (recovery `fail`), and the visit fails its `agent` check. Snapshots no longer keep
   `agentCalls`.
+- **An ask ends the call's turn** for an adapter that resumes (`resumes: true`;
+  statewalker/statewalker-fsm#152). A mid-call `ask` whose form is still open throws inside the
+  call and aborts the call's signal. The turn's job ends `done`, and its outcome holds the turn's
+  slice of the call's **transcript** (`core/agent-transcript.ts`): the text and tool events, the
+  tools the engine served with their results, the turn's usage, the ask, and the files it touched
+  first. The visit waits on the form. A reload restores the form, waits again and runs nothing
+  again. Once the form closes, the next turn is a fresh call, the job `agent.<State>.<visit>.t<n>`.
+  It gets `call.transcript`: the earlier turns, with each ask's answer (or why there is none) as
+  that ask's tool result. The call's files so far are staged again. The call keeps one call's
+  rules:
+  - its asks are numbered on;
+  - writes to files that are not outputs are undone at its end, whichever turn made them;
+  - each turn's usage is summed, a `result.usage` counting for its own turn;
+  - the progress view goes on;
+  - it is recorded once, with every turn's events.
+
+  An adapter that does not resume keeps its ask inside the call, and a reload while it waits fails
+  the visit. A crash in the middle of a turn fails the call, as before.
 
 **Tool sets.** A state's `agent.tools` lists the call's tools by name:
-- engine tools: `ask` publishes an input request on the state (`agent-ask-<n>`) and waits for its
-  answer; `read_data` reads the instance's variables and files and the run's shared data;
+- engine tools: `ask` publishes an input request on the state (`agent-ask-<n>`), and gives its
+  answer (ending the call's turn while it is open, for adapters that resume); `read_data` reads the instance's variables and files and the run's shared data;
 - the host's tools;
 - any other name, which is passed to the adapter in `ownTools`.
 
@@ -975,7 +996,10 @@ lines, tool calls and running usage.
 
 **Scripted stand-ins.** `scriptedAdapter({ standIns, loader })` plays calls with functions keyed by
 `<Process>/<State>` or `<State>`. With a `loader`, it also uses the bundle's `scripted/` exports. A
-stand-in returns a result, or yields events, and may use `call.files` and `call.tools`.
+stand-in returns a result, or yields events, and may use `call.files` and `call.tools`. The scripted
+adapter resumes: a later turn runs the stand-in again from its start. The tool results of the
+earlier turns are served from `call.transcript` in call order, so a stand-in must call its tools in
+the same order up to its last ask, and the events it yields until then are not streamed again.
 
 **Answerer agents.** `answerer({ views, run, actor, adapter })` connects an agent to a run's state
 views as its own actor. It answers every open request it may answer: the adapter gets the request
