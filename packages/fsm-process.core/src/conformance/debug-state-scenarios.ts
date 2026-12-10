@@ -146,6 +146,29 @@ export const debugStateScenarios: Scenario[] = [
     },
   },
   {
+    name: "Debug state: a run stopped at an event breakpoint goes on past it on another host",
+    async run(host) {
+      const first = await pausedRun(host);
+      await first.api.setBreakpoints(alice, "r1", [{ id: "onA", kind: "event", event: "a" }]);
+      await first.api.continue(alice, "r1");
+      await stoppedAt(first.api, "onA");
+      const second = await nextHost(host, first);
+      // Its held proposal is proposed again: it passes the breakpoint once, as it would have.
+      await second.api.open(alice, "r1", { paused: false });
+      await ended(second.api);
+      const third = await pausedRun(host);
+      await third.api.setBreakpoints(alice, "r1", [{ id: "onA", kind: "event", event: "a" }]);
+      await third.api.continue(alice, "r1");
+      await stoppedAt(third.api, "onA");
+      const fourth = await nextHost(host, third);
+      await fourth.api.open(alice, "r1");
+      await fourth.history.settled("r1");
+      const state = await fourth.api.continue(alice, "r1");
+      check(state.breakpoints[0].hits === 1, `one hit of onA: ${json(state.breakpoints)}`);
+      await ended(fourth.api);
+    },
+  },
+  {
     name: "Debug state: kept beside the run, in the run store, never in its history",
     async run(host) {
       const first = await pausedRun(host);

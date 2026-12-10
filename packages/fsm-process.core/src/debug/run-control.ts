@@ -23,6 +23,8 @@ export type Stop = {
   actor?: Actor;
   /** The breakpoint that stopped it. */
   breakpoint?: string;
+  /** The event whose proposal an event breakpoint stopped before (it waits, held). */
+  event?: string;
   /** What it stopped at, readable. */
   description?: string;
 };
@@ -80,6 +82,11 @@ export class SharedRunControl {
   private readonly offHeld: () => void;
   /** The proposal a breakpoint stopped at: continuing or stepping lets it through once. */
   private stoppedAt: PendingProposal | undefined;
+  /**
+   * Restored from a stop before an event: that proposal, made again on this host, passes once
+   * (as `stoppedAt` would have let it).
+   */
+  private passOnce: { instance: string; event: string } | undefined;
   private readonly breakpoints: RunBreakpoints;
   private readonly keep: ((kept: KeptControl) => void) | undefined;
   /** What `keep` was last given, as JSON: an unchanged state is not given again. */
@@ -116,6 +123,8 @@ export class SharedRunControl {
       this.breakpoints.restore(restored.breakpoints);
       if (restored.paused && restored.stopped && handle.control.isHeld) {
         this.stopped = { ...restored.stopped };
+        const { instance, event } = restored.stopped;
+        if (instance !== undefined && event !== undefined) this.passOnce = { instance, event };
       }
     }
     this.keep = options.keep;
@@ -244,6 +253,11 @@ export class SharedRunControl {
     }
     if (proposal === this.stoppedAt) {
       this.stoppedAt = undefined;
+      return false;
+    }
+    const pass = this.passOnce;
+    if (pass && pass.instance === instance && pass.event === proposal.event) {
+      this.passOnce = undefined;
       return false;
     }
     for (const check of this.checks) {

@@ -209,6 +209,7 @@ export class RunBreakpoints {
       hit && {
         reason: "breakpoint",
         breakpoint: hit.id,
+        event: proposal.event,
         description: `${instance}: ${proposal.event}`,
       }
     );
