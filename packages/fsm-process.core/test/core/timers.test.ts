@@ -259,6 +259,46 @@ describe("a leaf's timeout", () => {
     ]);
   });
 
+  it("fires the visit's earlier overdue timers first, in fireAt order (#113)", async () => {
+    const files = library(
+      [
+        {
+          key: "Work",
+          timeout: "5m",
+          after: { "1m": "ping" },
+          events: { done: "Done.", ping: "Pinged." },
+        },
+        { key: "Pinged", events: { noted: "Noted." } },
+      ],
+      [
+        ["", "*", "Work"],
+        ["Work", "done", ""],
+        ["Work", "ping", "Pinged"],
+        ["Pinged", "noted", ""],
+        ["*", "failed", ""],
+      ],
+      {
+        "triggers/work.ts": [
+          `export function Work() {`,
+          `  (globalThis as any).__blockFor(${6 * MIN});`,
+          `  return "done";`,
+          `}`,
+          `export function Pinged() {`,
+          `  return "noted";`,
+          `}`,
+          ``,
+        ].join("\n"),
+      },
+    );
+    const { engine, hash, steps } = await engineFor(files, { clock: stalledClock() });
+    const run = await engine.start({ process: hash, actor: user });
+    expect(await run.finished).toEqual({ status: "completed", event: "noted" });
+    expect(steps.map((s) => [s.event, s.source])).toEqual([
+      ["ping", "timer"],
+      ["noted", "trigger"],
+    ]);
+  });
+
   it("commits a proposal made before the deadline", async () => {
     const { engine, hash, steps } = await engineFor(blockingLibrary(false, 4 * MIN), {
       clock: stalledClock(),
