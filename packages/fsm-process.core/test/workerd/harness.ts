@@ -4,7 +4,8 @@
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
-import { nodeBundler } from "../../src/node/index.ts";
+import { WebSocket } from "ws";
+import { nodeBundler, type Transport, webSocketTransport } from "../../src/node/index.ts";
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const sharedViews = here("../../node_modules/@statewalker/shared-views/src/index.ts");
@@ -31,8 +32,17 @@ export type Workerd = {
   readonly mf: Miniflare;
   /** POSTs `body` as JSON to `path` of the test worker and returns its JSON answer. */
   call<T = unknown>(path: string, body?: unknown): Promise<T>;
+  /** The worker's URL (Miniflare's local server). */
+  readonly url: URL;
+  /**
+   * Evicts a Durable Object of a binding, by name, as the runtime does with an idle object: its
+   * hibernatable WebSockets stay open, and the next event creates the object again.
+   */
+  evict(binding: keyof typeof CLASSES, name: string): Promise<void>;
   dispose(): Promise<void>;
 };
+
+const CLASSES = { HARNESS: "PortHarness", RUN: "FsmRun", DIRECTORY: "FsmDirectory" } as const;
 
 let bundled: Promise<string> | undefined;
 
@@ -57,14 +67,22 @@ export async function startWorkerd(): Promise<Workerd> {
     compatibilityDate: "2025-09-01",
     durableObjects: {
       HARNESS: { className: "PortHarness", useSQLite: true },
+      RUN: { className: "FsmRun", useSQLite: true },
+      DIRECTORY: { className: "FsmDirectory", useSQLite: true },
     },
     workerLoaders: { LOADER: {} },
     // esbuild cannot run in workerd: the worker's bundler calls the Node one.
     serviceBindings: { BUNDLER: bundleService },
   });
-  await mf.ready;
+  const url = await mf.ready;
   return {
     mf,
+    url,
+    evict: (binding, name) =>
+      mf.unsafeEvictDurableObject("fsm-process", CLASSES[binding], {
+        name,
+        webSockets: "hibernate",
+      }),
     async call<T>(path: string, body?: unknown) {
       const response = await mf.dispatchFetch(`http://workerd${path}`, {
         method: "POST",
@@ -73,7 +91,7 @@ export async function startWorkerd(): Promise<Workerd> {
       });
       const text = await response.text();
       if (!response.ok) throw new Error(`${path}: ${response.status} ${text}`);
-      return JSON.parse(text) as T;
+      return (text ? JSON.parse(text) : undefined) as T;
     },
     dispose: () => mf.dispose(),
   };
@@ -84,4 +102,16 @@ export type Outcome = { ok: true } | { ok: false; error: string };
 
 export function expectPassed(outcome: Outcome): void {
   if (!outcome.ok) throw new Error(outcome.error);
+}
+
+/** A WebSocket to `path` of the test worker, as a text transport (the Node connector's). */
+export async function webSocketTo(workerd: Workerd, path: string): Promise<Transport> {
+  const url = new URL(path, workerd.url);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  const socket = new WebSocket(url);
+  await new Promise<void>((resolve, reject) => {
+    socket.once("open", () => resolve());
+    socket.once("error", reject);
+  });
+  return webSocketTransport(socket);
 }

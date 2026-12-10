@@ -3,8 +3,15 @@
 // runtime's objects are passed in, typed by ./types.ts.
 
 export { type AlarmClock, alarmClock } from "./clock.ts";
+export {
+  type FetcherLike,
+  RunDirectory,
+  type RunDirectoryClient,
+  runDirectoryClient,
+} from "./directory.ts";
 export { durableObjectRunLock } from "./lock.ts";
 export { mountedRunStore } from "./mounted.ts";
+export { RunObject, type RunObjectOptions, type WebSocketPairLike } from "./run-object.ts";
 export {
   normalizePath,
   SQL_LAYOUT,
@@ -17,6 +24,14 @@ export {
   sqlRunStore,
 } from "./sql-store.ts";
 export type * from "./types.ts";
+export {
+  ATTACHMENT_VERSION,
+  type Channel,
+  type ChannelHandler,
+  type ConnectionAttachment,
+  type HibernatingConnections,
+  hibernatingConnections,
+} from "./websockets.ts";
 export {
   SHIM,
   type WorkerCodeLike,

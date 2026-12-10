@@ -10,13 +10,16 @@ import {
   runStoreSuite,
   scenarios,
 } from "../../src/conformance/index.ts";
-import type { RunStore } from "../../src/core/index.ts";
+import { type RunStore, singleUserPolicy } from "../../src/core/index.ts";
 import type { Bundler } from "../../src/definitions/index.ts";
 import {
   type AlarmClock,
   alarmClock,
   type DurableObjectStateLike,
   durableObjectRunLock,
+  type HibernatableWebSocketLike,
+  RunDirectory,
+  RunObject,
   SQL_LAYOUT_VERSION,
   sqlRunStore,
   type WorkerLoaderLike,
@@ -26,6 +29,8 @@ import { type FullFiles, filesContract } from "../durable-object/files-contract.
 
 type Env = {
   HARNESS: DurableObjectNamespaceLike;
+  RUN: DurableObjectNamespaceLike;
+  DIRECTORY: DurableObjectNamespaceLike;
   LOADER: WorkerLoaderLike;
   BUNDLER: { fetch(url: string, init: RequestInit): Promise<Response> };
 };
@@ -223,10 +228,80 @@ async function sqlStoreTest(state: DurableObjectStateLike, name: string): Promis
   }
 }
 
+const me = { kind: "person" as const, id: "me" };
+
+/** The host's run directory: one object. */
+export class FsmDirectory {
+  readonly directory: RunDirectory;
+  constructor(ctx: DurableObjectStateLike) {
+    this.directory = new RunDirectory(ctx);
+  }
+  fetch(request: Request) {
+    return this.directory.fetch(request);
+  }
+}
+
+/** A run's object: the test host's class, forwarding to RunObject. */
+export class FsmRun {
+  readonly run: RunObject;
+  constructor(ctx: DurableObjectStateLike, env: Env) {
+    this.run = new RunObject(ctx, {
+      policy: singleUserPolicy(me),
+      loader: env.LOADER,
+      directory: env.DIRECTORY.get(env.DIRECTORY.idFromName("directory")),
+      actorOf: (request) => {
+        const id = request.headers.get("x-actor") ?? "me";
+        return { kind: "person", id };
+      },
+      api(channel, actor) {
+        channel.addEventListener("message", (event) => {
+          channel.postMessage({ echo: event.data, actor: actor.id });
+        });
+      },
+    });
+  }
+  fetch(request: Request) {
+    return this.run.fetch(request);
+  }
+  alarm() {
+    return this.run.alarm();
+  }
+  webSocketMessage(ws: HibernatableWebSocketLike, message: string | ArrayBuffer) {
+    return this.run.webSocketMessage(ws, message);
+  }
+  webSocketClose(ws: HibernatableWebSocketLike) {
+    return this.run.webSocketClose(ws);
+  }
+  webSocketError(ws: HibernatableWebSocketLike) {
+    return this.run.webSocketClose(ws);
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const body = await request.text();
+    if (url.pathname.startsWith("/directory/")) {
+      const stub = env.DIRECTORY.get(env.DIRECTORY.idFromName("directory"));
+      return stub.fetch(
+        new Request(request.url, {
+          method: request.method,
+          headers: request.headers,
+          ...(request.method === "GET" ? {} : { body }),
+        }),
+      );
+    }
+    const runPath = url.pathname.match(/^\/runs\/([^/]+)\/[^/]+$/);
+    if (runPath) {
+      const stub = env.RUN.get(env.RUN.idFromName(decodeURIComponent(runPath[1])));
+      return stub.fetch(
+        new Request(request.url, {
+          method: request.method,
+          headers: request.headers,
+          ...(request.method === "GET" ? {} : { body }),
+        }),
+      );
+    }
     if (url.pathname === "/port" || url.pathname === "/scenario") {
       const { test } = JSON.parse(body) as { test: string };
       const stub = env.HARNESS.get(env.HARNESS.idFromName(test));
