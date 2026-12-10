@@ -8,7 +8,6 @@ import {
   type Actor,
   type AgentBinding,
   agentJobKey,
-  type BranchMode,
   branchJobRecord,
   branchPointOf,
   chunkFile,
@@ -16,6 +15,7 @@ import {
   chunkStamp,
   dataPath,
   type Engine,
+  type JobBranchPolicy,
   type JobRecord,
   jobPath,
   jobStore,
@@ -95,7 +95,7 @@ export type AlternativeOptions = {
    * How it takes the original's jobs, by kind (`live` by default): see `branchJobRecord`. A job
    * whose outcome was recorded before the point is inherited either way.
    */
-  jobs?: Record<string, BranchMode>;
+  jobs?: JobBranchPolicy;
 };
 
 /**

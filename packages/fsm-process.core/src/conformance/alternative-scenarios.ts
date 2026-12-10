@@ -9,6 +9,7 @@ import {
   type StandIn,
   scriptedAdapter,
 } from "../agents/index.ts";
+import type { JobExecutor } from "../core/index.ts";
 import { type EngineApi, recordedCalls } from "../debug/index.ts";
 import type { HistoryEntry, StepEntry } from "../history/index.ts";
 import { paperLibrary } from "./agent-scenarios.ts";
@@ -16,6 +17,7 @@ import { alice, apiSetup, bob, grantsPolicy, until } from "./api-scenarios.ts";
 import { loopLibrary } from "./breakpoint-scenarios.ts";
 import { heldIn } from "./control-scenarios.ts";
 import type { Scenario } from "./index.ts";
+import { pairLibrary } from "./job-scenarios.ts";
 import { check, json } from "./util.ts";
 
 async function refused(promise: Promise<unknown>, name: string) {
@@ -254,6 +256,68 @@ export const alternativeScenarios: Scenario[] = [
       await ended(api, "r2");
       const [root] = await api.instances(alice, "r2");
       check(root.variables.n === 3, `then it runs on: ${json(root)}`);
+    },
+  },
+  {
+    name: "Restart from here: the jobs of a kind are copied when asked, or run again",
+    replay: true,
+    async run(host) {
+      // Each call's outcome is new: an alternative's outcome equals the original's only when copied.
+      const calls: string[] = [];
+      let sent = 0;
+      const notify: JobExecutor = {
+        async run(record) {
+          calls.push((record.input as { to: string }).to);
+          return `msg-${(record.input as { to: string }).to}-${++sent}`;
+        },
+      };
+      const { api, bundles } = await apiSetup(host, pairLibrary(), undefined, {
+        jobs: { notify },
+      });
+      await api.publish(alice, bundles);
+      await api.start(alice, { process: "Pair", runId: "r1" });
+      await ended(api, "r1");
+      const variables = async (run: string) => {
+        const [root] = await api.instances(alice, run);
+        return { First: root.variables.First, Second: root.variables.Second };
+      };
+      const original = await variables("r1");
+      // From First's entry: n1 is under way at the point, n2 is not requested yet.
+      const entered = stepsOf((await api.history(alice, "r1")).entries).find(
+        (e) => e.event === "",
+      ) as StepEntry;
+      calls.length = 0;
+      await api.restartFrom(alice, "r1", {
+        at: entered.stamp,
+        runId: "copied",
+        jobs: { notify: "recorded" },
+      });
+      await ended(api, "copied");
+      const copied = await variables("copied");
+      check(json(copied) === json(original), `copied: ${json({ copied, original })}`);
+      // The replay mode reloads copies of the runs, which may run the jobs there.
+      if (!host.replay) check(calls.length === 0, `copied: nothing is sent: ${json(calls)}`);
+      calls.length = 0;
+      await api.restartFrom(alice, "r1", { at: entered.stamp, runId: "live" });
+      await ended(api, "live");
+      const live = await variables("live");
+      check(
+        live.First !== original.First && live.Second !== original.Second,
+        `live (the default): both run again: ${json({ live, original })}`,
+      );
+      if (!host.replay) check(json(calls) === json(["ann", "bob"]), `live: ${json(calls)}`);
+      // A policy that is not one: refused before anything is made.
+      for (const jobs of [{ notify: "sometimes" }, "recorded", ["recorded"], null]) {
+        await refused(
+          api.restartFrom(alice, "r1", {
+            at: entered.stamp,
+            runId: "bad",
+            jobs: jobs as unknown as Record<string, "recorded">,
+          }),
+          "RangeError",
+        );
+      }
+      check((await api.runs(alice)).length === 3, "no alternative was made of a bad policy");
     },
   },
 ];

@@ -227,6 +227,33 @@ export function jobStore(files: RunFiles, run: string, instance: string): JobSto
  */
 export type BranchMode = "recorded" | "live";
 
+/**
+ * How an alternative takes its original's jobs: a {@link BranchMode} per job kind, `live` for a
+ * kind it does not name. The one definition `restartFrom` takes, in the history and the engine API.
+ */
+export type JobBranchPolicy = Record<string, BranchMode>;
+
+const BRANCH_MODES: readonly string[] = ["recorded", "live"] satisfies BranchMode[];
+
+/** `value` as a {@link JobBranchPolicy}; a RangeError when it is not one (it may come off a wire). */
+export function jobBranchPolicy(value: unknown): JobBranchPolicy {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new RangeError(
+      `${JSON.stringify(value)} is not a job policy: an object of modes by kind`,
+    );
+  }
+  const policy: JobBranchPolicy = {};
+  for (const [kind, mode] of Object.entries(value)) {
+    if (typeof mode !== "string" || !BRANCH_MODES.includes(mode)) {
+      throw new RangeError(
+        `the job policy of ${JSON.stringify(kind)} is ${JSON.stringify(mode)}, not one of ${BRANCH_MODES.join(", ")}`,
+      );
+    }
+    policy[kind] = mode as BranchMode;
+  }
+  return policy;
+}
+
 /** Where an original's job stands at an alternative's branch point. */
 export type BranchPoint = {
   /** Its visit had started by the point. */

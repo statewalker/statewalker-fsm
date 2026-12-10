@@ -71,7 +71,7 @@ function counting(options: { hold?: boolean } = {}) {
 }
 
 /** `Pair` sends two notifications, one per state: `n1` in `First`, then `n2` in `Second`. */
-function pairLibrary() {
+export function pairLibrary() {
   const state = (key: string, next: string) => ({
     key,
     description: `Send ${key}.`,
