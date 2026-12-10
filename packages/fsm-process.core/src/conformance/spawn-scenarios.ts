@@ -228,7 +228,7 @@ function earlyLibrary() {
     }),
     "Late/triggers/wait.ts": [
       `export async function Wait(ctx: any) {`,
-      `  await new Promise((resolve) => setTimeout(resolve, 30));`,
+      `  await new Promise((resolve) => ctx.signal.addEventListener("abort", resolve));`,
       `  await ctx.shared.write("late.txt", "late");`,
       `  ctx.propose("done");`,
       `}`,
@@ -428,7 +428,7 @@ export const spawnScenarios: Scenario[] = [
     },
   },
   {
-    name: "spawn: a child that outlives the root is still recorded and committed",
+    name: "spawn: a spawning state's exit cancels its running child, recorded and committed",
     async run(host) {
       const s = await setup(host, earlyLibrary());
       const commits: string[] = [];
@@ -440,12 +440,12 @@ export const spawnScenarios: Scenario[] = [
         actor: user,
         runId: "r1",
       });
-      check((await run.finished).status === "completed", "the root ends first");
-      const child = run.snapshot().find((i) => i.instance === "root.1");
-      check(child?.status === "running", `the child still runs: ${json(child)}`);
+      check((await run.finished).status === "completed", "the root completes");
       for (let i = 0; i < 400 && run.snapshot().some((x) => x.status === "running"); i++) {
         await new Promise((r) => setTimeout(r, 5));
       }
+      const child = run.snapshot().find((i) => i.instance === "root.1");
+      check(child?.status === "cancelled", `the child is cancelled: ${json(child)}`);
       // The instance reports its end before its end entry is written: wait for the entry.
       let logged = await readEntries(s.history, "r1", "root.1");
       for (let i = 0; i < 400 && logged[logged.length - 1]?.type !== "end"; i++) {
@@ -453,7 +453,10 @@ export const spawnScenarios: Scenario[] = [
         logged = await readEntries(s.history, "r1", "root.1");
       }
       const last = logged[logged.length - 1];
-      check(last?.type === "end", `the child's end is logged: ${json(last)}`);
+      check(
+        last?.type === "end" && last.status === "cancelled",
+        `the child's end is logged: ${json(last)}`,
+      );
       let lastStamp = "";
       for await (const e of s.history.entries("r1", "root.1")) lastStamp = e.stamp;
       for (let i = 0; i < 400 && commits[commits.length - 1] !== lastStamp; i++) {
@@ -463,8 +466,10 @@ export const spawnScenarios: Scenario[] = [
         commits[commits.length - 1] === lastStamp,
         `the last commit covers the child: ${commits[commits.length - 1]} < ${lastStamp}`,
       );
+      // Its trigger's late write, after it ended, is refused.
+      await new Promise((r) => setTimeout(r, 60));
       const state = await s.history.restore("r1");
-      check((await state.readShared("late.txt")) === "late", "the child's shared write is kept");
+      check((await state.readShared("late.txt")) === undefined, "no write after the child ended");
     },
   },
 ];

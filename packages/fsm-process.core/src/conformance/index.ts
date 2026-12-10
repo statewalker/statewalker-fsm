@@ -7,6 +7,7 @@ import { engineScenarios } from "./engine-scenarios.ts";
 import { historyScenarios } from "./history-scenarios.ts";
 import { hitlScenarios } from "./hitl-scenarios.ts";
 import { spawnScenarios } from "./spawn-scenarios.ts";
+import { timerScenarios } from "./timer-scenarios.ts";
 import { check, json, oneLeafProcess } from "./util.ts";
 
 export * from "./ports.ts";
@@ -67,4 +68,5 @@ export const scenarios: Scenario[] = [
   ...historyScenarios,
   ...spawnScenarios,
   ...hitlScenarios,
+  ...timerScenarios,
 ];

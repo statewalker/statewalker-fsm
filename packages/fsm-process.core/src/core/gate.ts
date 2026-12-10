@@ -2,14 +2,19 @@
 // strictly serialized across the run: each one settles (the instance rests on a leaf, the history
 // is written) before the next starts.
 import type { Actor } from "./ports.ts";
+import type { Timer } from "./timers.ts";
 
 /** A proposal waiting at the gate. `visit` ties it to the visit that proposed it. */
 export type PendingProposal = {
   event: string;
   facts?: Record<string, unknown>;
-  source: "trigger" | "check" | "forced";
+  source: "trigger" | "check" | "forced" | "timer";
   actor?: Actor;
   visit?: unknown;
+  /** The timer whose firing this is. */
+  timer?: Timer;
+  /** When the timer fired (the clock's time). */
+  firedAt?: number;
 };
 
 /** What the gate commits to: an instance. */

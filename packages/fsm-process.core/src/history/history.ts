@@ -3,7 +3,7 @@
 // commits of each run repository; its reader gives entries back, restores a run at any stamp and
 // resumes a stopped one.
 
-import type { Actor, AnswerWrite, StateDataRecord } from "../core/index.ts";
+import type { Actor, AnswerWrite, StateDataRecord, Timer } from "../core/index.ts";
 import {
   compareInstances,
   type Engine,
@@ -119,6 +119,11 @@ function applyVariableChanges(
   for (const key of change?.unset ?? []) delete variables[key];
 }
 
+/** The JSON of a timer list, to tell whether it changed (absent and empty are the same). */
+function timersKey(timers: Timer[] | undefined): string {
+  return JSON.stringify((timers ?? []).map((t) => [t.id, t.armingState, t.fireAt, t.event]));
+}
+
 /** The stamp a run commit's message starts with. */
 const commitStamp = (message: string) => message.split(/\s/, 1)[0];
 
@@ -129,6 +134,8 @@ type Recording = {
   writers: Map<string, LogWriter>;
   /** Each instance's variables as its last entry left them. */
   variables: Map<string, Record<string, unknown>>;
+  /** Each instance's timers as its last entry left them (their JSON). */
+  timers: Map<string, string>;
   record?: RunRecord;
   repo?: RunRepository;
   /** Paths (relative to the run folder) written since the last commit. */
@@ -159,6 +166,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     variables: new Map(
       (from?.instances ?? []).map((s) => [s.instance, structuredClone(s.variables)]),
     ),
+    timers: new Map((from?.instances ?? []).map((s) => [s.instance, timersKey(s.timers)])),
     ...(from ? { record: { ...from.run } } : {}),
     dirty: new Set(),
     changed: new Set(),
@@ -194,10 +202,22 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         state.writers.set(entry.instance, writer);
       }
       const stamped = { stamp: state.stamp(), ...entry } as HistoryEntry;
+      const live = stamped.type === "start" ? undefined : liveSnapshot(run, entry.instance);
       if (stamped.type === "start") {
         state.variables.set(entry.instance, structuredClone(stamped.variables));
-      } else if (stamped.type === "step" || stamped.type === "write") {
-        const now = liveSnapshot(run, entry.instance)?.variables;
+        state.timers.set(entry.instance, timersKey(undefined));
+      } else if (stamped.type === "end") {
+        state.timers.delete(entry.instance);
+      } else if (live) {
+        // Timers travel with the entry that changed them: the whole list, when it changed.
+        const key = timersKey(live.timers);
+        if (key !== state.timers.get(entry.instance)) {
+          stamped.timers = structuredClone(live.timers ?? []);
+          state.timers.set(entry.instance, key);
+        }
+      }
+      if (stamped.type === "step" || stamped.type === "write") {
+        const now = live?.variables;
         const change = now
           ? variableChanges(state.variables.get(entry.instance) ?? {}, now)
           : undefined;
@@ -321,6 +341,15 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           actor: (actor ?? answeredBy) as Actor,
           at: answeredAt as number,
         });
+      } else if ((change === "expired" || change === "withdrawn") && data.type === "request") {
+        await record(run, {
+          type: "close",
+          instance,
+          state,
+          visit,
+          id: data.key,
+          status: change,
+        });
       } else if (change === "ran" && data.type === "view" && action) {
         const ran = data.actions?.[action]?.run;
         if (!ran) return;
@@ -349,6 +378,14 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       if (state.dataChanged || clock.now() - state.lastCommit >= logTimeout) {
         await commit(run, rest.step === 0 ? "entered" : `step ${rest.step}: ${rest.event}`);
       }
+    });
+    engine.bus.on("instance.cancel", async ({ run, ...rest }) => {
+      await record(run, { type: "cancel", ...rest });
+      await commit(run, `${rest.instance} cancel`);
+    });
+    engine.bus.on("run.terminated", async ({ run, ...rest }) => {
+      await record(run, { type: "terminate", instance: "root", ...rest });
+      await commit(run, "terminate");
     });
     engine.bus.on("instance.ended", async ({ run, ...rest }) => {
       await record(run, { type: "end", ...rest });
@@ -469,6 +506,10 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
   /** Applies one logged entry to an instance's snapshot (and the files it wrote). */
   function fold(snapshot: SnapshotRecord, entry: HistoryEntry, files: Map<string, string | null>) {
     snapshot.stamp = entry.stamp;
+    if (entry.timers) {
+      if (entry.timers.length) snapshot.timers = structuredClone(entry.timers);
+      else delete snapshot.timers;
+    }
     switch (entry.type) {
       case "write":
         // Shared files are folded across instances, in the run's order (see restore).
@@ -489,6 +530,19 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         snapshot.status = entry.status;
         snapshot.machine = { ...snapshot.machine, path: [] };
         delete snapshot.stateData;
+        delete snapshot.timers;
+        break;
+      case "close": {
+        const record = findData(snapshot, entry.state, entry.id);
+        if (record?.type === "request") record.request.status = entry.status;
+        break;
+      }
+      case "cancel":
+        snapshot.cancel = {
+          ...(entry.actor ? { actor: structuredClone(entry.actor) } : {}),
+          at: entry.at,
+          handled: entry.handled,
+        };
         break;
       case "show": {
         const { state, visit, key, blocks, actions } = entry;

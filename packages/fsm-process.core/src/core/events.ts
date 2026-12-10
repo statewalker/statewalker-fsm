@@ -34,9 +34,10 @@ export type EngineEvents = {
     facts?: Record<string, unknown>;
     /**
      * `start`: step 0, entering the first states; `trigger`: proposed by a trigger; `check`: a
-     * failed step check; `forced`: by an actor.
+     * failed step check; `forced`: by an actor; `timer`: a timer fired (its facts give the timer's
+     * id, `fireAt` and `firedAt`).
      */
-    source: "start" | "trigger" | "check" | "forced";
+    source: "start" | "trigger" | "check" | "forced" | "timer";
     from: string[];
     to: string[];
     actor?: Actor;
@@ -45,9 +46,25 @@ export type EngineEvents = {
   "instance.ended": {
     run: string;
     instance: string;
-    status: "completed" | "failed";
+    status: "completed" | "failed" | "cancelled" | "terminated";
     event: string;
   };
+  /**
+   * An instance received a cancel: from `actor` (the run was cancelled), or from the engine (no
+   * actor: the state that spawned it exited). `handled`: its chart took the `cancel` event.
+   */
+  "instance.cancel": {
+    run: string;
+    instance: string;
+    actor?: Actor;
+    at: number;
+    handled: boolean;
+  };
+  /**
+   * A run is terminated: every instance ends at once, without exits. `reason`: an actor asked,
+   * or a cancel's grace period passed.
+   */
+  "run.terminated": { run: string; actor?: Actor; reason: "requested" | "grace"; at: number };
   /**
    * A file of an instance's own data, or of the run's shared data (`shared`), was written
    * (`content`) or removed (`null`). For a shared file, a listener that stamps the write (the
@@ -67,12 +84,13 @@ export type EngineEvents = {
   "proposal.dropped": { run: string; instance: string; event: string; reason: string };
   /**
    * A visit's state data changed: a view shown (or its actions changed), a request opened, a
-   * request answered or declined (by `actor`), an action run (by `actor`). `record` is whole.
+   * request answered or declined (by `actor`, or by its deadline), an action run (by `actor`), a
+   * request expired at its deadline, or withdrawn (a cancelled run). `record` is whole.
    */
   "state.data": {
     run: string;
     instance: string;
-    change: "shown" | "opened" | "answered" | "ran";
+    change: "shown" | "opened" | "answered" | "ran" | "expired" | "withdrawn";
     record: StateDataRecord;
     actor?: Actor;
     /** For `ran`: the action that ran. */
