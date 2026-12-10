@@ -326,7 +326,16 @@ function loopLibrary(options: { sameKey: boolean; waitForChild: boolean; rounds:
         },
       ],
     }),
-    "Loop/handlers/main/spread.ts": `export function Spread(ctx: any) {\n  ctx.spawn(${key}, { process: "Kid" });\n}\n`,
+    // The last visit lets its child end (the shared go.txt): earlier children wait until cancelled.
+    "Loop/handlers/main/spread.ts": [
+      `export async function Spread(ctx: any) {`,
+      `  ctx.spawn(${key}, { process: "Kid" });`,
+      `  if (ctx.visit === ${options.rounds} && !(await ctx.shared.read("go.txt"))) {`,
+      `    await ctx.shared.write("go.txt", "go");`,
+      `  }`,
+      `}`,
+      ``,
+    ].join("\n"),
     "Loop/triggers/spread.ts": [
       `import { observe } from "@statewalker/fsm-process.core/triggers";`,
       `export const Spread = observe({ watch: ["child:*", "job:*"] }, (d) => {`,
@@ -339,10 +348,10 @@ function loopLibrary(options: { sameKey: boolean; waitForChild: boolean; rounds:
       `});`,
       ``,
     ].join("\n"),
-    "Kid/process.json": file({ name: "Kid", version: 1, description: "Wait a little." }),
+    "Kid/process.json": file({ name: "Kid", version: 1, description: "Wait for the go." }),
     "Kid/process.fsm.json": file({
       key: "Kid",
-      description: "End at once.",
+      description: "End once the parent says go.",
       outcome: "Done.",
       transitions: [
         ["", "*", "Work"],
@@ -350,7 +359,7 @@ function loopLibrary(options: { sameKey: boolean; waitForChild: boolean; rounds:
       ],
       states: [{ key: "Work", description: "End.", outcome: "Done.", events: { done: "Done." } }],
     }),
-    "Kid/triggers/work.ts": `export const Work = { watch: [], observe: () => "done" };\n`,
+    "Kid/triggers/work.ts": `export const Work = { watch: ["shared:/go.txt"], observe: (d: any) => (d.get("shared:/go.txt") ? "done" : undefined) };\n`,
   };
 }
 

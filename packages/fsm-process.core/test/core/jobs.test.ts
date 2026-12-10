@@ -404,5 +404,4 @@ describe("the spawn executor", () => {
     expect(log).toEqual(["allocate", "settle kid"]);
     expect(jobs.get("kid")).toEqual({ status: "cancelled" });
   });
-
 });

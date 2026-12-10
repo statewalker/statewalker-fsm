@@ -117,6 +117,14 @@ export {
 export * from "./ports.ts";
 export * from "./run-uri.ts";
 export { Sha256 } from "./sha256.ts";
+export {
+  SPAWN_JOB,
+  type SpawnInput,
+  type SpawnPort,
+  type SpawnRequest,
+  spawnExecutor,
+  spawnJob,
+} from "./spawn-jobs.ts";
 export { createStamper, isStamp, stampTime } from "./stamps.ts";
 export { TIMED_OUT, type Timer } from "./timers.ts";
 export {
@@ -154,11 +162,3 @@ export {
   type UploadOptions,
 } from "./uploads.ts";
 export { FORMS_OF_VISIT, type VisitFormsData } from "./visit-forms.ts";
-export {
-  SPAWN_JOB,
-  type SpawnInput,
-  type SpawnPort,
-  type SpawnRequest,
-  spawnExecutor,
-  spawnJob,
-} from "./spawn-jobs.ts";
