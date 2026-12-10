@@ -100,6 +100,7 @@ export const sessionScenarios: Scenario[] = [
       await api.start(alice, { process: "Steps", runId: "r1", paused: true });
       await heldIn(api, alice, "r1");
       await api.step(alice, "r1");
+      await heldIn(api, alice, "r1");
       await api.step(alice, "r1");
       const control = await heldIn(api, alice, "r1");
       const before = await api.history(alice, "r1");
@@ -182,6 +183,7 @@ export const sessionScenarios: Scenario[] = [
       await api.start(alice, { process: "Steps", runId: "r1", paused: true });
       await heldIn(api, alice, "r1");
       await api.step(alice, "r1");
+      await heldIn(api, alice, "r1");
       const [step0] = await stepsOf(api, "r1");
       const mine = await api.attach(alice, "r1", { cursor: step0.stamp, focus: "root" });
       const theirs = await api.attach(bob, "r1", { watches: ["state"] });

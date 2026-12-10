@@ -210,10 +210,11 @@ export function createDebugViews(api: EngineApi, options: DebugViewsOptions = {}
         } catch (error) {
           return refusalOf(error);
         }
-        await (changes = changes.then(refresh));
+        changes = changes.then(refresh);
+        await changes;
         return undefined;
       };
-      const valueOf = (input: Record<string, unknown>) =>
+      const inputOf = (input: Record<string, unknown>) =>
         (typeof input.value === "object" && input.value !== null ? input.value : {}) as Record<
           string,
           unknown
@@ -221,10 +222,10 @@ export function createDebugViews(api: EngineApi, options: DebugViewsOptions = {}
       hub.handle("fsm.debug.control", "pause", () => act(() => api.pause(actor, run)));
       hub.handle("fsm.debug.control", "continue", () => act(() => api.continue(actor, run)));
       hub.handle("fsm.debug.control", "step", ({ input }) =>
-        act(() => api.step(actor, run, valueOf(input) as StepRequest)),
+        act(() => api.step(actor, run, inputOf(input) as StepRequest)),
       );
       hub.handle("fsm.debug.session", "restart", async ({ input }) => {
-        const { runId, agents } = valueOf(input) as Partial<RestartRequest>;
+        const { runId, agents } = inputOf(input) as Partial<RestartRequest>;
         const view = await api.session(actor, id);
         const at =
           view.cursor ?? view.stamp ?? (await api.historyWindow(actor, id)).entries.at(-1)?.stamp;
