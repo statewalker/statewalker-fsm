@@ -112,7 +112,19 @@ export class PortHarness {
     switch (suite) {
       case "clock": {
         this.clock = alarmClock(this.state.storage);
-        return find(clockSuite).run({ clock: this.clock, advance: (ms) => wait(ms + 20) });
+        const storage = this.state.storage;
+        // Time passes; then an alarm already due is given up to 5 s to be delivered (the runtime
+        // delivers storage alarms late under load), and to its handlers.
+        const advance = async (ms: number) => {
+          await wait(ms + 5);
+          for (let i = 0; i < 250; i++) {
+            const at = await storage.getAlarm();
+            if (at === null || at > Date.now()) break;
+            await wait(20);
+          }
+          await wait(5);
+        };
+        return find(clockSuite).run({ clock: this.clock, advance });
       }
       case "run lock":
         return find(runLockSuite).run({ lock: () => durableObjectRunLock(this.state), wait });
