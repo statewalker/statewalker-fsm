@@ -97,6 +97,7 @@ export {
   type BranchMode,
   type BranchPoint,
   branchJobRecord,
+  branchPointOf,
   checkJobKey,
   decodeJobRecord,
   encodeJobRecord,

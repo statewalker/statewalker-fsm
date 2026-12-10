@@ -93,6 +93,12 @@ export type JobRunnerOptions = {
 
 const TASK_PREFIX = "job-task:";
 
+/** How long a runner waits before it delivers a result again (ms). */
+const RETRY_MS = 1000;
+
+/** A task as the runner stores it: with its result once its effect ran. */
+type StoredTask = JobTask & { result?: { outcome: unknown } | { error: string } };
+
 type StorageLike = {
   get(key: string): Promise<unknown>;
   put(key: string, value: unknown): Promise<void>;
@@ -103,9 +109,10 @@ type StorageLike = {
 
 /**
  * A runner object: keeps the tasks handed to it in its storage and runs them from its alarm, one
- * by one, posting each result back. A task is removed once its result is delivered: a runner
- * evicted mid-task runs it again from its next alarm (the job's executor decides what a repeat
- * does, with the record's `dedupeKey`).
+ * by one, posting each result back. A result is stored before it is delivered, and a task is
+ * removed once its result is delivered: a failed delivery is retried from a later alarm without
+ * running the effect again. A runner evicted mid-effect runs it again from its next alarm (the
+ * job's executor decides what a repeat does, with the record's `dedupeKey`).
  */
 export class JobRunner {
   private readonly storage: StorageLike;
@@ -134,26 +141,38 @@ export class JobRunner {
 
   async alarm(): Promise<void> {
     const tasks = await this.storage.list({ prefix: TASK_PREFIX });
+    let undelivered = false;
     for (const [key, value] of tasks) {
-      const task = value as JobTask;
-      const executor = this.options.executors[task.record.kind];
-      let result: { outcome: unknown } | { error: string };
-      if (!executor) result = { error: `no executor for job kind "${task.record.kind}"` };
-      else {
-        try {
-          const outcome = await executor.run(structuredClone(task.record), {
-            signal: new AbortController().signal,
-            run: task.run,
-            instance: task.instance,
-            started: async () => {},
-          });
-          result = outcome === DEFERRED ? { error: "a runner's job cannot defer" } : { outcome };
-        } catch (error) {
-          result = { error: String((error as Error)?.message ?? error) };
-        }
+      const entry = value as StoredTask;
+      const { result: kept, ...task } = entry;
+      // A result is kept until it is delivered: a failed delivery never runs the effect again.
+      const result = kept ?? (await this.runTask(task));
+      if (!kept) await this.storage.put(key, { ...task, result });
+      try {
+        await this.options.deliver(task, deliveryOf(task, result));
+        await this.storage.delete(key);
+      } catch {
+        // The run's object did not take it (it may be starting again): the next alarm retries.
+        undelivered = true;
       }
-      await this.options.deliver(task, deliveryOf(task, result));
-      await this.storage.delete(key);
+    }
+    if (undelivered) await this.storage.setAlarm(Date.now() + RETRY_MS);
+  }
+
+  /** Runs a task's effect once; its error is its result. */
+  private async runTask(task: JobTask): Promise<{ outcome: unknown } | { error: string }> {
+    const executor = this.options.executors[task.record.kind];
+    if (!executor) return { error: `no executor for job kind "${task.record.kind}"` };
+    try {
+      const outcome = await executor.run(structuredClone(task.record), {
+        signal: new AbortController().signal,
+        run: task.run,
+        instance: task.instance,
+        started: async () => {},
+      });
+      return outcome === DEFERRED ? { error: "a runner's job cannot defer" } : { outcome };
+    } catch (error) {
+      return { error: String((error as Error)?.message ?? error) };
     }
   }
 }

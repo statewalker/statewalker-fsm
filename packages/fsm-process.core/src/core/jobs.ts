@@ -368,6 +368,7 @@ export class Jobs {
         signal,
         started: async (handle) => {
           if (signal.aborted || this.abandoned) throw new Error("the job was stopped");
+          if (ended(r)) return; // its outcome came first (a fast runner): it stays recorded
           r.handle = structuredClone(handle);
           r.status = "running";
           await this.write(r);

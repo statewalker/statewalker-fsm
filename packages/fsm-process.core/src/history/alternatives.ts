@@ -10,6 +10,7 @@ import {
   agentJobKey,
   type BranchMode,
   branchJobRecord,
+  branchPointOf,
   chunkFile,
   chunkPath,
   chunkStamp,
@@ -25,6 +26,7 @@ import {
   SPAWN_JOB,
   sharedPath,
   snapshotPath,
+  stampTime,
 } from "../core/index.ts";
 import type { History } from "./history.ts";
 import { cutChunk, listChunks } from "./log.ts";
@@ -174,6 +176,7 @@ export async function restartFrom(
   // copies are replaced by the original's live records, inherited, copied or dropped by where
   // each one stood in the history at the cursor.
   const snapshots = new Map(state.instances.map((i) => [i.instance, i]));
+  const branchTime = stampTime(cursor);
   for (const snapshot of state.instances) {
     const { instance } = snapshot;
     const called = new Set<string>();
@@ -195,8 +198,13 @@ export async function restartFrom(
         // Its child is the alternative's: running there, or ended as it was at the point.
         kept = child.status === "running" ? runningJobRecord(r) : structuredClone(r);
       } else {
-        const ended = count > visit || (count === visit && !active) || called.has(r.key);
-        kept = branchJobRecord(r, { requested: count >= visit, ended }, options.jobs?.[r.kind]);
+        const point = branchPointOf(r, {
+          time: branchTime,
+          count,
+          active,
+          called: called.has(r.key),
+        });
+        kept = branchJobRecord(r, point, options.jobs?.[r.kind]);
       }
       if (!kept) continue;
       await ours.write(kept);

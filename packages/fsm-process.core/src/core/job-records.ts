@@ -220,6 +220,27 @@ export type BranchPoint = {
 };
 
 /**
+ * Where an original's job stood at a branch point at time `at`, from its visit at the point:
+ * `count` visits of its state by then, `active` when its visit is the one active at the point,
+ * `called` when the history holds its outcome by then (an agent call's entry). A job of a visit
+ * still active at the point ended by then when its outcome was recorded before `at`.
+ */
+export function branchPointOf(
+  record: JobRecord,
+  at: { time: number; count: number; active: boolean; called?: boolean },
+): BranchPoint {
+  const { visit } = record.by;
+  const last = record.attempts[record.attempts.length - 1];
+  const settled = record.status === "done" || record.status === "failed";
+  const ended =
+    at.count > visit ||
+    (at.count === visit && !at.active) ||
+    at.called === true ||
+    (settled && last?.endedAt !== undefined && last.endedAt < at.time);
+  return { requested: at.count >= visit, ended };
+}
+
+/**
  * The record an alternative keeps of an original's job (decision 12 of statewalker-root#687), or
  * undefined when it drops it. A kind taken `recorded` keeps every outcome, also of jobs requested
  * after the point: the alternative's visits get them back (a different input still supersedes

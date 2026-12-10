@@ -4,6 +4,7 @@ import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import {
   branchJobRecord,
+  branchPointOf,
   DEFERRED,
   decodeJobRecord,
   encodeJobRecord,
@@ -440,6 +441,24 @@ describe("an alternative's job records", () => {
     });
     expect(branchJobRecord(pending, point, "recorded")).toBeUndefined();
   });
+  it("count a job of a visit still active at the point as ended when its outcome came before it", () => {
+    const done = record({ attempts: [{ startedAt: 10, endedAt: 20 }] });
+    const active = { count: 1, active: true };
+    expect(branchPointOf(done, { ...active, time: 25 })).toEqual({ requested: true, ended: true });
+    // At the same time or before its end: still under way at the point.
+    expect(branchPointOf(done, { ...active, time: 20 })).toEqual({ requested: true, ended: false });
+    const pending = record({ status: "started", attempts: [{ startedAt: 10 }] });
+    expect(branchPointOf(pending, { ...active, time: 25 })).toEqual({
+      requested: true,
+      ended: false,
+    });
+    // Its visit ended, or a later one is active: ended; its state not visited yet: not requested.
+    expect(branchPointOf(pending, { count: 1, active: false, time: 5 }).ended).toBe(true);
+    expect(branchPointOf(pending, { count: 2, active: true, time: 5 }).ended).toBe(true);
+    expect(branchPointOf(pending, { count: 0, active: false, time: 5 }).requested).toBe(false);
+    expect(branchPointOf(pending, { ...active, time: 5, called: true }).ended).toBe(true);
+  });
+
   it("turn a spawn whose child runs at the point into a running record, with no outcome", () => {
     const spawn = record({ kind: "spawn", handle: "root.1", outcome: { status: "completed" } });
     const kept = runningJobRecord(spawn);
