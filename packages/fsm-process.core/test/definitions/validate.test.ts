@@ -264,7 +264,7 @@ describe("validateLibrary", () => {
       const files = withFile(
         validLibrary(),
         "Review/lib/spawn.ts",
-        `export function check(ctx: any) {\n  return ctx.spawn("Nope", []);\n}\n`,
+        `export function check(ctx: any) {\n  return ctx.spawn("check", { process: "Nope" });\n}\n`,
       );
       expect(errorRules(files)).toEqual(["B1"]);
     });

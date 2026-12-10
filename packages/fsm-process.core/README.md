@@ -156,9 +156,10 @@ stored bytes on their own and are not read.
 
 | Format | Owner | Functions |
 |---|---|---|
-| Run repository layout | `core/layout.ts` | `RUNS_ROOT`, `runFolder`, `runFilePath`, `runRelativePath`, `parseRunPath`, `RUN_RECORD`, `snapshotPath`, `instancesFolder`, `logFolder`, `chunkName`, `chunkStamp`, `chunkPath`, `chunkFile`, `dataFile`, `inputsFile`, `instanceFilePath`, `dataPath`, `dataFolder`, `inputsFolder`, `sharedPath`, `sharedFolder`, `RUN_INDEX`, `runIndexPath`, `runOfIndexFile`, `isRunId`, `isInstancePath` |
+| Run repository layout | `core/layout.ts` | `RUNS_ROOT`, `runFolder`, `runFilePath`, `runRelativePath`, `parseRunPath`, `RUN_RECORD`, `snapshotPath`, `instancesFolder`, `logFolder`, `chunkName`, `chunkStamp`, `chunkPath`, `chunkFile`, `dataFile`, `inputsFile`, `instanceFilePath`, `dataPath`, `dataFolder`, `inputsFolder`, `jobsFolder`, `jobFileName`, `jobKeyOfFile`, `jobPath`, `sharedPath`, `sharedFolder`, `RUN_INDEX`, `runIndexPath`, `runOfIndexFile`, `isRunId`, `isInstancePath` |
 | Data keys | `definitions/data-keys.ts`, `definitions/trigger-api.ts` | what a trigger watches and reads (`var:`, `file:/`, `shared:/`, `form:`, `child:`, `state:`, `clock`, folder and kind patterns) and the one matching rule: `parseKey`, `kindOf`, `dataKey`, `folderPattern`, `isDataKey`, `isWatch`, `affects`, `covers`, `listCovered`, `KEY_RULES` |
 | Trigger declarations and the trigger helpers module | `definitions/trigger-api.ts` | `observe`, `subscribe`, `watchFolder`, `isTriggerDecl`, `evaluateTrigger`; `@statewalker/fsm-process.core/triggers` as the bundler serves it: `TRIGGERS_MODULE`, `triggersModuleSource`, `triggerRuntimeSource` |
+| Job records | `core/job-records.ts` | `instances/<instance>/jobs/<key>.json`, versioned and written ahead: `jobStore`, `encodeJobRecord`, `decodeJobRecord`, `newJobRecord`, `jobDigest`, `checkJobKey`, `recoveryOf` |
 | Trigger records | `core/trigger-records.ts` | an instance snapshot's and a history entry's `triggers`: `newRecord`, `copyRecord`, `storedRecords`, `readRecords`, `recordsKey` |
 | Form records | `core/forms.ts` | an instance snapshot's `stateData` (views with their actions and runs, requests with their answers and drafts) and the history entries that change it: `Forms` (synchronous: `open`, `offer`, `show`, `answer`, `draft`, `run`, `expire`, `withdraw`, `end`), `openRequest`, `encodeForms`, `decodeForms` |
 | Exit records (cleanups and transitions) | `core/exit-records.ts` | an instance snapshot's `cleanups` and a history `cleanup` entry's record: `newCleanup`, `copyCleanup`, `putCleanup`, `pendingCleanups`, `storedCleanups`, `readCleanup`, `readCleanups`; its `transition` and a history `transition` entry's record: `copyTransition`, `readTransition`, `exitsOf`, `pathOf` |
@@ -420,20 +421,40 @@ the child unwound cancels it again (its spawning visit has ended). Code of a vis
 exited (but for its exit handler and cleanups) writes nothing more: `files` and `shared` writes reject. A resumed
 run goes on with a cancel it had not finished.
 
-**Sub-processes.** `ctx.spawn(name, parameters?, item?)` starts a child instance of a process the
-state's process declares in `spawns` and resolves to `{ instance, process, finished }`; `finished`
-resolves with `{ instance, process, status, event }`. A run loads its pinned closure at start (and
-at resume), walking `spawns` from the root's hash, and loads no other bundle. Parameters are checked
-against the child's manifest; they and the item become the child's initial variables
-(`ctx.item` too). Child instance paths are the parent's, a dot and a number: `root.1`, `root.1.2`.
-Limits: `createEngine({ limits: { spawnsPerState, instancesPerRun, concurrency } })`, by default
-1,000 children per spawning visit, 10,000 instances per run (the root counts) and 16 children of a
-visit running at once; the others wait their turn in spawn order. The spawning process's manifest
-may lower the first and the last, the root's the second; never raise them. A spawn past a limit, of
-an undeclared name or with bad parameters is a failed step check (`check: "spawn"`) and rejects. A
+**Recorded jobs.** `ctx.job(key, { kind, input, idempotent?, dedupe?, recovery? })` asks for an
+effect (a notification, an HTTP call, an agent call) that the host's executor for `kind` runs
+(`createEngine({ jobs: { [kind]: executor } })`, the `JobExecutor` port). It returns at once what
+is recorded, `{ status: "pending" | "done" | "failed" | "blocked" | "cancelled", outcome?, error? }`,
+and a trigger observes it as `job:<key>` (or every job as `job:*`). A job is identified by its key
+and the digest of its kind and input: a handler that runs again (a reload, a replay) gets the same
+job back and starts nothing; a new input under the key supersedes it (the old one is aborted, its
+late outcome dropped). Its record, `instances/<instance>/jobs/<key>.json` (`core/job-records.ts`), is
+written `started` before the effect begins; found started after a crash, the job's recovery policy
+decides: `retry` (the default of `idempotent` or `dedupe` jobs; a dedupe job's `dedupeKey` stays the
+same), `probe` (the executor checks whether the effect happened), `fail` (the default otherwise) or
+`ask` (`blocked` until `jobs.decide(key, "retry" | "fail")`). An executor may return `DEFERRED` and
+deliver the outcome later (`complete(key, digest, outcome)`). The exit of the visit that requested
+a pending job cancels it: the executor's signal aborts and a late outcome is dropped; a later visit
+requesting it again starts it again. History commits job records with the run.
+
+**Sub-processes.** `ctx.spawn(key, { process, parameters?, item? })` is a recorded job of kind
+`spawn` under a key the author sets: it starts a child instance of a process the state's process
+declares in `spawns`, once per key and request however often the handler runs, and returns the
+job (pending until the child ends, then done with `{ instance, process, status, event }`). The
+child's id is recorded in the job before the child is created, so a crash between the two creates
+that child on resume, never a second one (its recovery is `probe`). A trigger observes the job as
+`job:<key>`, or the children as `child:*`. A run loads its pinned closure at start (and at resume),
+walking `spawns` from the root's hash, and loads no other bundle. Parameters are checked against
+the child's manifest; they and the item become the child's initial variables (`ctx.item` too).
+Child instance paths are the parent's, a dot and a number: `root.1`, `root.1.2`. Limits:
+`createEngine({ limits: { spawnsPerState, instancesPerRun, concurrency } })`, by default 1,000
+children per spawning visit, 10,000 instances per run (the root counts) and 16 children of a visit
+running at once; the others wait their turn in spawn order. The spawning process's manifest may
+lower the first and the last, the root's the second; never raise them. A spawn past a limit, of an
+undeclared name or with bad parameters is a failed step check (`check: "spawn"`) and throws. A
 failed child proposes `childFailed` (facts `{ check: "child", child, process, event }`) in the
-visit that spawned it; unrouted by the parent's chart, it commits as `failed`. A visit that runs
-again on resume gets back, call by call, the children its earlier calls spawned.
+visit that spawned it; unrouted by the parent's chart, it commits as `failed`. A spawning visit
+that exits before its child is created cancels the spawn: no child is created.
 
 **Shared data.** `ctx.shared` reads and writes the run's shared files: `read(path)` gives
 `{ content, version }`; `write(path, content, { version })` writes only if the file is still at

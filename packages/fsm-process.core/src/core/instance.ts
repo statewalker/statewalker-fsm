@@ -27,7 +27,6 @@ import {
 } from "./agent-states.ts";
 import { checkedBlocks, resolveBlocks } from "./blocks.ts";
 import type {
-  Child,
   ExitContext,
   Proposal,
   SharedData,
@@ -55,6 +54,8 @@ import {
 import { exitContext, runCleanup } from "./exits.ts";
 import type { FormChangeKind } from "./forms.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
+import { checkJobKey, type JobRecord, type JobRequest } from "./job-records.ts";
+import { type JobExecutor, Jobs, type JobView } from "./jobs.ts";
 import { dataFolder } from "./layout.ts";
 import {
   type OutputDigests,
@@ -64,6 +65,7 @@ import {
   unchangedOutputs,
 } from "./outputs.ts";
 import type { Actor, LoadedProcess, RunFiles } from "./ports.ts";
+import { type SpawnInput, spawnJob } from "./spawn-jobs.ts";
 import {
   byFireAt,
   deadlineRequest,
@@ -87,6 +89,7 @@ import {
 import {
   fileKey,
   formKey,
+  jobKey,
   type LoadedTrigger,
   type TriggerData,
   triggerInput,
@@ -226,16 +229,11 @@ export type InstanceOptions = {
   /** Called after each write (`content`) or removal (`null`) of the instance's files. */
   onWrite(path: string, content: string | null): Promise<void>;
   /**
-   * Spawns a child for a visit; `call` counts the visit's spawn calls from 0. Rejects with a
-   * {@link SpawnError} when a step check fails.
+   * Checks a new spawn of a visit (statewalker-root#696): throws a {@link SpawnError} when a step
+   * check fails (an undeclared process, bad parameters, a limit). Its job's executor (`spawn`
+   * among `executors`) creates the child.
    */
-  spawn(
-    visit: VisitRef,
-    call: number,
-    process: string,
-    parameters: Record<string, unknown>,
-    item: unknown,
-  ): Promise<Child>;
+  checkSpawn?(visit: VisitRef, input: SpawnInput, key: string): void;
   /** Called when a visit ends (its state exited). */
   onVisitEnd?(visit: VisitRef): void;
   /** Called (awaited) for each change of the state data. */
@@ -267,6 +265,10 @@ export type InstanceOptions = {
   binding?: AgentBinding;
   /** Called (awaited) for each agent call recorded. */
   onAgentCall?(state: string, visit: number, record: AgentCallRecord): Promise<void>;
+  /** The host's job executors, by kind (jobs.ts); a job of another kind fails. */
+  executors?: Record<string, JobExecutor>;
+  /** Called (awaited) after each write of one of its job records. */
+  onJob?(record: JobRecord): Promise<void>;
   /** Called (awaited) when a leaf visit read its outputs baseline, before its handlers run. */
   onOutputs?(baseline: OutputsBaseline): Promise<void>;
   /** Called (awaited, in order) when a visit recorded, changed or ran a cleanup. */
@@ -281,8 +283,6 @@ type Visit = {
   active: boolean;
   committed: boolean;
   controller: AbortController;
-  /** The spawn calls made so far. */
-  spawned: number;
   /** Declared outputs as they were on its first start (outputs.ts), to check they changed. */
   outputsOnEntry?: OutputDigests;
   /** The configs from the root down to this state. */
@@ -395,6 +395,8 @@ export class Instance {
   private cancelRecord: CancelRecord | undefined;
   /** The ids of the timers fired whose firing is not committed yet. */
   private readonly firing = new Set<string>();
+  /** Its recorded jobs, loaded when it starts or resumes. */
+  private jobTable: Jobs | undefined;
   /** The cleanups the active visits recorded, in the order first recorded (exit-records.ts). */
   private readonly cleanups: CleanupRecord[] = [];
   /** Retries of cleanups a failed attempt left pending, one at a time. */
@@ -486,6 +488,7 @@ export class Instance {
    * visits start once it resolves (so their writes and proposals come after it is recorded).
    */
   async start(onStarted: (visits: Record<string, number>) => Promise<void>): Promise<void> {
+    await this.loadJobs();
     this.rememberVariables();
     const { alive, visits, started } = await this.dispatch("");
     await this.armEntered(started);
@@ -568,6 +571,7 @@ export class Instance {
       throw new Error(`instance ${this.id} has ended: it cannot be resumed`);
     }
     for (const [key, count] of Object.entries(state.visits)) this.counts.set(key, count);
+    await this.loadJobs();
     this.data.restore(state.stateData ?? []);
     for (const record of readRecords(state.triggers)) this.records.set(record.state, record);
     this.cleanups.push(...readCleanups(state.cleanups));
@@ -1174,7 +1178,6 @@ export class Instance {
       active: true,
       committed: false,
       controller: new AbortController(),
-      spawned: 0,
       chain,
     };
     this.visits.set(state, visit);
@@ -1207,6 +1210,8 @@ export class Instance {
     visit.controller.abort();
     this.options.onVisitEnd?.({ state: visit.info.key, visit: visit.number });
     this.agentCalls.delete(callKey(visit.info.key, visit.number));
+    // Its pending jobs are cancelled: their executors aborted, late outcomes dropped.
+    await this.jobTable?.cancelVisit(visit.info.key, visit.number);
     await this.data.end(visit.info.key, visit.number);
     visit.cleaning = true;
     try {
@@ -1396,14 +1401,19 @@ export class Instance {
       variables: this.options.variables,
       item: this.options.item,
       shared,
-      spawn: async (process, parameters = {}, item = undefined) => {
-        const ref = { state: visit.info.key, visit: visit.number };
-        try {
-          return await this.options.spawn(ref, visit.spawned++, process, parameters, item);
-        } catch (error) {
-          if (error instanceof SpawnError) this.fail(visit, "spawn", error.message);
-          throw error;
+      spawn: (key, request) => {
+        const job = spawnJob(request);
+        if (visit.active && this.jobTable && !this.jobTable.has(key, job)) {
+          checkJobKey(key);
+          try {
+            const ref = { state: visit.info.key, visit: visit.number };
+            this.options.checkSpawn?.(ref, job.input, key);
+          } catch (error) {
+            if (error instanceof SpawnError) this.fail(visit, "spawn", error.message);
+            throw error;
+          }
         }
+        return this.requestJob(visit, key, job);
       },
       show: (key, content) => {
         checkedBlocks(content);
@@ -1427,6 +1437,7 @@ export class Instance {
         const label = options.label ?? name;
         return this.data.offer(visit.info.key, visit.number, name, label, options.on ?? "actions");
       },
+      job: (key, request) => this.requestJob(visit, key, request),
       onExit: (key, kind, params) => {
         if (this.ended || !visit.active) throw new Error(`${visit.info.key} exited`);
         void this.recordCleanup(newCleanup(visit.info.key, visit.number, key, kind, params));
@@ -1444,6 +1455,35 @@ export class Instance {
           visit.chain[visit.chain.length - 1].asks,
         ),
     });
+  }
+
+  /** Loads its job records (recovering interrupted ones): `job` is synchronous after it. */
+  private async loadJobs() {
+    this.jobTable ??= await Jobs.load({
+      files: this.options.files,
+      run: this.options.run,
+      instance: this.id,
+      executors: this.options.executors ?? {},
+      now: () => this.options.now(),
+      onChange: (key) => this.changed([jobKey(key)]),
+      onRecord: (record) => this.options.onJob?.(record),
+    });
+  }
+
+  /** The instance's job table (loaded once it started or resumed). */
+  get jobs(): Jobs | undefined {
+    return this.jobTable;
+  }
+
+  /** A visit's request of a job (`ctx.job`). */
+  private requestJob(visit: Visit, key: string, request: JobRequest): JobView {
+    const jobs = this.jobTable;
+    if (!jobs) throw new Error(`instance ${this.id} has not started`);
+    if (!visit.active) {
+      // A handler still running once its visit exited starts nothing; it reads what is recorded.
+      return jobs.get(key) ?? { status: "cancelled" };
+    }
+    return jobs.job(key, request, { state: visit.info.key, visit: visit.number });
   }
 
   /**
@@ -1640,6 +1680,8 @@ export class Instance {
    */
   waitsForData(): boolean {
     if (this.ended || this.pendingEvaluations > 0) return false;
+    // A job being started (a child being created) is work under way, not a wait.
+    if (this.jobTable?.starting) return false;
     for (const visit of this.visits.values()) {
       if (visit.active && visit.info.isLeaf && visit.trigger && visit.ready && !visit.committed) {
         return true;
@@ -1694,6 +1736,8 @@ export class Instance {
           }
           case "child":
             return structuredClone(this.options.child?.(path));
+          case "job":
+            return structuredClone(this.jobTable?.get(path));
           default:
             return undefined;
         }
@@ -1709,6 +1753,8 @@ export class Instance {
               .map((r) => ({ name: r.key }));
           case "child":
             return (this.options.children?.() ?? []).map((name) => ({ name }));
+          case "job":
+            return (this.jobTable?.keys() ?? []).map((name) => ({ name }));
           case "file":
             return listFiles(parseKey(key).path);
           case "shared":

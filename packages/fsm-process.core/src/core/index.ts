@@ -86,6 +86,30 @@ export {
   type StepCheck,
   type VisitRef,
 } from "./instance.ts";
+export {
+  checkJobKey,
+  decodeJobRecord,
+  encodeJobRecord,
+  JOB_RECORD_VERSION,
+  type JobAttempt,
+  type JobRecord,
+  type JobRequest,
+  type JobStatus,
+  type JobStore,
+  jobDigest,
+  jobStore,
+  type RecoveryPolicy,
+  recoveryOf,
+} from "./job-records.ts";
+export {
+  DEFERRED,
+  type JobExecutor,
+  type JobExecutorContext,
+  Jobs,
+  type JobsOptions,
+  type JobView,
+  type ProbeResult,
+} from "./jobs.ts";
 export { pointer, unpointer } from "./json-pointer.ts";
 export * from "./layout.ts";
 export * from "./library.ts";
@@ -108,6 +132,14 @@ export {
 export * from "./ports.ts";
 export * from "./run-uri.ts";
 export { Sha256 } from "./sha256.ts";
+export {
+  SPAWN_JOB,
+  type SpawnInput,
+  type SpawnPort,
+  type SpawnRequest,
+  spawnExecutor,
+  spawnJob,
+} from "./spawn-jobs.ts";
 export { createStamper, isStamp, stampTime } from "./stamps.ts";
 export { TIMED_OUT, type Timer } from "./timers.ts";
 export {

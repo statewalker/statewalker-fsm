@@ -306,7 +306,7 @@ function fanLibrary() {
         { key: "After", description: "After.", outcome: "Done.", events: { done: "Done." } },
       ],
     }),
-    "Fan/handlers/main/spread.ts": `export async function Spread(ctx: any) {\n  await ctx.spawn("Child", {}, "a");\n}\n`,
+    "Fan/handlers/main/spread.ts": `export async function Spread(ctx: any) {\n  ctx.spawn("a", { process: "Child", item: "a" });\n}\n`,
     "Fan/triggers/spread.ts": `export const Spread = { watch: [], observe: () => undefined };\nexport const After = { watch: [], observe: () => undefined };\n`,
     "Child/process.json": json({ name: "Child", version: 1, description: "Wait." }),
     "Child/process.fsm.json": json({
@@ -382,7 +382,7 @@ describe("a terminate of a run with children", () => {
     files["Fan/handlers/main/spread.ts"] = [
       `export async function Spread(ctx: any) {`,
       `  ctx.onExit("s", "note", {});`,
-      `  await ctx.spawn("Child", {}, "a");`,
+      `  ctx.spawn("a", { process: "Child", item: "a" });`,
       `}`,
       ``,
     ].join("\n");

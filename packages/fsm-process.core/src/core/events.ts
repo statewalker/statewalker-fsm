@@ -4,6 +4,7 @@ import type { AgentBinding, AgentCallRecord } from "./agent-states.ts";
 import type { StateDataRecord } from "./context.ts";
 import type { CleanupRecord, TransitionRecord } from "./exit-records.ts";
 import type { FormChangeKind } from "./forms.ts";
+import type { JobRecord } from "./job-records.ts";
 import type { OutputsBaseline } from "./outputs.ts";
 import type { Actor } from "./ports.ts";
 
@@ -35,6 +36,15 @@ export type EngineEvents = {
     state: string;
     visit: number;
     record: AgentCallRecord;
+  };
+  /**
+   * A job record of an instance was written (statewalker-root#696): started, running, or its
+   * outcome. The record is already durable in the run store; history commits it with the run.
+   */
+  "job.recorded": {
+    run: string;
+    instance: string;
+    record: JobRecord;
   };
   /**
    * A leaf's trigger was evaluated (statewalker-root#693), whatever it gave: a proposal goes to the

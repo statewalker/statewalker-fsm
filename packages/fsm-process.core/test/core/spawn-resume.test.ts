@@ -78,7 +78,7 @@ describe("resume of a run with children", () => {
       ],
     });
     files["Fan/handlers/actions/spread.ts"] =
-      `export async function Spread(ctx: any) {\n  void ctx.spawn("Child", { prefix: "r" }, "bad");\n}\n`;
+      `export async function Spread(ctx: any) {\n  ctx.spawn("bad", { process: "Child", parameters: { prefix: "r" }, item: "bad" });\n}\n`;
     files["Fan/triggers/spread.ts"] = [
       `export const Failed = { watch: [], observe: () => "failed" };`,
       `export const Wait = { watch: [], observe: () => undefined };`,

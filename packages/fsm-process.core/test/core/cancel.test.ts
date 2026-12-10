@@ -207,8 +207,8 @@ function fanLibrary(options: { childHandles?: boolean; concurrency?: number } = 
     }),
     "Fan/handlers/main/spread.ts": [
       `export async function Spread(ctx: any) {`,
-      `  await ctx.spawn("Child", {}, "a");`,
-      `  await ctx.spawn("Child", {}, "b");`,
+      `  ctx.spawn("a", { process: "Child", item: "a" });`,
+      `  ctx.spawn("b", { process: "Child", item: "b" });`,
       `}`,
       ``,
     ].join("\n"),

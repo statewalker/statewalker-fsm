@@ -12,6 +12,7 @@ import {
   type EngineLimits,
   type FileCeilings,
   importLoader,
+  type JobExecutor,
   manualClock,
   type RunStore,
   singleUserPolicy,
@@ -37,7 +38,11 @@ export type Setup = {
   /** The definition hash of each process, by name. */
   hashes: Map<string, string>;
   /** Another engine with its own history over the same run store, clock and bundles. */
-  another(): { engine: Engine; history: History; views?: StateViews };
+  another(overrides?: { jobs?: Record<string, JobExecutor> }): {
+    engine: Engine;
+    history: History;
+    views?: StateViews;
+  };
 };
 
 /** Builds `files`, and creates an engine over the host's run store with a manual clock. */
@@ -51,6 +56,8 @@ export async function setup(
     agents?: AgentStates;
     uploadCheck?: UploadCheck;
     fileCeilings?: FileCeilings;
+    /** The host's job executors, by kind. */
+    jobs?: Record<string, JobExecutor>;
   } = {},
 ): Promise<Setup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
@@ -60,7 +67,7 @@ export async function setup(
   const runStore = await host.runStore();
   const clock = manualClock(START);
   const loader = host.loader?.(byHash) ?? importLoader(async (hash) => byHash.get(hash));
-  const engines = (runStore: RunStore, clock: Clock) => {
+  const engines = (runStore: RunStore, clock: Clock, jobs = options.jobs) => {
     const history = createHistory(runStore, { vcs: webrunVcs({ reflog: false }) });
     const views = options.views ? createStateViews({ surfaces: requestSurfaces }) : undefined;
     const engine = createEngine({
@@ -73,13 +80,19 @@ export async function setup(
       ...(options.agents ? { agents: options.agents } : {}),
       ...(options.uploadCheck ? { uploadCheck: options.uploadCheck } : {}),
       ...(options.fileCeilings ? { fileCeilings: options.fileCeilings } : {}),
+      ...(jobs ? { jobs } : {}),
     });
     return { engine, history, ...(views ? { views } : {}) };
   };
   // Every engine of the scenario is checked in the replay-everything mode when the host asks.
-  const another = () => {
-    const made = engines(runStore, clock);
-    host.replay?.attach(made.engine, { runStore, clock, copyStore: host.runStore, engines });
+  const another = (overrides: { jobs?: Record<string, JobExecutor> } = {}) => {
+    const made = engines(runStore, clock, overrides.jobs ?? options.jobs);
+    host.replay?.attach(made.engine, {
+      runStore,
+      clock,
+      copyStore: host.runStore,
+      engines: (store, at) => engines(store, at, overrides.jobs ?? options.jobs),
+    });
     return made;
   };
   return { ...another(), clock, runStore, hashes, another };

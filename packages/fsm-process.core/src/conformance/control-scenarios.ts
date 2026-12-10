@@ -209,7 +209,7 @@ export const controlScenarios: Scenario[] = [
             ],
           },
           {
-            "handlers/main/spawn.ts": `export async function Spawn(ctx: any) {\n  await ctx.spawn("Kid");\n}\n`,
+            "handlers/main/spawn.ts": `export async function Spawn(ctx: any) {\n  ctx.spawn("kid", { process: "Kid" });\n}\n`,
             "triggers/spawn.ts": `import { observe } from "@statewalker/fsm-process.core/triggers";\nexport const Spawn = observe({ watch: [] }, () => ({ event: "next", assign: { spawned: true } }));\n`,
             "triggers/last.ts": proposes("Last", "fin"),
           },

@@ -186,8 +186,8 @@ function fanLibrary() {
     "Fan/triggers/spread.ts": `export const Spread = { watch: [], observe: () => undefined };\n`,
     "Fan/handlers/main/spread.ts": [
       `export async function Spread(ctx: any) {`,
-      `  await ctx.spawn("Child", {}, "a");`,
-      `  await ctx.spawn("Child", {}, "b");`,
+      `  ctx.spawn("a", { process: "Child", item: "a" });`,
+      `  ctx.spawn("b", { process: "Child", item: "b" });`,
       `}`,
       ``,
     ].join("\n"),
@@ -471,6 +471,7 @@ export const timerScenarios: Scenario[] = [
   },
   {
     name: "cancel: children are cancelled first; terminate ends them all at once",
+    replay: true,
     async run(host) {
       for (const how of ["cancel", "terminate"] as const) {
         const s = await setup(host, fanLibrary());

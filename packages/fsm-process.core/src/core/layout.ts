@@ -6,6 +6,7 @@
 //       log/<first stamp>.jsonl        log chunks
 //       snapshot.json                  the instance at the run's last checkpoint (commit, in git)
 //       data/                          its own files
+//       jobs/<key>.json                one record per recorded job (job-records.ts)
 //     shared/                          the run's shared data
 //   /index/runs/<run>.json             the run index: one small file per run
 //
@@ -106,6 +107,24 @@ export const dataPath = (instance: string, path: string) =>
 export const inputsFolder = (run: string, instance: string, request: string) =>
   `${runFolder(run)}/${instancePath(instance)}/${INPUTS}/${request}`;
 
+/** The area of an instance folder holding its job records. */
+const JOBS = "jobs";
+
+/** An instance's job records, in the run store. */
+export const jobsFolder = (run: string, instance: string) =>
+  `${runFolder(run)}/${instancePath(instance)}/${JOBS}`;
+
+/** The name of a job's record in its instance's jobs folder. */
+export const jobFileName = (key: string) => `${key}.json`;
+
+/** The job key of a record's file name; undefined when it is not one. */
+export const jobKeyOfFile = (name: string): string | undefined =>
+  name.endsWith(".json") ? name.slice(0, -".json".length) : undefined;
+
+/** A job's record, relative to its run folder. */
+export const jobPath = (instance: string, key: string) =>
+  `${instancePath(instance)}/${JOBS}/${jobFileName(key)}`;
+
 /** The run's shared data, relative to its run folder. */
 export const SHARED = "shared";
 
@@ -132,6 +151,7 @@ export type RunPath =
   | { kind: "log"; instance: string; name: string }
   | { kind: "data"; instance: string; path: string }
   | { kind: "inputs"; instance: string; path: string }
+  | { kind: "job"; instance: string; key: string }
   | { kind: "shared"; path: string };
 
 /** What a path relative to a run folder is; undefined when it is none of the layout's files. */
@@ -146,6 +166,10 @@ export function parseRunPath(path: string): RunPath | undefined {
   if (area === LOG && file.length === 1) return { kind: "log", instance, name: file[0] };
   if (area === DATA) return { kind: "data", instance, path: file.join("/") };
   if (area === INPUTS) return { kind: "inputs", instance, path: file.join("/") };
+  if (area === JOBS && file.length === 1) {
+    const key = jobKeyOfFile(file[0]);
+    if (key) return { kind: "job", instance, key };
+  }
   return undefined;
 }
 

@@ -1,0 +1,395 @@
+// An instance's recorded jobs (statewalker-root#696, decisions 7–9 of #687): the table process code
+// reads (`job`, `get`: synchronous, never awaiting an effect) and the runner that starts each job
+// once, records its outcome, and reports the change (the engine evaluates the triggers then).
+//
+// - `job(key, request)` is idempotent: the same key and input give back the same job, started
+//   once. A different input under the same key supersedes it: the new generation starts once,
+//   the old one is aborted and its late outcome dropped.
+// - Write-ahead: the `started` record is stored before the effect begins. A record found started
+//   on load was interrupted, and its recovery policy decides (job-records.ts).
+// - An executor returns the outcome, or DEFERRED: the outcome comes later through `complete` (a
+//   child's end, a runner elsewhere posting it back).
+// - The end of the visit that requested a job cancels it while it is pending: its executor is
+//   aborted and a late outcome is dropped. A later visit requesting it again starts it again.
+import {
+  type JobRecord,
+  type JobRequest,
+  type JobStore,
+  jobDigest,
+  jobStore,
+  newJobRecord,
+} from "./job-records.ts";
+import type { RunFiles } from "./ports.ts";
+
+/** What process code sees of a job. */
+export type JobView = {
+  /** `blocked`: interrupted, waiting for a person's decision (policy `ask`). */
+  status: "pending" | "done" | "failed" | "blocked" | "cancelled";
+  outcome?: unknown;
+  error?: string;
+};
+
+/** An executor's result when the outcome arrives later, through {@link Jobs.complete}. */
+export const DEFERRED: unique symbol = Symbol("deferred");
+
+export type JobExecutorContext = {
+  /** Aborted when the job is cancelled or superseded, or its table is dropped. */
+  signal: AbortSignal;
+  /**
+   * Records what the effect created before it goes on (a child's id): the record turns `running`
+   * with it, durably, before this resolves. A retry finds it in `record.handle`.
+   */
+  started(handle: unknown): Promise<void>;
+};
+
+export type ProbeResult =
+  | { happened: false }
+  | { happened: true; outcome: unknown }
+  | { happened: true; pending: true };
+
+/** Runs the jobs of one kind: the host's port. */
+export type JobExecutor = {
+  /**
+   * Its `run` only hands the job over (it creates a child, enqueues the job elsewhere) and
+   * resolves DEFERRED soon: until then the job counts as starting, and the instance is not
+   * waiting. Otherwise a job is starting only until its `started` record is stored, and an
+   * effect running in-host is something the instance waits for, like a person.
+   */
+  handsOver?: boolean;
+  run(record: JobRecord, ctx: JobExecutorContext): Promise<unknown | typeof DEFERRED>;
+  /**
+   * Called when a started job stops before its `run` was called (cancelled or superseded during
+   * its write-ahead): what the executor set aside for it can go.
+   */
+  dropped?(record: JobRecord): void;
+  /** Whether an interrupted job's effect happened (policy `probe`, and `running` records). */
+  probe?(record: JobRecord): Promise<ProbeResult>;
+};
+
+export type JobsOptions = {
+  files: RunFiles;
+  run: string;
+  instance: string;
+  executors: Record<string, JobExecutor>;
+  now(): number;
+  /** Called after a job's record changed what its view shows (an outcome, a cancel). */
+  onChange?(key: string): void;
+  /** Called (awaited) after each write of a record. */
+  onRecord?(record: JobRecord): Promise<void> | void;
+};
+
+const view = (r: JobRecord): JobView => {
+  switch (r.status) {
+    case "done":
+      return { status: "done", outcome: r.outcome };
+    case "failed":
+      return { status: "failed", ...(r.error ? { error: r.error } : {}) };
+    case "interrupted":
+      return { status: "blocked", ...(r.error ? { error: r.error } : {}) };
+    case "cancelled":
+      return { status: "cancelled" };
+    default:
+      return { status: "pending" };
+  }
+};
+
+const ended = (r: JobRecord) =>
+  r.status === "done" || r.status === "failed" || r.status === "cancelled";
+
+const message = (error: unknown) => String((error as Error)?.message ?? error);
+
+export class Jobs {
+  private readonly records = new Map<string, JobRecord>();
+  private readonly inFlight = new Map<string, Promise<void>>();
+  private readonly controllers = new Map<JobRecord, AbortController>();
+  private readonly store: JobStore;
+  /** The writes of records, one after another. */
+  private writing: Promise<void> = Promise.resolve();
+  private abandoned = false;
+  /** Jobs being started: see {@link JobExecutor.handsOver}. */
+  private startingCount = 0;
+
+  private constructor(private readonly options: JobsOptions) {
+    this.store = jobStore(options.files, options.run, options.instance);
+  }
+
+  /**
+   * Loads an instance's jobs and recovers the interrupted ones by their policy. Every record is
+   * read here: `job` and `get` are synchronous after it.
+   */
+  static async load(options: JobsOptions): Promise<Jobs> {
+    const jobs = new Jobs(options);
+    for (const r of await jobs.store.list()) jobs.records.set(r.key, r);
+    for (const r of [...jobs.records.values()]) {
+      if (r.status === "started") await jobs.recover(r);
+      // A deferred outcome may have come while no host was loaded: look again.
+      else if (r.status === "running") await jobs.reprobe(r);
+    }
+    return jobs;
+  }
+
+  /** Requests a job: started once per key and input; never awaits its effect. */
+  job(key: string, request: JobRequest, by: { state: string; visit: number }): JobView {
+    const current = this.records.get(key);
+    const digest = jobDigest(request);
+    if (current && current.digest === digest) {
+      if (current.status !== "cancelled") return view(current);
+      // Cancelled with its visit: a later request starts it again, afresh (a spawn gets a new
+      // child, not the cancelled one).
+      current.by = { ...by };
+      delete current.error;
+      delete current.outcome;
+      delete current.handle;
+      this.launch(current);
+      return view(current);
+    }
+    if (current) this.abort(current, "superseded");
+    const record = newJobRecord(key, request, by, this.options, current);
+    this.records.set(key, record);
+    this.launch(record);
+    return view(record);
+  }
+
+  /** Whether `key` holds a job of this request (not cancelled): asking for it starts nothing. */
+  has(key: string, request: Pick<JobRequest, "kind" | "input">): boolean {
+    const r = this.records.get(key);
+    return !!r && r.status !== "cancelled" && r.digest === jobDigest(request);
+  }
+
+  get(key: string): JobView | undefined {
+    const r = this.records.get(key);
+    return r ? view(r) : undefined;
+  }
+
+  /** The keys of the jobs. */
+  keys(): string[] {
+    return [...this.records.keys()].sort();
+  }
+
+  /** The key and generation of the job of `kind` whose recorded handle is `handle`. */
+  byHandle(kind: string, handle: unknown): { key: string; digest: string } | undefined {
+    for (const r of this.records.values()) {
+      if (r.kind === kind && r.handle === handle) return { key: r.key, digest: r.digest };
+    }
+    return undefined;
+  }
+
+  /** The recorded handles of the jobs of `kind`. */
+  handles(kind: string): unknown[] {
+    return [...this.records.values()]
+      .filter((r) => r.kind === kind && r.handle !== undefined)
+      .map((r) => r.handle);
+  }
+
+  /** A copy of the stored record (for views, executors and tests). */
+  record(key: string): JobRecord | undefined {
+    const r = this.records.get(key);
+    return r ? structuredClone(r) : undefined;
+  }
+
+  /** Copies of every record. */
+  list(): JobRecord[] {
+    return this.keys().map((k) => structuredClone(this.records.get(k) as JobRecord));
+  }
+
+  /**
+   * Delivers a deferred outcome (or a failure). Dropped when the job's generation was superseded
+   * (`digest` differs), it was cancelled, or its outcome is already recorded: deliveries are
+   * idempotent. True when it was recorded.
+   */
+  async complete(
+    key: string,
+    digest: string,
+    result: { outcome: unknown } | { error: string },
+  ): Promise<boolean> {
+    const r = this.records.get(key);
+    if (!r || r.digest !== digest || ended(r) || this.abandoned) return false;
+    const attempt = r.attempts[r.attempts.length - 1];
+    if (attempt) attempt.endedAt = this.options.now();
+    if ("error" in result) {
+      r.status = "failed";
+      r.error = result.error;
+      if (attempt) attempt.error = result.error;
+    } else {
+      r.status = "done";
+      r.outcome = structuredClone(result.outcome);
+    }
+    this.controllers.delete(r);
+    await this.write(r);
+    this.options.onChange?.(key);
+    return true;
+  }
+
+  /** A person's decision on an interrupted job (policy `ask`). */
+  async decide(key: string, decision: "retry" | "fail"): Promise<void> {
+    const r = this.records.get(key);
+    if (r?.status !== "interrupted") return;
+    if (decision === "retry") {
+      delete r.error;
+      this.launch(r);
+      return;
+    }
+    r.status = "failed";
+    await this.write(r);
+    this.options.onChange?.(key);
+  }
+
+  /** Cancels the pending jobs a visit requested: their executors are aborted. */
+  async cancelVisit(state: string, visit: number): Promise<void> {
+    for (const r of this.records.values()) {
+      if (r.by.state !== state || r.by.visit !== visit || ended(r)) continue;
+      this.abort(r, "cancelled");
+      const attempt = r.attempts[r.attempts.length - 1];
+      if (attempt && attempt.endedAt === undefined) {
+        attempt.endedAt = this.options.now();
+        attempt.error = "cancelled";
+      }
+      r.status = "cancelled";
+      await this.write(r);
+      this.options.onChange?.(r.key);
+    }
+  }
+
+  /** The number of jobs being started: the instance is not resting while any is. */
+  get starting(): number {
+    return this.startingCount;
+  }
+
+  /** Resolves when no effect this table started is still being started or awaited in-host. */
+  async idle(): Promise<void> {
+    while (this.inFlight.size) await Promise.all([...this.inFlight.values()]);
+    await this.writing;
+  }
+
+  /** Drops the table: in-host effects are aborted, nothing more is recorded (a crash, a stop). */
+  abandon(): void {
+    this.abandoned = true;
+    for (const [r] of this.controllers) this.abort(r, "abandoned");
+  }
+
+  private abort(r: JobRecord, why: string) {
+    const controller = this.controllers.get(r);
+    this.controllers.delete(r);
+    controller?.abort(new Error(why));
+  }
+
+  /**
+   * Stores a copy of the record. Writes run one after another, in the order they were asked
+   * for, so effects begin in the order the jobs were requested.
+   */
+  private write(r: JobRecord): Promise<void> {
+    if (this.abandoned) return Promise.resolve();
+    const copy = structuredClone(r);
+    const next = this.writing.then(async () => {
+      if (this.abandoned) return;
+      await this.store.write(copy);
+      await this.options.onRecord?.(copy);
+    });
+    this.writing = next.catch(() => {});
+    return next;
+  }
+
+  private launch(record: JobRecord) {
+    const key = record.key;
+    this.startingCount++;
+    let counted = true;
+    const done = () => {
+      if (counted) this.startingCount--;
+      counted = false;
+    };
+    const run = this.start(record, done)
+      .finally(done)
+      .catch(() => {})
+      .finally(() => {
+        if (this.inFlight.get(key) === run) this.inFlight.delete(key);
+      });
+    this.inFlight.set(key, run);
+  }
+
+  private async start(r: JobRecord, startedUp: () => void): Promise<void> {
+    if (this.abandoned) return;
+    const executor = this.options.executors[r.kind];
+    const controller = new AbortController();
+    this.controllers.set(r, controller);
+    const signal = controller.signal;
+    r.status = r.handle === undefined ? "started" : "running";
+    r.attempts.push({ startedAt: this.options.now() });
+    if (!executor) {
+      await this.complete(r.key, r.digest, { error: `no executor for job kind "${r.kind}"` });
+      return;
+    }
+    // Write-ahead: the record says `started` before the effect can happen.
+    await this.write(r);
+    if (!executor.handsOver) startedUp();
+    if (signal.aborted || this.abandoned) {
+      executor.dropped?.(structuredClone(r));
+      return;
+    }
+    let result: unknown;
+    try {
+      result = await executor.run(structuredClone(r), {
+        signal,
+        started: async (handle) => {
+          if (signal.aborted || this.abandoned) throw new Error("the job was stopped");
+          r.handle = structuredClone(handle);
+          r.status = "running";
+          await this.write(r);
+        },
+      });
+    } catch (error) {
+      if (signal.aborted || this.abandoned) return; // nothing recorded: stopped first
+      await this.complete(r.key, r.digest, { error: message(error) });
+      return;
+    }
+    if (signal.aborted || this.abandoned || result === DEFERRED) return;
+    await this.complete(r.key, r.digest, { outcome: result });
+  }
+
+  /** A `running` record on load: whether its effect ended while no host was loaded. */
+  private async reprobe(r: JobRecord) {
+    const probe = await this.options.executors[r.kind]?.probe?.(structuredClone(r));
+    if (!probe) return;
+    // Its handle was recorded, but the effect never happened: start it again (same handle).
+    if (!probe.happened) this.launch(r);
+    else if ("outcome" in probe) await this.complete(r.key, r.digest, { outcome: probe.outcome });
+  }
+
+  private async recover(r: JobRecord) {
+    const last = r.attempts[r.attempts.length - 1];
+    if (last) {
+      last.endedAt = this.options.now();
+      last.error = "interrupted";
+    }
+    const interrupted = `interrupted: the host stopped during attempt ${r.attempts.length}`;
+    switch (r.recovery) {
+      case "retry":
+        this.launch(r);
+        return;
+      case "probe": {
+        const probe = await this.options.executors[r.kind]?.probe?.(structuredClone(r));
+        if (!probe?.happened) {
+          this.launch(r);
+          return;
+        }
+        if ("pending" in probe) {
+          r.status = "running";
+          await this.write(r);
+          return;
+        }
+        r.status = "done";
+        r.outcome = probe.outcome;
+        await this.write(r);
+        return;
+      }
+      case "ask":
+        r.status = "interrupted";
+        r.error = interrupted;
+        await this.write(r);
+        return;
+      default:
+        r.status = "failed";
+        r.error = interrupted;
+        await this.write(r);
+    }
+  }
+}

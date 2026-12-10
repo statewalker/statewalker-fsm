@@ -1,0 +1,200 @@
+// The job-record format (statewalker-root#696, decisions 7–12 of #687): its types, its versioned
+// codec, the digest that identifies a job under its key, and the reader/writer of one instance's
+// records. The one owner of the format: no other code parses or builds a job record, and paths
+// come from layout.ts.
+//
+//   /runs/<run>/instances/<instance>/jobs/<key>.json     one record per job key
+//
+// A record is written ahead: `started` before the effect begins, then its outcome. A record found
+// `started` (or `running`) on load was interrupted; its recovery policy decides (jobs.ts).
+import { jobFileName, jobKeyOfFile, jobsFolder } from "./layout.ts";
+import type { RunFiles } from "./ports.ts";
+import { Sha256 } from "./sha256.ts";
+
+export const JOB_RECORD_VERSION = 1;
+
+/**
+ * What happens to a job found started with no outcome (the host died mid-call):
+ * - `retry`: start it again (the effect is idempotent, or deduplicated by its dedupe key);
+ * - `probe`: ask the executor whether the effect happened (a child exists);
+ * - `fail`: it ends `failed`, never repeated;
+ * - `ask`: it is blocked until a person decides (`retry` or `fail`).
+ */
+export type RecoveryPolicy = "retry" | "probe" | "fail" | "ask";
+
+/** A job's request: data only. */
+export type JobRequest = {
+  kind: string;
+  input: Record<string, unknown>;
+  /** The effect may run twice with the same result. Default: false. */
+  idempotent?: boolean;
+  /** The executor sends a dedupe key (an `Idempotency-Key`), stable across retries. */
+  dedupe?: boolean;
+  /** Overrides the policy `idempotent` and `dedupe` imply (`retry`; `fail` otherwise). */
+  recovery?: RecoveryPolicy;
+};
+
+/**
+ * `started`: the effect may be under way; `running`: the effect recorded its handle (a child's
+ * id) and goes on; `done` / `failed`: its outcome is recorded; `interrupted`: found started after a
+ * crash, waiting for a person (policy `ask`); `cancelled`: its visit ended first.
+ */
+export type JobStatus = "started" | "running" | "done" | "failed" | "interrupted" | "cancelled";
+
+export type JobAttempt = { startedAt: number; endedAt?: number; error?: string };
+
+/** One job, as stored (version 1). */
+export type JobRecord = {
+  version: 1;
+  key: string;
+  kind: string;
+  input: Record<string, unknown>;
+  /** `sha256:<hex>` of the canonical kind and input: the job's identity under its key. */
+  digest: string;
+  recovery: RecoveryPolicy;
+  /** Sent by the executor to the remote side; stable across retries. */
+  dedupeKey?: string;
+  /** The visit that requested this generation. */
+  by: { state: string; visit: number };
+  status: JobStatus;
+  attempts: JobAttempt[];
+  /** What the executor recorded once the effect started (a child's instance id). */
+  handle?: unknown;
+  outcome?: unknown;
+  error?: string;
+  /** The digests of earlier generations under this key (a new input superseded them). */
+  superseded?: string[];
+};
+
+const KEY = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+
+/** Throws unless `key` is a job key: a plain name, usable as a file name. */
+export function checkJobKey(key: string): void {
+  if (typeof key !== "string" || !KEY.test(key) || key.includes("..")) {
+    throw new Error(`"${key}" is not a job key`);
+  }
+}
+
+/** The policy a request implies when it names none. */
+export function recoveryOf(request: JobRequest): RecoveryPolicy {
+  if (request.recovery) return request.recovery;
+  return request.idempotent || request.dedupe ? "retry" : "fail";
+}
+
+/** JSON with sorted keys: the digest does not depend on key order. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((v) => canonical(v ?? null)).join(",")}]`;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+/** A request's digest: its identity under its key. */
+export function jobDigest(request: Pick<JobRequest, "kind" | "input">): string {
+  const text = canonical({ kind: request.kind, input: request.input });
+  return `sha256:${new Sha256().update(new TextEncoder().encode(text)).hex()}`;
+}
+
+/** Decodes a stored record; throws on an unknown version or a malformed one. */
+export function decodeJobRecord(text: string): JobRecord {
+  const value = JSON.parse(text) as Partial<JobRecord> | null;
+  if (value?.version !== JOB_RECORD_VERSION) {
+    throw new Error(`job record version ${String(value?.version)} is not supported`);
+  }
+  if (
+    typeof value.key !== "string" ||
+    typeof value.kind !== "string" ||
+    typeof value.digest !== "string" ||
+    typeof value.status !== "string" ||
+    !Array.isArray(value.attempts)
+  ) {
+    throw new Error("malformed job record");
+  }
+  return value as JobRecord;
+}
+
+export function encodeJobRecord(record: JobRecord): string {
+  return `${JSON.stringify(record, null, 2)}\n`;
+}
+
+/** A new record for a request, not stored yet. */
+export function newJobRecord(
+  key: string,
+  request: JobRequest,
+  by: { state: string; visit: number },
+  scope: { run: string; instance: string },
+  previous?: JobRecord,
+): JobRecord {
+  checkJobKey(key);
+  const digest = jobDigest(request);
+  return {
+    version: JOB_RECORD_VERSION,
+    key,
+    kind: request.kind,
+    input: structuredClone(request.input),
+    digest,
+    recovery: recoveryOf(request),
+    ...(request.dedupe
+      ? { dedupeKey: `${scope.run}/${scope.instance}/${key}/${digest.slice(7, 23)}` }
+      : {}),
+    by: { ...by },
+    status: "started",
+    attempts: [],
+    ...(previous && previous.digest !== digest
+      ? { superseded: [...(previous.superseded ?? []), previous.digest] }
+      : previous?.superseded
+        ? { superseded: [...previous.superseded] }
+        : {}),
+  };
+}
+
+/** The reader and writer of one instance's job records. */
+export type JobStore = {
+  readonly run: string;
+  readonly instance: string;
+  read(key: string): Promise<JobRecord | undefined>;
+  write(record: JobRecord): Promise<void>;
+  /** Every record, by key order. */
+  list(): Promise<JobRecord[]>;
+  /** Removes a record (an alternative that drops a job); true when there was one. */
+  remove(key: string): Promise<boolean>;
+};
+
+export function jobStore(files: RunFiles, run: string, instance: string): JobStore {
+  const folder = jobsFolder(run, instance);
+  const path = (key: string) => {
+    checkJobKey(key);
+    return `${folder}/${jobFileName(key)}`;
+  };
+  const readText = async (p: string) => {
+    const decoder = new TextDecoder();
+    let text = "";
+    for await (const bytes of files.read(p)) text += decoder.decode(bytes, { stream: true });
+    return text + decoder.decode();
+  };
+  return {
+    run,
+    instance,
+    async read(key) {
+      const p = path(key);
+      return (await files.exists(p)) ? decodeJobRecord(await readText(p)) : undefined;
+    },
+    async write(record) {
+      await files.write(path(record.key), [new TextEncoder().encode(encodeJobRecord(record))]);
+    },
+    async list() {
+      if (!(await files.exists(folder))) return [];
+      const out: JobRecord[] = [];
+      for await (const entry of files.list(folder)) {
+        if (entry.kind !== "file" || !jobKeyOfFile(entry.name)) continue;
+        out.push(decodeJobRecord(await readText(`${folder}/${entry.name}`)));
+      }
+      return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    },
+    remove: (key) => files.remove(path(key)),
+  };
+}
