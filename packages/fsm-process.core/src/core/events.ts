@@ -35,6 +35,8 @@ export type EngineEvents = {
     status: "completed" | "failed";
     event: string;
   };
+  /** A file of an instance's own data was written (`content`) or removed (`null`). */
+  "data.written": { run: string; instance: string; path: string; content: string | null };
   /** A proposal was dropped: its visit had ended, or the instance had. */
   "proposal.dropped": { run: string; instance: string; event: string; reason: string };
   /** A line a state handler or trigger logged. */

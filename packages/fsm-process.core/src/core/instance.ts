@@ -55,6 +55,8 @@ export type InstanceOptions = {
   /** Called for each commit, awaited before the next one. */
   onStep(step: CommittedStep): Promise<void>;
   onEnd(end: InstanceEnd): Promise<void>;
+  /** Called after each write (`content`) or removal (`null`) of the instance's files. */
+  onWrite(path: string, content: string | null): Promise<void>;
 };
 
 type Visit = {
@@ -80,8 +82,15 @@ function dataPath(path: string): string {
   return path;
 }
 
-/** The instance's own files: its data folder in the run store (see layout.ts). */
-function instanceFiles(files: RunFiles, base: string): StateFiles {
+/**
+ * The instance's own files: its data folder in the run store (see layout.ts). Each write and
+ * removal is reported (awaited) once it is done.
+ */
+function instanceFiles(
+  files: RunFiles,
+  base: string,
+  onWrite: (path: string, content: string | null) => Promise<void>,
+): StateFiles {
   const full = (path: string) => `${base}/${dataPath(path)}`;
   return {
     async read(path) {
@@ -91,9 +100,16 @@ function instanceFiles(files: RunFiles, base: string): StateFiles {
       for await (const bytes of files.read(target)) text += decoder.decode(bytes, { stream: true });
       return text + decoder.decode();
     },
-    write: (path, content) => files.write(full(path), [encoder.encode(content)]),
+    async write(path, content) {
+      await files.write(full(path), [encoder.encode(content)]);
+      await onWrite(path, content);
+    },
     exists: (path) => files.exists(full(path)),
-    remove: (path) => files.remove(full(path)),
+    async remove(path) {
+      const removed = await files.remove(full(path));
+      if (removed) await onWrite(path, null);
+      return removed;
+    },
   };
 }
 
@@ -136,7 +152,7 @@ export class Instance {
   constructor(options: InstanceOptions) {
     this.options = options;
     this.id = options.id;
-    this.files = instanceFiles(options.files, dataFolder(options.run, options.id));
+    this.files = instanceFiles(options.files, dataFolder(options.run, options.id), options.onWrite);
     const chart = options.process.bundle.chart;
     this.fsm = new FsmProcess(chart);
     this.fsm.onStateCreate((state) => {

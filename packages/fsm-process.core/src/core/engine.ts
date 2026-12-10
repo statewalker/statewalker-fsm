@@ -89,6 +89,8 @@ export type Engine = {
   readonly ports: Ports;
   readonly bus: EventBus<EngineEvents>;
   start(options: StartOptions): Promise<RunHandle>;
+  /** The snapshot of a run this engine advances; undefined once it ended, or for another run. */
+  snapshot(run: string): InstanceSnapshot[] | undefined;
   /** Continues a run from its snapshot (a run another engine advanced, then stopped). */
   resume(options: ResumeOptions): Promise<RunHandle>;
 };
@@ -101,6 +103,8 @@ export function createEngine(options: EngineOptions): Engine {
   const { runStore, clock, loader, policy } = options;
   const ports: Ports = { runStore, clock, loader, policy };
   const bus = new EventBus<EngineEvents>();
+  /** The runs this engine advances, until they end: their snapshots. */
+  const live = new Map<string, () => InstanceSnapshot[]>();
 
   type Launch = {
     run: string;
@@ -150,9 +154,16 @@ export function createEngine(options: EngineOptions): Engine {
         bus.emit("step", { run, instance: "root", step: ++step, ...committed }),
       onEnd: async (end) => {
         await bus.emit("instance.ended", { run, instance: "root", ...end });
+        live.delete(run);
         settle?.resolve(end);
       },
+      onWrite: (path, content) =>
+        bus.emit("data.written", { run, instance: "root", path, content }),
     });
+    const snapshot = (): InstanceSnapshot[] => [
+      { instance: "root", process: name, hash: options.hash, step, ...instance.state() },
+    ];
+    live.set(run, snapshot);
     if (options.resume) {
       await instance.resume(options.resume);
     } else {
@@ -170,9 +181,7 @@ export function createEngine(options: EngineOptions): Engine {
       id: run,
       owner: options.owner,
       activePath: () => instance.activePath(),
-      snapshot: () => [
-        { instance: "root", process: name, hash: options.hash, step, ...instance.state() },
-      ],
+      snapshot,
       finished,
       control: {
         get isHeld() {
@@ -220,7 +229,13 @@ export function createEngine(options: EngineOptions): Engine {
     });
   }
 
-  const engine: Engine = { ports, bus, start, resume };
+  const engine: Engine = {
+    ports,
+    bus,
+    start,
+    resume,
+    snapshot: (run) => live.get(run)?.(),
+  };
   for (const extension of options.extensions ?? []) extension(engine);
   return engine;
 }

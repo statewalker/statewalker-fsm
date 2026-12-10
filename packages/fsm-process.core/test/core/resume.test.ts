@@ -68,3 +68,51 @@ describe("snapshots and resume", () => {
     ).rejects.toThrow(/ended/);
   });
 });
+
+describe("data writes and live snapshots", () => {
+  it("reports each write and removal of an instance's files on the bus", async () => {
+    const files = library(
+      [{ key: "A", outputs: { files: [{ path: "a.txt" }] }, events: { done: "Done." } }],
+      [
+        ["", "*", "A"],
+        ["A", "done", ""],
+      ],
+      {
+        "triggers/a.ts": [
+          `export async function A(ctx: any) {`,
+          `  await ctx.files.write("tmp.txt", "x");`,
+          `  await ctx.files.remove("tmp.txt");`,
+          `  await ctx.files.write("a.txt", "A");`,
+          `  return "done";`,
+          `}`,
+          ``,
+        ].join("\n"),
+      },
+    );
+    const { engine, hash } = await engineFor(files);
+    const writes: unknown[] = [];
+    engine.bus.on("data.written", (w) => {
+      writes.push(w);
+    });
+    const run = await engine.start({ process: hash, actor: user, runId: "r1" });
+    await run.finished;
+    expect(writes).toEqual([
+      { run: "r1", instance: "root", path: "tmp.txt", content: "x" },
+      { run: "r1", instance: "root", path: "tmp.txt", content: null },
+      { run: "r1", instance: "root", path: "a.txt", content: "A" },
+    ]);
+  });
+
+  it("gives the snapshot of a live run by its id, until it ends", async () => {
+    const { engine, hash, steps } = await engineFor(loopLibrary());
+    let atStep: unknown;
+    engine.bus.on("step", (s) => {
+      if (s.step === 1) atStep = engine.snapshot("r1")?.[0].machine.path;
+    });
+    const run = await engine.start({ process: hash, actor: user, runId: "r1" });
+    await run.finished;
+    expect(steps.length).toBe(3);
+    expect(atStep).toEqual(["P", "Loop"]);
+    expect(engine.snapshot("r1")).toBeUndefined();
+  });
+});
