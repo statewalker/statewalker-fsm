@@ -24,7 +24,12 @@ import { engineFor, library, T0, until, user } from "../helpers.ts";
 function workLibrary() {
   return library(
     [
-      { key: "Work", events: { again: "Once more.", next: "Enough." } },
+      {
+        key: "Work",
+        events: { again: "Once more.", next: "Enough." },
+        // Not checked (required: false): no outputs baseline enters the history.
+        outputs: { variables: [{ name: "count", required: false }] },
+      },
       { key: "Check", events: { ok: "Fine.", odd: "Odd." } },
       { key: "Odd", events: { done: "Done." } },
     ],
@@ -37,7 +42,7 @@ function workLibrary() {
       ["Odd", "done", ""],
     ],
     {
-      "triggers/work.ts": [
+      "handlers/main/work.ts": [
         `export async function Work(ctx: any) {`,
         `  ctx.variables.count = ctx.visit;`,
         `  ctx.variables.random = Math.random();`,
@@ -45,14 +50,13 @@ function workLibrary() {
         `  if (ctx.visit === 4) await ctx.files.remove("out.txt");`,
         `  ctx.variables.at = ctx.now();`,
         `  if (ctx.visit === 2) delete ctx.variables.random;`,
-        `  return ctx.visit < 5 ? "again" : "next";`,
         `}`,
-        `export function Check(ctx: any) {`,
-        `  return ctx.variables.count % 2 ? "odd" : "ok";`,
-        `}`,
-        `export function Odd() {`,
-        `  return "done";`,
-        `}`,
+        ``,
+      ].join("\n"),
+      "triggers/work.ts": [
+        `export const Work = { watch: [], observe: (d: any) => (d.get("state:visit") < 5 ? "again" : "next") };`,
+        `export const Check = { watch: ["var:count"], observe: (d: any) => (d.get("var:count") % 2 ? "odd" : "ok") };`,
+        `export const Odd = { watch: [], observe: () => "done" };`,
         ``,
       ].join("\n"),
     },

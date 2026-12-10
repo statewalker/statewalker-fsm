@@ -132,6 +132,9 @@ stored bytes on their own and are not read.
 | Format | Owner | Functions |
 |---|---|---|
 | Run repository layout | `core/layout.ts` | `RUNS_ROOT`, `runFolder`, `runFilePath`, `runRelativePath`, `parseRunPath`, `RUN_RECORD`, `snapshotPath`, `instancesFolder`, `logFolder`, `chunkName`, `chunkStamp`, `chunkPath`, `chunkFile`, `dataFile`, `inputsFile`, `instanceFilePath`, `dataPath`, `dataFolder`, `inputsFolder`, `sharedPath`, `sharedFolder`, `RUN_INDEX`, `runIndexPath`, `runOfIndexFile`, `isRunId`, `isInstancePath` |
+| Data keys | `definitions/data-keys.ts`, `definitions/trigger-api.ts` | what a trigger watches and reads (`var:`, `file:/`, `shared:/`, `form:`, `child:`, `state:`, `clock`, folder and kind patterns) and the one matching rule: `parseKey`, `kindOf`, `dataKey`, `folderPattern`, `isDataKey`, `isWatch`, `affects`, `covers`, `listCovered`, `KEY_RULES` |
+| Trigger declarations and the trigger helpers module | `definitions/trigger-api.ts` | `observe`, `subscribe`, `watchFolder`, `isTriggerDecl`, `evaluateTrigger`; `@statewalker/fsm-process.core/triggers` as the bundler serves it: `TRIGGERS_MODULE`, `triggersModuleSource`, `triggerRuntimeSource` |
+| Trigger records | `core/trigger-records.ts` | an instance snapshot's and a history entry's `triggers`: `newRecord`, `copyRecord`, `storedRecords`, `readRecords`, `recordsKey` |
 | Run records | `history/run-files.ts` | `run.json`, `snapshot.json`, run index entries: `readRunRecord`/`writeRunRecord`, `decodeRunRecord`, `decodeSnapshot`/`writeSnapshot`, `readIndexEntry`/`writeIndexEntry`/`listIndexedRuns`, `indexEntryOf`, `isHistoryPath` |
 | Run commit message | `history/run-files.ts` | `commitMessage`, `commitStamp` |
 | Log chunks | `history/log.ts` | `HistoryLog`, `listChunks`, `cutChunk` |
@@ -155,7 +158,7 @@ A library holds one folder per process, `<Name>/`:
 |---|---|
 | `process.json` | the manifest: `name` (the folder's), integer `version`, `description`, `parameters` (a JSON Schema of `type: "object"`), optional `bundleFormat` and lower `limits` |
 | `process.fsm.json` | the chart: states with `transitions`, `states`, `events`, `inputs`, `outputs`, `spawns`, `asks`, `after`, `at`, `timeout` |
-| `triggers/*.ts` | one trigger per leaf, an export named after the state |
+| `triggers/*.ts` | one trigger per leaf, a declaration (`observe`, `subscribe`) exported under the state's name |
 | `handlers/<layer>/*.ts` | state handlers by layer, exports named after states |
 | `scripted/*.ts` | scripted stand-ins, exports named after states |
 | `prompts/<State>.md`, `prompts/_*.md` | prompts of states, and shared ones |
@@ -212,7 +215,7 @@ const bundle = await loadBundle(bundleFiles(bundles[0]), { hash: bundles[0].mani
 |---|---|
 | `fsm/<id>` | the 25 rules of `@statewalker/fsm-validator` |
 | F1, F2 | the manifest and the chart are well formed |
-| P1–P7 | every leaf has a trigger; only declared events are proposed; names match states; a leaf with a handler or prompt declares outputs; paths stay in the run folder; no engine or package imports; no `node:` imports |
+| P1–P8 | every leaf has a trigger; only declared events are proposed; names match states; a leaf with a handler or prompt declares outputs; paths stay in the run folder; no engine or package imports (but the trigger helpers); no `node:` imports; triggers are declarations, not functions |
 | T1 | timers are well formed: `after` maps durations, `at` maps variable paths, to declared events; only a leaf has a `timeout`, a duration |
 | B1–B4 | spawned processes exist; parameters match the child's schema; no spawn cycles; the code bundles |
 
@@ -256,13 +259,50 @@ imports its module through a `data:` URL) and the **access policy** (`can`, `has
 use selects `singleUserPolicy()` explicitly). Portable adapters: `filesRunStore`, `manualClock`,
 `importLoader`, `singleUserPolicy`.
 
-**Core.** Entering a state starts a **visit**: every layer's handler named after the state, then,
-for a leaf, its **trigger**. A visit runs detached from the state machine (`@statewalker/fsm`'s
-`FsmProcess`), so a long handler never blocks a commit; its `signal` aborts when the state exits
-and a returned cleanup runs. Triggers are generators (`yield "done"`, `yield { event, facts }`) or
-functions calling `ctx.propose(…)`. Every proposal goes through the **gate**, which commits one at
-a time; `run.control` holds, releases, steps and forces (a forced event records its actor). A
-proposal of a visit that has ended, or a second one of the same visit, is dropped.
+**Core.** Entering a state starts a **visit**: every layer's handler named after the state runs.
+A visit runs detached from the state machine (`@statewalker/fsm`'s `FsmProcess`), so a long
+handler never blocks a commit; its `signal` aborts when the state exits and a returned cleanup
+runs. Every proposal goes through the **gate**, which commits one at a time; `run.control` holds,
+releases, steps and forces (a forced event records its actor). A proposal of a visit that has
+ended, or a second one of the same visit, is dropped.
+
+**Triggers** (statewalker-root#693) are declarations that observe the data they name, never
+functions that run on:
+
+```ts
+import { observe, subscribe, watchFolder } from "@statewalker/fsm-process.core/triggers";
+export const Review = observe({ watch: ["form:ok", "clock"] }, (d) => {
+  const ok = d.get("form:ok") as { status: string; answer?: { value: { decision: string } } };
+  if (ok?.status === "answered") return { event: ok.answer!.value.decision, assign: { reviewed: true } };
+  return d.reached((d.get("state:enteredAt") as number) + 86_400_000) ? "expired" : undefined;
+});
+export const Inbox = watchFolder("/inbox", { added: "received" });
+```
+
+- An **observation** (`observe({ watch }, view => event | Proposal | undefined)`) is synchronous
+  and pure: it says what the data is now. A **subscription** (`subscribe({ watch }, { init, on })`)
+  keeps a cursor, `seen`, which belongs to the visit: `on(view, seen)` returns an event (or none)
+  and the next cursor, so a change made while the run was unloaded is seen after the reload.
+- The view reads only what `watch` declares (a read outside it throws, and the visit fails its
+  `error` check): `var:<name>[.<path>]`, `file:/<path>` (text), `shared:/<path>` (content),
+  `form:<id>` (the visit's request envelope, or `{ actions }` of a view), `child:<instance>`
+  (`{ instance, process, status, event? }`), the folder patterns `file:/<folder>/*` and
+  `shared:/<folder>/*` (`d.list(folder)`: names only), the kind patterns `var:*`, `form:*`,
+  `child:*` (keys with values), and `clock` (`d.now()`, `d.reached(t)`). `state:enteredAt`,
+  `state:visit` and `state:key` are always readable. Keys and their matching rule are
+  `definitions/data-keys.ts`'s.
+- `Proposal.assign` sets variables in the commit of its transition (not when a step check refuses
+  the event); they count as changed for the outputs check.
+- **Armed** at the leaf's entry: the step that entered it stores its record (and a subscription's
+  first cursor, from the data as the visit found it). **Evaluated** once the visit's handlers
+  finished; then, by dependency, after every write the engine makes (variables, files, shared data
+  for every instance of the run, state data, children's starts and ends) to the keys it watches;
+  on `run.notify(keys, { instance })`, for writes from outside the engine; at its wake-up times;
+  and every armed trigger once on load. On workerd an evaluation is one plain call into the
+  process's isolate.
+- The helpers module is served by the bundler from the engine's own source; plain
+  `{ watch, observe }` and `{ watch, init, on }` objects are triggers too. A trigger exported as a
+  function is a build error (P8).
 
 **Step checks** are always on. A leaf's required inputs must exist on entry; at commit, the event
 must be declared by the leaf or an ancestor and lead somewhere, and every declared output (not
@@ -273,27 +313,30 @@ ends `failed`. The engine's events (`failed`, `childFailed`, `timedOut`, `cancel
 in `definitions`) need no declaration: the build declares them on the chart's root for
 fsm-validator, so routing them raises no `fsm/M2`.
 
-**State context** (`StateContext`, also `TriggerContext`): `state` (key, path, description,
-outcome, inputs, outputs, events), `visit`, `files` (the instance's own files), `variables`,
-`signal`, `propose`, `log`, `now`. It never exposes the run or the engine.
+**State context** (`StateContext`, a handler's): `state` (key, path, description, outcome,
+inputs, outputs, events), `visit`, `files` (the instance's own files), `variables`, `signal`,
+`log`, `now`. It never exposes the run or the engine.
 
 **Event bus.** `engine.bus` (typed `EngineEvents`: `instance.started`, `step`, `data.written`,
 `instance.ended`, `run.committed`, `proposal.dropped`, `log`, `state.data`, `state.data.removed`, `instance.cancel`, `run.terminated`) is the only extension point besides layers. `emit` awaits every
 listener, so the history is written before the run moves on.
 
-**Timers.** Timers are data: `{ id, armingState, fireAt, event }` in the instance's snapshot,
-armed when their state is entered, dropped when it exits. The engine arms the clock's one alarm
-(`setAlarm`) for the earliest `fireAt` of every live run. A due timer's firing is a proposal of its
-state's visit through the gate (held while the run is paused) and commits as a step with source
-`timer` and facts `{ timer, fireAt, firedAt }`; it leaves the snapshot only when it commits, so a
-run stopped in between fires it again. An event no transition takes is a failed step check
+**Timers** are observations of the clock: a timer `{ id, armingState, fireAt, event }` is the
+time at which `reached(t)` turns true for data the engine holds anyway (a visit's entry time for
+`after` and `timeout`, a variable for `at`, which follows it when it changes, an open request's
+deadline, a cancel's `graceUntil`, a trigger's wake-up times). They are recomputed whenever that
+data changes and never stored. The engine arms the clock's one alarm (`setAlarm`) for the earliest
+`fireAt` of every live run. A due timer's firing is a proposal of its state's visit through the
+gate (held while the run is paused) and commits as a step with source `timer` and facts
+`{ timer, fireAt, firedAt }`; until it commits it is recomputed as due, so a run stopped in
+between fires it again. An event no transition takes is a failed step check
 (`events`; for a timeout, `timeout`). A proposal a visit makes after its timeout's `fireAt`, before
 the alarm could fire (its code blocked the thread), fires the timeout first: the proposal is
 dropped, as one made after the alarm is. A bad `at` value fails the visit (`check: "timer"`). Overdue
 timers fire at once when a run is resumed, in `fireAt` order: late, never skipped. A request's
 deadline is a timer of its state (`<state>/ask/<id>`): it expires the request (status `expired`;
 the ask rejects with `RequestExpiredError`) or answers it with its default, `answeredBy:
-"deadline"`. An answer in time drops it.
+"deadline"`. An answer in time ends it.
 
 **Cancel and Terminate.** `run.cancel({ actor, grace? })` (`run.cancel`) ends a run gracefully:
 every instance, the deepest first, receives `cancel`. A chart that handles it (a transition takes
@@ -341,9 +384,11 @@ the SHA-256 of each declared output (`file:<path>`, `variable:<name>` of its JSO
 absent), so a resumed visit checks its outputs against its first start; `end`. Steps and writes carry the variables changed
 since the instance's previous entry. A state's visit starts only once the step that entered it is
 recorded, so its writes always follow that step. A chunk closes at a run commit, 1 MiB or 10,000
-entries. An entry other than `start` and `end` carries `timers`, the instance's whole timer list, when it
-changed since the instance's previous entry (`[]` once none is left). `close` records a request
-expired or withdrawn; `cancel` a cancel an instance received (`actor`, `at`, `handled`);
+entries. An entry other than `start` and `end` carries `triggers`, the instance's whole list of trigger
+records (`core/trigger-records.ts`: `{ state, visit, enteredAt, armed?, seen? }` per active visit),
+when it changed since the instance's previous entry (`[]` once none is left). `close` records a request
+expired or withdrawn; `cancel` a cancel an instance received (`actor`, `at`, `handled`, and on
+the root `graceUntil`);
 `terminate` (on the root) a run terminated (`reason`: `requested` or `grace`). An `answer` given by
 a deadline has `actor: "deadline"`. `end` statuses: `completed`, `failed`, `cancelled`,
 `terminated`. A `cancel` or `terminate` entry makes a run commit. `entries(run, instance, since?, { follow, signal })` reads across chunks, continues right
@@ -356,7 +401,7 @@ after `since`, and follows a live instance until its `end` entry.
   run.json                      { layout, run, process, hash, pinned, owner, status, startedAt, endedAt?, stamp, shared? }
   instances/<instance>/         `root` for the root instance, `root.1` for its first child
     log/<first stamp>.jsonl
-    snapshot.json               { instance, process, hash, stamp, step, status, machine: { path, event? }, visits, variables, parent?, item?, stateData?, timers?, cancel?, outputs? }
+    snapshot.json               { instance, process, hash, stamp, step, status, machine: { path, event? }, visits, variables, parent?, item?, stateData?, triggers?, cancel?, outputs? }
     data/…                      the instance's own files
   shared/…                      the run's shared data; run.json's `shared` holds each file's version
 /index/runs/<run>.json          the run index: one small file per run
@@ -755,12 +800,13 @@ For workerd, CellD and CellB. The entry imports nothing from Cloudflare: the run
   id); this lock keeps two engines in one object from advancing the same run.
 - **`workerLoaderProcessLoader({ loader: env.LOADER, source })`**: workerd cannot import code
   (no `import()` of a `data:` URL, no eval), so each bundle runs in its own worker, loaded by
-  definition hash through the Worker Loader, behind a shim (`SHIM`). The engine calls triggers and
+  definition hash through the Worker Loader, behind a shim (`SHIM`). The shim describes each
+  trigger (its watches and kind), and an evaluation is one plain call, given the snapshot of the
+  trigger's watches, run by the engine's evaluator (`triggerRuntimeSource`). The engine calls
   handlers over RPC: the shim rebuilds a state context from a copy (state, visit, item, variables,
   time) and function stubs; the variables' changes travel as diffs with every call and result and
-  are applied in place to the engine's; fire-and-forget calls (`propose`, `show`, `log`) are
-  flushed before any result; generator triggers are pulled by the engine (stopped when the visit
-  ends); the signal crosses as an abort stub; errors keep their own properties (a stale shared
+  are applied in place to the engine's; fire-and-forget calls (`show`, `log`) are flushed before
+  any result; the signal crosses as an abort stub; errors keep their own properties (a stale shared
   write's `code`). Changes the engine makes to the variables while a call runs are not seen by
   that call. The loaded workers have no network (`globalOutbound: null`).
 - **`mountedRunStore(base, { "/index/runs": files })`**: a store whose paths under a mount go to

@@ -58,10 +58,19 @@ async function bundleService(request: { json(): Promise<unknown> }) {
   }
 }
 
-/** Starts the test worker in workerd. */
-export async function startWorkerd(): Promise<Workerd> {
+/**
+ * Starts the test worker in workerd. `persist` keeps the Durable Objects' storage in a folder, so
+ * another workerd started on it later (a restart) finds it; `inject` has each run object write a
+ * file into its run's data, before the object loads the run, when it holds run `inject.run`: a
+ * change made while the run was down.
+ */
+export async function startWorkerd(
+  options: { persist?: string; inject?: { run: string; path: string; content: string } } = {},
+): Promise<Workerd> {
   bundled ??= bundleWorker();
   const mf = new Miniflare({
+    ...(options.persist ? { durableObjectsPersist: options.persist } : {}),
+    ...(options.inject ? { bindings: { INJECT_FILE: options.inject } } : {}),
     name: "fsm-process",
     modules: [{ type: "ESModule", path: "worker.js", contents: await bundled }],
     compatibilityDate: "2025-09-01",

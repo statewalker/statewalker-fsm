@@ -14,6 +14,7 @@ function expenseLibrary(review: Record<string, unknown> = {}) {
       {
         key: "Collect",
         events: { collected: "The expense is described." },
+        outputs: { variables: [{ name: "expense" }] },
         asks: {
           details: {
             kind: "questions",
@@ -33,6 +34,7 @@ function expenseLibrary(review: Record<string, unknown> = {}) {
       {
         key: "Review",
         events: { approve: "Approved.", reject: "Rejected.", declined: "Turned down." },
+        outputs: { variables: [{ name: "decision" }] },
         asks: { ok: { kind: "approval", message: "Approve it?", ...review } },
       },
     ],
@@ -44,19 +46,22 @@ function expenseLibrary(review: Record<string, unknown> = {}) {
       ["Review", "declined", ""],
     ],
     {
-      "triggers/expense.ts": [
+      "handlers/main/expense.ts": [
         `export async function Collect(ctx: any) {`,
         `  ctx.show("intro", "## New expense");`,
         `  const answer = await ctx.ask("details");`,
         `  ctx.variables.expense = answer.value;`,
-        `  return "collected";`,
         `}`,
         `export async function Review(ctx: any) {`,
         `  const answer = await ctx.ask("ok", { message: "Approve " + ctx.variables.expense.title + "?" });`,
         `  ctx.variables.by = answer.answeredBy.id;`,
-        `  if (answer.action === "decline") return "declined";`,
-        `  return answer.value.decision;`,
+        `  ctx.variables.decision = answer.action === "decline" ? "declined" : answer.value.decision;`,
         `}`,
+        ``,
+      ].join("\n"),
+      "triggers/expense.ts": [
+        `export const Collect = { watch: ["var:expense"], observe: (d: any) => (d.get("var:expense") ? "collected" : undefined) };`,
+        `export const Review = { watch: ["var:decision"], observe: (d: any) => d.get("var:decision") };`,
         ``,
       ].join("\n"),
     },
@@ -318,13 +323,20 @@ describe("state data", () => {
 
   it("an undeclared ask fails the visit", async () => {
     const files = library(
-      [{ key: "A", events: { done: "Done." } }],
+      [
+        {
+          key: "A",
+          events: { done: "Done." },
+          outputs: { variables: [{ name: "asked", required: false }] },
+        },
+      ],
       [
         ["", "*", "A"],
         ["A", "done", ""],
       ],
       {
-        "triggers/a.ts": `export async function A(ctx: any) {\n  await ctx.ask("nope");\n  return "done";\n}\n`,
+        "handlers/main/a.ts": `export async function A(ctx: any) {\n  await ctx.ask("nope");\n}\n`,
+        "triggers/a.ts": `export const A = { watch: [], observe: () => "done" };\n`,
       },
     );
     const { engine, hash, steps } = await engineFor(files, { policy: everyone });
@@ -335,22 +347,28 @@ describe("state data", () => {
 
   it("an action resolves on its first run; later runs are refused", async () => {
     const files = library(
-      [{ key: "Wait", events: { cancel: "Cancelled." } }],
+      [
+        {
+          key: "Wait",
+          events: { cancel: "Cancelled." },
+          outputs: { variables: [{ name: "cancelledBy" }] },
+        },
+      ],
       [
         ["", "*", "Wait"],
         ["Wait", "cancel", ""],
       ],
       {
-        "triggers/wait.ts": [
+        "handlers/main/wait.ts": [
           `export async function Wait(ctx: any) {`,
           `  ctx.show("status", "Waiting");`,
           `  const run = await ctx.action("cancel", { label: "Cancel", on: "status" });`,
           `  ctx.variables.cancelledBy = run.actor.id;`,
           `  ctx.variables.why = run.input.why;`,
-          `  return "cancel";`,
           `}`,
           ``,
         ].join("\n"),
+        "triggers/wait.ts": `export const Wait = { watch: ["var:cancelledBy"], observe: (d: any) => (d.get("var:cancelledBy") ? "cancel" : undefined) };\n`,
       },
     );
     const { engine, hash } = await engineFor(files, { policy: everyone });

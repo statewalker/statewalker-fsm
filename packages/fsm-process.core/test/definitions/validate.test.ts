@@ -86,7 +86,7 @@ describe("validateLibrary", () => {
     files = withFile(
       files,
       "Review/triggers/fix.ts",
-      `export async function* Fix() {\n  yield "fixed";\n}\n`,
+      `export const Fix = { watch: [], observe: () => "fixed" };\n`,
     );
     const issues = validateLibrary(files).issues.filter((i) => i.rule.startsWith("fsm/"));
     expect(issues).toEqual([]);
@@ -101,18 +101,24 @@ describe("validateLibrary", () => {
     const files = withFile(
       validLibrary(),
       "Check/triggers/run.ts",
-      `export async function* Run() {\n  yield "finished";\n}\n`,
+      `export const Run = { watch: [], observe: () => "finished" };\n`,
     );
     expect(errorRules(files)).toEqual(["P2"]);
   });
 
-  it("P2: also for propose() calls", () => {
-    const files = withFile(
-      validLibrary(),
-      "Check/triggers/run.ts",
-      `export function Run(ctx: any) {\n  ctx.propose("finished");\n}\n`,
-    );
-    expect(errorRules(files)).toEqual(["P2"]);
+  it("P2: reads every literal form: return, ternary, event: and a folder watch's added/removed", () => {
+    const forms = [
+      `export const Run = { watch: [], observe: () => { return "finished"; } };\n`,
+      `export const Run = { watch: ["var:x"], observe: (d: any) => (d.get("var:x") ? "finished" : undefined) };\n`,
+      `export const Run = { watch: [], observe: () => ({ event: "finished", facts: {} }) };\n`,
+      `import { watchFolder } from "@statewalker/fsm-process.core/triggers";\nexport const Run = watchFolder("/inbox", { added: "finished" });\n`,
+      `import { watchFolder } from "@statewalker/fsm-process.core/triggers";\nexport const Run = watchFolder("/inbox", { added: "done", removed: "finished" });\n`,
+    ];
+    for (const text of forms) {
+      expect(errorRules(withFile(validLibrary(), "Check/triggers/run.ts", text)), text).toEqual([
+        "P2",
+      ]);
+    }
   });
 
   describe("P3: names match states", () => {
@@ -120,7 +126,7 @@ describe("validateLibrary", () => {
       const files = withFile(
         validLibrary(),
         "Check/triggers/extra.ts",
-        `export function* Unknown() {}\n`,
+        `export const Unknown = { watch: [], observe: () => undefined };\n`,
       );
       expect(errorRules(files)).toEqual(["P3"]);
     });
@@ -140,9 +146,29 @@ describe("validateLibrary", () => {
       const files = withFile(
         validLibrary(),
         "Check/triggers/again.ts",
-        `export async function* Run() {\n  yield "done";\n}\n`,
+        `export const Run = { watch: [], observe: () => "done" };\n`,
       );
       expect(errorRules(files)).toEqual(["P3"]);
+    });
+  });
+
+  describe("P8: triggers are declarations, not functions", () => {
+    for (const text of [
+      `export function Run() {\n  return "done";\n}\n`,
+      `export async function Run() {\n  return "done";\n}\n`,
+      `export async function* Run() {\n  yield "done";\n}\n`,
+    ]) {
+      it(`fails on ${text.split("(")[0]}`, () => {
+        expect(errorRules(withFile(validLibrary(), "Check/triggers/run.ts", text))).toEqual(["P8"]);
+      });
+    }
+    it("accepts a function in a handler", () => {
+      const files = withFile(
+        validLibrary(),
+        "Check/handlers/main/run.ts",
+        `export async function Run(ctx: any) {\n  await ctx.files.write("x.md", "x");\n}\n`,
+      );
+      expect(errorRules(files)).not.toContain("P8");
     });
   });
 

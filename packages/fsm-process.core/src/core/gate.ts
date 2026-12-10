@@ -8,6 +8,10 @@ import type { Timer } from "./timers.ts";
 export type PendingProposal = {
   event: string;
   facts?: Record<string, unknown>;
+  /** Variables the commit sets, before its transition (a trigger's `Proposal.assign`). */
+  assign?: Record<string, unknown>;
+  /** A subscription's cursor once this proposal is delivered. */
+  seen?: unknown;
   source: "trigger" | "check" | "forced" | "timer";
   actor?: Actor;
   visit?: unknown;

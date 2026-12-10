@@ -1,4 +1,5 @@
 // The portable adapters of the required ports: they run on every runtime.
+
 import { bundleFiles, loadBundle, type ProcessBundle } from "../definitions/index.ts";
 import type {
   AccessPolicy,
@@ -10,6 +11,7 @@ import type {
   RunFiles,
   RunStore,
 } from "./ports.ts";
+import { localTriggers } from "./triggers.ts";
 
 /** A clock that moves only when told to: tests and engine scenarios. */
 export type ManualClock = Clock & {
@@ -104,9 +106,11 @@ export type BundleSource = (
 /** Turns a bundle's module text into a module through `import()` of a `data:` URL. */
 async function importModule(code: string): Promise<ProcessModule> {
   const url = `data:text/javascript;charset=utf-8,${encodeURIComponent(code)}`;
-  const module = (await import(/* @vite-ignore */ url)) as Partial<ProcessModule>;
+  const module = (await import(/* @vite-ignore */ url)) as {
+    triggers?: Record<string, unknown>;
+  } & Partial<Omit<ProcessModule, "triggers">>;
   return {
-    triggers: module.triggers ?? {},
+    triggers: localTriggers(module.triggers ?? {}),
     handlers: module.handlers ?? {},
     scripted: module.scripted ?? {},
   };

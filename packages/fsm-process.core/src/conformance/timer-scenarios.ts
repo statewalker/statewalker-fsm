@@ -1,13 +1,16 @@
 // Timer and cancel scenarios, on the manual clock: `after` timers and leaf timeouts fire as timer
 // steps, overdue timers fire on load in order, request deadlines expire or answer by default, and
 // runs end by Cancel (handled by the chart or not, children first), by Terminate, or by a cancel
-// that outlives its grace period. Each is checked in the history and in a restore.
+// that outlives its grace period. Each is checked in the history and in a restore. Timers are
+// clock observations (statewalker-root#693): nothing about them is stored, and a reload recomputes
+// them from the visit's entry.
 import type { HistoryEntry } from "../history/index.ts";
 import { readEntries, setup, user } from "./engine-scenarios.ts";
 import type { Scenario } from "./index.ts";
 import { check, json } from "./util.ts";
 
 const MIN = 60_000;
+const NEVER = `export const Wait = { watch: [], observe: () => undefined };\n`;
 const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
@@ -64,11 +67,11 @@ function nestedTimers() {
       ["Outer", "early", ""],
       ["Outer", "late", ""],
     ],
-    { "triggers/wait.ts": `export function Wait() {}\n` },
+    { "triggers/wait.ts": NEVER },
   );
 }
 
-/** `Review` asks `ok` with a one-hour deadline; `expired` when the ask rejects. */
+/** `Review` asks `ok` with a one-hour deadline; `expired` when nobody answered it. */
 function deadlineLibrary(ask: Record<string, unknown>) {
   return processLibrary(
     [
@@ -76,6 +79,7 @@ function deadlineLibrary(ask: Record<string, unknown>) {
         key: "Review",
         events: { approve: "Approved.", reject: "Rejected.", expired: "Nobody answered." },
         asks: { ok: { kind: "approval", message: "Approve?", deadline: "1h", ...ask } },
+        outputs: { variables: [{ name: "decision", description: "What came of the request." }] },
       },
     ],
     [
@@ -85,14 +89,24 @@ function deadlineLibrary(ask: Record<string, unknown>) {
       ["Review", "expired", ""],
     ],
     {
-      "triggers/review.ts": [
+      "handlers/main/review.ts": [
         `export async function Review(ctx: any) {`,
-        `  try {`,
-        `    return (await ctx.ask("ok")).value.decision;`,
-        `  } catch {`,
-        `    return "expired";`,
-        `  }`,
+        `  await ctx.ask("ok").catch(() => {});`,
         `}`,
+        ``,
+      ].join("\n"),
+      "triggers/review.ts": [
+        `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+        `export const Review = observe({ watch: ["form:ok"] }, (d) => {`,
+        `  const r: any = d.get("form:ok");`,
+        `  const event =`,
+        `    r?.status === "answered"`,
+        `      ? r.answer.value.decision`,
+        `      : r?.status === "expired" || r?.status === "declined"`,
+        `        ? "expired"`,
+        `        : undefined;`,
+        `  return event && { event, assign: { decision: event } };`,
+        `});`,
         ``,
       ].join("\n"),
     },
@@ -108,6 +122,7 @@ function cancelLibrary(options: { handled?: boolean; stuck?: boolean } = {}) {
         key: "Work",
         after: { "1h": "done" },
         asks: { ok: { kind: "approval", message: "Approve?" } },
+        outputs: { variables: [{ name: "approved", description: "Whether it was approved." }] },
         events: { done: "Done." },
       },
       ...(handled ? [{ key: "Undo", events: { undone: "Undone." } }] : []),
@@ -123,16 +138,20 @@ function cancelLibrary(options: { handled?: boolean; stuck?: boolean } = {}) {
         : []),
     ],
     {
-      "triggers/work.ts": [
+      "handlers/main/work.ts": [
         `export async function Work(ctx: any) {`,
         `  await ctx.ask("ok").catch(() => {});`,
         `}`,
+        ``,
+      ].join("\n"),
+      "triggers/work.ts": [
+        `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+        `export const Work = { watch: [], observe: () => undefined };`,
         ...(handled
           ? [
-              `export async function Undo() {`,
-              options.stuck ? `  await new Promise(() => {});` : ``,
-              `  return "undone";`,
-              `}`,
+              options.stuck
+                ? `export const Undo = { watch: [], observe: () => undefined };`
+                : `export const Undo = observe({ watch: [] }, () => "undone");`,
             ]
           : []),
         ``,
@@ -159,11 +178,13 @@ function fanLibrary() {
           description: "Spawn.",
           outcome: "Spawned.",
           spawns: ["Child"],
+          outputs: { variables: [{ name: "spread", description: "The children spawned." }] },
           events: { skip: "Skip the children." },
         },
       ],
     }),
-    "Fan/triggers/spread.ts": [
+    "Fan/triggers/spread.ts": `export const Spread = { watch: [], observe: () => undefined };\n`,
+    "Fan/handlers/main/spread.ts": [
       `export async function Spread(ctx: any) {`,
       `  await ctx.spawn("Child", {}, "a");`,
       `  await ctx.spawn("Child", {}, "b");`,
@@ -183,7 +204,7 @@ function fanLibrary() {
         { key: "Wait", description: "Wait.", outcome: "Waited.", events: { done: "Done." } },
       ],
     }),
-    "Child/triggers/wait.ts": `export async function Wait() {}\n`,
+    "Child/triggers/wait.ts": NEVER,
   };
 }
 
@@ -195,33 +216,56 @@ export const timerScenarios: Scenario[] = [
     name: "timers: an after timer fires as a timer step; restore gives it back until then",
     async run(host) {
       const s = await setup(host, nestedTimers());
+      const start = s.clock.now();
       const run = await s.engine.start({
         process: s.hashes.get("P") as string,
         actor: user,
         runId: "r1",
       });
-      const armed = (await s.history.restore("r1")).instances[0].timers?.map((t) => t.id);
-      check(
-        json(armed) === json(["Outer/after/10m", "Wait/after/20m"]),
-        `restored: ${json(armed)}`,
+      await until(
+        () => run.snapshot()[0].triggers?.some((r) => r.state === "Wait" && r.armed) ?? false,
+        "Wait is armed",
       );
-      s.clock.advance(10 * MIN);
-      const end = await run.finished;
+      // Nothing about the timers is stored: the snapshot holds the visits' records, and the clock
+      // is set to the earliest wake-up computed from them.
+      const restored = (await s.history.restore("r1")).instances[0];
+      check(!("timers" in restored), `the snapshot holds no timers: ${json(restored)}`);
+      check(
+        json(restored.triggers?.map((r) => [r.state, r.enteredAt])) ===
+          json([
+            ["P", start],
+            ["Outer", start],
+            ["Wait", start],
+          ]),
+        `the visits' entries: ${json(restored.triggers)}`,
+      );
+      check(s.clock.alarm === start + 10 * MIN, `the earliest wake-up: ${s.clock.alarm}`);
+      s.clock.advance(5 * MIN);
+      // A reload, before the timer is due: the timer is recomputed from the visit's entry.
+      run.control.hold();
+      const second = s.another();
+      const resumed = await second.history.resume("r1");
+      await until(() => s.clock.alarm === start + 10 * MIN, "the reload arms the clock again");
+      s.clock.advance(5 * MIN);
+      const end = await resumed.finished;
       check(end.event === "early", `the outer timer ends the run: ${json(end)}`);
-      const steps = ofType(await readEntries(s.history, "r1"), "step").slice(1);
+      const steps = ofType(await readEntries(second.history, "r1"), "step").slice(1);
       check(
         json(steps.map((e) => [e.event, e.source, e.facts])) ===
           json([
             [
               "early",
               "timer",
-              { timer: "Outer/after/10m", fireAt: s.clock.now(), firedAt: s.clock.now() },
+              { timer: "Outer/after/10m", fireAt: start + 10 * MIN, firedAt: start + 10 * MIN },
             ],
           ]),
         `the firing step: ${json(steps)}`,
       );
-      const after = await s.history.restore("r1");
-      check(after.instances[0].timers === undefined, "no timer is left");
+      const after = (await second.history.restore("r1")).instances[0];
+      check(
+        !("timers" in after) && after.triggers === undefined,
+        `no timer and no visit is left: ${json(after)}`,
+      );
     },
   },
   {
@@ -266,7 +310,7 @@ export const timerScenarios: Scenario[] = [
           ["*", "failed", ""],
         ],
         {
-          "triggers/work.ts": `export async function Work(ctx: any) {\n  await new Promise((r) => ctx.signal.addEventListener("abort", r));\n}\n`,
+          "triggers/work.ts": `export const Work = { watch: [], observe: () => undefined };\n`,
         },
       );
       const s = await setup(host, files);
@@ -342,25 +386,33 @@ export const timerScenarios: Scenario[] = [
         `cancelled: ${json(end)}`,
       );
       const entries = await readEntries(s.history, "r1");
-      const types = entries.map((e) => e.type).filter((t) => t !== "step" && t !== "start");
+      // The handler's declared outputs are recorded at its entry (`outputs`); not part of the end.
+      const types = entries
+        .map((e) => e.type)
+        .filter((t) => t !== "step" && t !== "start" && t !== "outputs");
       check(
         json(types) === json(["request", "cancel", "close", "end"]),
         `cancel, withdraw, end: ${json(entries)}`,
       );
       check(
-        json({ ...ofType(entries, "cancel")[0], timers: undefined }) ===
+        json({ ...ofType(entries, "cancel")[0], triggers: undefined }) ===
           json({
             type: "cancel",
             instance: "root",
             actor: user,
             at: s.clock.now(),
             handled: false,
+            // The grace period's end is the cancel's own fact; its timer is recomputed from it.
+            graceUntil: s.clock.now() + MIN,
           }),
         `the cancel entry: ${json(ofType(entries, "cancel"))}`,
       );
       const state = await s.history.restore("r1");
       check(state.run.status === "cancelled", `run.json says cancelled: ${json(state.run)}`);
-      check(state.instances[0].timers === undefined, "its timers are dropped");
+      check(
+        !("timers" in state.instances[0]) && state.instances[0].triggers === undefined,
+        `its visits are dropped: ${json(state.instances[0])}`,
+      );
     },
   },
   {

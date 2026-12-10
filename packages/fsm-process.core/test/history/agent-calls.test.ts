@@ -9,7 +9,7 @@ import { engineFor, library, until, user } from "../helpers.ts";
 
 /**
  * Draft is an agent state that sets `title` and writes draft.md; its trigger rejects the first
- * visit with a reason, then waits until it is told to finish (variable `finish`).
+ * visit with a reason, then never fires (the test forces `drafted`).
  */
 function draftLibrary() {
   return library(
@@ -28,10 +28,11 @@ function draftLibrary() {
     {
       "prompts/Draft.md": "Write draft.md.\n",
       "triggers/draft.ts": [
-        `export async function Draft(ctx: any) {`,
-        `  if (ctx.visit === 1) return { event: "retry", facts: { reason: "too short" } };`,
-        `  await new Promise((resolve) => ctx.signal.addEventListener("abort", resolve));`,
-        `}`,
+        `export const Draft = {`,
+        `  watch: [],`,
+        `  observe: (d: any) =>`,
+        `    d.get("state:visit") === 1 ? { event: "retry", facts: { reason: "too short" } } : undefined,`,
+        `};`,
         ``,
       ].join("\n"),
     },

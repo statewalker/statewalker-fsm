@@ -13,7 +13,23 @@ export type {
   RequestProperty,
   SurfaceComponent,
 } from "../definitions/index.ts";
-export { answerSchemaProblems } from "../definitions/index.ts";
+export {
+  answerSchemaProblems,
+  type DataKey,
+  type Emit,
+  evaluateTrigger,
+  type ObserveTrigger,
+  observe,
+  type SubscribeTrigger,
+  subscribe,
+  TRIGGERS_MODULE,
+  type TriggerDecl,
+  type TriggerInput,
+  type TriggerResult,
+  type TriggerView,
+  triggerRuntimeSource,
+  watchFolder,
+} from "../definitions/index.ts";
 export * from "./adapters.ts";
 export * from "./agent-states.ts";
 export { blockProblem, mediaTypeOf } from "./blocks.ts";
@@ -73,6 +89,25 @@ export {
   toBlocks,
 } from "./state-data.ts";
 export { TIMED_OUT, type Timer } from "./timers.ts";
+export {
+  copyRecord,
+  readRecords,
+  recordsKey,
+  storedRecords,
+  type TriggerRecord,
+} from "./trigger-records.ts";
+export {
+  childKey,
+  fileKey,
+  formKey,
+  invalidTrigger,
+  type LoadedTrigger,
+  localTriggers,
+  sharedKey,
+  type TriggerData,
+  triggerInput,
+  varKey,
+} from "./triggers.ts";
 export {
   accepts,
   DEFAULT_CEILINGS,

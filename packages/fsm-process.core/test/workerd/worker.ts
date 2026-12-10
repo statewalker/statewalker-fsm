@@ -10,7 +10,7 @@ import {
   runStoreSuite,
   scenarios,
 } from "../../src/conformance/index.ts";
-import { type RunStore, singleUserPolicy } from "../../src/core/index.ts";
+import { dataFolder, type RunStore, runFolder, singleUserPolicy } from "../../src/core/index.ts";
 import type { Bundler } from "../../src/definitions/index.ts";
 import {
   type AlarmClock,
@@ -33,6 +33,8 @@ type Env = {
   DIRECTORY: DurableObjectNamespaceLike;
   LOADER: WorkerLoaderLike;
   BUNDLER: { fetch(url: string, init: RequestInit): Promise<Response> };
+  /** A file the run objects write into run `run`'s data before they load it (harness.ts). */
+  INJECT_FILE?: { run: string; path: string; content: string };
 };
 type DurableObjectNamespaceLike = {
   idFromName(name: string): unknown;
@@ -255,9 +257,25 @@ export class FsmDirectory {
 
 /** A run's object: the test host's class, forwarding to RunObject. */
 export class FsmRun {
-  readonly run: RunObject;
+  run!: RunObject;
   constructor(ctx: DurableObjectStateLike, env: Env) {
-    this.run = new RunObject(ctx, {
+    const inject = env.INJECT_FILE;
+    if (!inject) {
+      this.run = this.create(ctx, env);
+      return;
+    }
+    // A change made while the run was down: written before the run object loads the run.
+    void ctx.blockConcurrencyWhile(async () => {
+      const store = sqlRunStore(ctx.storage);
+      if (await store.files.exists(runFolder(inject.run))) {
+        const path = `${dataFolder(inject.run, "root")}/${inject.path}`;
+        await store.files.write(path, [new TextEncoder().encode(inject.content)]);
+      }
+      this.run = this.create(ctx, env);
+    });
+  }
+  private create(ctx: DurableObjectStateLike, env: Env) {
+    return new RunObject(ctx, {
       policy: singleUserPolicy(me),
       loader: env.LOADER,
       directory: env.DIRECTORY.get(env.DIRECTORY.idFromName("directory")),

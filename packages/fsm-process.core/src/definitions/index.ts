@@ -28,6 +28,22 @@ export {
 } from "./bundler.ts";
 export { indexStates, normalizeChart, normalizeEvent, type StateNode } from "./chart.ts";
 export {
+  affects,
+  covers,
+  type DataKey,
+  type DataKind,
+  dataKey,
+  folderPattern,
+  isDataKey,
+  isWatch,
+  KEY_RULES,
+  type KeyRules,
+  kindOf,
+  listCovered,
+  parseKey,
+  related,
+} from "./data-keys.ts";
+export {
   ENGINE_EVENT_DESCRIPTIONS,
   ENGINE_EVENTS,
   type EngineEvent,
@@ -59,5 +75,26 @@ export {
 export { type BuildRuleId, buildRules } from "./rules.ts";
 export { checkSchema } from "./schema.ts";
 export { isVariablePath, parseDuration } from "./timers.ts";
+export {
+  type Emit,
+  evaluateTrigger,
+  evaluateWith,
+  isTriggerDecl,
+  type ListEntry,
+  type ObserveTrigger,
+  observe,
+  type Proposal,
+  type SubscribeTrigger,
+  snapshotPlan,
+  subscribe,
+  TRIGGERS_MODULE,
+  type TriggerDecl,
+  type TriggerInput,
+  type TriggerResult,
+  type TriggerView,
+  triggerRuntimeSource,
+  triggersModuleSource,
+  watchFolder,
+} from "./trigger-api.ts";
 export type * from "./types.ts";
 export { CONTRACT_PACKAGE, validateLibrary } from "./validate.ts";

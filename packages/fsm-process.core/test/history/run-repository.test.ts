@@ -21,6 +21,8 @@ function writerLibrary() {
       {
         key: "Work",
         events: { again: "Once more.", stop: "Enough." },
+        // Not checked (required: false): no outputs baseline enters the log.
+        outputs: { variables: [{ name: "count", required: false }] },
       },
     ],
     [
@@ -29,14 +31,14 @@ function writerLibrary() {
       ["Work", "stop", ""],
     ],
     {
-      "triggers/work.ts": [
+      "handlers/main/work.ts": [
         `export async function Work(ctx: any) {`,
         `  ctx.variables.count = ctx.visit;`,
         `  if (ctx.visit === 1 || ctx.visit === 3) await ctx.files.write("out.txt", "visit " + ctx.visit);`,
-        `  return ctx.visit < 5 ? "again" : "stop";`,
         `}`,
         ``,
       ].join("\n"),
+      "triggers/work.ts": `export const Work = { watch: [], observe: (d: any) => (d.get("state:visit") < 5 ? "again" : "stop") };\n`,
     },
   );
 }

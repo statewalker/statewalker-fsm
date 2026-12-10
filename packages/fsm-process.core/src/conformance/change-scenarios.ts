@@ -37,6 +37,7 @@ function approveLibrary() {
         {
           key: "Review",
           events: { approve: "Approved.", reject: "Rejected." },
+          outputs: { variables: [{ name: "decision", description: "What was decided." }] },
           asks: {
             ok: { kind: "approval", message: "Approve?", addressee: { kinds: ["person"] } },
           },
@@ -44,7 +45,17 @@ function approveLibrary() {
       ],
     },
     {
-      "triggers/review.ts": `export async function Review(ctx: any) {\n  return (await ctx.ask("ok")).value.decision;\n}\n`,
+      "handlers/main/review.ts": `export async function Review(ctx: any) {\n  await ctx.ask("ok").catch(() => {});\n}\n`,
+      "triggers/review.ts": [
+        `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+        `export const Review = observe({ watch: ["form:ok"] }, (d) => {`,
+        `  const r: any = d.get("form:ok");`,
+        `  if (r?.status !== "answered") return undefined;`,
+        `  const decision = r.answer.value.decision;`,
+        `  return { event: decision, assign: { decision } };`,
+        `});`,
+        ``,
+      ].join("\n"),
     },
   );
 }
@@ -99,7 +110,7 @@ export const changeScenarios: Scenario[] = [
           ],
           states: [{ key: "Wait", after: { "10m": "late" }, events: { late: "Ten minutes." } }],
         },
-        { "triggers/wait.ts": `export function Wait() {}\n` },
+        { "triggers/wait.ts": `export const Wait = { watch: [], observe: () => undefined };\n` },
       );
       const { api, bundles } = await apiSetup(host, files);
       await api.publish(alice, bundles);

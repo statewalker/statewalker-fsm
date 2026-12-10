@@ -83,9 +83,13 @@ describe("buildLibrary", () => {
     expect(review.scripted).toEqual({});
     const check = await importModule((bundles.get("Check") as ProcessBundle).module);
     expect(check.scripted.Run).toEqual({ outputs: {} });
-    const events: string[] = [];
-    for await (const e of check.triggers.Run()) events.push(e);
-    expect(events).toEqual(["done"]);
+    expect(check.triggers.Run.watch).toEqual([]);
+    expect(check.triggers.Run.observe({})).toBe("done");
+    // A declaration made with the bundler-served helpers keeps its watch and its rule.
+    const draft = review.triggers.Draft;
+    expect(draft.watch).toEqual(["file:/draft.md"]);
+    expect(draft.observe({ get: () => "# Draft\n" })).toBe("drafted");
+    expect(draft.observe({ get: () => undefined })).toBeUndefined();
   });
 
   it("bundles JSON files of lib/ that the code imports", async () => {
@@ -93,7 +97,7 @@ describe("buildLibrary", () => {
     files = withFile(
       files,
       "Check/triggers/run.ts",
-      `import data from "../lib/data.json";\nexport async function* Run() {\n  yield "done";\n  void data;\n}\n`,
+      `import data from "../lib/data.json";\nexport const Run = { watch: [], observe: () => (data.event === "done" ? "done" : undefined) };\n`,
     );
     const bundles = await build(files);
     expect((bundles.get("Check") as ProcessBundle).manifest.inputs).toHaveProperty("lib/data.json");

@@ -15,6 +15,7 @@ import {
 } from "./source-layout.ts";
 import { exportNames, proposedEvents, scanImports, spawnedNames } from "./sources.ts";
 import { timerProblems } from "./timers.ts";
+import { TRIGGERS_MODULE } from "./trigger-api.ts";
 import type {
   BuildIssue,
   LibraryFiles,
@@ -157,6 +158,8 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
           } else if (definitionFiles[target] === undefined) {
             add("P6", name, where, `imports "${s}", which is not a file of the process`);
           }
+        } else if (s === TRIGGERS_MODULE) {
+          // The trigger helpers: served by the bundler.
         } else if (s === CONTRACT_PACKAGE || s.startsWith(`${CONTRACT_PACKAGE}/`)) {
           if (!ref.typeOnly) {
             add("P6", name, where, `imports the engine: use \`import type\` from "${s}"`);
@@ -166,7 +169,7 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
             "P6",
             name,
             where,
-            `imports the package "${s}": process code imports only its own files and the engine's contract types`,
+            `imports the package "${s}": process code imports only its own files, the engine's contract types and the trigger helpers ("${TRIGGERS_MODULE}")`,
           );
         }
       }
@@ -216,6 +219,15 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
       }
       if (folder === "triggers") {
         for (const [fn, events] of proposedEvents(text)) triggerEvents.set(fn, events);
+        // P8: a trigger is a declaration, not a function.
+        for (const m of text.matchAll(/^export\s+(?:async\s+)?function\s*\*?\s*(\w+)/gm)) {
+          add(
+            "P8",
+            name,
+            [sourcePath(name, path)],
+            `trigger "${m[1]}" is a function: export observe({ watch }, view => event) or subscribe({ watch }, { init, on }) from "${TRIGGERS_MODULE}"`,
+          );
+        }
       }
     }
     for (const prompt of Object.keys(prompts)) {

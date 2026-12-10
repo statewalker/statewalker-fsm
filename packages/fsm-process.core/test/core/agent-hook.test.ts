@@ -28,9 +28,10 @@ function draftLibrary(extra: Record<string, string> = {}) {
     {
       "prompts/Draft.md": "Write draft.md.\n",
       "triggers/draft.ts": [
-        `export async function Draft(ctx: any) {`,
-        `  if (await ctx.files.exists("draft.md")) return "drafted";`,
-        `}`,
+        `export const Draft = {`,
+        `  watch: ["file:/draft.md"],`,
+        `  observe: (d: any) => (d.get("file:/draft.md") !== undefined ? "drafted" : undefined),`,
+        `};`,
         ``,
       ].join("\n"),
       ...extra,
@@ -83,27 +84,23 @@ describe("agent states", () => {
 
   it("fail the step check `agent` when the hook reports a failure; the trigger does not run", async () => {
     const files = draftLibrary({
-      "triggers/draft.ts": `export async function Draft(ctx: any) {\n  ctx.log("trigger");\n  return "drafted";\n}\n`,
+      // The trigger marks its evaluation, so the test sees whether it ran.
+      "triggers/draft.ts": `export const Draft = { watch: [], observe: () => {\n  (globalThis as any).__draftEvaluated = true;\n  return "drafted";\n} };\n`,
     });
     const agents: AgentStates = { run: async () => ({ failure: "the adapter failed: boom" }) };
     const { engine, hash, steps } = await engineFor(files, { agents });
-    const logs: string[] = [];
-    engine.bus.on("log", (l) => {
-      logs.push(l.message);
-    });
+    (globalThis as any).__draftEvaluated = false;
     const run = await engine.start({ process: hash, actor: user });
     expect(await run.finished).toEqual({ status: "failed", event: "failed" });
     expect(failures(steps)).toEqual([{ check: "agent", message: "the adapter failed: boom" }]);
-    expect(logs).not.toContain("trigger");
+    expect((globalThis as any).__draftEvaluated).toBe(false);
   });
 
   it("give a re-entered state the reason its previous visit was left with", async () => {
     const files = draftLibrary({
       "triggers/draft.ts": [
-        `export async function Draft(ctx: any) {`,
-        `  if (ctx.visit === 1) return { event: "retry", facts: { reason: "too short" } };`,
-        `  return "drafted";`,
-        `}`,
+        `export const Draft = { watch: [], observe: (d: any) =>`,
+        `  d.get("state:visit") === 1 ? { event: "retry", facts: { reason: "too short" } } : "drafted" };`,
         ``,
       ].join("\n"),
     });
@@ -122,13 +119,8 @@ describe("agent states", () => {
 
   it("record each call; a resumed visit gets its recorded calls and is not called again", async () => {
     const files = draftLibrary({
-      // The trigger waits for a variable the test sets, so the run can stop after the call.
-      "triggers/draft.ts": [
-        `export async function Draft(ctx: any) {`,
-        `  await new Promise((resolve) => ctx.signal.addEventListener("abort", resolve));`,
-        `}`,
-        ``,
-      ].join("\n"),
+      // The trigger never fires, so the run can stop after the call.
+      "triggers/draft.ts": `export const Draft = { watch: [], observe: () => undefined };\n`,
     });
     const calls: EngineEvents["agent.call"][] = [];
     const seen: unknown[] = [];

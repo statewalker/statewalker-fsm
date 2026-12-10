@@ -5,6 +5,7 @@ export default defineConfig({
   dts: true,
   entry: {
     index: "src/index.ts",
+    triggers: "src/triggers.ts",
     "node/index": "src/node/index.ts",
     "node/bin": "src/node/bin.ts",
     "durable-object/index": "src/durable-object/index.ts",

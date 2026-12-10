@@ -16,6 +16,8 @@ function expenseLibrary() {
       {
         key: "Collect",
         events: { collected: "Described." },
+        // Not checked (required: false): no outputs baseline enters the history.
+        outputs: { variables: [{ name: "title", required: false }] },
         asks: {
           details: {
             kind: "questions",
@@ -31,6 +33,7 @@ function expenseLibrary() {
       {
         key: "Review",
         events: { approve: "Approved.", reject: "Rejected.", cancel: "Cancelled." },
+        outputs: { variables: [{ name: "decision", required: false }] },
         asks: { ok: { kind: "approval", message: "Approve?" } },
       },
     ],
@@ -42,17 +45,31 @@ function expenseLibrary() {
       ["Review", "cancel", ""],
     ],
     {
-      "triggers/expense.ts": [
+      "handlers/main/expense.ts": [
         `export async function Collect(ctx: any) {`,
         `  ctx.show("intro", "## New expense");`,
         `  ctx.variables.title = (await ctx.ask("details")).value.title;`,
-        `  return "collected";`,
         `}`,
         `export async function Review(ctx: any) {`,
-        `  const cancelled = ctx.action("cancel", { label: "Cancel" }).then(() => "cancel");`,
-        `  const answered = ctx.ask("ok").then((a: any) => a.value.decision);`,
-        `  return Promise.race([cancelled, answered]);`,
+        `  ctx.action("cancel", { label: "Cancel" }).catch(() => {});`,
+        `  ctx.ask("ok").catch(() => {});`,
         `}`,
+        ``,
+      ].join("\n"),
+      "triggers/expense.ts": [
+        `export const Collect = {`,
+        `  watch: ["form:details"],`,
+        `  observe: (d: any) => (d.get("form:details")?.status === "answered" ? "collected" : undefined),`,
+        `};`,
+        `export const Review = {`,
+        `  watch: ["form:actions", "form:ok"],`,
+        `  observe: (d: any) => {`,
+        `    if (d.get("form:actions")?.actions?.cancel?.run) return { event: "cancel", assign: { decision: "cancel" } };`,
+        `    const r: any = d.get("form:ok");`,
+        `    if (r?.status !== "answered") return undefined;`,
+        `    return { event: r.answer.value.decision, assign: { decision: r.answer.value.decision } };`,
+        `  },`,
+        `};`,
         ``,
       ].join("\n"),
     },

@@ -108,7 +108,7 @@ export function loopLibrary() {
       ["Loop", "stop", ""],
     ],
     {
-      "triggers/loop.ts": `export function Loop(ctx: any) {\n  ctx.propose(ctx.visit < 3 ? "again" : "stop");\n}\n`,
+      "triggers/loop.ts": `export const Loop = { watch: [], observe: (d: any) => (d.get("state:visit") < 3 ? "again" : "stop") };\n`,
     },
   );
 }

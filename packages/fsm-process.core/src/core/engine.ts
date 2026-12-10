@@ -1,6 +1,6 @@
 // The engine: runs processes through the gate on the four required ports. A run is a root
 // instance and the child instances spawned from it, all committing through the run's one gate.
-import { checkSchema } from "../definitions/index.ts";
+import { checkSchema, type DataKey } from "../definitions/index.ts";
 import type { AgentBinding, AgentStates } from "./agent-states.ts";
 import { EventBus } from "./bus.ts";
 import type { AnswerWrite, Child, ChildEnd, SharedData } from "./context.ts";
@@ -33,6 +33,7 @@ import {
 } from "./ports.ts";
 import type { DataAddress, DataOutcome, StateDataItem } from "./state-data.ts";
 import type { Timer } from "./timers.ts";
+import { childKey, sharedKey } from "./triggers.ts";
 import {
   type FileCeilings,
   FileTransferError,
@@ -224,6 +225,11 @@ export type RunHandle = {
   cancel(options: { actor: Actor; grace?: number }): Promise<InstanceEnd>;
   /** Terminates the run (`run.terminate`): every instance ends at once, without exits. */
   terminate(options: { actor: Actor }): Promise<InstanceEnd>;
+  /**
+   * Tells an instance (the root by default) of writes made outside the engine, as data keys
+   * (`file:/inbox/a.txt`, `shared:/votes.json`): the triggers watching them are evaluated.
+   */
+  notify(keys: DataKey[], options?: { instance?: string }): Promise<void>;
 };
 
 /**
@@ -324,6 +330,8 @@ type Member = {
   item?: unknown;
   /** `waiting`: spawned, waiting its turn; `running`: entered its states; `ended`. */
   status: "waiting" | "running" | "ended";
+  /** How it ended. */
+  end?: InstanceEnd;
   /** An instance that had ended when the run was resumed: its snapshot, frozen. */
   frozen?: InstanceSnapshot;
   finished: Promise<ChildEnd>;
@@ -528,6 +536,9 @@ export function createEngine(options: EngineOptions): Engine {
             await bus.emit("data.written", event);
             const version = event.version ?? `local-${++localVersion}`;
             versions.set(path, version);
+            for (const m of members.values()) {
+              if (m.status === "running") m.instance.changed([sharedKey(path)]);
+            }
             return version;
           });
           sharedQueue = next.catch(() => {});
@@ -613,6 +624,16 @@ export function createEngine(options: EngineOptions): Engine {
           });
         },
         onTimers: () => reschedule(),
+        child: (instance) => childData(id, instance),
+        children: () =>
+          [...members.values()].filter((m) => m.parent?.instance === id).map((m) => m.id),
+        listShared: async (folder) => {
+          const full = runFilePath(run, sharedFilePath(folder.replace(/^\/+|\/+$/g, "")));
+          if (!(await runStore.files.exists(full))) return [];
+          const entries: { name: string }[] = [];
+          for await (const e of runStore.files.list(full)) entries.push({ name: e.name });
+          return entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+        },
         onCancel: (record) => bus.emit("instance.cancel", { run, instance: id, ...record }),
         onGraceOver: () => void terminateRun(undefined, "grace").catch((e) => settle?.reject(e)),
         ...(options.agents ? { binding: options.agents } : {}),
@@ -638,6 +659,21 @@ export function createEngine(options: EngineOptions): Engine {
       return member;
     };
 
+    /** A child as `child:<instance>` reads it in its parent: running, or how it ended. */
+    const childData = (parent: string, instance: string) => {
+      const m = members.get(instance);
+      if (!m || m.parent?.instance !== parent) return undefined;
+      const process = m.process.bundle.manifest.name;
+      const end = m.end ?? (m.frozen && { status: m.frozen.status, event: m.frozen.machine.event });
+      return end && m.status === "ended"
+        ? { instance, process, status: end.status, ...(end.event ? { event: end.event } : {}) }
+        : { instance, process, status: m.status };
+    };
+    /** A child's data changed: its parent's triggers watching it are evaluated. */
+    const childChanged = (m: Member) => {
+      if (m.parent) members.get(m.parent.instance)?.instance.changed([childKey(m.id)]);
+    };
+
     const groupOf = (parent: Member, ref: VisitRef): Group => {
       const key = groupKey(parent.id, ref);
       let group = groups.get(key);
@@ -653,6 +689,7 @@ export function createEngine(options: EngineOptions): Engine {
     const enter = (member: Member) =>
       gate.run(async () => {
         member.status = "running";
+        childChanged(member);
         await member.instance.start((visits) =>
           bus.emit("step", {
             run,
@@ -681,6 +718,8 @@ export function createEngine(options: EngineOptions): Engine {
     async function ended(member: Member, end: InstanceEnd) {
       const wasRunning = member.status === "running";
       member.status = "ended";
+      member.end = end;
+      childChanged(member);
       await bus.emit("instance.ended", { run, instance: member.id, ...end });
       const name = member.process.bundle.manifest.name;
       member.settle({ instance: member.id, process: name, ...end });
@@ -1162,6 +1201,11 @@ export function createEngine(options: EngineOptions): Engine {
           void cancelTree(root, actor).catch((e) => settle?.reject(e));
         }
         return finished;
+      },
+      async notify(keys, { instance = "root" } = {}) {
+        const member = runningMember(instance);
+        if (!member) throw new RunChangeError(`no running instance ${instance}`);
+        member.instance.notify(keys);
       },
       async terminate({ actor }) {
         if (!(await allowed(actor, "run.terminate", target))) {

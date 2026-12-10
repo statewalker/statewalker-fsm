@@ -3,19 +3,20 @@
 // runtime's Worker Loader, and the engine calls it over Workers RPC.
 //
 // The loaded worker holds the bundle's module and a shim (SHIM below, plain JavaScript run in the
-// loaded worker). For each call of a trigger or handler the engine sends a description of the
-// state context (state, visit, item, a copy of the variables, the time) and a host of function
-// stubs; the shim rebuilds a local context from them:
+// loaded worker). A trigger is a declaration (statewalker-root#693): the shim describes each one
+// (its watches, observation or subscription), and the engine evaluates it with one plain call,
+// `evaluate(name, input)`, given a snapshot of the data it declares; the shim runs the engine's
+// own evaluator (triggerRuntimeSource) over it. For each call of a handler the engine sends a
+// description of the state context (state, visit, item, a copy of the variables, the time) and a
+// host of function stubs; the shim rebuilds a local context from them:
 //   - async calls (files, shared, spawn, ask, action) go to the host and wait for its answer;
-//   - fire-and-forget calls (propose, show, log) are tracked, and every result (a return, the next
-//     proposal of a generator) waits for them first, so a result never overtakes them;
+//   - fire-and-forget calls (show, log) are tracked, and a handler's result waits for them first,
+//     so a result never overtakes them;
 //   - the variables are local: every call to the host and every result carries what changed
 //     since (a diff by top-level key), which the engine applies in place to its variables. Changes
 //     the engine makes to the variables while a call runs are not seen by that call;
 //   - the engine's signal cannot cross RPC: the shim's own AbortController is aborted by a stub
 //     the engine calls when its signal aborts;
-//   - a generator trigger is pulled by the engine (a remote iterator), so the engine stops it
-//     when its visit ends, as it does a local one;
 //   - a handler's cleanup comes back as a function stub.
 import type {
   BundleSource,
@@ -25,9 +26,17 @@ import type {
   ProcessModule,
   StateContext,
   StateHandler,
-  Trigger,
+  TriggerInput,
+  TriggerResult,
 } from "../core/index.ts";
-import { bundleFiles, loadBundle, type ProcessBundle } from "../definitions/index.ts";
+import { invalidTrigger, type LoadedTrigger } from "../core/index.ts";
+import {
+  bundleFiles,
+  isWatch,
+  loadBundle,
+  type ProcessBundle,
+  triggerRuntimeSource,
+} from "../definitions/index.ts";
 
 /** What a Worker Loader is given for a worker: its modules, by name, and the main one. */
 export type WorkerCodeLike = {
@@ -58,8 +67,14 @@ export type WorkerLoaderProcessLoaderOptions = {
   globalOutbound?: unknown;
 };
 
+/** A trigger export as the shim describes it: its watches and kind, or nothing (not a trigger). */
+type TriggerDescription = { watch: string[]; kind: "observe" | "subscribe" } | null;
+
 /** The shim's names for the module's exports. */
-type Description = { triggers: string[]; handlers: Record<string, string[]> };
+type Description = {
+  triggers: Record<string, TriggerDescription>;
+  handlers: Record<string, string[]>;
+};
 
 /** What changed in the variables: keys set (to their new value) and keys deleted. */
 type VariablesDiff = { set: Record<string, unknown>; del: string[] } | undefined;
@@ -67,24 +82,17 @@ type VariablesDiff = { set: Record<string, unknown>; del: string[] } | undefined
 /** An RPC stub of a function: callable, and disposed by whoever received it. */
 type FunctionStub<F extends (...args: never[]) => unknown> = F & { [Symbol.dispose]?(): void };
 
-type RemoteIterator = {
-  next(): Promise<{ done: boolean; value?: unknown; vars?: VariablesDiff }>;
-  return(): Promise<{ vars?: VariablesDiff }>;
-  [Symbol.dispose]?(): void;
-};
-
 type Entrypoint = {
   describe(): Promise<Description>;
+  evaluate(name: string, input: TriggerInput): Promise<TriggerResult>;
   run(
-    kind: "trigger" | "handler",
-    layer: string | null,
+    kind: "handler",
+    layer: string,
     key: string,
     context: unknown,
     host: unknown,
   ): Promise<{
     vars?: VariablesDiff;
-    value?: unknown;
-    iter?: RemoteIterator;
     cleanup?: FunctionStub<() => Promise<VariablesDiff>>;
   }>;
 };
@@ -109,7 +117,6 @@ function hostOf(ctx: StateContext) {
   const children = new Map<string, Child>();
   const apply = (diff: VariablesDiff) => applyDiff(ctx.variables, diff);
   const calls: Record<string, (...args: never[]) => unknown> = {
-    propose: (p: Parameters<StateContext["propose"]>[0]) => ctx.propose(p),
     show: (key: string, content: Parameters<StateContext["show"]>[1]) => ctx.show(key, content),
     log: (message: string, data?: Record<string, unknown>) => ctx.log(message, data),
     "files.read": (path: string) => ctx.files.read(path),
@@ -191,39 +198,10 @@ function describeContext(ctx: StateContext) {
 }
 
 function moduleOf(entry: Entrypoint, description: Description): ProcessModule {
-  const trigger =
-    (key: string): Trigger =>
-    (ctx) => {
-      const { apply, host } = hostOf(ctx);
-      const call = entry.run("trigger", null, key, describeContext(ctx), host);
-      // Always an async iterable to the engine: it pulls the remote generator, and stops it.
-      return {
-        async *[Symbol.asyncIterator]() {
-          const result = await call;
-          apply(result.vars);
-          const iter = result.iter;
-          if (!iter) {
-            if (result.value) yield result.value as string;
-            return;
-          }
-          try {
-            for (;;) {
-              const next = await iter.next();
-              apply(next.vars);
-              if (next.done) return;
-              yield next.value as string;
-            }
-          } finally {
-            try {
-              apply((await iter.return()).vars);
-            } catch {
-              // The loaded worker is gone: nothing to stop.
-            }
-            dispose(iter);
-          }
-        },
-      };
-    };
+  const trigger = (name: string, d: TriggerDescription): LoadedTrigger =>
+    d && Array.isArray(d.watch) && d.watch.every((w) => typeof w === "string" && isWatch(w))
+      ? { watch: d.watch, kind: d.kind, evaluate: (input) => entry.evaluate(name, input) }
+      : invalidTrigger(name);
   const handler =
     (layer: string, key: string): StateHandler =>
     async (ctx) => {
@@ -241,7 +219,9 @@ function moduleOf(entry: Entrypoint, description: Description): ProcessModule {
       };
     };
   return {
-    triggers: Object.fromEntries(description.triggers.map((k) => [k, trigger(k)])),
+    triggers: Object.fromEntries(
+      Object.entries(description.triggers).map(([k, d]) => [k, trigger(k, d)]),
+    ),
     handlers: Object.fromEntries(
       Object.entries(description.handlers).map(([layer, keys]) => [
         layer,
@@ -301,16 +281,15 @@ export function workerLoaderProcessLoader(
 export const SHIM =
   [
     "// The shim of a process bundle's worker (fsm-process.core durable-object entry).",
-    'import { RpcTarget, WorkerEntrypoint } from "cloudflare:workers";',
+    'import { WorkerEntrypoint } from "cloudflare:workers";',
     'import * as mod from "./process.js";',
     "",
   ].join("\n") +
   `
 const triggers = mod.triggers ?? {};
 const handlers = mod.handlers ?? {};
-const isIterable = (v) =>
-  typeof v === "object" && v !== null && (Symbol.asyncIterator in v || Symbol.iterator in v);
-
+// The engine's evaluator of declared triggers, generated from its own source.
+${triggerRuntimeSource()}
 // What changed in the variables since the last call: top-level keys set or deleted.
 function differ(vars) {
   const base = {};
@@ -336,34 +315,18 @@ function differ(vars) {
   };
 }
 
-class RemoteIterator extends RpcTarget {
-  constructor(it, flush, diff, done) {
-    super();
-    this.it = it;
-    this.flush = flush;
-    this.diff = diff;
-    this.done = done;
-  }
-  async next() {
-    const r = await this.it.next();
-    await this.flush();
-    return { done: !!r.done, value: r.value, vars: this.diff() };
-  }
-  async return() {
-    try {
-      await this.it.return?.();
-      await this.flush();
-      return { vars: this.diff() };
-    } finally {
-      this.done();
-    }
-  }
-}
-
 export default class extends WorkerEntrypoint {
   describe() {
+    const describeTrigger = (t) =>
+      typeof t === "object" && t !== null && Array.isArray(t.watch)
+        ? typeof t.observe === "function"
+          ? { watch: t.watch, kind: "observe" }
+          : typeof t.init === "function" && typeof t.on === "function"
+            ? { watch: t.watch, kind: "subscribe" }
+            : null
+        : null;
     return {
-      triggers: Object.keys(triggers).filter((k) => typeof triggers[k] === "function"),
+      triggers: Object.fromEntries(Object.keys(triggers).map((k) => [k, describeTrigger(triggers[k])])),
       handlers: Object.fromEntries(
         Object.entries(handlers).map(([layer, h]) => [
           layer,
@@ -371,6 +334,12 @@ export default class extends WorkerEntrypoint {
         ]),
       ),
     };
+  }
+
+  evaluate(name, input) {
+    const t = triggers[name];
+    if (!t) throw new Error("no trigger " + name);
+    return evaluateTrigger(t, input);
   }
 
   async run(kind, layer, key, d, hostParam) {
@@ -433,7 +402,6 @@ export default class extends WorkerEntrypoint {
         read: (p) => send("shared.read", p),
         write: (p, c, o) => send("shared.write", p, c, o),
       },
-      propose: (p) => fire("propose", p),
       show: (k, c) => fire("show", k, c),
       log: (m, data) => fire("log", m, data),
       async spawn(process, parameters, item) {
@@ -455,41 +423,26 @@ export default class extends WorkerEntrypoint {
     };
     track(host.setAbort(() => aborted.abort()));
 
-    if (kind === "handler") {
-      const fn = handlers[layer]?.[key];
-      if (typeof fn !== "function") throw new Error("no handler " + layer + "/" + key);
-      const r = await fn(ctx);
-      await flush();
-      if (typeof r !== "function") {
-        aborted.signal.addEventListener("abort", release, { once: true });
-        return { vars: diff() };
-      }
-      return {
-        vars: diff(),
-        cleanup: async () => {
-          try {
-            await r();
-            await flush();
-            return diff();
-          } finally {
-            release();
-          }
-        },
-      };
-    }
-
-    const fn = triggers[key];
-    if (typeof fn !== "function") throw new Error("no trigger " + key);
-    const r = fn(ctx);
-    if (isIterable(r)) {
-      const it = Symbol.asyncIterator in r ? r[Symbol.asyncIterator]() : r[Symbol.iterator]();
-      await flush();
-      return { vars: diff(), iter: new RemoteIterator(it, flush, diff, release) };
-    }
-    const value = await r;
+    const fn = handlers[layer]?.[key];
+    if (typeof fn !== "function") throw new Error("no handler " + layer + "/" + key);
+    const r = await fn(ctx);
     await flush();
-    aborted.signal.addEventListener("abort", release, { once: true });
-    return { vars: diff(), value };
+    if (typeof r !== "function") {
+      aborted.signal.addEventListener("abort", release, { once: true });
+      return { vars: diff() };
+    }
+    return {
+      vars: diff(),
+      cleanup: async () => {
+        try {
+          await r();
+          await flush();
+          return diff();
+        } finally {
+          release();
+        }
+      },
+    };
   }
 }
 `;

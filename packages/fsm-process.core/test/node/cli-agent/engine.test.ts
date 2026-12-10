@@ -29,7 +29,7 @@ function draftLibrary(steps: unknown[]) {
     ],
     {
       "prompts/Draft.md": `Write draft.md about the topic.\nFAKE ${JSON.stringify(steps)}\n`,
-      "triggers/draft.ts": `export async function Draft(ctx: any) {\n  if (ctx.variables.title && (await ctx.files.exists("draft.md"))) return "drafted";\n}\n`,
+      "triggers/draft.ts": `export const Draft = { watch: ["var:title", "file:/draft.md"], observe: (d: any) => (d.get("var:title") && d.get("file:/draft.md") !== undefined ? "drafted" : undefined) };\n`,
     },
   );
 }

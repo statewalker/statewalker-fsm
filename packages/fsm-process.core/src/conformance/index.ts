@@ -23,6 +23,7 @@ import { hitlScenarios } from "./hitl-scenarios.ts";
 import { sessionScenarios } from "./session-scenarios.ts";
 import { spawnScenarios } from "./spawn-scenarios.ts";
 import { timerScenarios } from "./timer-scenarios.ts";
+import { triggerScenarios } from "./trigger-scenarios.ts";
 import { check, json, oneLeafProcess } from "./util.ts";
 
 // The scenarios' helpers, for a host's own scenario tests: `setup` builds a library and creates an
@@ -94,6 +95,7 @@ export const scenarios: Scenario[] = [
   ...spawnScenarios,
   ...hitlScenarios,
   ...timerScenarios,
+  ...triggerScenarios,
   ...agentScenarios,
   ...filesScenarios,
   ...apiScenarios,

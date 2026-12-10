@@ -92,7 +92,11 @@ export const processLoaderSuite: PortSuite<ProcessLoaderSubject> = {
           bundle.manifest.hash,
         );
         check(loaded.bundle.manifest.name === "P", "the manifest is the bundle's");
-        check(typeof loaded.module.triggers.Work === "function", "the Work trigger is loaded");
+        const work = loaded.module.triggers.Work;
+        check(
+          typeof work?.evaluate === "function" && !work.problem,
+          "the Work trigger is loaded as a declaration",
+        );
         check(
           typeof loaded.module.handlers.actions?.P === "function",
           "the actions layer's P handler is loaded",

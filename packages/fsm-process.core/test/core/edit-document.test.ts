@@ -12,6 +12,7 @@ describe("edit-document", () => {
         {
           key: "Edit",
           events: { done: "Edited." },
+          outputs: { files: [{ path: "draft.md" }] },
           asks: { doc: { kind: "edit-document", message: "Edit the draft", path: "draft.md" } },
         },
       ],
@@ -20,15 +21,16 @@ describe("edit-document", () => {
         ["Edit", "done", ""],
       ],
       {
-        "triggers/edit.ts": [
+        "handlers/main/edit.ts": [
           `export async function Edit(ctx: any) {`,
           `  await ctx.files.write("draft.md", "# Draft");`,
           `  const answer = await ctx.ask("doc");`,
           `  await ctx.files.write("draft.md", answer.value.text);`,
-          `  return "done";`,
           `}`,
           ``,
         ].join("\n"),
+        // Armed once the handler finished: the edited text is written.
+        "triggers/edit.ts": `export const Edit = { watch: [], observe: () => "done" };\n`,
       },
     );
     const { engine, hash } = await engineFor(files, { policy: everyone });
@@ -48,6 +50,6 @@ describe("edit-document", () => {
     expect(await data?.answer(at, { action: "accept", value: { text: "# Final" } }, user)).toEqual({
       accepted: true,
     });
-    await run.finished;
+    expect(await run.finished).toEqual({ status: "completed", event: "done" });
   });
 });

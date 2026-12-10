@@ -3,14 +3,16 @@
 // commits of each run repository; its reader gives entries back, restores a run at any stamp and
 // resumes a stopped one.
 
-import type { Actor, AnswerWrite, FileReference, StateDataRecord, Timer } from "../core/index.ts";
 import {
+  type Actor,
+  type AnswerWrite,
   compareInstances,
   createStamper,
   dataPath,
   type Engine,
   type Extension,
   exitReasons,
+  type FileReference,
   FileTransferError,
   fileNameOf,
   fileReference,
@@ -23,10 +25,13 @@ import {
   RUN_RECORD,
   type RunHandle,
   type RunStore,
+  readRecords,
+  recordsKey,
   runFolder,
   runRelativePath,
   runUriPath,
   Sha256,
+  type StateDataRecord,
   sharedPath,
   snapshotPath,
 } from "../core/index.ts";
@@ -173,11 +178,6 @@ function applyVariableChanges(
   for (const key of change?.unset ?? []) delete variables[key];
 }
 
-/** The JSON of a timer list, to tell whether it changed (absent and empty are the same). */
-function timersKey(timers: Timer[] | undefined): string {
-  return JSON.stringify((timers ?? []).map((t) => [t.id, t.armingState, t.fireAt, t.event]));
-}
-
 /** Everything the extension tracks of one run it records. */
 type Recording = {
   stamp: () => string;
@@ -185,8 +185,8 @@ type Recording = {
   writers: Map<string, LogWriter>;
   /** Each instance's variables as its last entry left them. */
   variables: Map<string, Record<string, unknown>>;
-  /** Each instance's timers as its last entry left them (their JSON). */
-  timers: Map<string, string>;
+  /** Each instance's trigger records as its last entry left them (their JSON). */
+  triggers: Map<string, string>;
   record?: RunRecord;
   repo?: RunRepository;
   /** Paths (relative to the run folder) written since the last commit. */
@@ -222,7 +222,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     variables: new Map(
       (from?.instances ?? []).map((s) => [s.instance, structuredClone(s.variables)]),
     ),
-    timers: new Map((from?.instances ?? []).map((s) => [s.instance, timersKey(s.timers)])),
+    triggers: new Map((from?.instances ?? []).map((s) => [s.instance, recordsKey(s.triggers)])),
     ...(from ? { record: { ...from.run } } : {}),
     dirty: new Set(),
     changed: new Set(),
@@ -261,15 +261,15 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       const live = stamped.type === "start" ? undefined : liveSnapshot(run, entry.instance);
       if (stamped.type === "start") {
         state.variables.set(entry.instance, structuredClone(stamped.variables));
-        state.timers.set(entry.instance, timersKey(undefined));
+        state.triggers.set(entry.instance, recordsKey(undefined));
       } else if (stamped.type === "end") {
-        state.timers.delete(entry.instance);
+        state.triggers.delete(entry.instance);
       } else if (live) {
-        // Timers travel with the entry that changed them: the whole list, when it changed.
-        const key = timersKey(live.timers);
-        if (key !== state.timers.get(entry.instance)) {
-          stamped.timers = structuredClone(live.timers ?? []);
-          state.timers.set(entry.instance, key);
+        // Trigger records travel with the entry that changed them: the whole list, when it changed.
+        const key = recordsKey(live.triggers);
+        if (key !== state.triggers.get(entry.instance)) {
+          stamped.triggers = readRecords(live.triggers);
+          state.triggers.set(entry.instance, key);
         }
       }
       if (
@@ -676,9 +676,10 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
   /** Applies one logged entry to an instance's snapshot (and the files it wrote). */
   function fold(snapshot: SnapshotRecord, entry: HistoryEntry, files: Map<string, string | null>) {
     snapshot.stamp = entry.stamp;
-    if (entry.timers) {
-      if (entry.timers.length) snapshot.timers = structuredClone(entry.timers);
-      else delete snapshot.timers;
+    if (entry.triggers) {
+      const records = readRecords(entry.triggers);
+      if (records.length) snapshot.triggers = records;
+      else delete snapshot.triggers;
     }
     switch (entry.type) {
       case "write":
@@ -706,7 +707,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         snapshot.machine = { ...snapshot.machine, path: [] };
         delete snapshot.stateData;
         delete snapshot.agentCalls;
-        delete snapshot.timers;
+        delete snapshot.triggers;
         clearOutputs(snapshot);
         break;
       case "close": {
@@ -719,6 +720,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           ...(entry.actor ? { actor: structuredClone(entry.actor) } : {}),
           at: entry.at,
           handled: entry.handled,
+          ...(entry.graceUntil !== undefined ? { graceUntil: entry.graceUntil } : {}),
         };
         break;
       case "outputs":

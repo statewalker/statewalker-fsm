@@ -44,6 +44,7 @@ export function fanLibrary(
           description: "Spawn a child per item and wait for all of them.",
           outcome: "Every child completed.",
           spawns: ["Child"],
+          outputs: { variables: [{ name: "joined", description: "Every child completed." }] },
           events: { joined: "Every child completed." },
         },
         ...(recover
@@ -64,23 +65,29 @@ export function fanLibrary(
         },
       ],
     }),
-    "Fan/triggers/spread.ts": [
+    "Fan/handlers/main/spread.ts": [
       `export async function Spread(ctx: any) {`,
       `  const name = ctx.variables.child ?? ${JSON.stringify(options.childName ?? "Child")};`,
-      `  const children = [];`,
       `  for (const item of ctx.variables.items ?? []) {`,
-      `    children.push(await ctx.spawn(name, { prefix: ctx.variables.prefix ?? "r" }, item));`,
+      `    await ctx.spawn(name, { prefix: ctx.variables.prefix ?? "r" }, item);`,
       `  }`,
-      `  const ends = await Promise.all(children.map((c: any) => c.finished));`,
-      `  if (ends.every((e: any) => e.status === "completed")) ctx.propose("joined");`,
-      `}`,
-      `export function Failed() {`,
-      `  return "failed";`,
       `}`,
       ``,
     ].join("\n"),
+    "Fan/triggers/spread.ts": [
+      `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+      `export const Spread = observe({ watch: ["child:*"] }, (d) => {`,
+      `  const kids = d.list("child:").map((c) => d.get("child:" + c.name) as any);`,
+      `  const joined = kids.length > 0 && kids.every((k) => k.status === "completed");`,
+      `  return joined ? { event: "joined", assign: { joined: true } } : undefined;`,
+      `});`,
+      `export const Failed = observe({ watch: [] }, () => "failed");`,
+      ``,
+    ].join("\n"),
     ...(recover
-      ? { "Fan/triggers/recover.ts": `export function Recover() {\n  return "recovered";\n}\n` }
+      ? {
+          "Fan/triggers/recover.ts": `import { observe } from "@statewalker/fsm-process.core/triggers";\nexport const Recover = observe({ watch: [] }, () => "recovered");\n`,
+        }
       : {}),
     "Child/process.json": file({
       name: "Child",
@@ -106,11 +113,19 @@ export function fanLibrary(
           key: "Work",
           description: "Work on the item.",
           outcome: "The result is in the shared data.",
+          outputs: { files: [{ path: "out.txt", description: "The item." }] },
           events: { done: "The result is written." },
         },
       ],
     }),
     "Child/triggers/work.ts": [
+      `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+      `export const Work = observe({ watch: ["file:/out.txt"] }, (d) =>`,
+      `  d.get("file:/out.txt") !== undefined ? "done" : undefined,`,
+      `);`,
+      ``,
+    ].join("\n"),
+    "Child/handlers/main/work.ts": [
       `export async function Work(ctx: any) {`,
       `  if (ctx.item === "bad") throw new Error("a bad item");`,
       `  await ctx.files.write("out.txt", String(ctx.item));`,
@@ -128,7 +143,6 @@ export function fanLibrary(
       `  await ctx.shared.write(\`results/\${ctx.item}.txt\`, \`\${ctx.variables.prefix}:\${ctx.item}\`, {`,
       `    version: result?.version,`,
       `  });`,
-      `  ctx.propose("done");`,
       `}`,
       ``,
     ].join("\n"),
@@ -186,8 +200,9 @@ async function failures(history: Awaited<ReturnType<typeof setup>>["history"], i
 }
 
 /**
- * `Early` spawns a slow `Late` child and ends without waiting for it: its trigger proposes
- * `done`, or with `returns` returns it.
+ * `Early` spawns a slow `Late` child and ends without waiting for it: its handler spawns and notes
+ * it in `spawned`, which its trigger observes; with `returns` the trigger proposes `done` at once,
+ * assigning `spawned` itself.
  */
 function earlyLibrary(options: { returns?: boolean } = {}) {
   return {
@@ -206,13 +221,17 @@ function earlyLibrary(options: { returns?: boolean } = {}) {
           description: "Spawn, then end.",
           outcome: "Done.",
           spawns: ["Late"],
+          outputs: { variables: [{ name: "spawned", description: "The child is spawned." }] },
           events: { done: "The child is spawned." },
         },
       ],
     }),
+    "Early/handlers/main/go.ts": options.returns
+      ? `export async function Go(ctx: any) {\n  await ctx.spawn("Late");\n}\n`
+      : `export async function Go(ctx: any) {\n  await ctx.spawn("Late");\n  ctx.variables.spawned = true;\n}\n`,
     "Early/triggers/go.ts": options.returns
-      ? `export async function Go(ctx: any) {\n  await ctx.spawn("Late");\n  return "done";\n}\n`
-      : `export async function Go(ctx: any) {\n  await ctx.spawn("Late");\n  ctx.propose("done");\n}\n`,
+      ? `import { observe } from "@statewalker/fsm-process.core/triggers";\nexport const Go = observe({ watch: [] }, () => ({ event: "done", assign: { spawned: true } }));\n`
+      : `import { observe } from "@statewalker/fsm-process.core/triggers";\nexport const Go = observe({ watch: ["var:spawned"] }, (d) =>\n  d.get("var:spawned") ? "done" : undefined,\n);\n`,
     "Late/process.json": file({ name: "Late", version: 1, description: "End late." }),
     "Late/process.fsm.json": file({
       key: "Late",
@@ -227,15 +246,16 @@ function earlyLibrary(options: { returns?: boolean } = {}) {
           key: "Wait",
           description: "Wait a moment.",
           outcome: "Done.",
+          outputs: { variables: [{ name: "waited", description: "It waited." }] },
           events: { done: "Waited." },
         },
       ],
     }),
-    "Late/triggers/wait.ts": [
+    "Late/triggers/wait.ts": `export const Wait = { watch: [], observe: () => undefined };\n`,
+    "Late/handlers/main/wait.ts": [
       `export async function Wait(ctx: any) {`,
       `  await new Promise((resolve) => ctx.signal.addEventListener("abort", resolve));`,
       `  await ctx.shared.write("late.txt", "late");`,
-      `  ctx.propose("done");`,
       `}`,
       ``,
     ].join("\n"),
@@ -502,7 +522,7 @@ export const spawnScenarios: Scenario[] = [
         commits[commits.length - 1] === lastStamp,
         `the last commit covers the child: ${commits[commits.length - 1]} < ${lastStamp}`,
       );
-      // Its trigger's late write, after it ended, is refused.
+      // Its handler's late write, after it ended, is refused.
       await new Promise((r) => setTimeout(r, 60));
       const state = await s.history.restore("r1");
       check((await state.readShared("late.txt")) === undefined, "no write after the child ended");

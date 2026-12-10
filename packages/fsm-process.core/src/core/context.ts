@@ -27,8 +27,8 @@ export type StateInfo = {
   isLeaf: boolean;
 };
 
-/** An event proposed by a trigger: its name, and the facts that support it. */
-export type Proposal = { event: string; facts?: Record<string, unknown> };
+/** An event proposed by a trigger: its name, its facts, and the variables it assigns. */
+export type { Proposal } from "../definitions/index.ts";
 
 /** A file of the instance's own data; paths are relative to the instance's data folder. */
 export type StateFiles = {
@@ -74,8 +74,8 @@ export type SharedData = {
 };
 
 /**
- * What a state handler and a trigger are given for one visit of one state. It never exposes the
- * run or the engine.
+ * What a state handler is given for one visit of one state. It never exposes the run or the
+ * engine. (Triggers are given only a view of the data they declare: definitions/trigger-api.ts.)
  */
 export type StateContext = {
   readonly state: StateInfo;
@@ -96,8 +96,6 @@ export type StateContext = {
   readonly shared: SharedData;
   /** Aborted when the state exits. */
   readonly signal: AbortSignal;
-  /** Proposes an event to the gate. Proposals of a visit that has ended are dropped. */
-  propose(proposal: string | Proposal): void;
   /**
    * Spawns a child instance of a process this one declares (`spawns`), by name. `parameters` are
    * checked against the child's manifest; they and `item` become its initial variables. A spawn
@@ -212,9 +210,6 @@ export type AskOverrides = {
   display?: ShowContent;
 };
 
-/** The context a trigger gets: the state context. */
-export type TriggerContext = StateContext;
-
 /** A cleanup a state handler returns: it runs when the state exits. */
 export type Cleanup = () => void | Promise<void>;
 
@@ -226,16 +221,3 @@ export type StateHandler = (
   ctx: StateContext,
   // biome-ignore lint/suspicious/noConfusingVoidType: a handler may return nothing or a cleanup
 ) => void | Cleanup | Promise<void | Cleanup>;
-
-/**
- * A trigger: decides which event leaves its leaf. Either a generator yielding proposals, or a
- * function calling `ctx.propose` (or returning a proposal).
- */
-export type Trigger = (ctx: TriggerContext) =>
-  | AsyncIterable<string | Proposal>
-  | Iterable<string | Proposal>
-  | void
-  | string
-  | Proposal
-  // biome-ignore lint/suspicious/noConfusingVoidType: a trigger may return nothing
-  | Promise<void | string | Proposal>;

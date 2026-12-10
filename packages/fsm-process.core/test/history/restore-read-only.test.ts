@@ -13,21 +13,27 @@ import { engineFor, library, user } from "../helpers.ts";
 
 function workLibrary() {
   return library(
-    [{ key: "Work", events: { again: "Once more.", next: "Enough." } }],
+    [
+      {
+        key: "Work",
+        events: { again: "Once more.", next: "Enough." },
+        outputs: { variables: [{ name: "count" }], files: [{ path: "out.txt" }] },
+      },
+    ],
     [
       ["", "*", "Work"],
       ["Work", "again", "Work"],
       ["Work", "next", ""],
     ],
     {
-      "triggers/work.ts": [
+      "handlers/main/work.ts": [
         `export async function Work(ctx: any) {`,
         `  ctx.variables.count = ctx.visit;`,
         `  await ctx.files.write("out.txt", "visit " + ctx.visit);`,
-        `  return ctx.visit < 3 ? "again" : "next";`,
         `}`,
         ``,
       ].join("\n"),
+      "triggers/work.ts": `export const Work = { watch: [], observe: (d: any) => (d.get("state:visit") < 3 ? "again" : "next") };\n`,
     },
   );
 }

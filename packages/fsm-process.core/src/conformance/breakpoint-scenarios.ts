@@ -8,7 +8,13 @@ import { chartLibrary, heldIn, stepsLibrary } from "./control-scenarios.ts";
 import type { Scenario } from "./index.ts";
 import { check, json } from "./util.ts";
 
-/** `Loop`: `Count` adds one to `n` and proposes `again` (with facts `{n}`) until `n` is 3, then `done`. */
+/** The import of the trigger helpers, as a trigger file starts. */
+const OBSERVE = `import { observe } from "@statewalker/fsm-process.core/triggers";\n`;
+
+/**
+ * `Loop`: `Count` adds one to `n` (assigned with its event) and proposes `again` (with facts `{n}`)
+ * until `n` is 3, then `done`.
+ */
 export function loopLibrary() {
   return chartLibrary(
     "Loop",
@@ -18,15 +24,23 @@ export function loopLibrary() {
         ["Count", "again", "Count"],
         ["Count", "done", ""],
       ],
-      states: [{ key: "Count", events: { again: "Once more.", done: "Counted to 3." } }],
+      states: [
+        {
+          key: "Count",
+          outputs: { variables: [{ name: "n", description: "The count." }] },
+          events: { again: "Once more.", done: "Counted to 3." },
+        },
+      ],
     },
     {
       "triggers/count.ts": [
-        `export async function* Count(ctx: any) {`,
-        `  const n = ((ctx.variables.n as number) ?? 0) + 1;`,
-        `  ctx.variables.n = n;`,
-        `  yield n < 3 ? { event: "again", facts: { n } } : "done";`,
-        `}`,
+        `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+        `export const Count = observe({ watch: ["var:n"] }, (d) => {`,
+        `  const n = ((d.get("var:n") as number) ?? 0) + 1;`,
+        `  return n < 3`,
+        `    ? { event: "again", facts: { n }, assign: { n } }`,
+        `    : { event: "done", assign: { n } };`,
+        `});`,
         ``,
       ].join("\n"),
     },
@@ -114,7 +128,7 @@ export const breakpointScenarios: Scenario[] = [
         async () => (await api.control(alice, "r1")).stopped?.breakpoint === "n2",
         "the data breakpoint",
       );
-      // Handlers run on while a run is paused (only commits wait): Count's next visit already
+      // Triggers run on while a run is paused (only commits wait): Count's next visit already
       // counted to 3 and proposed `done`, which waits.
       const state = await heldIn(api, alice, "r1");
       check(
@@ -138,12 +152,26 @@ export const breakpointScenarios: Scenario[] = [
             ],
             states: [
               { key: "Begin", events: { go: "Begun." } },
-              { key: "Spawn", spawns: ["Kid"], events: { next: "Spawned." } },
+              {
+                key: "Spawn",
+                spawns: ["Kid"],
+                outputs: { variables: [{ name: "spawned", description: "The child ended." }] },
+                events: { next: "Spawned." },
+              },
             ],
           },
           {
-            "triggers/begin.ts": `export async function* Begin() {\n  yield "go";\n}\n`,
-            "triggers/spawn.ts": `export async function* Spawn(ctx: any) {\n  const kid = await ctx.spawn("Kid");\n  await kid.finished;\n  yield "next";\n}\n`,
+            "triggers/begin.ts": `${OBSERVE}export const Begin = observe({ watch: [] }, () => "go");\n`,
+            "handlers/main/spawn.ts": `export async function Spawn(ctx: any) {\n  await ctx.spawn("Kid");\n}\n`,
+            "triggers/spawn.ts": [
+              `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+              `export const Spawn = observe({ watch: ["child:*"] }, (d) => {`,
+              `  const kids = d.list("child:").map((c) => d.get("child:" + c.name));`,
+              `  const ended = kids.length && kids.every((k: any) => !["waiting", "running"].includes(k.status));`,
+              `  return ended ? { event: "next", assign: { spawned: true } } : undefined;`,
+              `});`,
+              ``,
+            ].join("\n"),
           },
         ),
         ...chartLibrary(
@@ -155,7 +183,9 @@ export const breakpointScenarios: Scenario[] = [
             ],
             states: [{ key: "One", events: { one: "One." } }],
           },
-          { "triggers/one.ts": `export async function* One() {\n  yield "one";\n}\n` },
+          {
+            "triggers/one.ts": `${OBSERVE}export const One = observe({ watch: [] }, () => "one");\n`,
+          },
         ),
       };
       const { api, bundles } = await apiSetup(host, files);
@@ -199,8 +229,8 @@ export const breakpointScenarios: Scenario[] = [
         },
         {
           // "oops" is not declared: the build cannot see it, the step check at commit does.
-          "triggers/work.ts": `export async function* Work() {\n  yield ["oo", "ps"].join("");\n}\n`,
-          "triggers/recover.ts": `export async function* Recover() {\n  yield "ok";\n}\n`,
+          "triggers/work.ts": `${OBSERVE}export const Work = observe({ watch: [] }, () => ["oo", "ps"].join(""));\n`,
+          "triggers/recover.ts": `${OBSERVE}export const Recover = observe({ watch: [] }, () => "ok");\n`,
         },
       );
       const { api, bundles } = await apiSetup(host, files);

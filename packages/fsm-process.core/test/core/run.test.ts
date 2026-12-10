@@ -48,7 +48,7 @@ describe("the gate", () => {
           `}`,
           ``,
         ].join("\n"),
-        "triggers/wait.ts": `export function* Wait() {}\nexport function* After() {\n  yield "done";\n}\n`,
+        "triggers/wait.ts": `export const Wait = { watch: [], observe: () => undefined };\nexport const After = { watch: [], observe: () => "done" };\n`,
       },
     );
     const { engine, hash, steps } = await engineFor(files);
@@ -84,21 +84,22 @@ describe("the gate", () => {
         ["Next", "done", ""],
       ],
       {
+        // Two proposes the event its variable names: each change of it is a new proposal.
         "triggers/two.ts": [
-          `export async function* Two() {`,
-          `  yield "first";`,
-          `  yield "second";`,
-          `}`,
-          `export async function Next(ctx: any) {`,
-          `  await new Promise((r) => setTimeout(r, 5));`,
-          `  ctx.propose("done");`,
-          `}`,
+          `export const Two = { watch: ["var:pick"], observe: (d: any) => d.get("var:pick") };`,
+          `export const Next = { watch: [], observe: () => "done" };`,
           ``,
         ].join("\n"),
       },
     );
     const { engine, hash, steps, dropped } = await engineFor(files);
-    const run = await engine.start({ process: hash, actor: user });
+    const run = await engine.start({ process: hash, actor: user, runId: "r1" });
+    run.control.hold();
+    await run.control.edit("root", { variables: { set: { pick: "first" } } }, { actor: user });
+    await until(() => run.control.held.length === 1);
+    await run.control.edit("root", { variables: { set: { pick: "second" } } }, { actor: user });
+    await until(() => run.control.held.length === 2);
+    run.control.release();
     await run.finished;
     expect(steps.map((s) => s.event)).toEqual(["first", "done"]);
     expect(dropped.map((d) => d.event)).toEqual(["second"]);
@@ -106,18 +107,22 @@ describe("the gate", () => {
 });
 
 describe("triggers", () => {
-  it("may return an array of proposals", async () => {
+  it("may return one proposal, not an array of them: an array fails the visit", async () => {
+    // Declared triggers return one event at a time (statewalker-root#693): an evaluation is one
+    // observation, and the next change of its data is the next one.
     const files = library(
       [{ key: "A", events: { done: "Done." } }],
       [
         ["", "*", "A"],
         ["A", "done", ""],
       ],
-      { "triggers/a.ts": `export function A() {\n  return ["done"];\n}\n` },
+      { "triggers/a.ts": `export const A = { watch: [], observe: () => ["done"] };\n` },
     );
-    const { engine, hash } = await engineFor(files);
+    const { engine, hash, steps } = await engineFor(files);
     const run = await engine.start({ process: hash, actor: user });
-    expect(await run.finished).toEqual({ status: "completed", event: "done" });
+    expect(await run.finished).toEqual({ status: "failed", event: "failed" });
+    expect(steps[0].facts).toMatchObject({ check: "error" });
+    expect(String(steps[0].facts?.message)).toMatch(/not an event/);
   });
 });
 
@@ -135,7 +140,7 @@ describe("step checks", () => {
         ["", "*", "Read"],
         ["Read", "done", ""],
       ],
-      { "triggers/read.ts": `export function* Read() {\n  yield "done";\n}\n` },
+      { "triggers/read.ts": `export const Read = { watch: [], observe: () => "done" };\n` },
     );
     const { engine, hash, steps } = await engineFor(files);
     const run = await engine.start({ process: hash, actor: user });
@@ -162,7 +167,7 @@ describe("step checks", () => {
       ],
       {
         "handlers/actions/write.ts": `export async function Write(ctx: any) {\n  await ctx.files.write("out.md", "x");\n}\n`,
-        "triggers/write.ts": `export function* Write() {\n  yield "done";\n}\n`,
+        "triggers/write.ts": `export const Write = { watch: [], observe: () => "done" };\n`,
       },
     );
     const { engine, hash, steps } = await engineFor(files);
@@ -184,7 +189,7 @@ describe("step checks", () => {
       ],
       {
         "handlers/actions/boom.ts": `export function Boom() {\n  throw new Error("boom");\n}\n`,
-        "triggers/boom.ts": `export function* Boom() {\n  yield "done";\n}\n`,
+        "triggers/boom.ts": `export const Boom = { watch: [], observe: () => "done" };\n`,
       },
     );
     const { engine, hash, steps } = await engineFor(files);
@@ -195,7 +200,7 @@ describe("step checks", () => {
 });
 
 describe("the state context", () => {
-  it("is narrow: the state, its visit, files, variables, item, shared data, signal, propose, spawn, show, ask, action, log and now", async () => {
+  it("is narrow: the state, its visit, files, variables, item, shared data, signal, spawn, show, ask, action, log and now", async () => {
     const files = library(
       [{ key: "Look", outputs: { variables: [{ name: "seen" }] }, events: { done: "Done." } }],
       [
@@ -217,7 +222,7 @@ describe("the state context", () => {
           `}`,
           ``,
         ].join("\n"),
-        "triggers/look.ts": `export function* Look() {\n  yield "done";\n}\n`,
+        "triggers/look.ts": `export const Look = { watch: [], observe: () => "done" };\n`,
       },
     );
     const { engine, hash } = await engineFor(files);
@@ -241,7 +246,6 @@ describe("the state context", () => {
             "item",
             "log",
             "now",
-            "propose",
             "shared",
             "show",
             "signal",

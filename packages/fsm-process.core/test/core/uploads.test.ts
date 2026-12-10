@@ -42,6 +42,7 @@ function scansLibrary(ask: Record<string, unknown> = {}) {
       {
         key: "Collect",
         events: { done: "Collected." },
+        outputs: { variables: [{ name: "answer" }] },
         asks: { scans: { kind: "files", message: "Upload the scans", ...ask } },
       },
     ],
@@ -50,7 +51,8 @@ function scansLibrary(ask: Record<string, unknown> = {}) {
       ["Collect", "done", ""],
     ],
     {
-      "triggers/collect.ts": `export async function Collect(ctx: any) {\n  ctx.variables.answer = await ctx.ask("scans");\n  return "done";\n}\n`,
+      "handlers/main/collect.ts": `export async function Collect(ctx: any) {\n  ctx.variables.answer = await ctx.ask("scans");\n}\n`,
+      "triggers/collect.ts": `export const Collect = { watch: ["var:answer"], observe: (d: any) => (d.get("var:answer") ? "done" : undefined) };\n`,
     },
   );
 }
