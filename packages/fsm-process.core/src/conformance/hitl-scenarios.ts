@@ -170,7 +170,106 @@ async function drafts(s: Setup): Promise<HistoryEntry[]> {
   return out;
 }
 
+/**
+ * `Envelope`: its one leaf opens the form `details` (with a deadline) with overrides and offers
+ * the action `go`, and keeps what `ctx.form` and `ctx.action` returned in its variables.
+ */
+function envelopeLibrary(): Record<string, string> {
+  return {
+    "Envelope/process.json": file({ name: "Envelope", version: 1, description: "A form." }),
+    "Envelope/process.fsm.json": file({
+      key: "Envelope",
+      description: "Open a form.",
+      outcome: "Opened.",
+      transitions: [
+        ["", "*", "Open"],
+        ["Open", "done", ""],
+      ],
+      states: [
+        {
+          key: "Open",
+          description: "Open the form.",
+          outcome: "Opened.",
+          events: { done: "Done." },
+          outputs: {
+            variables: [
+              { name: "form", description: "What ctx.form returned." },
+              { name: "action", description: "What ctx.action returned." },
+            ],
+          },
+          asks: {
+            details: {
+              kind: "questions",
+              message: "Describe it",
+              deadline: "1h",
+              onExpiry: "default",
+              default: { title: "none" },
+              schema: {
+                type: "object",
+                properties: { title: { type: "string", title: "Title" } },
+                required: ["title"],
+              },
+            },
+          },
+        },
+      ],
+    }),
+    "Envelope/handlers/main/open.ts": [
+      `export function Open(ctx: any) {`,
+      `  ctx.variables.form = ctx.form("details", { message: "Describe the trip", display: "**Trip**" });`,
+      `  ctx.variables.action = ctx.action("go", { label: "Go" });`,
+      `}`,
+      ``,
+    ].join("\n"),
+    "Envelope/triggers/open.ts": `export const Open = { watch: [], observe: () => undefined };\n`,
+  };
+}
+
 export const hitlScenarios: Scenario[] = [
+  {
+    name: "hitl: what a handler's ctx.form and ctx.action return is what the engine records",
+    async run(host) {
+      const s = await setup(host, envelopeLibrary());
+      const run = await s.engine.start({
+        process: s.hashes.get("Envelope") as string,
+        actor: user,
+        runId: "r1",
+      });
+      const root = () => run.snapshot().find((i) => i.instance === "root");
+      for (let i = 0; i < 200 && root()?.variables.action === undefined; i++) {
+        await new Promise((r) => setTimeout(r, 2));
+      }
+      await s.history.settled("r1");
+      const records = root()?.stateData ?? [];
+      const request = records.find((r) => r.type === "request" && r.key === "details");
+      const view = records.find((r) => r.type === "view" && r.key === "actions");
+      const recorded = request?.type === "request" ? request.request : undefined;
+      const returned = root()?.variables.form as { deadline?: number } | undefined;
+      check(
+        typeof recorded?.deadline === "number" && typeof returned?.deadline === "number",
+        `both carry a deadline: ${json({ recorded, returned })}`,
+      );
+      // The handler's clock may differ from the engine's by the call's own time.
+      const drift = Math.abs((recorded?.deadline ?? 0) - (returned?.deadline ?? 0));
+      check(drift < 1000, `the deadlines agree: ${drift} ms apart`);
+      // Compared with sorted keys, the deadline aside.
+      const without = (r: unknown) =>
+        JSON.stringify({ ...(r as object), deadline: 0 }, (_, v) =>
+          v && typeof v === "object" && !Array.isArray(v)
+            ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
+            : v,
+        );
+      check(
+        without(returned) === without(recorded),
+        `ctx.form returns the recorded envelope: ${json({ returned, recorded })}`,
+      );
+      const offered = view?.type === "view" ? view.actions?.go : undefined;
+      check(
+        json(root()?.variables.action) === json(offered) && offered?.label === "Go",
+        `ctx.action returns the recorded action: ${json({ returned: root()?.variables.action, offered })}`,
+      );
+    },
+  },
   {
     name: "hitl: two subscribers answer at once; the first wins, the other is refused stale",
     replay: true,
