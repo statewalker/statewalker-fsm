@@ -61,7 +61,9 @@ describe("agent states", () => {
     });
     const agents: AgentStates = {
       async run(visit: AgentVisit) {
-        order.push(`agent ${visit.ctx.state.key} ${visit.ctx.visit} ${visit.process.bundle.prompts.Draft.trim()}`);
+        order.push(
+          `agent ${visit.ctx.state.key} ${visit.ctx.visit} ${visit.process.bundle.prompts.Draft.trim()}`,
+        );
         await visit.ctx.files.write("draft.md", "# Draft\n");
       },
     };

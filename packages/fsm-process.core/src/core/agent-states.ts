@@ -81,8 +81,12 @@ export type AgentVisit = {
 
 /** The engine's agent-states hook. */
 export type AgentStates = {
-  /** Does an agent state's work; a `failure` is a failed step check `agent`. */
-  run(visit: AgentVisit): Promise<{ failure?: string } | undefined | void>;
+  /**
+   * Does an agent state's work; a `failure` is a failed step check `agent`. `replayed`: the visit's
+   * recorded call stood in for a new one (its outputs had changed before the run stopped, so the
+   * trigger's check that they changed during the visit is skipped).
+   */
+  run(visit: AgentVisit): Promise<{ failure?: string; replayed?: boolean } | undefined | void>;
 };
 
 /** Whether `state` is an agent state of `process`: it has a prompt. */
@@ -91,9 +95,11 @@ export function isAgentState(process: LoadedProcess, state: string): boolean {
 }
 
 /**
- * Updates the reasons the states of an instance were last left with, after a committed step: every
- * state the step exited (left, or entered again) takes the step's `facts.reason`, or a failed
- * check's `facts.message`; without one, its reason is cleared.
+ * Updates, after a committed step, the reason each state's next visit is given: the latest reason
+ * (a step's `facts.reason`, or a failed check's `facts.message`) since its previous visit ended.
+ * A step with a reason gives it to every state visited before that it leaves, enters again or
+ * finds inactive; a step without one clears the reasons of the states it leaves. `counts` is the
+ * number of visits of each state after the step.
  */
 export function exitReasons(
   reasons: Record<string, string>,
@@ -103,6 +109,7 @@ export function exitReasons(
     visits: Record<string, number>;
     facts?: Record<string, unknown>;
   },
+  counts: Record<string, number>,
 ): void {
   const facts = step.facts ?? {};
   const reason =
@@ -111,10 +118,16 @@ export function exitReasons(
       : typeof facts.message === "string"
         ? facts.message
         : undefined;
+  const from = new Set(step.from);
   const to = new Set(step.to);
-  for (const key of step.from) {
-    if (to.has(key) && !(key in step.visits)) continue;
-    if (reason) reasons[key] = reason;
-    else delete reasons[key];
+  /** Still active through the step: neither left nor entered again. */
+  const stays = (key: string) => from.has(key) && to.has(key) && !(key in step.visits);
+  if (!reason) {
+    for (const key of step.from) if (!stays(key)) delete reasons[key];
+    return;
+  }
+  for (const [key, count] of Object.entries(counts)) {
+    const before = count - (key in step.visits ? 1 : 0);
+    if (before >= 1 && !stays(key)) reasons[key] = reason;
   }
 }

@@ -9,6 +9,14 @@ import {
   type ProcessState,
   parseDuration,
 } from "../definitions/index.ts";
+import {
+  type AgentBinding,
+  type AgentCallMark,
+  type AgentCallRecord,
+  type AgentStates,
+  exitReasons,
+  isAgentState,
+} from "./agent-states.ts";
 import type {
   Child,
   Cleanup,
@@ -20,14 +28,6 @@ import type {
   StateInfo,
   Trigger,
 } from "./context.ts";
-import {
-  type AgentBinding,
-  type AgentCallMark,
-  type AgentCallRecord,
-  type AgentStates,
-  exitReasons,
-  isAgentState,
-} from "./agent-states.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
 import { dataFolder } from "./layout.ts";
 import type { Actor, LoadedProcess, RunFiles } from "./ports.ts";
@@ -481,7 +481,11 @@ export class Instance {
     const { alive, visits, started } = await this.dispatch(event);
     // Terminated during the dispatch: nothing more is reported.
     if (this.endStatus === "terminated") return true;
-    exitReasons(this.reasons, { from, to: this.activePath(), visits, ...(facts ? { facts } : {}) });
+    exitReasons(
+      this.reasons,
+      { from, to: this.activePath(), visits, ...(facts ? { facts } : {}) },
+      Object.fromEntries(this.counts),
+    );
     await this.options.onStep({
       event,
       visits,
@@ -855,8 +859,9 @@ export class Instance {
       return this.fail(visit, "error", `a handler failed: ${(error as Error)?.message ?? error}`);
     }
     if (agentState && visit.active) {
-      const failure = await this.runAgent(visit, ctx);
+      const { failure, replayed } = await this.runAgent(visit, ctx);
       if (failure) return this.fail(visit, "agent", failure);
+      if (replayed) visit.outputsOnEntry = undefined;
     }
     if (!visit.info.isLeaf || !visit.active) return;
     const trigger = triggers[visit.info.key] as Trigger | undefined;
@@ -880,7 +885,10 @@ export class Instance {
   }
 
   /** Does an agent state's work through the hook; returns why it failed, if it did. */
-  private async runAgent(visit: Visit, ctx: StateContext): Promise<string | undefined> {
+  private async runAgent(
+    visit: Visit,
+    ctx: StateContext,
+  ): Promise<{ failure?: string; replayed?: boolean }> {
     const agents = this.options.agents as AgentStates;
     const key = callKey(visit.info.key, visit.number);
     const recorded = this.agentCalls.get(key);
@@ -910,9 +918,9 @@ export class Instance {
           await this.options.onAgentCall?.(visit.info.key, visit.number, structuredClone(call));
         },
       });
-      return result?.failure;
+      return result ?? {};
     } catch (error) {
-      return `the agent state failed: ${(error as Error)?.message ?? error}`;
+      return { failure: `the agent state failed: ${(error as Error)?.message ?? error}` };
     }
   }
 

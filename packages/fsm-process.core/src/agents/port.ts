@@ -1,0 +1,137 @@
+// The agent-adapter port: what an agent state's agent call gives an adapter, and what the adapter
+// streams back. Adapters: scripted stand-ins (./scripted.ts), the CLI adapter (node entry), later
+// harness sessions and Flue agents.
+import type { AgentUsage, JsonSchema, RunFiles } from "../core/index.ts";
+
+/** A tool of a call's tool set: an engine tool (`ask`, `read_data`) or one of the host's. */
+export type AgentTool = {
+  name: string;
+  description: string;
+  /** The tool's input, an object schema. */
+  inputSchema: JsonSchema;
+  run(input: Record<string, unknown>, options: { signal: AbortSignal }): Promise<unknown>;
+};
+
+/** The agent options of a state (`agent` in the chart, nearer states winning): `model`, …. */
+export type AgentOptions = { model?: string; [option: string]: unknown };
+
+/** Where a call comes from: for the adapter's logs and for scripted stand-ins. */
+export type AgentCallSource = {
+  run: string;
+  instance: string;
+  /** The process's name and definition hash. */
+  process: string;
+  hash: string;
+  state: string;
+  visit: number;
+  /** The call's number within its visit, from 1. */
+  call: number;
+};
+
+/** One agent call. */
+export type AgentCall = {
+  /** The prompt the engine built (see ./prompt.ts). */
+  prompt: string;
+  /** The process's `prompts/_system.md`, when it has one. */
+  system?: string;
+  /** The declared output variables as an object schema: the result's `outputs`. */
+  outputs: JsonSchema;
+  /** A FilesApi view of the run, scoped by the host (default: the instance's data folder). */
+  files: RunFiles;
+  /** The engine's and the host's tools the call's tool set lists. */
+  tools: AgentTool[];
+  /** The tool set's other names: the agent's own tools, for the adapter to allow. */
+  ownTools: string[];
+  /** The agent options, the model alias resolved. */
+  agent: AgentOptions;
+  source: AgentCallSource;
+};
+
+/** What a call returns. `usage`, when given, is the whole call's (it replaces the events' sum). */
+export type AgentResult = {
+  outputs: Record<string, unknown>;
+  summary?: string;
+  usage?: AgentUsage;
+};
+
+/**
+ * An event of a call's stream. `usage` events carry increments; tool events are reported by the
+ * adapter for every tool it calls. The stream ends with one `result`.
+ */
+export type AgentEvent =
+  | { type: "text"; text: string }
+  | { type: "tool"; name: string; input?: unknown; output?: unknown; error?: string }
+  | { type: "usage"; usage: AgentUsage }
+  | ({ type: "result" } & AgentResult);
+
+/**
+ * The agent-adapter port. `run` streams the call's events, ending with its result; an error thrown
+ * by the stream fails the call (no retries). The signal aborts when the state exits, on cancel or
+ * at the agent's timeout: the adapter stops its agent (a child process, a remote session) then.
+ */
+export type AgentAdapter = {
+  run(call: AgentCall, options: { signal: AbortSignal }): AsyncIterable<AgentEvent>;
+};
+
+/**
+ * A stream of events from a push source (a child process's output, RPC notifications):
+ * `start(emit, signal)` wires the source and resolves with the result (or rejects). Events emitted
+ * after it settles are dropped; an abort ends the stream with the signal's reason.
+ */
+export function eventStream(
+  start: (emit: (event: AgentEvent) => void, signal: AbortSignal) => Promise<AgentResult>,
+  signal: AbortSignal,
+): AsyncIterable<AgentEvent> {
+  return {
+    async *[Symbol.asyncIterator]() {
+      const queue: AgentEvent[] = [];
+      let done = false;
+      let failure: { error: unknown } | undefined;
+      let wake: () => void = () => {};
+      const notify = () => wake();
+      const emit = (event: AgentEvent) => {
+        if (done) return;
+        queue.push(event);
+        notify();
+      };
+      const onAbort = () => {
+        if (done) return;
+        done = true;
+        failure = { error: signal.reason ?? new Error("aborted") };
+        notify();
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      if (signal.aborted) onAbort();
+      else {
+        start(emit, signal).then(
+          (result) => {
+            if (done) return;
+            queue.push({ type: "result", ...result });
+            done = true;
+            notify();
+          },
+          (error) => {
+            if (done) return;
+            failure = { error };
+            done = true;
+            notify();
+          },
+        );
+      }
+      try {
+        while (true) {
+          while (queue.length) yield queue.shift() as AgentEvent;
+          if (done) break;
+          await new Promise<void>((resolve) => {
+            wake = resolve;
+          });
+        }
+        while (queue.length) yield queue.shift() as AgentEvent;
+        if (failure) throw failure.error;
+      } finally {
+        done = true;
+        signal.removeEventListener("abort", onAbort);
+      }
+    },
+  };
+}

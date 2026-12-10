@@ -6,9 +6,9 @@
 import type { Actor, AnswerWrite, StateDataRecord, Timer } from "../core/index.ts";
 import {
   compareInstances,
-  exitReasons,
   type Engine,
   type Extension,
+  exitReasons,
   type InstanceSnapshot,
   instancePath,
   RUN_INDEX,
@@ -630,7 +630,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
   /** After a step: the reasons of the states it left, and the agent calls of ended visits gone. */
   function foldReasons(snapshot: SnapshotRecord, entry: StepEntry) {
     const reasons = { ...snapshot.reasons };
-    exitReasons(reasons, entry);
+    exitReasons(reasons, entry, snapshot.visits);
     if (Object.keys(reasons).length) snapshot.reasons = reasons;
     else delete snapshot.reasons;
     if (!snapshot.agentCalls) return;

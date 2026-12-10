@@ -1,0 +1,539 @@
+// Agent scenarios: processes with agent states run with scripted stand-ins in place of agents. They
+// check the agent-adapter port as the engine drives it: the prompt, the declared outputs, the
+// failures, the recording and replay, the tool set and engine tools, the binding and the progress.
+
+import type { AgentsOptions } from "../agents/index.ts";
+import {
+  type AgentAdapter,
+  type AgentCall,
+  type AgentEvent,
+  createAgents,
+  PROGRESS_KEY,
+  type StandIn,
+  scriptedAdapter,
+} from "../agents/index.ts";
+import type { EngineEvents } from "../core/index.ts";
+import type { AgentEntry, HistoryEntry } from "../history/index.ts";
+import { readEntries, type Setup, setup, user } from "./engine-scenarios.ts";
+import type { Scenario, ScenarioHost } from "./index.ts";
+import { check, json } from "./util.ts";
+
+const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+/**
+ * Paper: Draft (an agent state) writes draft.md and names a title; Review (an agent state) gives a
+ * verdict: `ok` ends the run, anything else sends the paper back to Draft with its reason.
+ */
+export function paperLibrary(): Record<string, string> {
+  return {
+    "Paper/process.json": file({ name: "Paper", version: 1, description: "Draft and review." }),
+    "Paper/process.fsm.json": file({
+      key: "Paper",
+      description: "Write a short paper.",
+      outcome: "A reviewed paper.",
+      agent: { model: "fast" },
+      transitions: [
+        ["", "*", "Draft"],
+        ["Draft", "drafted", "Review"],
+        ["Draft", "failed", "Failed"],
+        ["Review", "approved", ""],
+        ["Review", "rework", "Draft"],
+        ["Review", "failed", "Failed"],
+        ["Failed", "done", ""],
+      ],
+      states: [
+        {
+          key: "Draft",
+          description: "Write the draft.",
+          outcome: "draft.md holds the draft.",
+          agent: { tools: ["ask", "read_data", "web_search"] },
+          inputs: { variables: [{ name: "topic", required: true, description: "The topic." }] },
+          outputs: {
+            files: [{ path: "draft.md", description: "The draft." }],
+            variables: [{ name: "title", description: "The title." }],
+          },
+          events: { drafted: "The draft is there." },
+        },
+        {
+          key: "Review",
+          description: "Review the draft.",
+          outcome: "A verdict.",
+          inputs: { files: [{ path: "draft.md", required: true }] },
+          outputs: { variables: [{ name: "verdict", description: "ok, or what to fix." }] },
+          events: { approved: "It is fine.", rework: "It needs work." },
+        },
+        { key: "Failed", description: "Give up.", outcome: "Given up.", events: { done: "Done." } },
+      ],
+    }),
+    "Paper/prompts/_system.md": "You are one worker of a process.\n",
+    "Paper/prompts/Draft.md": "Write a short draft on the topic.\n",
+    "Paper/prompts/Review.md": "Review the draft.\n",
+    "Paper/triggers/paper.ts": [
+      `export async function Draft(ctx: any) {`,
+      `  if (await ctx.files.exists("draft.md")) return "drafted";`,
+      `}`,
+      `export async function Review(ctx: any) {`,
+      `  const verdict = ctx.variables.verdict;`,
+      `  if (verdict === "ok") return "approved";`,
+      `  return { event: "rework", facts: { reason: verdict } };`,
+      `}`,
+      `export function Failed() {`,
+      `  return "done";`,
+      `}`,
+      ``,
+    ].join("\n"),
+  };
+}
+
+const encoder = new TextEncoder();
+const write = (call: AgentCall, path: string, text: string) =>
+  call.files.write(path, [encoder.encode(text)]);
+
+/** Stand-ins that write a draft and approve it. */
+const happy: Record<string, StandIn> = {
+  async Draft(call) {
+    await write(call, "/draft.md", "# Tides\n");
+    return { outputs: { title: "Tides" } };
+  },
+  Review: () => ({ outputs: { verdict: "ok" } }),
+};
+
+async function start(
+  host: ScenarioHost,
+  agents: AgentsOptions | undefined,
+  options: { binding?: EngineEvents["instance.started"]["agents"] } = {},
+) {
+  const s = await setup(host, paperLibrary(), agents ? { agents: createAgents(agents) } : {});
+  const run = await s.engine.start({
+    process: s.hashes.get("Paper") as string,
+    actor: user,
+    runId: "r1",
+    parameters: { topic: "tides" },
+    ...(options.binding ? { agents: options.binding } : {}),
+  });
+  return { s, run };
+}
+
+async function agentEntries(s: Setup): Promise<AgentEntry[]> {
+  const out: AgentEntry[] = [];
+  for await (const e of s.history.entries("r1", "root")) if (e.type === "agent") out.push(e);
+  return out;
+}
+
+async function failedSteps(s: Setup) {
+  return (await readEntries(s.history, "r1")).filter(
+    (e) => e.type === "step" && e.event === "failed",
+  );
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+async function eventually(condition: () => boolean, what: string) {
+  for (let i = 0; i < 400 && !condition(); i++) await tick();
+  check(condition(), `timed out waiting for ${what}`);
+}
+
+export const agentScenarios: Scenario[] = [
+  {
+    name: "agents: without an adapter, an agent state fails at its start with a reason",
+    async run(host) {
+      const { s, run } = await start(host, undefined);
+      const end = await run.finished;
+      check(end.status === "completed" && end.event === "done", `ends by Failed: ${json(end)}`);
+      const failed = await failedSteps(s);
+      check(
+        json(failed.map((e) => e.facts)) ===
+          json([
+            {
+              check: "agent",
+              message: "Draft is an agent state, and the engine has no agent adapter",
+            },
+          ]),
+        `the failed check names the reason: ${json(failed)}`,
+      );
+    },
+  },
+  {
+    name: "agents: scripted stand-ins run a process; the call is recorded and the files committed",
+    async run(host) {
+      const calls: AgentCall[] = [];
+      const adapter = scriptedAdapter({ standIns: happy });
+      const recording: AgentAdapter = {
+        run(call, options) {
+          calls.push(call);
+          return adapter.run(call, options);
+        },
+      };
+      const { s, run } = await start(host, {
+        adapters: { scripted: recording },
+        models: { fast: "model-1" },
+      });
+      const end = await run.finished;
+      check(end.event === "approved", `the run ends approved: ${json(end)}`);
+      const draft = calls[0];
+      check(draft.system === "You are one worker of a process.\n", "the system prompt is passed");
+      check(draft.agent.model === "model-1", `the model alias resolves: ${json(draft.agent)}`);
+      check(
+        json(draft.outputs) ===
+          json({
+            type: "object",
+            properties: { title: { description: "The title." } },
+            required: ["title"],
+            additionalProperties: false,
+          }),
+        `the outputs are a JSON Schema: ${json(draft.outputs)}`,
+      );
+      check(
+        json(draft.source) ===
+          json({
+            run: "r1",
+            instance: "root",
+            process: "Paper",
+            hash: s.hashes.get("Paper"),
+            state: "Draft",
+            visit: 1,
+            call: 1,
+          }),
+        `the call names its source: ${json(draft.source)}`,
+      );
+      const entries = await agentEntries(s);
+      check(entries.length === 2, `two calls are recorded: ${json(entries)}`);
+      const [d] = entries;
+      check(
+        d.adapter === "scripted" &&
+          d.model === "model-1" &&
+          json(d.outputs) === json({ title: "Tides" }),
+        `the call records its adapter, model and outputs: ${json(d)}`,
+      );
+      for (const part of [
+        "# Paper › Draft",
+        "Write the draft.",
+        "Expected outcome: draft.md holds the draft.",
+        '- variable `topic` = "tides" — The topic.',
+        "- `draft.md` — The draft.",
+        "Write a short draft on the topic.",
+      ]) {
+        check(d.prompt.includes(part), `the prompt has "${part}":\n${d.prompt}`);
+      }
+      const all = await readEntries(s.history, "r1");
+      check(
+        all.some((e) => e.type === "write" && e.path === "draft.md" && e.content === "# Tides\n"),
+        "the draft the agent wrote is a write entry",
+      );
+      const state = await s.history.restore("r1");
+      check(
+        (await state.read("root", "draft.md")) === "# Tides\n",
+        "the draft is in the run repository",
+      );
+    },
+  },
+  {
+    name: "agents: only declared outputs are kept; other variables and file changes are not",
+    async run(host) {
+      const { s, run } = await start(host, {
+        adapters: {
+          scripted: scriptedAdapter({
+            standIns: {
+              ...happy,
+              async Draft(call) {
+                await write(call, "/draft.md", "# Tides\n");
+                await write(call, "/scratch.txt", "notes");
+                return { outputs: { title: "Tides", secret: 42 } };
+              },
+            },
+          }),
+        },
+      });
+      await run.finished;
+      const state = await s.history.restore("r1");
+      const root = state.instances[0];
+      check(root.variables.title === "Tides", `the title is kept: ${json(root.variables)}`);
+      check(!("secret" in root.variables), `an undeclared output is not: ${json(root.variables)}`);
+      check(
+        (await state.read("root", "scratch.txt")) === undefined,
+        "an undeclared file is not kept",
+      );
+      const store = s.runStore.files;
+      check(
+        !(await store.exists("/runs/r1/instances/root/data/scratch.txt")),
+        "the undeclared file is undone in the run store",
+      );
+    },
+  },
+  {
+    name: "agents: an adapter error or a missing output is a failed step check, with no retry",
+    async run(host) {
+      for (const [standIn, expected] of [
+        [
+          () => {
+            throw new Error("boom");
+          },
+          "the agent failed: boom",
+        ],
+        [async () => ({ outputs: {} }), "the agent left outputs missing: title, draft.md"],
+        [
+          // A stream without a result.
+          async function* () {
+            yield { type: "text", text: "thinking" } as AgentEvent;
+          },
+          "the agent returned no result",
+        ],
+      ] as Array<[StandIn, string]>) {
+        const { s, run } = await start(host, {
+          adapters: { scripted: scriptedAdapter({ standIns: { ...happy, Draft: standIn } }) },
+        });
+        await run.finished;
+        const failed = await failedSteps(s);
+        check(
+          json(failed.map((e) => e.facts)) === json([{ check: "agent", message: expected }]),
+          `the failed check says "${expected}": ${json(failed)}`,
+        );
+        const entries = await agentEntries(s);
+        check(
+          entries.length === 1 && entries[0].error === expected && !entries[0].outputs,
+          `one call is recorded, with its error: ${json(entries)}`,
+        );
+      }
+    },
+  },
+  {
+    name: "agents: the previous rejection reason goes into the next prompt",
+    async run(host) {
+      let reviews = 0;
+      const { s, run } = await start(host, {
+        adapters: {
+          scripted: scriptedAdapter({
+            standIns: {
+              async Draft(call) {
+                await write(call, "/draft.md", `# Tides ${call.source.visit}\n`);
+                return { outputs: { title: `Tides ${call.source.visit}` } };
+              },
+              Review: () => ({ outputs: { verdict: ++reviews === 1 ? "too short" : "ok" } }),
+            },
+          }),
+        },
+      });
+      await run.finished;
+      const drafts = (await agentEntries(s)).filter((e) => e.state === "Draft");
+      check(drafts.length === 2, `Draft is called twice: ${json(drafts)}`);
+      check(!drafts[0].prompt.includes("rejected"), "the first prompt has no rejection");
+      check(
+        drafts[1].prompt.includes("## Your previous attempt was rejected\n\ntoo short\n"),
+        `the second prompt says why:\n${drafts[1].prompt}`,
+      );
+    },
+  },
+  {
+    name: "agents: each call gets its tool set; ask publishes an input request, read_data reads",
+    async run(host) {
+      const seen: AgentCall[] = [];
+      const results: unknown[] = [];
+      const { s, run } = await start(host, {
+        adapters: {
+          scripted: scriptedAdapter({
+            standIns: {
+              ...happy,
+              async *Draft(call, { signal }) {
+                seen.push(call);
+                const tool = (name: string) => call.tools.find((t) => t.name === name);
+                const data = await tool("read_data")?.run({}, { signal });
+                yield { type: "tool", name: "read_data", output: data };
+                results.push(data);
+                const asked = await tool("ask")?.run(
+                  {
+                    message: "Which angle?",
+                    schema: {
+                      type: "object",
+                      properties: { angle: { type: "string", title: "Angle" } },
+                      required: ["angle"],
+                    },
+                  },
+                  { signal },
+                );
+                yield { type: "tool", name: "ask", output: asked };
+                results.push(asked);
+                await write(call, "/draft.md", "# Tides\n");
+                yield { type: "result", outputs: { title: "Tides" } };
+              },
+              Review(call) {
+                seen.push(call);
+                return { outputs: { verdict: "ok" } };
+              },
+            },
+          }),
+        },
+      });
+      const data = s.engine.data("r1");
+      await eventually(
+        () => !!data?.list().some((i) => i.record.type === "request"),
+        "the ask's request",
+      );
+      const request = data?.list().find((i) => i.record.type === "request");
+      check(
+        request?.record.type === "request" && request.record.request.message === "Which angle?",
+        `the request is published on Draft: ${json(request)}`,
+      );
+      const outcome = await data?.answer(
+        { instance: "root", state: "Draft", key: request?.record.key as string },
+        { action: "accept", value: { angle: "the moon" } },
+        user,
+      );
+      check(outcome?.accepted, `the answer is accepted: ${json(outcome)}`);
+      await run.finished;
+      check(
+        json(seen[0].tools.map((t) => t.name)) === json(["ask", "read_data"]) &&
+          json(seen[0].ownTools) === json(["web_search"]),
+        `Draft gets its tool set: ${json(seen[0].tools.map((t) => t.name))} ${json(seen[0].ownTools)}`,
+      );
+      check(
+        seen[1].tools.length === 0 && seen[1].ownTools.length === 0,
+        "Review lists no tools, and gets none",
+      );
+      check(
+        json(results[0]) ===
+          json({ state: "Draft", visit: 1, variables: { topic: "tides" }, files: [] }),
+        `read_data reads the run data: ${json(results[0])}`,
+      );
+      check(
+        json(results[1]) ===
+          json({ action: "accept", value: { angle: "the moon" }, answeredBy: user }),
+        `ask returns the answer: ${json(results[1])}`,
+      );
+      const entries = await readEntries(s.history, "r1");
+      check(
+        entries.some((e) => e.type === "answer" && json(e.actor) === json(user)),
+        "the answer is recorded",
+      );
+      const draft = (await agentEntries(s))[0];
+      check(
+        json(draft.events.map((e) => e.type === "tool" && e.name)) === json(["read_data", "ask"]),
+        `the summarised events name the tool calls: ${json(draft.events)}`,
+      );
+    },
+  },
+  {
+    name: "agents: hosts register adapters by name; a run binds a default and overrides",
+    async run(host) {
+      const adapters = {
+        a: scriptedAdapter({ standIns: happy }),
+        b: scriptedAdapter({ standIns: happy }),
+        c: scriptedAdapter({ standIns: happy }),
+      };
+      const cases: Array<[EngineEvents["instance.started"]["agents"] | undefined, string[]]> = [
+        [{ default: "a" }, ["a", "a"]],
+        [{ default: "a", states: { Review: "b" } }, ["a", "b"]],
+        [{ default: "a", processes: { Paper: "c" }, states: { "Paper/Draft": "b" } }, ["b", "c"]],
+        [undefined, ["a", "a"]],
+      ];
+      for (const [binding, expected] of cases) {
+        const { s, run } = await start(host, { adapters, default: "a" }, { binding });
+        await run.finished;
+        const used = (await agentEntries(s)).map((e) => e.adapter);
+        check(
+          json(used) === json(expected),
+          `${json(binding)} binds ${json(expected)}: ${json(used)}`,
+        );
+      }
+      const { s, run } = await start(host, { adapters }, { binding: { default: "x" } });
+      await run.finished;
+      const failed = await failedSteps(s);
+      check(
+        json(failed.map((e) => (e.facts as { message?: string } | undefined)?.message)) ===
+          json(['no agent adapter "x" is registered for Draft']),
+        `an unknown adapter fails the state: ${json(failed)}`,
+      );
+    },
+  },
+  {
+    name: "agents: replay never calls an agent; a resumed run does not call a recorded visit",
+    async run(host) {
+      let calls = 0;
+      const standIns: Record<string, StandIn> = {
+        async Draft(call) {
+          calls++;
+          await write(call, "/draft.md", "# Tides\n");
+          return { outputs: { title: "Tides" } };
+        },
+        Review: () => ({ outputs: { verdict: "ok" } }),
+      };
+      const agents = createAgents({ adapters: { scripted: scriptedAdapter({ standIns }) } });
+      const s = await setup(host, paperLibrary(), { agents });
+      const run = await s.engine.start({
+        process: s.hashes.get("Paper") as string,
+        actor: user,
+        runId: "r1",
+        parameters: { topic: "tides" },
+      });
+      // Hold the gate: Draft's call is done, its step is not committed.
+      run.control.hold();
+      await eventually(() => run.control.held.length === 1, "Draft's proposal");
+      check(calls === 1, "Draft is called once");
+      // Restore at every stamp: no agent is called.
+      const all: HistoryEntry[] = [];
+      for await (const e of s.history.entries("r1", "root")) all.push(e);
+      for (const e of all) await s.history.restore("r1", e.stamp);
+      check(calls === 1, "restoring calls no agent");
+      const state = await s.history.restore("r1");
+      check(
+        state.instances[0].variables.title === "Tides" &&
+          (await state.read("root", "draft.md")) === "# Tides\n",
+        "restore feeds the outputs and files back",
+      );
+      // Another engine resumes the stopped run: Draft's visit runs again without its agent.
+      const other = s.another();
+      const resumed = await other.history.resume("r1");
+      const end = await resumed.finished;
+      check(end.event === "approved", `the resumed run ends approved: ${json(end)}`);
+      check(calls === 1, `Draft is not called again: ${calls}`);
+    },
+  },
+  {
+    name: "agents: a working agent state shows a progress display block",
+    async run(host) {
+      let finish: () => void = () => {};
+      const done = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const { s, run } = await start(host, {
+        adapters: {
+          scripted: scriptedAdapter({
+            standIns: {
+              ...happy,
+              async *Draft(call) {
+                yield { type: "text", text: "Reading the topic\nOutlining" };
+                yield { type: "tool", name: "web_search", input: { q: "tides" } };
+                yield { type: "usage", usage: { outputTokens: 12 } };
+                await done;
+                await write(call, "/draft.md", "# Tides\n");
+                yield { type: "result", outputs: { title: "Tides" }, summary: "drafted" };
+              },
+            },
+          }),
+        },
+      });
+      const data = s.engine.data("r1");
+      const progress = () =>
+        data?.list().find((i) => i.record.type === "view" && i.record.key === PROGRESS_KEY)?.record;
+      await eventually(() => {
+        const p = progress();
+        return p?.type === "view" && p.blocks[0]?.text.includes("outputTokens 12");
+      }, "the progress block with usage");
+      const p = progress();
+      const text = p?.type === "view" ? p.blocks[0].text : "";
+      for (const part of [
+        "**Working** (scripted, fast)",
+        "> Reading the topic",
+        "> Outlining",
+        "> tool web_search",
+        "Tool calls: 1",
+      ]) {
+        check(text.includes(part), `the progress shows "${part}":\n${text}`);
+      }
+      finish();
+      await run.finished;
+      const shown = (await readEntries(s.history, "r1")).filter(
+        (e) => e.type === "show" && e.key === PROGRESS_KEY,
+      );
+      check(shown.length > 1, "the progress is recorded as it changes");
+    },
+  },
+];
