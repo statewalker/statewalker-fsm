@@ -26,12 +26,20 @@ export type SpawnInput = {
 
 /** The job request of a spawn. */
 export function spawnJob(request: SpawnRequest): JobRequest & { input: SpawnInput } {
+  return spawnJobWith(request, SPAWN_JOB);
+}
+
+/** The mapping, self-contained (generated, context-runtime.ts): the job kind is given to it. */
+export function spawnJobWith(
+  request: SpawnRequest,
+  kind: string,
+): JobRequest & { input: SpawnInput } {
   const input: SpawnInput = {
     process: request.process,
     parameters: structuredClone(request.parameters ?? {}),
     ...(request.item !== undefined ? { item: structuredClone(request.item) } : {}),
   };
-  return { kind: SPAWN_JOB, input, recovery: "probe" };
+  return { kind, input, recovery: "probe" };
 }
 
 /** What the spawn executor needs of the engine, for one parent instance. */

@@ -16,6 +16,7 @@ import {
   type JobRequest,
   type JobStore,
   jobDigest,
+  jobIdentity,
   jobStore,
   newJobRecord,
 } from "./job-records.ts";
@@ -81,7 +82,8 @@ export type JobsOptions = {
   onRecord?(record: JobRecord): Promise<void> | void;
 };
 
-const view = (r: JobRecord): JobView => {
+/** What process code sees of a record. Self-contained (generated, context-runtime.ts). */
+export function jobView(r: Pick<JobRecord, "status" | "outcome" | "error">): JobView {
   switch (r.status) {
     case "done":
       return { status: "done", outcome: r.outcome };
@@ -94,7 +96,18 @@ const view = (r: JobRecord): JobView => {
     default:
       return { status: "pending" };
   }
-};
+}
+
+const view = jobView;
+
+/**
+ * What `job` answers without starting anything, self-contained (generated, context-runtime.ts):
+ * the recorded view when the key holds the same request (`same`: equal identities) and it was not
+ * cancelled; undefined when the request starts a job (pending once started).
+ */
+export function recordedJobView(recorded: JobView | undefined, same: boolean): JobView | undefined {
+  return recorded && same && recorded.status !== "cancelled" ? recorded : undefined;
+}
 
 const ended = (r: JobRecord) =>
   r.status === "done" || r.status === "failed" || r.status === "cancelled";
@@ -137,8 +150,9 @@ export class Jobs {
   job(key: string, request: JobRequest, by: { state: string; visit: number }): JobView {
     const current = this.records.get(key);
     const digest = jobDigest(request);
+    const kept = recordedJobView(current && view(current), current?.digest === digest);
+    if (kept) return kept;
     if (current && current.digest === digest) {
-      if (current.status !== "cancelled") return view(current);
       // Cancelled with its visit: a later request starts it again, afresh (a spawn gets a new
       // child, not the cancelled one).
       current.by = { ...by };
@@ -194,6 +208,18 @@ export class Jobs {
   get(key: string): JobView | undefined {
     const r = this.records.get(key);
     return r ? view(r) : undefined;
+  }
+
+  /**
+   * The recorded jobs by key, with each one's identity and view: what a handler context running
+   * elsewhere (worker-loader.ts) answers `job` and `spawn` from.
+   */
+  recorded(): Record<string, { identity: string; view: JobView }> {
+    const out: Record<string, { identity: string; view: JobView }> = {};
+    for (const r of this.records.values()) {
+      out[r.key] = { identity: jobIdentity(r), view: structuredClone(view(r)) };
+    }
+    return out;
   }
 
   /** The keys of the jobs. */

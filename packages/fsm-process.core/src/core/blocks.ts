@@ -14,19 +14,37 @@ import {
   runUriPath,
 } from "./run-uri.ts";
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-const optionalString = (v: unknown) => v === undefined || typeof v === "string";
-const isInner = (path: unknown) =>
-  typeof path === "string" &&
-  !!path &&
-  !path.startsWith("/") &&
-  !path.includes("\\") &&
-  path.split("/").every((p) => p !== "" && p !== "." && p !== "..");
-
 /** Why `block` is not a display block; undefined when it is. */
 export function blockProblem(block: unknown): string | undefined {
-  if (!isObject(block)) return "a display block is an object with a kind";
+  return blockProblemWith(block, parseRunUri);
+}
+
+/**
+ * The check, self-contained (generated into a Worker Loader isolate, context-runtime.ts): the
+ * run-URI parser is given to it. Methods only, no named arrows (a build's keepNames wraps them).
+ */
+export function blockProblemWith(
+  block: unknown,
+  parse: (uri: string) => RunUri | undefined,
+): string | undefined {
+  const is = {
+    object(v: unknown): v is Record<string, unknown> {
+      return typeof v === "object" && v !== null && !Array.isArray(v);
+    },
+    optionalString(v: unknown) {
+      return v === undefined || typeof v === "string";
+    },
+    inner(path: unknown) {
+      return (
+        typeof path === "string" &&
+        !!path &&
+        !path.startsWith("/") &&
+        !path.includes("\\") &&
+        path.split("/").every((p) => p !== "" && p !== "." && p !== "..")
+      );
+    },
+  };
+  if (!is.object(block)) return "a display block is an object with a kind";
   switch (block.kind) {
     case "markdown":
       return typeof block.text === "string" ? undefined : "a markdown block has its text";
@@ -35,30 +53,30 @@ export function blockProblem(block: unknown): string | undefined {
       if (v !== undefined && (typeof v !== "number" || !(v >= 0 && v <= 1))) {
         return "a progress block's value is a number from 0 to 1 (absent: not known)";
       }
-      return optionalString(block.label) ? undefined : "a progress block's label is text";
+      return is.optionalString(block.label) ? undefined : "a progress block's label is text";
     }
     case "citation": {
       if (typeof block.title !== "string" || !block.title) return "a citation has a title";
-      if (!optionalString(block.quote)) return "a citation's quote is text";
+      if (!is.optionalString(block.quote)) return "a citation's quote is text";
       const url = block.url;
       if (url === undefined) return undefined;
       const ok =
         typeof url === "string" &&
-        (/^https?:\/\/[^\s]+$/.test(url) || (parseRunUri(url) !== undefined && !url.includes("?")));
+        (/^https?:\/\/[^\s]+$/.test(url) || (parse(url) !== undefined && !url.includes("?")));
       return ok ? undefined : "a citation links to an http(s) URL or a run: URI of its run";
     }
     case "file": {
-      if (!optionalString(block.label)) return "a file block's label is text";
+      if (!is.optionalString(block.label)) return "a file block's label is text";
       if (block.path !== undefined && block.uri !== undefined) {
         return "a file block names its file by path or by uri, not both";
       }
       if (block.path !== undefined) {
-        return isInner(block.path)
+        return is.inner(block.path)
           ? undefined
           : "a file block's path stays in the instance's files";
       }
       if (typeof block.uri === "string") {
-        const uri = parseRunUri(block.uri);
+        const uri = parse(block.uri);
         return uri && !uri.at
           ? undefined
           : "a file block's uri is a run: URI of its run, without ?at=";
@@ -72,6 +90,14 @@ export function blockProblem(block: unknown): string | undefined {
 
 /** `content` as blocks, checked: throws a TypeError naming the first block that is not one. */
 export function checkedBlocks(content: ShowContent): DisplayBlock[] {
+  return checkedBlocksWith(content, blockProblem);
+}
+
+/** The normalization, self-contained: the block check is given to it. */
+export function checkedBlocksWith(
+  content: ShowContent,
+  problemOf: (block: unknown) => string | undefined,
+): DisplayBlock[] {
   const blocks: unknown[] =
     typeof content === "string"
       ? [{ kind: "markdown", text: content }]
@@ -79,7 +105,7 @@ export function checkedBlocks(content: ShowContent): DisplayBlock[] {
         ? content
         : [content];
   blocks.forEach((block, i) => {
-    const problem = blockProblem(block);
+    const problem = problemOf(block);
     if (problem) throw new TypeError(`display block ${i}: ${problem}`);
   });
   return structuredClone(blocks) as DisplayBlock[];

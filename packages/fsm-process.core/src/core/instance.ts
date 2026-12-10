@@ -35,6 +35,7 @@ import type {
   StateFiles,
   StateInfo,
 } from "./context.ts";
+import { CONTEXT_DATA, contextData } from "./context-runtime.ts";
 import { DeadlineError, withDeadline } from "./deadline.ts";
 import {
   type CleanupRecord,
@@ -98,7 +99,7 @@ import {
   triggerInput,
   varKey,
 } from "./triggers.ts";
-import { FORMS_OF_VISIT, VisitForms, visitFormsData } from "./visit-forms.ts";
+import { VisitForms } from "./visit-forms.ts";
 
 /** A debugger's change that cannot be made: no such instance, timer or path. */
 export class RunChangeError extends Error {
@@ -1512,14 +1513,15 @@ export class Instance {
       log: (message, data) => this.options.log(visit.info.path, message, data),
       now: () => this.options.now(),
     };
-    // The visit's form data, for a loader that runs handlers elsewhere (worker-loader.ts).
+    // What a loader that runs handlers elsewhere ships with each call (worker-loader.ts).
     return Object.assign(ctx, {
-      [FORMS_OF_VISIT]: () =>
-        visitFormsData(
+      [CONTEXT_DATA]: () =>
+        contextData(
           this.data,
           visit.info.key,
           visit.number,
           visit.chain[visit.chain.length - 1].asks,
+          this.jobTable?.recorded(),
         ),
     });
   }

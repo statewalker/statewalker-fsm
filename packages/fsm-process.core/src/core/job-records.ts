@@ -86,8 +86,11 @@ export function recoveryOf(request: JobRequest): RecoveryPolicy {
   return request.idempotent || request.dedupe ? "retry" : "fail";
 }
 
-/** JSON with sorted keys: the digest does not depend on key order. */
-function canonical(value: unknown): string {
+/**
+ * JSON with sorted keys: the digest does not depend on key order. Self-contained (generated into a
+ * Worker Loader isolate, context-runtime.ts).
+ */
+export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map((v) => canonical(v ?? null)).join(",")}]`;
   if (value && typeof value === "object") {
     const entries = Object.entries(value as Record<string, unknown>)
@@ -98,9 +101,22 @@ function canonical(value: unknown): string {
   return JSON.stringify(value) ?? "null";
 }
 
-/** A request's digest: its identity under its key. */
+/** A request's identity under its key: the canonical text of its kind and input. */
+export function jobIdentity(request: Pick<JobRequest, "kind" | "input">): string {
+  return jobIdentityWith(request, canonical);
+}
+
+/** The identity, self-contained: the canonical form is given to it. */
+export function jobIdentityWith(
+  request: Pick<JobRequest, "kind" | "input">,
+  canonicalOf: (value: unknown) => string,
+): string {
+  return canonicalOf({ kind: request.kind, input: request.input });
+}
+
+/** A request's digest: the hash of its identity. */
 export function jobDigest(request: Pick<JobRequest, "kind" | "input">): string {
-  const text = canonical({ kind: request.kind, input: request.input });
+  const text = jobIdentity(request);
   return `sha256:${new Sha256().update(new TextEncoder().encode(text)).hex()}`;
 }
 

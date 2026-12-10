@@ -4,7 +4,8 @@
 
 const COUNTER_DIGITS = 6;
 const COUNTER_LIMIT = 10 ** COUNTER_DIGITS;
-const STAMP = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})Z-(\d{6})$/;
+/** A stamp's form. */
+export const STAMP = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})Z-(\d{6})$/;
 
 const pad = (n: number, width: number) => String(n).padStart(width, "0");
 
