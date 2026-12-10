@@ -21,6 +21,8 @@ import { explorerScenarios } from "./explorer-scenarios.ts";
 import { filesScenarios } from "./files-scenarios.ts";
 import { historyScenarios } from "./history-scenarios.ts";
 import { hitlScenarios } from "./hitl-scenarios.ts";
+import { type Replay, replayEverything } from "./replay.ts";
+import { replayScenarios } from "./replay-scenarios.ts";
 import { sessionScenarios } from "./session-scenarios.ts";
 import { spawnScenarios } from "./spawn-scenarios.ts";
 import { timerScenarios } from "./timer-scenarios.ts";
@@ -38,7 +40,29 @@ export {
 // `readEntries` reads a run's history entries without their stamps.
 export { readEntries, type Setup, setup, user } from "./engine-scenarios.ts";
 export * from "./ports.ts";
+export {
+  NonIdempotentError,
+  type Replay,
+  type ReplayEngines,
+  replayEverything,
+} from "./replay.ts";
 export { ConformanceError } from "./util.ts";
+
+/**
+ * Runs a scenario on a host; with `replay`, in the replay-everything mode, failing when the
+ * scenario fails or any reload changed what its run rests in. Host runners call it for each
+ * scenario, and once more with `replay` for each scenario marked `replay`.
+ */
+export async function runScenario(
+  scenario: Scenario,
+  host: ScenarioHost,
+  options: { replay?: boolean } = {},
+): Promise<void> {
+  if (!options.replay) return scenario.run(host);
+  const replay = replayEverything();
+  await scenario.run({ ...host, replay });
+  replay.verify();
+}
 
 /** What a host gives every scenario: its implementations of the ports the scenario needs. */
 export type ScenarioHost = {
@@ -62,11 +86,24 @@ export type ScenarioHost = {
    * and workerd run them at 0.1, for correctness only. A scenario multiplies its counts by it.
    */
   scale?: number;
+  /**
+   * The replay-everything mode (`replayEverything()`): when given, every engine the scenario
+   * creates reloads its run after each checkpoint and fails process code that is not idempotent.
+   * Give it only to scenarios marked `replay`, then call its `verify()`.
+   */
+  replay?: Replay;
 };
 
 export type Scenario = {
   /** Unique, readable as a test name. */
   name: string;
+  /**
+   * The scenario's process code follows the authoring rules (idempotent handlers, exits and
+   * cleanups; triggers that only observe): it also passes in the replay-everything mode
+   * ({@link runScenario} with `replay`). Every scenario gets it once its process code is
+   * rewritten (statewalker-root#693–#696).
+   */
+  replay?: boolean;
   /** Resolves when the scenario passes; throws a {@link ConformanceError} when it does not. */
   run(host: ScenarioHost): Promise<void>;
 };
@@ -113,4 +150,5 @@ export const scenarios: Scenario[] = [
   ...sessionScenarios,
   ...alternativeScenarios,
   ...explorerScenarios,
+  ...replayScenarios,
 ];

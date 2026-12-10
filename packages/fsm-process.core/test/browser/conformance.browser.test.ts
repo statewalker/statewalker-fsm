@@ -4,7 +4,7 @@ import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import * as esbuild from "esbuild-wasm";
 import wasmURL from "esbuild-wasm/esbuild.wasm?url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { clockSuite, scenarios } from "../../src/conformance/index.ts";
+import { clockSuite, runScenario, scenarios } from "../../src/conformance/index.ts";
 import { filesRunStore, systemClock } from "../../src/core/index.ts";
 import { esbuildBundler } from "../../src/definitions/index.ts";
 import { inWorker } from "./opfs-util.ts";
@@ -19,6 +19,22 @@ describe("conformance suite in the browser, in-memory run store", () => {
         runStore: () => filesRunStore(new MemFilesApi()),
         scale: 0.1,
       }),
+    );
+  }
+});
+
+describe("conformance suite in the browser, in the replay-everything mode", () => {
+  for (const scenario of scenarios.filter((s) => s.replay)) {
+    it(scenario.name, () =>
+      runScenario(
+        scenario,
+        {
+          bundler: esbuildBundler(esbuild),
+          runStore: () => filesRunStore(new MemFilesApi()),
+          scale: 0.1,
+        },
+        { replay: true },
+      ),
     );
   }
 });

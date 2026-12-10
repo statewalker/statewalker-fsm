@@ -33,6 +33,30 @@ and creates an engine (with its history, and state views on request) over the ho
 a manual clock; `user` is the person the scenarios act as; `readEntries(history, run, instance?)`
 reads a run's history entries without their stamps (`test/conformance-helpers.test.ts`).
 
+### The replay-everything mode
+
+Process code must be idempotent: the engine may reload a run at any checkpoint and run its active
+handlers and triggers again. The replay-everything mode checks it. After every checkpoint of every
+engine that `setup` creates, it copies the run store, reloads the run there twice with new engines
+and a later clock (each reload re-runs every active handler and evaluates every trigger again), and
+fails when the two rests differ: what the engine holds for each instance, and every data and shared
+file. The run under test continues undisturbed.
+
+```ts
+import { runScenario, scenarios } from "@statewalker/fsm-process.core/conformance";
+for (const s of scenarios.filter((s) => s.replay)) {
+  test(`${s.name} (replay)`, () => runScenario(s, host, { replay: true }));
+}
+```
+
+A scenario whose process code follows the rules is marked `replay: true`; `runScenario` then also
+fails if the mode checked no checkpoint (the scenario made no engine through `setup`). A host's
+own test drives the mode itself: `replayEverything()` goes in the host as `replay`, and
+`replay.verify()` throws its first `NonIdempotentError`. The negative controls (the `replay:`
+scenarios) are a handler that counts its runs, one that appends to its file, and one that appends
+to a shared file: each passes without the mode and fails in it. Node, the browser and workerd run
+every marked scenario in the mode.
+
 ## Run lock
 
 The optional `RunLock` port decides which host advances a run: `acquire(run)` gives a `RunLease`

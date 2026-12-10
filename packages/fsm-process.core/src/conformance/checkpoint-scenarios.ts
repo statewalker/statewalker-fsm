@@ -301,6 +301,7 @@ export async function checkIdentical(
 
 export const checkpointScenarios: Scenario[] = (["loop", "expense"] as const).map((workload) => ({
   name: `checkpoint: a ${workload} run reloaded at any leaf entry continues identically`,
+  replay: true,
   async run(host) {
     const leaves = Math.max(4, Math.round(10 * (host.scale ?? 1)));
     const { checked, mismatches } = await checkIdentical(host, workload, leaves);
