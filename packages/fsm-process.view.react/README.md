@@ -3,8 +3,7 @@
 React views of the FSM process engine (`@statewalker/fsm-process.core`): the explorer's panels,
 registered with `@statewalker/shared-views-react`. Specified in
 [statewalker-root#650](https://github.com/statewalker/statewalker-root/issues/650) and built in
-[#667](https://github.com/statewalker/statewalker-root/issues/667). Private until the engine's
-first release.
+[#667](https://github.com/statewalker/statewalker-root/issues/667).
 
 ## What it renders
 
