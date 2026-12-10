@@ -39,6 +39,17 @@ export function parseChannel(name: unknown): ChannelRoute | undefined {
   return undefined;
 }
 
+/** The meta a channel is opened with: its name. */
+export function channelMeta(name: string): { ch: string } {
+  return { ch: name };
+}
+
+/** The name in a channel's open meta; undefined when it carries none. */
+export function channelNameOf(meta: unknown): string | undefined {
+  const ch = (meta as { ch?: unknown } | null | undefined)?.ch;
+  return typeof ch === "string" ? ch : undefined;
+}
+
 /** Envelopes as JSON text on the transport; a frame that is not JSON text reads as nothing. */
 export const jsonCodec = {
   post(port: { postMessage(data: string): void }, envelope: unknown) {
@@ -87,7 +98,7 @@ export type ChannelServer = (channel: Channel, route: ChannelRoute) => boolean;
  */
 export function serveChannels(serve: ChannelServer): NonNullable<PortMuxOptions["onPort"]> {
   return (port, meta) => {
-    const route = parseChannel((meta as { ch?: unknown } | undefined)?.ch);
+    const route = parseChannel(channelNameOf(meta));
     return route ? serve(buffered(port), route) : false;
   };
 }

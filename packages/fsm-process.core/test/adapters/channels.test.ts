@@ -5,7 +5,9 @@ import { describe, expect, it } from "vitest";
 import {
   type Channel,
   type ChannelRoute,
+  channelMeta,
   channelName,
+  channelNameOf,
   jsonCodec,
   parseChannel,
   serveChannels,
@@ -50,6 +52,16 @@ describe("channel names", () => {
     expect(parseChannel("api")).toEqual({ type: "api" });
     for (const name of ["a2ui:", "apis", "other", "", 1, undefined, null]) {
       expect(parseChannel(name)).toBeUndefined();
+    }
+  });
+});
+
+describe("channel meta", () => {
+  it("opens a channel with its name as meta, and reads the name back", () => {
+    expect(channelMeta("a2ui:r1")).toEqual({ ch: "a2ui:r1" });
+    expect(channelNameOf(channelMeta("api"))).toBe("api");
+    for (const meta of [undefined, null, "api", { ch: 1 }, { other: "api" }]) {
+      expect(channelNameOf(meta)).toBeUndefined();
     }
   });
 });

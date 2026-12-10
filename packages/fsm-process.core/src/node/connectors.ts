@@ -9,6 +9,7 @@ import { type MessageTarget, multiplexPort } from "@statewalker/webrun-rpc";
 import {
   buffered,
   type Channel,
+  channelMeta,
   jsonCodec,
   serveChannels,
   serveViewsChannel,
@@ -159,7 +160,7 @@ export function connectChannels(transport: Transport): Connection {
   });
   return {
     async open(ch) {
-      return buffered(await mux.openPort({ ch }));
+      return buffered(await mux.openPort(channelMeta(ch)));
     },
     close: () => mux.close(),
   };

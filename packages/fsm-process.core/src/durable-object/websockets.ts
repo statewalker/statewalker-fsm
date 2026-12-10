@@ -17,6 +17,8 @@ import { multiplexPort } from "@statewalker/webrun-rpc";
 import {
   type Channel,
   type ChannelRoute,
+  channelMeta,
+  channelNameOf,
   jsonCodec,
   serveChannels,
 } from "../adapters/wire/index.ts";
@@ -161,11 +163,12 @@ export function hibernatingConnections(serve: ChannelHandler): HibernatingConnec
     };
     const connection: Live = {
       deliver(text) {
-        const envelope = parse(text) as { type?: string; id?: number; meta?: { ch?: string } };
+        const envelope = parse(text) as { type?: string; id?: number; meta?: unknown };
         if (envelope?.type === "open" && typeof envelope.id === "number") {
           opening = envelope.id;
-          if (!record(envelope.id) && typeof envelope.meta?.ch === "string") {
-            attachment.channels.push({ id: envelope.id, ch: envelope.meta.ch });
+          const ch = channelNameOf(envelope.meta);
+          if (!record(envelope.id) && ch !== undefined) {
+            attachment.channels.push({ id: envelope.id, ch });
             save(ws, attachment);
           }
         } else if (envelope?.type === "close" && typeof envelope.id === "number") {
@@ -183,7 +186,7 @@ export function hibernatingConnections(serve: ChannelHandler): HibernatingConnec
       ...connection,
       /** Replays a resumed channel's open and hello; what they produce for the peer is sent. */
       replay: (rec: ChannelRecord) => {
-        connection.deliver(JSON.stringify({ type: "open", id: rec.id, meta: { ch: rec.ch } }));
+        connection.deliver(JSON.stringify({ type: "open", id: rec.id, meta: channelMeta(rec.ch) }));
         if (rec.clientId !== undefined) {
           const hello = { hello: { clientId: rec.clientId, knownSurfaces: rec.shown ?? [] } };
           connection.deliver(
