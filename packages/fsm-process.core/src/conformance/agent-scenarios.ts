@@ -135,9 +135,9 @@ async function failedSteps(s: Setup) {
   );
 }
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** Waits (up to 4 s) until `condition` holds: workerd's zero timers are no measure of time. */
 async function eventually(condition: () => boolean, what: string) {
-  for (let i = 0; i < 400 && !condition(); i++) await tick();
+  for (let i = 0; i < 400 && !condition(); i++) await new Promise((r) => setTimeout(r, 10));
   check(condition(), `timed out waiting for ${what}`);
 }
 
@@ -555,6 +555,7 @@ export const agentScenarios: Scenario[] = [
 
 agentScenarios.push({
   name: "agents: an answerer agent answers through the A2UI profile as its own actor",
+  replay: true,
   async run(host) {
     const s = await setup(host, expenseLibrary(), { policy: everyone, views: true });
     const run = await s.engine.start({

@@ -24,7 +24,7 @@ function showLibrary(body: string) {
       ["Work", "done", ""],
     ],
     {
-      "handlers/main/work.ts": `export async function Work(ctx: any) {\n${body}\n  await ctx.action("finish");\n}\n`,
+      "handlers/main/work.ts": `export async function Work(ctx: any) {\n${body}\n  ctx.action("finish");\n}\n`,
       "triggers/work.ts": `export const Work = { watch: ["form:actions"], observe: (d: any) => (d.get("form:actions")?.actions?.finish?.run ? "done" : undefined) };\n`,
     },
   );

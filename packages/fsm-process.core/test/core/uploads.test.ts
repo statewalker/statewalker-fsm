@@ -35,7 +35,7 @@ async function listAll(store: RunStore, path: string) {
   return out.sort();
 }
 
-/** `Collect` asks for scans (files) and keeps the answer in `variables.answer`. */
+/** `Collect` opens a form for scans (files); its trigger keeps the answer in `variables.answer`. */
 function scansLibrary(ask: Record<string, unknown> = {}) {
   return library(
     [
@@ -51,8 +51,17 @@ function scansLibrary(ask: Record<string, unknown> = {}) {
       ["Collect", "done", ""],
     ],
     {
-      "handlers/main/collect.ts": `export async function Collect(ctx: any) {\n  ctx.variables.answer = await ctx.ask("scans");\n}\n`,
-      "triggers/collect.ts": `export const Collect = { watch: ["var:answer"], observe: (d: any) => (d.get("var:answer") ? "done" : undefined) };\n`,
+      "handlers/main/collect.ts": `export function Collect(ctx: any) {\n  ctx.form("scans");\n}\n`,
+      // The trigger keeps the answer (accepted or declined) with who answered and uploaded.
+      "triggers/collect.ts": [
+        `export const Collect = { watch: ["form:scans"], observe: (d: any) => {`,
+        `  const f = d.get("form:scans");`,
+        `  if (f?.status !== "answered" && f?.status !== "declined") return undefined;`,
+        `  const { answeredBy, answeredAt, uploadedBy } = f;`,
+        `  return { event: "done", assign: { answer: { ...f.answer, answeredBy, answeredAt, uploadedBy } } };`,
+        `} };`,
+        ``,
+      ].join("\n"),
     },
   );
 }

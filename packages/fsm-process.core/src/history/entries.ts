@@ -4,6 +4,7 @@ import type {
   AgentCallRecord,
   AnswerWrite,
   DisplayBlock,
+  FormDraft,
   InputRequest,
   OutputsBaseline,
   TriggerRecord,
@@ -118,6 +119,22 @@ export type AnswerEntry = Base & {
   uploadedBy?: Record<string, Actor>;
 };
 
+/**
+ * An open request's draft kept (statewalker-root#694): what `actor` filled in so far, as the
+ * form records hold it (core/forms.ts). It replaces the request's draft until it is answered.
+ */
+export type DraftEntry = Base & {
+  type: "draft";
+  state: string;
+  visit: number;
+  /** The request's id. */
+  id: string;
+  draft: FormDraft;
+  actor: Actor;
+  /** Milliseconds since the epoch, from the engine's clock. */
+  at: number;
+};
+
 /** An input request closed unanswered: expired at its deadline, or withdrawn (a cancel). */
 export type CloseEntry = Base & {
   type: "close";
@@ -204,6 +221,7 @@ export type HistoryEntry =
   | AnswerEntry
   | ActionEntry
   | CloseEntry
+  | DraftEntry
   | CancelEntry
   | TerminateEntry
   | AgentEntry

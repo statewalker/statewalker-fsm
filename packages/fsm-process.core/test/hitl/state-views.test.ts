@@ -54,26 +54,29 @@ function expenseLibrary(review: Record<string, unknown> = {}, extra: Record<stri
     ],
     {
       "handlers/main/expense.ts": [
-        `export async function Collect(ctx: any) {`,
+        `export function Collect(ctx: any) {`,
         `  ctx.show("intro", "## New expense");`,
-        `  ctx.variables.expense = (await ctx.ask("details")).value;`,
+        `  ctx.form("details");`,
         `}`,
-        `export async function Review(ctx: any) {`,
-        `  const answer = await ctx.ask("ok");`,
-        `  ctx.variables.by = answer.answeredBy.id;`,
+        `export function Review(ctx: any) {`,
+        `  ctx.form("ok");`,
         `}`,
         ``,
       ].join("\n"),
       "triggers/expense.ts": [
         `export const Collect = {`,
         `  watch: ["form:details"],`,
-        `  observe: (d: any) => (d.get("form:details")?.status === "answered" ? "collected" : undefined),`,
+        `  observe: (d: any) => {`,
+        `    const r: any = d.get("form:details");`,
+        `    return r?.status === "answered" ? { event: "collected", assign: { expense: r.answer.value } } : undefined;`,
+        `  },`,
         `};`,
         `export const Review = {`,
         `  watch: ["form:ok"],`,
         `  observe: (d: any) => {`,
         `    const r: any = d.get("form:ok");`,
-        `    return r?.status === "answered" ? r.answer.value.decision : r?.status === "declined" ? "declined" : undefined;`,
+        `    const event = r?.status === "answered" ? r.answer.value.decision : r?.status === "declined" ? "declined" : undefined;`,
+        `    return event && { event, assign: { by: r.answeredBy.id } };`,
         `  },`,
         `};`,
         ``,
@@ -399,9 +402,9 @@ describe("state views", () => {
       ],
       {
         "handlers/main/wait.ts": [
-          `export async function Wait(ctx: any) {`,
+          `export function Wait(ctx: any) {`,
           `  ctx.show("status", "Waiting for the bank");`,
-          `  await ctx.action("cancel", { label: "Cancel", on: "status" });`,
+          `  ctx.action("cancel", { label: "Cancel", on: "status" });`,
           `}`,
           ``,
         ].join("\n"),
@@ -457,6 +460,58 @@ describe("state views", () => {
   });
 });
 
+describe("drafts", () => {
+  const draftOf = (engine: { data(run: string): { list(): { record: unknown }[] } | undefined }) =>
+    (
+      engine
+        .data("r1")
+        ?.list()
+        .map((i) => i.record as { key: string; draft?: unknown })
+        .find((r) => r.key === "details") ?? {}
+    ).draft;
+
+  it("what a person types is kept in the form's record, until it is submitted", async () => {
+    const { engine, hash, views } = await setup();
+    await engine.start({ process: hash, actor: user, runId: "r1" });
+    const client = await join(views, "r1", bob);
+    const details = await waitSurface(client, "details");
+    await client.write(details, "/draft/amount", "12.5");
+    await eventually(() => !!draftOf(engine), "the draft recorded");
+    expect(draftOf(engine)).toEqual({
+      value: { title: "Lunch", amount: "12.5", urgent: false, size: [] },
+    });
+    await client.write(details, "/decline/reason", "too much");
+    await eventually(
+      () => (draftOf(engine) as { reason?: string })?.reason === "too much",
+      "the reason recorded",
+    );
+    expect(await press(client, details, "submit")).toMatchObject({ accepted: true });
+    await waitSurface(client, "ok");
+  });
+
+  it("after a restart a half-filled form is served with its drafts", async () => {
+    const first = await setup();
+    await first.engine.start({ process: first.hash, actor: user, runId: "r1" });
+    const before = await join(first.views, "r1", bob);
+    const surface = await waitSurface(before, "details");
+    await before.write(surface, "/draft/amount", "7");
+    await eventually(() => !!draftOf(first.engine), "the draft recorded");
+    const snapshot = first.engine.snapshot("r1") ?? [];
+
+    const second = first.make();
+    const resumed = await second.engine.resume({ run: "r1", owner: user, snapshot });
+    const client = await join(first.latest(), "r1", ann);
+    const details = await waitSurface(client, "details");
+    expect(client.model(details)).toMatchObject({ draft: { title: "Lunch", amount: "7" } });
+    expect(await press(client, details, "submit")).toMatchObject({ accepted: true });
+    expect(resumed.snapshot()[0].variables.expense).toEqual({
+      title: "Lunch",
+      amount: 7,
+      urgent: false,
+    });
+  });
+});
+
 describe("state views racing the engine", () => {
   /** Checks for `slowFor` take 30 ms; everyone may do everything. */
   const slowPolicy = (slowFor: string[]): AccessPolicy => ({
@@ -465,7 +520,7 @@ describe("state views racing the engine", () => {
     hasRole: () => false,
   });
 
-  it("a hub answer is refused stale while another answer is being recorded", async () => {
+  it("the answer written first wins: a hub answer beats one still in its access check", async () => {
     const { engine, hash, views } = await setup(expenseLibrary(), slowPolicy(["api"]));
     await engine.start({ process: hash, actor: user, runId: "r1" });
     const client = await join(views, "r1", bob);
@@ -482,8 +537,10 @@ describe("state views racing the engine", () => {
       action: "accept",
       value: { title: "HUB", amount: 2 },
     });
-    expect(outcome).toMatchObject({ accepted: false, refusal: "stale" });
-    expect(await recorded).toEqual({ accepted: true });
+    expect(outcome).toMatchObject({ accepted: true });
+    // Refused: stale, or gone once the hub's answer moved the run on.
+    expect(await recorded).toMatchObject({ accepted: false });
+    expect(engine.snapshot("r1")?.[0].variables.expense).toMatchObject({ title: "HUB" });
   });
 
   it("a client connecting while a request opens may answer it", async () => {

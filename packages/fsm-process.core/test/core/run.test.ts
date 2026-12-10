@@ -200,7 +200,7 @@ describe("step checks", () => {
 });
 
 describe("the state context", () => {
-  it("is narrow: the state, its visit, files, variables, item, shared data, signal, spawn, show, ask, action, log and now", async () => {
+  it("is narrow: the state, its visit, files, variables, item, shared data, signal, spawn, show, form, action, log and now", async () => {
     const files = library(
       [{ key: "Look", outputs: { variables: [{ name: "seen" }] }, events: { done: "Done." } }],
       [
@@ -212,7 +212,8 @@ describe("the state context", () => {
           `export function Look(ctx: any) {`,
           `  ctx.variables.seen = true;`,
           `  ctx.log("looked", {`,
-          `    keys: Object.keys(ctx).sort(),`,
+          // The deprecated `ask` alias (statewalker-root#694) is left out: it is not documented.
+          `    keys: Object.keys(ctx).filter((k) => k !== "ask").sort(),`,
           `    path: ctx.state.path,`,
           `    visit: ctx.visit,`,
           `    now: ctx.now(),`,
@@ -241,8 +242,8 @@ describe("the state context", () => {
         data: {
           keys: [
             "action",
-            "ask",
             "files",
+            "form",
             "item",
             "log",
             "now",

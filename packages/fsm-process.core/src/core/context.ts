@@ -10,6 +10,7 @@ import type {
   OnExpiry,
   RequestKind,
 } from "../definitions/index.ts";
+import type { FormDraft } from "./forms.ts";
 import type { Actor } from "./ports.ts";
 import type { FileReference } from "./run-uri.ts";
 
@@ -110,17 +111,18 @@ export type StateContext = {
    */
   show(key: string, content: ShowContent): void;
   /**
-   * Asks the input request the state declares as `asks[id]` in the chart, and resolves with its
-   * answer: the first accepted answer write, accepted or declined. A visit that runs again (a
-   * resumed run) gets back the request it asked, answered or still open. Asking an id the state
-   * does not declare fails the visit.
+   * Opens the form the state declares as `asks[id]` in the chart, or returns the one this visit
+   * opened before, as it is now (open, answered, declined, expired or withdrawn). It never waits
+   * for a person: a trigger observes the answer (`form:<id>`) and binds it (`Proposal.assign`).
+   * Overrides apply when it opens. Opening an id the state does not declare fails the visit.
    */
-  ask(id: string, overrides?: AskOverrides): Promise<Answer>;
+  form(id: string, overrides?: AskOverrides): InputRequest;
   /**
    * Offers an action on the view `options.on` (default `actions`, created empty when absent) and
-   * resolves with its first run; later runs are refused.
+   * returns it as it is now: with its `run` once a person ran it (only the first run is taken).
+   * A trigger observes the run (`form:<view>`).
    */
-  action(name: string, options?: { label?: string; on?: string }): Promise<ActionRunRecord>;
+  action(name: string, options?: { label?: string; on?: string }): ActionState;
   log(message: string, data?: Record<string, unknown>): void;
   /** The time, from the engine's clock. */
   now(): number;
@@ -190,6 +192,9 @@ export type Answer = AnswerWrite & {
 /** A run of a state's action. */
 export type ActionRunRecord = { input: Record<string, unknown>; actor: Actor; at: number };
 
+/** An action offered on a view, as process code sees it: `run` once a person ran it. */
+export type ActionState = Readonly<{ label: string; run?: ActionRunRecord }>;
+
 /** A visit's state data: one record per key (a view's key, a request's id). */
 export type StateDataRecord =
   | {
@@ -201,9 +206,17 @@ export type StateDataRecord =
       /** The actions offered on this view, by name; `run` once one ran. */
       actions?: Record<string, { label: string; run?: ActionRunRecord }>;
     }
-  | { type: "request"; state: string; visit: number; key: string; request: InputRequest };
+  | {
+      type: "request";
+      state: string;
+      visit: number;
+      key: string;
+      request: InputRequest;
+      /** What the person filled in so far, while the form is open (forms.ts). */
+      draft?: FormDraft;
+    };
 
-/** What `ctx.ask` may change of a declared request when it asks. */
+/** What `ctx.form` may change of a declared request when it asks. */
 export type AskOverrides = {
   message?: string;
   default?: Record<string, unknown>;

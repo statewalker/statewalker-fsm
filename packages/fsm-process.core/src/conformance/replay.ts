@@ -122,8 +122,8 @@ const STABLE_TURNS = 3;
 
 /**
  * Resolves the run's resting state once the run is settled and stays so. `settled` does not see a
- * resumed handler still working before its first `await ctx.ask` (the request it asks again is
- * already open): the rest counts only once the state stays the same over a few turns.
+ * resumed handler still working (its form is already open): the rest counts only once the state
+ * stays the same over a few turns.
  */
 async function rest(runStore: RunStore, engine: Engine, history: History, run: string) {
   let last = "";
