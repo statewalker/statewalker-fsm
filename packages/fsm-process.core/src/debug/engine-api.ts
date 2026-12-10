@@ -16,6 +16,8 @@ import {
   type Engine,
   type EngineEvents,
   type InstanceSnapshot,
+  isInstancePath,
+  isRunId,
   type ProcessBundle,
   type ProcessLibrary,
   RUN_INDEX,
@@ -328,7 +330,8 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       );
     }
     let control: SharedRunControl | undefined;
-    if (await engine.ports.policy.can(actor, "run.debug", { run })) {
+    const { process } = await infoOf(run);
+    if (await engine.ports.policy.can(actor, "run.debug", { run, process })) {
       control = controlOf(handle);
       offs.push(control.onUpdate((state) => push({ type: "control", run, state })));
       push({ type: "control", run, state: control.toJSON() });
@@ -353,6 +356,12 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       signal?.removeEventListener("abort", finish);
     }
   }
+
+  const checkInstance = (instance: string) => {
+    if (!isInstancePath(instance)) {
+      throw new RangeError(`${JSON.stringify(instance)} is not an instance path`);
+    }
+  };
 
   /** Checks `act` on a live run; resolves its handle. */
   async function onLive(actor: Actor, act: Act, run: string): Promise<RunHandle> {
@@ -406,6 +415,8 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
 
   /** A run as known now: the run index, or the live handle before its first commit. */
   async function infoOf(run: string): Promise<RunInfo> {
+    // Ids name folders: one that could leave its folder never reaches the store.
+    if (!isRunId(run)) throw new RangeError(`${JSON.stringify(run)} is not a run id`);
     const handle = engine.handle(run);
     const entry = await readJson<RunIndexEntry>(`${RUN_INDEX}/${run}.json`);
     if (entry) return fromIndex(entry, handle);
@@ -484,6 +495,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     run: (actor, run) => onRun(actor, "run.read", run),
     async history(actor, run, query = {}) {
       await onRun(actor, "run.read", run);
+      if (query.instance !== undefined) checkInstance(query.instance);
       const instances = query.instance ? [query.instance] : await instancesOf(run);
       const entries: HistoryEntry[] = [];
       for (const instance of instances) {
@@ -532,6 +544,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     },
     async files(actor, run, instance) {
       await onRun(actor, "run.read", run);
+      checkInstance(instance);
       const folder = dataFolder(run, instance);
       if (!(await files.exists(folder))) return [];
       const out: string[] = [];
@@ -542,8 +555,9 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     },
     async readFile(actor, run, instance, path, { at } = {}) {
       await onRun(actor, "run.read", run);
-      if (path.startsWith("/") || path.split("/").includes("..")) {
-        throw new Error(`"${path}" is not a path inside the instance's files`);
+      checkInstance(instance);
+      if (path.startsWith("/") || path.includes("\\") || path.split("/").includes("..")) {
+        throw new RangeError(`"${path}" is not a path inside the instance's files`);
       }
       if (at !== undefined) return (await history.restore(run, at)).read(instance, path);
       return readText(`${dataFolder(run, instance)}/${path}`);

@@ -246,4 +246,22 @@ export const breakpointScenarios: Scenario[] = [
       await finish(api, "r1");
     },
   },
+  {
+    name: "breakpoints: continuing from an event breakpoint commits the event it stopped at",
+    async run(host) {
+      const { api, bundles } = await apiSetup(host, loopLibrary());
+      await api.publish(alice, bundles);
+      await api.start(alice, { process: "Loop", runId: "r1", paused: true });
+      await heldIn(api, alice, "r1");
+      await api.setBreakpoints(alice, "r1", [
+        { id: "again2", kind: "event", event: "again", condition: "facts.n == 2" },
+      ]);
+      await api.continue(alice, "r1");
+      const stopped = await heldIn(api, alice, "r1");
+      check(stopped.stopped?.breakpoint === "again2", `stopped: ${json(stopped)}`);
+      // The breakpoint stays set: continuing lets this proposal through, and the run ends.
+      await api.continue(alice, "r1");
+      await until(async () => (await api.run(alice, "r1")).status === "completed", "the end");
+    },
+  },
 ];

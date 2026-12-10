@@ -74,6 +74,8 @@ export class SharedRunControl {
   private readonly listeners = new Set<(state: RunControlState) => void>();
   private readonly checks = new Set<ProposalCheck>();
   private readonly offHeld: () => void;
+  /** The proposal a breakpoint stopped at: continuing or stepping lets it through once. */
+  private stoppedAt: PendingProposal | undefined;
   private readonly breakpoints: RunBreakpoints;
 
   constructor(handle: RunHandle, options: { now(): number; bus: Engine["bus"] }) {
@@ -200,10 +202,15 @@ export class SharedRunControl {
         return true;
       }
     }
+    if (proposal === this.stoppedAt) {
+      this.stoppedAt = undefined;
+      return false;
+    }
     for (const check of this.checks) {
       const stop = check(instance, proposal);
       if (stop) {
         this.stop({ ...stop, instance });
+        this.stoppedAt = proposal;
         return true;
       }
     }

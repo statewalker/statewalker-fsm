@@ -14,7 +14,7 @@ import {
   SpawnError,
   type VisitRef,
 } from "./instance.ts";
-import { compareInstances, sharedFolder } from "./layout.ts";
+import { compareInstances, isRunId, RUN_INDEX, runFolder, sharedFolder } from "./layout.ts";
 import {
   type AccessTarget,
   type Act,
@@ -88,6 +88,16 @@ export class EngineConfigError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "EngineConfigError";
+  }
+}
+
+/** A run id a start cannot use: not a valid id, or the id of a run that exists. */
+export class RunIdError extends Error {
+  readonly run: string;
+  constructor(run: string, why: string) {
+    super(`run id ${JSON.stringify(run)} ${why}`);
+    this.name = "RunIdError";
+    this.run = run;
   }
 }
 
@@ -1149,8 +1159,18 @@ export function createEngine(options: EngineOptions): Engine {
     if (!(await allowed(start.actor, "process.start", { process: name }))) {
       throw new AccessDeniedError(`${start.actor.kind}:${start.actor.id} may not start ${name}`);
     }
+    const run = start.runId ?? crypto.randomUUID();
+    if (!isRunId(run)) throw new RunIdError(run, "is not a valid run id");
+    // A run is never started over another: its repository and history would be overwritten.
+    if (
+      live.has(run) ||
+      (await runStore.files.exists(runFolder(run))) ||
+      (await runStore.files.exists(`${RUN_INDEX}/${run}.json`))
+    ) {
+      throw new RunIdError(run, "is taken by an existing run");
+    }
     return launch({
-      run: start.runId ?? crypto.randomUUID(),
+      run,
       owner: start.actor,
       hash: start.process,
       variables: structuredClone(start.parameters ?? {}),

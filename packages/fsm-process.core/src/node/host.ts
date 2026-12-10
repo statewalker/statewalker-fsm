@@ -18,7 +18,9 @@ import {
   type EngineLimits,
   filesProcessLibrary,
   type InputRequest,
+  isRunId,
   type RunHandle,
+  RunIdError,
   type RunLease,
   type RunLock,
   systemClock,
@@ -300,6 +302,8 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
     async start(process, { parameters, runId, actor: starter, paused } = {}) {
       const hash = await self.resolve(process);
       const id = runId ?? crypto.randomUUID();
+      // Checked before the lease file is named after it (the engine checks it again).
+      if (!isRunId(id)) throw new RunIdError(id, "is not a valid run id");
       const lease = await take(id);
       try {
         const handle = await engine.start({
@@ -316,6 +320,7 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
       }
     },
     async open(run) {
+      if (!isRunId(run)) throw new RunIdError(run, "is not a valid run id");
       const existing = hosted.get(run);
       if (existing) return existing;
       const lease = await take(run);

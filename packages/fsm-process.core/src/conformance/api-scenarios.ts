@@ -341,4 +341,74 @@ export const apiScenarios: Scenario[] = [
       }
     },
   },
+  {
+    name: "engine API: an instance or run id that leaves its folder is refused",
+    async run(host) {
+      const policy: AccessPolicy = {
+        can: (actor, _act, target) =>
+          actor.id === "bob" || (actor.id === "alice" && (!target.run || target.run === "A")),
+        hasRole: () => false,
+      };
+      const { api, bundles } = await apiSetup(host, linearLibrary(), policy);
+      await api.publish(bob, bundles);
+      await api.start(bob, { process: "Linear", runId: "B" });
+      await api.start(alice, { process: "Linear", runId: "A" });
+      for (const run of ["A", "B"]) {
+        await until(async () => (await api.run(bob, run)).status === "completed", "the end");
+      }
+      const escape = "../../B/instances/root";
+      await refusedWith(api.readFile(alice, "A", escape, "draft.md"), "RangeError");
+      await refusedWith(api.files(alice, "A", escape), "RangeError");
+      await refusedWith(api.history(alice, "A", { instance: escape }), "RangeError");
+      await refusedWith(api.run(alice, "A/../B"), "RangeError");
+      await refusedWith(
+        api.readFile(alice, "A", "root", "../../../B/instances/root/data/draft.md"),
+        "RangeError",
+      );
+    },
+  },
+  {
+    name: "engine API: a start never reuses the id of an existing run",
+    async run(host) {
+      const policy = grantsPolicy({ alice: ["process.start", "run.read"], bob: ["*"] });
+      const { api, bundles } = await apiSetup(host, linearLibrary(), policy);
+      await api.publish(bob, bundles);
+      await api.start(bob, { process: "Linear", runId: "B" });
+      await until(async () => (await api.run(bob, "B")).status === "completed", "the end");
+      const before = (await api.history(bob, "B")).entries.length;
+      await refusedWith(api.start(alice, { process: "Linear", runId: "B" }), "RunIdError");
+      await refusedWith(
+        api.start(alice, { process: "Linear", runId: "A/../../runs/B" }),
+        "RunIdError",
+      );
+      const after = await api.run(bob, "B");
+      check(
+        after.owner.id === "bob" &&
+          after.status === "completed" &&
+          (await api.history(bob, "B")).entries.length === before,
+        `run B is untouched: ${json(after)}`,
+      );
+    },
+  },
+  {
+    name: "engine API: watch streams Run control to an actor who may debug the run's process",
+    async run(host) {
+      const policy: AccessPolicy = {
+        can: (actor, act, target) =>
+          actor.id === "alice" ||
+          (act === "run.read" || act === "run.debug" ? target.process === "Steps" : false),
+        hasRole: () => false,
+      };
+      const { api, bundles } = await apiSetup(host, stepsLibrary(), policy);
+      await api.publish(alice, bundles);
+      await api.start(alice, { process: "Steps", runId: "r1", paused: true });
+      const events: EngineApiEvent[] = [];
+      const watching = (async () => {
+        for await (const event of api.watch(bob, "r1")) events.push(event);
+      })();
+      await until(() => events.some((e) => e.type === "control"), "a Run control event for bob");
+      await api.continue(alice, "r1");
+      await watching;
+    },
+  },
 ];
