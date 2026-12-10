@@ -184,6 +184,22 @@ describe("the gate", () => {
   });
 });
 
+describe("triggers", () => {
+  it("may return an array of proposals", async () => {
+    const files = library(
+      [{ key: "A", events: { done: "Done." } }],
+      [
+        ["", "*", "A"],
+        ["A", "done", ""],
+      ],
+      { "triggers/a.ts": `export function A() {\n  return ["done"];\n}\n` },
+    );
+    const { engine, hash } = await engineFor(files);
+    const run = await engine.start({ process: hash, actor: user });
+    expect(await run.finished).toEqual({ status: "completed", event: "done" });
+  });
+});
+
 describe("step checks", () => {
   it("fail a leaf whose required input is missing", async () => {
     const files = library(

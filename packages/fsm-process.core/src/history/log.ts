@@ -155,10 +155,11 @@ export class HistoryLog {
         for (const line of complete.split("\n")) {
           if (!line) continue;
           const entry = JSON.parse(line) as HistoryEntry;
+          // An instance that has ended writes nothing more, even when its end entry is skipped.
+          if (entry.type === "end") ended = true;
           if (last !== undefined && entry.stamp <= last) continue;
           last = entry.stamp;
           yield entry;
-          if (entry.type === "end") ended = true;
         }
       }
       if (!options.follow || ended) return;

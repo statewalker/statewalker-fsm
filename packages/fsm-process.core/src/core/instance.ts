@@ -101,7 +101,7 @@ function isIterable(value: unknown): value is AsyncIterable<unknown> | Iterable<
   return (
     typeof value === "object" &&
     value !== null &&
-    (Symbol.asyncIterator in value || (Symbol.iterator in value && "next" in value))
+    (Symbol.asyncIterator in value || Symbol.iterator in value)
   );
 }
 

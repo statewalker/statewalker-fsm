@@ -163,4 +163,22 @@ describe("history log", () => {
     ]);
     expect(await collect(history.entries("r1", "root"))).toEqual([a]);
   });
+
+  it("returns at once when following from the stamp of an instance's end entry", async () => {
+    const { history, stamp } = setup();
+    const writer = history.writer("r1", "root");
+    const end: HistoryEntry = {
+      stamp: stamp(),
+      type: "end",
+      instance: "root",
+      status: "completed",
+      event: "done",
+    };
+    await writer.append(end);
+    const signal = AbortSignal.timeout(1000);
+    expect(
+      await collect(history.entries("r1", "root", end.stamp, { follow: true, signal })),
+    ).toEqual([]);
+    expect(signal.aborted).toBe(false);
+  });
 });
