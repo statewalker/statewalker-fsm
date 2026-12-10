@@ -9,6 +9,8 @@ import {
   chunkPath,
   chunkStamp,
   dataPath,
+  jobPath,
+  jobStore,
   RUN_RECORD,
   type RunFiles,
   type RunStore,
@@ -98,6 +100,10 @@ export async function uncommitted(
     if (!any) continue;
     changed.add(instance);
     paths.add(snapshotPath(instance));
+    // Job records are written ahead, outside the log: every one of the instance is taken.
+    for (const job of await jobStore(store.files, run, instance).list()) {
+      paths.add(jobPath(instance, job.key));
+    }
     // The chunks after the last one that starts at or before `since`, and that one.
     const names = await listChunks(store, run, instance);
     names.forEach((name, i) => {

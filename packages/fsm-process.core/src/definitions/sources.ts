@@ -89,7 +89,9 @@ export function proposedEvents(text: string): Map<string, Set<string>> {
   return out;
 }
 
-/** Process names spawned literally: `spawn("Name", …)`. */
+/** Process names spawned literally: `spawn(key, { process: "Name", … })`. */
 export function spawnedNames(text: string): string[] {
-  return [...text.matchAll(/\bspawn\(\s*["'`]([\w-]+)["'`]/g)].map((m) => m[1]);
+  return [...text.matchAll(/\bspawn\([^;{]*\{[^}]*?\bprocess\s*:\s*["'`]([\w-]+)["'`]/g)].map(
+    (m) => m[1],
+  );
 }

@@ -49,6 +49,13 @@ export type ProbeResult =
 
 /** Runs the jobs of one kind: the host's port. */
 export type JobExecutor = {
+  /**
+   * Its `run` only hands the job over (it creates a child, enqueues the job elsewhere) and
+   * resolves DEFERRED soon: until then the job counts as starting, and the instance is not
+   * waiting. Otherwise a job is starting only until its `started` record is stored, and an
+   * effect running in-host is something the instance waits for, like a person.
+   */
+  handsOver?: boolean;
   run(record: JobRecord, ctx: JobExecutorContext): Promise<unknown | typeof DEFERRED>;
   /** Whether an interrupted job's effect happened (policy `probe`, and `running` records). */
   probe?(record: JobRecord): Promise<ProbeResult>;
@@ -91,9 +98,11 @@ export class Jobs {
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly controllers = new Map<JobRecord, AbortController>();
   private readonly store: JobStore;
-  /** Writes of each key, one after another. */
-  private readonly writes = new Map<string, Promise<void>>();
+  /** The writes of records, one after another. */
+  private writing: Promise<void> = Promise.resolve();
   private abandoned = false;
+  /** Jobs being started: see {@link JobExecutor.handsOver}. */
+  private startingCount = 0;
 
   private constructor(private readonly options: JobsOptions) {
     this.store = jobStore(options.files, options.run, options.instance);
@@ -149,6 +158,21 @@ export class Jobs {
     return [...this.records.keys()].sort();
   }
 
+  /** The key and generation of the job of `kind` whose recorded handle is `handle`. */
+  byHandle(kind: string, handle: unknown): { key: string; digest: string } | undefined {
+    for (const r of this.records.values()) {
+      if (r.kind === kind && r.handle === handle) return { key: r.key, digest: r.digest };
+    }
+    return undefined;
+  }
+
+  /** The recorded handles of the jobs of `kind`. */
+  handles(kind: string): unknown[] {
+    return [...this.records.values()]
+      .filter((r) => r.kind === kind && r.handle !== undefined)
+      .map((r) => r.handle);
+  }
+
   /** A copy of the stored record (for views, executors and tests). */
   record(key: string): JobRecord | undefined {
     const r = this.records.get(key);
@@ -191,7 +215,7 @@ export class Jobs {
   /** A person's decision on an interrupted job (policy `ask`). */
   async decide(key: string, decision: "retry" | "fail"): Promise<void> {
     const r = this.records.get(key);
-    if (!r || r.status !== "interrupted") return;
+    if (r?.status !== "interrupted") return;
     if (decision === "retry") {
       delete r.error;
       this.launch(r);
@@ -218,10 +242,15 @@ export class Jobs {
     }
   }
 
+  /** The number of jobs being started: the instance is not resting while any is. */
+  get starting(): number {
+    return this.startingCount;
+  }
+
   /** Resolves when no effect this table started is still being started or awaited in-host. */
   async idle(): Promise<void> {
     while (this.inFlight.size) await Promise.all([...this.inFlight.values()]);
-    await Promise.all([...this.writes.values()]);
+    await this.writing;
   }
 
   /** Drops the table: in-host effects are aborted, nothing more is recorded (a crash, a stop). */
@@ -236,26 +265,32 @@ export class Jobs {
     controller?.abort(new Error(why));
   }
 
+  /**
+   * Stores a copy of the record. Writes run one after another, in the order they were asked
+   * for, so effects begin in the order the jobs were requested.
+   */
   private write(r: JobRecord): Promise<void> {
     if (this.abandoned) return Promise.resolve();
     const copy = structuredClone(r);
-    const previous = this.writes.get(r.key) ?? Promise.resolve();
-    const next = previous.then(async () => {
+    const next = this.writing.then(async () => {
       if (this.abandoned) return;
       await this.store.write(copy);
       await this.options.onRecord?.(copy);
     });
-    const tracked = next.catch(() => {});
-    this.writes.set(r.key, tracked);
-    void tracked.then(() => {
-      if (this.writes.get(r.key) === tracked) this.writes.delete(r.key);
-    });
+    this.writing = next.catch(() => {});
     return next;
   }
 
   private launch(record: JobRecord) {
     const key = record.key;
-    const run = this.start(record)
+    this.startingCount++;
+    let counted = true;
+    const done = () => {
+      if (counted) this.startingCount--;
+      counted = false;
+    };
+    const run = this.start(record, done)
+      .finally(done)
       .catch(() => {})
       .finally(() => {
         if (this.inFlight.get(key) === run) this.inFlight.delete(key);
@@ -263,7 +298,7 @@ export class Jobs {
     this.inFlight.set(key, run);
   }
 
-  private async start(r: JobRecord): Promise<void> {
+  private async start(r: JobRecord, startedUp: () => void): Promise<void> {
     if (this.abandoned) return;
     const executor = this.options.executors[r.kind];
     const controller = new AbortController();
@@ -277,6 +312,7 @@ export class Jobs {
     }
     // Write-ahead: the record says `started` before the effect can happen.
     await this.write(r);
+    if (!executor.handsOver) startedUp();
     if (signal.aborted || this.abandoned) return;
     let result: unknown;
     try {
@@ -320,7 +356,7 @@ export class Jobs {
         return;
       case "probe": {
         const probe = await this.options.executors[r.kind]?.probe?.(structuredClone(r));
-        if (!probe || !probe.happened) {
+        if (!probe?.happened) {
           this.launch(r);
           return;
         }

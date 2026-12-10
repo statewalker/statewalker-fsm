@@ -10,8 +10,11 @@ import type {
   OnExpiry,
   RequestKind,
 } from "../definitions/index.ts";
+import type { JobRequest } from "./job-records.ts";
+import type { JobView } from "./jobs.ts";
 import type { Actor } from "./ports.ts";
 import type { FileReference } from "./run-uri.ts";
+import type { SpawnRequest } from "./spawn-jobs.ts";
 
 /** The state a handler runs in, as the chart declares it. */
 export type StateInfo = {
@@ -38,22 +41,13 @@ export type StateFiles = {
   remove(path: string): Promise<boolean>;
 };
 
-/** How a child instance ended. */
+/** How a child instance ended: the outcome of the job that spawned it. */
 export type ChildEnd = {
   instance: string;
   process: string;
   status: "completed" | "failed" | "cancelled" | "terminated";
   /** The event that ended it. */
   event: string;
-};
-
-/** A child instance, as the state that spawned it sees it. */
-export type Child = {
-  /** Its instance path: the parent's, a dot, and its number among the parent's children. */
-  readonly instance: string;
-  readonly process: string;
-  /** Resolves when it ends (a failed child resolves too, and reaches the parent as `childFailed`). */
-  readonly finished: Promise<ChildEnd>;
 };
 
 /** A file of the run's shared data and its version: the stamp of the write that made it. */
@@ -97,13 +91,15 @@ export type StateContext = {
   /** Aborted when the state exits. */
   readonly signal: AbortSignal;
   /**
-   * Spawns a child instance of a process this one declares (`spawns`), by name. `parameters` are
-   * checked against the child's manifest; they and `item` become its initial variables. A spawn
-   * past a limit, of an undeclared process or with bad parameters is a failed step check: the
-   * visit fails and the call rejects. A visit that runs again (a resumed run) gets back the
-   * children its earlier calls spawned, call by call, instead of new ones.
+   * Spawns a child instance of a process this one declares (`spawns`), as a recorded job under
+   * `key` (statewalker-root#696): the child is created once per key and request, however often
+   * the handler runs; its parameters are checked against the child's manifest, and they and its
+   * `item` become its initial variables. Returns the job at once: pending until the child ends,
+   * then done with its end ({@link ChildEnd}); a trigger observes it as `job:<key>` or the child
+   * as `child:<instance>`. A spawn past a limit, of an undeclared process or with bad parameters
+   * is a failed step check: the visit fails and the call throws.
    */
-  spawn(process: string, parameters?: Record<string, unknown>, item?: unknown): Promise<Child>;
+  spawn(key: string, request: SpawnRequest): JobView;
   /**
    * Shows content under `key` while the visit lasts (shown again under the same key, it replaces
    * the content). Subscribers see it as a surface; it is removed when the state exits.
@@ -121,6 +117,13 @@ export type StateContext = {
    * resolves with its first run; later runs are refused.
    */
   action(name: string, options?: { label?: string; on?: string }): Promise<ActionRunRecord>;
+  /**
+   * Requests a recorded job (statewalker-root#696): an effect the host's executor for its `kind`
+   * runs once per key and input, whatever how often the handler runs. Returns at once what is
+   * recorded: pending, or its outcome. A trigger observes it as `job:<key>`. A new input under
+   * the same key supersedes the job; the exit of the visit cancels it while it is pending.
+   */
+  job(key: string, request: JobRequest): JobView;
   log(message: string, data?: Record<string, unknown>): void;
   /** The time, from the engine's clock. */
   now(): number;

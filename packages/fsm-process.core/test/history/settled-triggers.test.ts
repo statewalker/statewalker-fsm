@@ -124,7 +124,7 @@ describe("history.settled with declared triggers", () => {
         ],
       }),
       "Par/handlers/main/go.ts":
-        "export async function Go(ctx: any) { await ctx.spawn('Kid', {}); }\n",
+        "export async function Go(ctx: any) { ctx.spawn('kid', { process: 'Kid' }); }\n",
       "Par/triggers/go.ts": "export const Go = { watch: [], observe: () => undefined };\n",
       "Kid/process.json": json({ name: "Kid", version: 1, description: "K." }),
       "Kid/process.fsm.json": json({

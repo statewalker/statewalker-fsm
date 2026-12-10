@@ -9,7 +9,10 @@
 // own evaluator (triggerRuntimeSource) over it. For each call of a handler the engine sends a
 // description of the state context (state, visit, item, a copy of the variables, the time) and a
 // host of function stubs; the shim rebuilds a local context from them:
-//   - async calls (files, shared, spawn, ask, action) go to the host and wait for its answer;
+//   - async calls (files, shared, ask, action) go to the host and wait for its answer;
+//   - jobs and spawns (`job`, `spawn`, statewalker-root#696) are tracked calls: the shim returns a
+//     pending view at once (a handler gets the recorded outcome only in-process for now; the
+//     shim's rework is statewalker-root#697), and a refused spawn fails the handler's result;
 //   - fire-and-forget calls (show, log) are tracked, and a handler's result waits for them first,
 //     so a result never overtakes them;
 //   - the variables are local: every call to the host and every result carries what changed
@@ -20,7 +23,6 @@
 //   - a handler's cleanup comes back as a function stub.
 import type {
   BundleSource,
-  Child,
   LoadedProcess,
   ProcessLoader,
   ProcessModule,
@@ -114,7 +116,6 @@ function applyDiff(variables: Record<string, unknown>, diff: VariablesDiff) {
 
 /** The host a call's shim reaches the engine's context through. */
 function hostOf(ctx: StateContext) {
-  const children = new Map<string, Child>();
   const apply = (diff: VariablesDiff) => applyDiff(ctx.variables, diff);
   const calls: Record<string, (...args: never[]) => unknown> = {
     show: (key: string, content: Parameters<StateContext["show"]>[1]) => ctx.show(key, content),
@@ -126,16 +127,8 @@ function hostOf(ctx: StateContext) {
     "shared.read": (path: string) => ctx.shared.read(path),
     "shared.write": (path: string, content: string, options?: { version?: string }) =>
       ctx.shared.write(path, content, options),
-    spawn: async (process: string, parameters?: Record<string, unknown>, item?: unknown) => {
-      const child = await ctx.spawn(process, parameters, item);
-      children.set(child.instance, child);
-      return { instance: child.instance, process: child.process };
-    },
-    childFinished: (instance: string) => {
-      const child = children.get(instance);
-      if (!child) throw new Error(`no child ${instance} spawned by this call`);
-      return child.finished;
-    },
+    spawn: (key: string, request: Parameters<StateContext["spawn"]>[1]) => ctx.spawn(key, request),
+    job: (key: string, request: Parameters<StateContext["job"]>[1]) => ctx.job(key, request),
     ask: (id: string, overrides?: Parameters<StateContext["ask"]>[1]) => ctx.ask(id, overrides),
     action: (name: string, options?: Parameters<StateContext["action"]>[1]) =>
       ctx.action(name, options),
@@ -364,13 +357,6 @@ export default class extends WorkerEntrypoint {
         throw Object.assign(new Error(message), { name: errorName }, props);
       });
     const send = (name, ...args) => track(call(name, ...args));
-    // Calls that may wait long (a child's end): results do not wait for them, the stubs do.
-    const lingering = new Set();
-    const linger = (p) => {
-      lingering.add(p);
-      p.catch(() => {}).finally(() => lingering.delete(p));
-      return p;
-    };
     const fire = (name, ...args) => {
       send(name, ...args);
     };
@@ -378,9 +364,7 @@ export default class extends WorkerEntrypoint {
     const release = () => {
       if (released) return;
       released = true;
-      flush()
-        .then(() => Promise.allSettled([...lingering]))
-        .finally(() => {
+      flush().finally(() => {
           host.call[Symbol.dispose]();
           host.setAbort[Symbol.dispose]();
         });
@@ -404,18 +388,13 @@ export default class extends WorkerEntrypoint {
       },
       show: (k, c) => fire("show", k, c),
       log: (m, data) => fire("log", m, data),
-      async spawn(process, parameters, item) {
-        const c = await send("spawn", process, parameters, item);
-        let finished;
-        return {
-          instance: c.instance,
-          process: c.process,
-          // Asked for only when read, and never waited for by a result.
-          get finished() {
-            finished ??= linger(call("childFinished", c.instance));
-            return finished;
-          },
-        };
+      spawn(key, request) {
+        send("spawn", key, request);
+        return { status: "pending" };
+      },
+      job(key, request) {
+        send("job", key, request);
+        return { status: "pending" };
       },
       ask: (id, o) => send("ask", id, o),
       action: (n, o) => send("action", n, o),

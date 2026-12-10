@@ -20,6 +20,7 @@ import {
   INSTANCES,
   type InstanceSnapshot,
   instancesFolder,
+  jobPath,
   mediaTypeOf,
   parseRunPath,
   parseRunUri,
@@ -243,6 +244,7 @@ type Recording = {
 const RUN_EVENTS = [
   "instance.started",
   "agent.call",
+  "job.recorded",
   "outputs.read",
   "trigger.evaluated",
   "step",
@@ -522,6 +524,10 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       } else {
         state.dirty.add(dataPath(instance, path));
       }
+    });
+    // A job record is durable in the run folder already (written ahead): the next commit takes it.
+    on("job.recorded", async ({ run, instance, record }) => {
+      recording(run).dirty.add(jobPath(instance, record.key));
     });
     on("data.edited", async ({ run, ...rest }) => {
       await record(run, { type: "edit", ...rest });
@@ -1207,7 +1213,8 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       const live = engine.snapshot(run);
       const held = (handle?.control.held.length ?? 0) > 0;
       const rec = recordings.get(run);
-      const quiet = !busy.has(run) && (rec === undefined || rec.queue === queue);
+      const quiet =
+        !busy.has(run) && (rec === undefined || rec.queue === queue) && !engine.isBusy(run);
       const forData = engine.waitingForData(run);
       if (quiet && (!live || held || live.every((s) => waits(s, live, forData)))) {
         offHeld?.();

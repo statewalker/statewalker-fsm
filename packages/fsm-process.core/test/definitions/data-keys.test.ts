@@ -59,6 +59,8 @@ describe("data keys", () => {
     expect(isWatch("var:")).toBe(false);
     // Kind patterns are for flat kinds; files and shared data are watched by folder.
     expect(isWatch("child:*")).toBe(true);
+    expect(isWatch("job:*")).toBe(true);
+    expect(isWatch("job:notify")).toBe(true);
     expect(isWatch("form:*")).toBe(true);
     expect(isWatch("file:*")).toBe(false);
     expect(isWatch("shared:*")).toBe(false);

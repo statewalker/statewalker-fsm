@@ -43,11 +43,12 @@ function treeLibrary() {
     }),
     "Early/handlers/main/go.ts": [
       `export async function Go(ctx: any) {`,
-      `  await ctx.spawn("Late", { n: 4 });`,
+      `  ctx.spawn("late", { process: "Late", parameters: { n: 4 } });`,
       `}`,
       ``,
     ].join("\n"),
-    "Early/triggers/go.ts": `export const Go = { watch: [], observe: () => "done" };\n`,
+    // Once the child exists: an exit before then cancels its spawn.
+    "Early/triggers/go.ts": `export const Go = { watch: ["child:*"], observe: (d: any) => (d.list("child:").length ? "done" : undefined) };\n`,
     "Late/process.json": json({ name: "Late", version: 1, description: "Run late." }),
     "Late/process.fsm.json": json({
       key: "Late",

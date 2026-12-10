@@ -7,16 +7,17 @@
 //   shared:/<path>        a file of the run's shared data
 //   form:<id>             a record of the visit's state data (a request, a view and its actions)
 //   child:<instance>      a child instance of this instance: running, or how it ended
+//   job:<key>             a recorded job of the instance: pending, or its outcome
 //   state:<name>          the visit's own data (`state:enteredAt`, `state:visit`); always readable
 //   clock                 the time: `now()` and `reached(t)`
 //
 // A watch is a key, a folder pattern `<file|shared>:/<folder>/*` (the folder's listing, changed by
-// any write below it) or a kind pattern `<var|form|child>:*` (every key of the kind, with values).
+// any write below it) or a kind pattern `<var|form|child|job>:*` (every key of the kind, with values).
 //
 // The functions of KEY_RULES are self-contained (no imports, no reference to anything of this
 // module, not even each other): a Worker Loader isolate gets their source (see trigger-api.ts).
 
-export type DataKind = "var" | "file" | "shared" | "form" | "child" | "state" | "clock";
+export type DataKind = "var" | "file" | "shared" | "form" | "child" | "job" | "state" | "clock";
 
 /** A data key (`var:order`, `file:/inbox/a.txt`, `clock`) or a watch pattern. */
 export type DataKey = string;
@@ -26,7 +27,7 @@ export function parseKey(key: DataKey): { kind: DataKind; path: string } {
   if (key === "clock") return { kind: "clock", path: "" };
   const i = key.indexOf(":");
   const kind = key.slice(0, i);
-  const kinds = ["var", "file", "shared", "form", "child", "state"];
+  const kinds = ["var", "file", "shared", "form", "child", "job", "state"];
   if (i <= 0 || kinds.indexOf(kind) < 0 || i === key.length - 1) {
     throw new Error(`not a data key: ${key}`);
   }
@@ -75,7 +76,7 @@ export function isDataKey(key: string): boolean {
 export function isWatch(watch: string): boolean {
   if (watch.endsWith(":*")) {
     const kind = watch.slice(0, -2);
-    return kind === "var" || kind === "form" || kind === "child";
+    return kind === "var" || kind === "form" || kind === "child" || kind === "job";
   }
   if (watch.endsWith("/*")) {
     if (watch === "file:/*" || watch === "shared:/*") return true;

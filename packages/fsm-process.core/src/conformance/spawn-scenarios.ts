@@ -1,7 +1,13 @@
 // Spawn scenarios: a parent fans out to child instances and joins them, children exchange data
 // through the run's shared data, limits and failing children are routed by the parent's chart,
 // and a run with children restores and resumes.
-import { type EngineLimits, runFolder } from "../core/index.ts";
+import {
+  type EngineLimits,
+  jobStore,
+  type RunFiles,
+  type RunStore,
+  runFolder,
+} from "../core/index.ts";
 import type { HistoryEntry } from "../history/index.ts";
 import { readEntries, setup, user } from "./engine-scenarios.ts";
 import type { Scenario, ScenarioHost } from "./index.ts";
@@ -68,9 +74,9 @@ export function fanLibrary(
     "Fan/handlers/main/spread.ts": [
       `export async function Spread(ctx: any) {`,
       `  const name = ctx.variables.child ?? ${JSON.stringify(options.childName ?? "Child")};`,
-      `  for (const item of ctx.variables.items ?? []) {`,
-      `    await ctx.spawn(name, { prefix: ctx.variables.prefix ?? "r" }, item);`,
-      `  }`,
+      `  (ctx.variables.items ?? []).forEach((item: unknown, i: number) => {`,
+      `    ctx.spawn("child-" + i, { process: name, parameters: { prefix: ctx.variables.prefix ?? "r" }, item });`,
+      `  });`,
       `}`,
       ``,
     ].join("\n"),
@@ -215,11 +221,13 @@ function earlyLibrary(options: { returns?: boolean } = {}) {
       ],
     }),
     "Early/handlers/main/go.ts": options.returns
-      ? `export async function Go(ctx: any) {\n  await ctx.spawn("Late");\n}\n`
-      : `export async function Go(ctx: any) {\n  await ctx.spawn("Late");\n  ctx.variables.spawned = true;\n}\n`,
+      ? `export async function Go(ctx: any) {\n  ctx.spawn("late", { process: "Late" });\n}\n`
+      : `export async function Go(ctx: any) {\n  ctx.spawn("late", { process: "Late" });\n  ctx.variables.spawned = true;\n}\n`,
+    // The child exists once it is listed: the root ends only then (an exit before the child is
+    // created cancels its spawn, and no child is created).
     "Early/triggers/go.ts": options.returns
-      ? `import { observe } from "@statewalker/fsm-process.core/triggers";\nexport const Go = observe({ watch: [] }, () => ({ event: "done", assign: { spawned: true } }));\n`
-      : `import { observe } from "@statewalker/fsm-process.core/triggers";\nexport const Go = observe({ watch: ["var:spawned"] }, (d) =>\n  d.get("var:spawned") ? "done" : undefined,\n);\n`,
+      ? `import { observe } from "@statewalker/fsm-process.core/triggers";\nexport const Go = observe({ watch: ["child:*"] }, (d) =>\n  d.list("child:").length ? { event: "done", assign: { spawned: true } } : undefined,\n);\n`
+      : `import { observe } from "@statewalker/fsm-process.core/triggers";\nexport const Go = observe({ watch: ["var:spawned", "child:*"] }, (d) =>\n  d.get("var:spawned") && d.list("child:").length ? "done" : undefined,\n);\n`,
     "Late/process.json": file({ name: "Late", version: 1, description: "End late." }),
     "Late/process.fsm.json": file({
       key: "Late",
@@ -250,9 +258,98 @@ function earlyLibrary(options: { returns?: boolean } = {}) {
   };
 }
 
+/**
+ * A run store whose writes below `/instances/<instance>/` hang while `hang(instance)` is set: a
+ * host that dies there never records them.
+ */
+function hangingStore(store: RunStore) {
+  let blocked: string | undefined;
+  const stuck = (path: string) => blocked !== undefined && path.includes(`/instances/${blocked}/`);
+  const never = new Promise<never>(() => {});
+  // Every other method of the store's files (a FilesApi's mkdir, stats) passes through.
+  const files = new Proxy(store.files, {
+    get(target, name, receiver) {
+      if (name === "write") {
+        return (path: string, content: Parameters<RunFiles["write"]>[1]) =>
+          stuck(path) ? never : target.write(path, content);
+      }
+      const value = Reflect.get(target, name, receiver);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+
+  const append = store.append?.bind(store);
+  return {
+    store: {
+      files,
+      ...(append
+        ? {
+            append: (path: string, bytes: Uint8Array) =>
+              stuck(path) ? never : append(path, bytes),
+          }
+        : {}),
+    } as RunStore,
+    hang(instance: string | undefined) {
+      blocked = instance;
+    },
+  };
+}
+
 export const spawnScenarios: Scenario[] = [
   {
+    name: "spawn: a crash between recording a child's id and creating the child gives one child",
+    async run(host) {
+      let wrapped: ReturnType<typeof hangingStore> | undefined;
+      const hanging: ScenarioHost = {
+        ...host,
+        runStore: async () => {
+          wrapped = hangingStore(await host.runStore());
+          return wrapped.store;
+        },
+      };
+      // The first host dies once the child's id is recorded, before the child's start is.
+      const s = await setup(hanging, fanLibrary());
+      wrapped?.hang("root.1");
+      await s.engine.start({
+        process: s.hashes.get("Fan") as string,
+        actor: user,
+        parameters: { items: ["a"] },
+        runId: "r1",
+      });
+      const jobs = jobStore(s.runStore.files, "r1", "root");
+      for (let i = 0; i < 200; i++) {
+        if ((await jobs.read("child-0"))?.handle) break;
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      const recorded = await jobs.read("child-0");
+      check(recorded?.handle === "root.1", `the child's id is recorded: ${json(recorded)}`);
+      check(
+        !(await s.runStore.files.exists(`${runFolder("r1")}/instances/root.1/snapshot.json`)),
+        "no child yet",
+      );
+      // A new host resumes the run.
+      wrapped?.hang(undefined);
+      const second = s.another();
+      const resumed = await second.history.resume("r1");
+      const end = await resumed.finished;
+      await second.history.settled("r1");
+      check(end.event === "joined", `the run completes: ${json(end)}`);
+      const children = resumed.snapshot().filter((i) => i.instance !== "root");
+      check(
+        json(children.map((c) => [c.instance, c.status])) === json([["root.1", "completed"]]),
+        `one child: ${json(children.map((c) => [c.instance, c.status]))}`,
+      );
+      const record = await jobs.read("child-0");
+      check(
+        record?.status === "done" &&
+          (record.outcome as { instance?: string })?.instance === "root.1",
+        `the spawn's outcome is the child's end: ${json(record)}`,
+      );
+    },
+  },
+  {
     name: "spawn: a parent fans out to children and joins them through the shared data",
+    replay: true,
     async run(host) {
       const s = await startFan(host, { items: ["a", "b", "c"], prefix: "p" });
       const end = await s.run.finished;
@@ -294,6 +391,7 @@ export const spawnScenarios: Scenario[] = [
   },
   {
     name: "spawn: a spawn past the limit is a failed step check",
+    replay: true,
     async run(host) {
       // The manifest lowers the host's limit of 3 to 2; it could not raise it.
       const lowered = await startFan(
@@ -324,6 +422,7 @@ export const spawnScenarios: Scenario[] = [
   },
   {
     name: "spawn: children beyond the concurrency limit wait their turn in spawn order",
+    replay: true,
     async run(host) {
       const s = await setup(host, fanLibrary(), { limits: { concurrency: 2 } });
       let running = 0;
@@ -353,6 +452,7 @@ export const spawnScenarios: Scenario[] = [
   },
   {
     name: "spawn: parameters are checked against the child's schema, names against the closure",
+    replay: true,
     async run(host) {
       const badParams = await startFan(host, { items: ["a"], prefix: 5 });
       check((await badParams.run.finished).status === "failed", "bad parameters fail the spawn");
@@ -367,6 +467,7 @@ export const spawnScenarios: Scenario[] = [
   },
   {
     name: "spawn: a failing child reaches its parent as childFailed",
+    replay: true,
     async run(host) {
       const routed = await startFan(host, { items: ["a", "bad"] });
       const end = await routed.run.finished;
@@ -390,6 +491,7 @@ export const spawnScenarios: Scenario[] = [
   },
   {
     name: "spawn: a run with children restores at any stamp and resumes without spawning twice",
+    replay: true,
     async run(host) {
       const first = await setup(host, fanLibrary(), { limits: { concurrency: 1 } });
       const run = await first.engine.start({
@@ -438,6 +540,7 @@ export const spawnScenarios: Scenario[] = [
   },
   {
     name: "spawn: a trigger that spawns a child and returns its event does not wait for the child",
+    replay: true,
     async run(host) {
       const s = await setup(host, earlyLibrary({ returns: true }));
       const commits: string[] = [];
@@ -465,6 +568,7 @@ export const spawnScenarios: Scenario[] = [
   },
   {
     name: "spawn: a spawning state's exit cancels its running child, recorded and committed",
+    replay: true,
     async run(host) {
       const s = await setup(host, earlyLibrary());
       const commits: string[] = [];

@@ -3,7 +3,7 @@
 import { checkSchema, type DataKey } from "../definitions/index.ts";
 import type { AgentBinding, AgentStates } from "./agent-states.ts";
 import { EventBus } from "./bus.ts";
-import type { AnswerWrite, Child, ChildEnd, SharedData } from "./context.ts";
+import type { AnswerWrite, ChildEnd, SharedData } from "./context.ts";
 import type { EngineEvents } from "./events.ts";
 import { Gate, type GateInterceptor, type HeldProposal } from "./gate.ts";
 import {
@@ -14,6 +14,7 @@ import {
   SpawnError,
   type VisitRef,
 } from "./instance.ts";
+import type { JobExecutor } from "./jobs.ts";
 import {
   compareInstances,
   isRunId,
@@ -32,6 +33,7 @@ import {
   missingPorts,
   type Ports,
 } from "./ports.ts";
+import { SPAWN_JOB, type SpawnInput, spawnExecutor } from "./spawn-jobs.ts";
 import type { DataAddress, DataOutcome, StateDataItem } from "./state-data.ts";
 import type { Timer } from "./timers.ts";
 import { childKey, sharedKey } from "./triggers.ts";
@@ -74,6 +76,8 @@ export type EngineOptions = Ports & {
   cancelGrace?: number;
   /** The agent-states hook (the agents module gives one); without it, agent states fail. */
   agents?: AgentStates;
+  /** The host's job executors, by job kind (statewalker-root#696); `spawn` is the engine's own. */
+  jobs?: Record<string, JobExecutor>;
   /** The optional upload check port: it may refuse an upload before it is staged. */
   uploadCheck?: UploadCheck;
   /** The host's ceilings on uploads (100 MiB per file, 1 GiB per request by default). */
@@ -284,6 +288,11 @@ export type Engine = {
    * another run.
    */
   waitingForData(run: string): string[];
+  /**
+   * Whether the engine is at work on a run between its rests: a commit, a cancel, a child being
+   * entered, or a job being started (a child being created). False for another run.
+   */
+  isBusy(run: string): boolean;
   /** Continues a run from its snapshot (a run another engine advanced, then stopped). */
   resume(options: ResumeOptions): Promise<RunHandle>;
   /** The state data of a run this engine advances; undefined once it ended, or for another run. */
@@ -371,11 +380,14 @@ export function createEngine(options: EngineOptions): Engine {
   const limits: Required<EngineLimits> = { ...DEFAULT_LIMITS, ...options.limits };
   const cancelGrace = options.cancelGrace ?? DEFAULT_CANCEL_GRACE;
   const hook = options.agents;
+  const hostExecutors = options.jobs ?? {};
   const bus = new EventBus<EngineEvents>();
   /** The runs this engine advances, until they end: their snapshots. */
   const live = new Map<string, () => InstanceSnapshot[]>();
   /** The runs this engine advances: their instances waiting for their data or the clock. */
   const waiting = new Map<string, () => string[]>();
+  /** The runs this engine advances: whether it is at work on them (see Engine.isBusy). */
+  const busyRuns = new Map<string, () => boolean>();
   const runData = new Map<string, RunData>();
   const uploaders = new Map<string, Engine["uploadFile"]>();
   const uploads = new Uploads(runStore.files, {
@@ -561,12 +573,6 @@ export function createEngine(options: EngineOptions): Engine {
     const answerKey = (instance: string, record: { state: string; key: string }) =>
       `${instance}/${record.state}/${record.key}`;
 
-    const handle = (member: Member): Child => ({
-      instance: member.id,
-      process: member.process.bundle.manifest.name,
-      finished: member.finished,
-    });
-
     const createMember = (
       id: string,
       hash: string,
@@ -606,8 +612,7 @@ export function createEngine(options: EngineOptions): Engine {
         onStep: (committed) => bus.emit("step", { run, instance: id, step: ++step, ...committed }),
         onEnd: (end) => ended(member, end),
         onWrite: (path, content) => bus.emit("data.written", { run, instance: id, path, content }),
-        spawn: (ref, call, name, parameters, childItem) =>
-          spawn(member, ref, call, name, parameters, childItem),
+        checkSpawn: (ref, input) => checkSpawn(member, ref, input),
         onData: (change, record, actor, action) => {
           const by = change === "answered" ? answeringAs.get(answerKey(id, record)) : undefined;
           return bus.emit("state.data", {
@@ -655,6 +660,8 @@ export function createEngine(options: EngineOptions): Engine {
         onGraceOver: () => void terminateRun(undefined, "grace").catch((e) => settle?.reject(e)),
         ...(options.agents ? { binding: options.agents } : {}),
         ...(hook ? { agents: hook } : {}),
+        executors: executorsFor(() => member),
+        onJob: (record) => bus.emit("job.recorded", { run, instance: id, record }),
         onAgentCall: (state, visit, record) =>
           bus.emit("agent.call", { run, instance: id, state, visit, record }),
         onOutputs: (baseline) => bus.emit("outputs.read", { run, instance: id, ...baseline }),
@@ -702,8 +709,18 @@ export function createEngine(options: EngineOptions): Engine {
       return group;
     };
 
+    /** Children whose first states are being entered: the run is not resting meanwhile. */
+    let entering = 0;
     /** Enters a child's first states (step 0), between commits. */
-    const enter = (member: Member) =>
+    const enter = async (member: Member) => {
+      entering++;
+      try {
+        await enterNow(member);
+      } finally {
+        entering--;
+      }
+    };
+    const enterNow = (member: Member) =>
       gate.run(async () => {
         member.status = "running";
         childChanged(member);
@@ -740,10 +757,12 @@ export function createEngine(options: EngineOptions): Engine {
       await bus.emit("instance.ended", { run, instance: member.id, ...end });
       const name = member.process.bundle.manifest.name;
       member.settle({ instance: member.id, process: name, ...end });
+      await deliverEnd(member, { instance: member.id, process: name, ...end });
       // The run stays live while any instance runs: children may outlive the root.
       if (![...members.values()].some((m) => m.status === "running")) {
         live.delete(run);
         waiting.delete(run);
+        busyRuns.delete(run);
         runData.delete(run);
         handles.delete(run);
         timerRuns.delete(timers);
@@ -768,46 +787,70 @@ export function createEngine(options: EngineOptions): Engine {
       }
     }
 
-    async function spawn(
-      parent: Member,
-      ref: VisitRef,
-      call: number,
-      name: string,
-      parameters: Record<string, unknown>,
-      item: unknown,
-    ): Promise<Child> {
-      const group = groupOf(parent, ref);
-      const earlier = group.members[call];
-      if (earlier) return handle(members.get(earlier) as Member);
+    /** Spawns checked but whose child is not created yet, by spawning visit (a limit counts them). */
+    const reserved = new Map<string, number>();
+    const reservedTotal = () => [...reserved.values()].reduce((a, b) => a + b, 0);
+
+    /** Checks a new spawn of `parent`'s visit `ref`: throws a SpawnError when a step check fails. */
+    function checkSpawn(parent: Member, ref: VisitRef, input: SpawnInput) {
       const manifest = parent.process.bundle.manifest;
+      const name = input.process;
       const hash = manifest.spawns?.[name];
       const child = hash ? closure.get(hash) : undefined;
       if (!hash || !child) {
         throw new SpawnError(`${manifest.name} does not declare "${name}" among its spawns`);
       }
       const schema = child.bundle.manifest.parameters;
-      const problems = schema ? checkSchema(schema, parameters) : [];
+      const problems = schema ? checkSchema(schema, input.parameters) : [];
       if (problems.length) {
         throw new SpawnError(`the parameters of ${name}: ${problems.join("; ")}`);
       }
+      const key = groupKey(parent.id, ref);
+      const group = groupOf(parent, ref);
       const perState = limit("spawnsPerState", parent.process);
-      if (group.members.length >= perState) {
+      if (group.members.length + (reserved.get(key) ?? 0) >= perState) {
         throw new SpawnError(`${ref.state} may spawn at most ${perState} children`);
       }
       const perRun = limit("instancesPerRun", rootProcess);
-      if (members.size >= perRun) {
+      if (members.size + reservedTotal() >= perRun) {
         throw new SpawnError(`the run may have at most ${perRun} instances`);
       }
-      const number = (childCounts.get(parent.id) ?? 0) + 1;
-      childCounts.set(parent.id, number);
-      const id = `${parent.id}.${number}`;
+      reserved.set(key, (reserved.get(key) ?? 0) + 1);
+    }
+
+    /** A new child id of `parent`: never one created, nor one its spawn jobs recorded. */
+    function allocate(parent: Member): string {
+      const taken = new Set(parent.instance.jobs?.handles(SPAWN_JOB) ?? []);
+      for (;;) {
+        const number = (childCounts.get(parent.id) ?? 0) + 1;
+        childCounts.set(parent.id, number);
+        const id = `${parent.id}.${number}`;
+        if (!members.has(id) && !taken.has(id)) return id;
+      }
+    }
+
+    /** Creates the child `id` of `parent`'s visit `ref`, unless it exists: it waits its turn. */
+    async function createChild(parent: Member, id: string, input: SpawnInput, ref: VisitRef) {
+      if (members.has(id)) return;
+      const key = groupKey(parent.id, ref);
+      const count = reserved.get(key) ?? 0;
+      if (count > 1) reserved.set(key, count - 1);
+      else reserved.delete(key);
+      const name = input.process;
+      const hash = parent.process.bundle.manifest.spawns?.[name];
+      if (!hash || !closure.get(hash)) {
+        throw new SpawnError(`${parent.process.bundle.manifest.name} does not declare "${name}"`);
+      }
+      const number = Number(id.slice(parent.id.length + 1));
+      childCounts.set(parent.id, Math.max(childCounts.get(parent.id) ?? 0, number));
+      const group = groupOf(parent, ref);
       const parentRef: ParentRef = { instance: parent.id, state: ref.state, visit: ref.visit };
-      const childItem = item === undefined ? undefined : structuredClone(item);
+      const childItem = input.item === undefined ? undefined : structuredClone(input.item);
       const variables = structuredClone({
-        ...parameters,
+        ...input.parameters,
         ...(childItem !== undefined ? { item: childItem } : {}),
       });
-      const member = createMember(id, hash, variables, parentRef, childItem);
+      createMember(id, hash, variables, parentRef, childItem);
       group.members.push(id);
       await bus.emit("instance.started", {
         run,
@@ -819,9 +862,41 @@ export function createEngine(options: EngineOptions): Engine {
         parent: parentRef,
         ...(childItem !== undefined ? { item: structuredClone(childItem) } : {}),
       });
+      // Its spawning visit ended meanwhile: it never starts.
+      if (!group.open) return;
       group.waiting.push(id);
       startWaiting(group);
-      return handle(member);
+    }
+
+    /** A child as its spawn job's probe sees it. */
+    function childStatus(id: string): "absent" | "running" | ChildEnd {
+      const m = members.get(id);
+      if (!m) return "absent";
+      if (m.status !== "ended") return "running";
+      const end = m.end ?? { status: m.frozen?.status, event: m.frozen?.machine.event ?? "" };
+      return {
+        instance: id,
+        process: m.process.bundle.manifest.name,
+        ...(end as InstanceEnd),
+      };
+    }
+
+    /** The job executors of `member`'s instance: the host's, and spawns. */
+    const executorsFor = (member: () => Member): Record<string, JobExecutor> => ({
+      ...hostExecutors,
+      [SPAWN_JOB]: spawnExecutor({
+        allocate: () => allocate(member()),
+        create: (child, input, by) => createChild(member(), child, input, by),
+        status: childStatus,
+      }),
+    });
+
+    /** A child ended: the job that spawned it gets its end as its outcome. */
+    async function deliverEnd(member: Member, end: ChildEnd) {
+      const parent = member.parent && members.get(member.parent.instance);
+      const jobs = parent?.instance.jobs;
+      const job = jobs?.byHandle(SPAWN_JOB, member.id);
+      if (jobs && job) await jobs.complete(job.key, job.digest, { outcome: end });
     }
 
     const depth = (id: string) => id.split(".").length;
@@ -1046,9 +1121,17 @@ export function createEngine(options: EngineOptions): Engine {
 
     const root = createMember("root", options.hash, options.variables);
     live.set(run, snapshot);
+    busyRuns.set(
+      run,
+      () =>
+        stopping > 0 ||
+        gate.isBusy ||
+        entering > 0 ||
+        [...members.values()].some((m) => m.status === "running" && !!m.instance.jobs?.starting),
+    );
     waiting.set(run, () =>
       // A cancel the engine started (a spawning state's exit, a run's cancel) is not waiting.
-      stopping > 0 || gate.isBusy
+      stopping > 0 || gate.isBusy || entering > 0
         ? []
         : [...members.values()]
             .filter((m) => m.status === "running" && m.instance.waitsForData())
@@ -1333,6 +1416,7 @@ export function createEngine(options: EngineOptions): Engine {
     resume,
     snapshot: (run) => live.get(run)?.(),
     waitingForData: (run) => waiting.get(run)?.() ?? [],
+    isBusy: (run) => busyRuns.get(run)?.() ?? false,
     data: (run) => runData.get(run),
     async uploadFile(upload, content, actor) {
       const uploader = uploaders.get(upload.run);
