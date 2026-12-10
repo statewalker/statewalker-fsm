@@ -1,3 +1,4 @@
+import type { DebuggerTarget, DebuggerViews } from "../../debug/index.ts";
 import type { Explorer } from "../../explorer/index.ts";
 import type { Actor, StateViews } from "../../hitl/index.ts";
 import { type FileService, serveFileTransfers } from "./file-transfers.ts";
@@ -7,6 +8,9 @@ export type ViewsRequest = { "fsm-process": "views"; run: string };
 
 /** The message that hands an explorer port to the engine's side (`ports[0]`). */
 export type ExplorerRequest = { "fsm-process": "explorer" };
+
+/** The message that hands a debugger port to the engine's side (`ports[0]`), with its target. */
+export type DebuggerRequest = { "fsm-process": "debugger"; target: DebuggerTarget };
 
 /** Where the engine's side hears requests: a Worker's global scope, a MessagePort. */
 export type MessageSource = {
@@ -29,6 +33,18 @@ const isExplorerRequest = (data: unknown): data is ExplorerRequest =>
   typeof data === "object" &&
   data !== null &&
   (data as ExplorerRequest)["fsm-process"] === "explorer";
+
+const isDebuggerRequest = (data: unknown): data is DebuggerRequest => {
+  if (typeof data !== "object" || data === null) return false;
+  const { target } = data as DebuggerRequest;
+  return (
+    (data as DebuggerRequest)["fsm-process"] === "debugger" &&
+    typeof target === "object" &&
+    target !== null &&
+    (typeof (target as { run?: unknown }).run === "string" ||
+      typeof (target as { process?: unknown }).process === "string")
+  );
+};
 
 export type ServeViewsOptions = {
   /** Also serves the run's file transfers on each views port, once its views listen. */
@@ -117,5 +133,41 @@ export function serveExplorer(source: MessageSource, explorer: Explorer, actor: 
 export function connectExplorer(target: MessageSink): MessagePort {
   const { port1, port2 } = new MessageChannel();
   target.postMessage({ "fsm-process": "explorer" } satisfies ExplorerRequest, [port2]);
+  return port1;
+}
+
+/**
+ * The engine's side of the debugger (in its page Worker): connects every debugger port the page
+ * sends ({@link connectDebugger}) to its target, as `actor`. A connection the views refuse closes
+ * its port. Returns a stop that ends the listening and the connections.
+ */
+export function serveDebugger(source: MessageSource, views: DebuggerViews, actor: Actor) {
+  const connections = new Set<Promise<() => void>>();
+  const listener = (event: MessageEvent) => {
+    if (!isDebuggerRequest(event.data)) return;
+    const port = event.ports[0];
+    if (!port) return;
+    connections.add(
+      views.connect(event.data.target, actor, port).catch(() => {
+        port.close();
+        return () => {};
+      }),
+    );
+  };
+  source.addEventListener("message", listener);
+  return () => {
+    source.removeEventListener("message", listener);
+    for (const connected of connections) void connected.then((stop) => stop());
+    connections.clear();
+  };
+}
+
+/** The page's side: a port onto a debugger of `target` served by the engine's Worker
+ * ({@link serveDebugger}), for an A2UI client. */
+export function connectDebugger(target: MessageSink, debugTarget: DebuggerTarget): MessagePort {
+  const { port1, port2 } = new MessageChannel();
+  target.postMessage({ "fsm-process": "debugger", target: debugTarget } satisfies DebuggerRequest, [
+    port2,
+  ]);
   return port1;
 }
