@@ -364,6 +364,14 @@ function spawnAgent(
       // the agent did not read its input
     });
     child.stdin.end(options.input ?? "");
+    // Processes the agent leaves running may hold its stdout open, which holds back "close": once
+    // the agent exits, its group is stopped (SIGTERM, then SIGKILL after the grace).
+    child.on("exit", () => {
+      if (options.signal.aborted) return;
+      group("SIGTERM");
+      const late = setTimeout(() => group("SIGKILL"), options.killGrace);
+      late.unref?.();
+    });
     child.on("close", (code, sig) => finish({ code, signal: sig, stderr }));
   });
 }

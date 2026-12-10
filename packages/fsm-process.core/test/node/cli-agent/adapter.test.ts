@@ -315,6 +315,22 @@ describe("cliAdapter", () => {
     expect(await files.exists("/partial.md")).toBe(false);
   });
 
+  it("ends when the agent exits, stopping what it left running with its output open", async () => {
+    const pidFile = join(scratch, "bg");
+    const adapter = cliAdapter({
+      cmd: ["sh", "-c", `sleep 30 & echo $! > ${pidFile}; echo done`],
+    });
+    const started = Date.now();
+    const events = await run(adapter, call([]));
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(events).toEqual([
+      { type: "text", text: "done" },
+      { type: "result", outputs: {} },
+    ]);
+    const pid = Number(await readFile(pidFile, "utf8"));
+    await until(() => !alive(pid));
+  });
+
   it("kills an agent that ignores SIGTERM after the grace period", async () => {
     const pidFile = join(scratch, "pid");
     const adapter = cliAdapter({
