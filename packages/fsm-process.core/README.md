@@ -102,7 +102,7 @@ built bin cannot load it (its checkout has no `dist`): run the CLI from source,
 ## Modules
 
 `src/` is split into modules (`definitions`, `core`, `history`, `hitl`, `agents`, `debug`,
-`views`, `adapters/vcs`, `adapters/wire`, the `node` and `conformance` entries). Each imports
+`views`, `explorer`, `adapters/vcs`, `adapters/wire`, the `node` and `conformance` entries). Each imports
 another only through its `index.ts`, along the graph in [`modules.json`](modules.json), which also
 lists each module's npm dependencies. `test/module-graph.test.ts` reads every import and fails on
 anything the manifest does not list. Only `src/node` may import `node:*` (also enforced by Biome's
@@ -429,6 +429,7 @@ the actor (what a connection serves for its peer).
 |---|---|
 | `publish(bundles)` (adds by hash, never removes) | `process.publish` |
 | `processes()`, `start({ process, parameters?, runId?, paused? })` (a name's newest, or a hash) | `process.start` (`paused`: also `run.control`) |
+| `definition(process, { run? })`: name, hash, version, description, `parameters` (JSON Schema), `chart`, `spawns` | `process.start`; with `run`, `run.read` on it, for a hash of its pinned closure |
 | `runs(query)`, `run(run)`, `history(run, { since?, limit?, instance? })`, `instances(run)`, `stateData(run)`, `files(run, instance)`, `readFile(run, instance, path, { at? })`, `watch(run)` | `run.read` |
 | `answer(run, address, write)` | `run.answer` and the addressee |
 | `control(run)`; `watch` also streams Run control | `run.debug` |
@@ -467,6 +468,26 @@ the timer's facts; a token move is a step `source: "moved"` (the states of the c
 their visits; the others exit innermost first and the new ones enter); a data edit writes `write`
 entries for its files, then an `edit` entry with the variables it changed; answering as someone
 else records the answerer as `actor` and the debugger as `by`.
+
+## The explorer
+
+`createExplorer({ api, engine })` (`explorer`) projects the engine API as A2UI surfaces for people
+who browse processes and runs (ADR engine-api-and-ui-projection: the A2UI profile is the one wire
+to UI subscribers). `explorer.connect(actor, port)` serves one actor, as the host identified it,
+its own hub over a MessagePort-like port; what it shows is what the engine API gives that actor,
+so the access policy decides it. Surfaces are refreshed on the engine's events; `refresh()` after
+a publish, `close()` waits for reads in flight.
+
+| Surface | Data model | Actions |
+|---|---|---|
+| `library` | `/processes`: `{ name, hash, hashes, version, description }` per process the actor may start (component `ProcessLibrary`) | `choose { process }`: opens its Start form |
+| `start` | `/process` (`name`, `hash`, `version`, `description`), `/draft/<parameter>`: an input per parameter, as request forms show them (TextField, ChoicePicker for an enum, CheckBox for a boolean, a JSON TextField for objects and arrays) | `start` (a submit): starts a run with the parameters typed, and opens it |
+| `runs` | `/runs`: `RunInfo` plus `requests` (the open ones: `instance`, `state`, `visit`, `key`, `kind`, `message`, `surface`) per run the actor may read, newest first (component `RunList`) | `open { run }` |
+| `run` | `/run` (`RunInfo`), `/instances` (`instance`, `process`, `hash`, `status`, `path`, `parent?`), `/requests`, `/charts` (each process's chart by hash) (component `RunView`) | `cancel` |
+
+Subscribers write only the Start form's drafts. Requests are answered through the run's state views
+(`views.connect`), whose surface ids `/runs/…/requests/…/surface` names. `ProcessLibrary`,
+`RunList` and `RunView` are rendered by `@statewalker/fsm-process.view.react`.
 
 ## Run in the browser
 
