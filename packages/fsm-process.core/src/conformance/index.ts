@@ -24,6 +24,7 @@ import { filesScenarios } from "./files-scenarios.ts";
 import { historyScenarios } from "./history-scenarios.ts";
 import { hitlScenarios } from "./hitl-scenarios.ts";
 import { jobScenarios } from "./job-scenarios.ts";
+import { migrationScenarios } from "./migration-scenarios.ts";
 import { type Replay, replayEverything } from "./replay.ts";
 import { replayScenarios } from "./replay-scenarios.ts";
 import { sessionScenarios } from "./session-scenarios.ts";
@@ -157,4 +158,5 @@ export const scenarios: Scenario[] = [
   ...alternativeScenarios,
   ...explorerScenarios,
   ...replayScenarios,
+  ...migrationScenarios,
 ];
