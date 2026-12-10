@@ -15,6 +15,7 @@ import {
 import { compareInstances, sharedFolder } from "./layout.ts";
 import { type Actor, type LoadedProcess, missingPorts, type Ports } from "./ports.ts";
 import type { DataAddress, DataOutcome, StateDataItem } from "./state-data.ts";
+import type { Timer } from "./timers.ts";
 
 /** Plugs into the engine through its bus and ports (the history writer is one). */
 export type Extension = (engine: Engine) => void;
@@ -36,7 +37,15 @@ export const DEFAULT_LIMITS: Required<EngineLimits> = {
   concurrency: 16,
 };
 
-export type EngineOptions = Ports & { extensions?: Extension[]; limits?: EngineLimits };
+/** The host's grace period of a cancel, by default: past it, the cancel becomes a terminate. */
+export const DEFAULT_CANCEL_GRACE = 60_000;
+
+export type EngineOptions = Ports & {
+  extensions?: Extension[];
+  limits?: EngineLimits;
+  /** Milliseconds a cancelled run has to end before it is terminated ({@link DEFAULT_CANCEL_GRACE}). */
+  cancelGrace?: number;
+};
 
 /** A write to the run's shared data refused: the file is no longer at the version written on. */
 export class SharedWriteError extends Error {
@@ -133,6 +142,16 @@ export type RunHandle = {
   snapshot(): InstanceSnapshot[];
   /** Resolves when the root instance ends. */
   readonly finished: Promise<InstanceEnd>;
+  /**
+   * Cancels the run (`run.cancel`), gracefully: every instance, the deepest first, gets `cancel`;
+   * a chart may handle it (a compensation state), else the instance's children are cancelled
+   * first, then its active states exit innermost first. Open requests are withdrawn, timers
+   * dropped; the run ends `cancelled`. Not ended within `grace` (the host's grace period by
+   * default), it is terminated. Resolves when the run ends.
+   */
+  cancel(options: { actor: Actor; grace?: number }): Promise<InstanceEnd>;
+  /** Terminates the run (`run.terminate`): every instance ends at once, without exits. */
+  terminate(options: { actor: Actor }): Promise<InstanceEnd>;
 };
 
 /**
@@ -208,6 +227,12 @@ type Member = {
   settle(end: ChildEnd): void;
 };
 
+/** A due timer of a run, and what firing it does. */
+type DueTimer = { instance: string; timer: Timer; fire(firedAt: number): void };
+
+/** What the engine's alarm asks of a live run: its earliest timer and its due ones. */
+type RunTimers = { next(): number | undefined; due(now: number): DueTimer[] };
+
 /** The children of one spawning visit. */
 type Group = {
   members: string[];
@@ -226,10 +251,46 @@ export function createEngine(options: EngineOptions): Engine {
   const { runStore, clock, loader, policy } = options;
   const ports: Ports = { runStore, clock, loader, policy };
   const limits: Required<EngineLimits> = { ...DEFAULT_LIMITS, ...options.limits };
+  const cancelGrace = options.cancelGrace ?? DEFAULT_CANCEL_GRACE;
   const bus = new EventBus<EngineEvents>();
   /** The runs this engine advances, until they end: their snapshots. */
   const live = new Map<string, () => InstanceSnapshot[]>();
   const runData = new Map<string, RunData>();
+
+  // The one alarm: armed for the earliest timer of every live run, through the clock port.
+  const timerRuns = new Set<RunTimers>();
+  let armed: number | undefined;
+  let firePending = false;
+  const reschedule = () => {
+    let next: number | undefined;
+    for (const run of timerRuns) {
+      const at = run.next();
+      if (at !== undefined && (next === undefined || at < next)) next = at;
+    }
+    if (next === armed) return;
+    armed = next;
+    clock.setAlarm(next);
+  };
+  /** Fires every due timer, in `fireAt` order across runs; overdue ones too, late but never skipped. */
+  const fireDue = () => {
+    firePending = false;
+    const now = clock.now();
+    const due = [...timerRuns].flatMap((run) => run.due(now));
+    due.sort(
+      (a, b) =>
+        a.timer.fireAt - b.timer.fireAt ||
+        compareInstances(a.instance, b.instance) ||
+        (a.timer.id < b.timer.id ? -1 : a.timer.id > b.timer.id ? 1 : 0),
+    );
+    for (const d of due) d.fire(now);
+    reschedule();
+  };
+  clock.onAlarm(() => {
+    armed = undefined;
+    if (firePending) return;
+    firePending = true;
+    queueMicrotask(fireDue);
+  });
 
   /** The pinned closure: the root and every process it can reach, loaded by definition hash. */
   async function loadClosure(root: string): Promise<Map<string, LoadedProcess>> {
@@ -399,11 +460,20 @@ export function createEngine(options: EngineOptions): Engine {
             visit: record.visit,
             key: record.key,
           }),
+        onTimers: () => reschedule(),
+        onCancel: (record) => bus.emit("instance.cancel", { run, instance: id, ...record }),
+        onGraceOver: () => void terminateRun(undefined, "grace").catch((e) => settle?.reject(e)),
         onVisitEnd: (ref) => {
           const group = groups.get(groupKey(id, ref));
-          if (group) {
-            group.open = false;
-            group.waiting.length = 0;
+          if (!group) return;
+          group.open = false;
+          group.waiting.length = 0;
+          // Its unfinished children are cancelled (between commits: this exit is in one).
+          for (const child of group.members) {
+            const m = members.get(child);
+            if (m && m.status !== "ended") {
+              void cancelTree(m).catch((e) => settle?.reject(e));
+            }
           }
         },
       });
@@ -450,6 +520,7 @@ export function createEngine(options: EngineOptions): Engine {
     };
 
     async function ended(member: Member, end: InstanceEnd) {
+      const wasRunning = member.status === "running";
       member.status = "ended";
       await bus.emit("instance.ended", { run, instance: member.id, ...end });
       const name = member.process.bundle.manifest.name;
@@ -458,13 +529,15 @@ export function createEngine(options: EngineOptions): Engine {
       if (![...members.values()].some((m) => m.status === "running")) {
         live.delete(run);
         runData.delete(run);
+        timerRuns.delete(timers);
+        reschedule();
       }
       if (!member.parent) {
         settle?.resolve(end);
         return;
       }
       const group = groups.get(groupKey(member.parent.instance, member.parent));
-      if (group) {
+      if (group && wasRunning) {
         group.running--;
         startWaiting(group);
       }
@@ -531,6 +604,48 @@ export function createEngine(options: EngineOptions): Engine {
       group.waiting.push(id);
       startWaiting(group);
       return handle(member);
+    }
+
+    const depth = (id: string) => id.split(".").length;
+    /** The members of `top`'s tree not ended yet, the deepest first (siblings in spawn order). */
+    const treeOf = (top: Member) =>
+      [...members.values()]
+        .filter((m) => (m.id === top.id || m.id.startsWith(`${top.id}.`)) && m.status !== "ended")
+        .sort((a, b) => depth(b.id) - depth(a.id) || compareInstances(a.id, b.id));
+    const childrenOf = (m: Member) =>
+      [...members.values()].filter((c) => c.parent?.instance === m.id && c.status !== "ended");
+
+    /** Cancels `top` and its descendants: `cancel` offered the deepest first, then stopped. */
+    async function cancelTree(top: Member, actor?: Actor) {
+      for (const m of treeOf(top)) {
+        if (m.status === "running") await gate.run(() => m.instance.offerCancel(actor));
+      }
+      await stopTree(top);
+    }
+
+    /** Stops `m` unless its chart handled `cancel`: its children first, then its states exit. */
+    async function stopTree(m: Member): Promise<void> {
+      if (m.status === "ended") return;
+      const children = childrenOf(m);
+      await Promise.all(children.map(stopTree));
+      if (m.status === "running" && m.instance.cancelled?.handled) return;
+      await Promise.all(children.map((c) => c.finished));
+      await gate.run(() => m.instance.stop());
+    }
+
+    let cancelling = false;
+    let terminating = false;
+    /** Ends every instance at once, the deepest first, without waiting for the gate. */
+    async function terminateRun(actor: Actor | undefined, reason: "requested" | "grace") {
+      if (terminating) return;
+      terminating = true;
+      await bus.emit("run.terminated", {
+        run,
+        ...(actor ? { actor } : {}),
+        reason,
+        at: clock.now(),
+      });
+      for (const m of treeOf(root)) await m.instance.terminate();
     }
 
     const snapshot = (): InstanceSnapshot[] =>
@@ -606,6 +721,28 @@ export function createEngine(options: EngineOptions): Engine {
       mayAnswer,
     });
 
+    const timers: RunTimers = {
+      next() {
+        let next: number | undefined;
+        for (const m of members.values()) {
+          if (m.status !== "running") continue;
+          const at = m.instance.nextFireAt();
+          if (at !== undefined && (next === undefined || at < next)) next = at;
+        }
+        return next;
+      },
+      due: (now) =>
+        [...members.values()].flatMap((m) =>
+          m.status === "running"
+            ? m.instance.dueTimers(now).map((timer) => ({
+                instance: m.id,
+                timer,
+                fire: (firedAt: number) => m.instance.fire(timer, firedAt),
+              }))
+            : [],
+        ),
+    };
+    timerRuns.add(timers);
     const root = createMember("root", options.hash, options.variables);
     live.set(run, snapshot);
     if (options.resume) {
@@ -699,6 +836,17 @@ export function createEngine(options: EngineOptions): Engine {
         }
       }
       for (const group of groups.values()) startWaiting(group);
+      // Timers came back with the snapshots: overdue ones fire now, in fireAt order.
+      reschedule();
+      // A cancel not finished when the run stopped goes on: unhandled instances stop (from the
+      // topmost of each cancelled tree); handled ones go on with their compensation.
+      const stopping = (m: Member | undefined) =>
+        m?.status === "running" && m.instance.cancelled?.handled === false;
+      for (const m of members.values()) {
+        if (stopping(m) && !stopping(m.parent && members.get(m.parent.instance))) {
+          void stopTree(m).catch((e) => settle?.reject(e));
+        }
+      }
     }
 
     return {
@@ -718,6 +866,24 @@ export function createEngine(options: EngineOptions): Engine {
         release: () => gate.release(),
         step: () => gate.step(),
         force: (event, { actor, facts }) => gate.force(root.instance, event, actor, facts),
+      },
+      async cancel({ actor, grace }) {
+        if (!(await policy.can(actor, "run.cancel", target))) {
+          throw new AccessDeniedError(`${actor.kind}:${actor.id} may not cancel run ${run}`);
+        }
+        if (!cancelling && !root.instance.cancelled && root.status === "running") {
+          cancelling = true;
+          root.instance.armGrace(clock.now() + (grace ?? cancelGrace));
+          void cancelTree(root, actor).catch((e) => settle?.reject(e));
+        }
+        return finished;
+      },
+      async terminate({ actor }) {
+        if (!(await policy.can(actor, "run.terminate", target))) {
+          throw new AccessDeniedError(`${actor.kind}:${actor.id} may not terminate run ${run}`);
+        }
+        await terminateRun(actor, "requested");
+        return finished;
       },
     };
   }

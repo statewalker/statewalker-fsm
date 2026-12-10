@@ -42,7 +42,7 @@ A library holds one folder per process, `<Name>/`:
 | File | What it is |
 |---|---|
 | `process.json` | the manifest: `name` (the folder's), integer `version`, `description`, `parameters` (a JSON Schema of `type: "object"`), optional `bundleFormat` and lower `limits` |
-| `process.fsm.json` | the chart: states with `transitions`, `states`, `events`, `inputs`, `outputs`, `spawns` |
+| `process.fsm.json` | the chart: states with `transitions`, `states`, `events`, `inputs`, `outputs`, `spawns`, `asks`, `after`, `at`, `timeout` |
 | `triggers/*.ts` | one trigger per leaf, an export named after the state |
 | `handlers/<layer>/*.ts` | state handlers by layer, exports named after states |
 | `scripted/*.ts` | scripted stand-ins, exports named after states |
@@ -65,7 +65,16 @@ An answer schema is the subset Claude structured outputs and MCP elicitation acc
 of `string` (`enum`, `format` uri/email/date/date-time, `minLength`/`maxLength`), `number`,
 `integer` (`minimum`/`maximum`) and `boolean` properties, with `title`, `description`,
 `default` and `required`. The addressee is `{ kinds?: ["person" | "agent" | "autopilot"], roles? }`.
-`files` and `edit-document` are not run yet.
+`files` and `edit-document` are not run yet. A request may have a `deadline` (a duration from when
+it is asked) and `onExpiry`: `expire` (the default) or `default` (answered with its default, which
+it then needs).
+
+**Timers**: `"after": { "30m": "late" }` sends `late` 30 minutes after the state is entered;
+`"at": { "order.dueAt": "due" }` sends `due` at the time held in the instance's variables at that
+path (milliseconds or a date string; no value, no timer); a leaf's `"timeout": "5m"` aborts its
+context's signal and sends `timedOut`. Durations are amounts of `ms`, `s`, `m`, `h`, `d`
+(`1h30m`). Their events must be declared by the state or an ancestor (rule T1); `timedOut` and
+`cancel` are engine events, routed like `failed`.
 
 Process code imports only its own files and `import type` from `@statewalker/fsm-process.core`.
 
@@ -89,6 +98,7 @@ const bundle = await loadBundle(bundleFiles(bundles[0]), { hash: bundles[0].mani
 | `fsm/<id>` | the 25 rules of `@statewalker/fsm-validator` |
 | F1, F2 | the manifest and the chart are well formed |
 | P1–P7 | every leaf has a trigger; only declared events are proposed; names match states; a leaf with a handler or prompt declares outputs; paths stay in the run folder; no engine or package imports; no `node:` imports |
+| T1 | timers are well formed: `after` maps durations, `at` maps variable paths, to declared events; only a leaf has a `timeout`, a duration |
 | B1–B4 | spawned processes exist; parameters match the child's schema; no spawn cycles; the code bundles |
 
 A **process bundle** is `process.json` (the manifest plus `bundleFormat`, `hash`, the SHA-256 of
@@ -151,8 +161,33 @@ outcome, inputs, outputs, events), `visit`, `files` (the instance's own files), 
 `signal`, `propose`, `log`, `now`. It never exposes the run or the engine.
 
 **Event bus.** `engine.bus` (typed `EngineEvents`: `instance.started`, `step`, `data.written`,
-`instance.ended`, `run.committed`, `proposal.dropped`, `log`) is the only extension point besides layers. `emit` awaits every
+`instance.ended`, `run.committed`, `proposal.dropped`, `log`, `state.data`, `state.data.removed`, `instance.cancel`, `run.terminated`) is the only extension point besides layers. `emit` awaits every
 listener, so the history is written before the run moves on.
+
+**Timers.** Timers are data: `{ id, armingState, fireAt, event }` in the instance's snapshot,
+armed when their state is entered, dropped when it exits. The engine arms the clock's one alarm
+(`setAlarm`) for the earliest `fireAt` of every live run. A due timer's firing is a proposal of its
+state's visit through the gate (held while the run is paused) and commits as a step with source
+`timer` and facts `{ timer, fireAt, firedAt }`; it leaves the snapshot only when it commits, so a
+run stopped in between fires it again. An event no transition takes is a failed step check
+(`events`; for a timeout, `timeout`). A bad `at` value fails the visit (`check: "timer"`). Overdue
+timers fire at once when a run is resumed, in `fireAt` order: late, never skipped. A request's
+deadline is a timer of its state (`<state>/ask/<id>`): it expires the request (status `expired`;
+the ask rejects with `RequestExpiredError`) or answers it with its default, `answeredBy:
+"deadline"`. An answer in time drops it.
+
+**Cancel and Terminate.** `run.cancel({ actor, grace? })` (`run.cancel`) ends a run gracefully:
+every instance, the deepest first, receives `cancel`. A chart that handles it (a transition takes
+`cancel`, innermost state first) goes on, for example to a compensation state; otherwise the
+instance's children are cancelled first, then its open requests are withdrawn (their asks reject
+with `RequestWithdrawnError`), its timers dropped, and its active states exit innermost first
+(cleanups run). Cancelled instances end `cancelled` (unless they fail). A cancel not finished within
+`grace` (the host's `cancelGrace`, 60 s by default; a `cancel` timer of the root) becomes a
+terminate. `run.terminate({ actor })` (`run.terminate`) ends every instance at once, without exits:
+signals abort, cleanups do not run, the run ends `terminated`. A spawning state's exit cancels its
+unfinished children (waiting ones end `cancelled` without starting). Code of a visit that has
+exited (but for its cleanups) writes nothing more: `files` and `shared` writes reject. A resumed
+run goes on with a cancel it had not finished.
 
 **Sub-processes.** `ctx.spawn(name, parameters?, item?)` starts a child instance of a process the
 state's process declares in `spawns` and resolves to `{ instance, process, finished }`; `finished`
@@ -184,7 +219,12 @@ the first states; each step lists the states it entered with their visit numbers
 file written or removed (its text inline; `shared: true` for the run's shared data); `end`. Steps and writes carry the variables changed
 since the instance's previous entry. A state's visit starts only once the step that entered it is
 recorded, so its writes always follow that step. A chunk closes at a run commit, 1 MiB or 10,000
-entries. `entries(run, instance, since?, { follow, signal })` reads across chunks, continues right
+entries. An entry other than `start` and `end` carries `timers`, the instance's whole timer list, when it
+changed since the instance's previous entry (`[]` once none is left). `close` records a request
+expired or withdrawn; `cancel` a cancel an instance received (`actor`, `at`, `handled`);
+`terminate` (on the root) a run terminated (`reason`: `requested` or `grace`). An `answer` given by
+a deadline has `actor: "deadline"`. `end` statuses: `completed`, `failed`, `cancelled`,
+`terminated`. A `cancel` or `terminate` entry makes a run commit. `entries(run, instance, since?, { follow, signal })` reads across chunks, continues right
 after `since`, and follows a live instance until its `end` entry.
 
 **Run repository** (layout 1, `core/layout.ts`):
@@ -194,7 +234,7 @@ after `since`, and follows a live instance until its `end` entry.
   run.json                      { layout, run, process, hash, pinned, owner, status, startedAt, endedAt?, stamp, shared? }
   instances/<instance>/         `root` for the root instance, `root.1` for its first child
     log/<first stamp>.jsonl
-    snapshot.json               { instance, process, hash, stamp, step, status, machine: { path, event? }, visits, variables, parent?, item?, stateData? }
+    snapshot.json               { instance, process, hash, stamp, step, status, machine: { path, event? }, visits, variables, parent?, item?, stateData?, timers?, cancel? }
     data/…                      the instance's own files
   shared/…                      the run's shared data; run.json's `shared` holds each file's version
 /index/runs/<run>.json          the run index: one small file per run
@@ -233,8 +273,8 @@ instance's snapshot (`stateData`) and removed when the state exits:
   resolves with its first run `{ input, actor, at }`; later runs are refused `disabled`.
 
 The **envelope** of a request: `id, kind, message, schema, default?, options?, other?, display?,
-addressee?, status` (`open`, `answered`, `declined`; `expired`, `withdrawn` later), `answer` (the
-accepted answer write), `answeredBy` (the actor), `answeredAt` (the engine's clock).
+addressee?, deadline?, onExpiry?, status` (`open`, `answered`, `declined`, `expired`,
+`withdrawn`), `answer` (the accepted answer write), `answeredBy` (the actor, or `deadline`), `answeredAt` (the engine's clock).
 
 `engine.data(run)` gives a live run's state data and the acts on it: `list()`, `answer(address,
 write, actor)`, `run(address, action, input, actor)`, `mayAnswer(address, actor)`; an address is

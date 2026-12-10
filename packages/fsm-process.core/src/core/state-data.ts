@@ -27,7 +27,27 @@ export type DataAddress = { instance: string; state: string; key: string };
 /** A record with its instance. */
 export type StateDataItem = { instance: string; record: StateDataRecord };
 
-type Change = "shown" | "opened" | "answered" | "ran";
+type Change = "shown" | "opened" | "answered" | "ran" | "expired" | "withdrawn";
+
+/** Why an ask rejects: its request expired at its deadline. */
+export class RequestExpiredError extends Error {
+  readonly request: string;
+  constructor(request: string) {
+    super(`the request ${request} expired`);
+    this.name = "RequestExpiredError";
+    this.request = request;
+  }
+}
+
+/** Why an ask rejects: its request was withdrawn (the run was cancelled). */
+export class RequestWithdrawnError extends Error {
+  readonly request: string;
+  constructor(request: string) {
+    super(`the request ${request} was withdrawn`);
+    this.name = "RequestWithdrawnError";
+    this.request = request;
+  }
+}
 
 type Entry = {
   record: StateDataRecord;
@@ -63,6 +83,10 @@ export function toBlocks(content: ShowContent): DisplayBlock[] {
   return structuredClone(Array.isArray(content) ? content : [content]);
 }
 
+/** Who answered a request, for messages: an actor's id, or `deadline`. */
+const answerer = (request: InputRequest) =>
+  typeof request.answeredBy === "string" ? request.answeredBy : (request.answeredBy?.id ?? "?");
+
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Why `write` cannot answer `request`; undefined when it can. */
@@ -89,7 +113,12 @@ export function answerProblem(request: InputRequest, write: AnswerWrite): string
 }
 
 /** A request's envelope as it opens, from its declaration and the ask's overrides. */
-export function openRequest(id: string, spec: AskSpec, overrides: AskOverrides = {}): InputRequest {
+export function openRequest(
+  id: string,
+  spec: AskSpec,
+  overrides: AskOverrides = {},
+  deadline?: number,
+): InputRequest {
   const display = overrides.display !== undefined ? toBlocks(overrides.display) : undefined;
   const fallback = overrides.default ?? spec.default;
   return {
@@ -102,6 +131,7 @@ export function openRequest(id: string, spec: AskSpec, overrides: AskOverrides =
     ...(spec.other ? { other: true } : {}),
     ...(display ? { display } : {}),
     ...(spec.addressee ? { addressee: structuredClone(spec.addressee) } : {}),
+    ...(deadline !== undefined ? { deadline, onExpiry: spec.onExpiry ?? "expire" } : {}),
     status: "open",
   };
 }
@@ -238,7 +268,7 @@ export class StateData {
     if (entry?.record.type !== "request") return refuse("gone", `no request ${key} in ${state}`);
     const request = entry.record.request;
     if (request.status !== "open") {
-      return refuse("stale", `${key} is ${request.status} by ${request.answeredBy?.id ?? "?"}`);
+      return refuse("stale", `${key} is ${request.status} by ${answerer(request)}`);
     }
     if (this.claimed.has(this.id(state, key))) return refuse("stale", `${key} is being answered`);
     const problem = answerProblem(request, write);
@@ -291,7 +321,7 @@ export class StateData {
     if (entry?.record.type !== "request") return refuse("gone", `no request ${key} in ${state}`);
     const request = entry.record.request;
     if (request.status !== "open") {
-      return refuse("stale", `${key} is ${request.status} by ${request.answeredBy?.id ?? "?"}`);
+      return refuse("stale", `${key} is ${request.status} by ${answerer(request)}`);
     }
     const problem = answerProblem(request, write);
     if (problem) return refuse("invalid", problem);
@@ -337,6 +367,45 @@ export class StateData {
     await this.options.onChange("ran", structuredClone(record), actor, name);
     entry.ran?.get(name)?.resolve(structuredClone(run));
     return { accepted: true };
+  }
+
+  /**
+   * Applies a request's deadline: answers it with its default (`answeredBy: "deadline"`) when
+   * `onExpiry` is `default` and it has one, else expires it (its ask rejects with a
+   * {@link RequestExpiredError}). Nothing happens to a request no longer open, or being answered:
+   * the first one wins.
+   */
+  expire(state: string, key: string, onExpiry: "expire" | "default"): Promise<void> {
+    return this.serial(async () => {
+      const entry = this.entries.get(this.id(state, key));
+      if (entry?.record.type !== "request" || this.claimed.has(this.id(state, key))) return;
+      const request = entry.record.request;
+      if (request.status !== "open") return;
+      if (onExpiry === "default" && request.default !== undefined) {
+        request.status = "answered";
+        request.answer = { action: "accept", value: structuredClone(request.default) };
+        request.answeredBy = "deadline";
+        request.answeredAt = this.options.now();
+        await this.options.onChange("answered", structuredClone(entry.record));
+        this.settleAnswer(entry);
+        return;
+      }
+      request.status = "expired";
+      await this.options.onChange("expired", structuredClone(entry.record));
+      entry.answered?.reject(new RequestExpiredError(key));
+    });
+  }
+
+  /** Withdraws every open request (a cancelled run): their asks reject. */
+  withdraw(): Promise<void> {
+    return this.serial(async () => {
+      for (const entry of this.entries.values()) {
+        if (entry.record.type !== "request" || entry.record.request.status !== "open") continue;
+        entry.record.request.status = "withdrawn";
+        await this.options.onChange("withdrawn", structuredClone(entry.record));
+        entry.answered?.reject(new RequestWithdrawnError(entry.record.key));
+      }
+    });
   }
 
   /** Removes the records of a visit that ended; its waiting asks and actions are rejected. */

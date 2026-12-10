@@ -1,0 +1,315 @@
+// Timers: `after` and `at` timers armed when their state is entered, dropped when it exits, kept
+// in the snapshot and armed through the clock's one alarm; a leaf's `timeout`; request deadlines.
+import { describe, expect, it } from "vitest";
+import type { AccessPolicy } from "../../src/core/index.ts";
+import { engineFor, library, T0, until, user } from "../helpers.ts";
+
+const MIN = 60_000;
+const everyone: AccessPolicy = { can: () => true, hasRole: () => false };
+
+/** `Wait` waits for `done` (forced) or its `after` timer's `late`. */
+function waitLibrary(wait: Record<string, unknown> = { after: { "30m": "late" } }) {
+  return library(
+    [{ key: "Wait", events: { late: "Too late.", done: "Done in time." }, ...wait }],
+    [
+      ["", "*", "Wait"],
+      ["Wait", "late", ""],
+      ["Wait", "done", ""],
+    ],
+    { "triggers/wait.ts": `export function Wait() {}\n` },
+  );
+}
+
+describe("after timers", () => {
+  it("are armed on entry, kept in the snapshot, and fire as a timer step", async () => {
+    const { engine, hash, clock, steps } = await engineFor(waitLibrary());
+    const run = await engine.start({ process: hash, actor: user });
+    expect(run.snapshot()[0].timers).toEqual([
+      { id: "Wait/after/30m", armingState: "Wait", fireAt: T0 + 30 * MIN, event: "late" },
+    ]);
+    expect(clock.alarm).toBe(T0 + 30 * MIN);
+    clock.advance(29 * MIN);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(steps).toEqual([]);
+    clock.advance(2 * MIN);
+    expect(await run.finished).toEqual({ status: "completed", event: "late" });
+    expect(steps).toMatchObject([
+      {
+        event: "late",
+        source: "timer",
+        facts: { timer: "Wait/after/30m", fireAt: T0 + 30 * MIN, firedAt: T0 + 31 * MIN },
+      },
+    ]);
+    expect(clock.alarm).toBeUndefined();
+  });
+
+  it("are dropped when their state exits", async () => {
+    const { engine, hash, clock } = await engineFor(waitLibrary());
+    const run = await engine.start({ process: hash, actor: user });
+    await run.control.force("done", { actor: user });
+    expect(await run.finished).toEqual({ status: "completed", event: "done" });
+    expect(clock.alarm).toBeUndefined();
+  });
+
+  it("arm the one alarm for the earliest, and a paused run holds a timer that comes due", async () => {
+    const files = library(
+      [
+        {
+          key: "Outer",
+          after: { "10m": "early" },
+          events: { early: "The outer timer.", late: "The inner timer." },
+          transitions: [
+            ["", "*", "Wait"],
+            ["Wait", "late", ""],
+          ],
+          states: [
+            {
+              key: "Wait",
+              description: "Wait.",
+              outcome: "Waited.",
+              after: { "1h": "late" },
+              events: { late: "The inner timer." },
+            },
+          ],
+        },
+      ],
+      [
+        ["", "*", "Outer"],
+        ["Outer", "early", ""],
+        ["Outer", "late", ""],
+      ],
+      { "triggers/wait.ts": `export function Wait() {}\n` },
+    );
+    const { engine, hash, clock, steps } = await engineFor(files);
+    const run = await engine.start({ process: hash, actor: user });
+    expect(run.snapshot()[0].timers?.map((t) => t.id)).toEqual([
+      "Outer/after/10m",
+      "Wait/after/1h",
+    ]);
+    expect(clock.alarm).toBe(T0 + 10 * MIN);
+    run.control.hold();
+    clock.advance(10 * MIN);
+    await until(() => run.control.held.length === 1);
+    expect(run.control.held).toMatchObject([{ instance: "root", event: "early" }]);
+    expect(steps).toEqual([]);
+    run.control.release();
+    expect(await run.finished).toEqual({ status: "completed", event: "early" });
+  });
+});
+
+describe("at timers", () => {
+  const atLibrary = () => waitLibrary({ at: { "order.due": "late" } });
+
+  it("fire at a date held in the variables (a time or an ISO date)", async () => {
+    for (const due of [T0 + 5 * MIN, new Date(T0 + 5 * MIN).toISOString()]) {
+      const { engine, hash, clock } = await engineFor(atLibrary());
+      const run = await engine.start({
+        process: hash,
+        actor: user,
+        parameters: { order: { due } },
+      });
+      expect(run.snapshot()[0].timers).toEqual([
+        { id: "Wait/at/order.due", armingState: "Wait", fireAt: T0 + 5 * MIN, event: "late" },
+      ]);
+      clock.advance(5 * MIN);
+      expect(await run.finished).toEqual({ status: "completed", event: "late" });
+    }
+  });
+
+  it("are not armed without a date, and fail the visit with one that is not a date", async () => {
+    const absent = await engineFor(atLibrary());
+    const run = await absent.engine.start({ process: absent.hash, actor: user });
+    expect(run.snapshot()[0].timers).toBeUndefined();
+
+    const bad = await engineFor(atLibrary());
+    const failing = await bad.engine.start({
+      process: bad.hash,
+      actor: user,
+      parameters: { order: { due: "soon" } },
+    });
+    expect(await failing.finished).toEqual({ status: "failed", event: "failed" });
+    expect(bad.steps[0].facts).toMatchObject({ check: "timer" });
+  });
+});
+
+describe("a leaf's timeout", () => {
+  const slowLibrary = (routed: boolean) =>
+    library(
+      [
+        { key: "Work", timeout: "5m", events: { done: "Done." } },
+        ...(routed ? [{ key: "Slow", events: { noted: "Noted." } }] : []),
+      ],
+      [
+        ["", "*", "Work"],
+        ["Work", "done", ""],
+        ...(routed
+          ? ([
+              ["Work", "timedOut", "Slow"],
+              ["Slow", "noted", ""],
+            ] as [string, string, string][])
+          : []),
+        ["*", "failed", ""],
+      ],
+      {
+        "triggers/work.ts": [
+          `export async function Work(ctx: any) {`,
+          `  await new Promise((resolve) => ctx.signal.addEventListener("abort", resolve));`,
+          `  ctx.variables.aborted = true;`,
+          `}`,
+          ...(routed ? [`export function Slow() {`, `  return "noted";`, `}`] : []),
+          ``,
+        ].join("\n"),
+      },
+    );
+
+  it("aborts the signal and, unrouted, fails the step check", async () => {
+    const { engine, hash, clock, steps } = await engineFor(slowLibrary(false));
+    const run = await engine.start({ process: hash, actor: user });
+    clock.advance(5 * MIN);
+    expect(await run.finished).toEqual({ status: "failed", event: "failed" });
+    expect(steps[0]).toMatchObject({
+      event: "failed",
+      source: "check",
+      facts: { check: "timeout", timer: "Work/timeout", fireAt: T0 + 5 * MIN },
+    });
+    expect(run.snapshot()[0].variables.aborted).toBe(true);
+  });
+
+  it("fires timedOut, which the chart may route", async () => {
+    const { engine, hash, clock, steps } = await engineFor(slowLibrary(true));
+    const run = await engine.start({ process: hash, actor: user });
+    clock.advance(5 * MIN);
+    expect(await run.finished).toEqual({ status: "completed", event: "noted" });
+    expect(steps.map((s) => [s.event, s.source])).toEqual([
+      ["timedOut", "timer"],
+      ["noted", "trigger"],
+    ]);
+  });
+});
+
+describe("request deadlines", () => {
+  const askLibrary = (ask: Record<string, unknown>) =>
+    library(
+      [
+        {
+          key: "Review",
+          events: { approve: "Approved.", reject: "Rejected.", expired: "Nobody answered." },
+          asks: { ok: { kind: "approval", message: "Approve?", deadline: "1h", ...ask } },
+        },
+      ],
+      [
+        ["", "*", "Review"],
+        ["Review", "approve", ""],
+        ["Review", "reject", ""],
+        ["Review", "expired", ""],
+      ],
+      {
+        "triggers/review.ts": [
+          `export async function Review(ctx: any) {`,
+          `  try {`,
+          `    const answer = await ctx.ask("ok");`,
+          `    ctx.variables.by = answer.answeredBy;`,
+          `    return answer.value.decision;`,
+          `  } catch (error: any) {`,
+          `    ctx.variables.error = error.name;`,
+          `    return "expired";`,
+          `  }`,
+          `}`,
+          ``,
+        ].join("\n"),
+      },
+    );
+
+  it("open with the deadline, and expire the request when it passes", async () => {
+    const { engine, hash, clock } = await engineFor(askLibrary({}), { policy: everyone });
+    const run = await engine.start({ process: hash, actor: user });
+    const data = engine.data(run.id);
+    await until(() => (data?.list().length ?? 0) === 1);
+    const record = data?.list()[0].record;
+    expect(record?.type === "request" && record.request).toMatchObject({
+      status: "open",
+      deadline: T0 + 60 * MIN,
+      onExpiry: "expire",
+    });
+    expect(run.snapshot()[0].timers).toEqual([
+      { id: "Review/ask/ok", armingState: "Review", fireAt: T0 + 60 * MIN, event: "expire" },
+    ]);
+    const changes: string[] = [];
+    engine.bus.on("state.data", (e) => {
+      changes.push(`${e.change}:${e.record.type === "request" ? e.record.request.status : ""}`);
+    });
+    clock.advance(60 * MIN);
+    expect(await run.finished).toEqual({ status: "completed", event: "expired" });
+    expect(changes).toEqual(["expired:expired"]);
+    expect(run.snapshot()[0].variables.error).toBe("RequestExpiredError");
+  });
+
+  it("answer with the default when onExpiry is default, answered by the deadline", async () => {
+    const { engine, hash, clock } = await engineFor(
+      askLibrary({ onExpiry: "default", default: { decision: "reject" } }),
+    );
+    const run = await engine.start({ process: hash, actor: user });
+    await until(() => (engine.data(run.id)?.list().length ?? 0) === 1);
+    clock.advance(60 * MIN);
+    expect(await run.finished).toEqual({ status: "completed", event: "reject" });
+    expect(run.snapshot()[0].variables.by).toBe("deadline");
+  });
+
+  it("are dropped when the request is answered in time", async () => {
+    const { engine, hash, clock } = await engineFor(askLibrary({}), { policy: everyone });
+    const run = await engine.start({ process: hash, actor: user });
+    const data = engine.data(run.id);
+    await until(() => (data?.list().length ?? 0) === 1);
+    expect(clock.alarm).toBe(T0 + 60 * MIN);
+    const answer = { action: "accept" as const, value: { decision: "approve" } };
+    const address = { instance: "root", state: "Review", key: "ok" };
+    expect(await data?.answer(address, answer, user)).toEqual({ accepted: true });
+    expect(await run.finished).toEqual({ status: "completed", event: "approve" });
+    expect(clock.alarm).toBeUndefined();
+  });
+});
+
+describe("timers of a resumed run", () => {
+  it("fire on load when overdue, in fireAt order", async () => {
+    // Outer's timer (10m) exits Wait, whose own timer (20m) never fires if the order is kept.
+    const files = library(
+      [
+        {
+          key: "Outer",
+          after: { "10m": "early" },
+          events: { early: "The outer timer.", late: "The inner timer." },
+          transitions: [
+            ["", "*", "Wait"],
+            ["Wait", "late", ""],
+          ],
+          states: [
+            {
+              key: "Wait",
+              description: "Wait.",
+              outcome: "Waited.",
+              after: { "20m": "late" },
+              events: { late: "The inner timer." },
+            },
+          ],
+        },
+      ],
+      [
+        ["", "*", "Outer"],
+        ["Outer", "early", ""],
+        ["Outer", "late", ""],
+      ],
+      { "triggers/wait.ts": `export function Wait() {}\n` },
+    );
+    const first = await engineFor(files);
+    const run = await first.engine.start({ process: first.hash, actor: user, runId: "r1" });
+    run.control.hold();
+    const snapshot = run.snapshot();
+    first.clock.advance(60 * MIN);
+    const second = first.make();
+    const resumed = await second.engine.resume({ run: "r1", owner: user, snapshot });
+    expect(await resumed.finished).toEqual({ status: "completed", event: "early" });
+    expect(second.steps.map((s) => [s.event, s.facts?.fireAt, s.facts?.firedAt])).toEqual([
+      ["early", T0 + 10 * MIN, T0 + 60 * MIN],
+    ]);
+  });
+});
