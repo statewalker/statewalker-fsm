@@ -386,6 +386,10 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
         handle.finished.then(forget, forget);
         return created;
       });
+      // A store that failed to read is asked again by the next caller.
+      control.catch(() => {
+        if (controls.get(run) === control) controls.delete(run);
+      });
       controls.set(run, control);
     }
     return control;
