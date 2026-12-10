@@ -1153,14 +1153,29 @@ export function createEngine(options: EngineOptions): Engine {
     return runHandle;
   }
 
+  /** Run ids a start is using and has not launched yet: two starts never share one. */
+  const starting = new Set<string>();
+
   async function start(start: StartOptions): Promise<RunHandle> {
+    const run = start.runId ?? crypto.randomUUID();
+    if (!isRunId(run)) throw new RunIdError(run, "is not a valid run id");
+    // Reserved before the first await, so a parallel start of the same id is refused.
+    if (live.has(run) || starting.has(run))
+      throw new RunIdError(run, "is taken by an existing run");
+    starting.add(run);
+    try {
+      return await startReserved(run, start);
+    } finally {
+      starting.delete(run);
+    }
+  }
+
+  async function startReserved(run: string, start: StartOptions): Promise<RunHandle> {
     const process = await loader.load(start.process);
     const name = process.bundle.manifest.name;
     if (!(await allowed(start.actor, "process.start", { process: name }))) {
       throw new AccessDeniedError(`${start.actor.kind}:${start.actor.id} may not start ${name}`);
     }
-    const run = start.runId ?? crypto.randomUUID();
-    if (!isRunId(run)) throw new RunIdError(run, "is not a valid run id");
     // A run is never started over another: its repository and history would be overwritten.
     if (
       live.has(run) ||

@@ -383,6 +383,17 @@ export const apiScenarios: Scenario[] = [
         api.start(alice, { process: "Linear", runId: "A/../../runs/B" }),
         "RunIdError",
       );
+      // Two starts of one new id at once: exactly one wins.
+      const both = await Promise.allSettled([
+        api.start(bob, { process: "Linear", runId: "C" }),
+        api.start(bob, { process: "Linear", runId: "C" }),
+      ]);
+      check(
+        both.filter((r) => r.status === "fulfilled").length === 1 &&
+          both.some((r) => r.status === "rejected" && (r.reason as Error).name === "RunIdError"),
+        `one of two parallel starts of C is refused: ${json(both.map((r) => r.status))}`,
+      );
+      await until(async () => (await api.run(bob, "C")).status === "completed", "C's end");
       const after = await api.run(bob, "B");
       check(
         after.owner.id === "bob" &&
