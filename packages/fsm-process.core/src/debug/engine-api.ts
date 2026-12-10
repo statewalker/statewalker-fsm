@@ -123,6 +123,16 @@ export type EngineApiOptions = {
    * end in `engine.start`, which checks the act.
    */
   start?(actor: Actor, request: StartRequest & { hash: string }): Promise<RunHandle>;
+  /**
+   * How the host resumes a run it did not advance yet (taking its lease, hosting it): it runs
+   * `prepare` (which writes the run) once the run is its own, then resumes it through history.
+   * `history.resume` after `prepare` when absent.
+   */
+  resume?(
+    actor: Actor,
+    run: string,
+    options: { paused?: boolean; prepare(): Promise<void> },
+  ): Promise<RunHandle>;
 };
 
 export type EngineApi = {
@@ -770,27 +780,32 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       if (paused) await demand(actor, "run.control", { run, process: info.process });
       const alt = runId ?? crypto.randomUUID();
       if (!isRunId(alt)) throw new RunIdError(alt, "is not a valid run id");
-      if (restarting.has(alt) || engine.handle(alt) || (await files.exists(runFolder(alt)))) {
-        throw new RunIdError(alt, "is taken by an existing run");
-      }
+      // Claimed before anything is awaited: a second restart with the id is refused at once.
+      if (restarting.has(alt)) throw new RunIdError(alt, "is taken by an existing run");
       restarting.add(alt);
       try {
+        if (engine.handle(alt) || (await files.exists(runFolder(alt)))) {
+          throw new RunIdError(alt, "is taken by an existing run");
+        }
         // A point inside a step's work restarts from the step: resumed, the visit runs again.
         const steps = (await mergedEntries(run, await instancesOf(run))).filter(
           (e) => e.type === "step" && e.stamp <= at,
         );
         const step = steps[steps.length - 1];
         if (!step) throw new RangeError(`run ${run} has no step at or before ${at}`);
-        await history.alternative({
-          run,
-          at: step.stamp,
-          alt,
-          owner: actor,
-          ...(agents === "recorded" ? { agents: await recordedBinding(run) } : {}),
-          ...(paused ? { paused: true } : {}),
-        });
-        const handle = engine.handle(alt);
-        if (paused && handle) controlOf(handle);
+        const binding = agents === "recorded" ? await recordedBinding(run) : undefined;
+        const prepare = () =>
+          history.alternative({
+            run,
+            at: step.stamp,
+            alt,
+            owner: actor,
+            ...(binding ? { agents: binding } : {}),
+          });
+        const handle = options.resume
+          ? await options.resume(actor, alt, { paused: paused === true, prepare })
+          : await prepare().then(() => history.resume(alt, { paused: paused === true }));
+        if (paused && engine.handle(alt)) controlOf(handle);
       } finally {
         restarting.delete(alt);
       }

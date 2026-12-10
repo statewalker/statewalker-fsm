@@ -9,7 +9,6 @@ import {
   type AgentBinding,
   dataPath,
   type Engine,
-  type RunHandle,
   runFolder,
   sharedPath,
 } from "../core/index.ts";
@@ -74,8 +73,6 @@ export type AlternativeOptions = {
   owner: Actor;
   /** The alternative's binding of agent adapters (the original's when absent). */
   agents?: AgentBinding;
-  /** Starts it paused: its proposals wait for a debugger. */
-  paused?: boolean;
 };
 
 /**
@@ -90,7 +87,7 @@ export async function restartFrom(
   engine: Engine,
   vcs: RunVcs,
   options: AlternativeOptions,
-): Promise<RunHandle> {
+): Promise<void> {
   const { run, at, alt } = options;
   if (!vcs.worktree) throw new Error("this vcs cannot link a worktree");
   const files = engine.ports.runStore.files;
@@ -179,7 +176,4 @@ export async function restartFrom(
     parent,
   });
   await writeIndexEntry(files, indexEntryOf(record, commit));
-
-  // 6. It runs on, live, from there.
-  return history.resume(alt, { paused: options.paused === true });
 }

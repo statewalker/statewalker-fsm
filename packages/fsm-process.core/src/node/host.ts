@@ -286,6 +286,17 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
           ...(request.paused ? { paused: true } : {}),
         })
       ).handle,
+    // An alternative is written once this host holds its lease, then hosted like any run.
+    resume: async (_actor, run, { paused, prepare }) => {
+      const lease = await take(run);
+      try {
+        await prepare();
+        return (await host(await history.resume(run, { paused: paused === true }), lease)).handle;
+      } catch (error) {
+        await lease.release();
+        throw error;
+      }
+    },
   });
 
   const self: NodeHost = {

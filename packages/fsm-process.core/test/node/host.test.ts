@@ -132,6 +132,23 @@ describe("createNodeHost", { timeout: 20_000 }, () => {
     expect(run.openRequests().map((r) => r.key)).toEqual(["ok"]);
   });
 
+  it("hosts an alternative made through its engine API, under its own lease", async () => {
+    const dir = await home();
+    const { h } = await published(dir);
+    const first = await h.start("Expense", { runId: "r1" });
+    await first.settle({ idle: 100 });
+    const page = await h.api.history(me, "r1");
+    const step0 = page.entries.find((e) => e.type === "step") as { stamp: string };
+    await h.api.restartFrom(me, "r1", { at: step0.stamp, runId: "r2" });
+    const alt = h.runs().find((r) => r.handle.id === "r2");
+    expect(alt).toBeDefined();
+    await alt?.settle({ idle: 100 });
+    expect(alt?.openRequests().map((r) => r.key)).toEqual(["details"]);
+    // Another host cannot advance it.
+    const other = await host(dir);
+    await expect(other.open("r2")).rejects.toBeInstanceOf(RunLockedError);
+  });
+
   it("resumes the unfinished runs whose lease is free when it starts (the scan at start)", async () => {
     const dir = await home();
     const { h } = await published(dir);

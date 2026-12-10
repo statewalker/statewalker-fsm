@@ -6,7 +6,7 @@ import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import { alice, apiSetup, grantsPolicy, until } from "../../src/conformance/api-scenarios.ts";
 import { heldIn, stepsLibrary } from "../../src/conformance/control-scenarios.ts";
-import type { Actor } from "../../src/core/index.ts";
+import type { Act, Actor } from "../../src/core/index.ts";
 import { filesRunStore } from "../../src/core/index.ts";
 import { createDebugViews, type DebugViews } from "../../src/debug/index.ts";
 import { nodeBundler } from "../../src/node/index.ts";
@@ -16,15 +16,21 @@ const carol: Actor = { kind: "person", id: "carol" };
 const dave: Actor = { kind: "person", id: "dave" };
 
 async function setup() {
+  /** The grants, changeable while debuggers are connected. */
+  const grants: Record<string, Array<Act | "*">> = {
+    alice: ["*"],
+    carol: ["run.read"],
+    dave: ["run.read", "run.debug"],
+  };
   const s = await apiSetup(
     { bundler: nodeBundler(), runStore: () => filesRunStore(new MemFilesApi()) },
     stepsLibrary(),
-    grantsPolicy({ alice: ["*"], carol: ["run.read"], dave: ["run.read", "run.debug"] }),
+    grantsPolicy(grants),
   );
   await s.api.publish(alice, s.bundles);
   await s.api.start(alice, { process: "Steps", runId: "r1", paused: true });
   await heldIn(s.api, alice, "r1");
-  return { ...s, views: createDebugViews(s.api) };
+  return { ...s, grants, views: createDebugViews(s.api) };
 }
 
 async function connect(views: DebugViews, run: string, actor: Actor) {
@@ -139,6 +145,32 @@ describe("debug surfaces", () => {
     const restarted = await run(d.client, "session", "restart", { runId: "r3" });
     expect(restarted).toMatchObject({ accepted: false });
     a.close();
+    d.close();
+    await api.continue(alice, "r1");
+  });
+
+  it("survive a debugger losing run.debug: its changes are refused, nothing is left failing", async () => {
+    const { api, views, grants } = await setup();
+    await api.step(alice, "r1");
+    await heldIn(api, alice, "r1");
+    const d = await connect(views, "r1", dave);
+    await until(() => d.client.surfaceIds().length === 2, "surfaces");
+    const [step0] = (await api.history(alice, "r1")).entries.filter((e) => e.type === "step");
+    grants.dave = ["run.read"];
+    await d.client.write("session", "/cursor", step0.stamp);
+    await until(
+      () => String(model(d.client, "session").problem ?? "").includes("AccessDeniedError"),
+      "the refusal shown",
+    );
+    expect(model(d.client, "session").cursor ?? null).toBeNull();
+    // Access back: the next change applies.
+    grants.dave = ["run.read", "run.debug"];
+    await d.client.write("session", "/cursor", step0.stamp);
+    await until(
+      () => JSON.stringify(path(d.client)) === JSON.stringify(["Steps", "Main", "Prep"]),
+      "the session at the cursor",
+    );
+    expect(model(d.client, "session").problem ?? null).toBeNull();
     d.close();
     await api.continue(alice, "r1");
   });

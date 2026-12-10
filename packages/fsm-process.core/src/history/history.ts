@@ -114,11 +114,11 @@ export type History = {
   /** A run's `run.json` as its last run commit wrote it; undefined when there is no such run. */
   record(run: string): Promise<RunRecord | undefined>;
   /**
-   * Restart from here: a new run `alt`, owned by `owner`, continuing `run` from the stamp `at` on
-   * a branch of its run repository, resumed on the engine this history is plugged in. The
-   * original is not changed.
+   * Restart from here: writes a new run `alt`, owned by `owner`, continuing `run` from the stamp
+   * `at` on a branch of its run repository, ready to resume (`resume(alt)`). The original is not
+   * changed.
    */
-  alternative(options: AlternativeOptions): Promise<RunHandle>;
+  alternative(options: AlternativeOptions): Promise<void>;
   /**
    * Opens a file of a run by its run URI: at the latest run commit, or with `?at=` as it was at
    * that history entry. Needs `run.read` (the engine this history is plugged in asks its policy).

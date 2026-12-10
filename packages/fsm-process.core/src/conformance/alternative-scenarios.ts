@@ -102,6 +102,19 @@ export const alternativeScenarios: Scenario[] = [
       const runs = (await api.runs(alice)).map((r) => r.run);
       check(json(runs) === json(["r1", "r1-alt"]), `both runs are listed: ${json(runs)}`);
       await refused(api.restartFrom(alice, "r1", { at, runId: "r1-alt" }), "RunIdError");
+      // Two restarts with one id at once: one makes it, the other is refused before it writes.
+      const both = await Promise.allSettled([
+        api.restartFrom(alice, "r1", { at, runId: "twice" }),
+        api.restartFrom(alice, "r1", { at, runId: "twice" }),
+      ]);
+      check(
+        both.filter((r) => r.status === "fulfilled").length === 1 &&
+          both.some((r) => r.status === "rejected" && (r.reason as Error).name === "RunIdError"),
+        `one of two parallel restarts is refused: ${json(both.map((r) => r.status))}`,
+      );
+      await ended(api, "twice");
+      const twice = await api.run(alice, "twice");
+      check(twice.status === "completed", `the one made runs to its end: ${json(twice)}`);
     },
   },
   {

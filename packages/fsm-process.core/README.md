@@ -422,7 +422,7 @@ renderer stages the files and writes their `{ upload, name, size, type }` list t
 
 Programs that inspect or control the engine (a debugger, an operations script, a debugging
 agent's tools) use the **engine API** (`debug`); whoever *answers* a request uses the A2UI
-profile. `createEngineApi({ engine, history, library, start? })` gives operations that each take
+profile. `createEngineApi({ engine, history, library, start?, resume? })` gives operations that each take
 the actor first and check one act with the access policy; a refusal throws `AccessDeniedError`
 and goes to the host's **audit** port (`createEngine({ audit: { refused, accepted? } })`), an
 accepted act that changes a run is recorded in its history with its actor. `api.as(actor)` binds
@@ -492,6 +492,10 @@ maintenance (`git worktree prune`, `git gc`) never drops it. With `paused` the a
 with its proposals waiting for a debugger; `history.resume(run, { paused })` and the Node host's
 `open(run, { paused })` resume any run that way. Deleting or archiving a run takes its
 alternatives' history with it.
+
+A host that leases its runs passes `resume(actor, run, { paused, prepare })`: it takes the
+alternative's lease, runs `prepare` (which writes the alternative) and hosts it, as the Node host
+does; two restarts with one id at once are refused (`RunIdError`) before either writes.
 
 Agents: with `agents: "recorded"` (the default) the alternative's agent states replay the
 original's calls (same instance, state, visit and call number, with the files each wrote) through

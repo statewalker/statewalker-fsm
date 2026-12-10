@@ -182,7 +182,8 @@ export function createDebugViews(api: EngineApi, options: DebugViewsOptions = {}
         hub.write({ id: object, field, value: value ?? null, by: ENGINE_WRITER });
       };
 
-      const refresh = async () => {
+      /** Reads the session and Run control into the surfaces' engine-owned fields. */
+      const load = async () => {
         if (abort.signal.aborted) return;
         const view = await api.session(actor, id);
         const { id: _id, run: _run, cursor: _c, focus: _f, picked: _p, window: _w, ...seen } = view;
@@ -191,6 +192,11 @@ export function createDebugViews(api: EngineApi, options: DebugViewsOptions = {}
         put("session", "timeline", await api.timeline(actor, id));
         put("control", "control", await api.control(actor, run).catch(() => null));
       };
+      /**
+       * `load`, never failing: a read the API refuses (access revoked meanwhile) leaves the
+       * surfaces as they were, so the chain of changes after it goes on.
+       */
+      const refresh = () => load().catch(() => {});
 
       const change = async (changes: SessionChanges, field: string, before: unknown) => {
         try {
@@ -226,7 +232,12 @@ export function createDebugViews(api: EngineApi, options: DebugViewsOptions = {}
       );
       hub.handle("fsm.debug.session", "restart", async ({ input }) => {
         const { runId, agents } = inputOf(input) as Partial<RestartRequest>;
-        const view = await api.session(actor, id);
+        let view: Awaited<ReturnType<typeof api.session>>;
+        try {
+          view = await api.session(actor, id);
+        } catch (error) {
+          return refusalOf(error);
+        }
         const at =
           view.cursor ?? view.stamp ?? (await api.historyWindow(actor, id)).entries.at(-1)?.stamp;
         if (!at) return { refusal: "invalid", detail: "the run has no history yet" };
@@ -241,7 +252,7 @@ export function createDebugViews(api: EngineApi, options: DebugViewsOptions = {}
 
       hub.publish(session);
       hub.publish(control);
-      await refresh();
+      await load();
 
       // A live run's changes refresh both surfaces.
       void (async () => {
