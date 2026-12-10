@@ -61,14 +61,14 @@ function workLibrary(options: { handled?: boolean; stuck?: boolean } = {}) {
     {
       "exits/exits.ts": `${exitLogger(["Outer", "Work"])}\n`,
       "handlers/main/work.ts": [
-        // Work asks without blocking its handler; the ask's end is logged.
+        // Work opens its form; nothing waits for its answer.
         `export function Work(ctx: any) {`,
-        `  ctx.ask("ok").catch((error: any) => ctx.log("ask " + error.name));`,
+        `  ctx.form("ok");`,
         `}`,
         ``,
       ].join("\n"),
       "triggers/work.ts": [
-        `export const Work = { watch: [], observe: () => undefined };`,
+        `export const Work = { watch: ["form:ok"], observe: () => undefined };`,
         ...(handled
           ? [
               options.stuck
@@ -96,7 +96,7 @@ describe("cancel", () => {
     const logs = logsOf(engine);
     const changes: string[] = [];
     engine.bus.on("state.data", (e) => {
-      changes.push(e.change);
+      changes.push(`${e.change}:${e.record.type === "request" ? e.record.request.status : ""}`);
     });
     const cancels: EngineEvents["instance.cancel"][] = [];
     engine.bus.on("instance.cancel", (e) => {
@@ -109,9 +109,10 @@ describe("cancel", () => {
     const end = await run.cancel({ actor: user });
     expect(end).toEqual({ status: "cancelled", event: "cancel" });
     expect(await run.finished).toEqual(end);
-    expect(changes).toEqual(["opened", "withdrawn"]);
-    await until(() => logs.length === 3);
-    expect(logs).toEqual(["ask RequestWithdrawnError", "exit Work", "exit Outer"]);
+    // The open form is withdrawn: its record says so, as a trigger watching it would see it.
+    expect(changes).toEqual(["opened:open", "withdrawn:withdrawn"]);
+    await until(() => logs.length === 2);
+    expect(logs).toEqual(["exit Work", "exit Outer"]);
     expect(cancels).toMatchObject([{ instance: "root", actor: user, handled: false }]);
     expect(run.snapshot()[0]).toMatchObject({ status: "cancelled", machine: { path: [] } });
     expect("timers" in run.snapshot()[0]).toBe(false);

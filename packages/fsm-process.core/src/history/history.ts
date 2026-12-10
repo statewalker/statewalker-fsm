@@ -6,11 +6,14 @@
 import {
   type Actor,
   type AnswerWrite,
+  answerRecord,
+  closeRecord,
   compareInstances,
   copyCleanup,
   copyTransition,
   createStamper,
   dataPath,
+  draftRecord,
   type Engine,
   type EngineEvents,
   type Extension,
@@ -573,6 +576,17 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           at: answeredAt as number,
           ...(uploadedBy ? { uploadedBy } : {}),
         });
+      } else if (change === "drafted" && data.type === "request" && data.draft && actor) {
+        await record(run, {
+          type: "draft",
+          instance,
+          state,
+          visit,
+          id: data.key,
+          draft: data.draft,
+          actor,
+          at: clock.now(),
+        });
       } else if ((change === "expired" || change === "withdrawn") && data.type === "request") {
         await record(run, {
           type: "close",
@@ -1035,7 +1049,12 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         break;
       case "close": {
         const record = findData(snapshot, entry.state, entry.id);
-        if (record?.type === "request") record.request.status = entry.status;
+        if (record) closeRecord(record, entry.status);
+        break;
+      }
+      case "draft": {
+        const record = findData(snapshot, entry.state, entry.id);
+        if (record) draftRecord(record, entry.draft);
         break;
       }
       case "cancel":
@@ -1114,14 +1133,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         break;
       case "answer": {
         const record = findData(snapshot, entry.state, entry.id);
-        if (record?.type !== "request") break;
-        Object.assign(record.request, {
-          status: entry.answer.action === "accept" ? "answered" : "declined",
-          answer: structuredClone(entry.answer),
-          answeredBy: structuredClone(entry.actor),
-          answeredAt: entry.at,
-          ...(entry.uploadedBy ? { uploadedBy: structuredClone(entry.uploadedBy) } : {}),
-        });
+        if (record) answerRecord(record, entry.answer, entry.actor, entry.at, entry.uploadedBy);
         break;
       }
       case "action": {

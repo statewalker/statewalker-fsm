@@ -1,5 +1,6 @@
-// State data: what an active state shows (ctx.show), asks (ctx.ask) and offers (ctx.action),
-// kept per visit in the snapshot, removed on exit; answers and action runs checked by the engine.
+// State data: what an active state shows (ctx.show), opens (ctx.form) and offers (ctx.action),
+// kept per visit in the snapshot, removed on exit; answers and action runs are data writes checked
+// by the engine, which triggers observe (statewalker-root#694). No handler waits for a person.
 import { describe, expect, it } from "vitest";
 import type { AccessPolicy, Actor, EngineEvents } from "../../src/core/index.ts";
 import { engineFor, library, until, user } from "../helpers.ts";
@@ -47,21 +48,26 @@ function expenseLibrary(review: Record<string, unknown> = {}) {
     ],
     {
       "handlers/main/expense.ts": [
-        `export async function Collect(ctx: any) {`,
+        `export function Collect(ctx: any) {`,
         `  ctx.show("intro", "## New expense");`,
-        `  const answer = await ctx.ask("details");`,
-        `  ctx.variables.expense = answer.value;`,
+        `  ctx.form("details");`,
         `}`,
-        `export async function Review(ctx: any) {`,
-        `  const answer = await ctx.ask("ok", { message: "Approve " + ctx.variables.expense.title + "?" });`,
-        `  ctx.variables.by = answer.answeredBy.id;`,
-        `  ctx.variables.decision = answer.action === "decline" ? "declined" : answer.value.decision;`,
+        `export function Review(ctx: any) {`,
+        `  ctx.form("ok", { message: "Approve " + ctx.variables.expense.title + "?" });`,
         `}`,
         ``,
       ].join("\n"),
       "triggers/expense.ts": [
-        `export const Collect = { watch: ["var:expense"], observe: (d: any) => (d.get("var:expense") ? "collected" : undefined) };`,
-        `export const Review = { watch: ["var:decision"], observe: (d: any) => d.get("var:decision") };`,
+        `export const Collect = { watch: ["form:details"], observe: (d: any) => {`,
+        `  const f = d.get("form:details");`,
+        `  return f?.status === "answered" ? { event: "collected", assign: { expense: f.answer.value } } : undefined;`,
+        `} };`,
+        `export const Review = { watch: ["form:ok"], observe: (d: any) => {`,
+        `  const f = d.get("form:ok");`,
+        `  if (!f || f.status === "open") return undefined;`,
+        `  const decision = f.status === "declined" ? "declined" : f.answer.value.decision;`,
+        `  return { event: decision, assign: { decision, by: f.answeredBy.id } };`,
+        `} };`,
         ``,
       ].join("\n"),
     },
@@ -321,7 +327,7 @@ describe("state data", () => {
     });
   });
 
-  it("an undeclared ask fails the visit", async () => {
+  it("an undeclared form fails the visit", async () => {
     const files = library(
       [
         {
@@ -335,7 +341,7 @@ describe("state data", () => {
         ["A", "done", ""],
       ],
       {
-        "handlers/main/a.ts": `export async function A(ctx: any) {\n  await ctx.ask("nope");\n}\n`,
+        "handlers/main/a.ts": `export function A(ctx: any) {\n  ctx.form("nope");\n}\n`,
         "triggers/a.ts": `export const A = { watch: [], observe: () => "done" };\n`,
       },
     );
@@ -345,7 +351,7 @@ describe("state data", () => {
     expect(steps[0].facts).toMatchObject({ check: "ask" });
   });
 
-  it("an action resolves on its first run; later runs are refused", async () => {
+  it("an action is offered as data; its first run is observed, later runs are refused", async () => {
     const files = library(
       [
         {
@@ -360,15 +366,20 @@ describe("state data", () => {
       ],
       {
         "handlers/main/wait.ts": [
-          `export async function Wait(ctx: any) {`,
+          `export function Wait(ctx: any) {`,
           `  ctx.show("status", "Waiting");`,
-          `  const run = await ctx.action("cancel", { label: "Cancel", on: "status" });`,
-          `  ctx.variables.cancelledBy = run.actor.id;`,
-          `  ctx.variables.why = run.input.why;`,
+          `  const offered = ctx.action("cancel", { label: "Cancel", on: "status" });`,
+          `  ctx.variables.offered = offered;`,
           `}`,
           ``,
         ].join("\n"),
-        "triggers/wait.ts": `export const Wait = { watch: ["var:cancelledBy"], observe: (d: any) => (d.get("var:cancelledBy") ? "cancel" : undefined) };\n`,
+        "triggers/wait.ts": [
+          `export const Wait = { watch: ["form:status"], observe: (d: any) => {`,
+          `  const run = d.get("form:status")?.actions?.cancel?.run;`,
+          `  return run ? { event: "cancel", assign: { cancelledBy: run.actor.id, why: run.input.why } } : undefined;`,
+          `} };`,
+          ``,
+        ].join("\n"),
       },
     );
     const { engine, hash } = await engineFor(files, { policy: everyone });
@@ -390,7 +401,11 @@ describe("state data", () => {
     expect(a).toEqual({ accepted: true });
     expect(b).toMatchObject({ accepted: false, refusal: "disabled" });
     expect(await run.finished).toEqual({ status: "completed", event: "cancel" });
-    expect(run.snapshot()[0].variables).toMatchObject({ cancelledBy: "bob", why: "late" });
+    expect(run.snapshot()[0].variables).toMatchObject({
+      cancelledBy: "bob",
+      why: "late",
+      offered: { label: "Cancel" },
+    });
   });
 });
 
@@ -453,22 +468,23 @@ describe("state data across a resume", () => {
   });
 });
 
-describe("first wins at call time", () => {
-  it("an answer claims its request at once: while its access is checked, others are refused stale", async () => {
+describe("the first answer written wins", () => {
+  it("answers race through the access check; the first written wins, the other is refused stale", async () => {
     const slow: AccessPolicy = {
       can: () => new Promise((resolve) => setTimeout(() => resolve(true), 20)),
       hasRole: () => false,
     };
     const { engine, hash } = await engineFor(expenseLibrary(), { policy: slow });
-    await engine.start({ process: hash, actor: user, runId: "r1" });
+    const run = await engine.start({ process: hash, actor: user, runId: "r1" });
     const data = engine.data("r1");
     if (!data) throw new Error("no run data");
     await until(() => data.list().length === 2);
+    // Held, the step the first answer causes waits: the form stays, answered.
+    run.control.hold();
     const details = at("Collect", "details");
     const write = { action: "accept" as const, value: { title: "A", amount: 1 } };
     expect(data.check(details, write)).toBeUndefined();
     const first = data.answer(details, write, bob);
-    expect(data.check(details, write)).toMatchObject({ refusal: "stale" });
     const second = data.answer(details, write, user);
     expect(await first).toEqual({ accepted: true });
     expect(await second).toMatchObject({ accepted: false, refusal: "stale" });
@@ -478,7 +494,7 @@ describe("first wins at call time", () => {
     });
   });
 
-  it("a claim refused by the access policy is released", async () => {
+  it("an answer refused by the access policy leaves the form open", async () => {
     const policy: AccessPolicy = {
       can: async (actor) => actor.id !== "bob",
       hasRole: () => false,
@@ -493,5 +509,101 @@ describe("first wins at call time", () => {
     expect(await data.answer(details, write, bob)).toMatchObject({ refusal: "not-writable" });
     expect(data.check(details, write)).toBeUndefined();
     expect(await data.answer(details, write, user)).toEqual({ accepted: true });
+  });
+
+  it("an answer resolves once the step it caused is committed", async () => {
+    const { engine, hash } = await engineFor(expenseLibrary(), { policy: everyone });
+    await engine.start({ process: hash, actor: user, runId: "r1" });
+    const data = engine.data("r1");
+    if (!data) throw new Error("no run data");
+    await until(() => data.list().length === 2);
+    const write = { action: "accept" as const, value: { title: "A", amount: 1 } };
+    await data.answer(at("Collect", "details"), write, bob);
+    expect(engine.snapshot("r1")?.[0].machine.path.at(-1)).toBe("Review");
+  });
+});
+
+describe("writes are recorded before the steps they cause", () => {
+  it("an action run made while the view's offer is still being published comes before its step", async () => {
+    const files = library(
+      [{ key: "Wait", events: { cancel: "Cancelled." }, outputs: { variables: [{ name: "by" }] } }],
+      [
+        ["", "*", "Wait"],
+        ["Wait", "cancel", ""],
+      ],
+      {
+        "handlers/main/wait.ts": [
+          `export function Wait(ctx: any) {`,
+          `  ctx.show("status", "Waiting");`,
+          `  ctx.action("cancel", { label: "Cancel", on: "status" });`,
+          `}`,
+          ``,
+        ].join("\n"),
+        "triggers/wait.ts": [
+          `export const Wait = { watch: ["form:status"], observe: (d: any) => {`,
+          `  const run = d.get("form:status")?.actions?.cancel?.run;`,
+          `  return run ? { event: "cancel", assign: { by: run.actor.id } } : undefined;`,
+          `} };`,
+          ``,
+        ].join("\n"),
+      },
+    );
+    const { engine, hash } = await engineFor(files, { policy: everyone });
+    const order: string[] = [];
+    // A slow recorder: each record of the state data takes a while, as a store write does.
+    engine.bus.on("state.data", async (e) => {
+      // While a write is recorded, the run has not moved on because of it.
+      await new Promise((r) => setTimeout(r, 5));
+      const path = engine.snapshot("r1")?.[0].machine.path ?? [];
+      order.push(`${e.change} ${e.record.key} at ${path.at(-1)}`);
+    });
+    engine.bus.on("step", (e) => {
+      order.push(`step ${e.event}`);
+    });
+    const run = await engine.start({ process: hash, actor: user, runId: "r1" });
+    const data = engine.data("r1");
+    if (!data) throw new Error("no run data");
+    await until(() => {
+      const record = data.list()[0]?.record;
+      return record?.type === "view" && !!record.actions;
+    });
+    expect(await data.run(at("Wait", "status"), "cancel", {}, bob)).toEqual({ accepted: true });
+    expect(await run.finished).toEqual({ status: "completed", event: "cancel" });
+    expect(order.indexOf("ran status at Wait")).toBeGreaterThan(-1);
+    expect(order.indexOf("ran status at Wait")).toBeLessThan(order.indexOf("step cancel"));
+  });
+});
+
+describe("drafts", () => {
+  it("keeps a draft in the form's record, refused once it is answered", async () => {
+    const { engine, hash } = await engineFor(expenseLibrary(), { policy: everyone });
+    const run = await engine.start({ process: hash, actor: user, runId: "r1" });
+    const data = engine.data("r1");
+    if (!data) throw new Error("no run data");
+    await until(() => data.list().length === 2);
+    const details = at("Collect", "details");
+    expect(await data.draft(details, { value: { title: "Ta" } }, bob)).toEqual({ accepted: true });
+    expect(run.snapshot()[0].stateData?.[1]).toMatchObject({ draft: { value: { title: "Ta" } } });
+    expect(await data.draft(details, { value: { nope: 1 } }, bob)).toMatchObject({
+      refusal: "invalid",
+    });
+    await data.answer(details, { action: "accept", value: { title: "Taxi", amount: 2 } }, bob);
+    expect(await data.draft(details, { value: { title: "x" } }, bob)).toMatchObject({
+      accepted: false,
+    });
+  });
+
+  it("a draft survives a resume", async () => {
+    const setup = await engineFor(expenseLibrary(), { policy: everyone });
+    await setup.engine.start({ process: setup.hash, actor: user, runId: "r1" });
+    const data = setup.engine.data("r1");
+    if (!data) throw new Error("no run data");
+    await until(() => data.list().length === 2);
+    await data.draft(at("Collect", "details"), { value: { title: "Ta" }, reason: "hm" }, bob);
+    const snapshot = setup.engine.snapshot("r1") ?? [];
+    const second = setup.make();
+    await second.engine.resume({ run: "r1", owner: user, snapshot });
+    const record = second.engine.data("r1")?.list()[1]?.record;
+    expect(record).toMatchObject({ draft: { value: { title: "Ta" }, reason: "hm" } });
   });
 });

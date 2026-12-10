@@ -8,6 +8,7 @@ import {
   type Actor,
   type AgentStates,
   type AuditRecord,
+  type Clock,
   createEngine,
   type Engine,
   filesProcessLibrary,
@@ -67,20 +68,36 @@ export async function apiSetup(
   const clock = manualClock(START);
   const library = filesProcessLibrary(runStore.files);
   const audit = { refused: [] as AuditRecord[], accepted: [] as AuditRecord[] };
-  const history = createHistory(runStore, { vcs: webrunVcs({ reflog: false }) });
-  const engine = createEngine({
+  // The host's loader when it has one (workerd cannot import code); the library's otherwise.
+  const loader =
+    host.loader?.(new Map(built.bundles.map((b) => [b.manifest.hash, b]))) ?? library.loader;
+  const engines = (store: RunStore, engineClock: Clock, recordAudit = false) => {
+    const made = createHistory(store, { vcs: webrunVcs({ reflog: false }) });
+    const madeEngine = createEngine({
+      runStore: store,
+      clock: engineClock,
+      loader,
+      policy,
+      ...(recordAudit
+        ? {
+            audit: {
+              refused: (record: AuditRecord) => void audit.refused.push(record),
+              accepted: (record: AuditRecord) => void audit.accepted.push(record),
+            },
+          }
+        : {}),
+      extensions: [made.extension],
+      ...(options.agents ? { agents: options.agents(made) } : {}),
+    });
+    return { engine: madeEngine, history: made };
+  };
+  const { engine, history } = engines(runStore, clock, true);
+  // Checked in the replay-everything mode when the host asks (as `setup` does).
+  host.replay?.attach(engine, {
     runStore,
     clock,
-    // The host's loader when it has one (workerd cannot import code); the library's otherwise.
-    loader:
-      host.loader?.(new Map(built.bundles.map((b) => [b.manifest.hash, b]))) ?? library.loader,
-    policy,
-    audit: {
-      refused: (record) => void audit.refused.push(record),
-      accepted: (record) => void audit.accepted.push(record),
-    },
-    extensions: [history.extension],
-    ...(options.agents ? { agents: options.agents(history) } : {}),
+    copyStore: host.runStore,
+    engines: (store, engineClock) => engines(store, engineClock),
   });
   const api = createEngineApi({ engine, history, library });
   return { api, engine, runStore, history, bundles: built.bundles, clock, audit };
@@ -90,7 +107,7 @@ export async function apiSetup(
 export async function until(ready: () => boolean | Promise<boolean>, what: string) {
   for (let i = 0; i < 2000; i++) {
     if (await ready()) return;
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 5));
   }
   throw new Error(`timed out waiting for ${what}`);
 }
@@ -514,7 +531,8 @@ export const apiScenarios: Scenario[] = [
           return second.history.resume(run, { paused: paused === true });
         },
       });
-      await api.open(alice, "r1");
+      // It was started paused: without `paused: false`, open would keep it paused (#118).
+      await api.open(alice, "r1", { paused: false });
       check(json(hosted) === json(["alice:r1:false"]), `the host's resume: ${json(hosted)}`);
       await until(async () => (await api.run(alice, "r1")).status === "completed", "the end");
     },

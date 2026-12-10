@@ -44,11 +44,7 @@ const HOLD = {
   outputs: { variables: [{ name: "approved", required: false }] },
   asks: { go: { kind: "approval", message: "Go on?" } },
 };
-const HOLD_HANDLER = [
-  `export async function Hold(ctx: any) {`,
-  `  await ctx.ask("go").catch(() => {});`,
-  `}`,
-];
+const HOLD_HANDLER = [`export function Hold(ctx: any) {`, `  ctx.form("go");`, `}`];
 const HOLD_TRIGGER = [
   `export const Hold = observe({ watch: ["form:go"] }, (d) =>`,
   `  (d.get("form:go") as any)?.status === "answered" ? "go" : undefined,`,
@@ -97,11 +93,11 @@ export function checkpointLibrary(workload: CheckpointWorkload): Record<string, 
         ["Hold", "go", ""],
       ],
       [
-        `export async function Collect(ctx: any) {`,
-        `  await ctx.ask("details").catch(() => {});`,
+        `export function Collect(ctx: any) {`,
+        `  ctx.form("details");`,
         `}`,
-        `export async function Review(ctx: any) {`,
-        `  await ctx.ask("ok").catch(() => {});`,
+        `export function Review(ctx: any) {`,
+        `  ctx.form("ok");`,
         `}`,
         ...HOLD_HANDLER,
         ``,

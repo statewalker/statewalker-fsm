@@ -1,5 +1,5 @@
-// The Expense process's triggers: each observes its state's request and proposes the event its
-// answer decides. The handlers (handlers/main/) ask.
+// The Expense process's triggers: each observes its state's form and proposes the event its
+// answer decides, assigning what it gives. The handlers (handlers/main/) open the forms.
 import { observe } from "@statewalker/fsm-process.core/triggers";
 
 type Request = {
@@ -10,7 +10,9 @@ type Request = {
 /** Once the expense is described (or the request declined), the review follows. */
 export const Collect = observe({ watch: ["form:details"] }, (d) => {
   const r = d.get("form:details") as Request | undefined;
-  return r?.status === "answered" || r?.status === "declined" ? "collected" : undefined;
+  if (r?.status === "answered" && r.answer?.action === "accept")
+    return { event: "collected", assign: { expense: r.answer.value } };
+  return r?.status === "declined" ? "collected" : undefined;
 });
 
 /** The reviewer's decision is the event; a decline is `declined`. */

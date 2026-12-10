@@ -8,6 +8,7 @@ import type { Actor, Engine, InstanceSnapshot } from "../core/index.ts";
 import { isInstancePath } from "../core/index.ts";
 import { type History, isStamp } from "../history/index.ts";
 import { type CelProgram, compileCel } from "./cel.ts";
+import type { DebugStore, StoredSession } from "./debug-store.ts";
 
 const PROCESS_FOCUS = "process:";
 
@@ -80,6 +81,8 @@ type Session = {
   id: string;
   run: string;
   owner: Actor;
+  /** Higher when attached or changed later (see the debug store). */
+  used: number;
   cursor?: string;
   focus?: string;
   picked?: PickedState;
@@ -121,25 +124,98 @@ export type SessionReader = (
   cursor: string | undefined,
 ) => Promise<{ instances: InstanceSnapshot[]; stamp?: string }>;
 
-/** The sessions of one engine API: every debugger's, each readable by its owner only. */
+/** Where sessions are kept beside their run, to come back at the next attach. */
+export type SessionStore = Pick<DebugStore, "readSessions" | "writeSession">;
+
+/** The settings of a stored session, as changes. */
+const changesOf = (stored: StoredSession): SessionChanges => ({
+  ...(stored.cursor !== undefined ? { cursor: stored.cursor } : {}),
+  ...(stored.focus !== undefined ? { focus: stored.focus } : {}),
+  ...(stored.picked !== undefined ? { picked: stored.picked } : {}),
+  watches: stored.watches,
+  window: stored.window,
+});
+
+/**
+ * The sessions of one engine API: every debugger's, each readable by its owner only. With a
+ * store, each is kept beside its run: an attach restores the actor's most recently used session
+ * on the run that is not attached now (detached ones too), with its id and settings.
+ */
 export class DebugSessions {
   private readonly sessions = new Map<string, Session>();
+  /** Stored sessions an attach is restoring: a concurrent attach takes another. */
+  private readonly claimed = new Set<string>();
+  /** The highest `used` known per run. */
+  private readonly used = new Map<string, number>();
 
-  constructor(private readonly readAt: SessionReader) {}
+  constructor(
+    private readonly readAt: SessionReader,
+    private readonly store?: SessionStore,
+  ) {}
 
   async attach(owner: Actor, run: string, changes: SessionChanges = {}): Promise<Session> {
-    const session: Session = {
-      id: crypto.randomUUID(),
-      run,
-      owner,
-      watches: [],
-      window: { ...DEFAULT_WINDOW },
-    };
-    this.apply(session, changes);
-    // The view is computed before the session is kept: a cursor it cannot restore refuses it.
-    await this.view(session);
-    this.sessions.set(session.id, session);
-    return session;
+    const stored = this.store ? await this.store.readSessions(run) : [];
+    for (const s of stored) this.used.set(run, Math.max(this.used.get(run) ?? 0, s.used));
+    const candidates = stored
+      .filter(
+        (s) => sameActor(s.owner, owner) && !this.sessions.has(s.id) && !this.claimed.has(s.id),
+      )
+      .sort((a, b) => b.used - a.used);
+    for (const c of candidates) this.claimed.add(c.id);
+    try {
+      let session: Session | undefined;
+      for (const candidate of candidates) {
+        session = await this.restored(candidate, owner);
+        if (session) break;
+      }
+      session ??= this.fresh(crypto.randomUUID(), run, owner);
+      this.apply(session, changes);
+      session.used = this.nextUsed(run);
+      // The view is computed before the session is kept: a cursor it cannot restore refuses it.
+      await this.view(session);
+      this.sessions.set(session.id, session);
+      await this.save(session);
+      return session;
+    } finally {
+      for (const c of candidates) this.claimed.delete(c.id);
+    }
+  }
+
+  private fresh(id: string, run: string, owner: Actor): Session {
+    return { id, run, owner, used: 0, watches: [], window: { ...DEFAULT_WINDOW } };
+  }
+
+  /** A stored session as it was; undefined when it can no longer be restored (then skipped). */
+  private async restored(stored: StoredSession, owner: Actor): Promise<Session | undefined> {
+    try {
+      const session = this.fresh(stored.id, stored.run, owner);
+      this.apply(session, changesOf(stored));
+      await this.view(session);
+      return session;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private nextUsed(run: string): number {
+    const used = (this.used.get(run) ?? 0) + 1;
+    this.used.set(run, used);
+    return used;
+  }
+
+  private async save(session: Session) {
+    if (!this.store) return;
+    await this.store.writeSession({
+      id: session.id,
+      run: session.run,
+      owner: { ...session.owner },
+      used: session.used,
+      ...(session.cursor !== undefined ? { cursor: session.cursor } : {}),
+      ...(session.focus !== undefined ? { focus: session.focus } : {}),
+      ...(session.picked ? { picked: { ...session.picked } } : {}),
+      watches: session.watches.map((w) => w.expression),
+      window: { ...session.window },
+    });
   }
 
   /** The actor's session `id`; another's is unknown to it. */
@@ -154,10 +230,13 @@ export class DebugSessions {
     const next: Session = { ...session, watches: [...session.watches] };
     this.apply(next, changes);
     await this.view(next);
+    next.used = this.nextUsed(next.run);
     this.sessions.set(id, next);
+    await this.save(next);
     return next;
   }
 
+  /** Ends the session here; its stored settings stay for the actor's next attach. */
   detach(actor: Actor, id: string) {
     this.get(actor, id);
     this.sessions.delete(id);

@@ -5,11 +5,11 @@
 // own at once.
 
 import type { InputRequest } from "./context.ts";
+import type { DataAddress } from "./forms.ts";
 import { runFilePath } from "./layout.ts";
 import type { Actor, RunFiles } from "./ports.ts";
 import { type FileReference, fileReference, inputsUri, runUriPath } from "./run-uri.ts";
 import { Sha256 } from "./sha256.ts";
-import type { DataAddress } from "./state-data.ts";
 
 /** Why a transfer was refused. */
 export type TransferRefusal =

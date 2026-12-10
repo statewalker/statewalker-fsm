@@ -9,9 +9,10 @@
 // own evaluator (triggerRuntimeSource) over it. For each call of a handler the engine sends a
 // description of the state context (state, visit, item, a copy of the variables, the time) and a
 // host of function stubs; the shim rebuilds a local context from them:
-//   - async calls (files, shared, spawn, ask, action) go to the host and wait for its answer;
-//   - fire-and-forget calls (show, log) are tracked, and a handler's result waits for them first,
-//     so a result never overtakes them;
+//   - async calls (files, shared, spawn) go to the host and wait for its answer;
+//   - fire-and-forget calls (show, log, form, action) are tracked, and a handler's result waits
+//     for them first, so a result never overtakes them; `form` and `action` answer at once from
+//     the visit's form data the description carries (forms and actions are data);
 //   - the variables are local: every call to the host and every result carries what changed
 //     since (a diff by top-level key), which the engine applies in place to its variables. Changes
 //     the engine makes to the variables while a call runs are not seen by that call;
@@ -32,7 +33,12 @@ import type {
   TriggerInput,
   TriggerResult,
 } from "../core/index.ts";
-import { invalidTrigger, type LoadedTrigger } from "../core/index.ts";
+import {
+  FORMS_OF_VISIT,
+  invalidTrigger,
+  type LoadedTrigger,
+  type VisitFormsData,
+} from "../core/index.ts";
 import {
   bundleFiles,
   isWatch,
@@ -136,13 +142,13 @@ function hostOf(ctx: ExitContext & Partial<StateContext>) {
       if (!child) throw new Error(`no child ${instance} spawned by this call`);
       return child.finished;
     },
-    ask: (id: string, overrides?: Parameters<StateContext["ask"]>[1]) => {
-      if (!ctx.ask) throw new Error("an exit asks nothing");
-      return ctx.ask(id, overrides);
+    form: (id: string, overrides?: Parameters<StateContext["form"]>[1]) => {
+      if (!ctx.form) throw new Error("an exit opens no form");
+      ctx.form(id, overrides);
     },
     action: (name: string, options?: Parameters<StateContext["action"]>[1]) => {
       if (!ctx.action) throw new Error("an exit offers no action");
-      return ctx.action(name, options);
+      ctx.action(name, options);
     },
     onExit: (key: string, kind: string, params?: Record<string, unknown>) => {
       if (!ctx.onExit) throw new Error("an exit records no cleanup");
@@ -186,12 +192,14 @@ function errorData(error: unknown): Record<string, unknown> {
 }
 
 function describeContext(ctx: ExitContext) {
+  const forms = (ctx as { [FORMS_OF_VISIT]?: () => VisitFormsData })[FORMS_OF_VISIT]?.();
   return {
     state: ctx.state,
     visit: ctx.visit,
     item: ctx.item,
     variables: ctx.variables,
     now: ctx.now(),
+    ...(forms ? { forms } : {}),
   };
 }
 
@@ -396,6 +404,7 @@ export default class extends WorkerEntrypoint {
         });
     };
     const started = Date.now();
+    const forms = d.forms || { forms: {}, asks: {}, actions: {} };
     const ctx = {
       state: d.state,
       visit: d.visit,
@@ -427,8 +436,33 @@ export default class extends WorkerEntrypoint {
           },
         };
       },
-      ask: (id, o) => send("ask", id, o),
-      action: (n, o) => send("action", n, o),
+      // Forms and actions are data (statewalker-root#694): answered here from the visit's form
+      // data the engine sent, while the write goes to the engine like a show.
+      form(id, o) {
+        fire("form", id, o);
+        let r = forms.forms[id];
+        if (!r) {
+          const base = forms.asks[id];
+          if (!base) throw new Error(d.state.key + ' opens the form "' + id + '", which it does not declare in its asks');
+          r = structuredClone(base);
+          if (o && o.message !== undefined) r.message = o.message;
+          if (o && o.default !== undefined) r.default = structuredClone(o.default);
+          if (o && o.display !== undefined) {
+            r.display = typeof o.display === "string" ? [{ kind: "markdown", text: o.display }]
+              : Array.isArray(o.display) ? structuredClone(o.display) : [structuredClone(o.display)];
+          }
+          forms.forms[id] = r;
+        }
+        return structuredClone(r);
+      },
+      action(n, o) {
+        fire("action", n, o);
+        const label = (o && o.label) || n;
+        const key = JSON.stringify([(o && o.on) || "actions", n]);
+        const a = forms.actions[key];
+        if (!a || (!a.run && a.label !== label)) forms.actions[key] = { label };
+        return structuredClone(forms.actions[key]);
+      },
       onExit: (k, c, p) => fire("onExit", k, c, p),
       now: () => d.now + (Date.now() - started),
     };

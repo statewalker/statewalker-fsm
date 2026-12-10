@@ -30,7 +30,8 @@ const requests = bufferedSource(self);
 const started = (async () => {
   const runStore = await opfsRunStore();
   const library = filesProcessLibrary(runStore.files);
-  const history = createHistory(runStore, { vcs: webrunVcs() });
+  // No reflog: OPFS has no append, so each ref update would rewrite the whole reflog.
+  const history = createHistory(runStore, { vcs: webrunVcs({ reflog: false }) });
   const views = createStateViews({ surfaces: requestSurfaces });
   const engine = createEngine({
     runStore,

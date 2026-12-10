@@ -63,20 +63,25 @@ export function expenseLibrary(): Record<string, string> {
         },
       ],
     }),
+    // The handlers open the forms; nothing waits for a person. The triggers observe the answers
+    // and bind them to variables in the step they commit (statewalker-root#694).
     "Expense/handlers/main/expense.ts": [
-      `export async function Collect(ctx: any) {`,
-      `  ctx.variables.expense = (await ctx.ask("details")).value;`,
+      `export function Collect(ctx: any) {`,
+      `  ctx.form("details");`,
       `}`,
-      `export async function Review(ctx: any) {`,
-      `  await ctx.ask("ok").catch(() => {});`,
+      `export function Review(ctx: any) {`,
+      `  ctx.form("ok");`,
       `}`,
       ``,
     ].join("\n"),
     "Expense/triggers/expense.ts": [
       `import { observe } from "@statewalker/fsm-process.core/triggers";`,
-      `export const Collect = observe({ watch: ["var:expense"] }, (d) =>`,
-      `  d.get("var:expense") !== undefined ? "collected" : undefined,`,
-      `);`,
+      `export const Collect = observe({ watch: ["form:details"] }, (d) => {`,
+      `  const r: any = d.get("form:details");`,
+      `  return r?.status === "answered"`,
+      `    ? { event: "collected", assign: { expense: r.answer.value } }`,
+      `    : undefined;`,
+      `});`,
       `export const Review = observe({ watch: ["form:ok"] }, (d) => {`,
       `  const r: any = d.get("form:ok");`,
       `  const event =`,
@@ -126,7 +131,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 async function surface(client: ClientStub, key: string) {
   const find = () =>
     client.surfaceIds().find((id) => id.endsWith(`/${key}`) && client.version(id) !== undefined);
-  for (let i = 0; i < 400 && !find(); i++) await tick();
+  for (let i = 0; i < 400 && !find(); i++) await new Promise((r) => setTimeout(r, 10));
   const id = find();
   check(id, `the client shows the surface ${key}: ${json(client.surfaceIds())}`);
   return id;
@@ -159,9 +164,16 @@ async function answers(s: Setup): Promise<HistoryEntry[]> {
   return out;
 }
 
+async function drafts(s: Setup): Promise<HistoryEntry[]> {
+  const out: HistoryEntry[] = [];
+  for await (const e of s.history.entries("r1", "root")) if (e.type === "draft") out.push(e);
+  return out;
+}
+
 export const hitlScenarios: Scenario[] = [
   {
     name: "hitl: two subscribers answer at once; the first wins, the other is refused stale",
+    replay: true,
     async run(host) {
       const s = await setup(host, expenseLibrary(), { policy: everyone, views: true });
       const run = await s.engine.start({
@@ -198,6 +210,7 @@ export const hitlScenarios: Scenario[] = [
   },
   {
     name: "hitl: a decline ends the request and the run moves on",
+    replay: true,
     async run(host) {
       const s = await setup(host, expenseLibrary(), { policy: everyone, views: true });
       const run = await s.engine.start({
@@ -226,6 +239,7 @@ export const hitlScenarios: Scenario[] = [
   },
   {
     name: "hitl: a non-addressee sees the request read-only and its answer is refused",
+    replay: true,
     async run(host) {
       const s = await setup(host, expenseLibrary(), { policy: everyone, views: true });
       await s.engine.start({
@@ -257,6 +271,7 @@ export const hitlScenarios: Scenario[] = [
   },
   {
     name: "hitl: a run restored with an open request serves it again, and its answer moves it on",
+    replay: true,
     async run(host) {
       const s = await setup(host, expenseLibrary(), { policy: everyone, views: true });
       await s.engine.start({
@@ -283,6 +298,55 @@ export const hitlScenarios: Scenario[] = [
       });
       const end = await resumed.finished;
       check(end.event === "approve", `the resumed run ends approved: ${json(end)}`);
+    },
+  },
+  {
+    name: "hitl: a half-filled form survives an unload with its drafts, until it is submitted",
+    replay: true,
+    async run(host) {
+      const s = await setup(host, expenseLibrary(), { policy: everyone, views: true });
+      await s.engine.start({
+        process: s.hashes.get("Expense") as string,
+        actor: user,
+        runId: "r1",
+      });
+      await withClients(host, s, async (open) => {
+        const a = await open(bob);
+        const details = await surface(a, "details");
+        await a.write(details, "/draft/title", "Taxi");
+        await a.write(details, "/draft/amount", "12");
+        // The drafts are data: recorded in the run's history like an answer.
+        for (let i = 0; i < 400 && (await drafts(s)).length < 2; i++) await tick();
+        const recorded = await drafts(s);
+        check(recorded.length === 2, `two drafts are recorded: ${json(recorded)}`);
+      });
+      // Another engine, as after an unload: the form comes back from the store with its drafts.
+      const next = s.another();
+      const resumed = await next.history.resume("r1");
+      await withClients(host, s, async (open) => {
+        const a = await open(ann, next.views);
+        const details = await surface(a, "details");
+        const model = a.model(details) as { draft?: Record<string, unknown> };
+        check(
+          model.draft?.title === "Taxi" && model.draft?.amount === "12",
+          `the drafts are served again: ${json(model)}`,
+        );
+        const submitted = await a.run(details, {
+          name: "submit",
+          context: { base: a.version(details) },
+        });
+        check(submitted.accepted, `the drafts are submitted: ${json(submitted)}`);
+        const ok = await surface(a, "ok");
+        const outcome = await a.write(ok, "/answer", accept({ decision: "approve" }));
+        check(outcome.accepted, `the approval is accepted: ${json(outcome)}`);
+      });
+      const end = await resumed.finished;
+      check(end.event === "approve", `the run ends approved: ${json(end)}`);
+      const snapshot = resumed.snapshot().find((i) => i.instance === "root");
+      check(
+        json(snapshot?.variables.expense) === json({ title: "Taxi", amount: 12 }),
+        `the expense is what the drafts held: ${json(snapshot?.variables)}`,
+      );
     },
   },
 ];

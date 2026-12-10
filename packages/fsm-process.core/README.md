@@ -160,6 +160,7 @@ stored bytes on their own and are not read.
 | Data keys | `definitions/data-keys.ts`, `definitions/trigger-api.ts` | what a trigger watches and reads (`var:`, `file:/`, `shared:/`, `form:`, `child:`, `state:`, `clock`, folder and kind patterns) and the one matching rule: `parseKey`, `kindOf`, `dataKey`, `folderPattern`, `isDataKey`, `isWatch`, `affects`, `covers`, `listCovered`, `KEY_RULES` |
 | Trigger declarations and the trigger helpers module | `definitions/trigger-api.ts` | `observe`, `subscribe`, `watchFolder`, `isTriggerDecl`, `evaluateTrigger`; `@statewalker/fsm-process.core/triggers` as the bundler serves it: `TRIGGERS_MODULE`, `triggersModuleSource`, `triggerRuntimeSource` |
 | Trigger records | `core/trigger-records.ts` | an instance snapshot's and a history entry's `triggers`: `newRecord`, `copyRecord`, `storedRecords`, `readRecords`, `recordsKey` |
+| Form records | `core/forms.ts` | an instance snapshot's `stateData` (views with their actions and runs, requests with their answers and drafts) and the history entries that change it: `Forms` (synchronous: `open`, `offer`, `show`, `answer`, `draft`, `run`, `expire`, `withdraw`, `end`), `openRequest`, `encodeForms`, `decodeForms` |
 | Exit records (cleanups and transitions) | `core/exit-records.ts` | an instance snapshot's `cleanups` and a history `cleanup` entry's record: `newCleanup`, `copyCleanup`, `putCleanup`, `pendingCleanups`, `storedCleanups`, `readCleanup`, `readCleanups`; its `transition` and a history `transition` entry's record: `copyTransition`, `readTransition`, `exitsOf`, `pathOf` |
 | Built-in cleanup kinds | `definitions/cleanup-kinds.ts` | `BUILT_IN_CLEANUPS` (`removeFolder`, `removeFile`), `BUILT_IN_CLEANUP_KINDS` |
 | Run records | `history/run-files.ts` | `run.json`, `snapshot.json`, run index entries: `readRunRecord`/`writeRunRecord`, `decodeRunRecord`, `decodeSnapshot`/`readSnapshot`/`writeSnapshot`, `readIndexEntry`/`writeIndexEntry`/`listIndexedRuns`, `indexEntryOf`, `isHistoryPath` |
@@ -177,6 +178,7 @@ stored bytes on their own and are not read.
 | Alternative branches | `history/alternatives.ts` | `alternatives/<alt>`: `alternativeBranch` |
 | Connection channels | `adapters/wire/channels.ts` | `a2ui:<run>`, `api`: `channelName`, `parseChannel`, `channelMeta`, `channelNameOf` |
 | Debug focus | `debug/sessions.ts` | an instance path or `process:<name>`: `processFocus`, `focusedProcess` |
+| Debug state | `debug/debug-store.ts` | a run's Run control and Debug sessions beside it (`/debug/runs/<run>/`), never in its history: `debugStore` |
 
 ## The process format
 
@@ -529,29 +531,60 @@ run index.
 
 ## Ask a person
 
-A state's handlers and trigger get three calls on its **state data**, kept per visit in the
-instance's snapshot (`stateData`) and removed when the state exits:
+A state's handlers get three calls on its **state data**, kept per visit in the instance's
+snapshot (`stateData`, owned by `core/forms.ts`) and removed when the state exits. None of them
+waits for a person (statewalker-root#694): a handler opens a form and returns; the visit's trigger
+observes the answer (`form:<id>`, or `form:<view>` for actions) and binds it to variables with
+`Proposal.assign`, in the step it commits.
 
 - `ctx.show(key, content)`: content (Markdown, a block or blocks) shown under `key`;
-- `ctx.ask(id, { message?, default?, display? })`: opens the request the state declares as
-  `asks[id]` and resolves with its answer, `{ action: "accept", value } | { action: "decline",
-  reason }` plus `answeredBy` and `answeredAt`. Asking an undeclared id fails the visit (`check:
-  "ask"`). A visit that runs again after a resume gets back its request, answered or still open;
+- `ctx.form(id, { message?, default?, display? })`: opens the form the state declares as
+  `asks[id]`, or returns the one this visit opened before, as it is now: its envelope, with
+  `status` and, once answered, `answer`, `answeredBy` and `answeredAt`. Overrides apply when it
+  opens. Opening an undeclared id fails the visit (`check: "ask"`). An edit-document opens with its
+  document's text as its default, and file blocks of its display get their references, both before
+  its opening is published (the envelope the first call returns may not carry them yet);
 - `ctx.action(name, { label?, on? })`: offers an action on the view `on` (default `actions`) and
-  resolves with its first run `{ input, actor, at }`; later runs are refused `disabled`.
+  returns it, `{ label, run? }`, with its first run `{ input, actor, at }` once a person ran it;
+  later runs are refused `disabled`.
+
+```ts
+export function Review(ctx) {
+  ctx.form("ok", { message: `Approve ${ctx.variables.expense.title}?` });
+}
+// triggers/review.ts
+export const Review = observe({ watch: ["form:ok"] }, (d) => {
+  const ok = d.get("form:ok");
+  if (ok?.status === "answered") return { event: ok.answer.value.decision, assign: { by: ok.answeredBy.id } };
+  if (ok?.status === "declined" || ok?.status === "expired") return "declined";
+});
+```
+
+A **draft** is what a person filled in so far: `{ value, reason? }` in the request's record
+(`draft`), the inputs as the request surface's draft fields hold them (`/draft/<property>`) and a
+decline's reason. The state views keep every draft write a subscriber makes, and serve a restored
+form with its drafts, so a half-filled form survives an unload until it is submitted; it is
+dropped when the form closes. A **deadline** is a clock observation: when it passes, the open form
+expires, or is answered with its default (`onExpiry: "default"`, `answeredBy: "deadline"`), and
+its trigger observes that.
 
 The **envelope** of a request: `id, kind, message, schema, default?, options?, other?, display?,
 addressee?, deadline?, onExpiry?, status` (`open`, `answered`, `declined`, `expired`,
 `withdrawn`), `answer` (the accepted answer write), `answeredBy` (the actor, or `deadline`), `answeredAt` (the engine's clock).
 
 `engine.data(run)` gives a live run's state data and the acts on it: `list()`, `answer(address,
-write, actor)`, `run(address, action, input, actor)`, `mayAnswer(address, actor)`; an address is
-`{ instance, state, key }`. An answer needs `run.answer` and the addressee (the actor's kind among
-its kinds; one of its roles by `hasRole`), else `not-writable`; it is refused `gone` (no such
-request, or its state exited), `stale` (already answered: the first answer wins), `invalid` (it
-does not fit the schema). The history records `show`, `request`, `answer` and `action` entries,
-answers and action runs with their actor; restore folds them, and opening or answering a request
-rewrites the run index entry (the run starts or stops waiting for someone); it makes no commit.
+write, actor)`, `draft(address, { value, reason? }, actor)`, `run(address, action, input, actor)`,
+`mayAnswer(address, actor)`; an address is `{ instance, state, key }`. Answering, keeping a draft
+and running an action are data writes: written to the form record, recorded by the history, then
+(answers and runs) the triggers they woke are evaluated and their proposals commit before the call
+resolves (unless the gate holds them). An answer or a draft needs `run.answer` and the addressee
+(the actor's kind among its kinds; one of its roles by `hasRole`), else `not-writable`; it is
+refused `gone` (no such request, or its state exited), `stale` (no longer open: the first answer
+written wins), `invalid` (it does not fit the schema; a draft naming properties the schema does
+not have). The history records `show`, `request`, `answer`, `draft`, `close` and `action`
+entries, answers, drafts and action runs with their actor; restore folds them, and opening or
+answering a request rewrites the run index entry (the run starts or stops waiting for someone); it
+makes no commit.
 
 **Display blocks**: `{ kind: "markdown", text }`, `{ kind: "progress", value?, label? }` (a value
 from 0 to 1, absent when not known), `{ kind: "file", path | uri, label? }` and `{ kind:
@@ -629,7 +662,7 @@ the actor (what a connection serves for its peer).
 | `force(run, { event, instance?, facts? })`, `fireNow(run, { timer, instance? })`, `move(run, { path, instance? })`, `edit(run, { variables?, files?, instance? })`, `answer(run, address, write, { as })` | `run.change` |
 | `cancel(run, { grace? })`, `terminate(run)` | `run.cancel`, `run.terminate` |
 | `restartFrom(run, { at, runId?, agents?, paused? })` | `run.restore` (`paused`: also `run.control`) |
-| `open(run, { paused? })`: a stopped run, resumed by this engine through the host's `resume` (the Node host takes its lease: `RunLockedError` while another host holds it); a live run as it is; an ended one refused (`RangeError`) | `run.control` |
+| `open(run, { paused? })`: a stopped run, resumed by this engine through the host's `resume` (the Node host takes its lease: `RunLockedError` while another host holds it), paused as its debugger left it unless `paused` says otherwise; a live run as it is; an ended one refused (`RangeError`) | `run.control` |
 
 `run.migrate` is checked by the operations of migration. The **process library** behind `publish` is portable:
 `filesProcessLibrary(files)` keeps `bundles/<hash>/` and `index/processes/<name>.json` in any
@@ -667,6 +700,15 @@ watch's value (or error) in each of them. **History** (`historyWindow`) is the e
 window, in focus; **Timeline** (`timeline`) is the visits the window overlaps, computed from the
 history: each state's visit with its `depth`, `from`/`start` and, once it ended, `to`/`end` and
 `duration` (ms).
+
+**Debug state outlives the host.** Run control (paused or not, why it stopped, the breakpoints
+with their hits) and every Debug session (owner, cursor, focus, picked state, watches, window) are
+kept in the run store beside the run, never in its history (`/debug/runs/<run>/`, owned by
+`debug/debug-store.ts`). Opening a stopped run restores its Run control: without `paused`, it
+opens paused if a debugger held it; its breakpoints are armed before anything commits. An
+`attach` restores the actor's most recently used session on the run that is not attached now
+(detached ones too), with its id and settings; `changes` apply on top; the next attach gets a new
+one.
 
 **Restart from here** (`restartFrom`) makes an **alternative**: a new run, owned by its actor,
 that continues the run from the last step at or before `at` (a point inside a step's work restarts
@@ -971,8 +1013,9 @@ export class FsmRun {
   A socket whose attachment is missing, too large (the runtime's limit is 16 KiB) or from an
   unknown version is closed with 1012, and its client reconnects with `hello`.
 - **When an object hibernates:** only when it is idle. While process code awaits something from
-  the engine (`ctx.ask`, a child's end), the loaded worker holds a call into the object, so the
-  object stays in memory. A run that waits on a timer, or whose triggers have returned, is idle.
+  the engine (a child's end), the loaded worker holds a call into the object, so the object stays
+  in memory. Forms and actions hold nothing: `ctx.form` and `ctx.action` answer in the loaded
+  worker from the visit's form data sent with each call. A run that waits on a timer, or whose triggers have returned, is idle.
 
 **Tests:** `pnpm test:workerd` runs the port suites of these adapters, a FilesApi contract and
 every engine scenario (scale 0.1, each in its own Durable Object, on the SQLite store, processes

@@ -4,11 +4,10 @@ import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildLibrary, dataFolder, singleUserPolicy } from "../../src/index.ts";
 import { createNodeHost, nodeBundler } from "../../src/node/index.ts";
+import { bundleHost } from "./fixtures/bundle-host.ts";
 
 const me = { kind: "person" as const, id: "me" };
 const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
@@ -46,34 +45,6 @@ function mailboxLibrary(): Record<string, string> {
   };
 }
 
-/** The host script as one ES module runnable by Node (as scripts/cli.mjs bundles the CLI). */
-async function bundleHost(dir: string) {
-  const outfile = join(dir, "host.mjs");
-  const esbuildPath = fileURLToPath(import.meta.resolve("esbuild"));
-  await build({
-    entryPoints: [fileURLToPath(new URL("./fixtures/mailbox-host.ts", import.meta.url))],
-    outfile,
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    target: "node22",
-    conditions: ["source"],
-    plugins: [
-      {
-        name: "esbuild-by-path",
-        setup(b) {
-          b.onResolve({ filter: /^esbuild$/ }, () => ({ path: esbuildPath, external: true }));
-        },
-      },
-    ],
-    banner: {
-      js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);',
-    },
-    logLevel: "warning",
-  });
-  return outfile;
-}
-
 describe("a run whose host was killed", { timeout: 60_000 }, () => {
   it("sees a file written into its inbox while no host ran it, once another host loads it", async () => {
     const home = await mkdtemp(join(tmpdir(), "fsm-killed-"));
@@ -86,7 +57,7 @@ describe("a run whose host was killed", { timeout: 60_000 }, () => {
     await publisher.close();
 
     // The first host, in a process of its own: it starts the run, then is killed.
-    const child = spawn(process.execPath, [await bundleHost(scratch), home], {
+    const child = spawn(process.execPath, [await bundleHost(scratch, "mailbox-host.ts"), home], {
       stdio: ["ignore", "pipe", "pipe"],
     });
     let err = "";

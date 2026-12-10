@@ -162,6 +162,34 @@ describe("the explorer", () => {
     ).toBeVisible();
   });
 
+  it("keeps no git reflog in its run repositories", async () => {
+    await startExpense();
+    await run().getByRole("button", { name: "Cancel the run" }).click();
+    await expect(run().getByTestId("run-status")).toHaveText("cancelled");
+    // Each run repository on OPFS: its .git, and whether git's reflog (.git/logs) is there.
+    const repositories = await page.evaluate(async () => {
+      const found: Array<{ run: string; git: boolean; logs: boolean }> = [];
+      const root = await navigator.storage.getDirectory();
+      const runs = await root.getDirectoryHandle("runs");
+      for await (const [name, handle] of runs.entries()) {
+        if (handle.kind !== "directory") continue;
+        const names: string[] = [];
+        try {
+          const git = await handle.getDirectoryHandle(".git");
+          for await (const [entry] of git.entries()) names.push(entry);
+          found.push({ run: name, git: true, logs: names.includes("logs") });
+        } catch {
+          found.push({ run: name, git: false, logs: false });
+        }
+      }
+      return found;
+    });
+    baseExpect(repositories.length).toBeGreaterThan(0);
+    for (const repository of repositories) {
+      baseExpect(repository).toEqual({ run: repository.run, git: true, logs: false });
+    }
+  });
+
   it("keeps its runs across a reload (OPFS)", async () => {
     await startExpense();
     await run().getByRole("button", { name: "Cancel the run" }).click();

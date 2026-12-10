@@ -56,8 +56,8 @@ export function greetingLibrary(): Record<string, string> {
       ],
     }),
     "Greeting/handlers/main/greeting.ts": [
-      `export async function Approve(ctx: any) {`,
-      `  await ctx.ask("ok").catch(() => {});`,
+      `export function Approve(ctx: any) {`,
+      `  ctx.form("ok");`,
       `}`,
       ``,
     ].join("\n"),
@@ -149,6 +149,7 @@ const rows = (model: Row, key: string) => (model[key] ?? []) as Row[];
 export const explorerScenarios: Scenario[] = [
   {
     name: "engine API: a process's definition by name, and by a hash a run pinned",
+    replay: true,
     async run(host) {
       const policy = grantsPolicy({ alice: ["*"], bob: ["run.read"] });
       const { api, bundles } = await apiSetup(host, greetingLibrary(), policy);
@@ -215,6 +216,7 @@ export const explorerScenarios: Scenario[] = [
   },
   {
     name: "explorer: a Start form from the parameter schema starts a run and opens it",
+    replay: true,
     async run(host) {
       const { api, bundles, engine } = await apiSetup(host, greetingLibrary());
       await api.publish(alice, bundles);
@@ -279,6 +281,7 @@ export const explorerScenarios: Scenario[] = [
   },
   {
     name: "explorer: runs show their status and open requests, and follow the engine",
+    replay: true,
     async run(host) {
       const policy = grantsPolicy({ alice: ["*"], bob: ["process.start"] });
       const { api, bundles, engine } = await apiSetup(host, greetingLibrary(), policy);
@@ -336,6 +339,7 @@ export const explorerScenarios: Scenario[] = [
   },
   {
     name: "explorer: one run shows its instances, active states, open requests and charts",
+    replay: true,
     async run(host) {
       const policy = grantsPolicy({ alice: ["*"], bob: ["run.read"] });
       const { api, bundles, engine } = await apiSetup(host, greetingLibrary(), policy);
@@ -400,6 +404,7 @@ export const explorerScenarios: Scenario[] = [
   },
   {
     name: "explorer: navigation actions carry no base, so the engine's refreshes never refuse them",
+    replay: true,
     async run(host) {
       const { api, bundles, engine } = await apiSetup(host, greetingLibrary());
       await api.publish(alice, bundles);
