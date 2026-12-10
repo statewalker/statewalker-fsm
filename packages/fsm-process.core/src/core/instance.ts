@@ -242,10 +242,10 @@ export type InstanceOptions = {
   onStep(step: CommittedStep): Promise<void>;
   onEnd(end: InstanceEnd): Promise<void>;
   /**
-   * Called for each write (`content`) or removal (`null`) of the instance's files: after a
-   * removal; with a write while it is stored (`stored` settles once the file is stored).
+   * Called for each write (`content`) or removal (`null`) of the instance's files, once the file
+   * is stored or removed: a write the store refused is not reported (statewalker-fsm#168).
    */
-  onWrite(path: string, content: string | null, stored?: Promise<void>): Promise<void>;
+  onWrite(path: string, content: string | null): Promise<void>;
   /**
    * Checks a new spawn of a visit (statewalker-root#696): throws a {@link SpawnError} when a step
    * check fails (an undeclared process, bad parameters, a limit). Its job's executor (`spawn`
@@ -339,14 +339,15 @@ function dataPath(path: string): string {
 
 /**
  * The instance's own files: its data folder in the run store (see layout.ts). Each write and
- * removal is reported (awaited); a write is reported while it is stored (`stored`), its entry and
- * its file going to the store at once (the log is the truth: a stop between the two restores the
- * logged content).
+ * removal is reported (awaited) once the store has done it: the history logs only what the live
+ * run has. A write the store refuses throws to its caller and logs nothing (statewalker-fsm#168);
+ * a stop between the file and its entry leaves the file without an entry, which the handler,
+ * run again on resume, writes again.
  */
 function instanceFiles(
   files: RunFiles,
   base: string,
-  onWrite: (path: string, content: string | null, stored?: Promise<void>) => Promise<void>,
+  onWrite: (path: string, content: string | null) => Promise<void>,
 ): StateFiles {
   const full = (path: string) => `${base}/${dataPath(path)}`;
   return {
@@ -358,7 +359,8 @@ function instanceFiles(
       return text + decoder.decode();
     },
     async write(path, content) {
-      await onWrite(path, content, files.write(full(path), [encoder.encode(content)]));
+      await files.write(full(path), [encoder.encode(content)]);
+      await onWrite(path, content);
     },
     exists: (path) => files.exists(full(path)),
     async remove(path) {
@@ -445,10 +447,9 @@ export class Instance {
     this.files = instanceFiles(
       options.files,
       dataFolder(options.run, options.id),
-      async (path, content, stored) => {
-        // The file and its entry together; the triggers read it only once both are done.
-        const both = await Promise.allSettled([stored, options.onWrite(path, content, stored)]);
-        for (const result of both) if (result.status === "rejected") throw result.reason;
+      async (path, content) => {
+        // The triggers read the file only once it and its entry are stored.
+        await options.onWrite(path, content);
         this.written([fileKey(path)]);
       },
     );
@@ -2003,9 +2004,7 @@ export class Instance {
         if (!visit) return undefined;
         const live = this.context(visit);
         // A staged write reports nothing: it is done once stored.
-        const files = instanceFiles(store, base, async (_path, _content, stored) => {
-          await stored;
-        });
+        const files = instanceFiles(store, base, async () => {});
         const ctx: StateContext = {
           ...live,
           files,

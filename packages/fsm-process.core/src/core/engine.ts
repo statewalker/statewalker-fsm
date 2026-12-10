@@ -741,12 +741,7 @@ export function createEngine(options: EngineOptions): Engine {
           sweep();
         },
         onEnd: (end) => ended(member, end),
-        onWrite: (path, content, stored) => {
-          const event: EngineEvents["data.written"] = { run, instance: id, path, content };
-          // Not part of the event's data: a watcher copies events, and a promise cannot be copied.
-          if (stored) Object.defineProperty(event, "stored", { value: stored, enumerable: false });
-          return bus.emit("data.written", event);
-        },
+        onWrite: (path, content) => bus.emit("data.written", { run, instance: id, path, content }),
         checkSpawn: (ref, input, key) => checkSpawn(member, ref, input, key),
         onData: (change, record, actor, action) => {
           const by = change === "answered" ? answeringAs.get(answerKey(id, record)) : undefined;
