@@ -39,10 +39,17 @@ export type Workerd = {
    * hibernatable WebSockets stay open, and the next event creates the object again.
    */
   evict(binding: keyof typeof CLASSES, name: string): Promise<void>;
+  /** The `SLOW` service a runner's job calls: each call waits until the test releases it. */
+  readonly slow: { readonly calls: number; release(text: string): void };
   dispose(): Promise<void>;
 };
 
-const CLASSES = { HARNESS: "PortHarness", RUN: "FsmRun", DIRECTORY: "FsmDirectory" } as const;
+const CLASSES = {
+  HARNESS: "PortHarness",
+  RUN: "FsmRun",
+  DIRECTORY: "FsmDirectory",
+  RUNNER: "FsmJobRunner",
+} as const;
 
 let bundled: Promise<string> | undefined;
 
@@ -68,6 +75,15 @@ export async function startWorkerd(
   options: { persist?: string; inject?: { run: string; path: string; content: string } } = {},
 ): Promise<Workerd> {
   bundled ??= bundleWorker();
+  // The SLOW service: a long effect (an agent call) that answers once the test releases it.
+  const waiting: Array<(text: string) => void> = [];
+  let slowCalls = 0;
+  const slowService = async () => {
+    const { Response } = await import("miniflare");
+    slowCalls++;
+    const text = await new Promise<string>((resolve) => waiting.push(resolve));
+    return new Response(text);
+  };
   const mf = new Miniflare({
     ...(options.persist ? { durableObjectsPersist: options.persist } : {}),
     ...(options.inject ? { bindings: { INJECT_FILE: options.inject } } : {}),
@@ -78,15 +94,24 @@ export async function startWorkerd(
       HARNESS: { className: "PortHarness", useSQLite: true },
       RUN: { className: "FsmRun", useSQLite: true },
       DIRECTORY: { className: "FsmDirectory", useSQLite: true },
+      RUNNER: { className: "FsmJobRunner", useSQLite: true },
     },
     workerLoaders: { LOADER: {} },
     // esbuild cannot run in workerd: the worker's bundler calls the Node one.
-    serviceBindings: { BUNDLER: bundleService },
+    serviceBindings: { BUNDLER: bundleService, SLOW: slowService },
   });
   const url = await mf.ready;
   return {
     mf,
     url,
+    slow: {
+      get calls() {
+        return slowCalls;
+      },
+      release(text) {
+        waiting.shift()?.(text);
+      },
+    },
     evict: (binding, name) =>
       mf.unsafeEvictDurableObject("fsm-process", CLASSES[binding], {
         name,

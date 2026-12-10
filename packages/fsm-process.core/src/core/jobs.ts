@@ -33,6 +33,9 @@ export type JobView = {
 export const DEFERRED: unique symbol = Symbol("deferred");
 
 export type JobExecutorContext = {
+  /** The run and the instance the job belongs to. */
+  run: string;
+  instance: string;
   /** Aborted when the job is cancelled or superseded, or its table is dropped. */
   signal: AbortSignal;
   /**
@@ -328,6 +331,8 @@ export class Jobs {
     let result: unknown;
     try {
       result = await executor.run(structuredClone(r), {
+        run: this.options.run,
+        instance: this.options.instance,
         signal,
         started: async (handle) => {
           if (signal.aborted || this.abandoned) throw new Error("the job was stopped");

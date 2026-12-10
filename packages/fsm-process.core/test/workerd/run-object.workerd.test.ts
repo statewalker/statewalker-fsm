@@ -15,7 +15,7 @@ let workerd: Workerd;
 beforeAll(async () => {
   workerd = await startWorkerd();
   const built = await buildLibrary(
-    { ...expenseLibrary(), ...timerLibrary() },
+    { ...expenseLibrary(), ...timerLibrary(), ...draftLibrary() },
     {
       bundler: nodeBundler(),
     },
@@ -26,6 +26,41 @@ beforeAll(async () => {
 afterAll(() => workerd?.dispose());
 
 const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+/** Draft: its one leaf asks for a long job (`slow`, run by the runner object) and ends with it. */
+function draftLibrary(): Record<string, string> {
+  return {
+    "Draft/process.json": file({ name: "Draft", version: 1, description: "Draft a text." }),
+    "Draft/process.fsm.json": file({
+      key: "Draft",
+      description: "Draft a text.",
+      outcome: "Drafted.",
+      transitions: [
+        ["", "*", "Write"],
+        ["Write", "drafted", ""],
+      ],
+      states: [
+        {
+          key: "Write",
+          description: "Write it.",
+          outcome: "Written.",
+          outputs: { variables: [{ name: "draft", description: "The text." }] },
+          events: { drafted: "The text is written." },
+        },
+      ],
+    }),
+    "Draft/handlers/main/write.ts":
+      'export function Write(ctx: any) {\n  ctx.job("draft", { kind: "slow", input: { topic: "tides" } });\n}\n',
+    "Draft/triggers/write.ts": [
+      `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+      `export const Write = observe({ watch: ["job:draft"] }, (d) => {`,
+      `  const job = d.get("job:draft") as any;`,
+      `  return job?.status === "done" ? { event: "drafted", assign: { draft: job.outcome } } : undefined;`,
+      `});`,
+      ``,
+    ].join("\n"),
+  };
+}
 
 /** Nap: its one leaf waits 300 ms (an `after` timer), then the run ends. */
 function timerLibrary(): Record<string, string> {
@@ -253,6 +288,18 @@ describe("run object in workerd", () => {
     const status = await workerd.call<{ status: string }>("/runs/k1/rehydrate");
     expect(status.status).toBe("running");
     expect(await until(async () => (await statusOf("k1")) === "completed", 10_000)).toBe(true);
+  });
+
+  it("a job runs in a runner object: the run's object is evicted while it is pending, and the outcome is recorded once", async () => {
+    await workerd.call("/runs/j1/start", { process: "Draft" });
+    expect(await until(async () => workerd.slow.calls === 1)).toBe(true);
+    // Nothing of the run's object waits for the job: it is evicted, and created again by the
+    // next request, which finds the run still waiting for its job.
+    await workerd.evict("RUN", "j1");
+    expect((await workerd.call<{ status: string }>("/runs/j1/status")).status).toBe("running");
+    workerd.slow.release("the draft");
+    expect(await until(async () => (await statusOf("j1")) === "completed", 10_000)).toBe(true);
+    expect(workerd.slow.calls).toBe(1);
   });
 
   it("a timer wakes an evicted run through the object's alarm", async () => {

@@ -15,7 +15,7 @@ import {
   SpawnError,
   type VisitRef,
 } from "./instance.ts";
-import type { JobExecutor } from "./jobs.ts";
+import type { JobExecutor, Jobs } from "./jobs.ts";
 import {
   compareInstances,
   isRunId,
@@ -301,6 +301,18 @@ export type Engine = {
    * entered, or a job being started (a child being created). False for another run.
    */
   isBusy(run: string): boolean;
+  /**
+   * Delivers the outcome (or failure) of a job run elsewhere (statewalker-root#696): recorded
+   * once, unless the job's generation was superseded or it already ended. True when recorded;
+   * false too when this engine does not advance the run or has no such instance.
+   */
+  deliverJob(
+    run: string,
+    delivery: { instance: string; key: string; digest: string } & (
+      | { outcome: unknown }
+      | { error: string }
+    ),
+  ): Promise<boolean>;
   /** Continues a run from its snapshot (a run another engine advanced, then stopped). */
   resume(options: ResumeOptions): Promise<RunHandle>;
   /** The state data of a run this engine advances; undefined once it ended, or for another run. */
@@ -394,6 +406,8 @@ export function createEngine(options: EngineOptions): Engine {
   const live = new Map<string, () => InstanceSnapshot[]>();
   /** The runs this engine advances: their instances waiting for their data or the clock. */
   const waiting = new Map<string, () => string[]>();
+  /** The runs this engine advances: the job table of each of their running instances. */
+  const jobTables = new Map<string, (instance: string) => Jobs | undefined>();
   /** The runs this engine advances: whether it is at work on them (see Engine.isBusy). */
   const busyRuns = new Map<string, () => boolean>();
   const runData = new Map<string, RunData>();
@@ -775,6 +789,7 @@ export function createEngine(options: EngineOptions): Engine {
         live.delete(run);
         waiting.delete(run);
         busyRuns.delete(run);
+        jobTables.delete(run);
         runData.delete(run);
         handles.delete(run);
         timerRuns.delete(timers);
@@ -1184,6 +1199,10 @@ export function createEngine(options: EngineOptions): Engine {
 
     const root = createMember("root", options.hash, options.variables);
     live.set(run, snapshot);
+    jobTables.set(run, (instance) => {
+      const m = members.get(instance);
+      return m?.status === "running" ? m.instance.jobs : undefined;
+    });
     busyRuns.set(
       run,
       () =>
@@ -1487,6 +1506,12 @@ export function createEngine(options: EngineOptions): Engine {
     snapshot: (run) => live.get(run)?.(),
     waitingForData: (run) => waiting.get(run)?.() ?? [],
     isBusy: (run) => busyRuns.get(run)?.() ?? false,
+    async deliverJob(run, delivery) {
+      const jobs = jobTables.get(run)?.(delivery.instance);
+      if (!jobs) return false;
+      const { instance: _instance, key, digest, ...result } = delivery;
+      return jobs.complete(key, digest, result as { outcome: unknown } | { error: string });
+    },
     data: (run) => runData.get(run),
     async uploadFile(upload, content, actor) {
       const uploader = uploaders.get(upload.run);
