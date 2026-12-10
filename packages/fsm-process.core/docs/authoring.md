@@ -88,9 +88,12 @@ recovery is then `retry`); otherwise a job interrupted by a crash `fail`s, or as
 (`recovery: "ask"`). `ctx.spawn(key, { process, parameters?, item? })` is a job of kind `spawn`:
 the child is created once per key; observe it as `job:<key>` or `child:<instance>`.
 
-Do not copy a job's view into variables from the handler (`ctx.variables.seen = ctx.job(…)`): the
-handler ran while it was pending, and runs again after a reload when it is done, so the variable
-depends on when the run was reloaded. Let the trigger read `job:<key>` and `assign` the outcome.
+Do not copy what `ctx.job`, `ctx.spawn`, `ctx.form` or `ctx.action` return into variables from
+the handler (`ctx.variables.seen = ctx.job(…)`): the handler ran while the job was pending, and
+runs again after a reload when it is done, so the variable depends on when the run was reloaded
+(a form's envelope, too, may differ between its opening and later calls: on workerd its deadline
+is the isolate's estimate at opening). Let the trigger read `job:<key>` or `form:<id>` and
+`assign` what the step needs.
 
 ## Exits: `onExit`, `exits/` and `cleanups/`
 
