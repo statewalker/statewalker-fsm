@@ -11,7 +11,8 @@ const sharedViews = fileURLToPath(
 export default defineConfig({
   resolve: { alias: { "@statewalker/shared-views": sharedViews } },
   test: {
-    // test/browser runs in Chromium: vitest.browser.config.ts.
-    exclude: ["**/tmp/*", "**/node_modules/**", "test/browser/**"],
+    // test/browser runs in Chromium (vitest.browser.config.ts), test/workerd in workerd
+    // (vitest.workerd.config.ts).
+    exclude: ["**/tmp/*", "**/node_modules/**", "test/browser/**", "test/workerd/**"],
   },
 });

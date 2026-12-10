@@ -7,6 +7,7 @@ export default defineConfig({
     index: "src/index.ts",
     "node/index": "src/node/index.ts",
     "node/bin": "src/node/bin.ts",
+    "durable-object/index": "src/durable-object/index.ts",
     "conformance/index": "src/conformance/index.ts",
   },
   format: ["esm"],
