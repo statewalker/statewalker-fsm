@@ -56,6 +56,8 @@ export type IsolatedLoaderOptions = {
   budget?: StepBudget;
   /** Workers per bundle, each running one call at a time (default 4). */
   poolSize?: number;
+  /** Milliseconds an idle worker is kept before it is terminated (default 10 s). */
+  idleMs?: number;
 };
 
 /** A process loader over workers; `close()` terminates them. */
@@ -162,6 +164,8 @@ class PooledWorker {
   };
   private loading?: (error?: Record<string, unknown>) => void;
   alive = true;
+  /** Ends the worker once it has been idle too long. */
+  idleTimer?: ReturnType<typeof setTimeout>;
 
   constructor(
     private readonly runtime: IsolateRuntime,
@@ -290,11 +294,13 @@ class Pool {
     private readonly budget: StepBudget,
     private readonly process: string,
     private readonly size: number,
+    private readonly idleMs: number,
   ) {}
 
   private async acquire(): Promise<PooledWorker> {
     for (;;) {
       const idle = this.idle.pop();
+      if (idle) clearTimeout(idle.idleTimer);
       if (idle?.alive) return idle;
       if (idle) continue;
       if (this.all.size < this.size) {
@@ -314,7 +320,16 @@ class Pool {
 
   private release(worker: PooledWorker) {
     if (!worker.alive) this.discard(worker);
-    else this.idle.push(worker);
+    else {
+      this.idle.push(worker);
+      worker.idleTimer = setTimeout(() => {
+        const at = this.idle.indexOf(worker);
+        if (at >= 0) this.idle.splice(at, 1);
+        this.discard(worker);
+      }, this.idleMs);
+      // An idle worker's timer does not keep a process alive (Node).
+      (worker.idleTimer as { unref?: () => void }).unref?.();
+    }
     this.waiting.shift()?.();
   }
 
@@ -334,7 +349,10 @@ class Pool {
   }
 
   close() {
-    for (const worker of this.all) worker.kill();
+    for (const worker of this.all) {
+      clearTimeout(worker.idleTimer);
+      worker.kill();
+    }
     this.all.clear();
     this.idle.length = 0;
   }
@@ -369,7 +387,7 @@ export function isolatedLoader(
   const cache = new Map<string, Promise<LoadedProcess>>();
   const load = async (hash: string): Promise<LoadedProcess> => {
     const bundle = await readBundle(options.source, hash);
-    const pool = new Pool(runtime, budget, bundle.module, size);
+    const pool = new Pool(runtime, budget, bundle.module, size, options.idleMs ?? 10_000);
     pools.add(pool);
     const entry = new Proxy({} as Entrypoint, {
       get:

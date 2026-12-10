@@ -1,0 +1,47 @@
+// The isolated loader's pool (statewalker-fsm#115): a worker left idle is terminated after
+// `idleMs`, and the next call starts another.
+import { describe, expect, it } from "vitest";
+import { oneLeafProcess } from "../../src/conformance/util.ts";
+import { type IsolateRuntime, isolatedLoader } from "../../src/core/index.ts";
+import { buildLibrary } from "../../src/definitions/index.ts";
+import { nodeBundler, workerThreadRuntime } from "../../src/node/index.ts";
+
+/** Worker threads, counting the workers started and terminated. */
+function counting() {
+  const counts = { spawned: 0, terminated: 0 };
+  const runtime: IsolateRuntime = {
+    ...workerThreadRuntime,
+    spawn() {
+      counts.spawned++;
+      const worker = workerThreadRuntime.spawn();
+      return {
+        ...worker,
+        terminate: () => {
+          counts.terminated++;
+          return worker.terminate();
+        },
+      };
+    },
+    cpuMs: (worker) => workerThreadRuntime.cpuMs?.(worker) ?? Promise.resolve(0),
+  };
+  return { runtime, counts };
+}
+
+const input = { data: {}, now: 0 } as never;
+
+describe("the isolated loader's pool", () => {
+  it("terminates a worker idle for idleMs, and starts another for the next call", async () => {
+    const built = await buildLibrary(oneLeafProcess("P"), { bundler: nodeBundler() });
+    const bundle = built.bundles[0];
+    const { runtime, counts } = counting();
+    const loader = isolatedLoader(runtime, { source: async () => bundle, idleMs: 50 });
+    const { module } = await loader.load(bundle.manifest.hash);
+    await module.triggers.Work.evaluate(input);
+    expect(counts).toEqual({ spawned: 1, terminated: 0 });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(counts).toEqual({ spawned: 1, terminated: 1 });
+    await module.triggers.Work.evaluate(input);
+    expect(counts.spawned).toBe(2);
+    await loader.close();
+  });
+});

@@ -18,7 +18,7 @@ import { frameProblem } from "./hitl/support.ts";
 
 /** The isolating loader of the budget scenarios: worker threads (statewalker-fsm#115). */
 const budgetLoader: ScenarioHost["budgetLoader"] = (bundles, budget) =>
-  workerThreadLoader({ source: async (hash) => bundles.get(hash), budget });
+  workerThreadLoader({ source: async (hash) => bundles.get(hash), budget, idleMs: 500 });
 
 /** The scale scenarios take seconds even at a tenth of their size. */
 const timeoutOf = (scenario: Scenario) => (scenario.name.startsWith("scale:") ? 60_000 : undefined);

@@ -15,9 +15,10 @@ describe("engine scenarios with the worker-thread loader", () => {
         scenario.run({
           bundler: nodeBundler(),
           runStore: () => filesRunStore(new MemFilesApi()),
-          loader: (bundles) => workerThreadLoader({ source: async (hash) => bundles.get(hash) }),
+          loader: (bundles) =>
+            workerThreadLoader({ source: async (hash) => bundles.get(hash), idleMs: 500 }),
           budgetLoader: (bundles, budget) =>
-            workerThreadLoader({ source: async (hash) => bundles.get(hash), budget }),
+            workerThreadLoader({ source: async (hash) => bundles.get(hash), budget, idleMs: 500 }),
           scale: 0.1,
         }),
       scenario.name.startsWith("scale:") ? 60_000 : 30_000,

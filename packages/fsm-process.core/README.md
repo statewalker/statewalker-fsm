@@ -600,15 +600,16 @@ and `importLoader` (in-isolate) enforces none:
 
 | Runtime | Loader | Wall | CPU |
 |---|---|---|---|
-| Node | `workerThreadLoader({ source, budget?, poolSize? })` (`/node`) | yes | yes (`worker.cpuUsage()`, sampled every 5 ms) |
-| Browser | `webWorkerLoader({ source, budget?, poolSize? })` | yes (Chromium stops a loop that never yields about 2 s after the call is rejected) | **no**: refused |
+| Node | `workerThreadLoader({ source, budget?, poolSize?, idleMs? })` (`/node`) | yes | yes (`worker.cpuUsage()`, sampled every 5 ms) |
+| Browser | `webWorkerLoader({ source, budget?, poolSize?, idleMs? })` | yes (Chromium stops a loop that never yields about 2 s after the call is rejected) | **no**: refused |
 | workerd on Cloudflare | `workerLoaderProcessLoader({ …, budget, runtimeLimits: true })` (`/durable-object`) | race (the worker is left behind) | the loaded worker's `limits.cpuMs` (unverified on production) |
 | workerd locally (Miniflare) | `workerLoaderProcessLoader({ …, budget })` | **no**: refused | **no**: refused (the open-source server ignores `limits`; a spinning worker blocks the whole process) |
 
 `budget` is `{ wallMs?, cpuMs? }`; what it leaves out is `DEFAULT_STEP_BUDGET`
 (`{ wallMs: 30_000, cpuMs: 2_000 }`, in `core/budgets.ts`). A runtime that cannot enforce a
 resource the host asks for throws `StepBudgetUnsupportedError` instead of ignoring it. The loader
-states what it enforces in `loader.budget`. The worker loaders keep a pool of workers per bundle,
+states what it enforces in `loader.budget`. The worker loaders keep a pool of workers per bundle
+(`poolSize`, 4 by default; a worker idle for `idleMs`, 10 s by default, is terminated),
 each running one call at a time, so a worker's CPU time during a call is that call's own. Time a
 call spends awaiting the engine (its context's files, its shared data) or a timer costs no CPU. A
 call that exceeds its budget is stopped (its worker is terminated) and rejects with a
