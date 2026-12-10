@@ -1142,10 +1142,11 @@ export function createEngine(options: EngineOptions): Engine {
         }
       }
       for (const [member] of running) member.status = "running";
-      // An unwinding a run stopped in the middle of (a terminate, an unhandled cancel) goes on
-      // after the others resumed, the deepest instance first, as it began (statewalker-root#695).
+      // A transition a run stopped in the middle of (a commit's exits, a terminate, an unhandled
+      // cancel) is finished after every other instance resumed, the deepest first: an exit that
+      // cancels a child finds it resumed (statewalker-root#695).
       const unwinding = running
-        .filter(([, s]) => s.transition?.end !== undefined)
+        .filter(([, s]) => s.transition !== undefined)
         .sort(([a], [b]) => depth(b.id) - depth(a.id) || compareInstances(a.id, b.id));
       for (const [member, s] of running) {
         if (!unwinding.some(([m]) => m === member)) await member.instance.resume(s);

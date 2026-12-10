@@ -402,6 +402,8 @@ export class Instance {
   private transition: TransitionRecord | undefined;
   /** Set once a terminate began: no commit goes on, every state unwinds, it ends `terminated`. */
   private terminating = false;
+  /** The exit in flight, if any: a terminate waits for it before it unwinds the rest. */
+  private exiting: Promise<void> | undefined;
   /** The cleanup records reported so far, in order (`onCleanup`). */
   private reporting: Promise<void> = Promise.resolve();
   /** The trigger records of the active visits, by state key (restored ones until re-entered). */
@@ -680,6 +682,8 @@ export class Instance {
     const plan = this.hasExitWork(from)
       ? await planTransition(this.options.process.bundle.chart, from, this.fsm.event, event)
       : { ops: [], alive: true };
+    // A terminate that began meanwhile unwinds the instance: this commit stops here.
+    if (this.terminating) return false;
     const transition: TransitionRecord = {
       event,
       source,
@@ -919,8 +923,11 @@ export class Instance {
   /** Stores the unwinding of every active state (unless one is already under way). */
   private async beginUnwinding(event: string, end: "cancelled" | "terminated") {
     if (this.transition?.end === end) return;
-    const from = this.activePath();
-    if (!this.hasExitWork(from)) return;
+    // In the middle of a commit's exits, the path between them.
+    const from = this.transition ? pathOf(this.transition) : this.activePath();
+    if (!from.length) return;
+    // A terminate is stored even without exit work: a reload must not resume the instance.
+    if (end === "cancelled" && !this.hasExitWork(from)) return;
     this.transition = { event, source: "forced", from, ops: unwindingOps(from), done: 0, end };
     await this.options.onTransition?.(copyTransition(this.transition));
   }
@@ -933,6 +940,8 @@ export class Instance {
   async beginTerminate(): Promise<void> {
     if (this.ended || this.terminating) return;
     this.terminating = true;
+    // An exit in flight (a commit's) finishes first: the unwinding goes on from where it stopped.
+    await this.exiting;
     await this.beginUnwinding(TERMINATE, "terminated");
   }
 
@@ -953,7 +962,7 @@ export class Instance {
     const unwinding = [...this.visits.entries()].sort(
       ([, a], [, b]) => b.chain.length - a.chain.length,
     );
-    for (const [state] of unwinding) await this.exit(state);
+    for (const [state] of unwinding) await this.exit(state, true);
     for (const visit of this.visits.values()) {
       visit.active = false;
       visit.controller.abort();
@@ -1120,7 +1129,7 @@ export class Instance {
   }
 
   private enter(state: FsmState, chain: ProcessState[]) {
-    if (this.ended) return;
+    if (this.ended || this.terminating) return;
     const info = this.stateInfo(state, chain);
     const number = (this.counts.get(info.key) ?? 0) + 1;
     this.counts.set(info.key, number);
@@ -1160,7 +1169,22 @@ export class Instance {
     return visit;
   }
 
-  private async exit(state: FsmState) {
+  /**
+   * Exits a state's visit. Once a terminate began, only its unwinding exits (`unwinding`): a
+   * commit under way exits nothing more.
+   */
+  private async exit(state: FsmState, unwinding = false) {
+    if (this.terminating && !unwinding) return;
+    const exiting = this.exitVisit(state);
+    this.exiting = exiting;
+    try {
+      await exiting;
+    } finally {
+      if (this.exiting === exiting) this.exiting = undefined;
+    }
+  }
+
+  private async exitVisit(state: FsmState) {
     const visit = this.visits.get(state);
     if (!visit) return;
     this.visits.delete(state);

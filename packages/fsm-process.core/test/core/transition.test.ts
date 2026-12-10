@@ -64,7 +64,7 @@ function twoStepLibrary() {
         `export async function step(params: any, ctx: any) {`,
         `  const g = globalThis as any;`,
         `  g.__runs[params.name] = (g.__runs[params.name] ?? 0) + 1;`,
-        `  if (g.__hang[params.name]) await new Promise(() => {});`,
+        `  if (g.__hang[params.name]) await new Promise((r) => { g.__release = r; });`,
         `  ctx.log("step " + params.name);`,
         `}`,
         ``,
@@ -460,5 +460,101 @@ describe("a terminate with a cleanup that always fails", () => {
         failed: true,
       },
     ]);
+  });
+});
+
+describe("merge-gate pass 1 of #148", () => {
+  it("a terminate stopped mid-way goes on for an instance without exit work too", async () => {
+    g.__runs = {};
+    g.__hang = { c: true };
+    const setup = await engineFor(fanLibrary());
+    const fan = [...setup.bundles.values()].find((b) => b.manifest.name === "Fan");
+    const first = await setup.engine.start({
+      process: fan?.manifest.hash as string,
+      actor: user,
+      runId: "r1",
+    });
+    await until(() => first.snapshot()[1]?.cleanups?.length === 1);
+    void first.terminate({ actor: user });
+    await until(() => g.__runs?.c === 1);
+    await settle();
+    const snapshot = first.snapshot();
+    expect(snapshot.map((s) => s.transition?.end)).toEqual(["terminated", "terminated"]);
+
+    g.__hang = {};
+    const resumed = await setup.make().engine.resume({ run: "r1", owner: user, snapshot });
+    expect(await resumed.finished).toEqual({ status: "terminated", event: "terminate" });
+    await until(() => resumed.snapshot().every((s) => s.status === "terminated"));
+  });
+
+  it("a parent resumed in the middle of an exit cancels its child only once the child resumed", async () => {
+    g.__runs = {};
+    g.__hang = { i: true };
+    const files: Record<string, string> = fanLibrary();
+    const chart = JSON.parse(files["Fan/process.fsm.json"]);
+    chart.states[0] = {
+      ...chart.states[0],
+      transitions: [["", "*", "Inner"]],
+      states: [
+        {
+          key: "Inner",
+          description: "Inner.",
+          outcome: "Done.",
+          outputs: { variables: [{ name: "w", required: false }] },
+          events: { skip: "Skip." },
+        },
+      ],
+    };
+    delete chart.states[0].outputs;
+    files["Fan/process.fsm.json"] = `${JSON.stringify(chart, null, 2)}\n`;
+    files["Fan/handlers/main/inner.ts"] =
+      `export function Inner(ctx: any) { ctx.onExit("i", "step", { name: "i" }); }\n`;
+    files["Fan/cleanups/step.ts"] = files["Child/cleanups/step.ts"];
+    files["Fan/triggers/spread.ts"] =
+      `export const Inner = { watch: [], observe: () => undefined };\nexport const After = { watch: [], observe: () => undefined };\n`;
+    const setup = await engineFor(files);
+    const fan = [...setup.bundles.values()].find((b) => b.manifest.name === "Fan");
+    const first = await setup.engine.start({
+      process: fan?.manifest.hash as string,
+      actor: user,
+      runId: "r1",
+    });
+    await until(
+      () =>
+        first.snapshot()[0]?.cleanups?.length === 1 && first.snapshot()[1]?.cleanups?.length === 1,
+    );
+    void first.control.force("skip", { actor: user });
+    await until(() => g.__runs?.i === 1);
+    await settle();
+    const snapshot = first.snapshot();
+
+    g.__hang = {};
+    const second = setup.make();
+    const logs = logsOf(second.engine);
+    const resumed = await second.engine.resume({ run: "r1", owner: user, snapshot });
+    await until(() => resumed.snapshot()[1]?.status === "cancelled");
+    expect(logs).toContain("root.1: step c");
+    expect(resumed.snapshot()[1].cleanups).toBeUndefined();
+    await resumed.terminate({ actor: user });
+  });
+
+  it("a terminate during a commit's exit waits for that exit: leaf first, each cleanup once", async () => {
+    g.__runs = {};
+    g.__hang = { a: true };
+    const { engine, hash } = await engineFor(twoStepLibrary());
+    const logs = logsOf(engine);
+    const run = await engine.start({ process: hash, actor: user });
+    await until(() => (run.snapshot()[0].cleanups?.length ?? 0) === 2);
+    void run.control.force("done", { actor: user });
+    await until(() => g.__runs?.a === 1);
+    const terminated = run.terminate({ actor: user });
+    await settle();
+    expect(logs).not.toContain("exit Outer");
+    // The hanging cleanup is released: the commit's exit finishes, then the unwinding.
+    (globalThis as { __release?: () => void }).__release?.();
+    g.__hang = {};
+    expect(await terminated).toEqual({ status: "terminated", event: "terminate" });
+    expect(logs.filter((l) => l === "exit Outer")).toHaveLength(1);
+    expect(g.__runs).toEqual({ a: 1, b: 1 });
   });
 });
