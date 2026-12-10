@@ -14,9 +14,11 @@ import {
   type DataEdit,
   type DataOutcome,
   dataFolder,
+  dataPath,
   type Engine,
   type EngineEvents,
   type InstanceSnapshot,
+  instancesFolder,
   isInstancePath,
   isRunId,
   type JsonSchema,
@@ -26,6 +28,7 @@ import {
   type RunData,
   type RunHandle,
   RunIdError,
+  runFilePath,
   runFolder,
   type StateDataItem,
 } from "../core/index.ts";
@@ -525,7 +528,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
   }
 
   async function instancesOf(run: string): Promise<string[]> {
-    const folder = `${runFolder(run)}/instances`;
+    const folder = instancesFolder(run);
     if (!(await files.exists(folder))) return [];
     const out: string[] = [];
     for await (const entry of files.list(folder))
@@ -712,7 +715,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
         throw new RangeError(`"${path}" is not a path inside the instance's files`);
       }
       if (at !== undefined) return (await history.restore(run, at)).read(instance, path);
-      return readText(`${dataFolder(run, instance)}/${path}`);
+      return readText(runFilePath(run, dataPath(instance, path)));
     },
     async cancel(actor, run, { grace } = {}) {
       await precheck(actor, "run.cancel", run);

@@ -24,12 +24,14 @@ import {
   createEngine,
   type Engine,
   type EngineLimits,
+  isRunId,
   RUN_INDEX,
+  RUNS_ROOT,
   type RunHandle,
   type RunLease,
   runFolder,
 } from "../core/index.ts";
-import { createHistory, type History } from "../history/index.ts";
+import { createHistory, type History, type RunRecord, readRunRecord } from "../history/index.ts";
 import { createStateViews, type StateViews } from "../hitl/index.ts";
 import { requestSurfaces } from "../views/index.ts";
 import { type AlarmClock, alarmClock } from "./clock.ts";
@@ -75,12 +77,6 @@ export type RunObjectOptions = {
   quietFor?: number;
 };
 
-/** The run's status as its `run.json` holds it at its last commit. */
-type RunStatusRecord = { run: string; status: string; process: string; hash: string };
-
-const decoder = new TextDecoder();
-/** A run id: one path segment of safe characters, not starting with a dot (as the Node host). */
-const RUN_ID = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
 const text = (body: string, status: number) => new Response(body, { status });
@@ -166,7 +162,7 @@ export class RunObject {
 
   private async load() {
     const runs: string[] = [];
-    for await (const entry of this.store.files.list("/runs")) {
+    for await (const entry of this.store.files.list(RUNS_ROOT)) {
       if (entry.kind === "directory") runs.push(entry.name);
     }
     if (!runs.length) return;
@@ -177,15 +173,8 @@ export class RunObject {
   }
 
   /** The run's `run.json` at its last commit. */
-  private async record(): Promise<RunStatusRecord | undefined> {
-    if (!this.runId) return undefined;
-    const path = `${runFolder(this.runId)}/run.json`;
-    if (!(await this.store.files.exists(path))) return undefined;
-    let out = "";
-    for await (const bytes of this.store.files.read(path)) {
-      out += decoder.decode(bytes, { stream: true });
-    }
-    return JSON.parse(out + decoder.decode()) as RunStatusRecord;
+  private async record(): Promise<RunRecord | undefined> {
+    return this.runId ? readRunRecord(this.store.files, this.runId) : undefined;
   }
 
   /** Advances the run under its lease: `begin` starts or resumes it. */
@@ -220,7 +209,7 @@ export class RunObject {
     const parts = new URL(request.url).pathname.split("/").filter(Boolean).map(decodeURIComponent);
     const [run, action] = parts.slice(-2);
     if (!run || !action) return text("not found", 404);
-    if (!RUN_ID.test(run)) return text(`"${run}" is not a run id`, 400);
+    if (!isRunId(run)) return text(`"${run}" is not a run id`, 400);
     if (this.runId && run !== this.runId) {
       return text(`this object holds run ${this.runId}, not ${run}`, 404);
     }

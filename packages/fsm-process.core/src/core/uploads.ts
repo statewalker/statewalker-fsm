@@ -5,9 +5,9 @@
 // own at once.
 
 import type { InputRequest } from "./context.ts";
-import { instancePath, runFolder } from "./layout.ts";
+import { runFilePath } from "./layout.ts";
 import type { Actor, RunFiles } from "./ports.ts";
-import { type FileReference, formatRunUri } from "./run-uri.ts";
+import { type FileReference, fileReference, inputsUri, runUriPath } from "./run-uri.ts";
 import { Sha256 } from "./sha256.ts";
 import type { DataAddress } from "./state-data.ts";
 
@@ -303,18 +303,20 @@ export class Uploads {
     const taken = new Set<string>();
     for (const u of uploads) {
       const instance = u.address.instance;
-      const folder = `${runFolder(run)}/${instancePath(instance)}/inputs/${request}`;
+      const stored = (name: string) =>
+        runFilePath(run, runUriPath(inputsUri(instance, request, name)));
       const dot = u.name.lastIndexOf(".");
       const [stem, ext] = dot > 0 ? [u.name.slice(0, dot), u.name.slice(dot)] : [u.name, ""];
       let name = u.name;
-      for (let n = 2; taken.has(name) || (await this.files.exists(`${folder}/${name}`)); n++) {
+      for (let n = 2; taken.has(name) || (await this.files.exists(stored(name))); n++) {
         name = `${stem}-${n}${ext}`;
       }
       taken.add(name);
-      await this.files.write(`${folder}/${name}`, this.files.read(this.content(run, u.upload)));
+      await this.files.write(stored(name), this.files.read(this.content(run, u.upload)));
       await this.remove(run, u.upload);
-      const uri = formatRunUri({ scope: instance, path: `inputs/${request}/${name}` });
-      refs.push({ uri, name, size: u.size, type: u.type, hash: u.hash });
+      const reference = fileReference(inputsUri(instance, request, name), u);
+      refs.push(reference);
+      const uri = reference.uri;
       uploadedBy[uri] = u.actor;
     }
     return { files: refs, uploadedBy };

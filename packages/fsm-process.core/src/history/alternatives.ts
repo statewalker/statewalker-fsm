@@ -7,21 +7,25 @@
 import {
   type Actor,
   type AgentBinding,
+  chunkFile,
+  chunkPath,
+  chunkStamp,
   dataPath,
   type Engine,
+  RUN_RECORD,
+  runFilePath,
   runFolder,
   sharedPath,
+  snapshotPath,
 } from "../core/index.ts";
 import type { History } from "./history.ts";
-import { chunkPath, chunkStart, cutChunk, listChunks, logFolder } from "./log.ts";
+import { cutChunk, listChunks } from "./log.ts";
 import type { RunRecord } from "./records.ts";
 import type { RunRepositoryReader, RunVcs } from "./repository.ts";
 import {
   commitMessage,
   indexEntryOf,
   isHistoryPath,
-  RUN_RECORD,
-  snapshotPath,
   writeIndexEntry,
   writeRunRecord,
   writeSnapshot,
@@ -113,7 +117,7 @@ export async function restartFrom(
   });
   const paths: string[] = [];
   const write = async (path: string, bytes: Uint8Array) => {
-    await files.write(`${to}/${path}`, [bytes]);
+    await files.write(runFilePath(alt, path), [bytes]);
   };
 
   // 1. The parent commit's files, checked out (except what the history rewrites below).
@@ -128,8 +132,8 @@ export async function restartFrom(
   const cursor = state.stamp;
   for (const { instance } of state.instances) {
     for (const name of await listChunks(engine.ports.runStore, run, instance)) {
-      if (chunkStart(name) > cursor) break;
-      const out = cutChunk(await readBytes(files, `${logFolder(run, instance)}/${name}`), cursor);
+      if ((chunkStamp(name) as string) > cursor) break;
+      const out = cutChunk(await readBytes(files, chunkFile(run, instance, name)), cursor);
       if (!out) continue;
       const path = chunkPath(instance, name);
       await write(path, out);
@@ -148,7 +152,7 @@ export async function restartFrom(
       const before = await original.read(parent, path);
       if (same(bytes, before)) continue;
       if (bytes) await write(path, bytes);
-      else await files.remove(`${to}/${path}`);
+      else await files.remove(runFilePath(alt, path));
       paths.push(path);
     }
   }

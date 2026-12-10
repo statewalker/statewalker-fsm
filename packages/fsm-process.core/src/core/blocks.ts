@@ -1,10 +1,13 @@
 // Display blocks: what state data shows. Checked when a state shows them; a file block's reference
 // is filled in by the engine from the file it names, when the block is published.
 import type { DisplayBlock, ShowContent } from "./context.ts";
-import { runFolder } from "./layout.ts";
+import { runFilePath } from "./layout.ts";
 import type { RunFiles } from "./ports.ts";
 import {
+  dataUri,
   type FileReference,
+  fileNameOf,
+  fileReference,
   formatRunUri,
   parseRunUri,
   type RunUri,
@@ -114,7 +117,7 @@ export const toHex = (bytes: Uint8Array) =>
 
 /** The run URI a file block names, in the run of `instance`. */
 export function blockUri(block: Extract<DisplayBlock, { kind: "file" }>, instance: string): RunUri {
-  if (block.path !== undefined) return { scope: instance, path: `data/${block.path}` };
+  if (block.path !== undefined) return dataUri(instance, block.path);
   return parseRunUri(block.uri as string) as RunUri;
 }
 
@@ -127,7 +130,7 @@ export async function referenceOf(
   run: string,
   uri: RunUri,
 ): Promise<FileReference> {
-  const full = `${runFolder(run)}/${runUriPath(uri)}`;
+  const full = runFilePath(run, runUriPath(uri));
   if (!(await files.exists(full))) throw new Error(`no file ${formatRunUri(uri)}`);
   const parts: Uint8Array[] = [];
   let size = 0;
@@ -142,8 +145,7 @@ export async function referenceOf(
     offset += p.length;
   }
   const hash = toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", all)));
-  const name = uri.path.split("/").pop() as string;
-  return { uri: formatRunUri(uri), name, size, type: mediaTypeOf(name), hash };
+  return fileReference(uri, { size, type: mediaTypeOf(fileNameOf(uri)), hash });
 }
 
 /** Fills in the references of file blocks; other blocks stay as they are. */

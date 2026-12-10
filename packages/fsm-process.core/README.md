@@ -112,6 +112,24 @@ lists each module's npm dependencies. `test/module-graph.test.ts` reads every im
 anything the manifest does not list. Only `src/node` may import `node:*` (also enforced by Biome's
 `noNodejsModules`).
 
+## Format owners
+
+Each stored format, and each file or protocol shape that had alternatives, is read and written
+through one owner module; every other file goes through it, never through its own paths, file
+names, regular expressions or `JSON.parse` of that file. `modules.json` lists each format's
+owners and literals, and the files that may call `JSON.parse`; `test/formats.test.ts` fails on a
+literal outside its owners and on any other `JSON.parse`. The conformance scenarios check the
+stored bytes on their own and are not read.
+
+| Format | Owner | Functions |
+|---|---|---|
+| Run repository layout | `core/layout.ts` | `RUNS_ROOT`, `runFolder`, `runFilePath`, `runRelativePath`, `parseRunPath`, `RUN_RECORD`, `snapshotPath`, `instancesFolder`, `logFolder`, `chunkName`, `chunkStamp`, `chunkPath`, `chunkFile`, `dataFile`, `inputsFile`, `instanceFilePath`, `dataPath`, `dataFolder`, `inputsFolder`, `sharedPath`, `sharedFolder`, `RUN_INDEX`, `runIndexPath`, `runOfIndexFile`, `isRunId`, `isInstancePath` |
+| Run records | `history/run-files.ts` | `run.json`, `snapshot.json`, run index entries: `readRunRecord`/`writeRunRecord`, `decodeRunRecord`, `decodeSnapshot`/`writeSnapshot`, `readIndexEntry`/`writeIndexEntry`/`listIndexedRuns`, `indexEntryOf`, `isHistoryPath` |
+| Run commit message | `history/run-files.ts` | `commitMessage`, `commitStamp` |
+| Log chunks | `history/log.ts` | `HistoryLog`, `listChunks`, `cutChunk` |
+| Run URIs and file references | `core/run-uri.ts` | `parseRunUri`, `formatRunUri`, `runUriPath`, `dataUri`, `inputsUri`, `fileNameOf`, `fileReference` |
+| History stamps | `core/stamps.ts` | `createStamper`, `isStamp`, `stampTime` |
+
 ## The process format
 
 A library holds one folder per process, `<Name>/`:

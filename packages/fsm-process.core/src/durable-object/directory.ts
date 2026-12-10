@@ -9,8 +9,9 @@
 // Run objects reach it over `fetch` (any runtime's object stubs have it), through
 // `runDirectoryClient`.
 
-import type { RunFiles } from "../core/index.ts";
+import { RUN_INDEX, type RunFiles } from "../core/index.ts";
 import { bundleFiles, type ProcessBundle } from "../definitions/index.ts";
+import { listIndexedRuns, type RunIndexEntry, readIndexEntry } from "../history/index.ts";
 import { type SqlRunStore, sqlRunStore } from "./sql-store.ts";
 import type { DurableObjectStateLike } from "./types.ts";
 
@@ -104,13 +105,14 @@ export class RunDirectory {
     if (!name) {
       if (method !== "GET") return notFound();
       const names: string[] = [];
-      for await (const entry of files.list("/index/runs")) {
+      for await (const entry of files.list(RUN_INDEX)) {
         if (entry.kind === "file") names.push(entry.name);
       }
       return json(names);
     }
     if (!NAME.test(name)) return new Response("bad name", { status: 400 });
-    const path = `/index/runs/${name}`;
+    // The run index, file by file, as a run object's mount reads and writes it.
+    const path = `${RUN_INDEX}/${name}`;
     switch (method) {
       case "GET": {
         const text = await readText(this.store, path);
@@ -175,15 +177,12 @@ export class RunDirectory {
   }
 
   /** The run index entries, with `status` when given. */
-  async runs(query: { status?: string } = {}): Promise<Array<Record<string, unknown>>> {
-    const out: Array<Record<string, unknown>> = [];
-    for await (const entry of this.store.files.list("/index/runs")) {
-      if (entry.kind !== "file") continue;
-      const text = await readText(this.store, entry.path);
-      if (!text) continue;
-      const record = JSON.parse(text) as Record<string, unknown>;
-      if (query.status && record.status !== query.status) continue;
-      out.push(record);
+  async runs(query: { status?: string } = {}): Promise<RunIndexEntry[]> {
+    const out: RunIndexEntry[] = [];
+    for (const run of await listIndexedRuns(this.store.files)) {
+      const entry = await readIndexEntry(this.store.files, run);
+      if (!entry || (query.status && entry.status !== query.status)) continue;
+      out.push(entry);
     }
     return out;
   }

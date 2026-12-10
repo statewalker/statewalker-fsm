@@ -1,8 +1,16 @@
 // The files history writes beside the logs, read and written only here: a run folder's `run.json`
 // (the run record), each instance's `snapshot.json`, and the run's entry in the run index. Their
-// shapes are records.ts's; their paths and their JSON encoding are this module's.
-import { instancePath, RUN_INDEX, type RunFiles, runFolder } from "../core/index.ts";
-import { isLogPath } from "./log.ts";
+// shapes are records.ts's, their paths core/layout.ts's; their JSON encoding is this module's.
+import {
+  parseRunPath,
+  RUN_INDEX,
+  RUN_RECORD,
+  type RunFiles,
+  runFilePath,
+  runIndexPath,
+  runOfIndexFile,
+  snapshotPath,
+} from "../core/index.ts";
 import type { RunIndexEntry, RunRecord, SnapshotRecord } from "./records.ts";
 
 /** A run commit's message: its stamp (the last entry it covers), then what it is. */
@@ -11,18 +19,11 @@ export const commitMessage = (stamp: string, summary: string) => `${stamp} ${sum
 /** The stamp a run commit's message starts with. */
 export const commitStamp = (message: string) => message.split(/\s/, 1)[0];
 
-/** The run record's path, relative to the run folder. */
-export const RUN_RECORD = "run.json";
-
-/** An instance's snapshot path, relative to the run folder. */
-export const snapshotPath = (instance: string) => `${instancePath(instance)}/snapshot.json`;
-
-/** A run's entry in the run index (an absolute path of the run store). */
-export const indexEntryPath = (run: string) => `${RUN_INDEX}/${run}.json`;
-
 /** Whether a path relative to a run folder is one history writes itself (record, snapshot, log). */
-export const isHistoryPath = (path: string) =>
-  path === RUN_RECORD || /^instances\/[^/]+\/snapshot\.json$/.test(path) || isLogPath(path);
+export const isHistoryPath = (path: string) => {
+  const kind = parseRunPath(path)?.kind;
+  return kind === "record" || kind === "snapshot" || kind === "log";
+};
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -53,21 +54,21 @@ async function readText(files: RunFiles, path: string): Promise<string | undefin
 
 /** Writes a run's record into its run folder. */
 export const writeRunRecord = (files: RunFiles, run: string, record: RunRecord) =>
-  files.write(`${runFolder(run)}/${RUN_RECORD}`, [encodeRecordFile(record)]);
+  files.write(runFilePath(run, RUN_RECORD), [encodeRecordFile(record)]);
 
 /** A run's record as its folder holds it (its last run commit's); undefined when absent. */
 export async function readRunRecord(files: RunFiles, run: string): Promise<RunRecord | undefined> {
-  const text = await readText(files, `${runFolder(run)}/${RUN_RECORD}`);
+  const text = await readText(files, runFilePath(run, RUN_RECORD));
   return text === undefined ? undefined : decodeRunRecord(text);
 }
 
 /** Writes an instance's snapshot into its run folder. */
 export const writeSnapshot = (files: RunFiles, run: string, snapshot: SnapshotRecord) =>
-  files.write(`${runFolder(run)}/${snapshotPath(snapshot.instance)}`, [encodeRecordFile(snapshot)]);
+  files.write(runFilePath(run, snapshotPath(snapshot.instance)), [encodeRecordFile(snapshot)]);
 
 /** Writes a run's entry in the run index. */
 export const writeIndexEntry = (files: RunFiles, entry: RunIndexEntry) =>
-  files.write(indexEntryPath(entry.run), [encodeRecordFile(entry)]);
+  files.write(runIndexPath(entry.run), [encodeRecordFile(entry)]);
 
 /**
  * A run's entry in the run index; undefined when absent. A torn read (another writer rewriting it
@@ -78,7 +79,7 @@ export async function readIndexEntry(
   run: string,
 ): Promise<RunIndexEntry | undefined> {
   for (let attempt = 0; ; attempt++) {
-    const text = await readText(files, indexEntryPath(run));
+    const text = await readText(files, runIndexPath(run));
     if (text === undefined) return undefined;
     try {
       return decodeIndexEntry(text);
@@ -94,7 +95,8 @@ export async function listIndexedRuns(files: RunFiles): Promise<string[]> {
   const runs: string[] = [];
   if (!(await files.exists(RUN_INDEX))) return runs;
   for await (const file of files.list(RUN_INDEX)) {
-    if (file.kind === "file" && file.name.endsWith(".json")) runs.push(file.name.slice(0, -5));
+    const run = file.kind === "file" ? runOfIndexFile(file.name) : undefined;
+    if (run !== undefined) runs.push(run);
   }
   return runs.sort();
 }
