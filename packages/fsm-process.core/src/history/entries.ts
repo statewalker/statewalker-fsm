@@ -3,10 +3,12 @@ import type {
   Actor,
   AgentCallRecord,
   AnswerWrite,
+  CleanupRecord,
   DisplayBlock,
   FormDraft,
   InputRequest,
   OutputsBaseline,
+  TransitionRecord,
   TriggerRecord,
 } from "../core/index.ts";
 
@@ -199,6 +201,25 @@ export type AgentEntry = Base &
 export type OutputsEntry = Base & OutputsBaseline & { type: "outputs" };
 
 /**
+ * A visit recorded a cleanup (`ctx.onExit`), changed it, or ran it (`done`): the record, whole
+ * (core's exit-records.ts). Folded into the snapshot's `cleanups` by its state, visit and key.
+ */
+export type CleanupEntry = Base & { type: "cleanup"; record: CleanupRecord };
+
+/**
+ * A transition with exits began, or one of its exits is done (core's exit-records.ts): the record,
+ * whole. The snapshot holds it as `transition` and its active path is the path between the exits,
+ * until the step (or the end) that finishes it. A cancel the chart does not handle and a terminate
+ * are unwindings of the same shape (`end`).
+ */
+export type TransitionEntry = Base & {
+  type: "transition";
+  transition: TransitionRecord;
+  /** The instance's variables changed since its previous entry (an exit handler's). */
+  variables?: VariableChanges;
+};
+
+/**
  * A debugger edited the instance's data (`run.change`): the variables it changed, and the files
  * it wrote or removed (each one also a `write` entry, just before this one).
  */
@@ -226,6 +247,8 @@ export type HistoryEntry =
   | TerminateEntry
   | AgentEntry
   | OutputsEntry
+  | CleanupEntry
+  | TransitionEntry
   | EditEntry;
 
 /** An entry before it is stamped. */

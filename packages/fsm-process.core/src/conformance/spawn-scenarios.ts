@@ -250,7 +250,8 @@ function earlyLibrary(options: { returns?: boolean } = {}) {
     "Late/triggers/wait.ts": `export const Wait = { watch: [], observe: () => undefined };\n`,
     "Late/handlers/main/wait.ts": [
       `export async function Wait(ctx: any) {`,
-      `  await new Promise((resolve) => ctx.signal.addEventListener("abort", resolve));`,
+      // Its handler works on after its state exits (it waits forever): its write is refused.
+      `  await new Promise(() => {});`,
       `  await ctx.shared.write("late.txt", "late");`,
       `}`,
       ``,

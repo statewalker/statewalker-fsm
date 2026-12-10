@@ -82,8 +82,10 @@ export type AgentVisit = {
   /** The instance path: `root` for the root instance. */
   instance: string;
   process: LoadedProcess;
-  /** The visit's context: its state, files, variables, signal, show, log. */
+  /** The visit's context: its state, files, variables, show, log. */
   ctx: StateContext;
+  /** Aborted when the visit's state exits (or its timeout fires): the call stops. */
+  signal: AbortSignal;
   /** The run's binding of adapters. */
   binding?: AgentBinding;
   /** The run store's files: the hook scopes the agent's view of them. */

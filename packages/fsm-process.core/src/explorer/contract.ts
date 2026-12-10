@@ -82,6 +82,8 @@ export type RunInstance = {
   /** Its active path, from its chart's own key down. */
   path: string[];
   parent?: { instance: string; state: string; visit: number };
+  /** The cleanups that failed for good, with their last errors (absent when none). */
+  failedCleanups?: { state: string; visit: number; key: string; kind: string; error: string }[];
 };
 
 /** The data models of the surfaces, by surface. */

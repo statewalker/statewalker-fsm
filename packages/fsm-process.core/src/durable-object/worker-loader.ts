@@ -19,11 +19,14 @@
 //   - the variables are local: every call to the host and every result carries what changed
 //     since (a diff by top-level key), which the engine applies in place to its variables. Changes
 //     the engine makes to the variables while a call runs are not seen by that call;
-//   - the engine's signal cannot cross RPC: the shim's own AbortController is aborted by a stub
-//     the engine calls when its signal aborts;
-//   - a handler's cleanup comes back as a function stub.
+//   - a state's exit handler (`exits/`) and a process's cleanup kind (`cleanups/`) run the same
+//     way, with the narrower exit context (statewalker-root#695); a handler returns nothing;
+//   - the host's stubs are released once the call's result and its lingering calls are done.
 import type {
   BundleSource,
+  CleanupHandler,
+  ExitContext,
+  ExitHandler,
   LoadedProcess,
   ProcessLoader,
   ProcessModule,
@@ -82,35 +85,30 @@ type TriggerDescription = { watch: string[]; kind: "observe" | "subscribe" } | n
 type Description = {
   triggers: Record<string, TriggerDescription>;
   handlers: Record<string, string[]>;
+  /** The states with an exit handler. */
+  exits?: string[];
+  /** The process's cleanup kinds. */
+  cleanups?: string[];
 };
 
 /** What changed in the variables: keys set (to their new value) and keys deleted. */
 type VariablesDiff = { set: Record<string, unknown>; del: string[] } | undefined;
 
-/** An RPC stub of a function: callable, and disposed by whoever received it. */
-type FunctionStub<F extends (...args: never[]) => unknown> = F & { [Symbol.dispose]?(): void };
-
 type Entrypoint = {
   describe(): Promise<Description>;
   evaluate(name: string, input: TriggerInput): Promise<TriggerResult>;
+  /**
+   * Runs a handler (`layer`/`key`), an exit handler (`key`: its state) or a cleanup kind (`key`:
+   * the kind, given `params`).
+   */
   run(
-    kind: "handler",
+    kind: "handler" | "exit" | "cleanup",
     layer: string,
     key: string,
     context: unknown,
     host: unknown,
-  ): Promise<{
-    vars?: VariablesDiff;
-    cleanup?: FunctionStub<() => Promise<VariablesDiff>>;
-  }>;
-};
-
-const dispose = (stub: { [Symbol.dispose]?(): void } | undefined) => {
-  try {
-    stub?.[Symbol.dispose]?.();
-  } catch {
-    // Already disposed.
-  }
+    params?: Record<string, unknown>,
+  ): Promise<{ vars?: VariablesDiff }>;
 };
 
 /** Applies a diff of the shim's variables to the engine's, in place. */
@@ -120,26 +118,39 @@ function applyDiff(variables: Record<string, unknown>, diff: VariablesDiff) {
   for (const key of diff.del) delete variables[key];
 }
 
-/** The host a call's shim reaches the engine's context through. */
-function hostOf(ctx: StateContext) {
+/** The host a call's shim reaches the engine's context through (an exit's has no spawn, job…). */
+function hostOf(ctx: ExitContext & Partial<StateContext>) {
   const apply = (diff: VariablesDiff) => applyDiff(ctx.variables, diff);
   const calls: Record<string, (...args: never[]) => unknown> = {
-    show: (key: string, content: Parameters<StateContext["show"]>[1]) => ctx.show(key, content),
+    show: (key: string, content: Parameters<StateContext["show"]>[1]) => ctx.show?.(key, content),
     log: (message: string, data?: Record<string, unknown>) => ctx.log(message, data),
     "files.read": (path: string) => ctx.files.read(path),
     "files.write": (path: string, content: string) => ctx.files.write(path, content),
     "files.exists": (path: string) => ctx.files.exists(path),
     "files.remove": (path: string) => ctx.files.remove(path),
+    "files.removeFolder": (path: string) => ctx.files.removeFolder(path),
     "shared.read": (path: string) => ctx.shared.read(path),
     "shared.write": (path: string, content: string, options?: { version?: string }) =>
       ctx.shared.write(path, content, options),
-    spawn: (key: string, request: Parameters<StateContext["spawn"]>[1]) => ctx.spawn(key, request),
-    job: (key: string, request: Parameters<StateContext["job"]>[1]) => ctx.job(key, request),
+    spawn: (key: string, request: Parameters<StateContext["spawn"]>[1]) => {
+      if (!ctx.spawn) throw new Error("an exit spawns nothing");
+      return ctx.spawn(key, request);
+    },
+    job: (key: string, request: Parameters<StateContext["job"]>[1]) => {
+      if (!ctx.job) throw new Error("an exit requests no job");
+      return ctx.job(key, request);
+    },
     form: (id: string, overrides?: Parameters<StateContext["form"]>[1]) => {
+      if (!ctx.form) throw new Error("an exit opens no form");
       ctx.form(id, overrides);
     },
     action: (name: string, options?: Parameters<StateContext["action"]>[1]) => {
+      if (!ctx.action) throw new Error("an exit offers no action");
       ctx.action(name, options);
+    },
+    onExit: (key: string, kind: string, params?: Record<string, unknown>) => {
+      if (!ctx.onExit) throw new Error("an exit records no cleanup");
+      ctx.onExit(key, kind, params);
     },
   };
   return {
@@ -160,17 +171,6 @@ function hostOf(ctx: StateContext) {
           return { error: errorData(error) };
         }
       },
-      /** The shim's abort: called (not awaited) once the engine's signal aborts. */
-      setAbort(abort: FunctionStub<() => Promise<void>>) {
-        const held = (abort as unknown as { dup?(): typeof abort }).dup?.() ?? abort;
-        const fire = () => {
-          held()
-            .catch(() => {})
-            .finally(() => dispose(held));
-        };
-        if (ctx.signal.aborted) fire();
-        else ctx.signal.addEventListener("abort", fire, { once: true });
-      },
     },
   };
 }
@@ -189,7 +189,7 @@ function errorData(error: unknown): Record<string, unknown> {
   return data;
 }
 
-function describeContext(ctx: StateContext) {
+function describeContext(ctx: ExitContext) {
   const forms = (ctx as { [FORMS_OF_VISIT]?: () => VisitFormsData })[FORMS_OF_VISIT]?.();
   return {
     state: ctx.state,
@@ -206,22 +206,29 @@ function moduleOf(entry: Entrypoint, description: Description): ProcessModule {
     d && Array.isArray(d.watch) && d.watch.every((w) => typeof w === "string" && isWatch(w))
       ? { watch: d.watch, kind: d.kind, evaluate: (input) => entry.evaluate(name, input) }
       : invalidTrigger(name);
+  const call = async (
+    kind: "handler" | "exit" | "cleanup",
+    layer: string,
+    key: string,
+    ctx: ExitContext,
+    params?: Record<string, unknown>,
+  ) => {
+    const { apply, host } = hostOf(ctx);
+    const result = await entry.run(kind, layer, key, describeContext(ctx), host, params);
+    apply(result.vars);
+  };
   const handler =
     (layer: string, key: string): StateHandler =>
-    async (ctx) => {
-      const { apply, host } = hostOf(ctx);
-      const result = await entry.run("handler", layer, key, describeContext(ctx), host);
-      apply(result.vars);
-      const cleanup = result.cleanup;
-      if (!cleanup) return;
-      return async () => {
-        try {
-          apply(await cleanup());
-        } finally {
-          dispose(cleanup);
-        }
-      };
-    };
+    (ctx) =>
+      call("handler", layer, key, ctx);
+  const exit =
+    (key: string): ExitHandler =>
+    (ctx) =>
+      call("exit", "", key, ctx);
+  const cleanup =
+    (kind: string): CleanupHandler =>
+    (params, ctx) =>
+      call("cleanup", "", kind, ctx, params);
   return {
     triggers: Object.fromEntries(
       Object.entries(description.triggers).map(([k, d]) => [k, trigger(k, d)]),
@@ -232,6 +239,8 @@ function moduleOf(entry: Entrypoint, description: Description): ProcessModule {
         Object.fromEntries(keys.map((k) => [k, handler(layer, k)])),
       ]),
     ),
+    exits: Object.fromEntries((description.exits ?? []).map((k) => [k, exit(k)])),
+    cleanups: Object.fromEntries((description.cleanups ?? []).map((k) => [k, cleanup(k)])),
     // Scripted stand-ins are data for the agent adapter, run inside the loaded worker later.
     scripted: {},
   };
@@ -292,6 +301,9 @@ export const SHIM =
   `
 const triggers = mod.triggers ?? {};
 const handlers = mod.handlers ?? {};
+const exits = mod.exits ?? {};
+const cleanups = mod.cleanups ?? {};
+const functionsOf = (o) => Object.keys(o).filter((k) => typeof o[k] === "function");
 // The engine's evaluator of declared triggers, generated from its own source.
 ${triggerRuntimeSource()}
 // What changed in the variables since the last call: top-level keys set or deleted.
@@ -334,9 +346,11 @@ export default class extends WorkerEntrypoint {
       handlers: Object.fromEntries(
         Object.entries(handlers).map(([layer, h]) => [
           layer,
-          Object.keys(h).filter((k) => typeof h[k] === "function"),
+          functionsOf(h),
         ]),
       ),
+      exits: functionsOf(exits),
+      cleanups: functionsOf(cleanups),
     };
   }
 
@@ -346,10 +360,9 @@ export default class extends WorkerEntrypoint {
     return evaluateTrigger(t, input);
   }
 
-  async run(kind, layer, key, d, hostParam) {
+  async run(kind, layer, key, d, hostParam, params) {
     // Parameters are disposed when this call returns: keep what code may still call later.
-    const host = { call: hostParam.call.dup(), setAbort: hostParam.setAbort.dup() };
-    const aborted = new AbortController();
+    const host = { call: hostParam.call.dup() };
     const vars = d.variables;
     const diff = differ(vars);
     const pending = new Set();
@@ -377,7 +390,6 @@ export default class extends WorkerEntrypoint {
       released = true;
       flush().finally(() => {
           host.call[Symbol.dispose]();
-          host.setAbort[Symbol.dispose]();
         });
     };
     const started = Date.now();
@@ -387,12 +399,12 @@ export default class extends WorkerEntrypoint {
       visit: d.visit,
       item: d.item,
       variables: vars,
-      signal: aborted.signal,
       files: {
         read: (p) => send("files.read", p),
         write: (p, c) => send("files.write", p, c),
         exists: (p) => send("files.exists", p),
         remove: (p) => send("files.remove", p),
+        removeFolder: (p) => send("files.removeFolder", p),
       },
       shared: {
         read: (p) => send("shared.read", p),
@@ -435,30 +447,45 @@ export default class extends WorkerEntrypoint {
         if (!a || (!a.run && a.label !== label)) forms.actions[key] = { label };
         return structuredClone(forms.actions[key]);
       },
+      onExit: (k, c, p) => fire("onExit", k, c, p),
       now: () => d.now + (Date.now() - started),
     };
-    track(host.setAbort(() => aborted.abort()));
-
-    const fn = handlers[layer]?.[key];
-    if (typeof fn !== "function") throw new Error("no handler " + layer + "/" + key);
-    const r = await fn(ctx);
-    await flush();
-    if (typeof r !== "function") {
-      aborted.signal.addEventListener("abort", release, { once: true });
-      return { vars: diff() };
-    }
-    return {
-      vars: diff(),
-      cleanup: async () => {
-        try {
-          await r();
-          await flush();
-          return diff();
-        } finally {
-          release();
-        }
-      },
+    // An exit's context: no spawn, ask, action or onExit. Its time is the engine's at the call
+    // (an exit runs once and short; the engine's clock is what a reload sees too).
+    const exitCtx = {
+      state: ctx.state,
+      visit: ctx.visit,
+      item: ctx.item,
+      variables: vars,
+      files: ctx.files,
+      shared: ctx.shared,
+      log: ctx.log,
+      now: () => d.now,
     };
+    try {
+      if (kind === "exit") {
+        const fn = exits[key];
+        if (typeof fn !== "function") throw new Error("no exit handler " + key);
+        await fn(exitCtx);
+      } else if (kind === "cleanup") {
+        const fn = cleanups[key];
+        if (typeof fn !== "function") throw new Error("no cleanup kind " + key);
+        await fn(params ?? {}, exitCtx);
+      } else {
+        const fn = handlers[layer]?.[key];
+        if (typeof fn !== "function") throw new Error("no handler " + layer + "/" + key);
+        const r = await fn(ctx);
+        if (typeof r === "function") {
+          throw new Error(
+            "it returned a function: a handler returns nothing, and records what its state's exit undoes with ctx.onExit",
+          );
+        }
+      }
+      await flush();
+      return { vars: diff() };
+    } finally {
+      release();
+    }
   }
 }
 `;

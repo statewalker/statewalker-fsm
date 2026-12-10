@@ -38,6 +38,21 @@ export type * from "./context.ts";
 export * from "./engine.ts";
 export type * from "./events.ts";
 export {
+  BUILT_IN_CLEANUPS,
+  type CleanupRecord,
+  copyCleanup,
+  copyTransition,
+  keptCleanups,
+  MAX_CLEANUP_ATTEMPTS,
+  pathOf,
+  putCleanup,
+  readCleanup,
+  readCleanups,
+  readTransition,
+  storedCleanups,
+  type TransitionRecord,
+} from "./exit-records.ts";
+export {
   answerProblem,
   answerRecord,
   closeRecord,

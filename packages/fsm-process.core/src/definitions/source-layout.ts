@@ -2,7 +2,7 @@
 //
 //   <Name>/process.json         the manifest
 //   <Name>/process.fsm.json     the chart
-//   <Name>/triggers/ handlers/ scripted/ lib/    code (and the data files code imports)
+//   <Name>/triggers/ handlers/ exits/ cleanups/ scripted/ lib/    code (and the data files code imports)
 //   <Name>/prompts/             prompts (Markdown)
 //   <Name>/surfaces/<State>.json  hand-written surfaces
 //
@@ -15,6 +15,8 @@ export const SOURCE_FILES = { manifest: "process.json", chart: "process.fsm.json
 export const SOURCE_FOLDERS = {
   triggers: "triggers/",
   handlers: "handlers/",
+  exits: "exits/",
+  cleanups: "cleanups/",
   scripted: "scripted/",
   lib: "lib/",
   prompts: "prompts/",
@@ -24,7 +26,14 @@ export const SOURCE_FOLDERS = {
 export type SourceFolder = keyof typeof SOURCE_FOLDERS;
 
 /** The folders of process code (and the data files code imports). */
-export const CODE_FOLDERS: SourceFolder[] = ["triggers", "handlers", "scripted", "lib"];
+export const CODE_FOLDERS: SourceFolder[] = [
+  "triggers",
+  "handlers",
+  "exits",
+  "cleanups",
+  "scripted",
+  "lib",
+];
 
 const DEFINITION_FILES: string[] = Object.values(SOURCE_FILES);
 const SURFACE = /^surfaces\/([^/]+)\.json$/;

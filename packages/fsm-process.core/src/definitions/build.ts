@@ -29,12 +29,15 @@ export const ENTRY_FILE = "__entry__.ts";
 
 /**
  * The generated entry of a process's module: `triggers` (every export of `triggers/`),
- * `handlers` by layer (`handlers/<layer>/`) and `scripted` stand-ins (`scripted/`).
+ * `handlers` by layer (`handlers/<layer>/`), the states' exit handlers (`exits/`), the process's
+ * cleanup kinds (`cleanups/`) and `scripted` stand-ins (`scripted/`).
  */
 export function generateEntry(sources: Record<string, string>): string {
   const lines: string[] = [];
   const triggers: string[] = [];
   const scripted: string[] = [];
+  const exits: string[] = [];
+  const cleanups: string[] = [];
   const layers = new Map<string, string[]>();
   Object.keys(sources)
     .sort()
@@ -43,6 +46,8 @@ export function generateEntry(sources: Record<string, string>): string {
       const folder = folderOf(path);
       if (folder === "triggers") triggers.push(id);
       else if (folder === "scripted") scripted.push(id);
+      else if (folder === "exits") exits.push(id);
+      else if (folder === "cleanups") cleanups.push(id);
       else if (folder === "handlers") {
         const layer = path.split("/")[1];
         layers.set(layer, [...(layers.get(layer) ?? []), id]);
@@ -56,6 +61,8 @@ export function generateEntry(sources: Record<string, string>): string {
       .map(([layer, ids]) => `${JSON.stringify(layer)}: ${spread(ids)}`)
       .join(", ")} };`,
   );
+  lines.push(`export const exits = ${spread(exits)};`);
+  lines.push(`export const cleanups = ${spread(cleanups)};`);
   lines.push(`export const scripted = ${spread(scripted)};`);
   return `${lines.join("\n")}\n`;
 }

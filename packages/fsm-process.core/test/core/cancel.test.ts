@@ -1,5 +1,5 @@
 // Ending runs: Cancel (graceful: the chart may handle `cancel`, otherwise children first, then the
-// active states exit innermost first), Terminate (at once, no exits), the grace period, and a
+// active states exit innermost first), Terminate (unwinds, its exits run), the grace period, and a
 // spawning state's exit cancelling its unfinished children.
 import { describe, expect, it } from "vitest";
 import {
@@ -13,12 +13,10 @@ import { engineFor, library, until, user } from "../helpers.ts";
 const MIN = 60_000;
 const everyone: AccessPolicy = { can: () => true, hasRole: () => false };
 
-/** Handlers that log their state's exit (their cleanup). */
+/** Exit handlers (`exits/`) that log their state's exit. */
 const exitLogger = (states: string[]) =>
   states
-    .map((s) =>
-      [`export function ${s}(ctx: any) {`, `  return () => ctx.log("exit ${s}");`, `}`].join("\n"),
-    )
+    .map((s) => [`export function ${s}(ctx: any) {`, `  ctx.log("exit ${s}");`, `}`].join("\n"))
     .join("\n");
 
 /**
@@ -61,12 +59,11 @@ function workLibrary(options: { handled?: boolean; stuck?: boolean } = {}) {
         : []),
     ],
     {
-      "handlers/main/exits.ts": [
-        exitLogger(["Outer"]),
+      "exits/exits.ts": `${exitLogger(["Outer", "Work"])}\n`,
+      "handlers/main/work.ts": [
         // Work opens its form; nothing waits for its answer.
         `export function Work(ctx: any) {`,
         `  ctx.form("ok");`,
-        `  return () => ctx.log("exit Work");`,
         `}`,
         ``,
       ].join("\n"),
@@ -161,7 +158,7 @@ describe("cancel", () => {
 });
 
 describe("terminate", () => {
-  it("ends every instance at once, without exits", async () => {
+  it("unwinds every instance like a finally: exits run innermost first, then it ends", async () => {
     const { engine, hash, clock } = await engineFor(workLibrary());
     const logs = logsOf(engine);
     const run = await engine.start({ process: hash, actor: user });
@@ -171,7 +168,7 @@ describe("terminate", () => {
       event: "terminate",
     });
     await new Promise((r) => setTimeout(r, 5));
-    expect(logs.filter((l) => l.startsWith("exit"))).toEqual([]);
+    expect(logs.filter((l) => l.startsWith("exit"))).toEqual(["exit Work", "exit Outer"]);
     expect(run.snapshot()[0]).toMatchObject({ status: "terminated", machine: { path: [] } });
     expect(clock.alarm).toBeUndefined();
   });
@@ -212,10 +209,10 @@ function fanLibrary(options: { childHandles?: boolean; concurrency?: number } = 
       `export async function Spread(ctx: any) {`,
       `  ctx.spawn("a", { process: "Child", item: "a" });`,
       `  ctx.spawn("b", { process: "Child", item: "b" });`,
-      `  return () => ctx.log("exit Spread");`,
       `}`,
       ``,
     ].join("\n"),
+    "Fan/exits/spread.ts": `${exitLogger(["Spread"])}\n`,
     "Fan/triggers/spread.ts": [
       `export const Spread = { watch: [], observe: () => undefined };`,
       `export const After = { watch: [], observe: () => "done" };`,
@@ -241,7 +238,7 @@ function fanLibrary(options: { childHandles?: boolean; concurrency?: number } = 
         },
       ],
     }),
-    "Child/handlers/main/wait.ts": exitLogger(["Wait"]),
+    "Child/exits/wait.ts": `${exitLogger(["Wait"])}\n`,
     "Child/triggers/wait.ts": `export const Wait = { watch: [], observe: () => undefined };\n`,
   };
 }
@@ -321,8 +318,8 @@ describe("children", () => {
   });
 });
 
-describe("cleanups", () => {
-  it("a cleanup returned after its state exited may still write", async () => {
+describe("exit handlers", () => {
+  it("write after their state exited, while its handler still works", async () => {
     const files = library(
       [
         {
@@ -338,11 +335,11 @@ describe("cleanups", () => {
       {
         "handlers/main/work.ts": [
           `export async function Work(ctx: any) {`,
-          `  await new Promise((r) => ctx.signal.addEventListener("abort", r));`,
-          `  return () => ctx.files.write("cleaned.txt", "yes");`,
+          `  await new Promise(() => {});`,
           `}`,
           ``,
         ].join("\n"),
+        "exits/work.ts": `export function Work(ctx: any) {\n  return ctx.files.write("cleaned.txt", "yes");\n}\n`,
         "triggers/work.ts": `export const Work = { watch: [], observe: () => undefined };\n`,
       },
     );
@@ -361,7 +358,7 @@ describe("cleanups", () => {
 
 describe("a resumed run", () => {
   it("goes on with a cancel it had not finished", async () => {
-    // Work's cleanup hangs the first time only: the first engine never finishes the cancel.
+    // Work's exit handler hangs the first time only: the first engine never finishes the cancel.
     const files = library(
       [
         {
@@ -375,14 +372,12 @@ describe("a resumed run", () => {
         ["Work", "done", ""],
       ],
       {
-        "handlers/main/work.ts": [
-          `export function Work(ctx: any) {`,
-          `  return async () => {`,
-          `    const g = globalThis as any;`,
-          `    g.__workExits = (g.__workExits ?? 0) + 1;`,
-          `    if (g.__workExits === 1) await new Promise(() => {});`,
-          `    ctx.log("exit Work");`,
-          `  };`,
+        "exits/work.ts": [
+          `export async function Work(ctx: any) {`,
+          `  const g = globalThis as any;`,
+          `  g.__workExits = (g.__workExits ?? 0) + 1;`,
+          `  if (g.__workExits === 1) await new Promise(() => {});`,
+          `  ctx.log("exit Work");`,
           `}`,
           ``,
         ].join("\n"),

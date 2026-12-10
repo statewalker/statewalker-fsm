@@ -40,6 +40,8 @@ export type StateFiles = {
   write(path: string, content: string): Promise<void>;
   exists(path: string): Promise<boolean>;
   remove(path: string): Promise<boolean>;
+  /** Removes a folder and everything in it, file by file; nothing when there is no such folder. */
+  removeFolder(path: string): Promise<void>;
 };
 
 /** How a child instance ended: the outcome of the job that spawned it. */
@@ -89,8 +91,6 @@ export type StateContext = {
   readonly item: unknown;
   /** The run's shared data. */
   readonly shared: SharedData;
-  /** Aborted when the state exits. */
-  readonly signal: AbortSignal;
   /**
    * Spawns a child instance of a process this one declares (`spawns`), as a recorded job under
    * `key` (statewalker-root#696): the child is created once per key and request, however often
@@ -126,10 +126,45 @@ export type StateContext = {
    * the same key supersedes the job; the exit of the visit cancels it while it is pending.
    */
   job(key: string, request: JobRequest): JobView;
+  /**
+   * Records a cleanup that runs when this visit's state exits, even after the run was unloaded and
+   * reloaded (statewalker-root#695): `kind` is a built-in (`removeFolder` and `removeFile`, with
+   * `params.path` in the instance's files) or one of the process's `cleanups/` exports, given
+   * `params`. Cleanups run newest first, after the state's exit handler (`exits/`); each runs
+   * once. Recording the same `key` again replaces the cleanup, so a handler that runs again (a
+   * resumed run) records it once. Record a cleanup before making what it removes.
+   */
+  onExit(key: string, kind: string, params?: Record<string, unknown>): void;
   log(message: string, data?: Record<string, unknown>): void;
   /** The time, from the engine's clock. */
   now(): number;
 };
+
+/**
+ * What a state's exit handler (`exits/`) and a process's cleanup kind (`cleanups/`) are given:
+ * the visit that exits and its data, to unwind. It may write the instance's files, the variables
+ * and the shared data; it asks, offers and spawns nothing.
+ */
+export type ExitContext = Pick<
+  StateContext,
+  "state" | "visit" | "files" | "variables" | "item" | "shared" | "log" | "now"
+>;
+
+/**
+ * A state's exit handler: an export of `exits/` named after its state. It runs when the state
+ * exits, before the cleanups its visit recorded, and again when a run reloaded during that exit
+ * resumes it: it makes the data so, idempotently.
+ */
+export type ExitHandler = (ctx: ExitContext) => void | Promise<void>;
+
+/**
+ * A cleanup kind of a process: an export of `cleanups/` named after its kind. It runs each
+ * cleanup recorded with that kind, given its `params`; a run reloaded during it runs it again.
+ */
+export type CleanupHandler = (
+  params: Record<string, unknown>,
+  ctx: ExitContext,
+) => void | Promise<void>;
 
 /**
  * A block of content a state shows: Markdown; progress (a value from 0 to 1, absent when not
@@ -226,14 +261,8 @@ export type AskOverrides = {
   display?: ShowContent;
 };
 
-/** A cleanup a state handler returns: it runs when the state exits. */
-export type Cleanup = () => void | Promise<void>;
-
 /**
- * A state handler: starts when its state is entered, stops when it exits (its signal aborts and
- * its returned cleanup runs).
+ * A state handler: runs when its state is entered, and again when a resumed run restarts its
+ * visit. It returns nothing: what must be undone on exit is recorded with `ctx.onExit`.
  */
-export type StateHandler = (
-  ctx: StateContext,
-  // biome-ignore lint/suspicious/noConfusingVoidType: a handler may return nothing or a cleanup
-) => void | Cleanup | Promise<void | Cleanup>;
+export type StateHandler = (ctx: StateContext) => void | Promise<void>;
