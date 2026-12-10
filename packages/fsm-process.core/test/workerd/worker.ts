@@ -206,6 +206,18 @@ async function sqlStoreTest(state: DurableObjectStateLike, name: string): Promis
       if (!refused) throw new Error("a newer layout must be refused");
       return;
     }
+    case "copies into an ancestor or of the root are refused, changing nothing": {
+      const store = sqlRunStore(state.storage);
+      await store.files.write("/a/b/x.txt", [text.encode("x")]);
+      await store.files.write("/a/y.txt", [text.encode("y")]);
+      if (await store.files.copy("/a/b", "/a")) throw new Error("copied into an ancestor");
+      if (await store.files.copy("/", "/z")) throw new Error("copied the root");
+      if (await store.files.copy("/a/y.txt", "/a/b")) throw new Error("copied a file onto a dir");
+      if ((await readText(store, "/a/b/x.txt")) !== "x") throw new Error("x changed");
+      if ((await readText(store, "/a/y.txt")) !== "y") throw new Error("y changed");
+      if (await store.files.exists("/z")) throw new Error("/z exists");
+      return;
+    }
     default:
       throw new Error(`no sql store test "${name}"`);
   }

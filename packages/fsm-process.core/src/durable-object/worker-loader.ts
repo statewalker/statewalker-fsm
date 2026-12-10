@@ -388,14 +388,20 @@ export default class extends WorkerEntrypoint {
     const flush = async () => {
       while (pending.size) await Promise.allSettled([...pending]);
     };
-    const send = (name, ...args) =>
-      track(
-        host.call(diff(), name, ...args).then((r) => {
-          if (!r.error) return r.value;
-          const { name: errorName, message, ...props } = r.error;
-          throw Object.assign(new Error(message), { name: errorName }, props);
-        }),
-      );
+    const call = (name, ...args) =>
+      host.call(diff(), name, ...args).then((r) => {
+        if (!r.error) return r.value;
+        const { name: errorName, message, ...props } = r.error;
+        throw Object.assign(new Error(message), { name: errorName }, props);
+      });
+    const send = (name, ...args) => track(call(name, ...args));
+    // Calls that may wait long (a child's end): results do not wait for them, the stubs do.
+    const lingering = new Set();
+    const linger = (p) => {
+      lingering.add(p);
+      p.catch(() => {}).finally(() => lingering.delete(p));
+      return p;
+    };
     const fire = (name, ...args) => {
       send(name, ...args);
     };
@@ -403,10 +409,12 @@ export default class extends WorkerEntrypoint {
     const release = () => {
       if (released) return;
       released = true;
-      flush().finally(() => {
-        host.call[Symbol.dispose]();
-        host.setAbort[Symbol.dispose]();
-      });
+      flush()
+        .then(() => Promise.allSettled([...lingering]))
+        .finally(() => {
+          host.call[Symbol.dispose]();
+          host.setAbort[Symbol.dispose]();
+        });
     };
     const started = Date.now();
     const ctx = {
@@ -430,7 +438,16 @@ export default class extends WorkerEntrypoint {
       log: (m, data) => fire("log", m, data),
       async spawn(process, parameters, item) {
         const c = await send("spawn", process, parameters, item);
-        return { instance: c.instance, process: c.process, finished: send("childFinished", c.instance) };
+        let finished;
+        return {
+          instance: c.instance,
+          process: c.process,
+          // Asked for only when read, and never waited for by a result.
+          get finished() {
+            finished ??= linger(call("childFinished", c.instance));
+            return finished;
+          },
+        };
       },
       ask: (id, o) => send("ask", id, o),
       action: (n, o) => send("action", n, o),

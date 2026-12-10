@@ -185,8 +185,11 @@ async function failures(history: Awaited<ReturnType<typeof setup>>["history"], i
   );
 }
 
-/** `Early` spawns a slow `Late` child and ends without waiting for it. */
-function earlyLibrary() {
+/**
+ * `Early` spawns a slow `Late` child and ends without waiting for it: its trigger proposes
+ * `done`, or with `returns` returns it.
+ */
+function earlyLibrary(options: { returns?: boolean } = {}) {
   return {
     "Early/process.json": file({ name: "Early", version: 1, description: "End early." }),
     "Early/process.fsm.json": file({
@@ -207,7 +210,9 @@ function earlyLibrary() {
         },
       ],
     }),
-    "Early/triggers/go.ts": `export async function Go(ctx: any) {\n  await ctx.spawn("Late");\n  ctx.propose("done");\n}\n`,
+    "Early/triggers/go.ts": options.returns
+      ? `export async function Go(ctx: any) {\n  await ctx.spawn("Late");\n  return "done";\n}\n`
+      : `export async function Go(ctx: any) {\n  await ctx.spawn("Late");\n  ctx.propose("done");\n}\n`,
     "Late/process.json": file({ name: "Late", version: 1, description: "End late." }),
     "Late/process.fsm.json": file({
       key: "Late",
@@ -425,6 +430,37 @@ export const spawnScenarios: Scenario[] = [
         entries.filter((e) => e.type === "start").length === 1,
         "root.3 started once, after its turn came",
       );
+    },
+  },
+  {
+    name: "spawn: a trigger that spawns a child and returns its event does not wait for the child",
+    async run(host) {
+      const s = await setup(host, earlyLibrary({ returns: true }));
+      const commits: string[] = [];
+      s.engine.bus.on("run.committed", (c) => {
+        commits.push(c.stamp);
+      });
+      const run = await s.engine.start({
+        process: s.hashes.get("Early") as string,
+        actor: user,
+        runId: "r1",
+      });
+      const end = await Promise.race([
+        run.finished,
+        new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 5_000)),
+      ]);
+      check(end?.status === "completed", `the root completes without waiting: ${json(end)}`);
+      // The cancelled child's end is written and committed before the scenario ends.
+      let last = "";
+      for (let i = 0; i < 400; i++) {
+        const logged = await readEntries(s.history, "r1", "root.1");
+        if (logged[logged.length - 1]?.type === "end") {
+          for await (const e of s.history.entries("r1", "root.1")) last = e.stamp;
+          if (commits[commits.length - 1] === last) break;
+        }
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      check(commits[commits.length - 1] === last, "the last commit covers the cancelled child");
     },
   },
   {

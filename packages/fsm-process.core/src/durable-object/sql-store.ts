@@ -156,6 +156,21 @@ export function sqlRunStore(
     return found.length > 0;
   };
 
+  /** Whether `path` lies below `dir`. */
+  const within = (path: string, dir: string) => path.startsWith(`${dir}/`);
+
+  /** Whether a file stands where one of `path`'s ancestors would be. */
+  const fileAbove = (path: string): boolean => {
+    for (let dir = parentOf(path); dir !== "/"; dir = parentOf(dir)) {
+      const found = entry(dir);
+      if (found) return found.fid !== null;
+    }
+    return false;
+  };
+
+  const hasChildren = (dir: string) =>
+    rows("SELECT 1 FROM fs_entries WHERE parent = ? LIMIT 1", dir).length > 0;
+
   const info = (e: Entry): SqlFileInfo =>
     e.fid === null
       ? { kind: "directory", name: nameOf(e.path), path: e.path }
@@ -335,15 +350,24 @@ export function sqlRunStore(
       const source = normalizePath(rawSource);
       const target = normalizePath(rawTarget);
       if (source === target) return entry(source) !== undefined;
-      if (target.startsWith(`${source}/`) || source.startsWith(`${target}/`) || source === "/") {
-        throw new Error(`cannot move "${source}" to "${target}": one contains the other`);
+      // As POSIX rename (webrun-files-mem): false, changing nothing, for the root, a move into
+      // its own subtree or onto an ancestor, a file onto a directory, a directory onto a file or
+      // onto a non-empty directory, and a target below a file.
+      if (source === "/" || target === "/" || within(target, source) || within(source, target)) {
+        return false;
       }
       return tx(() => {
         const moving = subtreeOf(source);
-        if (!moving.length) return false;
-        const now = Date.now();
-        drop(target);
-        ensureDirs(target, now);
+        if (!moving.length || fileAbove(target)) return false;
+        const isDir = moving[0].fid === null;
+        const existing = entry(target);
+        if (existing) {
+          const targetIsDir = existing.fid === null;
+          // A file replaces a file; a directory replaces only an empty directory.
+          if (targetIsDir !== isDir || (targetIsDir && hasChildren(target))) return false;
+          drop(target);
+        }
+        ensureDirs(target, Date.now());
         for (const e of moving) {
           const path = target + e.path.slice(source.length);
           sql.exec(
@@ -360,33 +384,47 @@ export function sqlRunStore(
     async copy(rawSource, rawTarget) {
       const source = normalizePath(rawSource);
       const target = normalizePath(rawTarget);
-      if (target === source || target.startsWith(`${source}/`)) {
-        throw new Error(`cannot copy "${source}" into itself`);
-      }
+      // False, changing nothing, for the root, a copy into its own subtree or onto an ancestor,
+      // a file onto a directory, a directory onto a file, and a target below a file. A directory
+      // copied onto a directory merges into it (files of the same name are replaced).
+      if (source === "/" || target === "/" || source === target) return false;
+      if (within(target, source) || within(source, target)) return false;
       return tx(() => {
         const copying = subtreeOf(source);
-        if (!copying.length) return false;
+        if (!copying.length || fileAbove(target)) return false;
+        const isDir = copying[0].fid === null;
+        const existing = entry(target);
+        if (existing && (existing.fid === null) !== isDir) return false;
         const now = Date.now();
-        drop(target);
         ensureDirs(target, now);
         for (const e of copying) {
           const path = target + e.path.slice(source.length);
-          let fid: number | null = null;
-          if (e.fid !== null) {
-            fid = nextFid();
+          const there = entry(path);
+          if (e.fid === null) {
+            if (there?.fid === null) continue;
+            if (there) drop(path);
             sql.exec(
-              "INSERT INTO fs_extents (fid, off, data) SELECT ?, off, data FROM fs_extents WHERE fid = ?",
-              fid,
-              e.fid,
+              "INSERT INTO fs_entries (path, parent, fid, size, mtime) VALUES (?, ?, NULL, NULL, ?)",
+              path,
+              parentOf(path),
+              now,
             );
+            continue;
           }
+          if (there) drop(path);
+          const fid = nextFid();
+          sql.exec(
+            "INSERT INTO fs_extents (fid, off, data) SELECT ?, off, data FROM fs_extents WHERE fid = ?",
+            fid,
+            e.fid,
+          );
           sql.exec(
             "INSERT INTO fs_entries (path, parent, fid, size, mtime) VALUES (?, ?, ?, ?, ?)",
             path,
             parentOf(path),
             fid,
             e.size,
-            fid === null ? now : e.mtime,
+            e.mtime,
           );
         }
         return true;

@@ -44,6 +44,7 @@ describe("sqlRunStore in workerd: its storage", () => {
     "a new store over the same object reads what an earlier one wrote",
     "content no file points at is swept when a store opens",
     "a store refuses a newer layout version",
+    "copies into an ancestor or of the root are refused, changing nothing",
   ]) {
     it(name, async () => {
       expectPassed(await workerd.call<Outcome>("/port", { suite: "sql store", test: name }));

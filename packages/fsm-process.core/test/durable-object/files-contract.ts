@@ -218,6 +218,37 @@ export const filesContract: ContractCase[] = [
     },
   },
   {
+    name: "move refuses, changing nothing, onto a directory, onto a file of another kind, below a file, or to the root",
+    async run({ files }) {
+      await put(files, "/v/file.txt", "f");
+      await put(files, "/v/d/z.txt", "z");
+      await files.mkdir("/v/empty");
+      await put(files, "/v/c/a.txt", "a");
+      const before = await listed(files, "/", { recursive: true });
+      check(!(await files.move("/v/file.txt", "/v/d")), "a file onto a non-empty directory");
+      check(!(await files.move("/v/file.txt", "/v/empty")), "a file onto an empty directory");
+      check(!(await files.move("/v/d", "/v/file.txt")), "a directory onto a file");
+      check(!(await files.move("/v/c", "/v/d")), "a directory onto a non-empty directory");
+      check(!(await files.move("/v/c/a.txt", "/v/file.txt/a.txt")), "a target below a file");
+      check(!(await files.move("/v/c", "/")), "the root as the target");
+      const after = await listed(files, "/", { recursive: true });
+      check(json(after) === json(before), `nothing changed: ${json(after)}`);
+    },
+  },
+  {
+    name: "copy of a directory onto a directory merges into it",
+    async run({ files }) {
+      await put(files, "/k/src/a.txt", "a");
+      await put(files, "/k/src/sub/b.txt", "b");
+      await put(files, "/k/dst/old.txt", "old");
+      await put(files, "/k/dst/a.txt", "was");
+      check(await files.copy("/k/src", "/k/dst"), "it copies");
+      check((await textOf(files, "/k/dst/old.txt")) === "old", "the target's own file stays");
+      check((await textOf(files, "/k/dst/a.txt")) === "a", "a file of the same name is replaced");
+      check((await textOf(files, "/k/dst/sub/b.txt")) === "b", "subfolders are copied");
+    },
+  },
+  {
     name: "copy copies a file or a directory",
     async run({ files }) {
       await put(files, "/c/a.txt", "a");
