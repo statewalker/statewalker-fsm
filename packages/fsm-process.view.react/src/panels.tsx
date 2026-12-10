@@ -19,10 +19,10 @@ const listOf = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 const text = (v: unknown) => (v === undefined || v === null ? "" : String(v));
 const time = (v: unknown) => (typeof v === "number" ? new Date(v).toLocaleString() : "");
 
-/** Runs an action of the panel's surface, on the version it shows. */
+/** Runs a navigation action of the panel's surface: without a base, as the contract says (the
+ * engine refreshes the projection under it). */
 function runAction(p: ComponentProps, name: string, context: Record<string, unknown> = {}) {
-  const base = p.client.version(p.surfaceId) ?? 0;
-  return p.client.run(p.surfaceId, { name, context: { base, ...context } as never });
+  return p.client.run(p.surfaceId, { name, context: context as never });
 }
 
 /** The processes the person may start, each with a Start button (action `choose`). */
@@ -206,10 +206,7 @@ export function RunView(p: ComponentProps) {
                 <figcaption>
                   {text(instance.process)} ({text(instance.instance)})
                 </figcaption>
-                <StateChart
-                  chart={chart as never}
-                  path={instance.path ?? []}
-                />
+                <StateChart chart={chart as never} path={instance.path ?? []} />
               </figure>
             ) : null;
           })}

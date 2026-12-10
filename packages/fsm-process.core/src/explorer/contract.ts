@@ -19,7 +19,12 @@ export const EXPLORER_COMPONENTS = {
   run: "RunView",
 } as const;
 
-/** The actions, by surface. */
+/**
+ * The actions, by surface. `choose`, `open` and `cancel` act on projections the engine refreshes
+ * whenever the engine moves: they carry no `base` (any refresh after it would refuse them
+ * `stale`). Only `start`, a submit on drafts the person filled, carries the version it was
+ * filled on.
+ */
 export const EXPLORER_ACTIONS = {
   /** On `library`, input {@link ChooseInput}: opens the process's Start form. */
   choose: "choose",
