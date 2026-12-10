@@ -289,7 +289,10 @@ export class FsmDirectory {
 /** A run's object: the test host's class, forwarding to RunObject. */
 export class FsmRun {
   run!: RunObject;
-  constructor(ctx: DurableObjectStateLike, env: Env) {
+  constructor(
+    private readonly ctx: DurableObjectStateLike,
+    private readonly env: Env,
+  ) {
     const inject = env.INJECT_FILE;
     if (!inject) {
       this.run = this.create(ctx, env);
@@ -322,6 +325,12 @@ export class FsmRun {
     });
   }
   fetch(request: Request) {
+    const url = new URL(request.url);
+    if (url.pathname.endsWith("/rehydrate")) {
+      // What CellB's hibernation does (statewalker-fsm#114): a new object over the same state.
+      this.run = this.create(this.ctx, this.env);
+      return this.run.fetch(new Request(url.href.replace(/rehydrate$/, "status")));
+    }
     return this.run.fetch(request);
   }
   alarm() {

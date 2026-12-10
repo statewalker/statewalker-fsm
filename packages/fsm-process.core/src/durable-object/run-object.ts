@@ -180,7 +180,9 @@ export class RunObject {
   /** Advances the run under its lease: `begin` starts or resumes it. */
   private async advance(begin: () => Promise<RunHandle>): Promise<RunHandle> {
     const id = this.runId as string;
-    const lease = await durableObjectRunLock(this.ctx).acquire(id);
+    // Keyed by this object, not its state: a host that loads a new object over the same state
+    // (CellB's hibernation keeps `ctx`) takes the run over (statewalker-fsm#114).
+    const lease = await durableObjectRunLock(this).acquire(id);
     if (!lease) throw new Error(`run ${id} is already advanced in this object`);
     try {
       const handle = await begin();

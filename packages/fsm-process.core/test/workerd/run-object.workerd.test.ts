@@ -247,6 +247,14 @@ describe("run object in workerd", () => {
     await connection.close();
   });
 
+  it("a new object over the same state takes the run over (CellB's hibernation, statewalker-fsm#114)", async () => {
+    await workerd.call("/runs/k1/start", { process: "Doze" });
+    expect(await until(async () => (await statusOf("k1")) === "running")).toBe(true);
+    const status = await workerd.call<{ status: string }>("/runs/k1/rehydrate");
+    expect(status.status).toBe("running");
+    expect(await until(async () => (await statusOf("k1")) === "completed", 10_000)).toBe(true);
+  });
+
   it("a timer wakes an evicted run through the object's alarm", async () => {
     await workerd.call("/runs/t1/start", { process: "Nap" });
     await workerd.evict("RUN", "t1");
