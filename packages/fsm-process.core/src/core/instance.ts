@@ -6,6 +6,7 @@ import { FsmProcess, type FsmState, isStateTransitionEnabled, STATUS_LEAF } from
 import {
   type ChartEvent,
   type DataSpecs,
+  ENGINE_EVENTS,
   type ProcessState,
   parseDuration,
 } from "../definitions/index.ts";
@@ -59,13 +60,13 @@ export class RunChangeError extends Error {
 }
 
 /** The engine event a failed step check commits; a chart routes it like any event. */
-export const FAILED = "failed";
+export const FAILED = ENGINE_EVENTS.failed;
 
 /** The engine event a failed child sends to the state that spawned it. */
-export const CHILD_FAILED = "childFailed";
+export const CHILD_FAILED = ENGINE_EVENTS.childFailed;
 
 /** The event a cancel delivers; a chart may handle it (a compensation state). */
-export const CANCEL = "cancel";
+export const CANCEL = ENGINE_EVENTS.cancel;
 
 /** The event a terminated instance ends on. */
 export const TERMINATE = "terminate";

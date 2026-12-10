@@ -269,7 +269,9 @@ must be declared by the leaf or an ancestor and lead somewhere, and every declar
 `required: false`) must have changed during the visit. A handler or trigger that throws fails too.
 A failed check commits the engine event `failed` with facts `{ check, message, proposed? }`; the
 chart routes it like any event (`["*", "failed", "Failed"]`). An instance that ends on `failed`
-ends `failed`.
+ends `failed`. The engine's events (`failed`, `childFailed`, `timedOut`, `cancel`: `ENGINE_EVENTS`
+in `definitions`) need no declaration: the build declares them on the chart's root for
+fsm-validator, so routing them raises no `fsm/M2`.
 
 **State context** (`StateContext`, also `TriggerContext`): `state` (key, path, description,
 outcome, inputs, outputs, events), `visit`, `files` (the instance's own files), `variables`,

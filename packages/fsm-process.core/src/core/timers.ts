@@ -2,7 +2,7 @@
 // it (exiting that state drops it), and is armed on the host through the clock's one alarm, for
 // the earliest `fireAt` of every timer the engine holds (see engine.ts). A firing is an ordinary
 // event through the gate.
-import { type ProcessState, parseDuration } from "../definitions/index.ts";
+import { ENGINE_EVENTS, type ProcessState, parseDuration } from "../definitions/index.ts";
 
 /**
  * A pending timer. `id` is unique in its instance: `<state>/after/<duration>`, `<state>/at/<path>`,
@@ -13,7 +13,7 @@ import { type ProcessState, parseDuration } from "../definitions/index.ts";
 export type Timer = { id: string; armingState: string; fireAt: number; event: string };
 
 /** The event a leaf's timeout fires; unrouted, it is a failed step check. */
-export const TIMED_OUT = "timedOut";
+export const TIMED_OUT = ENGINE_EVENTS.timedOut;
 
 /** What firing a timer does, read from its id. */
 export type TimerKind = "after" | "at" | "timeout" | "ask" | "cancel";

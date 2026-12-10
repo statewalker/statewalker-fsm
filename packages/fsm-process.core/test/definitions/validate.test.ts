@@ -67,6 +67,31 @@ describe("validateLibrary", () => {
     expect(errorRules(files).some((r) => r.startsWith("fsm/"))).toBe(true);
   });
 
+  it("routes the engine's events (failed, childFailed, timedOut, cancel) without declaring them", () => {
+    let files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+      c.transitions.push(
+        ["Draft", "failed", "Fix"],
+        ["Draft", "timedOut", "Fix"],
+        ["Checking", "childFailed", "Fix"],
+        ["Checking", "cancel", ""],
+        ["Fix", "fixed", "Draft"],
+      );
+      c.states.push({
+        key: "Fix",
+        description: "Fix what went wrong.",
+        outcome: "The draft can be written again.",
+        events: { fixed: "Fixed." },
+      });
+    });
+    files = withFile(
+      files,
+      "Review/triggers/fix.ts",
+      `export async function* Fix() {\n  yield "fixed";\n}\n`,
+    );
+    const issues = validateLibrary(files).issues.filter((i) => i.rule.startsWith("fsm/"));
+    expect(issues).toEqual([]);
+  });
+
   it("P1: every leaf has a trigger", () => {
     const files = withFile(validLibrary(), "Check/triggers/run.ts", "export const x = 1;\n");
     expect(errorRules(files)).toContain("P1");
