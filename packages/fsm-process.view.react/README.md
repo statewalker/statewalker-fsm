@@ -57,6 +57,6 @@ an approval, an upload, a file preview, an action, and the graph view.
 ## shared-views from source
 
 `@statewalker/shared-views` and `@statewalker/shared-views-react` come from statewalker-shared's
-sources (the catalog in `pnpm-workspace.yaml`), read through tsconfig `paths` by the type checker
-and, like fsm-process.core itself, through the `source` export condition by the tests
-(`vitest.workspace-sources.ts` at the repository root).
+sources (the catalog in `pnpm-workspace.yaml`), read, like fsm-process.core itself, through the
+`source` export condition by the tests (`vitest.workspace-sources.ts` at the repository root) and
+the type checker (`customConditions` in `tsconfig.json`).

@@ -1,4 +1,4 @@
-import type { UserConfig } from "vitest/config";
+import type { ViteUserConfig } from "vitest/config";
 
 // Tests read this monorepo's own packages from their sources, through the `source` condition every
 // package's `exports` declares, so a fresh checkout runs `pnpm test` without building its
@@ -8,7 +8,7 @@ import type { UserConfig } from "vitest/config";
 const clientConditions = ["source", "module", "browser", "development|production"];
 const serverConditions = ["source", "module", "node", "development|production"];
 
-export const workspaceSources: UserConfig = {
+export const workspaceSources: ViteUserConfig = {
   resolve: { conditions: clientConditions },
   ssr: { resolve: { conditions: serverConditions } },
 };
