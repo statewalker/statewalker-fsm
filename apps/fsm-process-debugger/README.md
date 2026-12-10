@@ -20,8 +20,10 @@ panels). Not published.
   (read-only), they move the cursor. A definition opens without a run and starts paused or not.
 - **Reused, not copied**, from `apps/fsm-process-explorer`: the library file's codec
   (`src/library-file.ts`, its one owner), the buffered Worker source, the library's build script
-  and the static server. The address's hash (`#run=…` or `#process=…`, `&layout=tabs`) is read and
-  written only by `src/targets.ts`.
+  and the static server. The Worker's engine host set-up (OPFS, history, Web Lock leases, the
+  engine API's start and resume) is still a copy of the explorer's: one shared module is
+  statewalker/statewalker-fsm#172. The address's hash (`#run=…` or `#process=…`, `&layout=tabs`)
+  is read and written only by `src/targets.ts`.
 
 Samples: `Steps` (nested states, each moving on at once) and `Batch` (spawns 120 `Item`s: the run
 tree at scale, its items grouped per spawning state, and a grouped timeline).

@@ -77,16 +77,25 @@ function TargetSelect({
   );
 }
 
-/** A debugger connection to `target`, for as long as the calling component is mounted. */
-function useConnection(target: DebuggerTarget) {
+/**
+ * A debugger connection to `target` while the calling component is mounted: closed on unmount or
+ * on a new target, on the engine's side too (its watch ends, its session is detached).
+ */
+function useConnection(target: DebuggerTarget): ClientStub | undefined {
   const key = JSON.stringify(target);
+  const [client, setClient] = useState<ClientStub>();
   // biome-ignore lint/correctness/useExhaustiveDependencies: the target's identity is its key
-  const client = useMemo(() => {
+  useEffect(() => {
+    const connection = connectDebugger(worker, target);
     const c = new ClientStub(`debugger-${key}`);
-    c.connect(connectDebugger(worker, target));
-    return c;
+    c.connect(connection.port);
+    setClient(c);
+    return () => {
+      c.close();
+      connection.close();
+      setClient(undefined);
+    };
   }, [key]);
-  useEffect(() => () => client.close(), [client]);
   return client;
 }
 
@@ -154,7 +163,7 @@ const TAB_PANELS: Panel[] = [
 /** A panel in a tab of its own, over its own connection to the Debug session. */
 function AlonePanel({ target, panel }: { target: DebuggerTarget; panel: Panel }) {
   const client = useConnection(target);
-  return <DebuggerPanel client={client} panel={panel} />;
+  return client ? <DebuggerPanel key={client.clientId} client={client} panel={panel} /> : null;
 }
 
 /** Each panel in a tab of its own: what a workbench's tabs or docks do. */
@@ -192,6 +201,28 @@ function Debugger({
   open(t: DebuggerTarget): void;
 }) {
   const client = useConnection(target);
+  return client ? (
+    <DebuggerBody
+      key={client.clientId}
+      client={client}
+      target={target}
+      layout={layout}
+      open={open}
+    />
+  ) : null;
+}
+
+function DebuggerBody({
+  client,
+  target,
+  layout,
+  open,
+}: {
+  client: ClientStub;
+  target: DebuggerTarget;
+  layout: Layout;
+  open(t: DebuggerTarget): void;
+}) {
   const mirror = useDebuggerMirror(client);
   useClient(client);
   const session = (client.model("toolbar") as { context?: { session?: string } }).context?.session;

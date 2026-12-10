@@ -2,7 +2,8 @@
 // runs it): OPFS, the page-lifetime clock and one Web Lock per run; the sample library published
 // at start and the runs an earlier page load left running resumed. The page reaches the
 // explorer's surfaces (connectExplorer: the runs and the processes it lists as targets) and a
-// debugger per target (connectDebugger: the panels' surfaces).
+// debugger per target (connectDebugger: the panels' surfaces). The host set-up below repeats the
+// explorer's until one shared module replaces both (statewalker/statewalker-fsm#172).
 import {
   type Actor,
   createDebuggerViews,
