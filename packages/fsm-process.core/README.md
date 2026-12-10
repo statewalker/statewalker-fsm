@@ -35,13 +35,18 @@ by anyone, never advanced by another host. On Node, `leaseRunLock(store, { ttl }
 file per run, `<store>/locks/<run>.lease`:
 
 ```json
-{"version":1,"run":"r1","holder":"<uuid of the lock>","pid":123,"host":"<hostname>","acquiredAt":0,"expiresAt":0}
+{"version":1,"run":"r1","holder":"<uuid of the lock>","pid":123,"host":"<hostname>","ttl":30000,"acquiredAt":0,"expiresAt":0}
 ```
 
-It is created exclusively, renewed every `ttl / 3` (default ttl 30 s) by writing a temporary file
-and renaming it over the lease, and taken over by another host only after `expiresAt` (the expired
-file is renamed away first, so one host wins). A holder that finds its lease expired has lost it
-(`onLost`) and stops advancing the run.
+- Taken by writing the lease whole to a temporary file and linking it into place (`link` fails when
+  a lease exists, and no host ever reads a half-written one).
+- Renewed every `ttl / 3` (default ttl 30 s) by a temporary file renamed over the lease, only while
+  it is still ours and more than `ttl / 4` from its expiry; past that margin its holder has lost it
+  (`onLost`) and stops advancing the run.
+- Taken over by another host only after `expiresAt`: the expired file is renamed to a unique
+  tombstone first (one rename wins); if the renamed file is not the lease judged expired, it is
+  linked back and the takeover gives up. A file that is not a lease counts as held until `ttl`
+  after its last change.
 
 ## Modules
 

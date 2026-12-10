@@ -1,15 +1,19 @@
 // The run lock of a Node host: one lease file per run, renewed by its holder, taken over by
 // another host only after it expired.
 //
-//   <run store>/locks/<run>.lease   {"version":1,"run","holder","pid","host","acquiredAt","expiresAt"}
+//   <run store>/locks/<run>.lease
+//   {"version":1,"run","holder","pid","host","ttl","acquiredAt","expiresAt"}
 //
-// Taking: the file is created exclusively (`wx`); one host wins. Taking over an expired lease:
-// it is renamed to a unique tombstone first (one rename wins), then created again. Renewing:
-// only while the lease has not expired, by writing a temporary file and renaming it over the
-// lease, after checking it is still ours; a holder that finds its lease expired has lost it, and
-// must stop advancing the run.
+// Taking: the lease is written whole to a temporary file, then linked into place (`link` fails
+// when a lease exists, and nobody ever sees a half-written one). Taking over an expired lease:
+// it is renamed to a unique tombstone (one rename wins); if what was renamed is not the lease
+// judged expired (another host took it over in between), it is linked back and the takeover
+// gives up. Renewing: only while the lease is more than `ttl / 4` from its expiry and still
+// ours, by writing a temporary file and renaming it over the lease. A holder past that margin has
+// lost its lease and must stop advancing the run. A file that is not a lease (torn, foreign)
+// counts as held until `ttl` after it was last modified.
 import { randomUUID } from "node:crypto";
-import { link, mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import type { RunLease, RunLock } from "../core/index.ts";
@@ -24,6 +28,8 @@ export type LeaseRecord = {
   holder: string;
   pid: number;
   host: string;
+  /** How long the lease lasts without renewal, in ms. */
+  ttl: number;
   acquiredAt: number;
   expiresAt: number;
 };
@@ -43,19 +49,48 @@ export function abandonLease(lease: RunLease): void {
 
 const isCode = (error: unknown, code: string) => (error as { code?: string })?.code === code;
 
-async function readLease(path: string): Promise<LeaseRecord | undefined> {
+/** What a lease path holds: nothing, a lease, or a file that is not one (with its mtime). */
+type Found =
+  | { kind: "none" }
+  | { kind: "lease"; lease: LeaseRecord }
+  | { kind: "other"; text: string; modified: number };
+
+async function readFound(path: string): Promise<Found> {
+  let text: string;
   try {
-    return JSON.parse(await readFile(path, "utf8")) as LeaseRecord;
+    text = await readFile(path, "utf8");
   } catch (error) {
-    if (isCode(error, "ENOENT")) return undefined;
-    // A torn or foreign file: treat it as an expired lease of nobody.
-    return undefined;
+    if (isCode(error, "ENOENT")) return { kind: "none" };
+    throw error;
   }
+  try {
+    const lease = JSON.parse(text) as LeaseRecord;
+    if (typeof lease?.holder === "string" && typeof lease.expiresAt === "number") {
+      return { kind: "lease", lease };
+    }
+  } catch {
+    // not a lease
+  }
+  const modified = await stat(path).then(
+    (s) => s.mtimeMs,
+    () => 0,
+  );
+  return { kind: "other", text, modified };
 }
+
+const sameFound = (a: Found, b: Found) =>
+  a.kind === "lease" && b.kind === "lease"
+    ? a.lease.holder === b.lease.holder &&
+      a.lease.acquiredAt === b.lease.acquiredAt &&
+      a.lease.expiresAt === b.lease.expiresAt
+    : a.kind === "other" && b.kind === "other"
+      ? a.text === b.text
+      : false;
 
 /** The run lock over the lease files of `store` (a run store on the local disk). */
 export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions = {}): RunLock {
   const ttl = options.ttl ?? DEFAULT_TTL;
+  const margin = ttl / 4;
   const holder = randomUUID();
   const folder = join(store.rootDir, "locks");
   const fileOf = (run: string) => {
@@ -70,28 +105,35 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
     holder,
     pid: process.pid,
     host: hostname(),
+    ttl,
     acquiredAt,
     expiresAt: Date.now() + ttl,
   });
+  const expired = (found: Found) =>
+    found.kind === "lease"
+      ? found.lease.expiresAt <= Date.now()
+      : found.kind === "other"
+        ? found.modified + ttl <= Date.now()
+        : true;
 
-  /** Creates the lease file if there is none; false when another exists. */
+  /** Writes the lease whole, then links it into place; false when a lease is there. */
   const create = async (path: string, lease: LeaseRecord) => {
+    const temp = `${path}.${randomUUID()}.tmp`;
+    await writeFile(temp, JSON.stringify(lease));
     try {
-      const handle = await open(path, "wx");
-      try {
-        await handle.writeFile(JSON.stringify(lease));
-      } finally {
-        await handle.close();
-      }
+      await link(temp, path);
       return true;
     } catch (error) {
       if (isCode(error, "EEXIST")) return false;
       throw error;
+    } finally {
+      await unlink(temp).catch(() => {});
     }
   };
 
-  /** Moves an expired lease away; false when another host moved or renewed it first. */
-  const takeOver = async (path: string, expired: LeaseRecord | undefined) => {
+  /** Moves the expired `found` away; false when another host moved or replaced it first. */
+  const takeOver = async (path: string, found: Found) => {
+    if (found.kind === "none") return true;
     const tombstone = `${path}.${randomUUID()}.expired`;
     try {
       await rename(path, tombstone);
@@ -99,10 +141,9 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
       if (isCode(error, "ENOENT")) return true;
       throw error;
     }
-    const moved = await readLease(tombstone);
-    const same = moved?.holder === expired?.holder && moved?.expiresAt === expired?.expiresAt;
-    if (!same && moved && moved.expiresAt > Date.now()) {
-      // Renewed between our read and our rename: put it back, unless a new lease exists.
+    const moved = await readFound(tombstone);
+    if (!sameFound(moved, found)) {
+      // Not the lease judged expired: another host's, taken in between. Put it back.
       await link(tombstone, path).catch(() => {});
       await unlink(tombstone).catch(() => {});
       return false;
@@ -118,9 +159,9 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
       const now = Date.now();
       let current = record(run, now);
       if (!(await create(path, current))) {
-        const existing = await readLease(path);
-        if (existing && existing.expiresAt > Date.now()) return undefined;
-        if (!(await takeOver(path, existing))) return undefined;
+        const found = await readFound(path);
+        if (!expired(found)) return undefined;
+        if (!(await takeOver(path, found))) return undefined;
         current = record(run, now);
         if (!(await create(path, current))) return undefined;
       }
@@ -136,11 +177,17 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
       };
       const renew = async () => {
         if (!held) return;
-        // Past its expiry, another host may hold it now: renewing could overwrite theirs.
-        if (Date.now() >= current.expiresAt - Math.min(50, ttl / 10)) return lose();
+        // Near or past its expiry, another host may take it: renewing could overwrite theirs.
+        if (Date.now() >= current.expiresAt - margin) return lose();
         if (!writing) return;
-        const onDisk = await readLease(path);
-        if (onDisk?.holder !== holder || onDisk.acquiredAt !== current.acquiredAt) return lose();
+        const found = await readFound(path);
+        if (
+          found.kind !== "lease" ||
+          found.lease.holder !== holder ||
+          found.lease.acquiredAt !== current.acquiredAt
+        ) {
+          return lose();
+        }
         const next = { ...current, expiresAt: Date.now() + ttl };
         const temp = `${path}.${randomUUID()}.tmp`;
         await writeFile(temp, JSON.stringify(next));
@@ -170,8 +217,12 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
           held = false;
           clearInterval(timer);
           await renewing;
-          const onDisk = await readLease(path);
-          if (onDisk?.holder === holder && onDisk.acquiredAt === current.acquiredAt) {
+          const found = await readFound(path);
+          if (
+            found.kind === "lease" &&
+            found.lease.holder === holder &&
+            found.lease.acquiredAt === current.acquiredAt
+          ) {
             await unlink(path).catch(() => {});
           }
         },
