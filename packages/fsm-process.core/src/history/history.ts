@@ -231,7 +231,7 @@ type Recording = {
   unsaved: Set<string>;
   /** The last run commit (the run index entry names it). */
   commitId?: string;
-  /** Whether the run waited for an answer at its last checkpoint (the run index follows it). */
+  /** Whether the run waited for an answer when its run index entry was last written. */
   waiting: boolean;
   lastCommit: number;
   /** Serializes this run's commits. */
@@ -416,7 +416,6 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         .filter((s) => instances.has(s.instance))
         .map((s): SnapshotRecord => ({ ...s, stamp }));
       state.unsaved.clear();
-      state.waiting = waitingOf(live);
       record.stamp = stamp;
       const written = await writeCheckpoint(runStore.files, run, record, changed);
       for (const path of written) state.dirty.add(path);
@@ -441,6 +440,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           time: clock.now(),
         });
         state.commitId = id;
+        state.waiting = waitingOf(engine.snapshot(run) ?? []);
         await writeIndexEntry(runStore.files, indexEntryOf(state.record, id));
         await engine.bus.emit("run.committed", { run, commit: id, stamp });
       });
@@ -448,18 +448,29 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       return next;
     };
 
-    /**
-     * A working checkpoint of the instances changed since the last one, uncommitted: the next run
-     * commit takes it. With `index`, the run index entry is rewritten after it.
-     */
-    const checkpoint = (run: string, index = false) => {
+    /** A working checkpoint of the instances changed since the last one, uncommitted. */
+    const checkpoint = (run: string) => {
       const state = recording(run);
       const next = state.queue.then(async () => {
         if (!options.vcs || !state.record) return;
         await save(run, state, state.unsaved);
-        if (index) {
-          await writeIndexEntry(runStore.files, indexEntryOf(state.record, state.commitId ?? ""));
-        }
+      });
+      state.queue = next.catch(() => {});
+      return next;
+    };
+
+    /**
+     * The run index entry, rewritten when the run starts or stops waiting for an answer: the run
+     * as its last checkpoint wrote it, and its last run commit.
+     */
+    const reindex = (run: string) => {
+      const state = recording(run);
+      const next = state.queue.then(async () => {
+        if (!options.vcs || !state.record) return;
+        const waiting = waitingOf(engine.snapshot(run) ?? []);
+        if (waiting === state.waiting) return;
+        state.waiting = waiting;
+        await writeIndexEntry(runStore.files, indexEntryOf(state.record, state.commitId ?? ""));
       });
       state.queue = next.catch(() => {});
       return next;
@@ -590,9 +601,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         await commit(run, `shown ${data.state}/${data.key}`);
         return;
       }
-      // The run starts or stops waiting for someone: a checkpoint now, and the run index
-      // follows it (asks no longer commit).
-      if (waitingOf(engine.snapshot(run) ?? []) !== rec.waiting) await checkpoint(run, true);
+      // The run may start or stop waiting for someone: the run index follows (asks no longer
+      // commit; the log holds the request until the next checkpoint).
+      if (waitingOf(engine.snapshot(run) ?? []) !== rec.waiting) await reindex(run);
     });
     on("agent.call", async ({ run, instance, state, visit, record: call }) => {
       await record(run, { type: "agent", instance, state, visit, ...call });

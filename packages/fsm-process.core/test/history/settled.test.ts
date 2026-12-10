@@ -139,12 +139,13 @@ describe("history.settled", () => {
       (i) => i.record.type === "request" && i.record.request.status === "open",
     );
     expect(open).toHaveLength(1);
-    const entries = await allEntries(history, ["root"]);
+    // The checkpoint of its last leaf entry is written; the request after it is in the log.
+    const steps = (await allEntries(history, ["root"])).filter((e) => e.type === "step");
     let text = "";
     for await (const b of runStore.files.read(`${runFolder("r1")}/run.json`)) {
       text += decoder.decode(b);
     }
-    expect(JSON.parse(text).stamp).toBe(entries[entries.length - 1].stamp);
+    expect(JSON.parse(text).stamp).toBe(steps[steps.length - 1].stamp);
   });
 
   it("resolves for a paused run whose next proposal is held", async () => {
