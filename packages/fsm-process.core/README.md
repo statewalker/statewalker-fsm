@@ -164,7 +164,7 @@ stored bytes on their own and are not read.
 
 | Format | Owner | Functions |
 |---|---|---|
-| Run repository layout | `core/layout.ts` | `RUNS_ROOT`, `runFolder`, `runFilePath`, `runRelativePath`, `parseRunPath`, `RUN_RECORD`, `snapshotPath`, `instancesFolder`, `logFolder`, `chunkName`, `chunkStamp`, `chunkPath`, `chunkFile`, `dataFile`, `inputsFile`, `instanceFilePath`, `dataPath`, `dataFolder`, `inputsFolder`, `jobsFolder`, `jobFileName`, `jobKeyOfFile`, `jobPath`, `sharedPath`, `sharedFolder`, `RUN_INDEX`, `runIndexPath`, `runOfIndexFile`, `isRunId`, `isInstancePath` |
+| Run repository layout | `core/layout.ts` | `RUNS_ROOT`, `runFolder`, `runFilePath`, `runRelativePath`, `parseRunPath`, `RUN_RECORD`, `snapshotPath`, `instancesFolder`, `logFolder`, `chunkName`, `chunkStamp`, `chunkPath`, `chunkFile`, `dataFile`, `inputsFile`, `instanceFilePath`, `dataPath`, `dataFolder`, `inputsFolder`, `jobsFolder`, `jobFileName`, `jobKeyOfFile`, `jobPath`, `sharedPath`, `sharedFolder`, `RUN_INDEX`, `runIndexPath`, `runIndexFile`, `runOfIndexFile`, `isRunId`, `isInstancePath` |
 | Data keys | `definitions/data-keys.ts`, `definitions/trigger-api.ts` | what a trigger watches and reads (`var:`, `file:/`, `shared:/`, `form:`, `child:`, `state:`, `clock`, folder and kind patterns) and the one matching rule: `parseKey`, `kindOf`, `dataKey`, `folderPattern`, `isDataKey`, `isWatch`, `affects`, `covers`, `listCovered`, `KEY_RULES` |
 | Trigger declarations and the trigger helpers module | `definitions/trigger-api.ts` | `observe`, `subscribe`, `watchFolder`, `isTriggerDecl`, `evaluateTrigger`; `@statewalker/fsm-process.core/triggers` as the bundler serves it: `TRIGGERS_MODULE`, `triggersModuleSource`, `triggerRuntimeSource` |
 | Job records | `core/job-records.ts` | `instances/<instance>/jobs/<key>.json`, versioned and written ahead: `jobStore`, `encodeJobRecord`, `decodeJobRecord`, `newJobRecord`, `jobDigest`, `checkJobKey`, `recoveryOf` |
@@ -188,7 +188,7 @@ stored bytes on their own and are not read.
 | Process library layout | `core/library-layout.ts` | `/bundles/<hash>/…`, `/index/processes/<name>.json`: `writeBundle`, `readBundleFiles`, `readBundleName`, `isPublished`, `indexBundle`, `readLibraryEntry`, `listLibraryEntries`, `isDefinitionHash`, `isProcessName` |
 | Migration steps | `definitions/migrations.ts` (the folder: `definitions/source-layout.ts`) | `migrations/<from>-<to>.json` and `.ts` of a process folder, checked by rule M1 and kept in the bundle's manifest (`migrations`): `readMigrationSteps`, `stepsBetween`, `stepId`, `MigrationStep`, `Migrate` |
 | Process source folder | `definitions/source-layout.ts` | `process.json`, `process.fsm.json` and the definition folders of a library's process folder: `SOURCE_FILES`, `SOURCE_FOLDERS`, `folderOf`, `isDefinitionFile`, `isInCodeFolder`, `promptFile`/`promptOf`, `surfaceStateOf`, `sourcePath` |
-| Request surfaces | `hitl/surface-model.ts` | surface ids and the data-model paths of a request or view surface: `surfaceIdOf`/`parseSurfaceId`, `REQUEST_PATHS`, `BLOCKS_PATH`, `requestDraftPath`/`draftPropertyOf` |
+| Request surfaces | `hitl/surface-model.ts` | surface ids and the data-model paths of a request or view surface: `surfaceIdOf`/`parseSurfaceId`, `requestAddressOf`, `REQUEST_PATHS`, `BLOCKS_PATH`, `requestDraftPath`/`draftPropertyOf` |
 | JSON Pointer segments | `core/json-pointer.ts` | `pointer`/`unpointer` |
 | Run lease file | `node/lease.ts` | `<run store>/locks/<run>.lease`: `leaseRunLock`, `readLease` |
 | Git worktree links | `adapters/vcs/worktree-link.ts` | an alternative's `.git` file and its admin folder in the original's `.git/worktrees/`: `readWorktreeLink`, `writeWorktreeLink` |
@@ -196,6 +196,11 @@ stored bytes on their own and are not read.
 | Connection channels | `adapters/wire/channels.ts` | `a2ui:<run>`, `api`: `channelName`, `parseChannel`, `channelMeta`, `channelNameOf` |
 | Debug focus | `debug/sessions.ts` | an instance path or `process:<name>`: `processFocus`, `focusedProcess` |
 | Debug state | `debug/debug-store.ts` | a run's Run control and Debug sessions beside it (`/debug/runs/<run>/`), never in its history: `debugStore` |
+| Upload staging | `core/uploads.ts` | files uploaded for an open request before its answer moves them into the inputs, under `/uploads/<run>/`: `UPLOADS`, `Uploads` |
+| Durable Object SQLite layout | `durable-object/sql-store.ts` | a run object's files in its SQLite storage (`fs_meta`, `fs_entries`, `fs_extents`): `sqlRunStore` |
+| Agent CLI presets | `node/cli-agent/presets.ts` | the agent CLIs `cliAdapter` drives by name (`claude`, `codex`): `PRESETS` |
+| Engine API calls | `adapters/wire/engine-api.ts` | the engine API's RPC names on the `api` channel (`fsm-process.api`, `fsm-process.api.watch`): `serveEngineApi`, `connectEngineApi` |
+| Run repository branch | `adapters/vcs/default-branch.ts` | the branch a run repository's history is on and a run archive's `HEAD` names: `DEFAULT_BRANCH`, `DEFAULT_BRANCH_REF` |
 
 ## The process format
 

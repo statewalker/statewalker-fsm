@@ -34,7 +34,13 @@ import {
 } from "../debug/index.ts";
 import type { ProcessBundle } from "../definitions/index.ts";
 import { createHistory, type History } from "../history/index.ts";
-import { createStateViews, REQUEST_PATHS, type StateViews, surfaceIdOf } from "../hitl/index.ts";
+import {
+  createStateViews,
+  REQUEST_PATHS,
+  requestAddressOf,
+  type StateViews,
+  surfaceIdOf,
+} from "../hitl/index.ts";
 import { requestSurfaces } from "../views/index.ts";
 import { abandonLease, type LeaseOptions, leaseRunLock } from "./lease.ts";
 import { nodeRunStore } from "./run-store.ts";
@@ -240,7 +246,7 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
           (r) =>
             r.key === request ||
             r.surface === request ||
-            `${r.instance}/${r.state}/${r.key}` === request,
+            requestAddressOf(r.instance, r) === request,
         );
         if (!found) {
           const open = openRequests().map((r) => r.surface);
