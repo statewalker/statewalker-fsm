@@ -97,3 +97,22 @@ export type ExplorerModels = {
     charts: Record<string, unknown>;
   };
 };
+
+/** The surfaces whose data the engine projects (the Start form holds drafts instead). */
+export type ProjectedSurface = "library" | "runs" | "run";
+
+/**
+ * The projected fields of each surface, each with the JSON type of its value: a field is written
+ * by the engine at the data-model path {@link fieldPath} and is the prop of the same name of the
+ * surface's component. Checked against {@link ExplorerModels}: every field, and no other.
+ */
+export const EXPLORER_FIELDS = {
+  library: { processes: "array" },
+  runs: { runs: "array" },
+  run: { run: "object", instances: "array", requests: "array", charts: "object" },
+} as const satisfies {
+  [S in ProjectedSurface]: { [K in keyof ExplorerModels[S]]: "array" | "object" };
+};
+
+/** Where a projected field sits in its surface's data model. */
+export const fieldPath = (field: string) => `/${field}`;

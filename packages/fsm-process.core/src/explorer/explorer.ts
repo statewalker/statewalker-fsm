@@ -37,9 +37,13 @@ import {
   EXPLORER_ACTIONS as A,
   draftPath,
   EXPLORER_COMPONENTS,
+  EXPLORER_FIELDS,
   EXPLORER_SURFACES,
+  type ExplorerModels,
+  fieldPath,
   type LibraryProcess,
   type OpenRequest,
+  type ProjectedSurface,
   type RunInstance,
   type RunListEntry,
   type StartProcess,
@@ -105,56 +109,52 @@ const isScalar = (p: JsonSchema) =>
 
 const asProperty = (p: JsonSchema) => p as unknown as RequestProperty;
 
+const TITLES: Record<ProjectedSurface, string | undefined> = {
+  library: "## Processes",
+  runs: "## Runs",
+  run: undefined,
+};
+
+/** The view type of a projected surface: its fields at their paths, bound to its component's
+ * props of the same names (the contract's EXPLORER_FIELDS). */
+function projectedType(surface: ProjectedSurface): ViewType<Projection> {
+  const fields = Object.keys(EXPLORER_FIELDS[surface]);
+  const title = TITLES[surface];
+  return defineViewType<Projection>({
+    type: `explorer.${surface}`,
+    create: (id) => new Projection(id),
+    a2ui: {
+      fields: Object.fromEntries(fields.map((f) => [fieldPath(f), f])),
+      components: () => [
+        ui.card("root", "body"),
+        ui.column("body", title ? ["title", "view"] : ["view"]),
+        ...(title ? [ui.text("title", title)] : []),
+        {
+          id: "view",
+          component: EXPLORER_COMPONENTS[surface],
+          ...Object.fromEntries(fields.map((f) => [f, bind(fieldPath(f))])),
+        },
+      ],
+    },
+  });
+}
+
+/** A projected surface's object, its fields empty. */
+function projection(surface: ProjectedSurface): Projection {
+  const object = new Projection(EXPLORER_SURFACES[surface]);
+  object.type = `explorer.${surface}`;
+  for (const [field, kind] of Object.entries(EXPLORER_FIELDS[surface])) {
+    object.project(field, kind === "array" ? LIST : OBJECT, kind === "array" ? [] : {});
+  }
+  return object;
+}
+
 /** The view types of the explorer's surfaces. */
 function viewTypes(): Record<string, ViewType<Projection>> {
-  const projected = (paths: Record<string, string>, components: () => A2uiComponent[]) => ({
-    fields: paths,
-    components,
-  });
   return {
-    "explorer.library": defineViewType<Projection>({
-      type: "explorer.library",
-      create: (id) => new Projection(id),
-      a2ui: projected({ "/processes": "processes" }, () => [
-        ui.card("root", "body"),
-        ui.column("body", ["title", "list"]),
-        ui.text("title", "## Processes"),
-        { id: "list", component: EXPLORER_COMPONENTS.library, processes: bind("/processes") },
-      ]),
-    }),
-    "explorer.runs": defineViewType<Projection>({
-      type: "explorer.runs",
-      create: (id) => new Projection(id),
-      a2ui: projected({ "/runs": "runs" }, () => [
-        ui.card("root", "body"),
-        ui.column("body", ["title", "list"]),
-        ui.text("title", "## Runs"),
-        { id: "list", component: EXPLORER_COMPONENTS.runs, runs: bind("/runs") },
-      ]),
-    }),
-    "explorer.run": defineViewType<Projection>({
-      type: "explorer.run",
-      create: (id) => new Projection(id),
-      a2ui: projected(
-        {
-          "/run": "run",
-          "/instances": "instances",
-          "/requests": "requests",
-          "/charts": "charts",
-        },
-        () => [
-          ui.card("root", "view"),
-          {
-            id: "view",
-            component: EXPLORER_COMPONENTS.run,
-            run: bind("/run"),
-            instances: bind("/instances"),
-            requests: bind("/requests"),
-            charts: bind("/charts"),
-          },
-        ],
-      ),
-    }),
+    "explorer.library": projectedType("library"),
+    "explorer.runs": projectedType("runs"),
+    "explorer.run": projectedType("run"),
   };
 }
 
@@ -282,13 +282,9 @@ class Connection {
     readonly actor: Actor,
   ) {
     this.api = api.as(actor);
-    const library = new Projection(EXPLORER_SURFACES.library);
-    library.type = "explorer.library";
-    library.project("processes", LIST, []);
+    const library = projection("library");
     library.defineAction(A.choose, "Choose");
-    const runs = new Projection(EXPLORER_SURFACES.runs);
-    runs.type = "explorer.runs";
-    runs.project("runs", LIST, []);
+    const runs = projection("runs");
     runs.defineAction(A.open, "Open");
     this.hub.publish(library);
     this.hub.publish(runs);
@@ -305,6 +301,13 @@ class Connection {
         return { refusal: "invalid", detail: message(error) };
       }
     });
+  }
+
+  /** Writes a projected surface's fields, typed by the contract. */
+  private model<S extends ProjectedSurface>(surface: S, values: ExplorerModels[S]) {
+    for (const field of Object.keys(EXPLORER_FIELDS[surface])) {
+      this.write(EXPLORER_SURFACES[surface], field, (values as Record<string, unknown>)[field]);
+    }
   }
 
   private write(id: string, field: string, value: unknown) {
@@ -348,7 +351,7 @@ class Connection {
         description: def.description,
       });
     }
-    this.write(EXPLORER_SURFACES.library, "processes", processes);
+    this.model("library", { processes });
 
     const runs: RunListEntry[] = [];
     for (const info of await this.api.runs()) {
@@ -356,7 +359,7 @@ class Connection {
       runs.push({ ...info, requests });
     }
     runs.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
-    this.write(EXPLORER_SURFACES.runs, "runs", runs as unknown as Json);
+    this.model("runs", { runs });
     if (this.opened) await this.readRun(this.opened);
   }
 
@@ -404,10 +407,7 @@ class Connection {
     );
     const requests = info.live ? await this.requests(run) : [];
     if (this.opened !== run) return;
-    this.write(EXPLORER_SURFACES.run, "run", info as unknown as Json);
-    this.write(EXPLORER_SURFACES.run, "instances", instances as unknown as Json);
-    this.write(EXPLORER_SURFACES.run, "requests", requests as unknown as Json);
-    this.write(EXPLORER_SURFACES.run, "charts", charts);
+    this.model("run", { run: info, instances, requests, charts });
   }
 
   /** `choose`: the Start form of a process the actor may start. */
@@ -456,12 +456,7 @@ class Connection {
     await this.api.run(run);
     this.opened = run;
     if (!this.hub.get(EXPLORER_SURFACES.run)) {
-      const view = new Projection(EXPLORER_SURFACES.run);
-      view.type = "explorer.run";
-      view.project("run", OBJECT, {});
-      view.project("instances", LIST, []);
-      view.project("requests", LIST, []);
-      view.project("charts", OBJECT, {});
+      const view = projection("run");
       view.defineAction(A.cancel, "Cancel the run");
       this.hub.publish(view);
     }
