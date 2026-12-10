@@ -142,7 +142,7 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
   const loader = library.loader;
 
   const history = createHistory(runStore, {
-    vcs: webrunVcs(),
+    vcs: webrunVcs({ reflog: false }),
     ...(options.logTimeout !== undefined ? { logTimeout: options.logTimeout } : {}),
   });
   const views = createStateViews({ surfaces: requestSurfaces });

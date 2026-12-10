@@ -60,7 +60,7 @@ export async function apiSetup(
   const clock = manualClock(START);
   const library = filesProcessLibrary(runStore.files);
   const audit = { refused: [] as AuditRecord[], accepted: [] as AuditRecord[] };
-  const history = createHistory(runStore, { vcs: webrunVcs() });
+  const history = createHistory(runStore, { vcs: webrunVcs({ reflog: false }) });
   const engine = createEngine({
     runStore,
     clock,
