@@ -8,6 +8,7 @@ import { parseArgs } from "node:util";
 import { clientText, surfaceText } from "@statewalker/shared-views";
 import { serveEngineApi } from "../adapters/wire/index.ts";
 import { type Actor, type AnswerWrite, type InstanceEnd, singleUserPolicy } from "../core/index.ts";
+import type { RunControlState } from "../debug/index.ts";
 import { type BuildIssue, buildLibrary, validateLibrary } from "../definitions/index.ts";
 import type { HistoryEntry } from "../history/index.ts";
 import { serveConnection, stdioTransport, type Transport } from "./connectors.ts";
@@ -49,6 +50,8 @@ commands:
 options:
   --home <dir>    the host's folder: runs, bundles and leases (default: ./.fsm-process)
   --idle <ms>     start, answer: how long a run must stay quiet to count as waiting (500)
+  --lease <ms>    build, start, answer, run: the ttl of the run leases this host takes, so how
+                  long a run stays locked after the CLI is killed (30000)
 `;
 
 const options = {
@@ -57,6 +60,7 @@ const options = {
   param: { type: "string", multiple: true },
   params: { type: "string" },
   idle: { type: "string" },
+  lease: { type: "string" },
   value: { type: "string" },
   set: { type: "string", multiple: true },
   decline: { type: "string" },
@@ -100,6 +104,15 @@ function jsonObject(text: string | undefined, what: string): Record<string, unkn
   return value as Record<string, unknown>;
 }
 
+/** A positive number of ms, or undefined when the option is absent. */
+function positiveMs(text: string | undefined, what: string): number | undefined {
+  if (text === undefined) return undefined;
+  const ms = Number(text);
+  if (!Number.isFinite(ms) || ms <= 0)
+    throw new UsageError(`${what} must be a positive number of ms`);
+  return ms;
+}
+
 const issueLine = (i: BuildIssue) =>
   `${i.severity} ${i.rule} ${i.process ?? "-"}${i.path.length ? ` ${i.path.join("/")}` : ""}: ${i.message}`;
 
@@ -122,10 +135,17 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
   const actor: Actor = { kind: "person", id: "user" };
   const idle = Number(values.idle ?? 500);
   const libraryDir = (dir?: string) => resolve(io.cwd, dir ?? "processes");
-  const newHost = (resumeRuns = false) =>
-    createNodeHost({ home, actor, policy: singleUserPolicy(actor), resumeRuns });
 
   try {
+    const ttl = positiveMs(values.lease, "--lease");
+    const newHost = (resumeRuns = false) =>
+      createNodeHost({
+        home,
+        actor,
+        policy: singleUserPolicy(actor),
+        resumeRuns,
+        ...(ttl !== undefined ? { lease: { ttl } } : {}),
+      });
     switch (command) {
       case "validate":
         return await validate(libraryDir(args[0] ?? values.library), io);
@@ -305,6 +325,13 @@ function historyLine(instance: string, entry: HistoryEntry): string {
   return `${stamp} ${instance} ${type} ${detail.length > 160 ? `${detail.slice(0, 157)}...` : detail}`;
 }
 
+/** Run control in one line: its status, why it stopped and who stopped it, what it holds. */
+function controlLine(control: RunControlState): string {
+  const stop = control.stopped;
+  const why = stop ? ` (${stop.reason}${stop.actor ? ` by ${stop.actor.id}` : ""})` : "";
+  return `${control.status}${why}, held: ${control.held.length}`;
+}
+
 /** `run`: a long-lived local host for one person. */
 async function serve(
   newHost: (resumeRuns?: boolean) => Promise<NodeHost>,
@@ -358,14 +385,15 @@ async function serve(
       );
     }
 
-    // The terminal view: each run's surfaces as text, and its Run control, when they change.
+    // The terminal view: each run's surfaces as text, and its Run control (as every debugger on
+    // the engine API sees it), when they change.
     const shown = new Map<string, string>();
-    const render = () => {
+    const renderOnce = async () => {
       for (const run of host.runs()) {
-        const control = run.handle.control;
+        const control = await host.api.control(host.actor, run.id).catch(() => undefined);
         const text = [
           `── run ${run.id} ──`,
-          `Run control: ${control.isHeld ? "paused" : "running"}, held: ${control.held.length}  [pause | continue | step]`,
+          `Run control: ${control ? controlLine(control) : "not live"}  [pause | continue | step]`,
           clientText(run.client),
         ].join("\n");
         if (shown.get(run.id) !== text) {
@@ -374,7 +402,25 @@ async function serve(
         }
       }
     };
-    const timer = setInterval(render, 50);
+    // One render at a time; a render asked for meanwhile runs once more after it.
+    let rendering: Promise<void> | undefined;
+    let again = false;
+    const render = (): Promise<void> => {
+      if (rendering) {
+        again = true;
+        return rendering;
+      }
+      rendering = (async () => {
+        do {
+          again = false;
+          await renderOnce();
+        } while (again);
+      })().finally(() => {
+        rendering = undefined;
+      });
+      return rendering;
+    };
+    const timer = setInterval(() => void render(), 50);
     closers.push(() => clearInterval(timer));
 
     const pick = () => target ?? host.runs()[0];
@@ -391,9 +437,10 @@ async function serve(
           if (!word) return;
           if (word === "quit") return resolveQuit();
           if (!run) return say("no run is hosted\n");
-          if (word === "pause") run.handle.control.hold();
-          else if (word === "continue") run.handle.control.release();
-          else if (word === "step") await run.handle.control.step();
+          // Run control through the engine API: stop reasons, breakpoints, every debugger sees it.
+          if (word === "pause") await host.api.pause(host.actor, run.id);
+          else if (word === "continue") await host.api.continue(host.actor, run.id);
+          else if (word === "step") await host.api.step(host.actor, run.id);
           else if (word === "answer" || word === "decline") {
             if (!request) return say(`${word} needs a request\n`);
             const tail = rest.join(" ");
@@ -406,7 +453,7 @@ async function serve(
               say(`refused: ${outcome.refusal}${outcome.detail ? `: ${outcome.detail}` : ""}\n`);
             }
           } else say(`unknown command "${word}" (answer, decline, pause, continue, step, quit)\n`);
-          render();
+          await render();
         } catch (error) {
           say(`error: ${(error as Error).message}\n`);
         }
@@ -422,7 +469,7 @@ async function serve(
     });
     const ended = target
       ? target.handle.finished.then(async () => {
-          render();
+          await render();
           say(`run ${target.id}: ended${await ending(target)}\n`);
         })
       : new Promise<void>(() => {});
