@@ -41,6 +41,8 @@ export {
   BUILT_IN_CLEANUPS,
   type CleanupRecord,
   copyCleanup,
+  keptCleanups,
+  MAX_CLEANUP_ATTEMPTS,
   putCleanup,
   readCleanup,
   readCleanups,

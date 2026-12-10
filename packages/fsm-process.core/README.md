@@ -356,7 +356,12 @@ exports of `cleanups/`, `(params, ctx) => void`. When the state exits, its **exi
 first (the export of `exits/` named after the state, given the exit context: `state`, `visit`,
 `files`, `variables`, `item`, `shared`, `log`, `now`), then its visit's cleanups, newest first;
 each is marked `done` (another `cleanup` entry) once it ran, and never runs again. A failing exit
-handler or cleanup is logged (`an exit handler failed`, `a cleanup failed`); the others still run.
+handler is logged (`an exit handler failed`). A cleanup that throws (or names no kind) is logged (`a
+cleanup failed`) and is **not** done: it stays pending, its `attempts` and last `error` recorded,
+and is tried again after the next step, on the next load, and at the latest when its instance
+ends, `MAX_CLEANUP_ATTEMPTS` (3) times in all. After the last attempt it is `failed`: it stays in
+the snapshot, also after the end, and the explorer shows it on its instance (`failedCleanups`).
+The other cleanups still run, and the run still ends.
 Recording the same key again replaces the cleanup, so a handler that runs again records it once.
 Exit handlers and cleanup kinds must be idempotent: a run reloaded in the middle of one runs it
 again.

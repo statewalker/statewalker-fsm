@@ -8,8 +8,20 @@
 //   { "state": "Work", "visit": 2, "key": "tmp", "kind": "removeFolder", "params": { "path": "tmp" } }
 //   { "state": "Work", "visit": 2, "key": "lock", "kind": "unlock", "params": {}, "done": true }
 //
-// The snapshot holds the records of the active visits, in the order they were first recorded. A
-// history `cleanup` entry carries one record, whole, each time it is recorded, changed or done.
+// A cleanup that throws is not done: it stays pending and is retried after the next step, on the
+// next load and, at the latest, when its instance ends, `MAX_CLEANUP_ATTEMPTS` times in all
+// (`attempts` counts the failed ones, `error` is the last error). After the last one it is
+// `failed`: it stays in the snapshot, visible, and never runs again.
+//
+//   { "state": "Work", "visit": 2, "key": "lock", "kind": "unlock", "params": {}, "attempts": 3,
+//     "error": "the lock server is down", "failed": true }
+//
+// The snapshot holds the records of the active visits, in the order they were first recorded, and
+// those of exited visits not done yet (pending a retry, or failed). A history `cleanup` entry
+// carries one record, whole, each time it is recorded, changed, tried or done.
+
+/** How many times a cleanup is tried before it is `failed`. */
+export const MAX_CLEANUP_ATTEMPTS = 3;
 
 import { BUILT_IN_CLEANUPS } from "../definitions/index.ts";
 
@@ -25,6 +37,12 @@ export type CleanupRecord = {
   params: Record<string, unknown>;
   /** Set once it ran: it never runs again. */
   done?: true;
+  /** The failed attempts so far (absent: none). */
+  attempts?: number;
+  /** The last attempt's error. */
+  error?: string;
+  /** Set after the last failed attempt: it never runs again, and stays visible. */
+  failed?: true;
 };
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -62,8 +80,34 @@ export function copyCleanup(record: CleanupRecord): CleanupRecord {
     kind: record.kind,
     params: structuredClone(record.params),
     ...(record.done ? { done: true as const } : {}),
+    ...(record.attempts ? { attempts: record.attempts } : {}),
+    ...(record.error !== undefined ? { error: record.error } : {}),
+    ...(record.failed ? { failed: true as const } : {}),
   };
 }
+
+/** Whether a cleanup will not run again: done, or failed. */
+export const isSettled = (record: CleanupRecord) => !!(record.done || record.failed);
+
+/** The record after a failed attempt: still pending, or `failed` after the last one. */
+export function failedAttempt(record: CleanupRecord, error: string): CleanupRecord {
+  const attempts = (record.attempts ?? 0) + 1;
+  return {
+    ...copyCleanup(record),
+    attempts,
+    error,
+    ...(attempts >= MAX_CLEANUP_ATTEMPTS ? { failed: true as const } : {}),
+  };
+}
+
+/**
+ * The records an instance keeps: those of its active visits (`isActive`), and those of exited
+ * visits not done (pending a retry, or failed).
+ */
+export const keptCleanups = (
+  records: CleanupRecord[],
+  isActive: (state: string, visit: number) => boolean,
+) => records.filter((r) => !r.done || isActive(r.state, r.visit));
 
 /** Whether two records are the same, `done` included. */
 export const sameCleanup = (a: CleanupRecord, b: CleanupRecord) =>
@@ -88,9 +132,9 @@ export function putCleanup(records: CleanupRecord[], record: CleanupRecord): boo
   return true;
 }
 
-/** The cleanups of a visit not done yet, newest first: the order they run in. */
+/** The cleanups of a visit still to run, newest first: the order they run in. */
 export const pendingCleanups = (records: CleanupRecord[], state: string, visit: number) =>
-  records.filter((r) => r.state === state && r.visit === visit && !r.done).reverse();
+  records.filter((r) => r.state === state && r.visit === visit && !isSettled(r)).reverse();
 
 /** Records as a snapshot holds them: copies, or undefined when there is none. */
 export function storedCleanups(records: Iterable<CleanupRecord>): CleanupRecord[] | undefined {
@@ -107,7 +151,10 @@ export function readCleanup(value: unknown): CleanupRecord {
     typeof v.key !== "string" ||
     typeof v.kind !== "string" ||
     !isPlainObject(v.params) ||
-    (v.done !== undefined && v.done !== true)
+    (v.done !== undefined && v.done !== true) ||
+    (v.attempts !== undefined && (!Number.isInteger(v.attempts) || v.attempts < 0)) ||
+    (v.error !== undefined && typeof v.error !== "string") ||
+    (v.failed !== undefined && v.failed !== true)
   ) {
     throw new Error(`not a cleanup record: ${JSON.stringify(value)}`);
   }

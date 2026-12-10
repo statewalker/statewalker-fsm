@@ -28,6 +28,7 @@ import {
 import { checkedBlocks, resolveBlocks } from "./blocks.ts";
 import type {
   Child,
+  ExitContext,
   Proposal,
   SharedData,
   StateContext,
@@ -37,6 +38,9 @@ import type {
 } from "./context.ts";
 import {
   type CleanupRecord,
+  failedAttempt,
+  isSettled,
+  keptCleanups,
   newCleanup,
   pendingCleanups,
   putCleanup,
@@ -379,6 +383,8 @@ export class Instance {
   private readonly firing = new Set<string>();
   /** The cleanups the active visits recorded, in the order first recorded (exit-records.ts). */
   private readonly cleanups: CleanupRecord[] = [];
+  /** Retries of cleanups a failed attempt left pending, one at a time. */
+  private retrying: Promise<void> = Promise.resolve();
   /** The cleanup records reported so far, in order (`onCleanup`). */
   private reporting: Promise<void> = Promise.resolve();
   /** The trigger records of the active visits, by state key (restored ones until re-entered). */
@@ -484,7 +490,7 @@ export class Instance {
     const stateData = this.data.records();
     const triggers = this.ended ? undefined : storedRecords(this.activeRecords());
     const agentCalls = [...this.agentCalls.values()].map((m) => ({ ...m }));
-    const cleanups = this.ended ? undefined : storedCleanups(this.cleanups);
+    const cleanups = storedCleanups(this.cleanups);
     const reasons = { ...this.reasons };
     const outputs: OutputsBaseline[] = [];
     for (const v of this.visits.values()) {
@@ -565,6 +571,8 @@ export class Instance {
     // handlers ran again (on the data they make so, not on what an unfinished visit left).
     for (const visit of visits) if (visit.record.armed) visit.trigger = this.triggerOf(visit);
     this.run(visits);
+    // A cleanup a failed attempt left pending is tried again on load.
+    await this.retryCleanups();
   }
 
   /** Whether a pending proposal may still commit: its visit is the active one and uncommitted. */
@@ -660,6 +668,7 @@ export class Instance {
     this.options.onTimers?.();
     this.run(started);
     if (!alive) await this.end(event);
+    else await this.retryCleanups();
     return true;
   }
 
@@ -765,6 +774,8 @@ export class Instance {
 
   private async end(event: string) {
     if (this.ended) return;
+    // Its cleanups left pending are tried until done or failed: the run still ends.
+    await this.retryCleanups(true);
     this.ended = true;
     this.firing.clear();
     this.graceUntil = undefined;
@@ -1071,21 +1082,107 @@ export class Instance {
       }
     }
     for (const record of pendingCleanups(this.cleanups, key, visit.number)) {
-      try {
-        await runCleanup(record, module, ctx);
-        this.variablesChanged();
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        this.options.log(visit.info.path, "a cleanup failed", {
-          error: `${record.key}: ${message}`,
-        });
-      }
+      await this.tryCleanup(record, ctx, visit.info.path);
+    }
+    this.dropDoneCleanups();
+  }
+
+  /**
+   * Runs one cleanup once: done when it ran; otherwise it stays pending with its attempt counted,
+   * and is `failed` after the last one (exit-records.ts). Either way it is recorded.
+   */
+  private async tryCleanup(record: CleanupRecord, ctx: ExitContext, path: string[]) {
+    try {
+      await runCleanup(record, this.options.process.module, ctx);
+      this.variablesChanged();
       await this.recordCleanup({ ...record, done: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.options.log(path, "a cleanup failed", { error: `${record.key}: ${message}` });
+      await this.recordCleanup(failedAttempt(record, message));
     }
-    for (let i = this.cleanups.length - 1; i >= 0; i--) {
-      const r = this.cleanups[i];
-      if (r.state === key && r.visit === visit.number) this.cleanups.splice(i, 1);
-    }
+  }
+
+  /** The records of exited visits that are done are gone; pending and failed ones stay. */
+  private dropDoneCleanups() {
+    const active = new Set(
+      [...this.visits.values()].filter((v) => v.active).map((v) => callKey(v.info.key, v.number)),
+    );
+    const kept = keptCleanups(this.cleanups, (state, visit) => active.has(callKey(state, visit)));
+    this.cleanups.splice(0, this.cleanups.length, ...kept);
+  }
+
+  /** The cleanups of exited visits still to run (a failed attempt left them pending). */
+  private retriable(): CleanupRecord[] {
+    const active = new Set(
+      [...this.visits.values()].filter((v) => v.active).map((v) => callKey(v.info.key, v.number)),
+    );
+    return this.cleanups
+      .filter((r) => !isSettled(r) && !active.has(callKey(r.state, r.visit)))
+      .reverse();
+  }
+
+  /**
+   * Retries, once each, the cleanups a failed attempt left pending (after a step, on load). With
+   * `untilSettled` (the instance ends), until each is done or failed: an end leaves none pending.
+   */
+  private retryCleanups(untilSettled = false): Promise<void> {
+    const next = this.retrying.then(async () => {
+      do {
+        const records = this.retriable();
+        if (!records.length) break;
+        for (const record of records) {
+          const info = this.stateInfoOf(record.state);
+          await this.tryCleanup(record, this.retryContext(info, record.visit), info.path);
+        }
+        this.dropDoneCleanups();
+      } while (untilSettled);
+    });
+    this.retrying = next.catch(() => {});
+    return next;
+  }
+
+  /** A state's info by its key, from the chart (its visit may have ended long ago). */
+  private stateInfoOf(key: string): StateInfo {
+    const chart = this.options.process.bundle.chart;
+    const find = (chain: ProcessState[]): ProcessState[] | undefined => {
+      const config = chain[chain.length - 1];
+      if (config.key === key) return chain;
+      for (const child of config.states ?? []) {
+        const found = find([...chain, child]);
+        if (found) return found;
+      }
+      return undefined;
+    };
+    const chain = find([chart]) ?? [chart, { key }];
+    const config = chain[chain.length - 1];
+    return {
+      key,
+      path: chain.map((c) => c.key),
+      events: (config.events ?? {}) as Record<string, ChartEvent>,
+      isLeaf: isLeaf(config),
+    };
+  }
+
+  /** The exit context of a retry: the visit has exited; its cleanup may still write. */
+  private retryContext(info: StateInfo, visit: number): ExitContext {
+    return {
+      state: info,
+      visit,
+      files: this.files,
+      variables: this.options.variables,
+      item: this.options.item,
+      shared: {
+        read: (path) => this.options.shared.read(path),
+        write: async (path, content, options) => {
+          const version = await this.options.shared.write(path, content, options);
+          this.variablesChanged();
+          return version;
+        },
+      },
+      log: (message, data) => this.options.log(info.path, message, data),
+      now: () => this.options.now(),
+    };
   }
 
   /** Stores a cleanup record (new, changed or done) and reports it, in order; awaits the report. */
@@ -1115,6 +1212,10 @@ export class Instance {
       remove: async (path) => {
         open();
         return this.files.remove(path);
+      },
+      removeFolder: async (path) => {
+        open();
+        return this.files.removeFolder(path);
       },
     };
     const shared: SharedData = {

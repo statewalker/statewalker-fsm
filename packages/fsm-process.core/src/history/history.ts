@@ -21,6 +21,7 @@ import {
   INSTANCES,
   type InstanceSnapshot,
   instancesFolder,
+  keptCleanups,
   mediaTypeOf,
   parseRunPath,
   parseRunUri,
@@ -1015,7 +1016,8 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         delete snapshot.stateData;
         delete snapshot.agentCalls;
         delete snapshot.triggers;
-        delete snapshot.cleanups;
+        // Failed cleanups stay visible after the end; nothing else is left.
+        dropEndedCleanups(snapshot);
         clearOutputs(snapshot);
         break;
       case "close": {
@@ -1141,11 +1143,15 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     snapshot.stateData = data;
   }
 
-  /** After a step: the cleanups of visits no longer active are gone (their states exited). */
+  /**
+   * After a step: the cleanups of visits no longer active are gone once done; pending ones (a
+   * failed attempt) and failed ones stay (core's exit-records.ts).
+   */
   function dropEndedCleanups(snapshot: SnapshotRecord) {
     const path = new Set(snapshot.machine.path);
-    const kept = (snapshot.cleanups ?? []).filter(
-      (c) => path.has(c.state) && snapshot.visits[c.state] === c.visit,
+    const kept = keptCleanups(
+      snapshot.cleanups ?? [],
+      (state, visit) => path.has(state) && snapshot.visits[state] === visit,
     );
     if (kept.length) snapshot.cleanups = kept;
     else delete snapshot.cleanups;
