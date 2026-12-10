@@ -1,13 +1,14 @@
 import type { StateContext } from "@statewalker/fsm-process.core";
 
-// The Expense process's handlers open its asks; its triggers observe the answers.
+// The Expense process's handlers open its forms; nothing waits for a person. Its triggers observe
+// the answers.
 
-export async function Describe(ctx: StateContext) {
-  await ctx.ask("details");
+export function Describe(ctx: StateContext) {
+  ctx.form("details");
 }
 
-export async function Attach(ctx: StateContext) {
-  await ctx.ask("receipt");
+export function Attach(ctx: StateContext) {
+  ctx.form("receipt");
 }
 
 export async function Approve(ctx: StateContext) {
@@ -17,5 +18,5 @@ export async function Approve(ctx: StateContext) {
     `# ${title}\n\nAmount: **${amount}** ${ctx.variables.currency ?? ""}\n`,
   );
   ctx.show("summary", { kind: "file", path: "summary.md", label: "Summary" });
-  await ctx.ask("ok");
+  ctx.form("ok");
 }
