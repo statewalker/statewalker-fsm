@@ -505,9 +505,6 @@ observes the answer (`form:<id>`, or `form:<view>` for actions) and binds it to 
   returns it, `{ label, run? }`, with its first run `{ input, actor, at }` once a person ran it;
   later runs are refused `disabled`.
 
-`ctx.ask` is deprecated: it opens the form like `ctx.form` and resolves with its envelope without
-waiting for the answer, and goes once the explorer samples moved to `ctx.form`.
-
 ```ts
 export function Review(ctx) {
   ctx.form("ok", { message: `Approve ${ctx.variables.expense.title}?` });

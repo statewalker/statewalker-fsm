@@ -27,7 +27,6 @@ import {
 } from "./agent-states.ts";
 import { checkedBlocks, resolveBlocks } from "./blocks.ts";
 import type {
-  AskOverrides,
   Child,
   Cleanup,
   Proposal,
@@ -1108,11 +1107,8 @@ export class Instance {
       log: (message, data) => this.options.log(visit.info.path, message, data),
       now: () => this.options.now(),
     };
-    // Deprecated (statewalker-root#694): `ask` opens the form like `form` and does not wait for
-    // its answer; process code still written `await ctx.ask(id)` keeps running while it moves to
-    // `ctx.form`, and its triggers observe the answer. Removed once the explorer samples moved.
+    // The visit's form data, for a loader that runs handlers elsewhere (worker-loader.ts).
     return Object.assign(ctx, {
-      ask: async (id: string, overrides?: AskOverrides) => ctx.form(id, overrides),
       [FORMS_OF_VISIT]: () =>
         visitFormsData(
           this.data,

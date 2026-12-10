@@ -456,8 +456,6 @@ export default class extends WorkerEntrypoint {
         if (!a || (!a.run && a.label !== label)) forms.actions[key] = { label };
         return structuredClone(forms.actions[key]);
       },
-      // Deprecated: opens the form and does not wait for its answer.
-      ask: async (id, o) => ctx.form(id, o),
       now: () => d.now + (Date.now() - started),
     };
     track(host.setAbort(() => aborted.abort()));
