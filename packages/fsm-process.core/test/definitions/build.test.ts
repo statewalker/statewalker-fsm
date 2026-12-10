@@ -71,6 +71,17 @@ describe("buildLibrary", () => {
     expect(events).toEqual(["done"]);
   });
 
+  it("bundles JSON files of lib/ that the code imports", async () => {
+    let files = withFile(validLibrary(), "Check/lib/data.json", `{ "event": "done" }\n`);
+    files = withFile(
+      files,
+      "Check/triggers/run.ts",
+      `import data from "../lib/data.json";\nexport async function* Run() {\n  yield "done";\n  void data;\n}\n`,
+    );
+    const bundles = await build(files);
+    expect((bundles.get("Check") as ProcessBundle).manifest.inputs).toHaveProperty("lib/data.json");
+  });
+
   it("builds nothing from an invalid library", async () => {
     const files = withFile(validLibrary(), "Check/triggers/run.ts", "export const x = 1;\n");
     const result = await buildLibrary(files, { bundler });

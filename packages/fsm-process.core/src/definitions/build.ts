@@ -58,6 +58,17 @@ export function generateEntry(sources: Record<string, string>): string {
   return `${lines.join("\n")}\n`;
 }
 
+const CODE_FOLDERS = ["triggers/", "handlers/", "scripted/", "lib/"];
+
+/** Every file of the code folders: code, and the data files (`lib/data.json`) code may import. */
+function bundledFiles(process: ParsedProcess): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(process.definitionFiles).filter(([path]) =>
+      CODE_FOLDERS.some((folder) => path.startsWith(folder)),
+    ),
+  );
+}
+
 async function bundleProcess(
   process: ParsedProcess,
   options: BuildOptions,
@@ -66,7 +77,7 @@ async function bundleProcess(
   try {
     module = await options.bundler({
       entry: ENTRY_FILE,
-      files: { ...process.sources, [ENTRY_FILE]: generateEntry(process.sources) },
+      files: { ...bundledFiles(process), [ENTRY_FILE]: generateEntry(process.sources) },
     });
   } catch (e) {
     return (e as { problems?: BundlerProblem[] }).problems ?? [{ message: (e as Error).message }];
