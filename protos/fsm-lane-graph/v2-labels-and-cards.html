@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FSM lane graph, annotated</title>
+<meta name="claude:search" content="A prototype that draws a finite state machine as an annotated commit graph: the graph on the left with each state's name as a pill beside its point, the longest path as a vertical spine, forward jumps in lanes on the right and back links as dashed lanes on the left. Dotted leaders run from each point to a card listing the state's description and transitions; composite states open nested panels drawn the same way. Clicking transitions walks the machine and traces the path taken.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm engineering tool, precise and quiet.
+   IDEA: an annotated commit graph: points on lanes, name pills on the line, dotted leaders to metadata cards.
+   PICTURE: the lane graph on the left, state cards on the right, nested panels for sub-states.
+   COLOUR and TYPE: warm paper ground, white cards with tinted headers by state kind, black spine, brick trace; Schibsted Grotesk + IBM Plex Mono.
+   LAYOUT: one column of rows; graph column left, cards right, sub-panels nest inside a card. */
+:root{color-scheme:light dark;--bg:light-dark(#f3eee7,#171513);--pn:light-dark(#fbf8f4,#1e1b18);--pn2:light-dark(#f3eee7,#191714);--card:light-dark(#fff,#262220);--ink:light-dark(#1d1916,#ece8e2);--mute:light-dark(#6f6860,#9a948c);--line:light-dark(#e4ddd3,#36312b);--brick:light-dark(#c8371e,#ef6a4f);--lead:light-dark(#d98a74,#9c5a4a);
+--h-state:light-dark(#e3ecf5,#22303d);--h-comp:light-dark(#ebe5f5,#2e2840);--h-init:light-dark(#efe6d6,#3a3224);--h-final:light-dark(#e2efe2,#223524);--val:light-dark(#2f7a3d,#7fcf8c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+code,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+.band{padding:clamp(20px,3vw,40px) max(4vw,14px);max-width:1240px;margin:0 auto}
+header.band{padding-bottom:0}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 8px;text-wrap:balance;font-weight:700}
+.lede{margin:0 0 14px;max-width:72ch;color:var(--mute)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--mute);margin:0 0 6px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend svg{width:30px;height:18px;flex:none}
+.note{font-size:13px;color:var(--mute);margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:start}
+button:focus-visible{outline:2px solid var(--brick);outline-offset:2px;border-radius:6px}
+.panel{background:var(--pn);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.nest .panel{background:var(--pn2);border-radius:8px;margin:4px 10px 10px}
+.ph{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.ph b{font-size:17px}
+.ph .st{font-size:13px;color:var(--mute)}
+.ph .tr{flex:1 1 240px;font-size:13px;text-align:end;color:var(--mute)}
+.ph .tr em{font-style:normal;color:var(--brick);font-weight:500}
+.rst{font-size:13px;border:1px solid var(--line);border-radius:999px;padding:4px 12px;min-height:32px}
+.rows{position:relative;padding:4px 14px 8px 0}
+.rows>svg{position:absolute;top:0;left:0;width:var(--g);height:100%;overflow:visible;pointer-events:none}
+.rows>svg .n{pointer-events:all;cursor:pointer}
+.lbl{position:absolute;top:0;left:0;width:var(--g);height:0}
+.lb{position:absolute;transform:translateY(-50%);white-space:nowrap;font-size:13px;font-weight:500;line-height:20px;padding:0 9px;border-radius:999px;border:1.5px solid var(--ink);background:var(--pn)}
+.nest .lb{background:var(--pn2)}
+.lb.comp{background:var(--ink);color:var(--pn)}
+.lb.off{border-style:dashed;border-color:var(--mute);color:var(--mute)}
+.lb.cur{background:var(--brick);border-color:var(--brick);color:#fff}
+.lb.dim,.row.dim>.card{opacity:.4}
+.row{display:grid;grid-template-columns:var(--g) minmax(0,1fr);padding:8px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 1px 2px #0000000d;overflow:hidden;transition:opacity .15s}
+.ch{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding:0 12px;min-height:34px;background:var(--h-state);font-size:13px}
+.k-comp>.ch{background:var(--h-comp)}.k-init>.ch{background:var(--h-init)}.k-final>.ch{background:var(--h-final)}
+.ch code{font-size:13px;font-weight:500}
+.cur>.card>.ch code{color:var(--brick)}
+.tag{font-size:11px;color:var(--mute);border:1px solid currentColor;border-radius:4px;padding:0 5px;line-height:17px}
+.kv{display:grid;grid-template-columns:62px minmax(0,10em) minmax(0,1fr);gap:4px 10px;align-items:center;width:100%;padding:5px 12px;font-size:13px;border-top:1px solid var(--line)}
+.kv:first-of-type{border-top:0}
+.kv .v{color:var(--mute);font-size:14px}
+.kv code{font-size:13px;overflow-wrap:anywhere}
+.kv code+.v.mono{color:var(--val);font-size:13px}
+.ty{justify-self:start;display:inline-flex;align-items:center;gap:5px;font:500 11px/18px "IBM Plex Mono",monospace;padding:0 6px;border-radius:4px;background:light-dark(#efe9df,#332e28);color:var(--mute)}
+.ty i{width:12px;border-top:2px solid var(--c);flex:none}
+.ty.back i{border-top-style:dashed}
+button.kv{min-height:34px}
+button.kv:hover{background:light-dark(#faf6f0,#2c2825)}
+button.kv.fire{box-shadow:inset 3px 0 0 var(--brick)}
+button.kv.fire code{color:var(--brick)}
+.nest{border-top:1px solid var(--line);background:var(--card)}
+svg .e,svg .ld{transition:opacity .15s}
+svg.sel .e:not(.on),svg.sel .ld:not(.on),svg.hov .e:not(.hot){opacity:.15}
+svg.hov .e.hot path.l{stroke-width:3}
+svg .e.tk path.l{stroke:var(--brick);stroke-width:3}
+svg .e.tk path.a{fill:var(--brick)}
+.pulse{animation:p 1.6s ease-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes p{0%{opacity:.9;transform:scale(1)}100%{opacity:0;transform:scale(1.9)}}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none;opacity:0}}
+@media(max-width:600px){.kv{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.kv .ty{grid-column:1/-1}.ph .tr{text-align:start}.rows{padding-right:8px}}
+</style>
+</head>
+<body>
+<header class="band">
+  <h1>State machines as an annotated commit graph</h1>
+  <p class="lede">The graph runs down the left, with each state's name right beside its point. The longest path from the initial state to a final one is the spine; forward jumps take lanes on the right, back links take dashed lanes on the left. A dotted leader ties each point to its card: description and transitions. Composite states open their own panel inside the card. Click a transition to fire it; click a state to see its links.</p>
+  <div class="legend">
+    <span><svg viewBox="0 0 30 18"><path d="M15 0V18" stroke="currentColor" stroke-width="3"/></svg>main path</span>
+    <span><svg viewBox="0 0 30 18" fill="none"><path d="M4 2V6A4 4 0 0 0 8 10H20A4 4 0 0 1 24 14V18" stroke="#2f6fdb" stroke-width="2"/></svg>forward jump</span>
+    <span><svg viewBox="0 0 30 18" fill="none"><path d="M26 15H12A5 5 0 0 1 7 10V3" stroke="#d97706" stroke-width="2" stroke-dasharray="4 3"/></svg>back link</span>
+    <span><svg viewBox="0 0 30 18" fill="none"><path d="M2 9H28" stroke="var(--lead)" stroke-width="1.5" stroke-dasharray="2 3"/></svg>leader to the card</span>
+    <span><svg viewBox="0 0 30 18"><circle cx="15" cy="9" r="7.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="15" cy="9" r="4" fill="currentColor"/></svg>initial</span>
+    <span><svg viewBox="0 0 30 18"><rect x="10" y="4" width="10" height="10" rx="2.5" fill="currentColor"/></svg>has sub-states</span>
+    <span><svg viewBox="0 0 30 18"><circle cx="15" cy="9" r="6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="15" cy="9" r="2.5" fill="currentColor"/></svg>final</span>
+    <span><svg viewBox="0 0 30 18"><circle cx="15" cy="9" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>off the main path</span>
+  </div>
+  <p class="note">Prototype, variant 2. Sample machine: a product review process.</p>
+</header>
+<main class="band" id="app"></main>
+<script>
+{
+const FSM = {
+  title: 'Product review', initial: 'draft',
+  states: [
+    { id: 'draft', label: 'Draft', desc: 'The author fills in the product card and picks the reviewers.' },
+    { id: 'intake', label: 'Intake', desc: 'Checks that the required documents are attached and complete.' },
+    { id: 'hold', label: 'On hold', desc: 'Waits for missing documents from the author.' },
+    { id: 'analysis', label: 'Metrics analysis', desc: 'Loads the product metrics and compares them with the peer group.', sub: {
+      title: 'Metrics analysis', initial: 'load',
+      states: [
+        { id: 'load', label: 'Load', desc: 'Fetches the metrics for the review period.' },
+        { id: 'compute', label: 'Compute', desc: 'Computes ratios and trends.' },
+        { id: 'compare', label: 'Compare', desc: 'Compares the results with the peer group.' },
+        { id: 'flagged', label: 'Flagged', desc: 'An anomaly needs fresh data before the comparison can stand.' },
+        { id: 'summary', label: 'Summary', desc: 'Writes the findings for the reviewers.', final: true },
+      ],
+      transitions: [
+        ['load', 'compute', 'loaded'], ['compute', 'compare', 'computed'], ['compare', 'summary', 'done'],
+        ['load', 'summary', 'cached'], ['compute', 'compute', 'retry'], ['compare', 'compute', 'outlier'],
+        ['compare', 'flagged', 'anomaly'], ['flagged', 'load', 'refetch'],
+      ] } },
+    { id: 'review', label: 'Peer review', desc: 'Reviewers read the analysis and leave comments.', sub: {
+      title: 'Peer review', initial: 'assign',
+      states: [
+        { id: 'assign', label: 'Assign', desc: 'Two reviewers are assigned.' },
+        { id: 'read', label: 'Read', desc: 'Reviewers read the summary and the source data.' },
+        { id: 'comment', label: 'Comment', desc: 'Reviewers leave comments; the author answers.' },
+        { id: 'resolve', label: 'Resolved', desc: 'All comments are closed.', final: true },
+      ],
+      transitions: [
+        ['assign', 'read', 'accepted'], ['read', 'comment', 'remarks'], ['comment', 'resolve', 'closed'],
+        ['read', 'resolve', 'no remarks'], ['resolve', 'comment', 'reopened'],
+      ] } },
+    { id: 'rework', label: 'Rework', desc: 'The author revises the card after the review asked for changes.' },
+    { id: 'decision', label: 'Decision', desc: 'The committee approves or rejects the product.' },
+    { id: 'rejected', label: 'Rejected', desc: 'Closed without publication; the reasons are kept.', final: true },
+    { id: 'published', label: 'Published', desc: 'The review is published to the catalogue.', final: true },
+  ],
+  transitions: [
+    ['draft', 'intake', 'submit'], ['intake', 'analysis', 'complete'], ['analysis', 'review', 'analysed'],
+    ['review', 'decision', 'reviewed'], ['decision', 'published', 'approve'],
+    ['intake', 'hold', 'missing docs'], ['hold', 'intake', 'docs received'], ['hold', 'draft', 'withdraw'],
+    ['intake', 'decision', 'fast track'], ['analysis', 'decision', 'below threshold'],
+    ['review', 'rework', 'changes requested'], ['rework', 'intake', 'resubmit'],
+    ['decision', 'review', 'more questions'], ['decision', 'rejected', 'reject'],
+  ],
+};
+
+const PAL = ['#2f6fdb', '#0f9d8a', '#d97706', '#8b5cf6', '#db2777', '#4d7c0f', '#0891b2', '#b45309'];
+const LANE = 14, R = 6, NY = 25, NR = 6, H = 18;
+const KIND = { spine: 'main', fwd: 'jump', back: 'back', self: 'loop' };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Layout: main path, row order, edge kinds and lanes. Cached per machine.
+const cache = new WeakMap();
+function layout(f) {
+  if (cache.has(f)) return cache.get(f);
+  const byId = Object.fromEntries(f.states.map(s => [s.id, s]));
+  const out = Object.fromEntries(f.states.map(s => [s.id, []]));
+  f.transitions.forEach(([a, b]) => out[a].push(b));
+  const finals = new Set(f.states.filter(s => s.final).map(s => s.id));
+  let best = [f.initial];
+  const dfs = (p, seen) => {
+    const last = p[p.length - 1];
+    if ((!finals.size || finals.has(last)) && p.length > best.length) best = [...p];
+    for (const n of out[last]) if (!seen.has(n)) { seen.add(n); p.push(n); dfs(p, seen); p.pop(); seen.delete(n); }
+  };
+  dfs([f.initial], new Set([f.initial]));
+  const main = new Set(best), order = [...best];
+  for (let changed = true; changed && order.length < f.states.length;) {
+    changed = false;
+    for (let i = 0; i < order.length; i++) for (const n of out[order[i]]) if (!order.includes(n)) {
+      let j = i + 1; while (j < order.length && !main.has(order[j])) j++;
+      order.splice(j, 0, n); changed = true;
+    }
+  }
+  f.states.forEach(s => { if (!order.includes(s.id)) order.push(s.id); });
+  const row = Object.fromEntries(order.map((id, i) => [id, i]));
+  const mi = Object.fromEntries(best.map((id, i) => [id, i]));
+  const edges = f.transitions.map(([a, b, e], k) => {
+    const ra = row[a], rb = row[b];
+    const kind = a === b ? 'self' : main.has(a) && main.has(b) && mi[b] === mi[a] + 1 ? 'spine' : rb > ra ? 'fwd' : 'back';
+    return { k, a, b, e, ra, rb, kind, lo: Math.min(ra, rb), hi: Math.max(ra, rb), c: kind === 'spine' ? 'var(--ink)' : PAL[k % PAL.length] };
+  });
+  const lanes = { fwd: [], back: [] };
+  for (const side of ['fwd', 'back'])
+    edges.filter(e => e.kind === side).sort((x, y) => (x.hi - x.lo) - (y.hi - y.lo)).forEach(e => {
+      let l = 0; while ((lanes[side][l] || []).some(o => e.lo < o.hi && o.lo < e.hi)) l++;
+      (lanes[side][l] ||= []).push(e); e.lane = l;
+    });
+  const nl = lanes.back.length, nr = lanes.fwd.length, det = order.some(id => !main.has(id));
+  const sx = 18 + nl * LANE + (nl ? 6 : 0), dx = sx + 18;
+  const L = { byId, best, main, order, row, edges, nr, sx, dx, det, nx: id => main.has(id) ? sx : dx };
+  cache.set(f, L);
+  return L;
+}
+
+const view = {}, reg = {};
+const V = (pid, f) => view[pid] ||= { cur: f.initial, path: [f.initial], taken: [], sel: null, open: new Set() };
+const nearOf = (L, s) => id => !s.sel || id === s.sel || L.edges.some(e => (e.a === s.sel && e.b === id) || (e.b === s.sel && e.a === id));
+
+function panel(f, pid) {
+  const L = layout(f), s = V(pid, f); reg[pid] = f;
+  const near = nearOf(L, s), label = id => L.byId[id].label;
+  const rows = L.order.map(id => {
+    const st = L.byId[id], open = s.open.has(id);
+    const k = st.sub ? 'comp' : st.final ? 'final' : id === f.initial ? 'init' : 'state';
+    const tags = [id === f.initial && 'initial', st.final && 'final', st.sub && 'composite', !L.main.has(id) && 'off main path'].filter(Boolean)
+      .map(t => `<span class="tag">${t}</span>`).join('');
+    const trs = L.edges.filter(e => e.a === id).map(e =>
+      `<button class="kv${s.cur === id ? ' fire' : ''}" data-p="${pid}" data-k="${e.k}"><span class="ty ${e.kind}" style="--c:${e.c}"><i></i>${KIND[e.kind]}</span><code>${esc(e.e)}</code><span class="v mono">→ ${esc(label(e.b))}</span></button>`).join('');
+    const sub = st.sub ? `<button class="kv" data-p="${pid}" data-open="${id}"><span class="ty">fsm</span><code>sub-states</code><span class="v">${st.sub.states.length} states · ${open ? '▾ hide' : '▸ show'}</span></button>` +
+      (open ? `<div class="nest">${panel(st.sub, pid + '/' + id)}</div>` : '') : '';
+    return `<div class="row${near(id) ? '' : ' dim'}${s.cur === id ? ' cur' : ''}"><div></div><div class="card k-${k}">
+      <div class="ch"><code>state:${esc(id)}</code>${tags}</div>
+      <div class="kv"><span class="ty">text</span><code>description</code><span class="v">${esc(st.desc)}</span></div>${trs}${sub}</div></div>`;
+  }).join('');
+  const n = k => L.edges.filter(e => e.kind === k).length;
+  const trace = s.path.slice(-6).map((id, i, a) => i === a.length - 1 ? `<em>${esc(label(id))}</em>` : esc(label(id))).join(' → ');
+  const lbls = L.order.map(id => {
+    const st = L.byId[id], c = s.cur === id ? 'cur' : st.sub ? 'comp' : L.main.has(id) ? '' : 'off';
+    return `<button class="lb ${c}${near(id) ? '' : ' dim'}" data-p="${pid}" data-sel="${id}" data-id="${id}">${esc(st.label)}</button>`;
+  }).join('');
+  return `<section class="panel"><div class="ph"><b>${esc(f.title)}</b>
+    <span class="st">${f.states.length} states · main path ${L.best.length} · ${n('fwd')} forward · ${n('back')} back</span>
+    <span class="tr">${s.path.length > 6 ? '… → ' : ''}${trace}</span>
+    <button class="rst" data-p="${pid}" data-reset="1">Reset</button></div>
+    <div class="rows" data-pid="${pid}">${rows}<svg></svg><div class="lbl">${lbls}</div></div></section>`;
+}
+
+// Back links: horizontal ports on the left. Forward jumps: leave below the label, enter from above.
+const backPath = (x1, y1, X, y2, x2) => `M${x1} ${y1}H${X + R}A${R} ${R} 0 0 1 ${X} ${y1 - R}V${y2 + R}A${R} ${R} 0 0 1 ${X + R} ${y2}H${x2}`;
+const fwdPath = (x1, y1, X, y2, x2, end) =>
+  `M${x1} ${y1}V${y1 + H - R}A${R} ${R} 0 0 0 ${x1 + R} ${y1 + H}H${X - R}A${R} ${R} 0 0 1 ${X} ${y1 + H + R}V${y2 - H - R}A${R} ${R} 0 0 1 ${X - R} ${y2 - H}H${x2 + R}A${R} ${R} 0 0 0 ${x2} ${y2 - H + R}V${end}`;
+
+function draw(el) {
+  const pid = el.dataset.pid, f = reg[pid]; if (!f) return;
+  const L = layout(f), s = view[pid], svg = el.querySelector(':scope>svg');
+  const lbs = Object.fromEntries([...el.querySelectorAll(':scope>.lbl>.lb')].map(b => [b.dataset.id, b]));
+  // Width of the graph column: lanes left, spine, labels, lanes right.
+  const right = Math.max(...L.order.map(id => L.nx(id) + 12 + lbs[id].offsetWidth));
+  const GX = right + 14, G = L.nr ? GX + (L.nr - 1) * LANE + 22 : right + 22;
+  if (el.style.getPropertyValue('--g') !== G + 'px') el.style.setProperty('--g', G + 'px');
+  const ys = [...el.querySelectorAll(':scope>.row')].map(r => r.lastElementChild.offsetTop + NY);
+  const y = id => ys[L.row[id]];
+  L.order.forEach(id => { const b = lbs[id]; b.style.left = (L.nx(id) + 12) + 'px'; b.style.top = y(id) + 'px'; });
+  const on = e => s.sel && (e.a === s.sel || e.b === s.sel);
+  const leaders = L.order.map(id => `<path class="ld${s.sel && nearOf(L, s)(id) ? ' on' : ''}" d="M${L.nx(id) + 14 + lbs[id].offsetWidth} ${y(id)}H${G}" stroke="var(--lead)" stroke-width="1.5" stroke-dasharray="2 3"/>`).join('');
+  const parts = L.edges.map(e => {
+    const x1 = L.nx(e.a), y1 = y(e.a), x2 = L.nx(e.b), y2 = y(e.b);
+    let d, a = '';
+    if (e.kind === 'spine') d = `M${x1} ${y1}V${y2}`;
+    else if (e.kind === 'self') d = `M${x1 - 4} ${y1 - 5}C${x1 - 20} ${y1 - 15} ${x1 - 20} ${y1 + 15} ${x1 - 7} ${y1 + 6}`;
+    else if (e.kind === 'back') {
+      const X = L.sx - 20 - e.lane * LANE, tip = x2 - NR - 3;
+      d = backPath(x1, y1, X, y2, tip - 6);
+      a = `M${tip} ${y2}L${tip - 7} ${y2 - 4}L${tip - 7} ${y2 + 4}Z`;
+    } else {
+      const X = GX + e.lane * LANE, tip = y2 - NR - 3;
+      d = fwdPath(x1, y1, X, y2, x2, tip - 6);
+      a = `M${x2} ${tip}L${x2 - 4} ${tip - 7}L${x2 + 4} ${tip - 7}Z`;
+    }
+    const w = e.kind === 'spine' ? 3 : 2, dash = e.kind === 'back' ? ' stroke-dasharray="5 4"' : '';
+    const cls = `e${on(e) ? ' on' : ''}${s.taken.includes(e.k) ? ' tk' : ''}`;
+    return [e.kind === 'spine', `<g class="${cls}" data-k="${e.k}"><title>${esc(L.byId[e.a].label)} —${esc(e.e)}→ ${esc(L.byId[e.b].label)}</title>
+      ${e.kind === 'spine' ? '' : `<path d="${d}" fill="none" stroke="var(--pnbg)" stroke-width="${w + 4}"/>`}
+      <path class="l" d="${d}" fill="none" stroke="${e.c}" stroke-width="${w}"${dash} stroke-linecap="round"/>${a ? `<path class="a" d="${a}" fill="${e.c}"/>` : ''}</g>`];
+  });
+  const edges = parts.filter(p => p[0]).concat(parts.filter(p => !p[0])).map(p => p[1]).join('');
+  const nodes = L.order.map(id => {
+    const st = L.byId[id], x = L.nx(id), yy = y(id), m = L.main.has(id);
+    let g = st.sub ? `<rect x="${x - 6}" y="${yy - 6}" width="12" height="12" rx="3" fill="var(--ink)" stroke="var(--pnbg)" stroke-width="2"/>`
+      : st.final ? `<circle cx="${x}" cy="${yy}" r="7" fill="var(--pnbg)" stroke="var(--ink)" stroke-width="2"/><circle cx="${x}" cy="${yy}" r="3" fill="var(--ink)"/>`
+      : `<circle cx="${x}" cy="${yy}" r="${m ? 5.5 : 5}" fill="${m ? 'var(--ink)' : 'var(--pnbg)'}" stroke="${m ? 'var(--pnbg)' : 'var(--ink)'}" stroke-width="2"/>`;
+    if (id === f.initial) g = `<circle cx="${x}" cy="${yy}" r="9.5" fill="var(--pnbg)" stroke="var(--ink)" stroke-width="1.5"/>` + g;
+    if (s.cur === id) g += `<circle class="pulse" cx="${x}" cy="${yy}" r="11" fill="none" stroke="var(--brick)" stroke-width="2"/><circle cx="${x}" cy="${yy}" r="11" fill="none" stroke="var(--brick)" stroke-width="2"/>`;
+    return `<g class="n" data-p="${pid}" data-sel="${id}"><title>${esc(st.label)}</title><circle cx="${x}" cy="${yy}" r="13" fill="transparent"/>${g}</g>`;
+  }).join('');
+  svg.style.setProperty('--pnbg', getComputedStyle(el.closest('.panel')).backgroundColor);
+  svg.setAttribute('class', s.sel ? 'sel' : '');
+  svg.innerHTML = leaders + edges + nodes;
+}
+
+const app = document.getElementById('app');
+const ro = new ResizeObserver(es => es.forEach(e => draw(e.target)));
+function render() {
+  ro.disconnect();
+  app.innerHTML = panel(FSM, 'root');
+  // Inner panels first: their height feeds the outer panel's rows.
+  [...app.querySelectorAll('.rows')].reverse().forEach(el => draw(el));
+  app.querySelectorAll('.rows').forEach(el => { draw(el); ro.observe(el); });
+}
+
+function fire(pid, k) {
+  const f = reg[pid], L = layout(f), s = view[pid], e = L.edges[k];
+  if (s.cur !== e.a) { s.path = [e.a]; s.taken = []; }
+  s.cur = e.b; s.path.push(e.b); s.taken.push(k);
+  if (L.byId[e.b].sub) { s.open.add(e.b); delete view[pid + '/' + e.b]; }
+}
+
+document.addEventListener('click', ev => {
+  const t = ev.target.closest('[data-p]'); if (!t) return;
+  const pid = t.dataset.p, f = reg[pid], s = view[pid];
+  if (t.dataset.k) fire(pid, +t.dataset.k);
+  else if (t.dataset.sel) s.sel = s.sel === t.dataset.sel ? null : t.dataset.sel;
+  else if (t.dataset.open) s.open.has(t.dataset.open) ? s.open.delete(t.dataset.open) : s.open.add(t.dataset.open);
+  else if (t.dataset.reset) { Object.keys(view).filter(p => p === pid || p.startsWith(pid + '/')).forEach(p => delete view[p]); V(pid, f); }
+  render();
+});
+
+const hover = (ev, onoff) => {
+  const t = ev.target.closest('button.kv[data-k]'); if (!t) return;
+  const svg = document.querySelector(`.rows[data-pid="${CSS.escape(t.dataset.p)}"]>svg`); if (!svg) return;
+  svg.classList.toggle('hov', onoff);
+  svg.querySelectorAll('.e').forEach(g => g.classList.toggle('hot', onoff && g.dataset.k === t.dataset.k));
+};
+app.addEventListener('mouseover', ev => hover(ev, true));
+app.addEventListener('mouseout', ev => hover(ev, false));
+app.addEventListener('focusin', ev => hover(ev, true));
+app.addEventListener('focusout', ev => hover(ev, false));
+
+view.root = { cur: 'draft', path: ['draft'], taken: [], sel: null, open: new Set(['analysis']) };
+render();
+document.fonts?.ready.then(render);
+}
+</script>
+</body>
+</html>
