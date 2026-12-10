@@ -12,6 +12,7 @@ import {
   type JobRecord,
   type JobRequest,
   Jobs,
+  jobBranchPolicy,
   jobDigest,
   jobStore,
   parseRunPath,
@@ -468,5 +469,29 @@ describe("an alternative's job records", () => {
       attempts: [{ startedAt: 10 }],
     });
     expect(kept).not.toHaveProperty("outcome");
+  });
+});
+
+describe("jobBranchPolicy (statewalker/statewalker-fsm#160)", () => {
+  it("takes a mode per kind", () => {
+    expect(jobBranchPolicy({})).toEqual({});
+    expect(jobBranchPolicy({ notify: "recorded", mail: "live" })).toEqual({
+      notify: "recorded",
+      mail: "live",
+    });
+  });
+
+  it("refuses what is not a policy with a RangeError", () => {
+    for (const value of [
+      undefined,
+      null,
+      "recorded",
+      ["recorded"],
+      1,
+      { notify: "sometimes" },
+      { notify: 1 },
+    ]) {
+      expect(() => jobBranchPolicy(value)).toThrow(RangeError);
+    }
   });
 });

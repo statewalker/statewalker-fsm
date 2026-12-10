@@ -7,6 +7,7 @@ import {
 import type { Bundler, BundlerProblem } from "./bundler.ts";
 import { sha256Hex } from "./hash.ts";
 import { BUNDLE_FORMAT } from "./manifest.ts";
+import { migrationsExport, stepFileOf } from "./migrations.ts";
 import { folderOf, isInCodeFolder } from "./source-layout.ts";
 import type { BuildIssue, LibraryFiles, ParsedProcess } from "./types.ts";
 import { validateLibrary } from "./validate.ts";
@@ -39,6 +40,7 @@ export function generateEntry(sources: Record<string, string>): string {
   const exits: string[] = [];
   const cleanups: string[] = [];
   const layers = new Map<string, string[]>();
+  const steps = new Map<string, string>();
   Object.keys(sources)
     .sort()
     .forEach((path, i) => {
@@ -48,7 +50,11 @@ export function generateEntry(sources: Record<string, string>): string {
       else if (folder === "scripted") scripted.push(id);
       else if (folder === "exits") exits.push(id);
       else if (folder === "cleanups") cleanups.push(id);
-      else if (folder === "handlers") {
+      else if (folder === "migrations") {
+        const step = stepFileOf(path);
+        if (step?.kind !== "code") return;
+        steps.set(step.id, id);
+      } else if (folder === "handlers") {
         const layer = path.split("/")[1];
         layers.set(layer, [...(layers.get(layer) ?? []), id]);
       } else return;
@@ -64,6 +70,9 @@ export function generateEntry(sources: Record<string, string>): string {
   lines.push(`export const exits = ${spread(exits)};`);
   lines.push(`export const cleanups = ${spread(cleanups)};`);
   lines.push(`export const scripted = ${spread(scripted)};`);
+  // Only a process with migration steps' code has the export: the others' modules are unchanged.
+  const migrations = migrationsExport(steps);
+  if (migrations) lines.push(migrations);
   return `${lines.join("\n")}\n`;
 }
 
@@ -99,6 +108,7 @@ async function bundleProcess(
     hash: "",
     inputs,
     spawns,
+    ...(process.migrations.length ? { migrations: process.migrations } : {}),
   };
   if (options.provenance) {
     const base = options.provenance.path;

@@ -90,6 +90,24 @@ export function visitsOf(entries: HistoryEntry[]): TimelineVisit[] {
       }
     } else if (entry.type === "end") {
       for (const state of [...open.keys()]) close(open, state, entry);
+    } else if (entry.type === "migrate") {
+      // A migration (statewalker-root#663): a renamed or removed state's visit ends there; the
+      // states of its new path not open yet begin there.
+      const path = entry.snapshot.machine.path;
+      for (const state of [...open.keys()]) if (!path.includes(state)) close(open, state, entry);
+      path.forEach((state, depth) => {
+        if (open.has(state)) return;
+        const visit: TimelineVisit = {
+          instance: entry.instance,
+          state,
+          visit: entry.snapshot.visits[state] ?? 1,
+          depth,
+          from: entry.stamp,
+          start: stampTime(entry.stamp),
+        };
+        open.set(state, visit);
+        visits.push(visit);
+      });
     }
   }
   return visits;

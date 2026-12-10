@@ -1,8 +1,8 @@
 // Scripted stand-ins: adapters that play an agent call's part with fixed results, for tests and
 // offline runs. A stand-in is found by `<Process>/<State>`, then `<State>`, among the given ones,
 // then among a bundle's `scripted/` exports when a loader is given.
-import type { ProcessLoader } from "../core/index.ts";
-import type { AgentAdapter, AgentCall, AgentEvent, AgentResult } from "./port.ts";
+import { type ProcessLoader, toolReplay } from "../core/index.ts";
+import type { AgentAdapter, AgentCall, AgentEvent, AgentResult, AgentTool } from "./port.ts";
 
 /**
  * A stand-in: yields events (ending with a `result`), or returns the result; it may work on
@@ -33,8 +33,25 @@ export function scriptedAdapter(options: ScriptedOptions = {}): AgentAdapter {
     return typeof scripted === "function" ? (scripted as StandIn) : undefined;
   };
   return {
-    async *run(call, { signal }) {
+    // A later turn runs the stand-in again from its start: the tool results
+    // of the earlier turns are served from the transcript, in call order, and the events it
+    // yields until they are all served (the earlier turns' events) are not streamed again.
+    resumes: true,
+    async *run(given, { signal }) {
       signal.throwIfAborted();
+      const replay = toolReplay(given.transcript);
+      const served = (tool: AgentTool): AgentTool => ({
+        ...tool,
+        async run(input, o) {
+          const recorded = replay.next(tool.name);
+          if (!recorded) return tool.run(input, o);
+          if (recorded.error !== undefined) throw new Error(recorded.error);
+          return recorded.output;
+        },
+      });
+      const call: AgentCall = given.transcript
+        ? { ...given, tools: given.tools.map(served) }
+        : given;
       const standIn = await find(call);
       if (!standIn) {
         throw new Error(`no scripted stand-in for ${call.source.process}/${call.source.state}`);
@@ -43,6 +60,7 @@ export function scriptedAdapter(options: ScriptedOptions = {}): AgentAdapter {
       if (isIterable(out)) {
         for await (const event of out as AsyncIterable<AgentEvent>) {
           signal.throwIfAborted();
+          if (replay.replaying && event.type !== "result") continue;
           yield event;
         }
         return;

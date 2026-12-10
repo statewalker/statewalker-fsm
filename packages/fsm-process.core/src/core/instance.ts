@@ -17,7 +17,7 @@ import {
   parseDuration,
   parseKey,
 } from "../definitions/index.ts";
-import { AGENT_JOB, type AgentOutcome, agentExecutor, agentJobKey } from "./agent-jobs.ts";
+import { AGENT_JOB, type AgentOutcome, agentExecutor, agentTurnKey } from "./agent-jobs.ts";
 import {
   type AgentBinding,
   type AgentCallRecord,
@@ -25,6 +25,7 @@ import {
   exitReasons,
   isAgentState,
 } from "./agent-states.ts";
+import { pendingOf } from "./agent-transcript.ts";
 import { checkedBlocks, resolveBlocks } from "./blocks.ts";
 import type {
   ExitContext,
@@ -56,7 +57,7 @@ import {
   type TransitionRecord,
 } from "./exit-records.ts";
 import { attemptContext, exitContext, runCleanup } from "./exits.ts";
-import type { FormChangeKind } from "./forms.ts";
+import { answerOf, type FormChangeKind } from "./forms.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
 import { checkJobKey, type JobRecord, type JobRequest } from "./job-records.ts";
 import { type JobExecutor, Jobs, type JobView } from "./jobs.ts";
@@ -1907,14 +1908,32 @@ export class Instance {
    */
   private async runAgent(visit: Visit): Promise<{ failure?: string; replayed?: boolean }> {
     const jobs = this.jobTable as Jobs;
-    const key = agentJobKey(visit.info.key, visit.number);
-    const before = jobs.get(key);
     const by = { state: visit.info.key, visit: visit.number };
-    if (!before || before.status === "cancelled") {
-      jobs.job(key, { kind: AGENT_JOB, input: { ...by } }, by);
+    // The call's turns, one job each (agent-jobs.ts). A turn an ask ended is done with its slice of
+    // the transcript; the visit waits for the ask's form to close (forms are restored: a reload
+    // waits again, nothing runs again), then the next turn is a fresh call given the transcript.
+    let key: string;
+    let before: JobView | undefined;
+    let view: JobView | undefined;
+    for (let turn = 1; ; turn++) {
+      key = agentTurnKey(visit.info.key, visit.number, turn);
+      before = jobs.get(key);
+      if (!before || before.status === "cancelled") {
+        jobs.job(key, { kind: AGENT_JOB, input: { ...by, turn } }, by);
+      }
+      view = await jobs.whenEnded(key);
+      if (!visit.active || !view || view.status === "cancelled") return {};
+      if (view.status !== "done") break;
+      const pending = pendingOf((view.outcome as AgentOutcome).transcript);
+      if (!pending) break;
+      // Its next turn is there already (the form closed before; or an alternative copied the
+      // call's turns, without its forms): it goes on with it.
+      const next = jobs.get(agentTurnKey(visit.info.key, visit.number, turn + 1));
+      if (next && next.status !== "cancelled") continue;
+      const closed = await this.data.whenClosed(visit.info.key, pending.id);
+      if (!visit.active) return {};
+      if (!closed) return { failure: `the agent call's ask ${pending.id} is gone` };
     }
-    const view = await jobs.whenEnded(key);
-    if (!visit.active || !view || view.status === "cancelled") return {};
     if (view.status !== "done") {
       return { failure: `the agent state failed: ${view.error ?? view.status}` };
     }
@@ -1948,6 +1967,16 @@ export class Instance {
       files: this.options.files,
       base,
       staging: (key) => jobStagingFolder(this.options.run, this.id, key),
+      outcomeOf: (key) => (this.jobTable as Jobs).record(key)?.outcome as AgentOutcome | undefined,
+      closed: (by, ask) => {
+        const record = this.data.get(by.state, ask.id);
+        if (record?.type !== "request" || record.request.status === "open") return;
+        try {
+          return { answer: answerOf(record) };
+        } catch (error) {
+          return { error: (error as Error).message };
+        }
+      },
       visitFor: (by, store, signal, report) => {
         const visit = [...this.visits.values()].find(
           (v) => v.active && v.info.key === by.state && v.number === by.visit,
@@ -1973,6 +2002,10 @@ export class Instance {
           ask: async (request) => {
             if (!visit.active) throw new Error(`${visit.info.key} exited`);
             return this.data.ask(visit.info.key, visit.number, structuredClone(request));
+          },
+          request: async (request) => {
+            if (!visit.active) throw new Error(`${visit.info.key} exited`);
+            return this.data.request(visit.info.key, visit.number, structuredClone(request));
           },
         };
       },

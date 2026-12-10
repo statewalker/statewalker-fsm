@@ -1,5 +1,6 @@
 import { canonicalJson, sha256Hex } from "./hash.ts";
 import { KNOWN_BUNDLE_FORMATS } from "./manifest.ts";
+import type { BundledMigrationStep } from "./migrations.ts";
 import type { StateSurfaces } from "./requests.ts";
 import type { ProcessManifest, ProcessState } from "./types.ts";
 
@@ -18,6 +19,11 @@ export type BundleManifest = ProcessManifest & {
    * so a root's hash names the code of every process its runs can reach.
    */
   spawns: Record<string, string>;
+  /**
+   * Its migration steps (definitions/migrations.ts), in order, when it has any: what moves a run
+   * of an earlier version of the process to this one.
+   */
+  migrations?: BundledMigrationStep[];
   provenance?: Provenance;
 };
 

@@ -12,7 +12,8 @@ import {
 } from "@statewalker/fsm-process.core/conformance";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
-import { replayLibrary } from "../src/conformance/replay-scenarios.ts";
+import { apiSetup } from "../src/conformance/api-scenarios.ts";
+import { replayControls, replayLibrary } from "../src/conformance/replay-scenarios.ts";
 import { filesRunStore } from "../src/core/index.ts";
 import { nodeBundler } from "../src/node/index.ts";
 
@@ -60,5 +61,18 @@ describe("runScenario in the replay-everything mode", () => {
     await other.history.settled("r2");
     expect(replay.checks).toBeGreaterThan(0);
     replay.verify();
+  });
+
+  it("checks the engines of apiSetup through the checking loader too", async () => {
+    // A trigger with hidden memory: only the checking loader (two evaluations in a row) sees it.
+    const { work, refusedUnless: _r, ...code } = replayControls["a trigger with hidden memory"];
+    const replay = replayEverything();
+    const s = await apiSetup({ ...host(), replay }, replayLibrary(work, code));
+    const alice = { kind: "person", id: "alice" } as const;
+    await s.api.publish(alice, s.bundles);
+    await s.api.start(alice, { process: "P", runId: "r1" });
+    await s.history.settled("r1");
+    expect(replay.failures[0]).toBeInstanceOf(NonIdempotentError);
+    expect(String(replay.failures[0])).toMatch(/the trigger of P\/Work answers/);
   });
 });

@@ -35,10 +35,13 @@ export {
   AGENT_JOB,
   type AgentJobPort,
   type AgentOutcome,
+  agentCallKey,
   agentExecutor,
   agentJobKey,
+  agentTurnKey,
 } from "./agent-jobs.ts";
 export * from "./agent-states.ts";
+export * from "./agent-transcript.ts";
 export { blockProblem, mediaTypeOf } from "./blocks.ts";
 export * from "./budgets.ts";
 export * from "./bus.ts";
@@ -109,10 +112,12 @@ export {
   encodeJobRecord,
   JOB_RECORD_VERSION,
   type JobAttempt,
+  type JobBranchPolicy,
   type JobRecord,
   type JobRequest,
   type JobStatus,
   type JobStore,
+  jobBranchPolicy,
   jobDigest,
   jobStore,
   type RecoveryPolicy,
@@ -142,6 +147,7 @@ export {
   readLibraryEntry,
   writeBundle,
 } from "./library-layout.ts";
+export * from "./migration.ts";
 export {
   type OutputDigests,
   type OutputsBaseline,

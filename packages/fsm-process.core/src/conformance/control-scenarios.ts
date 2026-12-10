@@ -114,6 +114,7 @@ const pathOf = async (api: EngineApi, run: string, instance = "root") =>
 export const controlScenarios: Scenario[] = [
   {
     name: "Run control: a run started paused steps into one held proposal at a time",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, stepsLibrary());
       await api.publish(alice, bundles);
@@ -144,6 +145,7 @@ export const controlScenarios: Scenario[] = [
   },
   {
     name: "Run control: step over runs through a composite state; step out leaves it",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, stepsLibrary());
       await api.publish(alice, bundles);
@@ -188,6 +190,7 @@ export const controlScenarios: Scenario[] = [
   },
   {
     name: "Run control: focused stepping commits only the focused instance's proposals",
+    replay: true,
     async run(host) {
       const files = {
         ...chartLibrary(
@@ -262,6 +265,7 @@ export const controlScenarios: Scenario[] = [
   },
   {
     name: "Run control: a timer coming due in a paused run is held until the run continues",
+    replay: true,
     async run(host) {
       const files = chartLibrary(
         "Timed",

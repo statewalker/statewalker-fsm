@@ -47,6 +47,10 @@ import {
   bundleFiles,
   isWatch,
   loadBundle,
+  type Migrate,
+  type MigrateContext,
+  type MigrateInput,
+  type MigrateResult,
   type ProcessBundle,
   triggerRuntimeSource,
 } from "../definitions/index.ts";
@@ -91,6 +95,8 @@ type Description = {
   exits?: string[];
   /** The process's cleanup kinds. */
   cleanups?: string[];
+  /** The migration steps with a `migrate` (statewalker-root#663), by step id. */
+  migrations?: string[];
 };
 
 /** What changed in the variables: keys set (to their new value) and keys deleted. */
@@ -111,6 +117,16 @@ type Entrypoint = {
     host: unknown,
     params?: Record<string, unknown>,
   ): Promise<{ vars?: VariablesDiff }>;
+  /**
+   * Runs a migration step's pure `migrate` (statewalker-root#663) over data; `host.readFile`
+   * reads the instance's data, the only call it makes back.
+   */
+  migrate(
+    id: string,
+    input: MigrateInput,
+    context: Omit<MigrateContext, "readFile">,
+    host: { readFile(path: string): Promise<string | undefined> },
+  ): Promise<MigrateResult>;
 };
 
 /** Applies a diff of the shim's variables to the engine's, in place. */
@@ -245,6 +261,17 @@ function moduleOf(entry: Entrypoint, description: Description): ProcessModule {
     cleanups: Object.fromEntries((description.cleanups ?? []).map((k) => [k, cleanup(k)])),
     // Scripted stand-ins are data for the agent adapter, run inside the loaded worker later.
     scripted: {},
+    ...(description.migrations?.length
+      ? {
+          migrations: Object.fromEntries(
+            description.migrations.map((id): [string, Migrate] => [
+              id,
+              (input, { readFile, ...context }) =>
+                entry.migrate(id, input, context, { readFile: (path) => readFile(path) }),
+            ]),
+          ),
+        }
+      : {}),
   };
 }
 
@@ -305,6 +332,7 @@ const triggers = mod.triggers ?? {};
 const handlers = mod.handlers ?? {};
 const exits = mod.exits ?? {};
 const cleanups = mod.cleanups ?? {};
+const migrations = mod.migrations ?? {};
 const functionsOf = (o) => Object.keys(o).filter((k) => typeof o[k] === "function");
 // The engine's evaluator of declared triggers, generated from its own source.
 ${triggerRuntimeSource()}
@@ -355,7 +383,14 @@ export default class extends WorkerEntrypoint {
       ),
       exits: functionsOf(exits),
       cleanups: functionsOf(cleanups),
+      migrations: functionsOf(migrations),
     };
+  }
+
+  async migrate(id, input, c, host) {
+    const fn = migrations[id];
+    if (typeof fn !== "function") throw new Error("no migration step " + id);
+    return (await fn(input, { ...c, readFile: (p) => host.readFile(p) })) ?? {};
   }
 
   evaluate(name, input) {

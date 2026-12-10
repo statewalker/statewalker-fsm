@@ -6,9 +6,10 @@
 // The original is never changed (only its `.git` gains the branch and the worktree's link files).
 import {
   type Actor,
+  AGENT_JOB,
   type AgentBinding,
+  agentCallKey,
   agentJobKey,
-  type BranchMode,
   branchJobRecord,
   branchPointOf,
   chunkFile,
@@ -16,6 +17,7 @@ import {
   chunkStamp,
   dataPath,
   type Engine,
+  type JobBranchPolicy,
   type JobRecord,
   jobPath,
   jobStore,
@@ -95,7 +97,7 @@ export type AlternativeOptions = {
    * How it takes the original's jobs, by kind (`live` by default): see `branchJobRecord`. A job
    * whose outcome was recorded before the point is inherited either way.
    */
-  jobs?: Record<string, BranchMode>;
+  jobs?: JobBranchPolicy;
 };
 
 /**
@@ -202,7 +204,8 @@ export async function restartFrom(
           time: branchTime,
           count,
           active,
-          called: called.has(r.key),
+          // Every turn of a call recorded by the point (agent-jobs.ts).
+          called: called.has(r.kind === AGENT_JOB ? agentCallKey(r.key) : r.key),
         });
         kept = branchJobRecord(r, point, options.jobs?.[r.kind]);
       }

@@ -71,7 +71,7 @@ function counting(options: { hold?: boolean } = {}) {
 }
 
 /** `Pair` sends two notifications, one per state: `n1` in `First`, then `n2` in `Second`. */
-function pairLibrary() {
+export function pairLibrary() {
   const state = (key: string, next: string) => ({
     key,
     description: `Send ${key}.`,
@@ -145,6 +145,10 @@ function peekLibrary() {
 export const jobScenarios: Scenario[] = [
   {
     name: "jobs: a handler reads its job's view, and its recorded outcome once run again",
+    replay: false,
+    // Not in the replay mode: its handler copies the job's view into a variable, which differs
+    // by when the handler ran: what the mode fails (the handler shows the engine's behaviour,
+    // not the authoring rule).
     async run(host) {
       const effect = counting();
       const s = await setup(host, peekLibrary(), { jobs: { notify: effect.executor } });
@@ -202,6 +206,9 @@ export const jobScenarios: Scenario[] = [
   },
   {
     name: "jobs: a crash between start and outcome fails a job of policy fail, never resent",
+    replay: false,
+    // Not in the replay mode: it holds a job of recovery `fail` in flight; any reload there is
+    // the crash it tests, which fails the job.
     async run(host) {
       const first = counting({ hold: true });
       const s = await setup(host, notifyLibrary(), { jobs: { notify: first.executor } });
@@ -231,6 +238,7 @@ export const jobScenarios: Scenario[] = [
   },
   {
     name: "jobs: a crash between start and outcome retries a job of policy retry once",
+    replay: true,
     async run(host) {
       const first = counting({ hold: true });
       const library = notifyLibrary({ policy: "retry" });
@@ -308,6 +316,9 @@ export const jobScenarios: Scenario[] = [
   },
   {
     name: "jobs: an alternative inherits the jobs ended before its point; later ones run again, or are copied when recorded",
+    replay: false,
+    // Not in the replay mode: it counts the calls of the host's executor, which the reloads (in
+    // their copies) call too.
     async run(host) {
       const effect = counting();
       const s = await setup(host, pairLibrary(), { jobs: { notify: effect.executor } });

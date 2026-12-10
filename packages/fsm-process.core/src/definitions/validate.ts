@@ -2,6 +2,7 @@ import { validate as validateChart } from "@statewalker/fsm-validator";
 import { indexStates, normalizeChart, toValidatorConfig } from "./chart.ts";
 import { BUILT_IN_CLEANUP_KINDS } from "./cleanup-kinds.ts";
 import { manifestProblems } from "./manifest.ts";
+import { chartKeysOf, isStepCode, readMigrationSteps } from "./migrations.ts";
 import { normalizeAsks, type StateSurfaces, surfaceProblems } from "./requests.ts";
 import { checkSchema } from "./schema.ts";
 import {
@@ -197,6 +198,15 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
     for (const [path, text] of Object.entries(sources)) {
       const folder = folderOf(path);
       if (folder === "lib") continue;
+      if (folder === "migrations") {
+        // M1: a step's code exports its `migrate` only (a file it imports is a helper).
+        if (!isStepCode(path)) continue;
+        const exported = exportNames(text);
+        if (!exported.includes("migrate") || exported.some((e) => e !== "migrate")) {
+          add("M1", name, [sourcePath(name, path)], "a step's code exports `migrate`, and only it");
+        }
+        continue;
+      }
       if (folder === "handlers" && path.split("/").length < 3) {
         add("P3", name, [sourcePath(name, path)], "handlers live in handlers/<layer>/");
         continue;
@@ -341,6 +351,10 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
     }
     chartSpawns.set(name, spawns);
 
+    // M1: the migration steps.
+    const migrations = readMigrationSteps(definitionFiles, manifest?.version, chartKeysOf(chart));
+    for (const p of migrations.problems) add("M1", name, [sourcePath(name, p.path)], p.message);
+
     if (manifest) {
       const names = new Set([...spawns.map((s) => s.process), ...codeSpawns]);
       processes.set(name, {
@@ -352,6 +366,7 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
         sources,
         definitionFiles,
         spawns: [...names].sort(),
+        migrations: migrations.steps,
       });
     }
     for (const spawned of codeSpawns) {

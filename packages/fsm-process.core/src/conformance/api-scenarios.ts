@@ -12,7 +12,9 @@ import {
   createEngine,
   type Engine,
   filesProcessLibrary,
+  type JobExecutor,
   manualClock,
+  type ProcessLoader,
   type RunStore,
 } from "../core/index.ts";
 import {
@@ -51,6 +53,8 @@ export type ApiSetup = {
   runStore: RunStore;
   history: History;
   bundles: ProcessBundle[];
+  /** The bundles of each later version of the library (`versions`), built but not published. */
+  versions: ProcessBundle[][];
   clock: ReturnType<typeof manualClock>;
   /** What the host's audit received. */
   audit: { refused: AuditRecord[]; accepted: AuditRecord[] };
@@ -67,23 +71,42 @@ export async function apiSetup(
     runStore?: RunStore;
     /** The host's resume over the setup's history (taking a lease); `history.resume` when absent. */
     resume?: (history: History) => NonNullable<EngineApiOptions["resume"]>;
+    /** The host's job executors, by kind. */
+    jobs?: Record<string, JobExecutor>;
+    /** Later versions of the library, each built on its own (a process changed since). */
+    versions?: Array<Record<string, string>>;
+    /** The host's migration agent (statewalker-root#663). */
+    migrationAgent?: EngineApiOptions["migrationAgent"];
   } = {},
 ): Promise<ApiSetup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
   check(built.valid, `the library must build: ${json(built.issues)}`);
+  const versions: ProcessBundle[][] = [];
+  for (const version of options.versions ?? []) {
+    const later = await buildLibrary(version, { bundler: host.bundler });
+    check(later.valid, `a later version must build: ${json(later.issues)}`);
+    versions.push(later.bundles);
+  }
   const runStore = options.runStore ?? (await host.runStore());
   const clock = manualClock(START);
   const library = filesProcessLibrary(runStore.files);
   const audit = { refused: [] as AuditRecord[], accepted: [] as AuditRecord[] };
   // The host's loader when it has one (workerd cannot import code); the library's otherwise.
   const loader =
-    host.loader?.(new Map(built.bundles.map((b) => [b.manifest.hash, b]))) ?? library.loader;
-  const engines = (store: RunStore, engineClock: Clock, recordAudit = false) => {
+    host.loader?.(
+      new Map([...built.bundles, ...versions.flat()].map((b) => [b.manifest.hash, b])),
+    ) ?? library.loader;
+  const engines = (
+    store: RunStore,
+    engineClock: Clock,
+    recordAudit = false,
+    wrap: (loader: ProcessLoader) => ProcessLoader = (l) => l,
+  ) => {
     const made = createHistory(store, { vcs: webrunVcs({ reflog: false }) });
     const madeEngine = createEngine({
       runStore: store,
       clock: engineClock,
-      loader,
+      loader: wrap(loader),
       policy,
       ...(recordAudit
         ? {
@@ -95,6 +118,7 @@ export async function apiSetup(
         : {}),
       extensions: [made.extension],
       ...(options.agents ? { agents: options.agents(made) } : {}),
+      ...(options.jobs ? { jobs: options.jobs } : {}),
     });
     return { engine: madeEngine, history: made };
   };
@@ -104,15 +128,16 @@ export async function apiSetup(
     runStore,
     clock,
     copyStore: host.runStore,
-    engines: (store, engineClock) => engines(store, engineClock),
+    engines: (store, engineClock, wrap) => engines(store, engineClock, false, wrap),
   });
   const api = createEngineApi({
     engine,
     history,
     library,
     ...(options.resume ? { resume: options.resume(history) } : {}),
+    ...(options.migrationAgent ? { migrationAgent: options.migrationAgent } : {}),
   });
-  return { api, engine, runStore, history, bundles: built.bundles, clock, audit };
+  return { api, engine, runStore, history, bundles: built.bundles, versions, clock, audit };
 }
 
 /** Waits (macrotask turns) until `ready()` holds. */
@@ -137,6 +162,7 @@ async function refusedWith(promise: Promise<unknown>, name: string) {
 export const apiScenarios: Scenario[] = [
   {
     name: "engine API: publish, start by name, then read the run and its history",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, linearLibrary());
       const published = await api.publish(alice, bundles);
@@ -177,6 +203,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: publishing adds versions by hash and never removes one",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, linearLibrary());
       await api.publish(alice, bundles);
@@ -209,6 +236,8 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: a refused start throws, goes to the host's audit and starts nothing",
+    replay: false,
+    // Not in the replay mode: the start is refused: no run, no checkpoint.
     async run(host) {
       const policy = grantsPolicy({ alice: ["*"], bob: ["run.read"] });
       const { api, bundles, audit } = await apiSetup(host, linearLibrary(), policy);
@@ -228,6 +257,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: an instance's files, now and at a stamp of the history",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, linearLibrary());
       await api.publish(alice, bundles);
@@ -248,6 +278,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: cancel and terminate need their acts, and end the run",
+    replay: true,
     async run(host) {
       const policy = grantsPolicy({ alice: ["*"], bob: ["run.read"] });
       const { api, bundles, audit } = await apiSetup(host, stepsLibrary(), policy);
@@ -274,6 +305,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: watch streams a run's events and its Run control, until the run ends",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, stepsLibrary());
       await api.publish(alice, bundles);
@@ -296,6 +328,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: each act is checked, and each refusal goes to the host's audit",
+    replay: true,
     async run(host) {
       const policy = grantsPolicy({ alice: ["*"] });
       const { api, bundles, audit } = await apiSetup(host, stepsLibrary(), policy);
@@ -351,6 +384,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API over webrun-rpc: the connection's actor makes every call",
+    replay: true,
     async run(host) {
       const policy = grantsPolicy({ alice: ["*"], bob: ["run.read", "run.debug"] });
       const { api, bundles } = await apiSetup(host, stepsLibrary(), policy);
@@ -394,6 +428,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: an instance or run id that leaves its folder is refused",
+    replay: true,
     async run(host) {
       const policy: AccessPolicy = {
         can: (actor, _act, target) =>
@@ -420,6 +455,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: a start never reuses the id of an existing run",
+    replay: true,
     async run(host) {
       const policy = grantsPolicy({ alice: ["process.start", "run.read"], bob: ["*"] });
       const { api, bundles } = await apiSetup(host, linearLibrary(), policy);
@@ -454,6 +490,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: watch streams Run control to an actor who may debug the run's process",
+    replay: true,
     async run(host) {
       const policy: AccessPolicy = {
         can: (actor, act, target) =>
@@ -475,6 +512,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: open a stopped run, paused, where a host that stopped left it",
+    replay: true,
     async run(host) {
       const policy = grantsPolicy({ alice: ["*"], bob: ["run.read"] });
       const first = await apiSetup(host, fanLibrary(), policy);
@@ -525,6 +563,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: open resumes a stopped run unpaused through the host's resume",
+    replay: true,
     async run(host) {
       const first = await apiSetup(host, linearLibrary());
       await first.api.publish(alice, first.bundles);

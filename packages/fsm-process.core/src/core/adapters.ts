@@ -115,6 +115,7 @@ async function importModule(code: string): Promise<ProcessModule> {
     exits: module.exits ?? {},
     cleanups: module.cleanups ?? {},
     scripted: module.scripted ?? {},
+    ...(module.migrations ? { migrations: module.migrations } : {}),
   };
 }
 
