@@ -1,0 +1,59 @@
+name: Engine in workerd
+
+# Every engine scenario and the durable-object adapters of @statewalker/fsm-process.core in
+# workerd (Miniflare), on pull requests touching the engine and on main. A release of the engine
+# is the merge of a version pull request that changes the package, so it passes this job first.
+# Scenarios are picked up from the conformance entry: a new one needs no change here.
+on:
+  pull_request:
+    paths:
+      - "packages/fsm-process.core/**"
+      - "packages/fsm/**"
+      - "packages/fsm-validator/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/engine-workerd.yml"
+  push:
+    branches: [main]
+    paths:
+      - "packages/fsm-process.core/**"
+      - "packages/fsm/**"
+      - "packages/fsm-validator/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/engine-workerd.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-workerd-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workerd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: packages/fsm-process.core
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # The engine's workspace dependencies are read from their dist.
+      - name: Build the engine's dependencies
+        run: pnpm --filter "@statewalker/fsm-process.core^..." run build
+
+      # Miniflare runs the workerd binary its npm package installed.
+      - name: Scenarios and durable-object adapters in workerd
+        run: pnpm test:workerd
