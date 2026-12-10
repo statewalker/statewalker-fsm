@@ -72,6 +72,8 @@ function bundledFiles(process: ParsedProcess): Record<string, string> {
 async function bundleProcess(
   process: ParsedProcess,
   options: BuildOptions,
+  /** The definition hash of each process it may spawn. */
+  spawns: Record<string, string>,
 ): Promise<ProcessBundle | BundlerProblem[]> {
   let module: string;
   try {
@@ -91,7 +93,7 @@ async function bundleProcess(
     bundleFormat: BUNDLE_FORMAT,
     hash: "",
     inputs,
-    spawns: process.spawns,
+    spawns,
   };
   if (options.provenance) {
     const base = options.provenance.path;
@@ -123,8 +125,22 @@ export async function buildLibrary(
   if (!validation.valid) return { valid: false, issues: validation.issues, bundles: [] };
   const issues = [...validation.issues];
   const bundles: ProcessBundle[] = [];
-  for (const name of [...validation.processes.keys()].sort()) {
-    const result = await bundleProcess(validation.processes.get(name) as ParsedProcess, options);
+  // Children first (the validation rejected spawn cycles), so each parent pins their hashes.
+  const hashes = new Map<string, string>();
+  const order: string[] = [];
+  const visit = (name: string) => {
+    if (order.includes(name)) return;
+    for (const child of validation.processes.get(name)?.spawns ?? []) visit(child);
+    order.push(name);
+  };
+  for (const name of [...validation.processes.keys()].sort()) visit(name);
+  for (const name of order) {
+    const process = validation.processes.get(name) as ParsedProcess;
+    const spawns: Record<string, string> = {};
+    // A child that failed to bundle leaves no hash; the parent still bundles, to report its own
+    // problems, and the build is invalid anyway.
+    for (const child of process.spawns) spawns[child] = hashes.get(child) ?? "";
+    const result = await bundleProcess(process, options, spawns);
     if (Array.isArray(result)) {
       for (const p of result) {
         const where = p.file ? `${name}/${p.file}${p.line ? `:${p.line}` : ""}` : name;
@@ -136,8 +152,12 @@ export async function buildLibrary(
           message: p.message,
         });
       }
-    } else bundles.push(result);
+    } else {
+      hashes.set(name, result.manifest.hash);
+      bundles.push(result);
+    }
   }
+  bundles.sort((a, b) => (a.manifest.name < b.manifest.name ? -1 : 1));
   const valid = !issues.some((i) => i.severity === "error");
   return { valid, issues, bundles: valid ? bundles : [] };
 }
