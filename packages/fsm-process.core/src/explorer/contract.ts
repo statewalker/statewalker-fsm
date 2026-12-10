@@ -32,12 +32,14 @@ export const EXPLORER_ACTIONS = {
   start: "start",
   /** On `runs`, input {@link OpenInput}: shows one run. */
   open: "open",
-  /** On `run`: cancels the run shown. */
+  /** On `run`, input {@link CancelInput}: cancels the run shown, which it names. */
   cancel: "cancel",
 } as const;
 
 export type ChooseInput = { process: string };
 export type OpenInput = { run: string };
+/** A cancel names the run shown: without a base, a run opened meanwhile is never cancelled. */
+export type CancelInput = { run: string };
 
 /** Where the Start form holds a parameter's draft. */
 export const draftPath = (parameter: string) =>

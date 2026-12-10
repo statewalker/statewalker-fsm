@@ -4,8 +4,11 @@
 
 import {
   EXPLORER_ACTIONS as A,
+  type CancelInput,
+  type ChooseInput,
   EXPLORER_COMPONENTS,
   type ExplorerModels,
+  type OpenInput,
 } from "@statewalker/fsm-process.core";
 import { ClientStub } from "@statewalker/shared-views";
 import { bindable, type ComponentProps, ViewsSurfaces } from "@statewalker/shared-views-react";
@@ -36,7 +39,12 @@ export function ProcessLibrary(p: ComponentProps) {
           <strong>{text(proc.name)}</strong>{" "}
           <span className="fsm-version">v{text(proc.version)}</span>
           <p>{text(proc.description)}</p>
-          <button type="button" onClick={() => void runAction(p, A.choose, { process: proc.name })}>
+          <button
+            type="button"
+            onClick={() =>
+              void runAction(p, A.choose, { process: proc.name } satisfies ChooseInput)
+            }
+          >
             Start {text(proc.name)}
           </button>
         </li>
@@ -89,7 +97,7 @@ export function RunList(p: ComponentProps) {
                 <button
                   type="button"
                   aria-label={`Open run ${text(run.run)}`}
-                  onClick={() => void runAction(p, A.open, { run: run.run })}
+                  onClick={() => void runAction(p, A.open, { run: run.run } satisfies OpenInput)}
                 >
                   Open
                 </button>
@@ -141,7 +149,12 @@ export function RunView(p: ComponentProps) {
           {text(run.status)}
         </span>
         {live ? (
-          <button type="button" onClick={() => void runAction(p, A.cancel)}>
+          <button
+            type="button"
+            onClick={() =>
+              void runAction(p, A.cancel, { run: String(run.run) } satisfies CancelInput)
+            }
+          >
             Cancel the run
           </button>
         ) : null}
