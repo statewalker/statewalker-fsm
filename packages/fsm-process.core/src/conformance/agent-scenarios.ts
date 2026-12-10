@@ -1,23 +1,27 @@
 // Agent scenarios: processes with agent states run with scripted stand-ins in place of agents. They
 // check the agent-adapter port as the engine drives it: the prompt, the declared outputs, the
-// failures, the recording and replay, the tool set and engine tools, the binding and the progress.
-
-import type { AgentsOptions } from "../agents/index.ts";
+// failures, the recording and replay, the tool set and engine tools, the binding, the progress and
+// answerer agents.
 import {
   type AgentAdapter,
   type AgentCall,
   type AgentEvent,
+  type AgentsOptions,
+  answerer,
   createAgents,
   PROGRESS_KEY,
   type StandIn,
   scriptedAdapter,
 } from "../agents/index.ts";
-import type { EngineEvents } from "../core/index.ts";
+import type { AccessPolicy, Actor, EngineEvents } from "../core/index.ts";
 import type { AgentEntry, HistoryEntry } from "../history/index.ts";
+import type { StateViews } from "../hitl/index.ts";
 import { readEntries, type Setup, setup, user } from "./engine-scenarios.ts";
+import { expenseLibrary } from "./hitl-scenarios.ts";
 import type { Scenario, ScenarioHost } from "./index.ts";
 import { check, json } from "./util.ts";
 
+const everyone: AccessPolicy = { can: () => true, hasRole: () => false };
 const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 /**
@@ -537,3 +541,150 @@ export const agentScenarios: Scenario[] = [
     },
   },
 ];
+
+agentScenarios.push({
+  name: "agents: an answerer agent answers through the A2UI profile as its own actor",
+  async run(host) {
+    const s = await setup(host, expenseLibrary(), { policy: everyone, views: true });
+    const run = await s.engine.start({
+      process: s.hashes.get("Expense") as string,
+      actor: user,
+      runId: "r1",
+    });
+    const calls: AgentCall[] = [];
+    const helper: Actor = { kind: "agent", id: "helper", name: "Helper" };
+    const stop = await answerer({
+      views: s.views as StateViews,
+      run: "r1",
+      actor: helper,
+      adapter: {
+        run(call, options) {
+          calls.push(call);
+          return scriptedAdapter({
+            standIns: { Collect: () => ({ outputs: { title: "Taxi", amount: 12 } }) },
+          }).run(call, options);
+        },
+      },
+    });
+    try {
+      // Review's approval is addressed to people: the answerer leaves it; a person answers.
+      const data = s.engine.data("r1");
+      await eventually(
+        () => !!data?.list().some((i) => i.record.key === "ok"),
+        "Review's approval request",
+      );
+      const ok = await data?.answer(
+        { instance: "root", state: "Review", key: "ok" },
+        { action: "accept", value: { decision: "approve" } },
+        user,
+      );
+      check(ok?.accepted, `the person answers the approval: ${json(ok)}`);
+      const end = await run.finished;
+      check(end.event === "approve", `the run ends approved: ${json(end)}`);
+    } finally {
+      stop();
+    }
+    check(calls.length === 1, `the answerer is called once, for details: ${calls.length}`);
+    const call = calls[0];
+    check(
+      call.prompt.includes("Describe the expense"),
+      `its prompt has the message:\n${call.prompt}`,
+    );
+    check(
+      json(Object.keys(call.outputs.properties ?? {})) === json(["title", "amount"]),
+      `its outputs are the answer schema: ${json(call.outputs)}`,
+    );
+    const answers = (await readEntries(s.history, "r1")).filter((e) => e.type === "answer");
+    check(
+      json(answers.map((e) => e.actor)) === json([helper, user]),
+      `the answers are recorded with their actors: ${json(answers)}`,
+    );
+  },
+});
+
+/** Paper with Draft's agent options changed. */
+function paperWith(agent: Record<string, unknown>): Record<string, string> {
+  const files = paperLibrary();
+  const chart = JSON.parse(files["Paper/process.fsm.json"]);
+  const draft = chart.states.find((s: { key: string }) => s.key === "Draft");
+  draft.agent = { ...draft.agent, ...agent };
+  files["Paper/process.fsm.json"] = file(chart);
+  return files;
+}
+
+agentScenarios.push(
+  {
+    name: "agents: a state that exits aborts its agent call; nothing is recorded",
+    async run(host) {
+      let aborted = false;
+      let started = false;
+      const agents = createAgents({
+        adapters: {
+          scripted: scriptedAdapter({
+            standIns: {
+              ...happy,
+              async *Draft(_call, { signal }) {
+                started = true;
+                yield { type: "text", text: "working" };
+                await new Promise<void>((resolve) =>
+                  signal.addEventListener("abort", () => {
+                    aborted = true;
+                    resolve();
+                  }),
+                );
+              },
+            },
+          }),
+        },
+      });
+      const s = await setup(host, paperLibrary(), { agents });
+      const run = await s.engine.start({
+        process: s.hashes.get("Paper") as string,
+        actor: user,
+        runId: "r1",
+        parameters: { topic: "tides" },
+      });
+      await eventually(() => started, "the call");
+      await run.control.force("failed", { actor: user });
+      const end = await run.finished;
+      check(end.event === "done", `the run goes on: ${json(end)}`);
+      await eventually(() => aborted, "the adapter's signal");
+      const entries = await agentEntries(s);
+      check(entries.length === 0, `an aborted call is not recorded: ${json(entries)}`);
+    },
+  },
+  {
+    name: "agents: a call past the agent's timeout is a failed step check",
+    async run(host) {
+      const agents = createAgents({
+        adapters: {
+          scripted: scriptedAdapter({
+            standIns: {
+              ...happy,
+              async *Draft(_call, { signal }) {
+                yield { type: "text", text: "slow" };
+                await new Promise((_, reject) =>
+                  signal.addEventListener("abort", () => reject(signal.reason)),
+                );
+              },
+            },
+          }),
+        },
+      });
+      const s = await setup(host, paperWith({ timeout: 20 }), { agents });
+      const run = await s.engine.start({
+        process: s.hashes.get("Paper") as string,
+        actor: user,
+        runId: "r1",
+        parameters: { topic: "tides" },
+      });
+      await run.finished;
+      const failed = await failedSteps(s);
+      check(
+        json(failed.map((e) => e.facts)) ===
+          json([{ check: "agent", message: "the agent timed out after 20 ms" }]),
+        `the timeout fails the step: ${json(failed)}`,
+      );
+    },
+  },
+);

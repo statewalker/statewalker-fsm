@@ -323,7 +323,7 @@ export function createAgents(options: AgentsOptions): AgentStates {
  * Reads a call's stream to its result, racing every read against the signal: an adapter that
  * ignores its signal cannot hold the step. Events after the result are ignored.
  */
-async function consume(
+export async function consume(
   stream: AsyncIterable<AgentEvent>,
   signal: AbortSignal,
   onEvent: (event: AgentEvent) => void,

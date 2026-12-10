@@ -34,16 +34,22 @@ export function scriptedAdapter(options: ScriptedOptions = {}): AgentAdapter {
   };
   return {
     async *run(call, { signal }) {
+      signal.throwIfAborted();
       const standIn = await find(call);
       if (!standIn) {
         throw new Error(`no scripted stand-in for ${call.source.process}/${call.source.state}`);
       }
       const out = standIn(call, { signal });
       if (isIterable(out)) {
-        yield* out as AsyncIterable<AgentEvent>;
+        for await (const event of out as AsyncIterable<AgentEvent>) {
+          signal.throwIfAborted();
+          yield event;
+        }
         return;
       }
-      yield { type: "result", ...(await out) };
+      const result = await out;
+      signal.throwIfAborted();
+      yield { type: "result", ...result };
     },
   };
 }

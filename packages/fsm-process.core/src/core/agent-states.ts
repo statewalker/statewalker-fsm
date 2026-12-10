@@ -86,6 +86,7 @@ export type AgentStates = {
    * recorded call stood in for a new one (its outputs had changed before the run stopped, so the
    * trigger's check that they changed during the visit is skipped).
    */
+  // biome-ignore lint/suspicious/noConfusingVoidType: a hook may return nothing
   run(visit: AgentVisit): Promise<{ failure?: string; replayed?: boolean } | undefined | void>;
 };
 
