@@ -301,33 +301,11 @@ describe("run object in workerd", () => {
   it("an A2UI client over a WebSocket answers the run's requests", async () => {
     await workerd.call("/runs/h1/start", { process: "Expense" });
     const connection = await connect("h1");
-    const client = new ClientStub("tester");
-    client.connect(await connection.open("a2ui:h1"));
-    expect(await until(() => client.surfaceIds().some((id) => id.endsWith("/details")))).toBe(true);
-    const details = client.surfaceIds().find((id) => id.endsWith("/details")) as string;
-    const outcome = await client.write(details, "/answer", {
-      action: "accept",
-      value: { title: "Taxi", amount: 12 },
-    });
-    expect(outcome.accepted).toBe(true);
-    expect(await until(() => client.surfaceIds().some((id) => id.endsWith("/ok")))).toBe(true);
-    const ok = client.surfaceIds().find((id) => id.endsWith("/ok")) as string;
-    // The engine may still change the request's surface after it appears (its status fields): a
-    // write against the version seen before is refused `stale`, and a client writes again once it
-    // has the newer version.
-    let approved = await client.write(ok, "/answer", {
-      action: "accept",
-      value: { decision: "approve" },
-    });
-    for (let i = 0; i < 5 && !approved.accepted && approved.refusal === "stale"; i++) {
-      const seen = client.version(ok);
-      await until(() => client.version(ok) !== seen);
-      approved = await client.write(ok, "/answer", {
-        action: "accept",
-        value: { decision: "approve" },
-      });
-    }
-    expect(JSON.stringify(approved)).toContain('"accepted":true');
+    // The engine may still change a request's surface after it appears (its status fields, its
+    // filled display): a write against the version seen before is refused `stale`, and a client
+    // writes again once it has the newer version (answerForm).
+    await answerForm(connection, "h1", "details", { title: "Taxi", amount: 12 });
+    await answerForm(connection, "h1", "ok", { decision: "approve" });
     expect(await until(async () => (await statusOf("h1")) === "completed")).toBe(true);
     await connection.close();
   });
