@@ -8,6 +8,7 @@ import type { EngineEvents } from "./events.ts";
 import type { DataAddress, DataOutcome, FormDraft, StateDataItem } from "./forms.ts";
 import { Gate, type GateInterceptor, type HeldProposal } from "./gate.ts";
 import {
+  hasStarted,
   Instance,
   type InstanceEnd,
   type InstanceState,
@@ -1277,7 +1278,7 @@ export function createEngine(options: EngineOptions): Engine {
             member.frozen = s;
             const end = { status: s.status, event: s.machine.event ?? "" } as InstanceEnd;
             member.settle({ instance: s.instance, process: s.process, ...end });
-          } else if (s.machine.path.length) {
+          } else if (hasStarted(s)) {
             group.running++;
             running.push([member, s]);
             // Stopped before its spawning state's exit cancelled it (statewalker-fsm#106).

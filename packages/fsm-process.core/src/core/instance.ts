@@ -117,6 +117,16 @@ export const CHILD_FAILED = ENGINE_EVENTS.childFailed;
 /** The event a cancel delivers; a chart may handle it (a compensation state). */
 export const CANCEL = ENGINE_EVENTS.cancel;
 
+/**
+ * Whether a running instance's snapshot is of one that started: it entered states (a child
+ * waiting its turn has not). One with an empty path has started and not ended yet when an
+ * unwinding's exits are all done, or its last step is recorded, while its end retries cleanups.
+ */
+export const hasStarted = (state: Pick<InstanceState, "machine" | "transition" | "visits">) =>
+  state.machine.path.length > 0 ||
+  state.transition !== undefined ||
+  Object.keys(state.visits).length > 0;
+
 /** The event a terminated instance ends on. */
 export const TERMINATE = "terminate";
 
@@ -572,9 +582,7 @@ export class Instance {
    * trigger is evaluated (a change made while the run was unloaded is seen then).
    */
   async resume(state: InstanceState): Promise<void> {
-    // An unwinding whose exits are all done (its cleanups' retries were under way) has an empty
-    // path: it still goes on to its end.
-    if (state.status !== "running" || (!state.machine.path.length && !state.transition)) {
+    if (state.status !== "running" || !hasStarted(state)) {
       throw new Error(`instance ${this.id} has ended: it cannot be resumed`);
     }
     for (const [key, count] of Object.entries(state.visits)) this.counts.set(key, count);
@@ -592,6 +600,11 @@ export class Instance {
     Object.assign(this.reasons, state.reasons);
     for (const b of state.outputs ?? []) {
       this.baselines.set(callKey(b.state, b.visit), { ...b.entry });
+    }
+    // Its last step is recorded and its end was retrying cleanups (statewalker-fsm#150): it ends.
+    if (!state.machine.path.length && !state.transition) {
+      this.rememberVariables();
+      return this.end(state.machine.event ?? "");
     }
     // A transition under way: the machine stands where it began; the states it already exited
     // get no visit (their exits are not run again).

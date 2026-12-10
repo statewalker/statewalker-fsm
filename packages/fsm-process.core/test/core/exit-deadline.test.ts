@@ -163,3 +163,103 @@ describe("the exit deadline", () => {
     expect(run.snapshot()[0].cleanups).toEqual([failedStuck(/deadline of 20 ms$/)]);
   });
 });
+
+/** `Fan` spawns one `Child`, whose `Wait` records the hung cleanup `s` (Child's deadline: 40 ms). */
+function fanLibrary() {
+  return {
+    "Fan/process.json": json({ name: "Fan", version: 1, description: "Fan out." }),
+    "Fan/process.fsm.json": json({
+      key: "Fan",
+      description: "Fan out.",
+      outcome: "Done.",
+      transitions: [
+        ["", "*", "Spread"],
+        ["Spread", "done", ""],
+      ],
+      states: [
+        {
+          key: "Spread",
+          description: "Spawn.",
+          outcome: "Spawned.",
+          spawns: ["Child"],
+          outputs: { variables: [{ name: "w", required: false }] },
+          events: { done: "Done." },
+        },
+      ],
+    }),
+    "Fan/handlers/main/spread.ts": `export async function Spread(ctx: any) {\n  ctx.spawn("a", { process: "Child", item: "a" });\n}\n`,
+    "Fan/triggers/spread.ts": `export const Spread = { watch: [], observe: () => undefined };\n`,
+    "Child/process.json": json({
+      name: "Child",
+      version: 1,
+      description: "Wait.",
+      limits: { exitTimeout: 40 },
+    }),
+    "Child/process.fsm.json": json({
+      key: "Child",
+      description: "Wait.",
+      outcome: "Waited.",
+      transitions: [
+        ["", "*", "Wait"],
+        ["Wait", "done", ""],
+      ],
+      states: [
+        {
+          key: "Wait",
+          description: "Wait.",
+          outcome: "Waited.",
+          outputs: { variables: [{ name: "w", required: false }] },
+          events: { done: "Done." },
+        },
+      ],
+    }),
+    "Child/handlers/main/wait.ts": `export function Wait(ctx: any) { ctx.onExit("s", "stuck", {}); }\n`,
+    "Child/cleanups/stuck.ts": `export async function stuck() {\n  ${HANG}\n}\n`,
+    "Child/triggers/wait.ts": `export const Wait = { watch: [], observe: () => undefined };\n`,
+  };
+}
+
+describe("merge-gate pass 1 of #155: reloaded while an ended instance's cleanups are retried", () => {
+  it("a completion reloaded between its cleanup's attempts ends completed; the cleanup is failed", async () => {
+    const setup = await engineFor(hungLibrary({ exitTimeout: 40 }));
+    const first = await setup.engine.start({ process: setup.hash, actor: user, runId: "r1" });
+    await waitFor(() => first.snapshot()[0].cleanups?.length === 1);
+    void first.control.force("done", { actor: user });
+    // The step is recorded (the path is empty); the instance's end retries the cleanup.
+    await waitFor(() => (first.snapshot()[0].cleanups?.[0].attempts ?? 0) >= 2);
+    const snapshot: InstanceSnapshot[] = first.snapshot();
+    expect(snapshot[0]).toMatchObject({ status: "running", machine: { path: [] } });
+    expect(snapshot[0].transition).toBeUndefined();
+
+    const second = setup.make();
+    const resumed = await second.engine.resume({ run: "r1", owner: user, snapshot });
+    expect(await resumed.finished).toEqual({ status: "completed", event: "done" });
+    expect(resumed.snapshot()[0].cleanups).toEqual([failedStuck(/deadline of 40 ms$/)]);
+  });
+
+  it("a child reloaded between the cleanup attempts of its terminate ends terminated; the cleanup stays visible", async () => {
+    const setup = await engineFor(fanLibrary());
+    const fan = [...setup.bundles.values()].find((b) => b.manifest.name === "Fan");
+    const first = await setup.engine.start({
+      process: fan?.manifest.hash as string,
+      actor: user,
+      runId: "r1",
+    });
+    const child = () => first.snapshot().find((s) => s.instance === "root.1");
+    await waitFor(() => child()?.cleanups?.length === 1);
+    void first.terminate({ actor: user });
+    await waitFor(() => (child()?.cleanups?.[0].attempts ?? 0) >= 2);
+    const snapshot: InstanceSnapshot[] = first.snapshot();
+    expect(snapshot.find((s) => s.instance === "root.1")).toMatchObject({
+      status: "running",
+      machine: { path: [] },
+    });
+
+    const second = setup.make();
+    const resumed = await second.engine.resume({ run: "r1", owner: user, snapshot });
+    expect(await resumed.finished).toEqual({ status: "terminated", event: "terminate" });
+    const after = resumed.snapshot().find((s) => s.instance === "root.1");
+    expect(after?.status).toBe("terminated");
+    expect(after?.cleanups).toEqual([{ ...failedStuck(/deadline of 40 ms$/), state: "Wait" }]);
+  });
+});
