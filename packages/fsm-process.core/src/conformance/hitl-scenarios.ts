@@ -1,0 +1,267 @@
+// HITL scenarios: input requests answered over in-process A2UI connections (MessageChannel), each
+// frame checked by the host when it can (`checkFrame`); runs recorded in the host's run store.
+import { ClientStub } from "@statewalker/shared-views";
+import type { AccessPolicy, Actor } from "../core/index.ts";
+import type { HistoryEntry } from "../history/index.ts";
+import type { StateViews } from "../hitl/index.ts";
+import { type Setup, setup, user } from "./engine-scenarios.ts";
+import type { Scenario, ScenarioHost } from "./index.ts";
+import { check, json } from "./util.ts";
+
+const bob: Actor = { kind: "person", id: "bob" };
+const ann: Actor = { kind: "person", id: "ann" };
+const helper: Actor = { kind: "agent", id: "helper" };
+const everyone: AccessPolicy = { can: () => true, hasRole: () => false };
+const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+/** Expense: Collect asks for details, Review for an approval addressed to people. */
+export function expenseLibrary(): Record<string, string> {
+  return {
+    "Expense/process.json": file({ name: "Expense", version: 1, description: "An expense." }),
+    "Expense/process.fsm.json": file({
+      key: "Expense",
+      description: "Collect an expense, then review it.",
+      outcome: "Reviewed.",
+      transitions: [
+        ["", "*", "Collect"],
+        ["Collect", "collected", "Review"],
+        ["Review", "approve", ""],
+        ["Review", "reject", ""],
+        ["Review", "declined", ""],
+      ],
+      states: [
+        {
+          key: "Collect",
+          description: "Describe the expense.",
+          outcome: "Described.",
+          events: { collected: "Described." },
+          asks: {
+            details: {
+              kind: "questions",
+              message: "Describe the expense",
+              schema: {
+                type: "object",
+                properties: {
+                  title: { type: "string", title: "Title", minLength: 1 },
+                  amount: { type: "number", title: "Amount", minimum: 0 },
+                },
+                required: ["title", "amount"],
+              },
+            },
+          },
+        },
+        {
+          key: "Review",
+          description: "Review the expense.",
+          outcome: "Decided.",
+          events: { approve: "Approved.", reject: "Rejected.", declined: "Turned down." },
+          asks: {
+            ok: { kind: "approval", message: "Approve it?", addressee: { kinds: ["person"] } },
+          },
+        },
+      ],
+    }),
+    "Expense/triggers/expense.ts": [
+      `export async function Collect(ctx: any) {`,
+      `  ctx.variables.expense = (await ctx.ask("details")).value;`,
+      `  return "collected";`,
+      `}`,
+      `export async function Review(ctx: any) {`,
+      `  const answer = await ctx.ask("ok");`,
+      `  if (answer.action === "decline") return "declined";`,
+      `  return answer.value.decision;`,
+      `}`,
+      ``,
+    ].join("\n"),
+  };
+}
+
+type Client = { client: ClientStub; problems: string[]; close(): void };
+
+/** A client of `actor` over a fresh MessageChannel; every frame goes through the host's check. */
+async function connect(host: ScenarioHost, views: StateViews, run: string, actor: Actor) {
+  const { port1, port2 } = new MessageChannel();
+  const problems: string[] = [];
+  const client = new ClientStub(`${actor.id}-client`);
+  client.onFrame((direction, frame) => {
+    const problem = host.checkFrame?.(direction, frame);
+    if (problem) problems.push(problem);
+  });
+  const stop = await views.connect(run, actor, port1);
+  client.connect(port2);
+  return {
+    client,
+    problems,
+    close() {
+      stop();
+      client.close();
+      port1.close();
+      port2.close();
+    },
+  } satisfies Client;
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+async function surface(client: ClientStub, key: string) {
+  const find = () => client.surfaceIds().find((id) => id.endsWith(`/${key}`));
+  for (let i = 0; i < 400 && !find(); i++) await tick();
+  const id = find();
+  check(id, `the client shows the surface ${key}: ${json(client.surfaceIds())}`);
+  return id;
+}
+
+/** Runs `body` with clients it opens, then checks their frames and closes them. */
+async function withClients(
+  host: ScenarioHost,
+  s: Setup,
+  body: (open: (actor: Actor, views?: StateViews) => Promise<ClientStub>) => Promise<void>,
+) {
+  const clients: Client[] = [];
+  try {
+    await body(async (actor, views) => {
+      const c = await connect(host, views ?? (s.views as StateViews), "r1", actor);
+      clients.push(c);
+      return c.client;
+    });
+    for (const c of clients) check(!c.problems.length, `frames: ${c.problems.join("\n")}`);
+  } finally {
+    for (const c of clients) c.close();
+  }
+}
+
+const accept = (value: Record<string, unknown>) => ({ action: "accept", value });
+
+async function answers(s: Setup): Promise<HistoryEntry[]> {
+  const out: HistoryEntry[] = [];
+  for await (const e of s.history.entries("r1", "root")) if (e.type === "answer") out.push(e);
+  return out;
+}
+
+export const hitlScenarios: Scenario[] = [
+  {
+    name: "hitl: two subscribers answer at once; the first wins, the other is refused stale",
+    async run(host) {
+      const s = await setup(host, expenseLibrary(), { policy: everyone, views: true });
+      const run = await s.engine.start({
+        process: s.hashes.get("Expense") as string,
+        actor: user,
+        runId: "r1",
+      });
+      await withClients(host, s, async (open) => {
+        const a = await open(bob);
+        const b = await open(ann);
+        const details = await surface(a, "details");
+        await surface(b, "details");
+        run.control.hold();
+        const [first, second] = await Promise.all([
+          a.write(details, "/answer", accept({ title: "Taxi", amount: 12 })),
+          b.write(details, "/answer", accept({ title: "Bus", amount: 2 })),
+        ]);
+        check(first.accepted, `the first answer is accepted: ${json(first)}`);
+        check(
+          !second.accepted && "refusal" in second && second.refusal === "stale",
+          `the second is refused stale: ${json(second)}`,
+        );
+        check(a.refusals.length === 0, "the winner hears of no refusal");
+        run.control.release();
+        await surface(a, "ok");
+      });
+      const recorded = await answers(s);
+      check(
+        recorded.length === 1 &&
+          json(recorded[0].type === "answer" && recorded[0].actor) === json(bob),
+        `one answer is recorded, with its actor: ${json(recorded)}`,
+      );
+    },
+  },
+  {
+    name: "hitl: a decline ends the request and the run moves on",
+    async run(host) {
+      const s = await setup(host, expenseLibrary(), { policy: everyone, views: true });
+      const run = await s.engine.start({
+        process: s.hashes.get("Expense") as string,
+        actor: user,
+        runId: "r1",
+      });
+      await withClients(host, s, async (open) => {
+        const a = await open(bob);
+        const details = await surface(a, "details");
+        await a.write(details, "/answer", accept({ title: "Taxi", amount: 12 }));
+        const ok = await surface(a, "ok");
+        await a.write(ok, "/decline/reason", "not mine");
+        const declined = await a.run(ok, { name: "decline", context: { base: a.version(ok) } });
+        check(declined.accepted, `the decline is accepted: ${json(declined)}`);
+      });
+      const end = await run.finished;
+      check(end.event === "declined", `the run ends declined: ${json(end)}`);
+      const recorded = await answers(s);
+      check(
+        json(recorded.map((e) => e.type === "answer" && e.answer)) ===
+          json([accept({ title: "Taxi", amount: 12 }), { action: "decline", reason: "not mine" }]),
+        `the answers are recorded: ${json(recorded)}`,
+      );
+    },
+  },
+  {
+    name: "hitl: a non-addressee sees the request read-only and its answer is refused",
+    async run(host) {
+      const s = await setup(host, expenseLibrary(), { policy: everyone, views: true });
+      await s.engine.start({
+        process: s.hashes.get("Expense") as string,
+        actor: user,
+        runId: "r1",
+      });
+      await withClients(host, s, async (open) => {
+        const person = await open(bob);
+        const agent = await open(helper);
+        const details = await surface(person, "details");
+        await person.write(details, "/answer", accept({ title: "Taxi", amount: 12 }));
+        const ok = await surface(agent, "ok");
+        const readOnly = agent
+          .surface(ok)
+          ?.components.some(
+            (c) =>
+              (c.metadata as { extensions?: { sw_views?: { readOnly?: boolean } } } | undefined)
+                ?.extensions?.sw_views?.readOnly,
+          );
+        check(readOnly, "the agent's inputs are read-only");
+        const refused = await agent.write(ok, "/answer", accept({ decision: "approve" }));
+        check(
+          !refused.accepted && "refusal" in refused && refused.refusal === "not-writable",
+          `the agent's answer is refused not-writable: ${json(refused)}`,
+        );
+      });
+    },
+  },
+  {
+    name: "hitl: a run restored with an open request serves it again, and its answer moves it on",
+    async run(host) {
+      const s = await setup(host, expenseLibrary(), { policy: everyone, views: true });
+      await s.engine.start({
+        process: s.hashes.get("Expense") as string,
+        actor: user,
+        runId: "r1",
+      });
+      await withClients(host, s, async (open) => {
+        const a = await open(bob);
+        const details = await surface(a, "details");
+        await a.write(details, "/answer", accept({ title: "Taxi", amount: 12 }));
+        await surface(a, "ok");
+      });
+      // Another engine, as after a restart: the run comes back from its repository.
+      const next = s.another();
+      const resumed = await next.history.resume("r1");
+      await withClients(host, s, async (open) => {
+        const a = await open(bob, next.views);
+        const ok = await surface(a, "ok");
+        const model = a.model(ok) as { request?: { status?: string } };
+        check(model.request?.status === "open", `the request is open: ${json(model)}`);
+        const outcome = await a.write(ok, "/answer", accept({ decision: "approve" }));
+        check(outcome.accepted, `the answer is accepted: ${json(outcome)}`);
+      });
+      const end = await resumed.finished;
+      check(end.event === "approve", `the resumed run ends approved: ${json(end)}`);
+    },
+  },
+];

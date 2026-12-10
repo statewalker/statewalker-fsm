@@ -3,6 +3,7 @@
 
 import { webrunVcs } from "../adapters/vcs/index.ts";
 import {
+  type AccessPolicy,
   type Actor,
   createEngine,
   type Engine,
@@ -14,6 +15,8 @@ import {
 } from "../core/index.ts";
 import { buildLibrary, type ProcessBundle } from "../definitions/index.ts";
 import { createHistory, type History, type HistoryEntry } from "../history/index.ts";
+import { createStateViews, type StateViews } from "../hitl/index.ts";
+import { requestSurfaces } from "../views/index.ts";
 import type { Scenario, ScenarioHost } from "./index.ts";
 import { check, json } from "./util.ts";
 
@@ -23,19 +26,21 @@ export const user: Actor = { kind: "person", id: "author" };
 export type Setup = {
   engine: Engine;
   history: History;
+  /** The engine's state views (A2UI), when the setup asked for them. */
+  views?: StateViews;
   clock: ReturnType<typeof manualClock>;
   runStore: RunStore;
   /** The definition hash of each process, by name. */
   hashes: Map<string, string>;
   /** Another engine with its own history over the same run store, clock and bundles. */
-  another(): { engine: Engine; history: History };
+  another(): { engine: Engine; history: History; views?: StateViews };
 };
 
 /** Builds `files`, and creates an engine over the host's run store with a manual clock. */
 export async function setup(
   host: ScenarioHost,
   files: Record<string, string>,
-  options: { limits?: EngineLimits } = {},
+  options: { limits?: EngineLimits; policy?: AccessPolicy; views?: boolean } = {},
 ): Promise<Setup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
   check(built.valid, `the library must build: ${json(built.issues)}`);
@@ -46,15 +51,16 @@ export async function setup(
   const loader = importLoader(async (hash) => byHash.get(hash));
   const another = () => {
     const history = createHistory(runStore, { vcs: webrunVcs() });
+    const views = options.views ? createStateViews({ surfaces: requestSurfaces }) : undefined;
     const engine = createEngine({
       runStore,
       clock,
       loader,
-      policy: singleUserPolicy(user),
-      extensions: [history.extension],
+      policy: options.policy ?? singleUserPolicy(user),
+      extensions: [history.extension, ...(views ? [views.extension] : [])],
       ...(options.limits ? { limits: options.limits } : {}),
     });
-    return { engine, history };
+    return { engine, history, ...(views ? { views } : {}) };
   };
   return { ...another(), clock, runStore, hashes, another };
 }

@@ -336,7 +336,12 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           at: ran.at,
         });
       }
-      recording(run).changed.add(instance);
+      const rec = recording(run);
+      rec.changed.add(instance);
+      // An answer, a show and an action run are worth a commit at the next step; an open request
+      // is committed at once: the run now waits for someone, maybe for long.
+      rec.dataChanged = true;
+      if (change === "opened") await commit(run, `asked ${data.state}/${data.key}`);
     });
     engine.bus.on("step", async ({ run, ...rest }) => {
       await record(run, { type: "step", ...rest });

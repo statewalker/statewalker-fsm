@@ -357,9 +357,10 @@ describe("state data", () => {
     const run = await engine.start({ process: hash, actor: user, runId: "r1" });
     const data = engine.data("r1");
     if (!data) throw new Error("no run data");
-    await until(
-      () => data.list()[0]?.record.type === "view" && !!(data.list()[0].record as any).actions,
-    );
+    await until(() => {
+      const record = data.list()[0]?.record;
+      return record?.type === "view" && !!record.actions;
+    });
     expect(data.list()[0].record).toMatchObject({
       key: "status",
       actions: { cancel: { label: "Cancel" } },

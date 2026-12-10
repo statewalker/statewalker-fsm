@@ -5,6 +5,7 @@ import type { RunStore } from "../core/index.ts";
 import { type Bundler, buildLibrary, bundleFiles, loadBundle } from "../definitions/index.ts";
 import { engineScenarios } from "./engine-scenarios.ts";
 import { historyScenarios } from "./history-scenarios.ts";
+import { hitlScenarios } from "./hitl-scenarios.ts";
 import { spawnScenarios } from "./spawn-scenarios.ts";
 import { check, json, oneLeafProcess } from "./util.ts";
 
@@ -17,6 +18,11 @@ export type ScenarioHost = {
   bundler: Bundler;
   /** A new, empty run store: the host's run store adapter (in-memory or on a temporary folder). */
   runStore(): RunStore | Promise<RunStore>;
+  /**
+   * Checks an A2UI frame of the scenarios' connections (`in`: to a client, `out`: from it), e.g.
+   * against @a2ui/web_core's schemas; returns why it is wrong, or undefined. Optional.
+   */
+  checkFrame?(direction: "in" | "out", frame: unknown): string | undefined;
 };
 
 export type Scenario = {
@@ -55,4 +61,5 @@ export const scenarios: Scenario[] = [
   ...engineScenarios,
   ...historyScenarios,
   ...spawnScenarios,
+  ...hitlScenarios,
 ];

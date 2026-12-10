@@ -1,0 +1,522 @@
+// State views: a run's state data served to every subscriber (a renderer, a CLI, an agent) as A2UI
+// surfaces through @statewalker/shared-views' profile. One hub per run; one surface per record,
+// its id `<instance>/<state>/<visit>/<key>`. The engine stays the authority: every answer and
+// action run goes through the run's data (`engine.data(run)`), which checks the access policy and
+// the addressee again and records it; the hub only mirrors.
+//
+// A request's object (see ../views for its generated form):
+//   /request                    the envelope (read-only); status, answeredBy, answeredAt are
+//                               written by the engine only
+//   /draft/<property>           draft fields: what inputs hold, shared by the subscribers
+//   /decline/reason             a draft: a decline's reason
+//   /answer                     versioned: the answer write `{action, value | reason}`
+//   actions submit (the drafts, an event's `value` laid over them) and decline
+// A view's object: its blocks at /blocks, an action per offered action.
+import {
+  type A2uiComponent,
+  type ActionRefusal,
+  defineViewType,
+  type FieldSchema,
+  type FieldWrite,
+  type Outcome,
+  type Port,
+  serve,
+  ViewHub,
+  ViewObject,
+  type ViewType,
+} from "@statewalker/shared-views";
+import {
+  type Actor,
+  type AnswerProperty,
+  type AnswerSchema,
+  type AnswerWrite,
+  answerProblem,
+  type DataAddress,
+  type DataOutcome,
+  type Engine,
+  type Extension,
+  type InputRequest,
+  type RunData,
+  type StateDataRecord,
+  type SurfaceComponent,
+} from "../core/index.ts";
+
+export type StateViewRecord = Extract<StateDataRecord, { type: "view" }>;
+export type RequestRecord = Extract<StateDataRecord, { type: "request" }>;
+
+/** How state data looks: the generated components and how inputs hold drafts (see ../views). */
+export type Surfaces = {
+  request(request: InputRequest): A2uiComponent[];
+  view(record: StateViewRecord): A2uiComponent[];
+  draft: {
+    /** A draft field's schema. */
+    schema(property: AnswerProperty): FieldSchema;
+    /** A value as the input of its property holds it. */
+    toInput(property: AnswerProperty, value: unknown): unknown;
+    /** An input's value as the answer's; undefined when empty. */
+    fromInput(property: AnswerProperty, raw: unknown): unknown;
+  };
+};
+
+export type StateViewsOptions = {
+  surfaces: Surfaces;
+  /** The catalog the surfaces name (shared-views' default when absent). */
+  catalogId?: string;
+};
+
+export type StateViews = {
+  /** Plugs into an engine. */
+  extension: Extension;
+  /**
+   * Connects an actor, as the host identified it, to a run's views over `port` (the A2UI
+   * profile). The server names the client: the `clientId` of its hello is replaced. Resolves
+   * once the actor's access is known; returns the function that disconnects.
+   */
+  connect(run: string, actor: Actor, port: Port): Promise<() => void>;
+  /** The hub of a run, once it has views. */
+  hub(run: string): Promise<ViewHub | undefined>;
+};
+
+/** The writer id of the engine's own writes. */
+export const ENGINE_WRITER = "engine";
+
+/** A key as one JSON Pointer segment. */
+export const pointer = (key: string) => key.replace(/~/g, "~0").replace(/\//g, "~1");
+
+/** The surface id of a record. */
+export const surfaceIdOf = (
+  instance: string,
+  record: { state: string; visit: number; key: string },
+) => `${instance}/${record.state}/${record.visit}/${record.key}`;
+
+const draftField = (property: string) => `draft_${property}`;
+const REASON = "decline_reason";
+const STATUS_FIELDS = ["status", "answeredBy", "answeredAt"] as const;
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** The engine's view objects: they define their fields and actions as they are built. */
+class EngineView extends ViewObject {
+  defineField(
+    name: string,
+    schema: FieldSchema,
+    value: unknown,
+    policy: "draft" | "versioned",
+    required = false,
+  ) {
+    this.addField(name, schema, value, policy, { required });
+  }
+
+  defineAction(name: string, label: string, enabled = true, submit = false) {
+    this.addAction(name, label, enabled, { submit });
+  }
+}
+
+/** A request as a view object. */
+class RequestView extends EngineView {
+  address!: DataAddress;
+  request!: InputRequest;
+  /** A hand-written surface, when the state supplies one. */
+  surface?: SurfaceComponent[];
+  /** Set as soon as an answer is accepted here, before the engine records it: first wins. */
+  answered = false;
+}
+
+/** A view (what a state shows, the actions it offers) as a view object. */
+class StateView extends EngineView {
+  address!: DataAddress;
+  record!: StateViewRecord;
+}
+
+/** Refusals the shared-views hub passes through from a handler (it types only two). */
+const refusal = (outcome: DataOutcome): ActionRefusal | undefined =>
+  outcome.accepted ? undefined : ({ refusal: outcome.refusal, detail: outcome.detail } as never);
+
+type Client = { actor: Actor; read: boolean; answer: Map<string, boolean> };
+
+/** The hub of one run: answers to `/answer` are checked here before they are applied. */
+class RunHub extends ViewHub {
+  constructor(
+    types: Record<string, ViewType>,
+    private readonly views: RunViews,
+  ) {
+    super(types, {
+      access: {
+        canSee: (client, object) => views.canSee(client, object),
+        canWrite: (client, object, field) => views.canWrite(client, object, field),
+      },
+    });
+  }
+
+  override write(w: FieldWrite): Outcome {
+    const object = this.get(w.id);
+    if (!(object instanceof RequestView) || w.field !== "answer" || w.by === ENGINE_WRITER) {
+      return super.write(w);
+    }
+    if (!this.canSee(w.by, object)) return { accepted: false, refusal: "gone" };
+    if (!this.canWrite(w.by, object, w.field)) {
+      return { accepted: false, refusal: "not-writable", detail: w.field };
+    }
+    const closed = this.views.closed(object);
+    if (closed) return closed;
+    const problem = answerProblem(object.request, w.value as AnswerWrite);
+    if (problem) return { accepted: false, refusal: "invalid", detail: problem };
+    const outcome = super.write(w);
+    if (outcome.accepted && !outcome.duplicate) {
+      void this.views.answer(object, w.value as AnswerWrite, w.by);
+    }
+    return outcome;
+  }
+}
+
+/** The views of one run. */
+class RunViews {
+  readonly types: Record<string, ViewType> = {};
+  readonly hub: RunHub;
+  readonly clients = new Map<string, Client>();
+  private readonly handled = new Set<string>();
+
+  constructor(
+    readonly run: string,
+    private readonly engine: Engine,
+    private readonly data: RunData,
+    private readonly options: StateViewsOptions,
+    private readonly surfacesOf: (
+      instance: string,
+      state: string,
+    ) => Promise<Record<string, SurfaceComponent[]>>,
+  ) {
+    this.hub = new RunHub(this.types, this);
+  }
+
+  canSee(client: string, _object: ViewObject): boolean {
+    return client === ENGINE_WRITER || this.clients.get(client)?.read === true;
+  }
+
+  canWrite(client: string, object: ViewObject, field: string): boolean {
+    if (client === ENGINE_WRITER) return true;
+    if (!(object instanceof RequestView)) return false;
+    if ((STATUS_FIELDS as readonly string[]).includes(field)) return false;
+    return this.clients.get(client)?.answer.get(object.id) === true;
+  }
+
+  /** Why an answer to a request is refused before its checks: it is answered already. */
+  closed(object: RequestView): Outcome | undefined {
+    if (!object.answered && object.request.status === "open") return undefined;
+    const by = object.request.answeredBy?.id;
+    return {
+      accepted: false,
+      refusal: "stale",
+      detail: `${object.request.id} is ${object.request.status}${by ? ` by ${by}` : ""}`,
+    };
+  }
+
+  /** Records an answer accepted by the hub; if the engine refuses it after all, it is undone. */
+  async answer(object: RequestView, write: AnswerWrite, client: string): Promise<DataOutcome> {
+    const actor = this.clients.get(client)?.actor;
+    if (!actor) return { accepted: false, refusal: "not-writable" };
+    object.answered = true;
+    const outcome = await this.data.answer(object.address, write, actor);
+    if (!outcome.accepted) {
+      object.answered = false;
+      if (this.hub.get(object.id) === object) {
+        this.hub.write({ id: object.id, field: "answer", value: null, by: ENGINE_WRITER });
+      }
+    }
+    return outcome;
+  }
+
+  /** Access of a client to one request: `run.answer` and the addressee, asked once. */
+  private async resolve(client: Client, object: RequestView) {
+    client.answer.set(object.id, await this.data.mayAnswer(object.address, client.actor));
+  }
+
+  async addClient(id: string, actor: Actor) {
+    const target = { run: this.run };
+    const client: Client = {
+      actor,
+      read: await this.engine.ports.policy.can(actor, "run.read", target),
+      answer: new Map(),
+    };
+    for (const object of this.hub.list()) {
+      if (object instanceof RequestView) await this.resolve(client, object);
+    }
+    this.clients.set(id, client);
+  }
+
+  /** Brings the hub in line with the run's data (on start, and after a resume). */
+  async build() {
+    for (const { instance, record } of this.data.list()) await this.sync(instance, record);
+  }
+
+  async sync(instance: string, record: StateDataRecord) {
+    const id = surfaceIdOf(instance, record);
+    const current = this.hub.get(id);
+    const address = { instance, state: record.state, key: record.key };
+    if (record.type === "view") {
+      if (current instanceof StateView && JSON.stringify(current.record) === JSON.stringify(record))
+        return;
+      if (current) this.hub.remove(id);
+      this.hub.publish(this.viewObject(id, address, record));
+      return;
+    }
+    if (current instanceof RequestView) {
+      this.updateStatus(current, record.request);
+      return;
+    }
+    const surfaces = await this.surfacesOf(instance, record.state);
+    const object = this.requestObject(id, address, record.request, surfaces[record.key]);
+    for (const client of this.clients.values()) await this.resolve(client, object);
+    if (this.hub.get(id)) return;
+    this.hub.publish(object);
+  }
+
+  remove(instance: string, record: { state: string; visit: number; key: string }) {
+    this.hub.remove(surfaceIdOf(instance, record));
+  }
+
+  private updateStatus(object: RequestView, request: InputRequest) {
+    object.request = structuredClone(request);
+    if (request.status !== "open") object.answered = true;
+    const values = {
+      status: request.status,
+      answeredBy: request.answeredBy?.id ?? null,
+      answeredAt: request.answeredAt ?? null,
+      answer: request.answer ?? null,
+    };
+    for (const [field, value] of Object.entries(values)) {
+      if (JSON.stringify(object.value(field)) === JSON.stringify(value)) continue;
+      this.hub.write({ id: object.id, field, value, by: ENGINE_WRITER });
+    }
+  }
+
+  private viewObject(id: string, address: DataAddress, record: StateViewRecord) {
+    const object = new StateView(id);
+    object.type = "fsm.view";
+    object.address = address;
+    object.record = structuredClone(record);
+    object.data = { blocks: record.blocks };
+    for (const [name, action] of Object.entries(record.actions ?? {})) {
+      object.defineAction(name, action.label, !action.run);
+      this.handleViewAction(name);
+    }
+    this.types["fsm.view"] ??= defineViewType<StateView>({
+      type: "fsm.view",
+      create: (viewId) => new StateView(viewId),
+      a2ui: {
+        fields: {},
+        data: (o) => ({ blocks: o.record.blocks }),
+        components: (o) => this.options.surfaces.view(o.record),
+      },
+    });
+    return object;
+  }
+
+  private handleViewAction(name: string) {
+    const key = `fsm.view/${name}`;
+    if (this.handled.has(key)) return;
+    this.handled.add(key);
+    this.hub.handle("fsm.view", name, async ({ object, input, by }) => {
+      const view = object as StateView;
+      const actor = this.clients.get(by)?.actor;
+      if (!actor) return refusal({ accepted: false, refusal: "not-writable" });
+      return refusal(await this.data.run(view.address, name, input, actor));
+    });
+  }
+
+  private requestObject(
+    id: string,
+    address: DataAddress,
+    request: InputRequest,
+    surface: SurfaceComponent[] | undefined,
+  ) {
+    const { surfaces } = this.options;
+    const object = new RequestView(id);
+    const properties = Object.keys(request.schema.properties);
+    object.type = `fsm.request:${JSON.stringify(properties)}${surface ? `:${id}` : ""}`;
+    object.address = address;
+    object.request = structuredClone(request);
+    object.surface = surface;
+    object.title = request.message;
+    const required = new Set(request.schema.required ?? []);
+    for (const [key, property] of Object.entries(request.schema.properties)) {
+      const initial = surfaces.draft.toInput(property, request.default?.[key] ?? property.default);
+      object.defineField(
+        draftField(key),
+        surfaces.draft.schema(property),
+        initial,
+        "draft",
+        required.has(key),
+      );
+    }
+    object.defineField(REASON, { type: "string", title: "Reason" }, "", "draft");
+    object.defineField("answer", { type: "object", nullable: true }, null, "versioned");
+    for (const field of STATUS_FIELDS) {
+      const initial = field === "status" ? request.status : null;
+      object.defineField(field, { nullable: true }, initial, "versioned");
+    }
+    object.defineAction("submit", "Submit", true, true);
+    object.defineAction("decline", "Decline");
+    this.requestType(object.type, properties, surface);
+    if (request.status !== "open") this.updateStatus(object, request);
+    return object;
+  }
+
+  /** The view type of requests with these properties (field paths depend on them). */
+  private requestType(type: string, properties: string[], surface?: SurfaceComponent[]) {
+    if (this.types[type]) return;
+    const fields: Record<string, string> = {
+      "/answer": "answer",
+      "/decline/reason": REASON,
+      "/request/status": "status",
+      "/request/answeredBy": "answeredBy",
+      "/request/answeredAt": "answeredAt",
+    };
+    for (const p of properties) fields[`/draft/${pointer(p)}`] = draftField(p);
+    this.types[type] = defineViewType<RequestView>({
+      type,
+      create: (id) => new RequestView(id),
+      a2ui: {
+        fields,
+        data: (o) => {
+          const { status: _s, answeredBy: _b, answeredAt: _a, answer: _w, ...envelope } = o.request;
+          return { request: envelope };
+        },
+        components: (o) =>
+          surface
+            ? (structuredClone(surface) as A2uiComponent[])
+            : this.options.surfaces.request(o.request),
+      },
+    });
+    this.hub.handle(type, "submit", async ({ object, input, by }) => {
+      const view = object as RequestView;
+      const closed = this.closed(view);
+      if (closed && !closed.accepted) return refusal(closed as DataOutcome);
+      const value = this.valueOf(view, isObject(input.value) ? input.value : {});
+      const write: AnswerWrite = { action: "accept", value };
+      return this.submit(view, write, by);
+    });
+    this.hub.handle(type, "decline", async ({ object, input, by }) => {
+      const view = object as RequestView;
+      const closed = this.closed(view);
+      if (closed && !closed.accepted) return refusal(closed as DataOutcome);
+      const given = typeof input.reason === "string" ? input.reason : view.value(REASON);
+      const write: AnswerWrite = {
+        action: "decline",
+        reason: typeof given === "string" ? given : "",
+      };
+      return this.submit(view, write, by);
+    });
+  }
+
+  /** An answer through an action: checked like a direct write, then recorded by the engine. */
+  private async submit(view: RequestView, write: AnswerWrite, by: string) {
+    if (!this.canWrite(by, view, "answer")) {
+      return refusal({ accepted: false, refusal: "not-writable", detail: "answer" });
+    }
+    const problem = answerProblem(view.request, write);
+    if (problem) return refusal({ accepted: false, refusal: "invalid", detail: problem });
+    return refusal(await this.answer(view, write, by));
+  }
+
+  /** The answer's value from the drafts, with `over` (an event's own inputs) laid over them. */
+  private valueOf(view: RequestView, over: Record<string, unknown>) {
+    const schema: AnswerSchema = view.request.schema;
+    const value: Record<string, unknown> = {};
+    for (const [key, property] of Object.entries(schema.properties)) {
+      const raw = Object.hasOwn(over, key) ? over[key] : view.value(draftField(key));
+      const v = this.options.surfaces.draft.fromInput(property, raw);
+      if (v !== undefined) value[key] = v;
+    }
+    return value;
+  }
+}
+
+/** A port whose client's `hello` names the client the server chose. */
+function namedPort(port: Port, clientId: string): Port {
+  const wrapped = new Map<unknown, (event: { data: unknown }) => void>();
+  const rename = (data: unknown) => {
+    const text = typeof data === "string" ? data : undefined;
+    let frame: unknown = data;
+    if (text !== undefined) {
+      try {
+        frame = JSON.parse(text);
+      } catch {
+        return data;
+      }
+    }
+    if (!isObject(frame) || !isObject(frame.hello)) return data;
+    const renamed = { ...frame, hello: { ...frame.hello, clientId } };
+    return text !== undefined ? JSON.stringify(renamed) : renamed;
+  };
+  return {
+    postMessage: (data) => port.postMessage(data),
+    addEventListener(type, listener) {
+      const inner = (event: { data: unknown }) => listener({ data: rename(event.data) });
+      wrapped.set(listener, inner);
+      port.addEventListener(type, inner);
+    },
+    removeEventListener(type, listener) {
+      const inner = wrapped.get(listener);
+      if (inner) port.removeEventListener?.(type, inner);
+      wrapped.delete(listener);
+    },
+    start: () => port.start?.(),
+  };
+}
+
+export function createStateViews(options: StateViewsOptions): StateViews {
+  const runs = new Map<string, Promise<RunViews>>();
+  let engine: Engine | undefined;
+  let clients = 0;
+
+  /** The hand-written surfaces of an instance's process, by state. */
+  const surfacesOf = async (run: string, instance: string, state: string) => {
+    const snapshot = engine?.snapshot(run)?.find((s) => s.instance === instance);
+    if (!engine || !snapshot) return {};
+    const loaded = await engine.ports.loader.load(snapshot.hash);
+    return loaded.bundle.surfaces?.[state] ?? {};
+  };
+
+  const viewsOf = (run: string): Promise<RunViews> | undefined => {
+    const existing = runs.get(run);
+    if (existing) return existing;
+    const data = engine?.data(run);
+    if (!engine || !data) return undefined;
+    const views = new RunViews(run, engine, data, options, (i, s) => surfacesOf(run, i, s));
+    const ready = views.build().then(() => views);
+    runs.set(run, ready);
+    return ready;
+  };
+
+  const extension: Extension = (attached) => {
+    engine = attached;
+    attached.bus.on("state.data", async ({ run, instance, record }) => {
+      const views = await viewsOf(run);
+      await views?.sync(instance, record);
+    });
+    attached.bus.on("state.data.removed", async ({ run, instance, state, visit, key }) => {
+      const views = await runs.get(run);
+      views?.remove(instance, { state, visit, key });
+    });
+  };
+
+  return {
+    extension,
+    async connect(run, actor, port) {
+      const views = await viewsOf(run);
+      if (!views) throw new Error(`run ${run} is not advanced by this engine`);
+      const id = `${actor.kind}:${actor.id}#${++clients}`;
+      await views.addClient(id, actor);
+      const stop = serve(views.hub, namedPort(port, id), {
+        ...(options.catalogId ? { catalogId: options.catalogId } : {}),
+      });
+      return () => {
+        stop();
+        views.clients.delete(id);
+      };
+    },
+    hub: async (run) => (await runs.get(run))?.hub,
+  };
+}

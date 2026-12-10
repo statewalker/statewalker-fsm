@@ -242,8 +242,7 @@ export class StateData {
     actor: Actor,
   ): Promise<DataOutcome> {
     const entry = this.entries.get(this.id(state, key));
-    if (!entry || entry.record.type !== "request")
-      return refuse("gone", `no request ${key} in ${state}`);
+    if (entry?.record.type !== "request") return refuse("gone", `no request ${key} in ${state}`);
     const request = entry.record.request;
     if (request.status !== "open") {
       return refuse("stale", `${key} is ${request.status} by ${request.answeredBy?.id ?? "?"}`);
