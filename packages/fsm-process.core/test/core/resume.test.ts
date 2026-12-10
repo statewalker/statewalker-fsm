@@ -102,9 +102,7 @@ describe("data writes and live snapshots", () => {
     const { engine, hash } = await engineFor(files);
     const writes: unknown[] = [];
     engine.bus.on("data.written", (w) => {
-      // `stored` (the write settling) is not part of what is reported.
-      const { stored: _stored, ...reported } = w;
-      writes.push(reported);
+      writes.push({ ...w });
     });
     const run = await engine.start({ process: hash, actor: user, runId: "r1" });
     await run.finished;

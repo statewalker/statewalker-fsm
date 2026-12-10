@@ -116,7 +116,8 @@ export type EngineEvents = {
     version?: string;
     /**
      * An instance file's write, when its entry goes to the store while the file is still being
-     * written: settles once the file is stored (a run commit takes the file only after it).
+     * written: settles once the file is stored (a run commit takes the file only after it). Not
+     * enumerable: copies of the event (a watcher's) leave it out.
      */
     stored?: Promise<void>;
   };
