@@ -54,6 +54,24 @@ describe("run store port: nodeRunStore", () => {
     await expect(store.files.write("/../escape.txt", bytes("x"))).rejects.toThrow();
   });
 
+  it("appends to a file replaced or removed meanwhile, never to the old one", async () => {
+    const dir = await tempDir();
+    const store = nodeRunStore(dir);
+    const text = (t: string) => new TextEncoder().encode(t);
+    await store.append?.("/runs/r1/log/a.jsonl", text("1\n"));
+    await store.files.write("/runs/r1/log/a.jsonl", [text("rewritten\n")]);
+    await store.append?.("/runs/r1/log/a.jsonl", text("2\n"));
+    expect(await readFile(join(dir, "runs/r1/log/a.jsonl"), "utf8")).toBe("rewritten\n2\n");
+    await store.files.remove("/runs/r1");
+    await store.append?.("/runs/r1/log/a.jsonl", text("3\n"));
+    expect(await readFile(join(dir, "runs/r1/log/a.jsonl"), "utf8")).toBe("3\n");
+    const files = store.files as unknown as { move(a: string, b: string): Promise<boolean> };
+    await files.move("/runs/r1/log/a.jsonl", "/runs/r1/log/b.jsonl");
+    await store.append?.("/runs/r1/log/a.jsonl", text("4\n"));
+    expect(await readFile(join(dir, "runs/r1/log/a.jsonl"), "utf8")).toBe("4\n");
+    expect(await readFile(join(dir, "runs/r1/log/b.jsonl"), "utf8")).toBe("3\n");
+  });
+
   it("refuses paths that leave its folder", async () => {
     const store = nodeRunStore(await tempDir());
     await expect(store.append?.("/../escape.txt", new Uint8Array())).rejects.toThrow();

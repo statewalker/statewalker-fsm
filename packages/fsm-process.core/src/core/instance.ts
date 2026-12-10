@@ -336,12 +336,14 @@ function dataPath(path: string): string {
 
 /**
  * The instance's own files: its data folder in the run store (see layout.ts). Each write and
- * removal is reported (awaited) once it is done.
+ * removal is reported (awaited); a write is reported while it is stored (`stored`), its entry and
+ * its file going to the store at once (the log is the truth: a stop between the two restores the
+ * logged content).
  */
 function instanceFiles(
   files: RunFiles,
   base: string,
-  onWrite: (path: string, content: string | null) => Promise<void>,
+  onWrite: (path: string, content: string | null, stored?: Promise<void>) => Promise<void>,
 ): StateFiles {
   const full = (path: string) => `${base}/${dataPath(path)}`;
   return {
@@ -353,8 +355,7 @@ function instanceFiles(
       return text + decoder.decode();
     },
     async write(path, content) {
-      await files.write(full(path), [encoder.encode(content)]);
-      await onWrite(path, content);
+      await onWrite(path, content, files.write(full(path), [encoder.encode(content)]));
     },
     exists: (path) => files.exists(full(path)),
     async remove(path) {
@@ -441,8 +442,10 @@ export class Instance {
     this.files = instanceFiles(
       options.files,
       dataFolder(options.run, options.id),
-      async (path, content) => {
-        await options.onWrite(path, content);
+      async (path, content, stored) => {
+        // The file and its entry together; the triggers read it only once both are done.
+        const both = await Promise.allSettled([stored, options.onWrite(path, content)]);
+        for (const result of both) if (result.status === "rejected") throw result.reason;
         this.written([fileKey(path)]);
       },
     );
@@ -1983,7 +1986,10 @@ export class Instance {
         );
         if (!visit) return undefined;
         const live = this.context(visit);
-        const files = instanceFiles(store, base, async () => {});
+        // A staged write reports nothing: it is done once stored.
+        const files = instanceFiles(store, base, async (_path, _content, stored) => {
+          await stored;
+        });
         const ctx: StateContext = {
           ...live,
           files,
