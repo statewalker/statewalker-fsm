@@ -113,9 +113,12 @@ async function open(host: ScenarioHost, explorer: Explorer, actor: Actor): Promi
     },
     async run(surface, name, context = {}) {
       await session.model(surface);
+      // Only the Start form's submit carries the version it was filled on: the other actions act
+      // on projections the engine refreshes under them, so they carry none (see explorer.ts).
+      const base = name === "start" ? { base: client.version(surface) ?? 0 } : {};
       return client.run(surface, {
         name,
-        context: { base: client.version(surface) ?? 0, ...context },
+        context: { ...base, ...context },
       });
     },
     close() {
@@ -360,13 +363,19 @@ export const explorerScenarios: Scenario[] = [
         );
         const opener = await a.run("runs", "open", { run: "nope" });
         check(!opener.accepted, `an unknown run is refused: ${json(opener)}`);
-        const refused = await b.run("run", "cancel");
+        const refused = await b.run("run", "cancel", { run: "g1" });
         check(
           !refused.accepted && "detail" in refused && /may not run\.cancel/.test(refused.detail),
           `bob may not cancel it: ${json(refused)}`,
         );
         check((await api.run(alice, "g1")).live, "the refused cancel left the run live");
-        const cancelled = await a.run("run", "cancel");
+        const other = await a.run("run", "cancel", { run: "g2" });
+        check(
+          !other.accepted && "detail" in other && /run shown is g1/.test(other.detail),
+          `a cancel naming another run than the one shown is refused: ${json(other)}`,
+        );
+        check((await api.run(alice, "g1")).live, "the run shown is still live");
+        const cancelled = await a.run("run", "cancel", { run: "g1" });
         check(cancelled.accepted, `cancel: ${json(cancelled)}`);
         await a.until("run", (m) => (m.run as Row).status === "cancelled", "the cancelled run");
         await until(async () => !(await api.run(alice, "g1")).live, "the run's end");
@@ -374,6 +383,55 @@ export const explorerScenarios: Scenario[] = [
       } finally {
         a.close();
         b.close();
+        await explorer.close();
+      }
+    },
+  },
+  {
+    name: "explorer: navigation actions carry no base, so the engine's refreshes never refuse them",
+    async run(host) {
+      const { api, bundles, engine } = await apiSetup(host, greetingLibrary());
+      await api.publish(alice, bundles);
+      const explorer = createExplorer({ api, engine });
+      const a = await open(host, explorer, alice);
+      try {
+        await api.start(alice, {
+          process: "Greeting",
+          runId: "g1",
+          parameters: { name: "A", times: 1 },
+        });
+        await a.until("runs", (m) => rows(m, "runs").length === 1, "the first run listed");
+        const seen = a.client.version("runs") ?? 0;
+        // the engine refreshes the list after the client read it
+        await api.start(alice, {
+          process: "Greeting",
+          runId: "g2",
+          parameters: { name: "B", times: 1 },
+        });
+        // (the version travels in its own frame, after the data)
+        await a.until(
+          "runs",
+          (m) => rows(m, "runs").length === 2 && (a.client.version("runs") ?? 0) > seen,
+          "the second run listed, a newer version",
+        );
+        // with the version seen before, an action is refused stale: why navigation sends none
+        const based = await a.client.run("runs", {
+          name: "open",
+          context: { base: seen, run: "g1" },
+        });
+        check(
+          !based.accepted && "refusal" in based && based.refusal === "stale",
+          `based: ${json(based)}`,
+        );
+        const opened = await a.run("runs", "open", { run: "g1" });
+        check(opened.accepted, `open without a base: ${json(opened)}`);
+        await a.until("run", (m) => (m.run as Row | undefined)?.run === "g1", "g1 shown");
+        const chosen = await a.run("library", "choose", { process: "Greeting" });
+        check(chosen.accepted, `choose without a base: ${json(chosen)}`);
+        await api.terminate(alice, "g1");
+        await api.terminate(alice, "g2");
+      } finally {
+        a.close();
         await explorer.close();
       }
     },
