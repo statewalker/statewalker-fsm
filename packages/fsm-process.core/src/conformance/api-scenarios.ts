@@ -15,7 +15,12 @@ import {
   manualClock,
   type RunStore,
 } from "../core/index.ts";
-import { createEngineApi, type EngineApi, type EngineApiEvent } from "../debug/index.ts";
+import {
+  createEngineApi,
+  type EngineApi,
+  type EngineApiEvent,
+  type EngineApiOptions,
+} from "../debug/index.ts";
 import { buildLibrary, type ProcessBundle } from "../definitions/index.ts";
 import { createHistory, type History } from "../history/index.ts";
 import { stepsLibrary } from "./control-scenarios.ts";
@@ -60,6 +65,8 @@ export async function apiSetup(
     agents?: (history: History) => AgentStates;
     /** The run store (another host's, to take its runs over); the host's new one when absent. */
     runStore?: RunStore;
+    /** The host's resume over the setup's history (taking a lease); `history.resume` when absent. */
+    resume?: (history: History) => NonNullable<EngineApiOptions["resume"]>;
   } = {},
 ): Promise<ApiSetup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
@@ -99,7 +106,12 @@ export async function apiSetup(
     copyStore: host.runStore,
     engines: (store, engineClock) => engines(store, engineClock),
   });
-  const api = createEngineApi({ engine, history, library });
+  const api = createEngineApi({
+    engine,
+    history,
+    library,
+    ...(options.resume ? { resume: options.resume(history) } : {}),
+  });
   return { api, engine, runStore, history, bundles: built.bundles, clock, audit };
 }
 

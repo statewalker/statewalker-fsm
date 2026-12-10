@@ -23,6 +23,7 @@ import {
   RunIdError,
   type RunLease,
   type RunLock,
+  RunLockedError,
   systemClock,
 } from "../core/index.ts";
 import { createEngineApi, type EngineApi } from "../debug/index.ts";
@@ -33,15 +34,8 @@ import { requestSurfaces } from "../views/index.ts";
 import { abandonLease, type LeaseOptions, leaseRunLock } from "./lease.ts";
 import { nodeRunStore } from "./run-store.ts";
 
-/** Another host holds the run's lease: the run may be read, not advanced here. */
-export class RunLockedError extends Error {
-  readonly run: string;
-  constructor(run: string) {
-    super(`run ${run} is advanced by another host (its lease is held); it can only be read`);
-    this.name = "RunLockedError";
-    this.run = run;
-  }
-}
+// One definition, in core: the Node entry keeps exporting it.
+export { RunLockedError };
 
 export type NodeHostOptions = {
   /** The host's folder. */
