@@ -303,7 +303,12 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         state.record.endedAt = clock.now();
       }
       await commit(run, `${rest.instance} ${rest.status}`);
-      if (rest.instance === "root") recordings.delete(run);
+      // Recording stops once no instance runs (children may outlive the root; a child waiting
+      // its turn, with no states entered yet, does not count).
+      const running = (engine.snapshot(run) ?? []).some(
+        (s) => s.status === "running" && s.machine.path.length > 0,
+      );
+      if (!running) recordings.delete(run);
     });
   };
 

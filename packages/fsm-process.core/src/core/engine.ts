@@ -385,8 +385,9 @@ export function createEngine(options: EngineOptions): Engine {
       await bus.emit("instance.ended", { run, instance: member.id, ...end });
       const name = member.process.bundle.manifest.name;
       member.settle({ instance: member.id, process: name, ...end });
+      // The run stays live while any instance runs: children may outlive the root.
+      if (![...members.values()].some((m) => m.status === "running")) live.delete(run);
       if (!member.parent) {
-        live.delete(run);
         settle?.resolve(end);
         return;
       }

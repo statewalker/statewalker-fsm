@@ -167,6 +167,58 @@ async function failures(history: Awaited<ReturnType<typeof setup>>["history"], i
   );
 }
 
+/** `Early` spawns a slow `Late` child and ends without waiting for it. */
+function earlyLibrary() {
+  return {
+    "Early/process.json": file({ name: "Early", version: 1, description: "End early." }),
+    "Early/process.fsm.json": file({
+      key: "Early",
+      description: "Spawn a child and end at once.",
+      outcome: "Done.",
+      transitions: [
+        ["", "*", "Go"],
+        ["Go", "done", ""],
+      ],
+      states: [
+        {
+          key: "Go",
+          description: "Spawn, then end.",
+          outcome: "Done.",
+          spawns: ["Late"],
+          events: { done: "The child is spawned." },
+        },
+      ],
+    }),
+    "Early/triggers/go.ts": `export async function Go(ctx: any) {\n  await ctx.spawn("Late");\n  ctx.propose("done");\n}\n`,
+    "Late/process.json": file({ name: "Late", version: 1, description: "End late." }),
+    "Late/process.fsm.json": file({
+      key: "Late",
+      description: "Wait, write, end.",
+      outcome: "Done.",
+      transitions: [
+        ["", "*", "Wait"],
+        ["Wait", "done", ""],
+      ],
+      states: [
+        {
+          key: "Wait",
+          description: "Wait a moment.",
+          outcome: "Done.",
+          events: { done: "Waited." },
+        },
+      ],
+    }),
+    "Late/triggers/wait.ts": [
+      `export async function Wait(ctx: any) {`,
+      `  await new Promise((resolve) => setTimeout(resolve, 30));`,
+      `  await ctx.shared.write("late.txt", "late");`,
+      `  ctx.propose("done");`,
+      `}`,
+      ``,
+    ].join("\n"),
+  };
+}
+
 export const spawnScenarios: Scenario[] = [
   {
     name: "spawn: a parent fans out to children and joins them through the shared data",
@@ -355,6 +407,40 @@ export const spawnScenarios: Scenario[] = [
         entries.filter((e) => e.type === "start").length === 1,
         "root.3 started once, after its turn came",
       );
+    },
+  },
+  {
+    name: "spawn: a child that outlives the root is still recorded and committed",
+    async run(host) {
+      const s = await setup(host, earlyLibrary());
+      const commits: string[] = [];
+      s.engine.bus.on("run.committed", (c) => {
+        commits.push(c.stamp);
+      });
+      const run = await s.engine.start({
+        process: s.hashes.get("Early") as string,
+        actor: user,
+        runId: "r1",
+      });
+      check((await run.finished).status === "completed", "the root ends first");
+      const child = run.snapshot().find((i) => i.instance === "root.1");
+      check(child?.status === "running", `the child still runs: ${json(child)}`);
+      for (let i = 0; i < 400 && run.snapshot().some((x) => x.status === "running"); i++) {
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      const last = (await readEntries(s.history, "r1", "root.1")).at(-1);
+      check(last?.type === "end", `the child's end is logged: ${json(last)}`);
+      let lastStamp = "";
+      for await (const e of s.history.entries("r1", "root.1")) lastStamp = e.stamp;
+      for (let i = 0; i < 400 && commits.at(-1) !== lastStamp; i++) {
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      check(
+        commits.at(-1) === lastStamp,
+        `the last commit covers the child: ${commits.at(-1)} < ${lastStamp}`,
+      );
+      const state = await s.history.restore("r1");
+      check((await state.readShared("late.txt")) === "late", "the child's shared write is kept");
     },
   },
 ];
