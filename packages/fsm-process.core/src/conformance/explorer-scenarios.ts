@@ -186,6 +186,8 @@ export const explorerScenarios: Scenario[] = [
   },
   {
     name: "explorer: the library lists the processes the actor may start",
+    replay: false,
+    // Not in the replay mode: it lists the library and starts no run.
     async run(host) {
       const policy = grantsPolicy({ alice: ["*"], bob: ["run.read"] });
       const { api, bundles, engine } = await apiSetup(host, greetingLibrary(), policy);

@@ -214,6 +214,7 @@ const ofType = (entries: Array<Record<string, unknown>>, type: string) =>
 export const timerScenarios: Scenario[] = [
   {
     name: "timers: an after timer fires as a timer step; restore gives it back until then",
+    replay: true,
     async run(host) {
       const s = await setup(host, nestedTimers());
       const start = s.clock.now();
@@ -270,6 +271,7 @@ export const timerScenarios: Scenario[] = [
   },
   {
     name: "timers: overdue timers fire on load, in fireAt order",
+    replay: true,
     async run(host) {
       const first = await setup(host, nestedTimers());
       const run = await first.engine.start({
@@ -301,6 +303,7 @@ export const timerScenarios: Scenario[] = [
   },
   {
     name: "timers: a leaf's timeout, unrouted, fails the step check",
+    replay: true,
     async run(host) {
       const files = processLibrary(
         [{ key: "Work", timeout: "5m", events: { done: "Done." } }],

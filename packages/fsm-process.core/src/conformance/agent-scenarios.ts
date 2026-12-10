@@ -340,6 +340,7 @@ export const agentScenarios: Scenario[] = [
   },
   {
     name: "agents: each call gets its tool set; ask publishes an input request, read_data reads",
+    replay: false,
     // Not in the replay mode: its call waits for a person mid-call, and a reload there finds the
     // call interrupted, which fails it (an agent call is not idempotent: recovery `fail`).
     async run(host) {
@@ -517,6 +518,9 @@ export const agentScenarios: Scenario[] = [
   },
   {
     name: "agents: a working agent state shows a progress display block",
+    replay: false,
+    // Not in the replay mode: its agent call waits for the scenario's signal, which no reload
+    // gets: a reload never rests.
     async run(host) {
       let finish: () => void = () => {};
       const done = new Promise<void>((resolve) => {
@@ -643,6 +647,9 @@ function paperWith(agent: Record<string, unknown>): Record<string, string> {
 agentScenarios.push(
   {
     name: "agents: a state that exits aborts its agent call; nothing is recorded",
+    replay: false,
+    // Not in the replay mode: its agent call waits until it is aborted, which no reload does: a
+    // reload never rests.
     async run(host) {
       let aborted = false;
       let started = false;
