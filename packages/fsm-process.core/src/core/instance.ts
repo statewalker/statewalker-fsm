@@ -38,11 +38,11 @@ import type {
 } from "./context.ts";
 import {
   type CleanupRecord,
+  copyTransition,
+  exitsOf,
   failedAttempt,
   isSettled,
   keptCleanups,
-  copyTransition,
-  exitsOf,
   newCleanup,
   pathOf,
   pendingCleanups,

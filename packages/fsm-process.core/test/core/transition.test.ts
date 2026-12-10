@@ -4,7 +4,11 @@
 // else: only the cleanups not done yet run again. Cancel and terminate unwind every active state
 // the same way, leaf first, running exits and cleanups like a `finally`.
 import { describe, expect, it } from "vitest";
-import type { EngineEvents, InstanceSnapshot } from "../../src/core/index.ts";
+import {
+  type EngineEvents,
+  type InstanceSnapshot,
+  MAX_CLEANUP_ATTEMPTS,
+} from "../../src/core/index.ts";
 import { engineFor, library, until, user } from "../helpers.ts";
 
 type Global = {
@@ -232,7 +236,11 @@ describe("cancel and terminate unwind like a finally", () => {
     await until(() => g.__runs?.a === 1);
     await settle();
     const snapshot = first.snapshot();
-    expect(snapshot[0].transition).toMatchObject({ event: "terminate", end: "terminated", done: 0 });
+    expect(snapshot[0].transition).toMatchObject({
+      event: "terminate",
+      end: "terminated",
+      done: 0,
+    });
 
     g.__hang = {};
     const second = setup.make();
@@ -378,7 +386,8 @@ describe("a terminate of a run with children", () => {
       `}`,
       ``,
     ].join("\n");
-    files["Fan/cleanups/note.ts"] = `export function note(_p: any, ctx: any) { ctx.log("note"); }\n`;
+    files["Fan/cleanups/note.ts"] =
+      `export function note(_p: any, ctx: any) { ctx.log("note"); }\n`;
     const setup = await engineFor(files);
     const fan = [...setup.bundles.values()].find((b) => b.manifest.name === "Fan");
     const first = await setup.engine.start({
@@ -408,5 +417,48 @@ describe("a terminate of a run with children", () => {
     await until(() => ends.length === 2);
     expect(ends).toEqual(["root.1 terminated", "root terminated"]);
     expect(logs).toEqual(["root.1: step c", "note"]);
+  });
+});
+
+describe("a terminate with a cleanup that always fails", () => {
+  it("still ends terminated; the cleanup is marked failed after its last attempt", async () => {
+    const { engine, hash } = await engineFor(
+      library(
+        [
+          {
+            key: "Work",
+            events: { done: "Done." },
+            outputs: { variables: [{ name: "w", required: false }] },
+          },
+        ],
+        [
+          ["", "*", "Work"],
+          ["Work", "done", ""],
+        ],
+        {
+          "handlers/main/work.ts": `export function Work(ctx: any) { ctx.onExit("x", "boom", {}); }\n`,
+          "cleanups/boom.ts": `export function boom() { throw new Error("boom"); }\n`,
+          "triggers/work.ts": `export const Work = { watch: [], observe: () => undefined };\n`,
+        },
+      ),
+    );
+    const run = await engine.start({ process: hash, actor: user });
+    await until(() => run.snapshot()[0].cleanups?.length === 1);
+    expect(await run.terminate({ actor: user })).toEqual({
+      status: "terminated",
+      event: "terminate",
+    });
+    expect(run.snapshot()[0].cleanups).toEqual([
+      {
+        state: "Work",
+        visit: 1,
+        key: "x",
+        kind: "boom",
+        params: {},
+        attempts: MAX_CLEANUP_ATTEMPTS,
+        error: "boom",
+        failed: true,
+      },
+    ]);
   });
 });
