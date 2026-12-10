@@ -17,6 +17,51 @@ export const exitContext = (ctx: StateContext): ExitContext => ({
   now: ctx.now,
 });
 
+/**
+ * The context of one attempt (an exit handler's call, or a cleanup's): once `close`d (it settled
+ * or missed its deadline), its writes reject, so a call that goes on in the background changes
+ * nothing more.
+ */
+export function attemptContext(
+  ctx: ExitContext,
+  what: string,
+): { ctx: ExitContext; close(): void } {
+  let open = true;
+  const check = () => {
+    if (!open) throw new Error(`${what} has ended: it writes nothing more`);
+  };
+  return {
+    ctx: {
+      ...ctx,
+      files: {
+        ...ctx.files,
+        write: async (path, content) => {
+          check();
+          return ctx.files.write(path, content);
+        },
+        remove: async (path) => {
+          check();
+          return ctx.files.remove(path);
+        },
+        removeFolder: async (path) => {
+          check();
+          return ctx.files.removeFolder(path);
+        },
+      },
+      shared: {
+        read: (path) => ctx.shared.read(path),
+        write: async (path, content, options) => {
+          check();
+          return ctx.shared.write(path, content, options);
+        },
+      },
+    },
+    close: () => {
+      open = false;
+    },
+  };
+}
+
 /** A built-in cleanup's `params.path`. */
 function pathOf(record: CleanupRecord): string {
   const path = record.params.path;

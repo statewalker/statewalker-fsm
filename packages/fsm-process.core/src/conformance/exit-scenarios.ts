@@ -94,6 +94,43 @@ export function stepsLibrary(): Record<string, string> {
 }
 
 /**
+ * `Hung` (statewalker-fsm#150): `Work` records the cleanup `stuck`, and both its exit handler and
+ * `stuck` hang (a pending timer far past the deadline). The process's own deadline for each exit
+ * handler and cleanup attempt is `limits.exitTimeout`, 50 ms.
+ */
+export function hungLibrary(): Record<string, string> {
+  const lib = tempLibrary();
+  const out: Record<string, string> = {};
+  for (const [path, text] of Object.entries(lib)) out[path.replace(/^Temp\//, "Hung/")] = text;
+  out["Hung/process.json"] = file({
+    name: "Hung",
+    version: 1,
+    description: "An exit that hangs.",
+    limits: { exitTimeout: 50 },
+  });
+  out["Hung/handlers/main/work.ts"] = [
+    `export async function Work(ctx: any) {`,
+    `  ctx.onExit("stuck", "stuck", {});`,
+    `  ctx.variables.worked = true;`,
+    `}`,
+    ``,
+  ].join("\n");
+  // A pending timer, not a promise that never settles: workerd cancels those.
+  const hang = `  await new Promise((r) => setTimeout(r, 120_000));`;
+  out["Hung/exits/work.ts"] = [`export async function Work(ctx: any) {`, hang, `}`, ``].join("\n");
+  out["Hung/cleanups/stuck.ts"] = [
+    `export async function stuck(params: any, ctx: any) {`,
+    hang,
+    `  await ctx.files.write("late.txt", "late");`,
+    `}`,
+    ``,
+  ].join("\n");
+  const chart = JSON.parse(lib["Temp/process.fsm.json"]);
+  out["Hung/process.fsm.json"] = file({ ...chart, key: "Hung" });
+  return out;
+}
+
+/**
  * Lets the engine settle: its evaluations and commits are chains of promises. Bounded by time, not
  * turns: in the replay-everything mode every checkpoint reloads the run twice, which takes long on
  * workerd.
@@ -272,6 +309,48 @@ export const exitScenarios: Scenario[] = [
       await resumed.control.edit("root", { variables: { set: { end: true } } }, { actor: user });
       const end = await resumed.finished;
       check(end.status === "completed", `the run ends: ${json(end)}`);
+    },
+  },
+  {
+    name: "exits: a hung exit handler and cleanup miss their deadline: a terminate ends, the cleanup is failed after 3 attempts (statewalker-fsm#150)",
+    replay: true,
+    async run(host) {
+      const first = await setup(host, hungLibrary());
+      const logs: string[] = [];
+      first.engine.bus.on("log", (e) => {
+        logs.push(e.message);
+      });
+      const run = await first.engine.start({
+        process: first.hashes.get("Hung") as string,
+        actor: user,
+        runId: "r1",
+      });
+      await settle(() => (run.snapshot()[0].cleanups?.length ?? 0) === 1);
+      await first.history.settled("r1");
+      // Work's exit handler and `stuck` hang: each attempt misses its 50 ms deadline.
+      const end = await Promise.race([
+        run.terminate({ actor: user }),
+        new Promise<undefined>((r) => setTimeout(() => r(undefined), 10_000)),
+      ]);
+      check(end !== undefined, "the terminate ended");
+      check(end?.status === "terminated", `it ended terminated: ${json(end)}`);
+      await first.history.settled("r1");
+      const cleanups = run.snapshot()[0].cleanups ?? [];
+      check(
+        cleanups.length === 1 &&
+          cleanups[0].failed === true &&
+          cleanups[0].attempts === 3 &&
+          /deadline/.test(cleanups[0].error ?? ""),
+        `the cleanup is failed after 3 attempts, and stays visible: ${json(cleanups)}`,
+      );
+      check(
+        logs.includes("an exit handler missed its deadline"),
+        `the exit handler's miss is logged: ${json(logs)}`,
+      );
+      check(
+        !(await first.runStore.files.exists(`${dataFolder("r1", "root")}/late.txt`)),
+        "a timed-out cleanup's late write is ignored",
+      );
     },
   },
 ];

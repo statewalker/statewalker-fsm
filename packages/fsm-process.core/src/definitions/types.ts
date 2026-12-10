@@ -40,6 +40,8 @@ export type ProcessLimits = {
   spawnsPerState?: number;
   instancesPerRun?: number;
   concurrency?: number;
+  /** Milliseconds each exit handler and cleanup attempt has before it counts as failed. */
+  exitTimeout?: number;
 };
 
 /** A process's `process.json`. */

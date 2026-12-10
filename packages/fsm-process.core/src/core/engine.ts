@@ -8,6 +8,7 @@ import type { EngineEvents } from "./events.ts";
 import type { DataAddress, DataOutcome, FormDraft, StateDataItem } from "./forms.ts";
 import { Gate, type GateInterceptor, type HeldProposal } from "./gate.ts";
 import {
+  hasStarted,
   Instance,
   type InstanceEnd,
   type InstanceState,
@@ -58,12 +59,22 @@ export type EngineLimits = {
   spawnsPerState?: number;
   instancesPerRun?: number;
   concurrency?: number;
+  /**
+   * Milliseconds each exit handler and each cleanup attempt has (statewalker-fsm#150): one that
+   * misses it is a failed attempt, and goes on in the background, ignored. A process's manifest
+   * may lower it (`limits.exitTimeout`).
+   */
+  exitTimeout?: number;
 };
+
+/** An exit handler's or a cleanup attempt's deadline, by default (statewalker-fsm#150). */
+export const DEFAULT_EXIT_TIMEOUT = 60_000;
 
 export const DEFAULT_LIMITS: Required<EngineLimits> = {
   spawnsPerState: 1_000,
   instancesPerRun: 10_000,
   concurrency: 16,
+  exitTimeout: DEFAULT_EXIT_TIMEOUT,
 };
 
 /** The host's grace period of a cancel, by default: past it, the cancel becomes a terminate. */
@@ -615,6 +626,7 @@ export function createEngine(options: EngineOptions): Engine {
         gate,
         layers: options.layers,
         now: () => clock.now(),
+        exitTimeout: limit("exitTimeout", process),
         log: (state, message, data) =>
           void bus
             .emit("log", { run, instance: id, state, message, ...(data ? { data } : {}) })
@@ -1266,7 +1278,7 @@ export function createEngine(options: EngineOptions): Engine {
             member.frozen = s;
             const end = { status: s.status, event: s.machine.event ?? "" } as InstanceEnd;
             member.settle({ instance: s.instance, process: s.process, ...end });
-          } else if (s.machine.path.length) {
+          } else if (hasStarted(s)) {
             group.running++;
             running.push([member, s]);
             // Stopped before its spawning state's exit cancelled it (statewalker-fsm#106).
