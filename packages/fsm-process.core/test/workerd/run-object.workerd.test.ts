@@ -1,0 +1,209 @@
+// The run object end to end in workerd: a Durable Object per run on the SQLite store, the run
+// directory (published bundles and the run index), processes through the Worker Loader, the
+// alarm clock, and A2UI clients and the engine API over hibernating WebSockets.
+import { ClientStub } from "@statewalker/shared-views";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
+import { buildLibrary, type ProcessBundle } from "../../src/index.ts";
+import { type Connection, connectChannels, nodeBundler } from "../../src/node/index.ts";
+import { startWorkerd, type Workerd, webSocketTo } from "./harness.ts";
+
+let workerd: Workerd;
+beforeAll(async () => {
+  workerd = await startWorkerd();
+  const built = await buildLibrary(
+    { ...expenseLibrary(), ...timerLibrary() },
+    {
+      bundler: nodeBundler(),
+    },
+  );
+  expect(built.issues).toEqual([]);
+  await workerd.call("/directory/publish", { bundles: built.bundles satisfies ProcessBundle[] });
+});
+afterAll(() => workerd?.dispose());
+
+const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+/** Nap: its one leaf waits 300 ms (an `after` timer), then the run ends. */
+function timerLibrary(): Record<string, string> {
+  return {
+    "Nap/process.json": file({ name: "Nap", version: 1, description: "Wait a moment." }),
+    "Nap/process.fsm.json": file({
+      key: "Nap",
+      description: "Wait a moment.",
+      outcome: "Waited.",
+      transitions: [
+        ["", "*", "Wait"],
+        ["Wait", "done", ""],
+      ],
+      states: [
+        {
+          key: "Wait",
+          description: "Wait.",
+          outcome: "Waited.",
+          after: { "300ms": "done" },
+          events: { done: "The time is up." },
+        },
+      ],
+    }),
+    "Nap/triggers/wait.ts": "export function Wait() {}\n",
+    // Doze: shows a note while it waits 1.5 s.
+    "Doze/process.json": file({ name: "Doze", version: 1, description: "Wait, showing a note." }),
+    "Doze/process.fsm.json": file({
+      key: "Doze",
+      description: "Wait, showing a note.",
+      outcome: "Waited.",
+      transitions: [
+        ["", "*", "Wait"],
+        ["Wait", "done", ""],
+      ],
+      states: [
+        {
+          key: "Wait",
+          description: "Wait.",
+          outcome: "Waited.",
+          after: { "1500ms": "done" },
+          events: { done: "The time is up." },
+        },
+      ],
+    }),
+    "Doze/triggers/wait.ts":
+      'export function Wait(ctx: any) {\n  ctx.show("note", "Waiting.");\n}\n',
+  };
+}
+
+const until = async (cond: () => boolean | Promise<boolean>, ms = 5_000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await cond()) return true;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  return cond();
+};
+
+type IndexEntry = { run: string; status: string };
+const listed = (status?: string) =>
+  workerd.call<IndexEntry[]>("/directory/runs", status ? { status } : {});
+const statusOf = async (run: string) => (await listed()).find((e) => e.run === run)?.status;
+
+async function connect(run: string): Promise<Connection> {
+  return connectChannels(await webSocketTo(workerd, `/runs/${run}/connect`));
+}
+
+describe("run object in workerd", () => {
+  it("starts a published process in the run's own object, listed in the run directory", async () => {
+    const started = await workerd.call<{ run: string }>("/runs/s1/start", { process: "Expense" });
+    expect(started.run).toBe("s1");
+    expect(await until(async () => (await statusOf("s1")) === "running")).toBe(true);
+    expect((await listed("running")).some((e) => e.run === "s1")).toBe(true);
+    const status = await workerd.call<{ status: string; process: string }>("/runs/s1/status");
+    expect(status).toMatchObject({ status: "running", process: "Expense" });
+  });
+
+  it("the run directory resolves names, also one spelled like its routes", async () => {
+    const { hash } = await workerd.call<{ hash: string }>("/directory/resolve/Expense");
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    await expect(workerd.call("/directory/resolve/runs")).rejects.toThrow(/404/);
+    await expect(workerd.call("/runs/u1/start", { process: "Nothing" })).rejects.toThrow(/404/);
+  });
+
+  it("of two starts at once, one starts the run and the other is refused", async () => {
+    const both = await Promise.allSettled([
+      workerd.call("/runs/c1/start", { process: "Expense" }),
+      workerd.call("/runs/c1/start", { process: "Expense" }),
+    ]);
+    expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const refused = both.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(String(refused.reason)).toMatch(/409/);
+    const status = await workerd.call<{ status: string }>("/runs/c1/status");
+    expect(status.status).toBe("running");
+  });
+
+  it("refuses a run id that is not one path segment of safe characters", async () => {
+    await expect(workerd.call("/runs/a%2Fb/start", { process: "Expense" })).rejects.toThrow(/400/);
+    await expect(workerd.call("/runs/.hidden/start", { process: "Expense" })).rejects.toThrow(
+      /400/,
+    );
+  });
+
+  it("the run directory serves its routes without a path prefix too", async () => {
+    const entries = await workerd.call<unknown[]>("/bare-directory/runs", {});
+    expect(Array.isArray(entries)).toBe(true);
+    await workerd.call("/bare-directory/publish", { bundles: [] });
+  });
+
+  it("refuses to start a run that is already there", async () => {
+    await workerd.call("/runs/s2/start", { process: "Expense" });
+    await expect(workerd.call("/runs/s2/start", { process: "Expense" })).rejects.toThrow(/409/);
+  });
+
+  it("an A2UI client over a WebSocket answers the run's requests", async () => {
+    await workerd.call("/runs/h1/start", { process: "Expense" });
+    const connection = await connect("h1");
+    const client = new ClientStub("tester");
+    client.connect(await connection.open("a2ui:h1"));
+    expect(await until(() => client.surfaceIds().some((id) => id.endsWith("/details")))).toBe(true);
+    const details = client.surfaceIds().find((id) => id.endsWith("/details")) as string;
+    const outcome = await client.write(details, "/answer", {
+      action: "accept",
+      value: { title: "Taxi", amount: 12 },
+    });
+    expect(outcome.accepted).toBe(true);
+    expect(await until(() => client.surfaceIds().some((id) => id.endsWith("/ok")))).toBe(true);
+    const ok = client.surfaceIds().find((id) => id.endsWith("/ok")) as string;
+    const approved = await client.write(ok, "/answer", {
+      action: "accept",
+      value: { decision: "approve" },
+    });
+    expect(JSON.stringify(approved)).toContain('"accepted":true');
+    expect(await until(async () => (await statusOf("h1")) === "completed")).toBe(true);
+    await connection.close();
+  });
+
+  it("hands the api channel to the host's engine API, and refuses unknown channels", async () => {
+    await workerd.call("/runs/a1/start", { process: "Expense" });
+    const connection = await connect("a1");
+    const api = await connection.open("api");
+    const replies: unknown[] = [];
+    api.addEventListener("message", (e) => replies.push(e.data));
+    api.postMessage("ping");
+    expect(await until(() => replies.length === 1)).toBe(true);
+    expect(replies).toEqual([{ echo: "ping", actor: "me" }]);
+    const refused = await connection.open("nope");
+    expect(await until(() => refused.closeSignal?.aborted === true)).toBe(true);
+    const otherRun = await connection.open("a2ui:another-run");
+    expect(await until(() => otherRun.closeSignal?.aborted === true)).toBe(true);
+    await connection.close();
+  });
+
+  it("keeps serving a client across hibernation: changes reach it, and its messages are served", async () => {
+    await workerd.call("/runs/z1/start", { process: "Doze" });
+    const connection = await connect("z1");
+    const client = new ClientStub("tester");
+    client.connect(await connection.open("a2ui:z1"));
+    expect(await until(() => client.surfaceIds().some((id) => id.endsWith("/note")))).toBe(true);
+
+    // Idle (only a timer pending), the object is evicted; the socket stays open.
+    await workerd.evict("RUN", "z1");
+
+    // A message wakes it: the connection is taken over (a channel opened after the wake works).
+    const api = await connection.open("api");
+    const replies: unknown[] = [];
+    api.addEventListener("message", (e) => replies.push(e.data));
+    api.postMessage("after");
+    expect(await until(() => replies.length === 1)).toBe(true);
+    expect(replies).toEqual([{ echo: "after", actor: "me" }]);
+
+    // Evicted again, the alarm wakes it: the state exits, and its surface leaves the client.
+    await workerd.evict("RUN", "z1");
+    expect(await until(async () => (await statusOf("z1")) === "completed", 10_000)).toBe(true);
+    expect(await until(() => !client.surfaceIds().some((id) => id.endsWith("/note")))).toBe(true);
+    await connection.close();
+  });
+
+  it("a timer wakes an evicted run through the object's alarm", async () => {
+    await workerd.call("/runs/t1/start", { process: "Nap" });
+    await workerd.evict("RUN", "t1");
+    expect(await until(async () => (await statusOf("t1")) === "completed", 10_000)).toBe(true);
+  });
+});

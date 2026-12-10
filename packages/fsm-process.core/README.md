@@ -644,6 +644,64 @@ For workerd, CellD and CellB. The entry imports nothing from Cloudflare: the run
 - **`mountedRunStore(base, { "/index/runs": files })`**: a store whose paths under a mount go to
   other files (the run index kept by the host's run directory).
 
+### The run object and the run directory
+
+A host on a Durable Object runtime has **one object per run** and **one run directory** (an object
+per host). It declares its own classes and forwards the runtime's calls (the entry does not extend
+Cloudflare's `DurableObject`):
+
+```ts
+import { RunDirectory, RunObject } from "@statewalker/fsm-process.core/durable-object";
+
+export class FsmDirectory {
+  constructor(ctx) { this.directory = new RunDirectory(ctx); }
+  fetch(request) { return this.directory.fetch(request); }
+}
+
+export class FsmRun {
+  constructor(ctx, env) {
+    this.run = new RunObject(ctx, {
+      policy,                                   // the host's access policy
+      loader: env.LOADER,                       // a Worker Loader binding
+      directory: env.DIRECTORY.get(env.DIRECTORY.idFromName("directory")),
+      actorOf: (request) => authenticate(request), // undefined refuses (401)
+      api: (channel, actor, run) => { /* the engine API (statewalker-root#661) */ },
+    });
+  }
+  fetch(request) { return this.run.fetch(request); }
+  alarm() { return this.run.alarm(); }
+  webSocketMessage(ws, message) { return this.run.webSocketMessage(ws, message); }
+  webSocketClose(ws) { return this.run.webSocketClose(ws); }
+  webSocketError(ws) { return this.run.webSocketClose(ws); }
+}
+```
+
+- **`RunObject`** serves `…/<run>/start` (`POST {process, parameters?}`: a published name or
+  hash; 409 once the object holds a run or a start is under way; a run id is one path segment
+  of `A-Z a-z 0-9 . _ -`, not starting with a dot, else 400), `…/<run>/status` and `…/<run>/connect` (a WebSocket).
+  The runtime runs one instance of an object id, so the run's object is the run lock between
+  hosts. It keeps the run repository in its own SQLite store, the run index in the run directory
+  (`mountedRunStore` at `/index/runs`), its timers on its storage alarm, and loads processes
+  through the Worker Loader from the directory's bundles. When the object is created again (after
+  an eviction, or by its alarm) it resumes a running run (due timers fire) before serving anything.
+  Each event it handles (a start, a message, an alarm) ends once the run has been quiet for
+  `quietFor` ms (50 by default), so its writes settle inside the event.
+- **`RunDirectory`** keeps the published bundles (by hash, with each name's index; nothing is
+  removed) and the run index, in its own SQLite store, in the Node host's layout. Run objects
+  reach it over `fetch` (`runDirectoryClient`).
+- **Hibernating WebSockets** (`hibernatingConnections`): a socket carries channels through
+  webrun-rpc's multiplexer, as the Node connectors do. `a2ui:<run>` (this object's run only) is an
+  A2UI profile connection as the socket's actor, and `api` goes to the host's `api` handler (it is
+  refused without one). Each socket's attachment keeps the actor, the open channels and each A2UI
+  client's `hello` with the surfaces it holds. When an evicted object is created again, it rebuilds
+  each socket's connection and replays the channel's `open` and the `hello`. The A2UI server
+  resumes the client and re-sends the surfaces it holds as they are now; the client sees no close.
+  A socket whose attachment is missing, too large (the runtime's limit is 16 KiB) or from an
+  unknown version is closed with 1012, and its client reconnects with `hello`.
+- **When an object hibernates:** only when it is idle. While process code awaits something from
+  the engine (`ctx.ask`, a child's end), the loaded worker holds a call into the object, so the
+  object stays in memory. A run that waits on a timer, or whose triggers have returned, is idle.
+
 **Tests:** `pnpm test:workerd` runs the port suites of these adapters, a FilesApi contract and
 every engine scenario (scale 0.1, each in its own Durable Object, on the SQLite store, processes
 through the Worker Loader) in workerd: Vitest in Node starts the test worker
