@@ -15,7 +15,7 @@ export class UnknownLayoutError extends Error {
   }
 }
 
-export type RunStatus = "running" | "completed" | "failed";
+export type RunStatus = "running" | "completed" | "failed" | "cancelled" | "terminated";
 
 /** `run.json`: the run as a whole, rewritten at each run commit. */
 export type RunRecord = {

@@ -93,6 +93,9 @@ const draftField = (property: string) => `draft_${property}`;
 const REASON = "decline_reason";
 const STATUS_FIELDS = ["status", "answeredBy", "answeredAt"] as const;
 
+/** Who answered a request, as a client sees it: an actor's id, or `deadline`. */
+const answererId = (by: InputRequest["answeredBy"]) => (typeof by === "string" ? by : by?.id);
+
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -207,7 +210,7 @@ class RunViews {
   /** Why an answer to a request is refused before its checks: it is answered already. */
   closed(object: RequestView): Outcome | undefined {
     if (!object.answered && object.request.status === "open") return undefined;
-    const by = object.request.answeredBy?.id;
+    const by = answererId(object.request.answeredBy);
     return {
       accepted: false,
       refusal: "stale",
@@ -302,7 +305,7 @@ class RunViews {
     if (request.status !== "open") object.answered = true;
     const values = {
       status: request.status,
-      answeredBy: request.answeredBy?.id ?? null,
+      answeredBy: answererId(request.answeredBy) ?? null,
       answeredAt: request.answeredAt ?? null,
       answer: request.answer ?? null,
     };

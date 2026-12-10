@@ -1,11 +1,16 @@
 // History entries: one ordered list per run, each entry stamped. Stored one JSON object per line.
-import type { Actor, AnswerWrite, DisplayBlock, InputRequest } from "../core/index.ts";
+import type { Actor, AnswerWrite, DisplayBlock, InputRequest, Timer } from "../core/index.ts";
 
 type Base = {
   /** Unique and ordered across the run: see stamps.ts. */
   stamp: string;
   /** The instance path: `root` for the run's root instance. */
   instance: string;
+  /**
+   * The instance's pending timers, all of them, when they changed since its previous entry (an
+   * empty list once none is left). Never on `start` and `end` entries.
+   */
+  timers?: Timer[];
 };
 
 /** An instance started. */
@@ -32,9 +37,10 @@ export type StepEntry = Base & {
   facts?: Record<string, unknown>;
   /**
    * `start`: step 0, entering the first states; `trigger`: proposed by a trigger; `check`: a
-   * failed step check; `forced`: by an actor.
+   * failed step check; `forced`: by an actor; `timer`: a timer fired (facts: `timer`, `fireAt`,
+   * `firedAt`).
    */
-  source: "start" | "trigger" | "check" | "forced";
+  source: "start" | "trigger" | "check" | "forced" | "timer";
   from: string[];
   to: string[];
   actor?: Actor;
@@ -62,7 +68,7 @@ export type VariableChanges = { set?: Record<string, unknown>; unset?: string[] 
 /** An instance ended. */
 export type EndEntry = Base & {
   type: "end";
-  status: "completed" | "failed";
+  status: "completed" | "failed" | "cancelled" | "terminated";
   /** The event that ended it. */
   event: string;
 };
@@ -93,8 +99,38 @@ export type AnswerEntry = Base & {
   /** The request's id. */
   id: string;
   answer: AnswerWrite;
-  actor: Actor;
+  /** Who answered: an actor, or `deadline` for the default its deadline gave. */
+  actor: Actor | "deadline";
   /** Milliseconds since the epoch, from the engine's clock. */
+  at: number;
+};
+
+/** An input request closed unanswered: expired at its deadline, or withdrawn (a cancel). */
+export type CloseEntry = Base & {
+  type: "close";
+  state: string;
+  visit: number;
+  /** The request's id. */
+  id: string;
+  status: "expired" | "withdrawn";
+};
+
+/**
+ * The instance received a cancel: from `actor`, or from the engine (no actor: its spawning state
+ * exited). `handled`: its chart took the `cancel` event; otherwise it stops and ends `cancelled`.
+ */
+export type CancelEntry = Base & {
+  type: "cancel";
+  actor?: Actor;
+  at: number;
+  handled: boolean;
+};
+
+/** The run was terminated (on the root instance): every instance ends at once, without exits. */
+export type TerminateEntry = Base & {
+  type: "terminate";
+  actor?: Actor;
+  reason: "requested" | "grace";
   at: number;
 };
 
@@ -119,7 +155,10 @@ export type HistoryEntry =
   | ShowEntry
   | RequestEntry
   | AnswerEntry
-  | ActionEntry;
+  | ActionEntry
+  | CloseEntry
+  | CancelEntry
+  | TerminateEntry;
 
 /** An entry before it is stamped. */
 export type UnstampedEntry = HistoryEntry extends infer E

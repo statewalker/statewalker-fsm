@@ -183,3 +183,31 @@ describe("history log", () => {
     expect(signal.aborted).toBe(false);
   });
 });
+
+describe("appends at once", () => {
+  it("keep every entry when the store rewrites whole chunks and writes finish out of order", async () => {
+    const files = new MemFilesApi();
+    // The first write is slow: without serialized appends it lands last, with the shorter text.
+    let writes = 0;
+    const slow = {
+      ...files,
+      read: files.read.bind(files),
+      list: files.list.bind(files),
+      exists: files.exists.bind(files),
+      remove: files.remove.bind(files),
+      async write(path: string, content: Iterable<Uint8Array>) {
+        const chunks = [...content];
+        if (writes++ === 0) await new Promise((r) => setTimeout(r, 20));
+        return files.write(path, chunks);
+      },
+    };
+    const history = createHistory(filesRunStore(slow));
+    const writer = history.writer("r1", "root");
+    const [a, b] = steps(createStamper(manualClock(0)), 2);
+    await Promise.all([writer.append(a), writer.append(b)]);
+    expect((await collect(history.entries("r1", "root"))).map((e) => e.stamp)).toEqual([
+      a.stamp,
+      b.stamp,
+    ]);
+  });
+});

@@ -101,7 +101,15 @@ export class HistoryLog {
     const folder = logFolder(run, instance);
     const key = `${run}/${instance}`;
     let chunk: { path: string; text: string; bytes: number; entries: number } | undefined;
-    const append = async (entry: HistoryEntry) => {
+    // Appends run one at a time: a store without `append` rewrites the whole chunk, and two
+    // writes at once could land out of order and drop an entry.
+    let queue: Promise<unknown> = Promise.resolve();
+    const append = (entry: HistoryEntry): Promise<void> => {
+      const next = queue.then(() => write(entry));
+      queue = next.catch(() => {});
+      return next;
+    };
+    const write = async (entry: HistoryEntry) => {
       const line = `${JSON.stringify(entry)}\n`;
       const size = encoder.encode(line).length;
       if (chunk && (chunk.entries >= this.chunkEntries || chunk.bytes + size > this.chunkBytes)) {

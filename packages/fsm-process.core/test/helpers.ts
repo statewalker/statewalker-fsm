@@ -9,6 +9,7 @@ import {
   type Extension,
   filesRunStore,
   importLoader,
+  type ManualClock,
   manualClock,
   type RunStore,
   singleUserPolicy,
@@ -55,7 +56,7 @@ export async function engineFor(files: Record<string, string>, setup: EngineSetu
   if (!built.valid) throw new Error(JSON.stringify(built.issues, null, 2));
   const bundles = new Map<string, ProcessBundle>(built.bundles.map((b) => [b.manifest.hash, b]));
   const runStore = setup.runStore ?? filesRunStore(new MemFilesApi());
-  const clock = setup.clock ?? manualClock(T0);
+  const clock = (setup.clock ?? manualClock(T0)) as ManualClock;
   const loader = importLoader(async (hash) => bundles.get(hash));
   const make = () => {
     const engine = createEngine({

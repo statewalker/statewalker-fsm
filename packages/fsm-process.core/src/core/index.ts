@@ -29,6 +29,9 @@ export {
   type DataAddress,
   type DataOutcome,
   type DataRefusal,
+  RequestExpiredError,
+  RequestWithdrawnError,
   type StateDataItem,
   toBlocks,
 } from "./state-data.ts";
+export { TIMED_OUT, type Timer } from "./timers.ts";

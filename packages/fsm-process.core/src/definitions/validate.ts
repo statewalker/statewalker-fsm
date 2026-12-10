@@ -4,6 +4,7 @@ import { manifestProblems } from "./manifest.ts";
 import { normalizeAsks, type StateSurfaces, surfaceProblems } from "./requests.ts";
 import { checkSchema } from "./schema.ts";
 import { exportNames, proposedEvents, scanImports, spawnedNames } from "./sources.ts";
+import { timerProblems } from "./timers.ts";
 import type {
   BuildIssue,
   LibraryFiles,
@@ -260,6 +261,8 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
         if (problem) add("P5", name, node.path, `path ${JSON.stringify(spec.path)} ${problem}`);
       }
       for (const s of c.spawns ?? []) spawns.push({ state: node.path, ...s });
+      // T1: the state's timers.
+      for (const p of timerProblems(c, node.ancestors, node.isLeaf)) add("T1", name, node.path, p);
       // H1: the requests the state asks.
       if (c.asks !== undefined) {
         const normalized = normalizeAsks(c.asks);
