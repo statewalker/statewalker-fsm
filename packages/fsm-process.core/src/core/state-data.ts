@@ -116,6 +116,14 @@ export type StateDataOptions = {
 /** The state data of one instance's active visits, by state and key. */
 export class StateData {
   private readonly entries = new Map<string, Entry>();
+  /** Changes run one at a time, so each one's event is recorded before the next one starts. */
+  private queue: Promise<unknown> = Promise.resolve();
+
+  private serial<T>(change: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(change);
+    this.queue = next.catch(() => {});
+    return next;
+  }
 
   constructor(private readonly options: StateDataOptions) {}
 
@@ -143,7 +151,11 @@ export class StateData {
   }
 
   /** Shows `content` under `key` for a visit; unchanged content changes nothing. */
-  async show(state: string, visit: number, key: string, content: ShowContent) {
+  show(state: string, visit: number, key: string, content: ShowContent): Promise<void> {
+    return this.serial(() => this.showNow(state, visit, key, content));
+  }
+
+  private async showNow(state: string, visit: number, key: string, content: ShowContent) {
     const blocks = toBlocks(content);
     const current = this.entries.get(this.id(state, key))?.record;
     if (current && current.type !== "view") {
@@ -162,12 +174,18 @@ export class StateData {
 
   /** Opens a request for a visit, or finds the one it opened before; resolves with its answer. */
   async ask(state: string, visit: number, request: () => InputRequest): Promise<Answer> {
+    // The change is serialized; waiting for the answer is not.
+    const { promise } = await this.serial(() => this.askNow(state, visit, request));
+    return promise;
+  }
+
+  private async askNow(state: string, visit: number, request: () => InputRequest) {
     const existing = this.entries.get(this.id(state, request().id));
     if (existing) {
       if (existing.record.type !== "request") {
         throw new Error(`"${existing.record.key}" of ${state} is a view, not a request`);
       }
-      return (existing.answered as Deferred<Answer>).promise;
+      return { promise: (existing.answered as Deferred<Answer>).promise };
     }
     const opened = request();
     const entry: Entry = {
@@ -176,11 +194,16 @@ export class StateData {
     };
     this.entries.set(this.id(state, opened.id), entry);
     await this.options.onChange("opened", structuredClone(entry.record));
-    return (entry.answered as Deferred<Answer>).promise;
+    return { promise: (entry.answered as Deferred<Answer>).promise };
   }
 
   /** Offers an action on a view of a visit; resolves with its first run. */
   async action(state: string, visit: number, name: string, label: string, on: string) {
+    const { promise } = await this.serial(() => this.actionNow(state, visit, name, label, on));
+    return promise;
+  }
+
+  private async actionNow(state: string, visit: number, name: string, label: string, on: string) {
     let entry = this.entries.get(this.id(state, on));
     if (!entry) {
       entry = { record: { type: "view", state, visit, key: on, blocks: [] } };
@@ -200,7 +223,7 @@ export class StateData {
       record.actions = { ...record.actions, [name]: { label } };
       await this.options.onChange("shown", structuredClone(record));
     }
-    return waiting.promise;
+    return { promise: waiting.promise };
   }
 
   /**
@@ -208,7 +231,16 @@ export class StateData {
    * is answered, `invalid` when the write does not fit. The check and the change happen at once,
    * so of two answers the first wins.
    */
-  async answer(state: string, key: string, write: AnswerWrite, actor: Actor): Promise<DataOutcome> {
+  answer(state: string, key: string, write: AnswerWrite, actor: Actor): Promise<DataOutcome> {
+    return this.serial(() => this.answerNow(state, key, write, actor));
+  }
+
+  private async answerNow(
+    state: string,
+    key: string,
+    write: AnswerWrite,
+    actor: Actor,
+  ): Promise<DataOutcome> {
     const entry = this.entries.get(this.id(state, key));
     if (!entry || entry.record.type !== "request")
       return refuse("gone", `no request ${key} in ${state}`);
@@ -228,7 +260,17 @@ export class StateData {
   }
 
   /** Runs an offered action once: refused `gone` without it, `disabled` once it ran. */
-  async run(
+  run(
+    state: string,
+    key: string,
+    name: string,
+    input: Record<string, unknown>,
+    actor: Actor,
+  ): Promise<DataOutcome> {
+    return this.serial(() => this.runNow(state, key, name, input, actor));
+  }
+
+  private async runNow(
     state: string,
     key: string,
     name: string,
@@ -253,7 +295,11 @@ export class StateData {
   }
 
   /** Removes the records of a visit that ended; its waiting asks and actions are rejected. */
-  async end(state: string, visit: number) {
+  end(state: string, visit: number): Promise<void> {
+    return this.serial(() => this.endNow(state, visit));
+  }
+
+  private async endNow(state: string, visit: number) {
     for (const [id, entry] of [...this.entries]) {
       if (entry.record.state !== state || entry.record.visit !== visit) continue;
       this.entries.delete(id);
