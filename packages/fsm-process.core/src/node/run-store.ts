@@ -1,6 +1,14 @@
 // The run store of a Node host.
-import { randomBytes } from "node:crypto";
-import { type FileHandle, mkdir, open, rename, rm } from "node:fs/promises";
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
+import { mkdir, open, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import type { RunStore } from "../core/index.ts";
@@ -20,6 +28,14 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
     }
     return full;
   };
+  /** Up to this size, a file given whole and an appended entry use synchronous calls. */
+  const SMALL = 64 * 1024;
+  const joined = (chunks: Uint8Array[]) =>
+    chunks.length === 1 ? chunks[0] : Buffer.concat(chunks.map((c) => Buffer.from(c)));
+  /** Temporary names as NodeFilesApi names its own (hidden from its `list`): 16 hex digits. */
+  let tmpCount = 0;
+  const tmpPrefix = (process.pid % 0x10000).toString(16).padStart(4, "0");
+  const tmpName = () => `.webrun-tmp-${tmpPrefix}${(++tmpCount).toString(16).padStart(12, "0")}`;
   /**
    * An atomic write in fewer calls than the FilesApi's: a temporary file beside the target (named
    * as NodeFilesApi names its own, so its `list` hides it), then a rename over the target; the
@@ -32,7 +48,27 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
   ): Promise<void> => {
     const full = onDisk(path);
     if (full === root) throw Object.assign(new Error(`EISDIR: ${path}`), { code: "EISDIR" });
-    const tmp = join(dirname(full), `.webrun-tmp-${randomBytes(8).toString("hex")}`);
+    const tmp = join(dirname(full), tmpName());
+    // A small file given whole (a record, a snapshot, a data file) is written with synchronous
+    // calls: microseconds each, against a thread-pool round trip per call for the asynchronous
+    // ones. Anything larger, or streamed, stays asynchronous.
+    const whole = Array.isArray(content) ? (content as Uint8Array[]) : undefined;
+    if (whole && whole.reduce((n, c) => n + c.length, 0) <= SMALL) {
+      try {
+        try {
+          writeFileSync(tmp, joined(whole), { flag: "wx" });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          mkdirSync(dirname(full), { recursive: true });
+          writeFileSync(tmp, joined(whole), { flag: "wx" });
+        }
+        renameSync(tmp, full);
+      } catch (error) {
+        rmSync(tmp, { force: true });
+        throw error;
+      }
+      return;
+    }
     let handle: Awaited<ReturnType<typeof open>>;
     try {
       handle = await open(tmp, "wx");
@@ -58,12 +94,12 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
    * change to a path closes the handles at or below it first, so an append never lands in a file
    * replaced or removed meanwhile.
    */
-  const appending = new Map<string, Promise<FileHandle>>();
+  const appending = new Map<string, number>();
   const MAX_OPEN = 32;
   const close = async (full: string) => {
-    const handle = appending.get(full);
+    const fd = appending.get(full);
     appending.delete(full);
-    await (await handle?.catch(() => undefined))?.close().catch(() => {});
+    if (fd !== undefined) closeSync(fd);
   };
   const closeBelow = async (path: string) => {
     const full = onDisk(path);
@@ -71,23 +107,24 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
       if (open === full || open.startsWith(full + sep)) await close(open);
     }
   };
-  const openForAppend = (full: string): Promise<FileHandle> => {
-    let handle = appending.get(full);
-    if (handle) {
+  const openForAppend = (full: string): number => {
+    let fd = appending.get(full);
+    if (fd !== undefined) {
       appending.delete(full);
-      appending.set(full, handle);
-      return handle;
+      appending.set(full, fd);
+      return fd;
     }
-    handle = open(full, "a").catch(async (error: NodeJS.ErrnoException) => {
+    try {
+      fd = openSync(full, "a");
+    } catch (error) {
       // A chunk's first entry: its folder may not exist yet (one mkdir per chunk).
-      if (error.code !== "ENOENT") throw error;
-      await mkdir(dirname(full), { recursive: true });
-      return open(full, "a");
-    });
-    handle.catch(() => appending.delete(full));
-    appending.set(full, handle);
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      mkdirSync(dirname(full), { recursive: true });
+      fd = openSync(full, "a");
+    }
+    appending.set(full, fd);
     if (appending.size > MAX_OPEN) void close(appending.keys().next().value as string);
-    return handle;
+    return fd;
   };
   // The Node FilesApi with that write; what changes a path closes its appending handles first.
   const touching = new Set(["remove", "move", "copy"]);
@@ -116,10 +153,11 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
     rootDir: root,
     files,
     async append(path, bytes) {
-      const handle = await openForAppend(onDisk(path));
+      // Entries are small: synchronous calls on a file kept open (see `write`).
+      const fd = openForAppend(onDisk(path));
       let written = 0;
       while (written < bytes.length) {
-        written += (await handle.write(bytes, written, bytes.length - written)).bytesWritten;
+        written += writeSync(fd, bytes, written, bytes.length - written);
       }
     },
   };
