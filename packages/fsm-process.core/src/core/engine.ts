@@ -175,7 +175,18 @@ export function createEngine(options: EngineOptions): Engine {
         variables: structuredClone(variables),
         actor: options.owner,
       });
-      await instance.start();
+      await instance.start((visits) =>
+        bus.emit("step", {
+          run,
+          instance: "root",
+          step: 0,
+          event: "",
+          visits,
+          source: "start",
+          from: [],
+          to: instance.activePath(),
+        }),
+      );
     }
     return {
       id: run,

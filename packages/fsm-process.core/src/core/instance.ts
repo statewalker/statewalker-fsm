@@ -2,7 +2,7 @@
 // its handlers (every layer's export named after the state), then, for a leaf, its trigger. A
 // visit runs detached from the machine, so a long handler never blocks a commit. Proposals go to
 // the gate; the gate commits them here, one at a time, after the step checks.
-import { FsmProcess, type FsmState, isStateTransitionEnabled } from "@statewalker/fsm";
+import { FsmProcess, type FsmState, isStateTransitionEnabled, STATUS_LEAF } from "@statewalker/fsm";
 import type { ChartEvent, DataSpecs, ProcessState } from "../definitions/index.ts";
 import type { Cleanup, Proposal, StateContext, StateFiles, StateInfo, Trigger } from "./context.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
@@ -20,7 +20,7 @@ export type CommittedStep = {
   /** The states the step entered, with the number of each one's new visit. */
   visits: Record<string, number>;
   facts?: Record<string, unknown>;
-  source: "trigger" | "check" | "forced";
+  source: "start" | "trigger" | "check" | "forced";
   from: string[];
   to: string[];
   actor?: Actor;
@@ -30,11 +30,11 @@ export type InstanceEnd = { status: "completed" | "failed"; event: string };
 
 /**
  * An instance as a snapshot holds it: enough to rebuild it and continue. `machine` is the state
- * machine at rest (`@statewalker/fsm`'s status and last event, and the active path).
+ * machine at rest: its last event and the active path (empty once it ended).
  */
 export type InstanceState = {
   status: "running" | "completed" | "failed";
-  machine: { status: number; event?: string; path: string[] };
+  machine: { event?: string; path: string[] };
   /** The number of visits of each state so far. */
   visits: Record<string, number>;
   variables: Record<string, unknown>;
@@ -147,7 +147,7 @@ export class Instance {
   private ended = false;
   private endStatus: InstanceEnd["status"] | undefined;
   /** The states entered by the dispatch in progress. */
-  private entering: Record<string, number> | undefined;
+  private entering: { visits: Record<string, number>; started: Visit[] } | undefined;
 
   constructor(options: InstanceOptions) {
     this.options = options;
@@ -176,17 +176,34 @@ export class Instance {
     return path;
   }
 
-  /** Enters the chart's initial states; resolves to the states entered and their visits. */
-  async start(): Promise<Record<string, number>> {
-    // A trigger's first proposal may commit as soon as the machine is idle, before this resumes:
-    // each dispatch keeps its own record of the states it entered.
-    const entered: Record<string, number> = {};
-    this.entering = entered;
-    const alive = await this.fsm.dispatch("");
-    await this.fsm.whenIdle();
-    if (this.entering === entered) this.entering = undefined;
+  /**
+   * Enters the chart's initial states. `onStarted` gets the states entered and their visits; the
+   * visits start once it resolves (so their writes and proposals come after it is recorded).
+   */
+  async start(onStarted: (visits: Record<string, number>) => Promise<void>): Promise<void> {
+    const { alive, visits, started } = await this.dispatch("");
+    await onStarted(visits);
+    this.run(started);
     if (!alive) await this.end("");
-    return entered;
+  }
+
+  /** Dispatches `event`; the visits it entered are returned, not started. */
+  private async dispatch(event: string) {
+    const visits: Record<string, number> = {};
+    const started: Visit[] = [];
+    this.entering = { visits, started };
+    try {
+      const alive = await this.fsm.dispatch(event);
+      await this.fsm.whenIdle();
+      return { alive, visits, started };
+    } finally {
+      this.entering = undefined;
+    }
+  }
+
+  /** Starts the visits of a dispatch, detached: the machine rests on the leaf while they work. */
+  private run(visits: Visit[]) {
+    for (const visit of visits) void this.runVisit(visit);
   }
 
   /** The instance as a snapshot holds it. */
@@ -194,7 +211,6 @@ export class Instance {
     return {
       status: this.endStatus ?? "running",
       machine: {
-        status: this.fsm.status,
         ...(this.fsm.event !== undefined ? { event: this.fsm.event } : {}),
         path: this.activePath(),
       },
@@ -214,17 +230,20 @@ export class Instance {
     for (const [key, count] of Object.entries(state.visits)) this.counts.set(key, count);
     // Restored states are created (onStateCreate) but not entered: their visits start below.
     await this.fsm.restore({
-      status: state.machine.status,
+      // At rest, a running machine always stands on a leaf.
+      status: STATUS_LEAF,
       ...(state.machine.event !== undefined ? { event: state.machine.event } : {}),
       stack: state.machine.path.map((key) => ({ key, data: {} })),
     });
     const states: FsmState[] = [];
     for (let s: FsmState | undefined = this.fsm.state; s; s = s.parent) states.unshift(s);
-    for (const fsmState of states) {
-      const chain = this.chains.get(fsmState) as ProcessState[];
-      const info = this.stateInfo(fsmState, chain);
-      this.startVisit(fsmState, chain, info, this.counts.get(info.key) ?? 1);
-    }
+    this.run(
+      states.map((fsmState) => {
+        const chain = this.chains.get(fsmState) as ProcessState[];
+        const info = this.stateInfo(fsmState, chain);
+        return this.newVisit(fsmState, chain, info, this.counts.get(info.key) ?? 1);
+      }),
+    );
   }
 
   /** Whether a pending proposal may still commit: its visit is the active one and uncommitted. */
@@ -251,11 +270,7 @@ export class Instance {
     }
     if (visit) visit.committed = true;
     const from = this.activePath();
-    const visits: Record<string, number> = {};
-    this.entering = visits;
-    const alive = await this.fsm.dispatch(event);
-    await this.fsm.whenIdle();
-    if (this.entering === visits) this.entering = undefined;
+    const { alive, visits, started } = await this.dispatch(event);
     await this.options.onStep({
       event,
       visits,
@@ -265,6 +280,7 @@ export class Instance {
       to: this.activePath(),
       ...(pending.actor ? { actor: pending.actor } : {}),
     });
+    this.run(started);
     if (!alive) await this.end(event);
     return true;
   }
@@ -294,11 +310,16 @@ export class Instance {
     const info = this.stateInfo(state, chain);
     const number = (this.counts.get(info.key) ?? 0) + 1;
     this.counts.set(info.key, number);
-    if (this.entering) this.entering[info.key] = number;
-    this.startVisit(state, chain, info, number);
+    const visit = this.newVisit(state, chain, info, number);
+    if (this.entering) {
+      this.entering.visits[info.key] = number;
+      this.entering.started.push(visit);
+    } else {
+      this.run([visit]);
+    }
   }
 
-  private startVisit(state: FsmState, chain: ProcessState[], info: StateInfo, number: number) {
+  private newVisit(state: FsmState, chain: ProcessState[], info: StateInfo, number: number) {
     const visit: Visit = {
       info,
       number,
@@ -309,8 +330,7 @@ export class Instance {
       chain,
     };
     this.visits.set(state, visit);
-    // Detached: the machine settles on the leaf while the visit works.
-    void this.runVisit(visit);
+    return visit;
   }
 
   private async exit(state: FsmState) {

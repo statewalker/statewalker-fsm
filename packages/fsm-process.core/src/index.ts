@@ -4,3 +4,4 @@
 export * from "./core/index.ts";
 export * from "./definitions/index.ts";
 export * from "./history/index.ts";
+export * from "./adapters/vcs/index.ts";

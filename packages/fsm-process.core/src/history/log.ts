@@ -18,6 +18,8 @@ export type LogWriter = {
   consume(entries: AsyncIterable<HistoryEntry>): Promise<void>;
   /** Closes the current chunk: the next entry starts a new one. */
   closeChunk(): void;
+  /** The path of the current chunk, if one is open. */
+  readonly chunk: string | undefined;
 };
 
 export type ReadOptions = {
@@ -124,6 +126,9 @@ export class HistoryLog {
       },
       closeChunk() {
         chunk = undefined;
+      },
+      get chunk() {
+        return chunk?.path;
       },
     };
   }

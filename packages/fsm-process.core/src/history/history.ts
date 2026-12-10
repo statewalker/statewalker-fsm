@@ -1,12 +1,57 @@
-// The history of runs over a run store: the extension that writes every instance's entries as the
-// engine runs, and the reader.
-import type { Engine, Extension, RunStore } from "../core/index.ts";
-import type { HistoryEntry, UnstampedEntry } from "./entries.ts";
+// The history of runs over a run store. Its extension writes every instance's entries as the
+// engine runs (start, steps, writes, end, each with the variables it changed) and makes the run
+// commits of each run repository; its reader gives entries back, restores a run at any stamp and
+// resumes a stopped one.
+import {
+  type Engine,
+  type Extension,
+  type InstanceSnapshot,
+  instancePath,
+  RUN_INDEX,
+  type RunHandle,
+  type RunStore,
+  runFolder,
+} from "../core/index.ts";
+import type {
+  HistoryEntry,
+  StepEntry,
+  UnstampedEntry,
+  VariableChanges,
+  WriteEntry,
+} from "./entries.ts";
 import { HistoryLog, type LogOptions, type LogWriter, type ReadOptions } from "./log.ts";
+import {
+  checkLayout,
+  LAYOUT_VERSION,
+  type RunIndexEntry,
+  type RunQuery,
+  type RunRecord,
+  type SnapshotRecord,
+} from "./records.ts";
+import type { RunRepository, RunVcs } from "./repository.ts";
 import { createStamper } from "./stamps.ts";
 
+export type HistoryOptions = LogOptions & {
+  /** The git layer of run repositories; without it, runs are logged but never committed. */
+  vcs?: RunVcs;
+  /** A run commit happens at the next step once this many ms passed since the last (60 s). */
+  logTimeout?: number;
+};
+
+/** A run as it was at a stamp: what a restore gives. */
+export type RunState = {
+  run: RunRecord;
+  /** The last entry folded in. */
+  stamp: string;
+  /** The run commit the restore started from. */
+  commit: string;
+  instances: SnapshotRecord[];
+  /** A file of an instance's own data at the stamp; undefined when it did not exist. */
+  read(instance: string, path: string): Promise<string | undefined>;
+};
+
 export type History = {
-  /** Plug into an engine: each instance's start, steps and end become stamped entries. */
+  /** Plug into an engine: entries are written and runs committed as it runs. */
   extension: Extension;
   /** A writer of one instance's log. */
   writer(run: string, instance: string): LogWriter;
@@ -17,39 +62,340 @@ export type History = {
     since?: string,
     options?: ReadOptions,
   ): AsyncIterable<HistoryEntry>;
+  /**
+   * The run at `at` (its last entry when absent): the last commit at or before it, plus the
+   * logged entries after it folded in. Replay never runs process code.
+   */
+  restore(run: string, at?: string): Promise<RunState>;
+  /** Continues a stopped run where its history ends, on the engine this history is plugged in. */
+  resume(run: string): Promise<RunHandle>;
+  /** The runs of the run index matching `query`. */
+  runs(query?: RunQuery): Promise<RunIndexEntry[]>;
 };
 
-export function createHistory(runStore: RunStore, options: LogOptions = {}): History {
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const DEFAULT_LOG_TIMEOUT = 60_000;
+
+const toJson = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+async function readText(store: RunStore, path: string): Promise<string | undefined> {
+  if (!(await store.files.exists(path))) return undefined;
+  let text = "";
+  for await (const bytes of store.files.read(path)) text += decoder.decode(bytes, { stream: true });
+  return text + decoder.decode();
+}
+
+/** What changed between two variable sets, compared as JSON. */
+function variableChanges(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): VariableChanges | undefined {
+  const set: Record<string, unknown> = {};
+  const unset: string[] = [];
+  for (const [key, value] of Object.entries(after)) {
+    if (!(key in before) || JSON.stringify(before[key]) !== JSON.stringify(value)) set[key] = value;
+  }
+  for (const key of Object.keys(before)) if (!(key in after)) unset.push(key);
+  if (!Object.keys(set).length && !unset.length) return undefined;
+  return { ...(Object.keys(set).length ? { set } : {}), ...(unset.length ? { unset } : {}) };
+}
+
+function applyVariableChanges(
+  variables: Record<string, unknown>,
+  change: VariableChanges | undefined,
+) {
+  for (const [key, value] of Object.entries(change?.set ?? {})) {
+    variables[key] = structuredClone(value);
+  }
+  for (const key of change?.unset ?? []) delete variables[key];
+}
+
+/** The stamp a run commit's message starts with. */
+const commitStamp = (message: string) => message.split(/\s/, 1)[0];
+
+/** Everything the extension tracks of one run it records. */
+type Recording = {
+  stamp: () => string;
+  lastStamp: string;
+  writers: Map<string, LogWriter>;
+  /** Each instance's variables as its last entry left them. */
+  variables: Map<string, Record<string, unknown>>;
+  record?: RunRecord;
+  repo?: RunRepository;
+  /** Paths (relative to the run folder) written since the last commit. */
+  dirty: Set<string>;
+  /** Instances with entries since the last commit. */
+  changed: Set<string>;
+  dataChanged: boolean;
+  lastCommit: number;
+  /** Serializes this run's commits. */
+  queue: Promise<unknown>;
+};
+
+export function createHistory(runStore: RunStore, options: HistoryOptions = {}): History {
   const log = new HistoryLog(runStore, options);
+  const logTimeout = options.logTimeout ?? DEFAULT_LOG_TIMEOUT;
+  const recordings = new Map<string, Recording>();
+  let attached: Engine | undefined;
+
+  const openRepo = (run: string) => {
+    if (!options.vcs) throw new Error("this history has no vcs: runs are not committed");
+    return options.vcs.open(runStore.files, runFolder(run));
+  };
+
+  const newRecording = (clock: { now(): number }, from?: RunState): Recording => ({
+    stamp: createStamper(clock, from ? { start: from.stamp } : {}),
+    lastStamp: from?.stamp ?? "",
+    writers: new Map(),
+    variables: new Map(
+      (from?.instances ?? []).map((s) => [s.instance, structuredClone(s.variables)]),
+    ),
+    ...(from ? { record: { ...from.run } } : {}),
+    dirty: new Set(),
+    changed: new Set(),
+    dataChanged: false,
+    lastCommit: clock.now(),
+    queue: Promise.resolve(),
+  });
+
   const extension: Extension = (engine: Engine) => {
-    const runs = new Map<string, { stamp: () => string; writers: Map<string, LogWriter> }>();
-    const record = async (run: string, entry: UnstampedEntry) => {
-      let state = runs.get(run);
+    attached = engine;
+    const clock = engine.ports.clock;
+    const liveSnapshot = (run: string, instance: string) =>
+      engine.snapshot(run)?.find((s) => s.instance === instance);
+
+    const recording = (run: string): Recording => {
+      let state = recordings.get(run);
       if (!state) {
-        state = { stamp: createStamper(engine.ports.clock), writers: new Map() };
-        runs.set(run, state);
+        state = newRecording(clock);
+        recordings.set(run, state);
       }
+      return state;
+    };
+
+    /** Writes an entry; steps and writes carry the variables changed since the last entry. */
+    const record = async (run: string, entry: UnstampedEntry) => {
+      const state = recording(run);
       let writer = state.writers.get(entry.instance);
       if (!writer) {
         writer = log.writer(run, entry.instance);
         state.writers.set(entry.instance, writer);
       }
-      await writer.append({ stamp: state.stamp(), ...entry } as HistoryEntry);
+      const stamped = { stamp: state.stamp(), ...entry } as HistoryEntry;
+      if (stamped.type === "start") {
+        state.variables.set(entry.instance, structuredClone(stamped.variables));
+      } else if (stamped.type === "step" || stamped.type === "write") {
+        const now = liveSnapshot(run, entry.instance)?.variables;
+        const change = now
+          ? variableChanges(state.variables.get(entry.instance) ?? {}, now)
+          : undefined;
+        if (change && now) {
+          (stamped as StepEntry | WriteEntry).variables = change;
+          state.variables.set(entry.instance, now);
+        }
+      }
+      await writer.append(stamped);
+      state.lastStamp = stamped.stamp;
+      state.changed.add(entry.instance);
+      const chunk = writer.chunk;
+      if (chunk) state.dirty.add(chunk.slice(runFolder(run).length + 1));
     };
-    engine.bus.on("instance.started", ({ run, ...rest }) =>
-      record(run, { type: "start", ...rest }),
-    );
-    engine.bus.on("step", ({ run, ...rest }) => record(run, { type: "step", ...rest }));
+
+    /** A run commit: run.json, the changed instances' snapshots, their chunks and data. */
+    const commit = (run: string, summary: string) => {
+      const state = recording(run);
+      const next = state.queue.then(async () => {
+        if (!options.vcs || !state.record) return;
+        state.repo ??= await openRepo(run);
+        const folder = runFolder(run);
+        const stamp = state.lastStamp;
+        const live = engine.snapshot(run) ?? [];
+        for (const instance of state.changed) {
+          const snapshot = live.find((s) => s.instance === instance);
+          if (!snapshot) continue;
+          const path = `${instancePath(instance)}/snapshot.json`;
+          const stored: SnapshotRecord = { ...snapshot, stamp };
+          await runStore.files.write(`${folder}/${path}`, [encoder.encode(toJson(stored))]);
+          state.dirty.add(path);
+        }
+        state.record.stamp = stamp;
+        await runStore.files.write(`${folder}/run.json`, [encoder.encode(toJson(state.record))]);
+        state.dirty.add("run.json");
+        const paths = [...state.dirty];
+        state.dirty.clear();
+        for (const instance of state.changed) state.writers.get(instance)?.closeChunk();
+        state.changed.clear();
+        state.dataChanged = false;
+        state.lastCommit = clock.now();
+        const id = await state.repo.commit({
+          paths,
+          message: `${stamp} ${summary}`,
+          time: clock.now(),
+        });
+        const { layout: _layout, ...rest } = state.record;
+        const entry: RunIndexEntry = { ...rest, commit: id };
+        await runStore.files.write(`${RUN_INDEX}/${run}.json`, [encoder.encode(toJson(entry))]);
+        await engine.bus.emit("run.committed", { run, commit: id, stamp });
+      });
+      state.queue = next.catch(() => {});
+      return next;
+    };
+
+    engine.bus.on("instance.started", async ({ run, ...rest }) => {
+      await record(run, { type: "start", ...rest });
+      if (rest.instance !== "root") return;
+      const state = recording(run);
+      state.record = {
+        layout: LAYOUT_VERSION,
+        run,
+        process: rest.process,
+        hash: rest.hash,
+        pinned: [rest.hash],
+        owner: rest.actor,
+        status: "running",
+        startedAt: clock.now(),
+        stamp: state.lastStamp,
+      };
+      await commit(run, "start");
+    });
+    engine.bus.on("data.written", async ({ run, instance, path, content }) => {
+      await record(run, { type: "write", instance, path, content });
+      const state = recording(run);
+      state.dirty.add(`${instancePath(instance)}/data/${path}`);
+      state.dataChanged = true;
+    });
+    engine.bus.on("step", async ({ run, ...rest }) => {
+      await record(run, { type: "step", ...rest });
+      const state = recording(run);
+      if (state.dataChanged || clock.now() - state.lastCommit >= logTimeout) {
+        await commit(run, rest.step === 0 ? "entered" : `step ${rest.step}: ${rest.event}`);
+      }
+    });
     engine.bus.on("instance.ended", async ({ run, ...rest }) => {
       await record(run, { type: "end", ...rest });
-      const state = runs.get(run);
-      state?.writers.delete(rest.instance);
-      if (state && state.writers.size === 0) runs.delete(run);
+      const state = recording(run);
+      if (rest.instance === "root" && state.record) {
+        state.record.status = rest.status;
+        state.record.endedAt = clock.now();
+      }
+      await commit(run, `${rest.instance} ${rest.status}`);
+      if (rest.instance === "root") recordings.delete(run);
     });
   };
+
+  async function restore(run: string, at?: string): Promise<RunState> {
+    const repo = await openRepo(run);
+    const head = await repo.head();
+    if (!head) throw new Error(`run ${run} has no commits`);
+    checkLayout(run, JSON.parse(decoder.decode(await repo.read(head, "run.json"))));
+    let commit: string | undefined;
+    for await (const c of repo.log()) {
+      if (at === undefined || commitStamp(c.message) <= at) {
+        commit = c.id;
+        break;
+      }
+    }
+    if (!commit) throw new Error(`run ${run} has no commit at or before ${at}`);
+    const record = JSON.parse(decoder.decode(await repo.read(commit, "run.json"))) as RunRecord;
+    checkLayout(run, record);
+    const instances: SnapshotRecord[] = [];
+    for (const instance of await repo.list(commit, "instances")) {
+      const bytes = await repo.read(commit, `${instancePath(instance)}/snapshot.json`);
+      if (bytes) instances.push(JSON.parse(decoder.decode(bytes)));
+    }
+    let last = record.stamp;
+    const overlay = new Map<string, string | null>();
+    for (const snapshot of instances) {
+      for await (const entry of log.entries(run, snapshot.instance, snapshot.stamp)) {
+        if (at !== undefined && entry.stamp > at) break;
+        fold(snapshot, entry, overlay);
+        if (entry.stamp > last) last = entry.stamp;
+      }
+    }
+    record.stamp = last;
+    const root = instances.find((s) => s.instance === "root");
+    record.status = root?.status ?? "running";
+    if (record.status === "running") delete record.endedAt;
+    const from = commit;
+    return {
+      run: record,
+      stamp: last,
+      commit: from,
+      instances,
+      async read(instance, path) {
+        const key = `${instance}/${path}`;
+        if (overlay.has(key)) return overlay.get(key) ?? undefined;
+        const bytes = await repo.read(from, `${instancePath(instance)}/data/${path}`);
+        return bytes ? decoder.decode(bytes) : undefined;
+      },
+    };
+  }
+
+  /** Applies one logged entry to an instance's snapshot (and the files it wrote). */
+  function fold(snapshot: SnapshotRecord, entry: HistoryEntry, files: Map<string, string | null>) {
+    snapshot.stamp = entry.stamp;
+    switch (entry.type) {
+      case "write":
+        files.set(`${entry.instance}/${entry.path}`, entry.content);
+        applyVariableChanges(snapshot.variables, entry.variables);
+        break;
+      case "step":
+        snapshot.step = entry.step;
+        snapshot.machine = {
+          ...(entry.event ? { event: entry.event } : {}),
+          path: [...entry.to],
+        };
+        Object.assign(snapshot.visits, entry.visits);
+        applyVariableChanges(snapshot.variables, entry.variables);
+        break;
+      case "end":
+        snapshot.status = entry.status;
+        snapshot.machine = { ...snapshot.machine, path: [] };
+        break;
+      case "start":
+        snapshot.variables = structuredClone(entry.variables);
+        break;
+    }
+  }
+
+  async function resume(run: string): Promise<RunHandle> {
+    if (!attached) throw new Error("this history is not plugged into an engine");
+    const state = await restore(run);
+    if (state.run.status !== "running") {
+      throw new Error(`run ${run} has ended (${state.run.status}): it cannot be resumed`);
+    }
+    recordings.set(run, newRecording(attached.ports.clock, state));
+    return attached.resume({
+      run,
+      owner: state.run.owner,
+      snapshot: state.instances.map(({ stamp: _stamp, ...rest }) => rest as InstanceSnapshot),
+    });
+  }
+
+  async function runs(query: RunQuery = {}): Promise<RunIndexEntry[]> {
+    const found: RunIndexEntry[] = [];
+    if (!(await runStore.files.exists(RUN_INDEX))) return found;
+    for await (const file of runStore.files.list(RUN_INDEX)) {
+      if (file.kind !== "file" || !file.name.endsWith(".json")) continue;
+      const text = await readText(runStore, `${RUN_INDEX}/${file.name}`);
+      if (!text) continue;
+      const entry = JSON.parse(text) as RunIndexEntry;
+      if (query.status && entry.status !== query.status) continue;
+      if (query.pinned && !entry.pinned.includes(query.pinned)) continue;
+      const owner = query.owner;
+      if (owner && (entry.owner.kind !== owner.kind || entry.owner.id !== owner.id)) continue;
+      found.push(entry);
+    }
+    return found.sort((a, b) => (a.run < b.run ? -1 : a.run > b.run ? 1 : 0));
+  }
+
   return {
     extension,
     writer: (run, instance) => log.writer(run, instance),
     entries: (run, instance, since, readOptions) => log.entries(run, instance, since, readOptions),
+    restore,
+    resume,
+    runs,
   };
 }

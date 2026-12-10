@@ -1,6 +1,7 @@
 // Test helpers: a one-process library from inline source, and an engine over it.
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import {
+  type AccessPolicy,
   type Actor,
   type Clock,
   createEngine,
@@ -43,6 +44,7 @@ export function library(
 
 export type EngineSetup = {
   runStore?: RunStore;
+  policy?: AccessPolicy;
   clock?: Clock;
   extensions?: (runStore: RunStore) => Extension[];
 };
@@ -60,13 +62,14 @@ export async function engineFor(files: Record<string, string>, setup: EngineSetu
       runStore,
       clock,
       loader,
-      policy: singleUserPolicy(user),
+      policy: setup.policy ?? singleUserPolicy(user),
       extensions: setup.extensions?.(runStore),
     });
     const steps: EngineEvents["step"][] = [];
     const dropped: EngineEvents["proposal.dropped"][] = [];
+    // Committed steps only: step 0 (entering the first states) is not one.
     engine.bus.on("step", (s) => {
-      steps.push(s);
+      if (s.step > 0) steps.push(s);
     });
     engine.bus.on("proposal.dropped", (d) => {
       dropped.push(d);

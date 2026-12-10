@@ -4,6 +4,7 @@
 import type { RunStore } from "../core/index.ts";
 import { type Bundler, buildLibrary, bundleFiles, loadBundle } from "../definitions/index.ts";
 import { engineScenarios } from "./engine-scenarios.ts";
+import { historyScenarios } from "./history-scenarios.ts";
 import { check, json, oneLeafProcess } from "./util.ts";
 
 export * from "./ports.ts";
@@ -51,4 +52,5 @@ export const scenarios: Scenario[] = [
     },
   },
   ...engineScenarios,
+  ...historyScenarios,
 ];
