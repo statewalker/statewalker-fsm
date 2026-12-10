@@ -22,6 +22,7 @@ import {
   runUriPath,
   Sha256,
 } from "../core/index.ts";
+import { type Checkpoint, readCheckpoint, writeCheckpoint } from "./checkpoint.ts";
 import type {
   AgentEntry,
   EditEntry,
@@ -50,6 +51,15 @@ export type HistoryOptions = LogOptions & {
   vcs?: RunVcs;
   /** A run commit happens at the next step once this many ms passed since the last (60 s). */
   logTimeout?: number;
+  /**
+   * PROTOTYPE (#687): what makes a leaf entry durable. `log` (today): the log append; run commits
+   * at asks, data changes and every `logTimeout`. `snapshot`: the log append plus a working
+   * checkpoint (`run.json`, the changed `snapshot.json`s, uncommitted) at every leaf entry; run
+   * commits only every `logTimeout`, at the end, and where a committed file is referenced.
+   */
+  checkpoint?: "log" | "snapshot";
+  /** PROTOTYPE (#687): a commit does not close the log chunks (they close by size or count). */
+  keepChunks?: boolean;
 };
 
 /** A run as it was at a stamp: what a restore gives. */
@@ -170,6 +180,8 @@ type Recording = {
   dirty: Set<string>;
   /** Instances with entries since the last commit. */
   changed: Set<string>;
+  /** Instances with entries since the last checkpoint. */
+  unsaved: Set<string>;
   dataChanged: boolean;
   lastCommit: number;
   /** Serializes this run's commits. */
@@ -179,6 +191,7 @@ type Recording = {
 export function createHistory(runStore: RunStore, options: HistoryOptions = {}): History {
   const log = new HistoryLog(runStore, options);
   const logTimeout = options.logTimeout ?? DEFAULT_LOG_TIMEOUT;
+  const snapshotMode = options.checkpoint === "snapshot";
   const recordings = new Map<string, Recording>();
   let attached: Engine | undefined;
 
@@ -198,6 +211,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     ...(from ? { record: { ...from.run } } : {}),
     dirty: new Set(),
     changed: new Set(),
+    unsaved: new Set(),
     dataChanged: false,
     lastCommit: clock.now(),
     queue: Promise.resolve(),
@@ -262,6 +276,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       await writer.append(stamped);
       state.lastStamp = stamped.stamp;
       state.changed.add(entry.instance);
+      state.unsaved.add(entry.instance);
       const chunk = writer.chunk;
       if (chunk) state.dirty.add(chunk.slice(runFolder(run).length + 1));
       return stamped.stamp;
@@ -273,23 +288,25 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       const next = state.queue.then(async () => {
         if (!options.vcs || !state.record) return;
         state.repo ??= await openRepo(run);
-        const folder = runFolder(run);
         const stamp = state.lastStamp;
         const live = engine.snapshot(run) ?? [];
-        for (const instance of state.changed) {
-          const snapshot = live.find((s) => s.instance === instance);
-          if (!snapshot) continue;
-          const path = `${instancePath(instance)}/snapshot.json`;
-          const stored: SnapshotRecord = { ...snapshot, stamp };
-          await runStore.files.write(`${folder}/${path}`, [encoder.encode(toJson(stored))]);
-          state.dirty.add(path);
-        }
+        // Snapshots of every instance changed since the last commit (a checkpoint may already
+        // have written them: they are written again at the commit's stamp).
+        const changed = live.filter((s) => state.changed.has(s.instance));
         state.record.stamp = stamp;
-        await runStore.files.write(`${folder}/run.json`, [encoder.encode(toJson(state.record))]);
-        state.dirty.add("run.json");
+        const written = await writeCheckpoint(
+          runStore,
+          run,
+          state.record,
+          changed.map((s) => ({ ...s, stamp }) as SnapshotRecord),
+        );
+        for (const path of written) state.dirty.add(path);
+        state.unsaved.clear();
         const paths = [...state.dirty];
         state.dirty.clear();
-        for (const instance of state.changed) state.writers.get(instance)?.closeChunk();
+        if (!options.keepChunks) {
+          for (const instance of state.changed) state.writers.get(instance)?.closeChunk();
+        }
         state.changed.clear();
         state.dataChanged = false;
         state.lastCommit = clock.now();
@@ -302,6 +319,29 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         const entry: RunIndexEntry = { ...rest, commit: id };
         await runStore.files.write(`${RUN_INDEX}/${run}.json`, [encoder.encode(toJson(entry))]);
         await engine.bus.emit("run.committed", { run, commit: id, stamp });
+      });
+      state.queue = next.catch(() => {});
+      return next;
+    };
+
+    /** PROTOTYPE (#687): a working checkpoint of the instances changed since the last one. */
+    const checkpoint = (run: string) => {
+      const state = recording(run);
+      const next = state.queue.then(async () => {
+        if (!state.record) return;
+        const stamp = state.lastStamp;
+        const live = engine.snapshot(run) ?? [];
+        const changed = live.filter((s) => state.unsaved.has(s.instance));
+        state.unsaved.clear();
+        state.record.stamp = stamp;
+        await writeCheckpoint(
+          runStore,
+          run,
+          state.record,
+          changed.map((s) => ({ ...s, stamp }) as SnapshotRecord),
+        );
+        // Not committed yet: the next run commit takes them.
+        state.dirty.add("run.json");
       });
       state.queue = next.catch(() => {});
       return next;
@@ -438,7 +478,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         // An answer, a show and an action run are worth a commit at the next step; an open request
         // is committed at once: the run now waits for someone, maybe for long.
         rec.dataChanged = true;
-        if (change === "opened") await commit(run, `asked ${data.state}/${data.key}`);
+        if (change === "opened" && !snapshotMode) {
+          await commit(run, `asked ${data.state}/${data.key}`);
+        }
       },
     );
     engine.bus.on("agent.call", async ({ run, instance, state, visit, record: call }) => {
@@ -453,6 +495,10 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     engine.bus.on("step", async ({ run, ...rest }) => {
       await record(run, { type: "step", ...rest });
       const state = recording(run);
+      if (snapshotMode && clock.now() - state.lastCommit < logTimeout) {
+        await checkpoint(run);
+        return;
+      }
       if (state.dataChanged || clock.now() - state.lastCommit >= logTimeout) {
         await commit(run, rest.step === 0 ? "entered" : `step ${rest.step}: ${rest.event}`);
       }
@@ -486,7 +532,12 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     const repo = await openRepo(run);
     const head = await repo.head();
     if (!head) throw new Error(`run ${run} has no commits`);
-    checkLayout(run, JSON.parse(decoder.decode(await repo.read(head, "run.json"))));
+    const headRecord = JSON.parse(decoder.decode(await repo.read(head, "run.json"))) as RunRecord;
+    checkLayout(run, headRecord);
+    if (at === undefined) {
+      const latest = await restoreLatest(run, repo, head, headRecord);
+      if (latest) return latest;
+    }
     let commit: string | undefined;
     for await (const c of repo.log()) {
       if (at === undefined || commitStamp(c.message) <= at) {
@@ -580,6 +631,99 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         if (logged === undefined) return repo.open(from, path, range);
         if (logged === null) return undefined;
         const bytes = encoder.encode(logged);
+        const start = Math.min(bytes.length, Math.max(0, range.start ?? 0));
+        const end =
+          range.length === undefined ? bytes.length : Math.min(bytes.length, start + range.length);
+        const slice = bytes.subarray(start, end);
+        return {
+          size: bytes.length,
+          content: (async function* () {
+            yield slice;
+          })(),
+        };
+      },
+    };
+  }
+
+  /** The instances of a run: those committed at `commit`, and those only logged yet. */
+  async function instancesOf(run: string, repo: RunRepository, commit: string) {
+    const committed = new Set(await repo.list(commit, "instances"));
+    const all = new Set(committed);
+    const folder = `${runFolder(run)}/instances`;
+    if (await runStore.files.exists(folder)) {
+      for await (const f of runStore.files.list(folder)) {
+        if (f.kind === "directory") all.add(f.name);
+      }
+    }
+    return { committed, all: [...all].sort() };
+  }
+
+  /**
+   * PROTOTYPE (#687): the run at its last entry from its working checkpoint, when that is newer
+   * than the head commit: each instance's checkpoint snapshot (else the committed one, else its
+   * start entry) with the log after it folded in. Its files are the run folder's.
+   */
+  async function restoreLatest(
+    run: string,
+    repo: RunRepository,
+    head: string,
+    headRecord: RunRecord,
+  ): Promise<RunState | undefined> {
+    const { committed, all } = await instancesOf(run, repo, head);
+    const saved: Checkpoint | undefined = await readCheckpoint(runStore, run, all);
+    if (!saved || saved.record.stamp <= headRecord.stamp) return undefined;
+    const record = saved.record;
+    const instances: SnapshotRecord[] = [];
+    const writes: WriteEntry[] = [];
+    const overlay = new Map<string, string | null>();
+    let last = record.stamp;
+    for (const instance of all) {
+      let snapshot = saved.snapshots.get(instance);
+      if (!snapshot && committed.has(instance)) {
+        const bytes = await repo.read(head, `${instancePath(instance)}/snapshot.json`);
+        if (bytes) snapshot = JSON.parse(decoder.decode(bytes)) as SnapshotRecord;
+      }
+      for await (const entry of log.entries(run, instance, snapshot?.stamp)) {
+        if (!snapshot) {
+          if (entry.type !== "start") break;
+          snapshot = startedSnapshot(entry);
+        }
+        if (entry.type === "write" && entry.shared) writes.push(entry);
+        fold(snapshot, entry, overlay);
+        if (entry.stamp > last) last = entry.stamp;
+      }
+      if (snapshot) instances.push(snapshot);
+    }
+    const shared = { ...record.shared };
+    writes.sort((a, b) => (a.stamp < b.stamp ? -1 : 1));
+    for (const entry of writes) {
+      if (entry.content === null) delete shared[entry.path];
+      else shared[entry.path] = entry.stamp;
+    }
+    instances.sort((a, b) => compareInstances(a.instance, b.instance));
+    record.stamp = last;
+    record.shared = shared;
+    const root = instances.find((s) => s.instance === "root");
+    record.status = root?.status ?? "running";
+    if (record.status === "running") delete record.endedAt;
+    const folder = runFolder(run);
+    const readBytes = async (path: string) => {
+      const text = await readText(runStore, `${folder}/${path}`);
+      return text === undefined ? undefined : encoder.encode(text);
+    };
+    return {
+      run: record,
+      stamp: last,
+      commit: head,
+      instances,
+      read: (instance, path) =>
+        readText(runStore, `${folder}/${instancePath(instance)}/data/${path}`),
+      shared,
+      readShared: (path) => readText(runStore, `${folder}/shared/${path}`),
+      readFile: readBytes,
+      async openFile(path, range = {}) {
+        const bytes = await readBytes(path);
+        if (!bytes) return undefined;
         const start = Math.min(bytes.length, Math.max(0, range.start ?? 0));
         const end =
           range.length === undefined ? bytes.length : Math.min(bytes.length, start + range.length);
@@ -821,7 +965,24 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     if (state.run.status !== "running") {
       throw new Error(`run ${run} has ended (${state.run.status}): it cannot be resumed`);
     }
-    recordings.set(run, newRecording(attached.ports.clock, state));
+    const recording = newRecording(attached.ports.clock, state);
+    // PROTOTYPE (#687): what was written after the head commit (checkpoints, log, data) is in the
+    // run folder only; the next run commit takes all of it. Unchanged paths cost a hash each.
+    const repo = await openRepo(run);
+    const head = await repo.head();
+    const headStamp = head
+      ? (JSON.parse(decoder.decode(await repo.read(head, "run.json"))) as RunRecord).stamp
+      : "";
+    if (state.stamp > headStamp) {
+      const folder = runFolder(run);
+      for await (const f of runStore.files.list(folder, { recursive: true } as never)) {
+        const path = (f as { path: string }).path.replace(/^\/?/, "/").slice(folder.length + 1);
+        if (f.kind !== "file" || path.startsWith(".git/")) continue;
+        recording.dirty.add(path);
+      }
+      for (const s of state.instances) recording.changed.add(s.instance);
+    }
+    recordings.set(run, recording);
     // Failed children whose parent committed no childFailed for them after their end.
     const undelivered: string[] = [];
     for (const child of state.instances) {

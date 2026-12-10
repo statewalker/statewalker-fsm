@@ -12,7 +12,7 @@ const sharedViews = fileURLToPath(
 export default defineConfig({
   resolve: { alias: { "@statewalker/shared-views": sharedViews } },
   test: {
-    include: ["test/browser/**/*.browser.test.ts"],
+    include: ["test/browser/**/*.browser.test.ts", "test/checkpoint/**/*.browser.test.ts"],
     testTimeout: 60_000,
     browser: {
       enabled: true,

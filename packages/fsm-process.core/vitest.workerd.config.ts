@@ -12,7 +12,7 @@ const sharedViews = fileURLToPath(
 export default defineConfig({
   resolve: { alias: { "@statewalker/shared-views": sharedViews } },
   test: {
-    include: ["test/workerd/**/*.workerd.test.ts"],
+    include: ["test/workerd/**/*.workerd.test.ts", "test/checkpoint/**/*.workerd.test.ts"],
     testTimeout: 60_000,
     hookTimeout: 60_000,
   },

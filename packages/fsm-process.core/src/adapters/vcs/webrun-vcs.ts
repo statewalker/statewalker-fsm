@@ -179,11 +179,13 @@ async function applyChanges(
 
 const isObjectId = (value: string) => /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(value);
 
-async function open(files: RunFiles, dir: string): Promise<RunRepository> {
+async function open(files: RunFiles, dir: string, reflog = true): Promise<RunRepository> {
   const { history } = await createGitFilesBackend({
     files: scopedFiles(files, dir),
     create: true,
     defaultBranch: DEFAULT_BRANCH,
+    // PROTOTYPE (#687): a FilesApi has no append, so each reflog line rewrites the whole reflog.
+    ...(reflog ? {} : { logAllRefUpdates: false }),
   });
   const base = `/${trimSlashes(dir)}`;
 
@@ -339,6 +341,6 @@ async function open(files: RunFiles, dir: string): Promise<RunRepository> {
 }
 
 /** The run store's git layer on webrun-vcs. */
-export function webrunVcs(): RunVcs {
-  return { open };
+export function webrunVcs(options: { reflog?: boolean } = {}): RunVcs {
+  return { open: (files, dir) => open(files, dir, options.reflog ?? true) };
 }

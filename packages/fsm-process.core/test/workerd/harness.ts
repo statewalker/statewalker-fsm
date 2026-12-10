@@ -44,7 +44,7 @@ export type Workerd = {
 
 const CLASSES = { HARNESS: "PortHarness", RUN: "FsmRun", DIRECTORY: "FsmDirectory" } as const;
 
-let bundled: Promise<string> | undefined;
+const bundles = new Map<string, Promise<string>>();
 
 const bundler = nodeBundler();
 async function bundleService(request: { json(): Promise<unknown> }) {
@@ -59,8 +59,9 @@ async function bundleService(request: { json(): Promise<unknown> }) {
 }
 
 /** Starts the test worker in workerd. */
-export async function startWorkerd(): Promise<Workerd> {
-  bundled ??= bundleWorker();
+export async function startWorkerd(entry = here("./worker.ts")): Promise<Workerd> {
+  if (!bundles.has(entry)) bundles.set(entry, bundleWorker(entry));
+  const bundled = bundles.get(entry) as Promise<string>;
   const mf = new Miniflare({
     name: "fsm-process",
     modules: [{ type: "ESModule", path: "worker.js", contents: await bundled }],
