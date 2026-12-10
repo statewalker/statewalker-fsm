@@ -60,7 +60,9 @@ export async function apiSetup(
   const engine = createEngine({
     runStore,
     clock,
-    loader: library.loader,
+    // The host's loader when it has one (workerd cannot import code); the library's otherwise.
+    loader:
+      host.loader?.(new Map(built.bundles.map((b) => [b.manifest.hash, b]))) ?? library.loader,
     policy,
     audit: {
       refused: (record) => void audit.refused.push(record),
