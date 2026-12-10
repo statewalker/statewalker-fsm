@@ -1,0 +1,496 @@
+// The run store of a Durable Object: a FilesApi on the object's SQLite storage.
+//
+// Layout `extents`, version 1 (a stored format: change it only with a new version and an upgrade
+// on open):
+//
+//   fs_meta(key, value)                       layout, version, next_fid
+//   fs_entries(path, parent, fid, size, mtime) one row per file or directory (fid NULL); paths are
+//                                              normalized ("/a/b"), "/" itself has no row
+//   fs_extents(fid, off, data)                a file's content: extents keyed by byte offset
+//
+// Files are reached through their fid, so a move rewrites entries only. A write streams its
+// content into extents of a fresh fid nobody points at, then one transaction points the path at
+// it and drops the old content: a write that fails leaves the old file, and content left by a
+// write that never finished (the object died) is swept when a store opens. Extent sizes are the
+// writer's choice (a reader seeks by offset): writes use `extentSize`, an append grows the last
+// extent while it is under `mergeBelow`, else adds one.
+//
+// Reads of up to `wholeReadLimit` bytes read their range in one query (one version of the file);
+// a longer read pages, and fails if the file is replaced while it reads.
+import type { RunStore } from "../core/index.ts";
+import type { DurableObjectStorageLike, SqlStorageLike } from "./types.ts";
+
+export const SQL_LAYOUT = "extents";
+export const SQL_LAYOUT_VERSION = 1;
+
+export type SqlRunStoreOptions = {
+  /** The size of a written extent; default 256 KiB (a SQLite value holds at most ~2.2 MB). */
+  extentSize?: number;
+  /** An append joins the last extent while it is smaller than this; default 16 KiB. */
+  mergeBelow?: number;
+  /** Reads of up to this many bytes are one query; default 8 MiB. */
+  wholeReadLimit?: number;
+};
+
+export type SqlFileInfo =
+  | { kind: "file"; name: string; path: string; size: number; lastModified: number }
+  | { kind: "directory"; name: string; path: string };
+export type SqlFileStats =
+  | { kind: "file"; size: number; lastModified: number }
+  | { kind: "directory" };
+
+/** The FilesApi (`@statewalker/webrun-files`) of a SQLite run store. */
+export type SqlFiles = RunStore["files"] & {
+  read(path: string, options?: { start?: number; length?: number }): AsyncIterable<Uint8Array>;
+  mkdir(path: string): Promise<void>;
+  list(path: string, options?: { recursive?: boolean; after?: string }): AsyncIterable<SqlFileInfo>;
+  stats(path: string): Promise<SqlFileStats | undefined>;
+  move(source: string, target: string): Promise<boolean>;
+  copy(source: string, target: string): Promise<boolean>;
+};
+
+export type SqlRunStore = RunStore & {
+  files: SqlFiles;
+  append(path: string, bytes: Uint8Array): Promise<void>;
+};
+
+type Entry = { path: string; fid: number | null; size: number | null; mtime: number };
+
+const PAGE = 256;
+
+/** "/a/b": one leading slash, no trailing one, no empty or "." segments, ".." resolved. */
+export function normalizePath(path: string): string {
+  const out: string[] = [];
+  for (const part of path.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") out.pop();
+    else out.push(part);
+  }
+  return `/${out.join("/")}`;
+}
+
+const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
+const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+/** The bounds of a path's subtree: every path p with low < p < high ("0" follows "/"). */
+const subtree = (path: string) =>
+  path === "/" ? { low: "/", high: "0" } : { low: `${path}/`, high: `${path}0` };
+
+const toBytes = (value: unknown): Uint8Array =>
+  value instanceof Uint8Array
+    ? value
+    : value instanceof ArrayBuffer
+      ? new Uint8Array(value)
+      : new TextEncoder().encode(String(value ?? ""));
+
+/**
+ * The run store of a Durable Object, on its SQLite storage (`ctx.storage`): a FilesApi with
+ * `append`. One store per object: opening one sweeps content no file points at, which would cut a
+ * write another store in the same object has under way.
+ */
+export function sqlRunStore(
+  storage: Pick<DurableObjectStorageLike, "sql" | "transactionSync">,
+  options: SqlRunStoreOptions = {},
+): SqlRunStore {
+  const sql: SqlStorageLike = storage.sql;
+  const extentSize = options.extentSize ?? 256 * 1024;
+  const mergeBelow = options.mergeBelow ?? 16 * 1024;
+  const wholeReadLimit = options.wholeReadLimit ?? 8 * 1024 * 1024;
+  const tx = <T>(fn: () => T): T => storage.transactionSync(fn);
+  const rows = <T>(query: string, ...bindings: unknown[]) =>
+    sql.exec<T>(query, ...bindings).toArray();
+
+  open(sql, tx);
+
+  const entry = (path: string): Entry | undefined =>
+    rows<Entry>("SELECT path, fid, size, mtime FROM fs_entries WHERE path = ?", path)[0];
+
+  const nextFid = (): number =>
+    rows<{ value: number }>(
+      "UPDATE fs_meta SET value = value + 1 WHERE key = 'next_fid' RETURNING value",
+    )[0].value - 1;
+
+  /** Creates `path`'s missing ancestors as directories; fails on a file in the way. */
+  const ensureDirs = (path: string, now: number, self = false) => {
+    const parts = path.split("/").filter(Boolean);
+    const upto = self ? parts.length : parts.length - 1;
+    let dir = "";
+    for (let i = 0; i < upto; i++) {
+      dir += `/${parts[i]}`;
+      const found = entry(dir);
+      if (found && found.fid !== null) throw new Error(`"${dir}" is a file, not a directory`);
+      if (!found) {
+        sql.exec(
+          "INSERT INTO fs_entries (path, parent, fid, size, mtime) VALUES (?, ?, NULL, NULL, ?)",
+          dir,
+          parentOf(dir),
+          now,
+        );
+      }
+    }
+  };
+
+  /** The entries of `path` and its subtree. */
+  const subtreeOf = (path: string): Entry[] => {
+    const { low, high } = subtree(path);
+    const self =
+      path === "/"
+        ? []
+        : rows<Entry>("SELECT path, fid, size, mtime FROM fs_entries WHERE path = ?", path);
+    return [
+      ...self,
+      ...rows<Entry>(
+        "SELECT path, fid, size, mtime FROM fs_entries WHERE path > ? AND path < ? ORDER BY path",
+        low,
+        high,
+      ),
+    ];
+  };
+
+  /** Drops `path`, its subtree and their content; true when something was there. */
+  const drop = (path: string): boolean => {
+    const found = subtreeOf(path);
+    for (const e of found) {
+      if (e.fid !== null) sql.exec("DELETE FROM fs_extents WHERE fid = ?", e.fid);
+      sql.exec("DELETE FROM fs_entries WHERE path = ?", e.path);
+    }
+    return found.length > 0;
+  };
+
+  const info = (e: Entry): SqlFileInfo =>
+    e.fid === null
+      ? { kind: "directory", name: nameOf(e.path), path: e.path }
+      : {
+          kind: "file",
+          name: nameOf(e.path),
+          path: e.path,
+          size: e.size ?? 0,
+          lastModified: e.mtime,
+        };
+
+  const files: SqlFiles = {
+    async *read(rawPath, { start = 0, length } = {}) {
+      const path = normalizePath(rawPath);
+      const e = entry(path);
+      if (!e || e.fid === null) return;
+      const size = e.size ?? 0;
+      const end = Math.min(size, length === undefined ? size : start + length);
+      if (start >= end) return;
+      const fid = e.fid;
+      const first =
+        rows<{ off: number | null }>(
+          "SELECT max(off) AS off FROM fs_extents WHERE fid = ? AND off <= ?",
+          fid,
+          start,
+        )[0]?.off ?? 0;
+      const slice = (r: { off: number; data: unknown }) => {
+        const data = toBytes(r.data);
+        return data.subarray(Math.max(0, start - r.off), Math.min(data.length, end - r.off));
+      };
+      if (end - start <= wholeReadLimit) {
+        const all = rows<{ off: number; data: unknown }>(
+          "SELECT off, data FROM fs_extents WHERE fid = ? AND off >= ? AND off < ? ORDER BY off",
+          fid,
+          first,
+          end,
+        );
+        for (const r of all) yield slice(r);
+        return;
+      }
+      let from = first;
+      for (;;) {
+        if (entry(path)?.fid !== fid) throw new Error(`"${path}" changed while it was read`);
+        const page = rows<{ off: number; data: unknown }>(
+          "SELECT off, data FROM fs_extents WHERE fid = ? AND off >= ? AND off < ? ORDER BY off LIMIT ?",
+          fid,
+          from,
+          end,
+          16,
+        );
+        for (const r of page) yield slice(r);
+        if (page.length < 16) return;
+        from = page[page.length - 1].off + 1;
+      }
+    },
+
+    async write(rawPath, content) {
+      const path = normalizePath(rawPath);
+      if (path === "/") throw new Error("cannot write the root");
+      const fid = tx(nextFid);
+      let offset = 0;
+      let buffer: Uint8Array[] = [];
+      let buffered = 0;
+      const flush = (all: boolean) => {
+        if (!buffered) return;
+        const joined = new Uint8Array(buffered);
+        let at = 0;
+        for (const part of buffer) {
+          joined.set(part, at);
+          at += part.length;
+        }
+        let done = 0;
+        while (buffered - done >= extentSize || (all && done < buffered)) {
+          const piece = joined.subarray(done, Math.min(buffered, done + extentSize));
+          sql.exec("INSERT INTO fs_extents (fid, off, data) VALUES (?, ?, ?)", fid, offset, piece);
+          offset += piece.length;
+          done += piece.length;
+        }
+        buffer = done < buffered ? [joined.slice(done)] : [];
+        buffered -= done;
+      };
+      try {
+        for await (const chunk of content) {
+          if (!chunk.length) continue;
+          buffer.push(chunk.slice());
+          buffered += chunk.length;
+          if (buffered >= extentSize) flush(false);
+        }
+        flush(true);
+        tx(() => {
+          const now = Date.now();
+          const old = entry(path);
+          if (old && old.fid === null) throw new Error(`"${path}" is a directory`);
+          ensureDirs(path, now);
+          if (old) {
+            if (old.fid !== null) sql.exec("DELETE FROM fs_extents WHERE fid = ?", old.fid);
+            sql.exec(
+              "UPDATE fs_entries SET fid = ?, size = ?, mtime = ? WHERE path = ?",
+              fid,
+              offset,
+              now,
+              path,
+            );
+          } else {
+            sql.exec(
+              "INSERT INTO fs_entries (path, parent, fid, size, mtime) VALUES (?, ?, ?, ?, ?)",
+              path,
+              parentOf(path),
+              fid,
+              offset,
+              now,
+            );
+          }
+        });
+      } catch (error) {
+        sql.exec("DELETE FROM fs_extents WHERE fid = ?", fid);
+        throw error;
+      }
+    },
+
+    async mkdir(rawPath) {
+      const path = normalizePath(rawPath);
+      if (path === "/") return;
+      tx(() => ensureDirs(path, Date.now(), true));
+    },
+
+    async *list(rawPath: string, options: { recursive?: boolean; after?: string } = {}) {
+      const path = normalizePath(rawPath);
+      if (path !== "/") {
+        const self = entry(path);
+        if (!self || self.fid !== null) return;
+      }
+      const { low, high } = subtree(path);
+      let after = options.after !== undefined ? normalizePath(options.after) : "";
+      for (;;) {
+        // One lower bound, so SQLite seeks to it on every page.
+        const page = options.recursive
+          ? rows<Entry>(
+              "SELECT path, fid, size, mtime FROM fs_entries WHERE path > ? AND path < ? ORDER BY path LIMIT ?",
+              after > low ? after : low,
+              high,
+              PAGE,
+            )
+          : rows<Entry>(
+              "SELECT path, fid, size, mtime FROM fs_entries WHERE parent = ? AND path > ? ORDER BY path LIMIT ?",
+              path,
+              after,
+              PAGE,
+            );
+        for (const e of page) yield info(e);
+        if (page.length < PAGE) return;
+        after = page[page.length - 1].path;
+      }
+    },
+
+    async stats(rawPath) {
+      const path = normalizePath(rawPath);
+      if (path === "/") return { kind: "directory" };
+      const e = entry(path);
+      if (!e) return undefined;
+      return e.fid === null
+        ? { kind: "directory" }
+        : { kind: "file", size: e.size ?? 0, lastModified: e.mtime };
+    },
+
+    async exists(rawPath) {
+      const path = normalizePath(rawPath);
+      return path === "/" || entry(path) !== undefined;
+    },
+
+    async remove(rawPath) {
+      const path = normalizePath(rawPath);
+      return tx(() => drop(path));
+    },
+
+    async move(rawSource, rawTarget) {
+      const source = normalizePath(rawSource);
+      const target = normalizePath(rawTarget);
+      if (source === target) return entry(source) !== undefined;
+      if (target.startsWith(`${source}/`) || source.startsWith(`${target}/`) || source === "/") {
+        throw new Error(`cannot move "${source}" to "${target}": one contains the other`);
+      }
+      return tx(() => {
+        const moving = subtreeOf(source);
+        if (!moving.length) return false;
+        const now = Date.now();
+        drop(target);
+        ensureDirs(target, now);
+        for (const e of moving) {
+          const path = target + e.path.slice(source.length);
+          sql.exec(
+            "UPDATE fs_entries SET path = ?, parent = ? WHERE path = ?",
+            path,
+            parentOf(path),
+            e.path,
+          );
+        }
+        return true;
+      });
+    },
+
+    async copy(rawSource, rawTarget) {
+      const source = normalizePath(rawSource);
+      const target = normalizePath(rawTarget);
+      if (target === source || target.startsWith(`${source}/`)) {
+        throw new Error(`cannot copy "${source}" into itself`);
+      }
+      return tx(() => {
+        const copying = subtreeOf(source);
+        if (!copying.length) return false;
+        const now = Date.now();
+        drop(target);
+        ensureDirs(target, now);
+        for (const e of copying) {
+          const path = target + e.path.slice(source.length);
+          let fid: number | null = null;
+          if (e.fid !== null) {
+            fid = nextFid();
+            sql.exec(
+              "INSERT INTO fs_extents (fid, off, data) SELECT ?, off, data FROM fs_extents WHERE fid = ?",
+              fid,
+              e.fid,
+            );
+          }
+          sql.exec(
+            "INSERT INTO fs_entries (path, parent, fid, size, mtime) VALUES (?, ?, ?, ?, ?)",
+            path,
+            parentOf(path),
+            fid,
+            e.size,
+            fid === null ? now : e.mtime,
+          );
+        }
+        return true;
+      });
+    },
+  };
+
+  return {
+    files,
+    async append(rawPath, bytes) {
+      const path = normalizePath(rawPath);
+      tx(() => {
+        const now = Date.now();
+        let e = entry(path);
+        if (e && e.fid === null) throw new Error(`"${path}" is a directory`);
+        if (!e) {
+          ensureDirs(path, now);
+          const fid = nextFid();
+          sql.exec(
+            "INSERT INTO fs_entries (path, parent, fid, size, mtime) VALUES (?, ?, ?, 0, ?)",
+            path,
+            parentOf(path),
+            fid,
+            now,
+          );
+          e = { path, fid, size: 0, mtime: now };
+        }
+        const fid = e.fid as number;
+        const size = e.size ?? 0;
+        const merged =
+          bytes.length <= extentSize &&
+          rows(
+            `UPDATE fs_extents SET data = CAST(data || ? AS BLOB)
+             WHERE fid = ? AND off = (SELECT max(off) FROM fs_extents WHERE fid = ?)
+               AND length(data) < ? RETURNING 1`,
+            bytes,
+            fid,
+            fid,
+            mergeBelow,
+          ).length > 0;
+        if (!merged) {
+          for (let at = 0; at < bytes.length; at += extentSize) {
+            sql.exec(
+              "INSERT INTO fs_extents (fid, off, data) VALUES (?, ?, ?)",
+              fid,
+              size + at,
+              bytes.subarray(at, at + extentSize),
+            );
+          }
+        }
+        sql.exec(
+          "UPDATE fs_entries SET size = ?, mtime = ? WHERE path = ?",
+          size + bytes.length,
+          now,
+          path,
+        );
+      });
+    },
+  };
+}
+
+/** Creates the tables (or checks their layout) and sweeps content no file points at. */
+function open(sql: SqlStorageLike, tx: <T>(fn: () => T) => T) {
+  tx(() => {
+    sql.exec("CREATE TABLE IF NOT EXISTS fs_meta (key TEXT PRIMARY KEY, value ANY) WITHOUT ROWID");
+    const meta = new Map(
+      sql
+        .exec<{ key: string; value: unknown }>("SELECT key, value FROM fs_meta")
+        .toArray()
+        .map((r) => [r.key, r.value]),
+    );
+    if (meta.size) {
+      if (meta.get("layout") !== SQL_LAYOUT || typeof meta.get("version") !== "number") {
+        throw new Error(`unknown run store layout ${String(meta.get("layout"))}`);
+      }
+      if ((meta.get("version") as number) > SQL_LAYOUT_VERSION) {
+        throw new Error(
+          `run store layout version ${meta.get("version")} is newer than this engine's (${SQL_LAYOUT_VERSION})`,
+        );
+      }
+    } else {
+      sql.exec(
+        "INSERT INTO fs_meta (key, value) VALUES ('layout', ?), ('version', ?), ('next_fid', 1)",
+        SQL_LAYOUT,
+        SQL_LAYOUT_VERSION,
+      );
+    }
+    sql.exec(`CREATE TABLE IF NOT EXISTS fs_entries (
+      path TEXT PRIMARY KEY,
+      parent TEXT NOT NULL,
+      fid INTEGER,
+      size INTEGER,
+      mtime INTEGER NOT NULL
+    ) WITHOUT ROWID`);
+    sql.exec("CREATE INDEX IF NOT EXISTS fs_entries_parent ON fs_entries(parent, path)");
+    sql.exec("CREATE INDEX IF NOT EXISTS fs_entries_fid ON fs_entries(fid) WHERE fid IS NOT NULL");
+    sql.exec(`CREATE TABLE IF NOT EXISTS fs_extents (
+      fid INTEGER NOT NULL,
+      off INTEGER NOT NULL,
+      data BLOB NOT NULL,
+      PRIMARY KEY (fid, off)
+    ) WITHOUT ROWID`);
+    sql.exec(
+      "DELETE FROM fs_extents WHERE fid NOT IN (SELECT fid FROM fs_entries WHERE fid IS NOT NULL)",
+    );
+  });
+}

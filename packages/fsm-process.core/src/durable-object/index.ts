@@ -5,6 +5,17 @@
 export { type AlarmClock, alarmClock } from "./clock.ts";
 export { durableObjectRunLock } from "./lock.ts";
 export { mountedRunStore } from "./mounted.ts";
+export {
+  normalizePath,
+  SQL_LAYOUT,
+  SQL_LAYOUT_VERSION,
+  type SqlFileInfo,
+  type SqlFileStats,
+  type SqlFiles,
+  type SqlRunStore,
+  type SqlRunStoreOptions,
+  sqlRunStore,
+} from "./sql-store.ts";
 export type * from "./types.ts";
 export {
   SHIM,

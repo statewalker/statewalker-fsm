@@ -296,10 +296,16 @@ export function workerLoaderProcessLoader(
 }
 
 /** The shim: the loaded worker's main module (plain JavaScript, run in the loaded worker). */
-export const SHIM = `// The shim of a process bundle's worker (fsm-process.core durable-object entry).
-import { RpcTarget, WorkerEntrypoint } from "cloudflare:workers";
-import * as mod from "./process.js";
-
+// Its imports are the loaded worker's, not this module's: they are written as quoted lines so the
+// module graph's scan (static imports start a line) does not take them for this module's.
+export const SHIM =
+  [
+    "// The shim of a process bundle's worker (fsm-process.core durable-object entry).",
+    'import { RpcTarget, WorkerEntrypoint } from "cloudflare:workers";',
+    'import * as mod from "./process.js";',
+    "",
+  ].join("\n") +
+  `
 const triggers = mod.triggers ?? {};
 const handlers = mod.handlers ?? {};
 const isIterable = (v) =>

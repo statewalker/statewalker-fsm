@@ -2,24 +2,27 @@
 // port suite test inside the object (each test in its own object, named by the test), with the
 // object's storage as the adapters' storage.
 
-import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import {
   clockSuite,
   type PortSuite,
   processLoaderSuite,
   runLockSuite,
+  runStoreSuite,
   scenarios,
 } from "../../src/conformance/index.ts";
-import { filesRunStore } from "../../src/core/index.ts";
+import type { RunStore } from "../../src/core/index.ts";
 import type { Bundler } from "../../src/definitions/index.ts";
 import {
   type AlarmClock,
   alarmClock,
   type DurableObjectStateLike,
   durableObjectRunLock,
+  SQL_LAYOUT_VERSION,
+  sqlRunStore,
   type WorkerLoaderLike,
   workerLoaderProcessLoader,
 } from "../../src/durable-object/index.ts";
+import { type FullFiles, filesContract } from "../durable-object/files-contract.ts";
 
 type Env = {
   HARNESS: DurableObjectNamespaceLike;
@@ -77,9 +80,11 @@ export class PortHarness {
   async scenario(name: string): Promise<void> {
     const scenario = scenarios.find((s) => s.name === name);
     if (!scenario) throw new Error(`no scenario "${name}"`);
+    const store = sqlRunStore(this.state.storage);
+    let stores = 0;
     await scenario.run({
       bundler: serviceBundler(this.env),
-      runStore: () => filesRunStore(new MemFilesApi()),
+      runStore: () => inFolder(store, `/store-${++stores}`),
       loader: (bundles) =>
         workerLoaderProcessLoader({
           loader: this.env.LOADER,
@@ -106,6 +111,16 @@ export class PortHarness {
       }
       case "run lock":
         return find(runLockSuite).run({ lock: () => durableObjectRunLock(this.state), wait });
+      case "files": {
+        const store = sqlRunStore(this.state.storage);
+        const test = filesContract.find((t) => t.name === name);
+        if (!test) throw new Error(`no files case "${name}"`);
+        return test.run({ files: store.files as FullFiles, append: store.append?.bind(store) });
+      }
+      case "sql store":
+        return sqlStoreTest(this.state, name);
+      case "run store":
+        return find(runStoreSuite).run({ runStore: sqlRunStore(this.state.storage) });
       case "process loader":
         return find(processLoaderSuite).run({
           bundler: serviceBundler(this.env),
@@ -118,6 +133,81 @@ export class PortHarness {
       default:
         throw new Error(`unknown suite ${suite}`);
     }
+  }
+}
+
+/**
+ * A run store in `folder` of another: a scenario may ask for several new stores, and an object has
+ * one SQLite store.
+ */
+function inFolder(store: ReturnType<typeof sqlRunStore>, folder: string): RunStore {
+  const f = store.files;
+  const inner = (path: string) => `${folder}${path.startsWith("/") ? path : `/${path}`}`;
+  const outer = (path: string) => path.slice(folder.length) || "/";
+  const files = {
+    read: (path: string, options?: { start?: number; length?: number }) =>
+      f.read(inner(path), options),
+    write: (path: string, content: Parameters<typeof f.write>[1]) => f.write(inner(path), content),
+    async *list(path: string, options?: { recursive?: boolean; after?: string }) {
+      const after = options?.after === undefined ? undefined : inner(options.after);
+      for await (const e of f.list(inner(path), { ...options, after })) {
+        yield { ...e, path: outer(e.path) };
+      }
+    },
+    exists: (path: string) => f.exists(inner(path)),
+    remove: (path: string) => f.remove(inner(path)),
+    mkdir: (path: string) => f.mkdir(inner(path)),
+    stats: (path: string) => f.stats(inner(path)),
+    move: (a: string, b: string) => f.move(inner(a), inner(b)),
+    copy: (a: string, b: string) => f.copy(inner(a), inner(b)),
+  };
+  return { files, append: (path, bytes) => store.append(inner(path), bytes) };
+}
+
+const text = new TextEncoder();
+async function readText(store: ReturnType<typeof sqlRunStore>, path: string) {
+  let out = "";
+  for await (const chunk of store.files.read(path)) out += new TextDecoder().decode(chunk);
+  return out;
+}
+
+/** The SQLite store's own behaviour: what outlives the store object, and its layout version. */
+async function sqlStoreTest(state: DurableObjectStateLike, name: string): Promise<void> {
+  const sql = state.storage.sql;
+  switch (name) {
+    case "a new store over the same object reads what an earlier one wrote": {
+      await sqlRunStore(state.storage).files.write("/p/a.txt", [text.encode("kept")]);
+      const again = await readText(sqlRunStore(state.storage), "/p/a.txt");
+      if (again !== "kept") throw new Error(`read ${again}`);
+      return;
+    }
+    case "content no file points at is swept when a store opens": {
+      sqlRunStore(state.storage);
+      sql.exec(
+        "INSERT INTO fs_extents (fid, off, data) VALUES (999999, 0, ?)",
+        text.encode("orphan"),
+      );
+      sqlRunStore(state.storage);
+      const left = sql.exec("SELECT count(*) AS n FROM fs_extents WHERE fid = 999999").one() as {
+        n: number;
+      };
+      if (left.n !== 0) throw new Error(`${left.n} orphan extents left`);
+      return;
+    }
+    case "a store refuses a newer layout version": {
+      sqlRunStore(state.storage);
+      sql.exec("UPDATE fs_meta SET value = ? WHERE key = 'version'", SQL_LAYOUT_VERSION + 1);
+      let refused = false;
+      try {
+        sqlRunStore(state.storage);
+      } catch {
+        refused = true;
+      }
+      if (!refused) throw new Error("a newer layout must be refused");
+      return;
+    }
+    default:
+      throw new Error(`no sql store test "${name}"`);
   }
 }
 

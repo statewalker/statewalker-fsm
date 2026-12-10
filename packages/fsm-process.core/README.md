@@ -561,6 +561,43 @@ views as its own actor. It answers every open request it may answer: the adapter
 as its prompt, and the answer schema as its outputs. It writes `/answer` through the A2UI profile,
 so the engine records the agent in `answeredBy`.
 
+## Durable Object runtime (`./durable-object`)
+
+For workerd, CellD and CellB. The entry imports nothing from Cloudflare: the runtime's objects
+(`ctx.storage`, `ctx`, the Worker Loader binding) are passed in, typed as plain objects in
+`src/durable-object/types.ts` (a test reads the entry's import graph and refuses `cloudflare:`).
+
+- **`sqlRunStore(ctx.storage)`**: the run store on the object's SQLite storage, a full FilesApi
+  with `append`. Layout `extents`, version 1, recorded in `fs_meta` (a newer version is refused):
+  one `fs_entries` row per file or directory (explicit directories, a `parent` column for
+  listings) and content in `fs_extents` keyed by `(fid, byte offset)`, so files of any size are
+  stored (a SQLite value holds at most ~2.2 MB) and an append rewrites at most a 16 KiB tail. A
+  write streams into a fresh fid and one transaction swaps it in: a failed write leaves the old
+  file; content of a write that never finished is swept when a store opens. One store per object.
+- **`alarmClock(ctx.storage)`**: `Date.now()` and the object's storage alarm; the object's
+  `alarm()` calls `clock.fire()`.
+- **`durableObjectRunLock(ctx)`**: the run's object is the lock between hosts (one instance per
+  id); this lock keeps two engines in one object from advancing the same run.
+- **`workerLoaderProcessLoader({ loader: env.LOADER, source })`**: workerd cannot import code
+  (no `import()` of a `data:` URL, no eval), so each bundle runs in its own worker, loaded by
+  definition hash through the Worker Loader, behind a shim (`SHIM`). The engine calls triggers and
+  handlers over RPC: the shim rebuilds a state context from a copy (state, visit, item, variables,
+  time) and function stubs; the variables' changes travel as diffs with every call and result and
+  are applied in place to the engine's; fire-and-forget calls (`propose`, `show`, `log`) are
+  flushed before any result; generator triggers are pulled by the engine (stopped when the visit
+  ends); the signal crosses as an abort stub; errors keep their own properties (a stale shared
+  write's `code`). Changes the engine makes to the variables while a call runs are not seen by
+  that call. The loaded workers have no network (`globalOutbound: null`).
+- **`mountedRunStore(base, { "/index/runs": files })`**: a store whose paths under a mount go to
+  other files (the run index kept by the host's run directory).
+
+**Tests:** `pnpm test:workerd` runs the port suites of these adapters, a FilesApi contract and
+every engine scenario (scale 0.1, each in its own Durable Object, on the SQLite store, processes
+through the Worker Loader) in workerd: Vitest in Node starts the test worker
+(`test/workerd/worker.ts`, bundled with esbuild) through Miniflare, with the build's bundler
+served from Node (esbuild cannot run in workerd). CI runs it on pull requests touching the engine
+(`.github/workflows/engine-workerd.yml`).
+
 ## @statewalker/shared-views from source
 
 `@statewalker/shared-views` is not on npm until statewalker-root#669. Until then it comes from
