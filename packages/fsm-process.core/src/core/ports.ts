@@ -113,6 +113,16 @@ export type RunLock = {
   acquire(run: string): Promise<RunLease | undefined>;
 };
 
+/** Another host holds the run's lease: the run may be read, not advanced here. */
+export class RunLockedError extends Error {
+  readonly run: string;
+  constructor(run: string) {
+    super(`run ${run} is advanced by another host (its lease is held); it can only be read`);
+    this.name = "RunLockedError";
+    this.run = run;
+  }
+}
+
 /** The code of a process bundle: what its generated entry exports. */
 export type ProcessModule = {
   /** The exports of `triggers/`, as the engine evaluates them. */

@@ -7,8 +7,10 @@ published.
 
 - **The engine runs in a page Worker** (`src/engine.worker.ts`, the browser host of
   statewalker-root#665): OPFS run store, page-lifetime clock, one Web Lock per run taken before a
-  run starts, history and state views, the engine API and the explorer (`createExplorer`). The
-  sample library (`processes/`) is built at build time into `library.json` and published at start.
+  run starts or resumes and released when it ends, history and state views, the engine API and
+  the explorer (`createExplorer`). The sample library (`processes/`) is built at build time into
+  `library.json` and published at start; then the runs an earlier page load left running are
+  resumed (`resumeRunning`), except those another tab holds.
 - **The page** (`src/main.tsx`) renders `Explorer` from `@statewalker/fsm-process.view.react`:
   the explorer's surfaces over one MessagePort (`connectExplorer` / `serveExplorer`), and each
   run's state views and file transfers over another (`connectViews` / `serveViews` with `files`).
@@ -39,6 +41,7 @@ Playwright's Chromium (`pnpm exec playwright install chromium`). CI runs them in
 form (a required parameter refused, then an enum and a boolean); requests of every kind (questions
 with a choice, a files request refusing a type it does not accept and uploading one it does, a
 sandboxed preview of a file the run shows, an approval); a decline with a reason; the graph view
-with the active state; runs kept across a reload.
+with the active state; runs kept across a reload; a run left running by a reload resumed and its
+request answered; a run another tab holds skipped, then resumed once that tab is gone.
 
 The sample processes' code imports only `import type` from the engine, as process code must.

@@ -699,6 +699,12 @@ the actor (what a connection serves for its peer).
 | `restartFrom(run, { at, runId?, agents?, paused? })` | `run.restore` (`paused`: also `run.control`) |
 | `open(run, { paused? })`: a stopped run, resumed by this engine through the host's `resume` (the Node host takes its lease: `RunLockedError` while another host holds it), paused as its debugger left it unless `paused` says otherwise; a live run as it is; an ended one refused (`RangeError`) | `run.control` |
 
+At a host's start, `resumeRunning(api, actor)` opens every run the index shows running that the
+engine does not advance yet, through `open` (so through the host's `resume`, which takes the
+lease, and with the run's stored Run control): it resolves `{ opened, locked, failed }`, a run
+another host holds (`RunLockedError`, exported by the main entry) in `locked`, never throwing for
+one run. The explorer app runs it at its Worker's start.
+
 `run.migrate` is checked by the operations of migration. The **process library** behind `publish` is portable:
 `filesProcessLibrary(files)` keeps `bundles/<hash>/` and `index/processes/<name>.json` in any
 FilesApi (the Node host's is one).

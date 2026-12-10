@@ -1,7 +1,8 @@
 // The engine of the explorer, in a page Worker (statewalker-root#665's browser host): runs on
 // OPFS, the page-lifetime clock and one Web Lock per run; the sample library is published at
-// start. The page reaches the explorer (connectExplorer) and each run's state views and file
-// transfers (connectViews) over MessagePorts it posts here.
+// start, and the runs an earlier page load left running are resumed. The page reaches the
+// explorer (connectExplorer) and each run's state views and file transfers (connectViews) over
+// MessagePorts it posts here.
 import {
   type Actor,
   createEngine,
@@ -11,7 +12,10 @@ import {
   createStateViews,
   filesProcessLibrary,
   opfsRunStore,
+  type RunHandle,
+  RunLockedError,
   requestSurfaces,
+  resumeRunning,
   serveExplorer,
   serveViews,
   singleUserPolicy,
@@ -41,34 +45,50 @@ const started = (async () => {
     extensions: [history.extension, views.extension],
   });
   const locks = webLocksRunLock();
+  /**
+   * One engine advances a run at a time: `body` starts or resumes the run once its Web Lock is
+   * taken here, and the lock is released when the run ends. A run another tab holds is refused.
+   */
+  async function leased(run: string, body: () => Promise<RunHandle>): Promise<RunHandle> {
+    const lease = await locks.acquire(run);
+    if (!lease) throw new RunLockedError(run);
+    try {
+      const handle = await body();
+      const release = () => void lease.release();
+      handle.finished.then(release, release);
+      return handle;
+    } catch (error) {
+      await lease.release();
+      throw error;
+    }
+  }
   const api = createEngineApi({
     engine,
     history,
     library,
-    // One engine advances a run at a time: the run's Web Lock is taken before it starts.
-    async start(actor, request) {
+    start: (actor, request) => {
       const runId = request.runId ?? crypto.randomUUID();
-      const lease = await locks.acquire(runId);
-      if (!lease) throw new Error(`run ${runId} is advanced in another tab`);
-      try {
-        const run = await engine.start({
+      return leased(runId, () =>
+        engine.start({
           process: request.hash,
           actor,
           runId,
           ...(request.parameters ? { parameters: request.parameters } : {}),
           ...(request.paused ? { paused: true } : {}),
-        });
-        const release = () => void lease.release();
-        run.finished.then(release, release);
-        return run;
-      } catch (error) {
-        await lease.release();
-        throw error;
-      }
+        }),
+      );
     },
+    resume: (_actor, run, { paused, prepare }) =>
+      leased(run, async () => {
+        await prepare();
+        return history.resume(run, { paused: paused === true });
+      }),
   });
   const response = await fetch(new URL(LIBRARY_FILE, self.location.href));
   await api.publish(me, decodeLibrary(await response.text()));
+  // The runs an earlier page load left running are advanced again here, unless another tab does.
+  const resumed = await resumeRunning(api, me);
+  for (const { run, error } of resumed.failed) console.warn(`run ${run} was not resumed`, error);
   serveExplorer(requests, createExplorer({ api, engine }), me);
   serveViews(requests, views, me, {
     files: { openFile: history.openFile, uploadFile: engine.uploadFile },
