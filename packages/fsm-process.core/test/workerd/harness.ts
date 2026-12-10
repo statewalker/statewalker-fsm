@@ -72,7 +72,12 @@ async function bundleService(request: { json(): Promise<unknown> }) {
  * change made while the run was down.
  */
 export async function startWorkerd(
-  options: { persist?: string; inject?: { run: string; path: string; content: string } } = {},
+  options: {
+    persist?: string;
+    inject?: { run: string; path: string; content: string };
+    /** A run whose stored Run control a debugger left paused, written before the run loads. */
+    pause?: string;
+  } = {},
 ): Promise<Workerd> {
   bundled ??= bundleWorker();
   // The SLOW service: a long effect (an agent call) that answers once the test releases it.
@@ -86,7 +91,10 @@ export async function startWorkerd(
   };
   const mf = new Miniflare({
     ...(options.persist ? { durableObjectsPersist: options.persist } : {}),
-    ...(options.inject ? { bindings: { INJECT_FILE: options.inject } } : {}),
+    bindings: {
+      ...(options.inject ? { INJECT_FILE: options.inject } : {}),
+      ...(options.pause ? { PAUSE_RUN: options.pause } : {}),
+    },
     name: "fsm-process",
     modules: [{ type: "ESModule", path: "worker.js", contents: await bundled }],
     compatibilityDate: "2025-09-01",

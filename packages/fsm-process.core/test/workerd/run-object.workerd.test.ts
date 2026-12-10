@@ -501,4 +501,26 @@ describe("run object across a workerd restart", () => {
       await rm(persist, { recursive: true, force: true });
     }
   });
+
+  it("a run a debugger left paused stays paused when its object loads it again (statewalker/statewalker-fsm#146)", async () => {
+    const persist = await mkdtemp(join(tmpdir(), "fsm-process-workerd-"));
+    const built = await buildLibrary(timerLibrary(), { bundler: nodeBundler() });
+    expect(built.issues).toEqual([]);
+    const first = await startWorkerd({ persist });
+    let second: Workerd | undefined;
+    try {
+      await first.call("/directory/publish", { bundles: built.bundles });
+      await first.call("/runs/rp/start", { process: "Nap" });
+      await first.dispose();
+      second = await startWorkerd({ persist, pause: "rp" });
+      const w = second;
+      expect((await w.call<{ status: string }>("/runs/rp/status")).status).toBe("running");
+      // Its 2 s timer is due, but the run is held: it does not move.
+      await new Promise((r) => setTimeout(r, 3_000));
+      expect((await w.call<{ status: string }>("/runs/rp/status")).status).toBe("running");
+    } finally {
+      await second?.dispose();
+      await rm(persist, { recursive: true, force: true });
+    }
+  });
 });

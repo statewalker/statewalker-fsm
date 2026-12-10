@@ -32,6 +32,7 @@ import {
   type RunLease,
   runFolder,
 } from "../core/index.ts";
+import { resumeWithRunControl } from "../debug/index.ts";
 import { createHistory, type History, type RunRecord, readRunRecord } from "../history/index.ts";
 import { createStateViews, type StateViews } from "../hitl/index.ts";
 import { requestSurfaces } from "../views/index.ts";
@@ -182,12 +183,14 @@ export class RunObject {
   }
 
   /**
-   * Resumes the run it found running: the object's one resume point. A debugger's stored Run
-   * control (pause, breakpoints) is to be restored here, through `resumeWithRunControl`
-   * (statewalker/statewalker-fsm#146).
+   * Resumes the run it found running: the object's one resume point. The run opens as a debugger
+   * left it, paused or with its breakpoints armed (`resumeWithRunControl`,
+   * statewalker/statewalker-fsm#146).
    */
   private resume(run: string): Promise<RunHandle> {
-    return this.advance(() => this.history.resume(run));
+    return resumeWithRunControl(this.engine, run, {
+      resume: (hold) => this.advance(() => this.history.resume(run, { paused: hold })),
+    });
   }
 
   /** The run's `run.json` at its last commit. */

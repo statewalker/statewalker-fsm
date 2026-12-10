@@ -12,6 +12,7 @@ import {
   scenarios,
 } from "../../src/conformance/index.ts";
 import { dataFolder, type RunStore, runFolder, singleUserPolicy } from "../../src/core/index.ts";
+import { debugStore } from "../../src/debug/index.ts";
 import type { Bundler } from "../../src/definitions/index.ts";
 import {
   type AlarmClock,
@@ -43,6 +44,8 @@ type Env = {
   BUNDLER: { fetch(url: string, init: RequestInit): Promise<Response> };
   /** A file the run objects write into run `run`'s data before they load it (harness.ts). */
   INJECT_FILE?: { run: string; path: string; content: string };
+  /** A run whose Run control the run objects store as a debugger's pause before they load it. */
+  PAUSE_RUN?: string;
 };
 type DurableObjectNamespaceLike = {
   idFromName(name: string): unknown;
@@ -300,16 +303,20 @@ export class FsmRun {
     private readonly env: Env,
   ) {
     const inject = env.INJECT_FILE;
-    if (!inject) {
+    const pause = env.PAUSE_RUN;
+    if (!inject && !pause) {
       this.run = this.create(ctx, env);
       return;
     }
     // A change made while the run was down: written before the run object loads the run.
     void ctx.blockConcurrencyWhile(async () => {
       const store = sqlRunStore(ctx.storage);
-      if (await store.files.exists(runFolder(inject.run))) {
+      if (inject && (await store.files.exists(runFolder(inject.run)))) {
         const path = `${dataFolder(inject.run, "root")}/${inject.path}`;
         await store.files.write(path, [new TextEncoder().encode(inject.content)]);
+      }
+      if (pause && (await store.files.exists(runFolder(pause)))) {
+        await debugStore(store.files).writeControl({ run: pause, paused: true, breakpoints: [] });
       }
       this.run = this.create(ctx, env);
     });
