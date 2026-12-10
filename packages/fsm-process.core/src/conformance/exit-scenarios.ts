@@ -210,4 +210,68 @@ export const exitScenarios: Scenario[] = [
       check(end.status === "completed", `the run ends: ${json(end)}`);
     },
   },
+  {
+    name: "exits: a host stopped during a debugger move's exits finishes the move on reload (statewalker-fsm#151)",
+    replay: true,
+    async run(host) {
+      const first = await setup(host, stepsLibrary());
+      const data = dataFolder("r1", "root");
+      const files = first.runStore.files;
+      const run = await first.engine.start({
+        process: first.hashes.get("Steps") as string,
+        actor: user,
+        runId: "r1",
+        parameters: { hangAt: first.clock.now() },
+      });
+      await settle(() => (run.snapshot()[0].cleanups?.length ?? 0) === 2);
+      await first.history.settled("r1");
+      // The move exits `Work`: `tmp` runs and is done; `note` hangs: the host stops here.
+      const moving = run.control.move("root", ["Steps", "After"], { actor: user });
+      moving.catch(() => {});
+      await settle(async () => await files.exists(`${data}/started.txt`));
+      check(!(await files.exists(`${data}/noted.txt`)), "the second step has not run");
+
+      first.clock.advance(1000);
+      const second = first.another();
+      const removals: string[] = [];
+      second.engine.bus.on("data.written", (e) => {
+        if (e.content === null) removals.push(e.path);
+      });
+      const resumed = await second.history.resume("r1");
+      await settle(() => resumed.activePath().includes("After"));
+      await second.history.settled("r1");
+      check(
+        json(resumed.activePath()) === json(["Steps", "After"]),
+        `the move was finished: ${json(resumed.activePath())}`,
+      );
+      check(await files.exists(`${data}/noted.txt`), "the unfinished step ran after the reload");
+      check(removals.length === 0, `the finished step did not run again: ${json(removals)}`);
+      const entries = await readEntries(second.history, "r1");
+      const transitions = entries.filter((e) => e.type === "transition") as Array<{
+        transition: { source: string; done: number; ops: unknown };
+      }>;
+      check(
+        json(transitions.map((e) => [e.transition.source, e.transition.done])) ===
+          json([
+            ["moved", 0],
+            ["moved", 1],
+          ]) &&
+          json(transitions[0].transition.ops) ===
+            json([
+              { op: "exit", state: "Work" },
+              { op: "enter", state: "After" },
+            ]),
+        `the move was stored before its exit and after it: ${json(transitions)}`,
+      );
+      const moves = entries.filter((e) => e.type === "step" && e.source === "moved");
+      check(
+        moves.length === 1 && (moves[0].actor as { id?: string })?.id === user.id,
+        `the move was recorded once, by its actor, after the reload: ${json(moves)}`,
+      );
+      check(resumed.snapshot()[0].transition === undefined, "no transition is left");
+      await resumed.control.edit("root", { variables: { set: { end: true } } }, { actor: user });
+      const end = await resumed.finished;
+      check(end.status === "completed", `the run ends: ${json(end)}`);
+    },
+  },
 ];

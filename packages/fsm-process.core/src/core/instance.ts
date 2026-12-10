@@ -41,8 +41,10 @@ import {
   copyTransition,
   exitsOf,
   failedAttempt,
+  isMove,
   isSettled,
   keptCleanups,
+  moveTarget,
   newCleanup,
   pathOf,
   pendingCleanups,
@@ -75,7 +77,7 @@ import {
   timerKind,
   triggerWakeTimer,
 } from "./timers.ts";
-import { planTransition, unwindingOps } from "./transition.ts";
+import { moveOps, planTransition, unwindingOps } from "./transition.ts";
 import {
   isDelivered,
   markDelivered,
@@ -772,6 +774,7 @@ export class Instance {
     this.options.onTimers?.();
     if (t.end === "terminated") return this.terminate();
     if (t.end === "cancelled") return this.stop();
+    if (isMove(t)) return this.applyMove(t, visits);
     await this.applyTransition(t, visits);
   }
 
@@ -1024,17 +1027,44 @@ export class Instance {
    * not a path of the chart.
    */
   async move(path: string[], actor: Actor): Promise<void> {
-    if (this.ended) throw new RunChangeError(`instance ${this.id} has ended: it cannot be moved`);
+    if (this.ended || this.terminating) {
+      throw new RunChangeError(`instance ${this.id} has ended: it cannot be moved`);
+    }
     await this.fsm.whenIdle();
     this.checkPath(path);
     const from = this.activePath();
+    const transition: TransitionRecord = {
+      event: "",
+      source: "moved",
+      actor: structuredClone(actor),
+      from,
+      ops: moveOps(from, path),
+      done: 0,
+    };
+    // Stored before its first exit, when an exit has work, as a commit's transition is: a run
+    // stopped during it finishes the move on resume (statewalker-fsm#151).
+    if (this.hasExitWork(exitsOf(transition))) {
+      this.transition = transition;
+      await this.options.onTransition?.(copyTransition(transition));
+    }
+    await this.applyMove(transition, []);
+  }
+
+  /**
+   * Applies a move: the states it leaves exit, leaf first (each moves the stored transition on),
+   * the machine is rebuilt on its target, the states of the shared path keep their visits and the
+   * others get new ones; then the step `moved` is reported and the transition cleared.
+   * `restored`: the visits a resume restored (those kept run their handlers again).
+   */
+  private async applyMove(t: TransitionRecord, restored: Visit[]) {
+    const path = moveTarget(t);
+    const common = t.from.length - exitsOf(t).length;
     const old: FsmState[] = [];
     for (let s: FsmState | undefined = this.fsm.state; s; s = s.parent) old.unshift(s);
-    let common = 0;
-    while (common < from.length && common < path.length && from[common] === path[common]) common++;
-    // Moving onto the active path restarts its leaf.
-    common = Math.min(common, path.length - 1);
+    // A resumed move's states already exited have no visit: their exits do not run again.
     for (let i = old.length - 1; i >= common; i--) await this.exit(old[i]);
+    // Terminated during the exits: the terminate unwinds the rest.
+    if (this.terminating) return;
     const kept = old.slice(0, common).map((s) => this.visits.get(s) as Visit);
     for (const s of old.slice(0, common)) this.visits.delete(s);
     // The machine is rebuilt on the new path (FsmProcess.restore runs no exits and no entries):
@@ -1058,15 +1088,18 @@ export class Instance {
       this.entering = undefined;
     }
     await this.armEntered(started);
+    if (this.transition === t) this.transition = undefined;
     await this.options.onStep({
       event: "",
       visits,
       source: "moved",
-      from,
+      from: t.from,
       to: this.activePath(),
-      actor,
+      ...(t.actor ? { actor: t.actor } : {}),
     });
-    this.run(started);
+    this.run([...kept.filter((v) => restored.includes(v)), ...started]);
+    // A cleanup a failed attempt left pending is retried after the step, as after a commit's.
+    await this.retryCleanups();
   }
 
   /** Throws unless `path` is a path of the chart, from its root down to a leaf. */
