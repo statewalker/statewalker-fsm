@@ -6,3 +6,4 @@ export * from "./cel.ts";
 export * from "./engine-api.ts";
 export * from "./run-control.ts";
 export * from "./sessions.ts";
+export * from "./timeline.ts";

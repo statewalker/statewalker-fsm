@@ -35,6 +35,7 @@ import {
   type SessionChanges,
   sessionReader,
 } from "./sessions.ts";
+import { type HistoryPage, type Timeline, timelineOf, windowOf } from "./timeline.ts";
 
 /** A run as the engine API shows it. */
 export type RunInfo = {
@@ -68,13 +69,6 @@ export type HistoryQuery = {
   limit?: number;
   /** One instance's entries only. */
   instance?: string;
-};
-
-export type HistoryPage = {
-  /** The entries of every instance (or the one asked), ordered by stamp. */
-  entries: HistoryEntry[];
-  /** The stamp to read on from, when the limit cut the page. */
-  next?: string;
 };
 
 export type EngineApiOptions = {
@@ -178,6 +172,10 @@ export type EngineApi = {
   session(actor: Actor, session: string): Promise<DebugSessionView>;
   /** Changes the actor's session (`run.debug`): moving the cursor only reads, nothing fires. */
   updateSession(actor: Actor, session: string, changes: SessionChanges): Promise<DebugSessionView>;
+  /** The entries of the session's history window, narrowed to its focus (`run.debug`). */
+  historyWindow(actor: Actor, session: string): Promise<HistoryPage>;
+  /** The visits and their durations the session's window overlaps, in its focus (`run.debug`). */
+  timeline(actor: Actor, session: string): Promise<Timeline>;
   /** Ends the actor's session. */
   detach(actor: Actor, session: string): Promise<void>;
   /** The same operations, each made by `actor`: what a connection serves for its peer. */
@@ -245,6 +243,8 @@ export const ENGINE_API_METHODS = [
   "attach",
   "session",
   "updateSession",
+  "historyWindow",
+  "timeline",
   "detach",
 ] as const satisfies ReadonlyArray<keyof ActorApi>;
 
@@ -471,6 +471,30 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     return out;
   }
 
+  /** The entries of `instances`, after `since`, ordered by stamp across them. */
+  async function mergedEntries(run: string, instances: string[], since?: string) {
+    const entries: HistoryEntry[] = [];
+    for (const instance of instances) {
+      for await (const entry of history.entries(run, instance, since)) entries.push(entry);
+    }
+    return entries.sort((a, b) => (a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : 0));
+  }
+
+  /** A session's run's entries, of the instances in its focus. */
+  async function focusedEntries(session: { run: string; focus?: string }) {
+    const { run, focus } = session;
+    const all = await instancesOf(run);
+    if (focus === undefined) return mergedEntries(run, all);
+    if (!focus.startsWith("process:"))
+      return mergedEntries(run, all.includes(focus) ? [focus] : []);
+    const name = focus.slice("process:".length);
+    const entries = await mergedEntries(run, all);
+    const of = new Set(
+      entries.filter((e) => e.type === "start" && e.process === name).map((e) => e.instance),
+    );
+    return entries.filter((e) => of.has(e.instance));
+  }
+
   const sessions = new DebugSessions(sessionReader(engine, history));
   /** The actor's session, once `run.debug` on its run is checked again. */
   async function sessionOf(actor: Actor, id: string) {
@@ -526,11 +550,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       await onRun(actor, "run.read", run);
       if (query.instance !== undefined) checkInstance(query.instance);
       const instances = query.instance ? [query.instance] : await instancesOf(run);
-      const entries: HistoryEntry[] = [];
-      for (const instance of instances) {
-        for await (const entry of history.entries(run, instance, query.since)) entries.push(entry);
-      }
-      entries.sort((a, b) => (a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : 0));
+      const entries = await mergedEntries(run, instances, query.since);
       const limit = query.limit ?? Number.POSITIVE_INFINITY;
       if (entries.length <= limit) return { entries };
       const page = entries.slice(0, limit);
@@ -641,6 +661,15 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     async updateSession(actor, id, changes) {
       await sessionOf(actor, id);
       return sessions.view(await sessions.update(actor, id, changes));
+    },
+    async historyWindow(actor, id) {
+      const session = await sessionOf(actor, id);
+      return windowOf(await focusedEntries(session), session.window);
+    },
+    async timeline(actor, id) {
+      const session = await sessionOf(actor, id);
+      const entries = await focusedEntries(session);
+      return timelineOf(entries, windowOf(entries, session.window));
     },
     async detach(actor, id) {
       sessions.detach(actor, id);

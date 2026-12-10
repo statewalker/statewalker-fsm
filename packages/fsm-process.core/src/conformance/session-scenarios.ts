@@ -263,4 +263,90 @@ export const sessionScenarios: Scenario[] = [
       await refused(api.updateSession(alice, session.id, { focus: "../x" }), "RangeError");
     },
   },
+  {
+    name: "History: a session's window gives the entries after a stamp, or follows the run",
+    async run(host) {
+      const { api, bundles } = await apiSetup(host, stepsLibrary());
+      await api.publish(alice, bundles);
+      await api.start(alice, { process: "Steps", runId: "r1", paused: true });
+      await heldIn(api, alice, "r1");
+      const session = await api.attach(alice, "r1", { window: { follow: true, limit: 2 } });
+      const first = await api.historyWindow(alice, session.id);
+      const all = (await api.history(alice, "r1")).entries;
+      check(
+        json(first.entries) === json(all.slice(-2)) && first.next === undefined,
+        `following, the window holds the last 2 entries: ${json(first)}`,
+      );
+      await api.step(alice, "r1");
+      await heldIn(api, alice, "r1");
+      const moved = await api.historyWindow(alice, session.id);
+      const now = (await api.history(alice, "r1")).entries;
+      check(
+        now.length > all.length && json(moved.entries) === json(now.slice(-2)),
+        `the window follows the run: ${json(moved)}`,
+      );
+      await api.updateSession(alice, session.id, { window: { since: now[0].stamp, limit: 1 } });
+      const page = await api.historyWindow(alice, session.id);
+      check(
+        json(page.entries) === json(now.slice(1, 2)) && page.next === now[1].stamp,
+        `after a stamp, 1 entry and where to read on: ${json(page)}`,
+      );
+      await refused(api.updateSession(alice, session.id, { window: { limit: 0 } }), "RangeError");
+      await api.continue(alice, "r1");
+      await ended(api, "r1");
+    },
+  },
+  {
+    name: "Timeline: visits and their durations, computed for the session's window",
+    async run(host) {
+      const { api, bundles, clock } = await apiSetup(host, stepsLibrary());
+      await api.publish(alice, bundles);
+      const t0 = clock.now();
+      await api.start(alice, { process: "Steps", runId: "r1", paused: true });
+      await heldIn(api, alice, "r1");
+      for (const ms of [1000, 500, 250]) {
+        clock.advance(ms);
+        await api.step(alice, "r1");
+        await heldIn(api, alice, "r1");
+      }
+      const session = await api.attach(alice, "r1", { window: { limit: 1000 } });
+      const timeline = await api.timeline(alice, session.id);
+      const bars = timeline.visits.map((v) => [
+        v.state,
+        v.visit,
+        v.depth,
+        v.start - t0,
+        v.end === undefined ? null : v.end - t0,
+        v.duration ?? null,
+      ]);
+      check(
+        json(bars) ===
+          json([
+            ["Steps", 1, 0, 0, null, null],
+            ["Main", 1, 1, 0, null, null],
+            ["Prep", 1, 2, 0, 1000, 1000],
+            ["Inner", 1, 2, 1000, 1750, 750],
+            ["A", 1, 3, 1000, 1500, 500],
+            ["B", 1, 3, 1500, 1750, 250],
+            ["Final", 1, 2, 1750, null, null],
+          ]) && timeline.visits.every((v) => v.instance === "root"),
+        `the visits of the paused run: ${json(timeline)}`,
+      );
+      // A window of the last two entries: only the visits it overlaps.
+      await api.updateSession(alice, session.id, { window: { follow: true, limit: 1 } });
+      const narrow = await api.timeline(alice, session.id);
+      check(
+        json(narrow.visits.map((v) => v.state)) === json(["Steps", "Main", "Final"]),
+        `the visits the last entry's moment overlaps: ${json(narrow)}`,
+      );
+      await api.continue(alice, "r1");
+      await ended(api, "r1");
+      await api.updateSession(alice, session.id, { window: { limit: 1000 } });
+      const done = await api.timeline(alice, session.id);
+      check(
+        done.visits.length === 7 && done.visits.every((v) => v.end !== undefined),
+        `once the run ended, every visit has ended: ${json(done)}`,
+      );
+    },
+  },
 ];
