@@ -17,6 +17,7 @@
 //     webSocketError(ws) { return this.run.webSocketClose(ws); }
 //   }
 import { webrunVcs } from "../adapters/vcs/index.ts";
+import { type ChannelRoute, serveViewsChannel } from "../adapters/wire/index.ts";
 import {
   type AccessPolicy,
   type Actor,
@@ -152,8 +153,8 @@ export class RunObject {
         this.lastEvent = Date.now();
       });
     }
-    this.connections = hibernatingConnections((channel, name, actor) =>
-      this.serveChannel(channel, name, actor as Actor),
+    this.connections = hibernatingConnections((channel, route, actor) =>
+      this.serveChannel(channel, route, actor as Actor),
     );
     // Before any event: find the run, resume it if it was running (its due timers fire), and
     // take over the WebSockets that outlived an earlier instance of the object.
@@ -297,22 +298,15 @@ export class RunObject {
     return json({ run, hash });
   }
 
-  private serveChannel(channel: Channel, name: string, actor: Actor): boolean {
-    if (name === "api") {
+  private serveChannel(channel: Channel, route: ChannelRoute, actor: Actor): boolean {
+    if (route.type === "api") {
       if (!this.options.api) return false;
       this.options.api(channel, actor, this);
       return true;
     }
-    if (name.startsWith("a2ui:")) {
-      const run = name.slice("a2ui:".length);
-      if (!this.runId || run !== this.runId || !this.handle) return false;
-      this.views.connect(run, actor, channel).then(
-        (disconnect) => channel.closeSignal?.addEventListener("abort", disconnect),
-        () => channel.close?.(),
-      );
-      return true;
-    }
-    return false;
+    if (!this.runId || route.run !== this.runId || !this.handle) return false;
+    serveViewsChannel(this.views, route.run, actor, channel);
+    return true;
   }
 
   /** The object's `alarm()`: a timer came due. */
