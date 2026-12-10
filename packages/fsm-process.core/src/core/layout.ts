@@ -43,3 +43,11 @@ export const sharedFolder = (run: string) => `${runFolder(run)}/shared`;
 
 /** The folder of the run index. */
 export const RUN_INDEX = "/index/runs";
+
+/** A run id: letters, digits, `_`, `-`, and dots between them (never `..`, never a `/`). */
+export const isRunId = (run: string): boolean =>
+  typeof run === "string" && /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/.test(run) && run.length <= 128;
+
+/** An instance path: `root`, then `.<n>` per level (`root.2.1`). */
+export const isInstancePath = (instance: string): boolean =>
+  typeof instance === "string" && /^root(\.[1-9][0-9]*)*$/.test(instance);

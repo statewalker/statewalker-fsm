@@ -16,14 +16,17 @@ import {
   createEngine,
   type Engine,
   type EngineLimits,
+  filesProcessLibrary,
   type InputRequest,
-  importLoader,
+  isRunId,
   type RunHandle,
+  RunIdError,
   type RunLease,
   type RunLock,
   systemClock,
 } from "../core/index.ts";
-import { bundleFiles, type ProcessBundle } from "../definitions/index.ts";
+import { createEngineApi, type EngineApi } from "../debug/index.ts";
+import type { ProcessBundle } from "../definitions/index.ts";
 import { createHistory, type History } from "../history/index.ts";
 import { createStateViews, type StateViews, surfaceIdOf } from "../hitl/index.ts";
 import { requestSurfaces } from "../views/index.ts";
@@ -95,14 +98,25 @@ export type NodeHost = {
   readonly engine: Engine;
   readonly history: History;
   readonly views: StateViews;
+  /**
+   * The engine API over this host: runs it starts are hosted (it takes their lease). Serve it on
+   * a connection's `api` channel with `serveEngineApi(port, host.api, actor)`.
+   */
+  readonly api: EngineApi;
   /** Publishes bundles: each by hash, and its name's index. Nothing is ever removed. */
   publish(bundles: ProcessBundle[]): Promise<void>;
   /** A process's definition hash: a published name's newest, or a published hash itself. */
   resolve(process: string): Promise<string>;
-  /** Starts a published process (by name or hash). */
+  /** Starts a published process (by name or hash), by the host's actor unless `actor` is given. */
   start(
     process: string,
-    options?: { parameters?: Record<string, unknown>; runId?: string },
+    options?: {
+      parameters?: Record<string, unknown>;
+      runId?: string;
+      actor?: Actor;
+      /** Starts it paused: its first proposals wait for a debugger. */
+      paused?: boolean;
+    },
   ): Promise<HostedRun>;
   /** Takes a stopped run's lease and resumes it; `RunLockedError` while another host holds it. */
   open(run: string): Promise<HostedRun>;
@@ -114,10 +128,6 @@ export type NodeHost = {
   close(): Promise<void>;
 };
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-const toJson = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
-const HASH = /^[0-9a-f]{64}$/;
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost> {
@@ -127,26 +137,9 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
   const lock = options.lock ?? leaseRunLock(runStore, options.lease);
   const clock = options.clock ?? systemClock();
 
-  const readText = async (path: string) => {
-    if (!(await files.exists(path))) return undefined;
-    let text = "";
-    for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
-    return text + decoder.decode();
-  };
-  const writeText = (path: string, text: string) => files.write(path, [encoder.encode(text)]);
-  const indexOf = (name: string) => `/index/processes/${name}.json`;
-
-  const loader = importLoader(async (hash) => {
-    if (!HASH.test(hash)) return undefined;
-    const folder = `/bundles/${hash}`;
-    if (!(await files.exists(folder))) return undefined;
-    const out: Record<string, string> = {};
-    for await (const entry of files.list(folder, { recursive: true })) {
-      if (entry.kind !== "file") continue;
-      out[entry.path.slice(folder.length + 1)] = (await readText(entry.path)) ?? "";
-    }
-    return out;
-  });
+  // The process library: published bundles by hash, and an index by name (core/library.ts).
+  const library = filesProcessLibrary(files);
+  const loader = library.loader;
 
   const history = createHistory(runStore, {
     vcs: webrunVcs(),
@@ -280,48 +273,45 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
     return lease;
   };
 
+  const api = createEngineApi({
+    engine,
+    history,
+    library,
+    start: async (starter, request) =>
+      (
+        await self.start(request.hash, {
+          actor: starter,
+          ...(request.parameters ? { parameters: request.parameters } : {}),
+          ...(request.runId ? { runId: request.runId } : {}),
+          ...(request.paused ? { paused: true } : {}),
+        })
+      ).handle,
+  });
+
   const self: NodeHost = {
     home: runStore.rootDir,
     actor,
     engine,
     history,
     views,
+    api,
     async publish(bundles) {
-      for (const bundle of bundles) {
-        const { hash, name } = bundle.manifest;
-        const folder = `/bundles/${hash}`;
-        if (!(await files.exists(folder))) {
-          for (const [path, text] of Object.entries(bundleFiles(bundle))) {
-            await writeText(`${folder}/${path}`, text);
-          }
-        }
-        const index = JSON.parse((await readText(indexOf(name))) ?? "null") ?? {
-          name,
-          hashes: [],
-        };
-        if (index.hashes[index.hashes.length - 1] !== hash) {
-          index.hashes = [...index.hashes.filter((h: string) => h !== hash), hash];
-          await writeText(indexOf(name), toJson(index));
-        }
-      }
+      await library.publish(bundles);
     },
-    async resolve(process) {
-      if (HASH.test(process) && (await files.exists(`/bundles/${process}`))) return process;
-      const index = JSON.parse((await readText(indexOf(process))) ?? "null");
-      const hash = index?.hashes?.[index.hashes.length - 1];
-      if (!hash) throw new Error(`no published process "${process}"`);
-      return hash;
-    },
-    async start(process, { parameters, runId } = {}) {
+    resolve: (process) => library.resolve(process),
+    async start(process, { parameters, runId, actor: starter, paused } = {}) {
       const hash = await self.resolve(process);
       const id = runId ?? crypto.randomUUID();
+      // Checked before the lease file is named after it (the engine checks it again).
+      if (!isRunId(id)) throw new RunIdError(id, "is not a valid run id");
       const lease = await take(id);
       try {
         const handle = await engine.start({
           process: hash,
-          actor,
+          actor: starter ?? actor,
           runId: id,
           ...(parameters ? { parameters } : {}),
+          ...(paused ? { paused: true } : {}),
         });
         return await host(handle, lease);
       } catch (error) {
@@ -330,6 +320,7 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
       }
     },
     async open(run) {
+      if (!isRunId(run)) throw new RunIdError(run, "is not a valid run id");
       const existing = hosted.get(run);
       if (existing) return existing;
       const lease = await take(run);

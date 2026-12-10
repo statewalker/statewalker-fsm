@@ -72,7 +72,7 @@ multiplexer: `stdioTransport(input, output)` (newline-delimited JSON; stdout car
 and `webSocketTransport(socket)` (text messages; any `ws`-like socket). The host side
 `serveConnection(transport, { views, actor, api? })` connects each channel the peer opens by its
 name: `a2ui:<run>` is an A2UI profile connection to the run's state views as `actor`, `api` goes
-to the host's engine API handler (refused without one). The client side
+to the host's engine API handler (refused without one; `serveEngineApi`, below). The client side
 `connectChannels(transport).open(name)` gives a channel a `ClientStub` connects to. A refused or
 closed channel aborts its `closeSignal`; closing the transport closes every channel. A WebSocket
 server is the host's (for example `ws`'s `WebSocketServer`, calling `serveConnection` on each
@@ -414,6 +414,59 @@ display block gets a plain `text` in the data model (`/blocks/<n>/text`, `/reque
 a file block adds a Button calling the profile's client function `openFile` with its `uri`, and a
 files request a Button calling `uploadFile` with `field: "/draft/<property>"` and its limits: the
 renderer stages the files and writes their `{ upload, name, size, type }` list to that draft.
+
+## Engine API and Run control
+
+Programs that inspect or control the engine (a debugger, an operations script, a debugging
+agent's tools) use the **engine API** (`debug`); whoever *answers* a request uses the A2UI
+profile. `createEngineApi({ engine, history, library, start? })` gives operations that each take
+the actor first and check one act with the access policy; a refusal throws `AccessDeniedError`
+and goes to the host's **audit** port (`createEngine({ audit: { refused, accepted? } })`), an
+accepted act that changes a run is recorded in its history with its actor. `api.as(actor)` binds
+the actor (what a connection serves for its peer).
+
+| Operations | Act |
+|---|---|
+| `publish(bundles)` (adds by hash, never removes) | `process.publish` |
+| `processes()`, `start({ process, parameters?, runId?, paused? })` (a name's newest, or a hash) | `process.start` (`paused`: also `run.control`) |
+| `runs(query)`, `run(run)`, `history(run, { since?, limit?, instance? })`, `instances(run)`, `stateData(run)`, `files(run, instance)`, `readFile(run, instance, path, { at? })`, `watch(run)` | `run.read` |
+| `answer(run, address, write)` | `run.answer` and the addressee |
+| `control(run)`; `watch` also streams Run control | `run.debug` |
+| `pause`, `continue`, `step(run, { kind, instance?, focus? })`, `setBreakpoints(run, list)` | `run.control` |
+| `force(run, { event, instance?, facts? })`, `fireNow(run, { timer, instance? })`, `move(run, { path, instance? })`, `edit(run, { variables?, files?, instance? })`, `answer(run, address, write, { as })` | `run.change` |
+| `cancel(run, { grace? })`, `terminate(run)` | `run.cancel`, `run.terminate` |
+
+`run.restore` and `run.migrate` are checked by the operations of the debug session's alternatives
+and of migration. The **process library** behind `publish` is portable:
+`filesProcessLibrary(files)` keeps `bundles/<hash>/` and `index/processes/<name>.json` in any
+FilesApi (the Node host's is one).
+
+Over **webrun-rpc**: `serveEngineApi(port, api, actor)` serves every operation on a MessageTarget
+as `actor`, and `connectEngineApi(port)` is its client (the same operations without the actor;
+`watch` is a streaming call). The Node host has `host.api` (runs started through it take the
+host's lease), and `fsm-process run --stdio` serves it on the connection's `api` channel.
+
+**Run control** is one object per live run, shared by every debugger: `status` (`running`,
+`paused`, `stepping`), why it `stopped` (`entry`, `pause`, `step`, `breakpoint`), the `held`
+proposals and the `breakpoints`. A paused run's proposals wait at the gate (timers coming due
+too); handlers go on running. A step commits one held proposal: `into` stops at the next
+proposal anywhere; `over` lets the steps inside the states it enters run and stops at the
+instance's next proposal at the same depth or above; `out` runs until the instance left its
+innermost composite state, or ended. With `focus`, the other instances' proposals wait.
+
+**Breakpoints** (`state` entry, `event`, `spawn`, `data` key change, failed `check`) may be scoped
+by `process` name, with a `condition` in the CEL subset (`compileCel`: paths, literals, comparisons,
+`&& || !`, `in`, `size()`, `has()`) over `instance`, `process`, `state`, `path`, `event`,
+`facts`, `source`, `variables`, `child`, `key`, `value`, `check`, and a `hitCondition` (`3` or
+`>= 3`, `> 3`, `== 3`, `% 3`). An event breakpoint stops before the event commits (its proposal
+waits); the others stop right after the step, write or spawn they watch.
+
+**Debugger changes** need `run.change` and are recorded with their actor: a forced event is a
+step `source: "forced"`; fire-now commits a pending timer's firing at once, as a forced step with
+the timer's facts; a token move is a step `source: "moved"` (the states of the common prefix keep
+their visits; the others exit innermost first and the new ones enter); a data edit writes `write`
+entries for its files, then an `edit` entry with the variables it changed; answering as someone
+else records the answerer as `actor` and the debugger as `by`.
 
 ## Run in the browser
 

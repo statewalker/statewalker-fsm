@@ -8,6 +8,7 @@ export type {
   FileLimits,
   FilesProperty,
   JsonSchema,
+  ProcessBundle,
   ProcessState,
   RequestProperty,
   SurfaceComponent,
@@ -20,18 +21,26 @@ export * from "./bus.ts";
 export type * from "./context.ts";
 export * from "./engine.ts";
 export type * from "./events.ts";
-export { Gate, type GateTarget, type HeldProposal, type PendingProposal } from "./gate.ts";
+export {
+  Gate,
+  type GateInterceptor,
+  type GateTarget,
+  type HeldProposal,
+  type PendingProposal,
+} from "./gate.ts";
 export {
   CHILD_FAILED,
   type CommittedStep,
   FAILED,
   type InstanceEnd,
   type InstanceState,
+  RunChangeError,
   SpawnError,
   type StepCheck,
   type VisitRef,
 } from "./instance.ts";
 export * from "./layout.ts";
+export * from "./library.ts";
 export * from "./ports.ts";
 export * from "./run-uri.ts";
 export { Sha256 } from "./sha256.ts";

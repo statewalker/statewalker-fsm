@@ -8,7 +8,12 @@ import { ClientStub } from "@statewalker/shared-views";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
-import { buildLibrary, singleUserPolicy } from "../../src/index.ts";
+import {
+  buildLibrary,
+  connectEngineApi,
+  serveEngineApi,
+  singleUserPolicy,
+} from "../../src/index.ts";
 import {
   type Connection,
   connectChannels,
@@ -119,6 +124,30 @@ for (const [name, pair] of [
       expect(replies).toEqual([{ echo: "ping" }]);
       const refused = await connection.open("nope");
       expect(await until(() => refused.closeSignal?.aborted === true)).toBe(true);
+    });
+
+    it("serves the host's engine API on the api channel, as the connection's actor", async () => {
+      const host = await hostWithRun();
+      const [serverSide, clientSide] = await pair();
+      serveConnection(serverSide, {
+        views: host.views,
+        actor: me,
+        api: (port) => serveEngineApi(port, host.api, me),
+      });
+      const connection = connectChannels(clientSide);
+      cleanups.push(() => connection.close());
+      const api = connectEngineApi(await connection.open("api"));
+      expect((await api.processes()).map((p) => p.name)).toEqual(["Expense"]);
+      expect((await api.run("r1")).live).toBe(true);
+      const paused = await api.pause("r1");
+      expect(paused.status).toBe("paused");
+      expect((await api.continue("r1")).status).toBe("running");
+      // A run started through the API is hosted: the host holds its lease.
+      const started = await api.start({ process: "Expense", runId: "r2" });
+      expect(started.owner).toEqual(me);
+      expect(host.runs().map((r) => r.id)).toContain("r2");
+      const page = await api.history("r2");
+      expect(page.entries[0]?.type).toBe("start");
     });
 
     it("closes every channel when the transport closes", async () => {

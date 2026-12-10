@@ -5,16 +5,25 @@ import type { AgentBinding, AgentStates } from "./agent-states.ts";
 import { EventBus } from "./bus.ts";
 import type { AnswerWrite, Child, ChildEnd, SharedData } from "./context.ts";
 import type { EngineEvents } from "./events.ts";
-import { Gate, type HeldProposal } from "./gate.ts";
+import { Gate, type GateInterceptor, type HeldProposal } from "./gate.ts";
 import {
   Instance,
   type InstanceEnd,
   type InstanceState,
+  RunChangeError,
   SpawnError,
   type VisitRef,
 } from "./instance.ts";
-import { compareInstances, sharedFolder } from "./layout.ts";
-import { type Actor, type LoadedProcess, missingPorts, type Ports } from "./ports.ts";
+import { compareInstances, isRunId, RUN_INDEX, runFolder, sharedFolder } from "./layout.ts";
+import {
+  type AccessTarget,
+  type Act,
+  type Actor,
+  type AuditPort,
+  type LoadedProcess,
+  missingPorts,
+  type Ports,
+} from "./ports.ts";
 import type { DataAddress, DataOutcome, StateDataItem } from "./state-data.ts";
 import type { Timer } from "./timers.ts";
 import {
@@ -60,6 +69,8 @@ export type EngineOptions = Ports & {
   uploadCheck?: UploadCheck;
   /** The host's ceilings on uploads (100 MiB per file, 1 GiB per request by default). */
   fileCeilings?: FileCeilings;
+  /** The host's audit log: refused acts go there (accepted ones too, if it listens). */
+  audit?: AuditPort;
 };
 
 /** A write to the run's shared data refused: the file is no longer at the version written on. */
@@ -77,6 +88,16 @@ export class EngineConfigError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "EngineConfigError";
+  }
+}
+
+/** A run id a start cannot use: not a valid id, or the id of a run that exists. */
+export class RunIdError extends Error {
+  readonly run: string;
+  constructor(run: string, why: string) {
+    super(`run id ${JSON.stringify(run)} ${why}`);
+    this.name = "RunIdError";
+    this.run = run;
   }
 }
 
@@ -101,6 +122,8 @@ export type StartOptions = {
   layers?: string[];
   /** Which agent adapters run the run's agent states. */
   agents?: AgentBinding;
+  /** Starts with the gate held: the first proposals wait (a debugger starting a run paused). */
+  paused?: boolean;
 };
 
 /** The gate controls of a run, for debugging: hold, release, step and force. */
@@ -109,12 +132,33 @@ export type RunControl = {
   readonly held: HeldProposal[];
   hold(): void;
   release(): void;
-  step(): Promise<boolean>;
-  /** Commits `event` in the root instance without a trigger proposing it. */
+  /** Commits the oldest held proposal (that `which` accepts); false when there was none. */
+  step(which?: (held: HeldProposal) => boolean): Promise<boolean>;
+  /** Sets the one interceptor deciding which proposals wait (a debugger's Run control). */
+  intercept(interceptor: GateInterceptor | undefined): void;
+  /** Called when a proposal starts or stops waiting; returns an unsubscribe. */
+  onHeld(listener: () => void): () => void;
+  /** Commits `event` in an instance (the root by default) without a trigger proposing it. */
   force(
     event: string,
-    options: { actor: Actor; facts?: Record<string, unknown> },
+    options: { actor: Actor; facts?: Record<string, unknown>; instance?: string },
   ): Promise<boolean>;
+  /** Fires a pending timer of an instance now: a forced event by `actor`, held or not. */
+  fire(instance: string, timer: string, options: { actor: Actor }): Promise<boolean>;
+  /**
+   * Moves the token of a running instance to `path` (between commits): the states of the common
+   * prefix keep their visits, the others exit and enter. Recorded as a step `moved` by `actor`.
+   */
+  move(instance: string, path: string[], options: { actor: Actor }): Promise<void>;
+  /** Edits a running instance's variables and files (between commits), recorded with `actor`. */
+  edit(instance: string, changes: DataEdit, options: { actor: Actor }): Promise<void>;
+};
+
+/** A debugger's edit of an instance's data. */
+export type DataEdit = {
+  variables?: { set?: Record<string, unknown>; unset?: string[] };
+  /** Files of the instance's data: their new text, or `null` to remove one. */
+  files?: Record<string, string | null>;
 };
 
 /** One instance of a run, as a snapshot holds it. */
@@ -184,7 +228,18 @@ export type RunData = {
    * Answers an open request. Refused `not-writable` (the actor may not answer it), `gone` (no
    * such request, or its state exited), `stale` (already answered), `invalid` (does not fit).
    */
-  answer(address: DataAddress, write: AnswerWrite, actor: Actor): Promise<DataOutcome>;
+  answer(
+    address: DataAddress,
+    write: AnswerWrite,
+    actor: Actor,
+    options?: {
+      /**
+       * Who answers *as* `actor` (answering as someone else): needs `run.change`, skips the
+       * addressee check, and is recorded beside the answerer.
+       */
+      by?: Actor;
+    },
+  ): Promise<DataOutcome>;
   /** Runs an action offered on a view: `run.answer` needed; refused `disabled` once it ran. */
   run(
     address: DataAddress,
@@ -224,6 +279,13 @@ export type Engine = {
   ): Promise<StagedUpload>;
   /** Removes uploads no accepted answer named within 24 h. */
   expireUploads(): Promise<void>;
+  /** The handle of a run this engine advances; undefined once it ended, or for another run. */
+  handle(run: string): RunHandle | undefined;
+  /**
+   * Asks the access policy whether `actor` may perform `act` on `target`, and tells the host's
+   * audit: a refusal always, an acceptance when it listens.
+   */
+  allowed(actor: Actor, act: Act, target: AccessTarget, detail?: string): Promise<boolean>;
 };
 
 const encoder = new TextEncoder();
@@ -295,6 +357,31 @@ export function createEngine(options: EngineOptions): Engine {
     check: options.uploadCheck,
     ceilings: options.fileCeilings,
   });
+  const handles = new Map<string, RunHandle>();
+  const audit = options.audit;
+
+  async function report(
+    ok: boolean,
+    actor: Actor,
+    act: Act,
+    target: AccessTarget,
+    detail?: string,
+  ) {
+    const record = { actor, act, target, at: clock.now(), ...(detail ? { detail } : {}) };
+    try {
+      if (!ok) await audit?.refused(record);
+      else await audit?.accepted?.(record);
+    } catch {
+      // The audit log failing never changes the answer.
+    }
+  }
+  const refuse = (actor: Actor, act: Act, target: AccessTarget, detail?: string) =>
+    report(false, actor, act, target, detail);
+  async function allowed(actor: Actor, act: Act, target: AccessTarget, detail?: string) {
+    const ok = await policy.can(actor, act, target);
+    await report(ok, actor, act, target, detail);
+    return ok;
+  }
 
   // The one alarm: armed for the earliest timer of every live run, through the clock port.
   const timerRuns = new Set<RunTimers>();
@@ -352,6 +439,7 @@ export function createEngine(options: EngineOptions): Engine {
     variables: Record<string, unknown>;
     layers?: string[];
     agents?: AgentBinding;
+    paused?: boolean;
     /** The run's instances and shared versions to resume from; a new run starts when absent. */
     resume?: {
       snapshot: InstanceSnapshot[];
@@ -381,6 +469,7 @@ export function createEngine(options: EngineOptions): Engine {
           .catch(() => {}),
       onError: (error) => settle?.reject(error),
     });
+    if (options.paused) gate.hold();
     const members = new Map<string, Member>();
     const groups = new Map<string, Group>();
     const childCounts = new Map<string, number>();
@@ -436,6 +525,11 @@ export function createEngine(options: EngineOptions): Engine {
       };
     };
 
+    /** The actor answering as another, per request being answered (`instance/state/key`). */
+    const answeringAs = new Map<string, Actor>();
+    const answerKey = (instance: string, record: { state: string; key: string }) =>
+      `${instance}/${record.state}/${record.key}`;
+
     const handle = (member: Member): Child => ({
       instance: member.id,
       process: member.process.bundle.manifest.name,
@@ -483,15 +577,18 @@ export function createEngine(options: EngineOptions): Engine {
         onWrite: (path, content) => bus.emit("data.written", { run, instance: id, path, content }),
         spawn: (ref, call, name, parameters, childItem) =>
           spawn(member, ref, call, name, parameters, childItem),
-        onData: (change, record, actor, action) =>
-          bus.emit("state.data", {
+        onData: (change, record, actor, action) => {
+          const by = change === "answered" ? answeringAs.get(answerKey(id, record)) : undefined;
+          return bus.emit("state.data", {
             run,
             instance: id,
             change,
             record,
             ...(actor ? { actor } : {}),
             ...(action ? { action } : {}),
-          }),
+            ...(by ? { by } : {}),
+          });
+        },
         onDataRemoved: async (record) => {
           if (record.type === "request" && record.request.kind === "files") {
             await uploads.drop(run, { instance: id, state: record.state, key: record.key });
@@ -579,6 +676,7 @@ export function createEngine(options: EngineOptions): Engine {
       if (![...members.values()].some((m) => m.status === "running")) {
         live.delete(run);
         runData.delete(run);
+        handles.delete(run);
         timerRuns.delete(timers);
         reschedule();
         uploaders.delete(run);
@@ -751,16 +849,37 @@ export function createEngine(options: EngineOptions): Engine {
             ? m.instance.data.records().map((record) => ({ instance: m.id, record }))
             : [],
         ),
-      async answer(address, write, actor) {
+      async answer(address, write, actor, answerOptions = {}) {
         const member = runningMember(address.instance);
         if (!member) return gone(address);
         // Claimed at once, so the first answer called wins, whoever checks access faster.
         const claim = member.instance.data.claim(address.state, address.key, write);
         if ("refused" in claim) return claim.refused;
+        const { by } = answerOptions;
+        if (by) {
+          if (!(await allowed(by, "run.change", target, `answer as ${actor.kind}:${actor.id}`))) {
+            claim.release();
+            return notWritable(by);
+          }
+          const key = answerKey(address.instance, address);
+          answeringAs.set(key, by);
+          try {
+            return await claim.apply(actor);
+          } finally {
+            answeringAs.delete(key);
+          }
+        }
         if (!(await mayAnswer(address, actor))) {
           claim.release();
+          await refuse(
+            actor,
+            "run.answer",
+            target,
+            "not among the request's addressees, or no run.answer",
+          );
           return notWritable(actor);
         }
+        await report(true, actor, "run.answer", target);
         const record = member.instance.data.get(address.state, address.key);
         if (record?.type === "request" && record.request.kind === "files") {
           if (write.action === "decline") {
@@ -791,7 +910,7 @@ export function createEngine(options: EngineOptions): Engine {
         return member.instance.data.check(address.state, address.key, write);
       },
       async run(address, action, input, actor) {
-        if (!(await policy.can(actor, "run.answer", target))) return notWritable(actor);
+        if (!(await allowed(actor, "run.answer", target))) return notWritable(actor);
         const member = runningMember(address.instance);
         if (!member) return gone(address);
         return member.instance.data.run(address.state, address.key, action, input, actor);
@@ -946,7 +1065,25 @@ export function createEngine(options: EngineOptions): Engine {
       }
     }
 
-    return {
+    /**
+     * Runs a debugger's change of a running instance between commits. Its error is returned to
+     * the caller, not to the gate (where it would fail the whole run).
+     */
+    const change = async (instance: string, task: (member: Member) => Promise<void>) => {
+      const result = await gate.run(async () => {
+        const member = runningMember(instance);
+        if (!member) return { error: new RunChangeError(`no running instance ${instance}`) };
+        try {
+          await task(member);
+          return undefined;
+        } catch (error) {
+          return { error };
+        }
+      });
+      if (result) throw result.error;
+    };
+
+    const runHandle: RunHandle = {
       id: run,
       owner: options.owner,
       activePath: () => root.instance.activePath(),
@@ -961,11 +1098,40 @@ export function createEngine(options: EngineOptions): Engine {
         },
         hold: () => gate.hold(),
         release: () => gate.release(),
-        step: () => gate.step(),
-        force: (event, { actor, facts }) => gate.force(root.instance, event, actor, facts),
+        step: (which) => gate.step(which),
+        intercept: (interceptor) => gate.intercept(interceptor),
+        onHeld: (listener) => gate.onHeld(listener),
+        force: (event, { actor, facts, instance = "root" }) => {
+          const member = runningMember(instance);
+          if (!member) return Promise.reject(new RunChangeError(`no running instance ${instance}`));
+          return gate.force(member.instance, event, actor, facts);
+        },
+        fire(instance, timer, { actor }) {
+          const member = runningMember(instance);
+          if (!member) return Promise.reject(new RunChangeError(`no running instance ${instance}`));
+          try {
+            const proposal = member.instance.firingNow(timer, actor, clock.now());
+            return gate.commitNow(member.instance, proposal);
+          } catch (error) {
+            return Promise.reject(error);
+          }
+        },
+        move: (instance, path, { actor }) =>
+          change(instance, (member) => member.instance.move(path, actor)),
+        edit: (instance, changes, { actor }) =>
+          change(instance, async (member) => {
+            const { files } = await member.instance.edit(changes);
+            await bus.emit("data.edited", {
+              run,
+              instance,
+              actor,
+              at: clock.now(),
+              ...(files.length ? { files } : {}),
+            });
+          }),
       },
       async cancel({ actor, grace }) {
-        if (!(await policy.can(actor, "run.cancel", target))) {
+        if (!(await allowed(actor, "run.cancel", target))) {
           throw new AccessDeniedError(`${actor.kind}:${actor.id} may not cancel run ${run}`);
         }
         if (!cancelling && !root.instance.cancelled && root.status === "running") {
@@ -976,28 +1142,56 @@ export function createEngine(options: EngineOptions): Engine {
         return finished;
       },
       async terminate({ actor }) {
-        if (!(await policy.can(actor, "run.terminate", target))) {
+        if (!(await allowed(actor, "run.terminate", target))) {
           throw new AccessDeniedError(`${actor.kind}:${actor.id} may not terminate run ${run}`);
         }
         await terminateRun(actor, "requested");
         return finished;
       },
     };
+    if (live.has(run)) handles.set(run, runHandle);
+    return runHandle;
   }
 
+  /** Run ids a start is using and has not launched yet: two starts never share one. */
+  const starting = new Set<string>();
+
   async function start(start: StartOptions): Promise<RunHandle> {
+    const run = start.runId ?? crypto.randomUUID();
+    if (!isRunId(run)) throw new RunIdError(run, "is not a valid run id");
+    // Reserved before the first await, so a parallel start of the same id is refused.
+    if (live.has(run) || starting.has(run))
+      throw new RunIdError(run, "is taken by an existing run");
+    starting.add(run);
+    try {
+      return await startReserved(run, start);
+    } finally {
+      starting.delete(run);
+    }
+  }
+
+  async function startReserved(run: string, start: StartOptions): Promise<RunHandle> {
     const process = await loader.load(start.process);
     const name = process.bundle.manifest.name;
-    if (!(await policy.can(start.actor, "process.start", { process: name }))) {
+    if (!(await allowed(start.actor, "process.start", { process: name }))) {
       throw new AccessDeniedError(`${start.actor.kind}:${start.actor.id} may not start ${name}`);
     }
+    // A run is never started over another: its repository and history would be overwritten.
+    if (
+      live.has(run) ||
+      (await runStore.files.exists(runFolder(run))) ||
+      (await runStore.files.exists(`${RUN_INDEX}/${run}.json`))
+    ) {
+      throw new RunIdError(run, "is taken by an existing run");
+    }
     return launch({
-      run: start.runId ?? crypto.randomUUID(),
+      run,
       owner: start.actor,
       hash: start.process,
       variables: structuredClone(start.parameters ?? {}),
       layers: start.layers,
       ...(start.agents ? { agents: start.agents } : {}),
+      ...(start.paused ? { paused: true } : {}),
     });
   }
 
@@ -1035,6 +1229,8 @@ export function createEngine(options: EngineOptions): Engine {
       return uploader(upload, content, actor);
     },
     expireUploads: () => uploads.expire(),
+    handle: (run) => handles.get(run),
+    allowed,
   };
   for (const extension of options.extensions ?? []) extension(engine);
   return engine;
