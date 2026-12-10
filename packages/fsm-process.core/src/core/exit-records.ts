@@ -24,6 +24,7 @@
 export const MAX_CLEANUP_ATTEMPTS = 3;
 
 import { BUILT_IN_CLEANUPS } from "../definitions/index.ts";
+import type { Actor } from "./ports.ts";
 
 export { BUILT_IN_CLEANUPS };
 
@@ -166,4 +167,85 @@ export function readCleanups(value: unknown): CleanupRecord[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) throw new Error("cleanup records are not a list");
   return value.map(readCleanup);
+}
+
+// A transition record: a commit in progress, stored before its first exit when an exit has work
+// (an exit handler, or cleanups to run), so a run stopped in the middle of an exit finishes it on
+// reload before anything else. `ops` are the exits and entries the event makes, in order; `done`
+// counts the exits done (the active path is `from` without as many states, from the leaf up). An
+// unwinding (a cancel the chart does not handle, a terminate) exits every active state and has
+// `end`, how the instance ends after it (`cancelled` or `terminated`); a commit has no `end`.
+//
+//   { "event": "done", "source": "trigger", "from": ["P", "Outer", "Work"],
+//     "ops": [{ "op": "exit", "state": "Work" }, { "op": "exit", "state": "Outer" },
+//             { "op": "enter", "state": "After" }], "done": 1 }
+//
+// The snapshot holds it as `transition`; a history `transition` entry carries it, whole, when the
+// commit begins and after each exit; the step (or the end) that finishes it clears it.
+
+/** How a commit's step was proposed (as the step entry records it). */
+export type TransitionSource = "start" | "trigger" | "check" | "forced" | "timer" | "moved";
+
+export type TransitionOp = { op: "exit" | "enter"; state: string };
+
+export type TransitionRecord = {
+  event: string;
+  source: TransitionSource;
+  facts?: Record<string, unknown>;
+  actor?: Actor;
+  /** The active path before the transition. */
+  from: string[];
+  ops: TransitionOp[];
+  /** The exits done so far. */
+  done: number;
+  /** An unwinding's end: how the instance ends once every active state exited. */
+  end?: "cancelled" | "terminated";
+};
+
+const SOURCES: TransitionSource[] = ["start", "trigger", "check", "forced", "timer", "moved"];
+const ENDS = ["cancelled", "terminated"];
+
+/** A copy of a transition record, with only its own fields, in their order. */
+export function copyTransition(t: TransitionRecord): TransitionRecord {
+  return {
+    event: t.event,
+    source: t.source,
+    ...(t.facts ? { facts: structuredClone(t.facts) } : {}),
+    ...(t.actor ? { actor: structuredClone(t.actor) } : {}),
+    from: [...t.from],
+    ops: t.ops.map((o) => ({ op: o.op, state: o.state })),
+    done: t.done,
+    ...(t.end ? { end: t.end } : {}),
+  };
+}
+
+/** The exits of a transition, in order. */
+export const exitsOf = (t: TransitionRecord): string[] =>
+  t.ops.filter((o) => o.op === "exit").map((o) => o.state);
+
+/** The active path while a transition is under way: `from` without the states exited so far. */
+export const pathOf = (t: TransitionRecord): string[] =>
+  t.from.slice(0, Math.max(0, t.from.length - t.done));
+
+/** A transition record read from a snapshot or an entry, checked; a malformed one is an error. */
+export function readTransition(value: unknown): TransitionRecord {
+  const t = value as Partial<TransitionRecord>;
+  const strings = (a: unknown) => Array.isArray(a) && a.every((x) => typeof x === "string");
+  if (
+    typeof t?.event !== "string" ||
+    !SOURCES.includes(t.source as TransitionSource) ||
+    (t.facts !== undefined && !isPlainObject(t.facts)) ||
+    (t.actor !== undefined && !isPlainObject(t.actor)) ||
+    !strings(t.from) ||
+    !Array.isArray(t.ops) ||
+    !t.ops.every((o) => (o?.op === "exit" || o?.op === "enter") && typeof o.state === "string") ||
+    typeof t.done !== "number" ||
+    !Number.isInteger(t.done) ||
+    t.done < 0 ||
+    t.done > exitsOf(t as TransitionRecord).length ||
+    (t.end !== undefined && !ENDS.includes(t.end))
+  ) {
+    throw new Error(`not a transition record: ${JSON.stringify(value)}`);
+  }
+  return copyTransition(t as TransitionRecord);
 }

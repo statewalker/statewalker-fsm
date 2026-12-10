@@ -224,7 +224,7 @@ export type RunHandle = {
    * default), it is terminated. Resolves when the run ends.
    */
   cancel(options: { actor: Actor; grace?: number }): Promise<InstanceEnd>;
-  /** Terminates the run (`run.terminate`): every instance ends at once, without exits. */
+  /** Terminates the run (`run.terminate`): every instance unwinds (its exits run, leaf first) and ends `terminated`. */
   terminate(options: { actor: Actor }): Promise<InstanceEnd>;
   /**
    * Tells an instance (the root by default) of writes made outside the engine, as data keys
@@ -659,6 +659,7 @@ export function createEngine(options: EngineOptions): Engine {
           bus.emit("agent.call", { run, instance: id, state, visit, record }),
         onOutputs: (baseline) => bus.emit("outputs.read", { run, instance: id, ...baseline }),
         onCleanup: (record) => bus.emit("cleanup", { run, instance: id, record }),
+        onTransition: (transition) => bus.emit("transition", { run, instance: id, transition }),
         onVisitEnd: (ref) => {
           const group = groups.get(groupKey(id, ref));
           if (!group) return;
@@ -886,7 +887,11 @@ export function createEngine(options: EngineOptions): Engine {
         reason,
         at: clock.now(),
       });
-      for (const m of treeOf(root)) await m.instance.terminate();
+      // Every instance's unwinding is stored before any runs: a run stopped in the middle goes
+      // on with the terminate of every instance on resume.
+      const tree = treeOf(root);
+      for (const m of tree) await m.instance.beginTerminate();
+      for (const m of tree) await m.instance.terminate();
     }
 
     const snapshot = (): InstanceSnapshot[] =>

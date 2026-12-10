@@ -2,7 +2,7 @@
 // history writer) has handled it before the run moves on.
 import type { AgentBinding, AgentCallRecord } from "./agent-states.ts";
 import type { StateDataRecord } from "./context.ts";
-import type { CleanupRecord } from "./exit-records.ts";
+import type { CleanupRecord, TransitionRecord } from "./exit-records.ts";
 import type { OutputsBaseline } from "./outputs.ts";
 import type { Actor } from "./ports.ts";
 
@@ -81,7 +81,7 @@ export type EngineEvents = {
     handled: boolean;
   };
   /**
-   * A run is terminated: every instance ends at once, without exits. `reason`: an actor asked,
+   * A run is terminated: every instance unwinds (its exits run) and ends. `reason`: an actor asked,
    * or a cancel's grace period passed.
    */
   "run.terminated": { run: string; actor?: Actor; reason: "requested" | "grace"; at: number };
@@ -142,6 +142,13 @@ export type EngineEvents = {
    * Its state's exit runs it (statewalker-root#695).
    */
   cleanup: { run: string; instance: string; record: CleanupRecord };
+  /**
+   * A transition with exits began (stored before its first exit), or one of its exits is done
+   * (statewalker-root#695): `transition` is whole. A cancel the chart does not handle and a
+   * terminate unwind every active state the same way. The step (or the end) that finishes it
+   * comes after.
+   */
+  transition: { run: string; instance: string; transition: TransitionRecord };
   /** A line a state handler or trigger logged. */
   log: {
     run: string;

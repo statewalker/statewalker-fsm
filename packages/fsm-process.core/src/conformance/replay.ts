@@ -67,7 +67,7 @@ export function replayEverything(): Replay {
     },
     failures,
     attach(engine, options) {
-      engine.bus.on("step", async ({ run }) => {
+      const check = async ({ run }: { run: string }) => {
         if (failures.length) return;
         try {
           await checkReload(run, options);
@@ -75,7 +75,11 @@ export function replayEverything(): Replay {
         } catch (error) {
           failures.push(error instanceof Error ? error : new Error(String(error)));
         }
-      });
+      };
+      engine.bus.on("step", check);
+      // The checkpoints in the middle of an exit (statewalker-root#695): a reload finishes the
+      // stored transition first.
+      engine.bus.on("transition", check);
     },
     verify() {
       if (failures.length) throw failures[0];

@@ -432,7 +432,8 @@ export default class extends WorkerEntrypoint {
       onExit: (k, c, p) => fire("onExit", k, c, p),
       now: () => d.now + (Date.now() - started),
     };
-    // An exit's context: no spawn, ask, action or onExit.
+    // An exit's context: no spawn, ask, action or onExit. Its time is the engine's at the call
+    // (an exit runs once and short; the engine's clock is what a reload sees too).
     const exitCtx = {
       state: ctx.state,
       visit: ctx.visit,
@@ -441,7 +442,7 @@ export default class extends WorkerEntrypoint {
       files: ctx.files,
       shared: ctx.shared,
       log: ctx.log,
-      now: ctx.now,
+      now: () => d.now,
     };
     try {
       if (kind === "exit") {

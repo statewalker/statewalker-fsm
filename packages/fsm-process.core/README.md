@@ -40,7 +40,8 @@ handlers and triggers again. The replay-everything mode checks it. After every c
 engine that `setup` creates, it copies the run store, reloads the run there twice with new engines
 and a later clock (each reload re-runs every active handler and evaluates every trigger again), and
 fails when the two rests differ: what the engine holds for each instance, and every data and shared
-file. The run under test continues undisturbed.
+file. The checkpoints in the middle of an exit (a stored transition) are checked too: a reload
+finishes the transition first. The run under test continues undisturbed.
 
 ```ts
 import { runScenario, scenarios } from "@statewalker/fsm-process.core/conformance";
@@ -159,7 +160,7 @@ stored bytes on their own and are not read.
 | Data keys | `definitions/data-keys.ts`, `definitions/trigger-api.ts` | what a trigger watches and reads (`var:`, `file:/`, `shared:/`, `form:`, `child:`, `state:`, `clock`, folder and kind patterns) and the one matching rule: `parseKey`, `kindOf`, `dataKey`, `folderPattern`, `isDataKey`, `isWatch`, `affects`, `covers`, `listCovered`, `KEY_RULES` |
 | Trigger declarations and the trigger helpers module | `definitions/trigger-api.ts` | `observe`, `subscribe`, `watchFolder`, `isTriggerDecl`, `evaluateTrigger`; `@statewalker/fsm-process.core/triggers` as the bundler serves it: `TRIGGERS_MODULE`, `triggersModuleSource`, `triggerRuntimeSource` |
 | Trigger records | `core/trigger-records.ts` | an instance snapshot's and a history entry's `triggers`: `newRecord`, `copyRecord`, `storedRecords`, `readRecords`, `recordsKey` |
-| Exit records (cleanups and transitions) | `core/exit-records.ts` | an instance snapshot's `cleanups` and a history `cleanup` entry's record: `newCleanup`, `copyCleanup`, `putCleanup`, `pendingCleanups`, `storedCleanups`, `readCleanup`, `readCleanups` |
+| Exit records (cleanups and transitions) | `core/exit-records.ts` | an instance snapshot's `cleanups` and a history `cleanup` entry's record: `newCleanup`, `copyCleanup`, `putCleanup`, `pendingCleanups`, `storedCleanups`, `readCleanup`, `readCleanups`; its `transition` and a history `transition` entry's record: `copyTransition`, `readTransition`, `exitsOf`, `pathOf` |
 | Built-in cleanup kinds | `definitions/cleanup-kinds.ts` | `BUILT_IN_CLEANUPS` (`removeFolder`, `removeFile`), `BUILT_IN_CLEANUP_KINDS` |
 | Run records | `history/run-files.ts` | `run.json`, `snapshot.json`, run index entries: `readRunRecord`/`writeRunRecord`, `decodeRunRecord`, `decodeSnapshot`/`readSnapshot`/`writeSnapshot`, `readIndexEntry`/`writeIndexEntry`/`listIndexedRuns`, `indexEntryOf`, `isHistoryPath` |
 | Run checkpoint | `history/checkpoint.ts` | the working `run.json` and `snapshot.json`s of a run folder, the run at its last leaf entry: `writeCheckpoint` (snapshots, then `run.json`), `readCheckpoint` (a torn one is ignored), `uncommitted` (what the next run commit takes, rebuilt from the folder) |
@@ -366,8 +367,20 @@ Recording the same key again replaces the cleanup, so a handler that runs again 
 Exit handlers and cleanup kinds must be idempotent: a run reloaded in the middle of one runs it
 again.
 
+**A transition in two phases.** A commit whose exits have work (an exit handler, or cleanups to
+run) stores its **transition** before its first exit: `{ event, source, facts?, actor?, from, ops,
+done }`, its exits and entries (`ops`, worked out on a scratch machine of the chart) and the exits
+done so far. Each exit moves it on. The snapshot holds it as `transition`, and its `machine.path`
+is then the path between the exits; a history `transition` entry carries it, whole, with a working
+checkpoint, before the first exit and after each one, and the step clears it. A run reloaded in
+the middle finishes the stored transition first: the machine is restored where it began and the
+event dispatched again, the states already exited having no visit, so only the exit work not done
+yet runs; then the step is recorded as it would have been. A commit without exit work stores
+nothing: a run stopped before its step proposes it again. An unhandled cancel and a terminate
+**unwind** the same way, every active state, leaf first (`end`: `cancelled` or `terminated`).
+
 **Event bus.** `engine.bus` (typed `EngineEvents`: `instance.started`, `step`, `data.written`,
-`instance.ended`, `run.committed`, `proposal.dropped`, `log`, `state.data`, `state.data.removed`, `instance.cancel`, `run.terminated`, `cleanup`) is the only extension point besides layers. `emit` awaits every
+`instance.ended`, `run.committed`, `proposal.dropped`, `log`, `state.data`, `state.data.removed`, `instance.cancel`, `run.terminated`, `cleanup`, `transition`) is the only extension point besides layers. `emit` awaits every
 listener, so the history is written before the run moves on.
 
 **Timers** are observations of the clock: a timer `{ id, armingState, fireAt, event }` is the
@@ -394,9 +407,14 @@ instance's children are cancelled first, then its open requests are withdrawn (t
 with `RequestWithdrawnError`), its timers dropped, and its active states exit innermost first
 (their exits run). Cancelled instances end `cancelled` (unless they fail). A cancel not finished within
 `grace` (the host's `cancelGrace`, 60 s by default; a `cancel` timer of the root) becomes a
-terminate. `run.terminate({ actor })` (`run.terminate`) ends every instance at once, without exits:
-exits do not run, the run ends `terminated`. A spawning state's exit cancels its
-unfinished children (waiting ones end `cancelled` without starting). Code of a visit that has
+terminate. `run.terminate({ actor })` (`run.terminate`) stops every instance's commits at once and
+unwinds it like a `finally`: every active state exits, leaf first, running its exit handler and
+cleanups, and the run ends `terminated`. Every instance's unwinding is stored before any runs, so a
+terminate stopped in the middle goes on after a reload. Terminate does not wait for a commit under
+way: its remaining exits find their visits gone. A spawning state's exit cancels its unfinished
+children (waiting ones end `cancelled` without starting); a child running when its parent's exit
+cancelled it unwinds on its own, its unwinding stored in its own record, and a run reloaded before
+the child unwound cancels it again (its spawning visit has ended). Code of a visit that has
 exited (but for its exit handler and cleanups) writes nothing more: `files` and `shared` writes reject. A resumed
 run goes on with a cancel it had not finished.
 

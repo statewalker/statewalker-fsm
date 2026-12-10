@@ -43,10 +43,14 @@ export {
   copyCleanup,
   keptCleanups,
   MAX_CLEANUP_ATTEMPTS,
+  copyTransition,
+  pathOf,
   putCleanup,
   readCleanup,
   readCleanups,
+  readTransition,
   storedCleanups,
+  type TransitionRecord,
 } from "./exit-records.ts";
 export {
   Gate,

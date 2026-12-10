@@ -1,5 +1,5 @@
 // Ending runs: Cancel (graceful: the chart may handle `cancel`, otherwise children first, then the
-// active states exit innermost first), Terminate (at once, no exits), the grace period, and a
+// active states exit innermost first), Terminate (unwinds, its exits run), the grace period, and a
 // spawning state's exit cancelling its unfinished children.
 import { describe, expect, it } from "vitest";
 import {
@@ -157,7 +157,7 @@ describe("cancel", () => {
 });
 
 describe("terminate", () => {
-  it("ends every instance at once, without exits", async () => {
+  it("unwinds every instance like a finally: exits run innermost first, then it ends", async () => {
     const { engine, hash, clock } = await engineFor(workLibrary());
     const logs = logsOf(engine);
     const run = await engine.start({ process: hash, actor: user });
@@ -167,7 +167,7 @@ describe("terminate", () => {
       event: "terminate",
     });
     await new Promise((r) => setTimeout(r, 5));
-    expect(logs.filter((l) => l.startsWith("exit"))).toEqual([]);
+    expect(logs.filter((l) => l.startsWith("exit"))).toEqual(["exit Work", "exit Outer"]);
     expect(run.snapshot()[0]).toMatchObject({ status: "terminated", machine: { path: [] } });
     expect(clock.alarm).toBeUndefined();
   });
