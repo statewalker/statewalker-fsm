@@ -40,6 +40,19 @@ describe("mountedRunStore", () => {
     expect(appended).toEqual(["/runs/r1/log/a.jsonl"]);
   });
 
+  it("forwards the rest of the base's FilesApi (what webrun-vcs uses) for unmounted paths", async () => {
+    const own = new MemFilesApi();
+    const store = mountedRunStore(filesRunStore(own), { "/index/runs": new MemFilesApi() });
+    const files = store.files as unknown as MemFilesApi;
+    await files.mkdir("/runs/r1/.git");
+    expect((await files.stats("/runs/r1/.git"))?.kind).toBe("directory");
+    await files.write("/runs/r1/a", text("a"));
+    expect(await files.move("/runs/r1/a", "/runs/r1/b")).toBe(true);
+    expect(await files.copy("/runs/r1/b", "/runs/r1/c")).toBe(true);
+    expect(await read(own, "/runs/r1/c")).toBe("a");
+    expect(await own.exists("/runs/r1/a")).toBe(false);
+  });
+
   for (const test of runStoreSuite.tests) {
     it(`passes the run store suite: ${test.name}`, () =>
       test.run({

@@ -10,13 +10,16 @@ import {
   runStoreSuite,
   scenarios,
 } from "../../src/conformance/index.ts";
-import type { RunStore } from "../../src/core/index.ts";
+import { type RunStore, singleUserPolicy } from "../../src/core/index.ts";
 import type { Bundler } from "../../src/definitions/index.ts";
 import {
   type AlarmClock,
   alarmClock,
   type DurableObjectStateLike,
   durableObjectRunLock,
+  type HibernatableWebSocketLike,
+  RunDirectory,
+  RunObject,
   SQL_LAYOUT_VERSION,
   sqlRunStore,
   type WorkerLoaderLike,
@@ -26,6 +29,8 @@ import { type FullFiles, filesContract } from "../durable-object/files-contract.
 
 type Env = {
   HARNESS: DurableObjectNamespaceLike;
+  RUN: DurableObjectNamespaceLike;
+  DIRECTORY: DurableObjectNamespaceLike;
   LOADER: WorkerLoaderLike;
   BUNDLER: { fetch(url: string, init: RequestInit): Promise<Response> };
 };
@@ -107,7 +112,19 @@ export class PortHarness {
     switch (suite) {
       case "clock": {
         this.clock = alarmClock(this.state.storage);
-        return find(clockSuite).run({ clock: this.clock, advance: (ms) => wait(ms + 20) });
+        const storage = this.state.storage;
+        // Time passes; then an alarm already due is given up to 5 s to be delivered (the runtime
+        // delivers storage alarms late under load), and to its handlers.
+        const advance = async (ms: number) => {
+          await wait(ms + 5);
+          for (let i = 0; i < 250; i++) {
+            const at = await storage.getAlarm();
+            if (at === null || at > Date.now()) break;
+            await wait(20);
+          }
+          await wait(5);
+        };
+        return find(clockSuite).run({ clock: this.clock, advance });
       }
       case "run lock":
         return find(runLockSuite).run({ lock: () => durableObjectRunLock(this.state), wait });
@@ -223,10 +240,92 @@ async function sqlStoreTest(state: DurableObjectStateLike, name: string): Promis
   }
 }
 
+const me = { kind: "person" as const, id: "me" };
+
+/** The host's run directory: one object. */
+export class FsmDirectory {
+  readonly directory: RunDirectory;
+  constructor(ctx: DurableObjectStateLike) {
+    this.directory = new RunDirectory(ctx);
+  }
+  fetch(request: Request) {
+    return this.directory.fetch(request);
+  }
+}
+
+/** A run's object: the test host's class, forwarding to RunObject. */
+export class FsmRun {
+  readonly run: RunObject;
+  constructor(ctx: DurableObjectStateLike, env: Env) {
+    this.run = new RunObject(ctx, {
+      policy: singleUserPolicy(me),
+      loader: env.LOADER,
+      directory: env.DIRECTORY.get(env.DIRECTORY.idFromName("directory")),
+      actorOf: (request) => {
+        const id = request.headers.get("x-actor") ?? "me";
+        return { kind: "person", id };
+      },
+      api(channel, actor) {
+        channel.addEventListener("message", (event) => {
+          channel.postMessage({ echo: event.data, actor: actor.id });
+        });
+      },
+    });
+  }
+  fetch(request: Request) {
+    return this.run.fetch(request);
+  }
+  alarm() {
+    return this.run.alarm();
+  }
+  webSocketMessage(ws: HibernatableWebSocketLike, message: string | ArrayBuffer) {
+    return this.run.webSocketMessage(ws, message);
+  }
+  webSocketClose(ws: HibernatableWebSocketLike) {
+    return this.run.webSocketClose(ws);
+  }
+  webSocketError(ws: HibernatableWebSocketLike) {
+    return this.run.webSocketClose(ws);
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const body = await request.text();
+    if (url.pathname.startsWith("/bare-directory/")) {
+      // The directory object called with its own paths, no host prefix.
+      const stub = env.DIRECTORY.get(env.DIRECTORY.idFromName("directory"));
+      const path = url.pathname.slice("/bare-directory".length);
+      return stub.fetch(
+        new Request(`https://directory${path}`, {
+          method: request.method,
+          body,
+          headers: request.headers,
+        }),
+      );
+    }
+    if (url.pathname.startsWith("/directory/")) {
+      const stub = env.DIRECTORY.get(env.DIRECTORY.idFromName("directory"));
+      return stub.fetch(
+        new Request(request.url, {
+          method: request.method,
+          headers: request.headers,
+          ...(request.method === "GET" ? {} : { body }),
+        }),
+      );
+    }
+    const runPath = url.pathname.match(/^\/runs\/([^/]+)\/[^/]+$/);
+    if (runPath) {
+      const stub = env.RUN.get(env.RUN.idFromName(decodeURIComponent(runPath[1])));
+      return stub.fetch(
+        new Request(request.url, {
+          method: request.method,
+          headers: request.headers,
+          ...(request.method === "GET" ? {} : { body }),
+        }),
+      );
+    }
     if (url.pathname === "/port" || url.pathname === "/scenario") {
       const { test } = JSON.parse(body) as { test: string };
       const stub = env.HARNESS.get(env.HARNESS.idFromName(test));
