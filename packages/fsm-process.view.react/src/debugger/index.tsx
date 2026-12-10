@@ -126,6 +126,7 @@ function OwnMirror({ client, panel }: { client: ClientStub; panel: Panel }) {
 function PanelRegion({ mirror, panel }: { mirror: SurfaceMirror; panel: Panel }) {
   return (
     <section className="fsm-debugger-region" aria-label={PANEL_TITLES[panel]} data-panel={panel}>
+      {panel === "toolbar" ? null : <h3 className="fsm-panel-title">{PANEL_TITLES[panel]}</h3>}
       <ViewsSurface mirror={mirror} surfaceId={panel} />
     </section>
   );

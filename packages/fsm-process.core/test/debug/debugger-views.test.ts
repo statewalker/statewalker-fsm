@@ -245,6 +245,10 @@ describe("debugger surfaces", () => {
     await c.act("toolbar", "step", { kind: "into" });
     await until(() => c.model("toolbar").context.cursor === steps[1].stamp, "a step forward");
     expect(await c.act("toolbar", "pause")).toMatchObject({ accepted: false });
+    // an ended instance picks its process's own state
+    await c.act("history", "seek", { stamp: null });
+    expect((await c.act("tree", "pick", { instance: "root" })).accepted).toBe(true);
+    await until(() => c.model("data").context.picked?.state === "Steps", "the ended root picked");
     expect(
       await c.act("breakpoints", "set", { breakpoints: [{ kind: "state", state: "A" }] }),
     ).toMatchObject({ accepted: false });
