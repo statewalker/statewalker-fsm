@@ -801,6 +801,18 @@ A2UI profile (after `run.debug`): its own hub with a `session` surface (fields `
 `restart`) and a `control` surface (`control`, actions `pause`, `continue`, `step`), each act
 checked by the engine API as the connection's actor. Closing the connection detaches the session.
 
+**The debugger's surfaces** (statewalker-root#668): `createDebuggerViews(api).connect(target, actor,
+port)` serves the debugger app's panels, one surface per panel, each projecting one engine object
+through its custom component; the contract (panels, components, fields, actions and their inputs)
+is `debug/debugger-contract.ts`, imported by the engine and the renderers alike. The target is a
+run (attaching a Debug session, or joining one by `session`: the connections of one session show
+its cursor, picked state and watches alike) or a process definition (its chart, and Start, paused
+or not). Every panel carries `context` (mode, run, session, cursor, picked state), so a panel
+placed alone follows the picked state. At the live edge the toolbar's commands drive Run control;
+behind it, and in a finished run, they move the cursor (`debug/cursor-commands.ts`) and fire
+nothing; Run control's acts on a finished run are refused. Over a Worker:
+`serveDebugger`/`connectDebugger`.
+
 **Debugger changes** need `run.change` and are recorded with their actor: a forced event is a
 step `source: "forced"`; fire-now commits a pending timer's firing at once, as a forced step with
 the timer's facts; a token move is a step `source: "moved"` (the states of the common prefix keep
