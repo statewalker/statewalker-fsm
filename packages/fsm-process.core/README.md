@@ -13,7 +13,7 @@ restore at any stamp and resume, sub-processes and shared data, and asking peopl
 
 | Entry | Holds | Runs on |
 |---|---|---|
-| `@statewalker/fsm-process.core` | the portable engine and its portable adapters | every runtime, no `node:` imports |
+| `@statewalker/fsm-process.core` | the portable engine, its portable adapters and the browser's (OPFS run store, MessagePort views) | every runtime, no `node:` imports |
 | `@statewalker/fsm-process.core/node` | `nodeBundler()` (native esbuild), `readLibrary(dir)` | Node |
 | `@statewalker/fsm-process.core/conformance` | `scenarios` (engine scenarios) and one port suite per port | every runtime; no test framework |
 
@@ -255,6 +255,52 @@ agents write the answer whole there; people fill the drafts and press Submit or 
 `submit` and `decline` actions). Every answer goes through `engine.data(run)`. A subscriber needs
 `run.read` to see the run's surfaces; one that may not answer a request sees its inputs read-only.
 A state's `surfaces/<State>.json` replaces the generated form, bound to the same paths.
+
+## Run in the browser
+
+The engine runs in a page **Worker** (not a Service or Shared Worker), for local single-user use.
+The browser needs no entry of its own:
+
+```ts
+// engine.worker.ts
+import {
+  createEngine, createHistory, createStateViews, importLoader, opfsRunStore, requestSurfaces,
+  serveViews, singleUserPolicy, systemClock, webrunVcs,
+} from "@statewalker/fsm-process.core";
+
+const me = { kind: "person", id: "me" } as const;
+const runStore = await opfsRunStore(); // the origin's OPFS root, or { root: aDirectoryHandle }
+const history = createHistory(runStore, { vcs: webrunVcs() });
+const views = createStateViews({ surfaces: requestSurfaces });
+const engine = createEngine({
+  runStore,
+  clock: systemClock(), // timers fire while the page lives; overdue ones on the next load
+  loader: importLoader(async (hash) => bundles.get(hash)),
+  policy: singleUserPolicy(me),
+  extensions: [history.extension, views.extension],
+});
+serveViews(self, views, me);
+
+// the page
+import { ClientStub } from "@statewalker/shared-views";
+import { connectViews } from "@statewalker/fsm-process.core";
+const worker = new Worker(new URL("./engine.worker.ts", import.meta.url), { type: "module" });
+const client = new ClientStub("page").connect(connectViews(worker, runId));
+```
+
+- **`opfsRunStore`** (`@statewalker/webrun-files-browser`): in a Worker, log appends go through a
+  sync access handle kept open while they continue (under 1 ms each), flushed after each. Outside
+  a Worker they go through `createWritable`. A torn last line is cut back when a file is next
+  appended to. Reads return one whole version of a file, even when a rewrite commits during the
+  read (statewalker/webrun-files#70).
+- **`systemClock()`**: `Date.now()` and one `setTimeout` alarm. An alarm already due fires on the
+  next tick.
+- **Tests:** `pnpm test:browser` runs every engine scenario in headless Chromium (Vitest browser
+  mode, Playwright): in the page on an in-memory store, and in a Worker on OPFS. The scale
+  scenarios run at a tenth of their size there (`ScenarioHost.scale`). It also runs the port
+  suites of the browser adapters and an end-to-end page-Worker run. CI runs it on pull requests
+  touching the engine (`.github/workflows/engine-browser.yml`). Locally it needs Playwright's
+  Chromium (`pnpm exec playwright install chromium`).
 
 ## @statewalker/shared-views from source
 
