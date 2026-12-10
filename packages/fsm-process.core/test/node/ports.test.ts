@@ -184,6 +184,19 @@ describe("leaseRunLock on disk", () => {
     await next?.release();
   });
 
+  it("releasing a lease past its expiry leaves the file for a takeover, never racing one", async () => {
+    const dir = await tempDir();
+    const lease = await leaseRunLock(nodeRunStore(dir), { ttl }).acquire("r1");
+    const until = Date.now() + ttl * 1.2;
+    while (Date.now() < until) {}
+    await lease?.release();
+    // Expired, it locks nobody out: the next acquire takes it over through a tombstone.
+    expect(await readdir(join(dir, "locks"))).toEqual(["r1.lease"]);
+    const next = await leaseRunLock(nodeRunStore(dir), { ttl }).acquire("r1");
+    expect(next?.held).toBe(true);
+    await next?.release();
+  });
+
   it("releasing a lost lease leaves another host's lease alone", async () => {
     const dir = await tempDir();
     const lease = await leaseRunLock(nodeRunStore(dir), { ttl }).acquire("r1");

@@ -106,6 +106,8 @@ export async function readLease(
 export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions = {}): RunLock {
   const ttl = options.ttl ?? DEFAULT_TTL;
   const margin = ttl / 4;
+  /** How far before its expiry a released lease is still removed (see `release`). */
+  const releaseGuard = Math.min(margin, ttl / 20);
   const holder = randomUUID();
   const folder = leaseFolder(store);
   const fileOf = (run: string) => {
@@ -273,7 +275,11 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
           if (
             found.kind === "lease" &&
             found.lease.holder === holder &&
-            found.lease.acquiredAt === current.acquiredAt
+            found.lease.acquiredAt === current.acquiredAt &&
+            // Only before it expires, by more than the unlink takes: from its expiry on, another
+            // host may be taking it over, and an unlink could remove that host's new lease.
+            // Expired, it locks nobody out: the next acquire takes it over.
+            Date.now() < found.lease.expiresAt - releaseGuard
           ) {
             await unlink(path).catch(() => {});
           }
