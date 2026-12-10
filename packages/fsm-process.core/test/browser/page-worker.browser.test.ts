@@ -3,7 +3,7 @@
 import { ClientStub } from "@statewalker/shared-views";
 import { expect, it } from "vitest";
 import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
-import { connectViews } from "../../src/index.ts";
+import { connectViews, webLocksRunLock } from "../../src/index.ts";
 
 function next<T>(worker: Worker, pick: (data: Record<string, unknown>) => T | undefined) {
   return new Promise<T>((resolve, reject) => {
@@ -32,9 +32,13 @@ it("the engine in a page Worker runs a process whose requests the page answers o
   const worker = new Worker(new URL("./engine-worker.ts", import.meta.url), { type: "module" });
   try {
     const started = next(worker, (d) => d.run as string | undefined);
+    const locked = next(worker, (d) => d.locked as boolean | undefined);
     const ended = next(worker, (d) => d.ended as { run: string; status: string } | undefined);
     worker.postMessage({ start: expenseLibrary(), dir: "page-worker" });
     const run = await started;
+    expect(await locked, "the run's Web Lock is held while the Worker advances it").toBe(true);
+    const lock = webLocksRunLock();
+    expect(await lock.acquire(run), "the page cannot take the run").toBeUndefined();
 
     const client = new ClientStub("page").connect(connectViews(worker, run));
     const details = await surface(client, "details");
@@ -51,6 +55,9 @@ it("the engine in a page Worker runs a process whose requests the page answers o
     expect(second.accepted).toBe(true);
 
     expect(await ended).toEqual({ run, status: "completed" });
+    const free = await lock.acquire(run);
+    expect(free?.held, "the lock is released when the run ends").toBe(true);
+    await free?.release();
     client.close();
   } finally {
     worker.terminate();

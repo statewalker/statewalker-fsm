@@ -16,6 +16,7 @@ import {
   serveViews,
   singleUserPolicy,
   systemClock,
+  webLocksRunLock,
   webrunVcs,
 } from "../../src/index.ts";
 
@@ -45,8 +46,13 @@ self.onmessage = async (event: MessageEvent) => {
     extensions: [history.extension, views.extension],
   });
   serveViews(self, views, user);
-  const run = await engine.start({ process: built.bundles[0].manifest.hash, actor: user });
-  self.postMessage({ run: run.id });
+  // One engine advances a run at a time: the host takes the run's Web Lock before it starts.
+  const runId = crypto.randomUUID();
+  const lease = await webLocksRunLock().acquire(runId);
+  if (!lease) throw new Error(`run ${runId} is locked`);
+  const run = await engine.start({ process: built.bundles[0].manifest.hash, actor: user, runId });
+  self.postMessage({ run: run.id, locked: (await webLocksRunLock().acquire(runId)) === undefined });
   const end = await run.finished;
+  await lease.release();
   self.postMessage({ ended: { run: run.id, status: end.status } });
 };

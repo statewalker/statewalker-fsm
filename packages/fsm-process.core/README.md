@@ -13,7 +13,7 @@ restore at any stamp and resume, sub-processes and shared data, and asking peopl
 
 | Entry | Holds | Runs on |
 |---|---|---|
-| `@statewalker/fsm-process.core` | the portable engine, its portable adapters and the browser's (OPFS run store, MessagePort views) | every runtime, no `node:` imports |
+| `@statewalker/fsm-process.core` | the portable engine, its portable adapters and the browser's (OPFS run store, Web Locks run lock, MessagePort views) | every runtime, no `node:` imports |
 | `@statewalker/fsm-process.core/node` | `nodeBundler()` (native esbuild), `readLibrary(dir)`, `nodeRunStore(dir)` (Node FilesApi with `append`), `leaseRunLock(store)` (the clock is the main entry's `systemClock()`), `createNodeHost`, the stdio and WebSocket connectors, the `fsm-process` CLI (`runCli`, bin `fsm-process`) | Node |
 | `@statewalker/fsm-process.core/conformance` | `scenarios` (engine scenarios) and one port suite per port | every runtime; no test framework |
 
@@ -337,7 +337,7 @@ The browser needs no entry of its own:
 // engine.worker.ts
 import {
   createEngine, createHistory, createStateViews, importLoader, opfsRunStore, requestSurfaces,
-  serveViews, singleUserPolicy, systemClock, webrunVcs,
+  serveViews, singleUserPolicy, systemClock, webLocksRunLock, webrunVcs,
 } from "@statewalker/fsm-process.core";
 
 const me = { kind: "person", id: "me" } as const;
@@ -352,6 +352,9 @@ const engine = createEngine({
   extensions: [history.extension, views.extension],
 });
 serveViews(self, views, me);
+const lease = await webLocksRunLock().acquire(runId); // undefined: another tab advances it
+const run = await engine.start({ process: hash, actor: me, runId });
+run.finished.then(() => lease.release());
 
 // the page
 import { ClientStub } from "@statewalker/shared-views";
@@ -365,6 +368,12 @@ const client = new ClientStub("page").connect(connectViews(worker, runId));
   a Worker they go through `createWritable`. A torn last line is cut back when a file is next
   appended to. Reads return one whole version of a file, even when a rewrite commits during the
   read (statewalker/webrun-files#70).
+- **`webLocksRunLock()`**: the run lock, one Web Lock per run (`fsm-process.run:<run>`), shared by
+  the origin's pages, Workers and tabs. The host takes the run's lease before it starts or resumes
+  it, and releases it when the run ends. A lock lives as long as its holder: closing the tab or
+  terminating the Worker frees it at once, with no expiry to wait for (so `runLockSuite`'s expiry
+  test does not apply). A lease taken with `steal` from another context is lost: `onLost` is
+  called.
 - **`systemClock()`**: `Date.now()` and one `setTimeout` alarm. An alarm already due fires on the
   next tick.
 - **Tests:** `pnpm test:browser` runs every engine scenario in headless Chromium (Vitest browser
