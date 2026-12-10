@@ -5,7 +5,7 @@ state machines with sub-processes, their triggers and state handlers, every step
 and the UIs that show and debug them. They are the material the engine's packages, UI elements
 and apps are extracted from; none of them is published.
 
-## Five prototypes, two of them reading their siblings' sources
+## Six prototypes, two of them reading their siblings' sources
 
 ```
 protos/
@@ -20,6 +20,8 @@ protos/
                            process; imports its engine from ../process-explorer
   process-debugger-ui/     six debugger UIs over one debug session; imports its processes and
                            engine from ../process-explorer-a2ui
+  fsm-lane-graph/          four single-file pages drawing a state machine as a commit-style
+                           lane graph; open them in a browser, no build
 ```
 
 ## How to work here

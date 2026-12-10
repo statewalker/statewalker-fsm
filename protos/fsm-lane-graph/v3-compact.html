@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FSM lane graph, compact</title>
+<meta name="claude:search" content="A prototype that draws a finite state machine as a compact commit graph: one point per state on the left, the state's name in a pill beside its point over the lines, the longest path as a vertical spine, forward jumps in lanes on the right and back links as dashed lanes on the left. Descriptions and transitions follow on the same row; composite states open collapsible sub-panels drawn the same way. Clicking transitions walks the machine and traces the path taken.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm engineering tool, dense and precise.
+   IDEA: a compact commit graph: one point per state, its name in a pill over the lines.
+   PICTURE: the lane graph on the left, one short row per state, collapsible sub-panels.
+   COLOUR and TYPE: stone ground, white panel, black spine, brick for the live trace; Schibsted Grotesk.
+   LAYOUT: graph column left, description and transitions on the same row, nested panels under their row. */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--pn:light-dark(#fff,#211e1b);--pn2:light-dark(#f6f4f1,#1b1916);--ink:light-dark(#141210,#ece8e2);--mute:light-dark(#6b6660,#9a948c);--line:light-dark(#e2ded8,#322e29);--brick:light-dark(#c8371e,#ef6a4f);--hov:light-dark(#f7f5f2,#272320)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,14px);max-width:1240px;margin:0 auto}
+header.band{padding-bottom:0}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 8px;text-wrap:balance;font-weight:700}
+.lede{margin:0 0 14px;max-width:72ch;color:var(--mute)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--mute);margin:0 0 6px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend svg{width:26px;height:18px;flex:none}
+.note{font-size:13px;color:var(--mute);margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:start}
+button:focus-visible{outline:2px solid var(--brick);outline-offset:2px;border-radius:6px}
+.panel{background:var(--pn);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.nest .panel{background:var(--pn2);border-radius:8px;margin:4px 0 8px}
+.ph{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:8px 12px;border-bottom:1px solid var(--line)}
+.ph b{font-size:16px}
+.ph .st{font-size:13px;color:var(--mute)}
+.ph .tr{flex:1 1 240px;font-size:13px;text-align:end;color:var(--mute)}
+.ph .tr em{font-style:normal;color:var(--brick);font-weight:500}
+.rst{font-size:13px;border:1px solid var(--line);border-radius:999px;padding:2px 12px;min-height:30px}
+.rows{position:relative;padding:6px 10px 6px 0}
+.rows>svg{position:absolute;top:0;left:0;width:var(--g);height:100%;overflow:visible;pointer-events:none}
+.rows>svg .n{pointer-events:all;cursor:pointer}
+.lbl{position:absolute;top:0;left:0;height:0}
+.lb{position:absolute;transform:translateY(-50%);white-space:nowrap;font-size:12.5px;font-weight:500;line-height:19px;padding:0 8px;border-radius:999px;border:1.5px solid var(--ink);
+  background:color-mix(in srgb,var(--pnbg) 55%,transparent);-webkit-backdrop-filter:blur(1.5px);backdrop-filter:blur(1.5px)}
+.lb.comp{background:color-mix(in srgb,var(--ink) 78%,transparent);color:var(--pn)}
+.lb.off{border-style:dashed;border-color:var(--mute)}
+.lb.cur{background:color-mix(in srgb,var(--brick) 82%,transparent);border-color:var(--brick);color:#fff}
+.lb.dim,.row.dim>.c>.ln{opacity:.35}
+.row{display:grid;grid-template-columns:var(--g) minmax(0,1fr);border-radius:6px}
+.row:hover>.c>.ln{background:var(--hov)}
+.c{padding:0}
+.ln{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:36px;padding:5px 8px;border-radius:6px;transition:opacity .15s}
+.ds{font-size:14px;color:var(--mute);flex:0 1 46ch}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:1;border:1px solid var(--line);border-radius:999px;padding:0 9px 0 7px;min-height:24px;background:var(--pn)}
+.nest .chip{background:var(--pn2)}
+.chip i{width:12px;border-top:2px solid var(--c);flex:none}
+.chip.back i{border-top-style:dashed}
+.chip span{color:var(--mute)}
+.chip:hover{border-color:var(--c)}
+.chip.fire{border-color:var(--brick);box-shadow:inset 0 0 0 1px var(--brick)}
+.more{font-size:12px;font-weight:500;color:var(--mute);border:1px dashed var(--line);border-radius:999px;padding:0 9px;min-height:24px}
+.more:hover{color:var(--ink);border-color:var(--mute)}
+.nest{padding:0 0 0 8px}
+svg .e{transition:opacity .15s}
+svg.sel .e:not(.on),svg.hov .e:not(.hot){opacity:.15}
+svg.hov .e.hot path.l{stroke-width:3}
+svg .e.tk path.l{stroke:var(--brick);stroke-width:3}
+svg .e.tk path.a{fill:var(--brick)}
+.pulse{animation:p 1.6s ease-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes p{0%{opacity:.9;transform:scale(1)}100%{opacity:0;transform:scale(1.9)}}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none;opacity:0}}
+@media(max-width:600px){.ds{flex-basis:100%}.ph .tr{text-align:start}}
+</style>
+</head>
+<body>
+<header class="band">
+  <h1>State machines as a compact commit graph</h1>
+  <p class="lede">One point per state. The longest path from the initial state to a final one is the spine; forward jumps take lanes on the right, back links take dashed lanes on the left. Each state's name sits in a pill beside its point, over the lines; its description and transitions follow on the same row. Composite states fold their sub-states into a panel under the row. Click a transition to fire it; click a state to see its links.</p>
+  <div class="legend">
+    <span><svg viewBox="0 0 26 18"><path d="M13 0V18" stroke="currentColor" stroke-width="3"/></svg>main path</span>
+    <span><svg viewBox="0 0 26 18" fill="none"><path d="M4 3H14A5 5 0 0 1 19 8V15" stroke="#2f6fdb" stroke-width="2"/></svg>forward jump</span>
+    <span><svg viewBox="0 0 26 18" fill="none"><path d="M22 15H12A5 5 0 0 1 7 10V3" stroke="#d97706" stroke-width="2" stroke-dasharray="4 3"/></svg>back link</span>
+    <span><svg viewBox="0 0 26 18"><circle cx="13" cy="9" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="13" cy="9" r="4" fill="currentColor"/></svg>initial</span>
+    <span><svg viewBox="0 0 26 18"><rect x="8" y="4" width="10" height="10" rx="2.5" fill="currentColor"/></svg>has sub-states</span>
+    <span><svg viewBox="0 0 26 18"><circle cx="13" cy="9" r="6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="13" cy="9" r="2.5" fill="currentColor"/></svg>final</span>
+    <span><svg viewBox="0 0 26 18"><circle cx="13" cy="9" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>off the main path</span>
+    <span><svg viewBox="0 0 26 18"><circle cx="13" cy="9" r="7" fill="none" stroke="#c8371e" stroke-width="2"/></svg>current state, trace</span>
+  </div>
+  <p class="note">Prototype, variant 3. Sample machine: a product review process.</p>
+</header>
+<main class="band" id="app"></main>
+<script>
+{
+const FSM = {
+  title: 'Product review', initial: 'draft',
+  states: [
+    { id: 'draft', label: 'Draft', desc: 'The author fills in the product card and picks the reviewers.' },
+    { id: 'intake', label: 'Intake', desc: 'Checks that the required documents are attached and complete.' },
+    { id: 'hold', label: 'On hold', desc: 'Waits for missing documents from the author.' },
+    { id: 'analysis', label: 'Metrics analysis', desc: 'Loads the product metrics and compares them with the peer group.', sub: {
+      title: 'Metrics analysis', initial: 'load',
+      states: [
+        { id: 'load', label: 'Load', desc: 'Fetches the metrics for the review period.' },
+        { id: 'compute', label: 'Compute', desc: 'Computes ratios and trends.' },
+        { id: 'compare', label: 'Compare', desc: 'Compares the results with the peer group.' },
+        { id: 'flagged', label: 'Flagged', desc: 'An anomaly needs fresh data before the comparison can stand.' },
+        { id: 'summary', label: 'Summary', desc: 'Writes the findings for the reviewers.', final: true },
+      ],
+      transitions: [
+        ['load', 'compute', 'loaded'], ['compute', 'compare', 'computed'], ['compare', 'summary', 'done'],
+        ['load', 'summary', 'cached'], ['compute', 'compute', 'retry'], ['compare', 'compute', 'outlier'],
+        ['compare', 'flagged', 'anomaly'], ['flagged', 'load', 'refetch'],
+      ] } },
+    { id: 'review', label: 'Peer review', desc: 'Reviewers read the analysis and leave comments.', sub: {
+      title: 'Peer review', initial: 'assign',
+      states: [
+        { id: 'assign', label: 'Assign', desc: 'Two reviewers are assigned.' },
+        { id: 'read', label: 'Read', desc: 'Reviewers read the summary and the source data.' },
+        { id: 'comment', label: 'Comment', desc: 'Reviewers leave comments; the author answers.' },
+        { id: 'resolve', label: 'Resolved', desc: 'All comments are closed.', final: true },
+      ],
+      transitions: [
+        ['assign', 'read', 'accepted'], ['read', 'comment', 'remarks'], ['comment', 'resolve', 'closed'],
+        ['read', 'resolve', 'no remarks'], ['resolve', 'comment', 'reopened'],
+      ] } },
+    { id: 'rework', label: 'Rework', desc: 'The author revises the card after the review asked for changes.' },
+    { id: 'decision', label: 'Decision', desc: 'The committee approves or rejects the product.' },
+    { id: 'rejected', label: 'Rejected', desc: 'Closed without publication; the reasons are kept.', final: true },
+    { id: 'published', label: 'Published', desc: 'The review is published to the catalogue.', final: true },
+  ],
+  transitions: [
+    ['draft', 'intake', 'submit'], ['intake', 'analysis', 'complete'], ['analysis', 'review', 'analysed'],
+    ['review', 'decision', 'reviewed'], ['decision', 'published', 'approve'],
+    ['intake', 'hold', 'missing docs'], ['hold', 'intake', 'docs received'], ['hold', 'draft', 'withdraw'],
+    ['intake', 'decision', 'fast track'], ['analysis', 'decision', 'below threshold'],
+    ['review', 'rework', 'changes requested'], ['rework', 'intake', 'resubmit'],
+    ['decision', 'review', 'more questions'], ['decision', 'rejected', 'reject'],
+  ],
+};
+
+const PAL = ['#2f6fdb', '#0f9d8a', '#d97706', '#8b5cf6', '#db2777', '#4d7c0f', '#0891b2', '#b45309'];
+const LANE = 12, R = 5, NY = 18, NR = 6;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Layout: main path, row order, edge kinds, lanes, x positions. Cached per machine.
+const cache = new WeakMap();
+function layout(f) {
+  if (cache.has(f)) return cache.get(f);
+  const byId = Object.fromEntries(f.states.map(s => [s.id, s]));
+  const out = Object.fromEntries(f.states.map(s => [s.id, []]));
+  f.transitions.forEach(([a, b]) => out[a].push(b));
+  const finals = new Set(f.states.filter(s => s.final).map(s => s.id));
+  let best = [f.initial];
+  const dfs = (p, seen) => {
+    const last = p[p.length - 1];
+    if ((!finals.size || finals.has(last)) && p.length > best.length) best = [...p];
+    for (const n of out[last]) if (!seen.has(n)) { seen.add(n); p.push(n); dfs(p, seen); p.pop(); seen.delete(n); }
+  };
+  dfs([f.initial], new Set([f.initial]));
+  const main = new Set(best), order = [...best];
+  for (let changed = true; changed && order.length < f.states.length;) {
+    changed = false;
+    for (let i = 0; i < order.length; i++) for (const n of out[order[i]]) if (!order.includes(n)) {
+      let j = i + 1; while (j < order.length && !main.has(order[j])) j++;
+      order.splice(j, 0, n); changed = true;
+    }
+  }
+  f.states.forEach(s => { if (!order.includes(s.id)) order.push(s.id); });
+  const row = Object.fromEntries(order.map((id, i) => [id, i]));
+  const mi = Object.fromEntries(best.map((id, i) => [id, i]));
+  const edges = f.transitions.map(([a, b, e], k) => {
+    const ra = row[a], rb = row[b];
+    const kind = a === b ? 'self' : main.has(a) && main.has(b) && mi[b] === mi[a] + 1 ? 'spine' : rb > ra ? 'fwd' : 'back';
+    return { k, a, b, e, ra, rb, kind, lo: Math.min(ra, rb), hi: Math.max(ra, rb), c: kind === 'spine' ? 'var(--ink)' : PAL[k % PAL.length] };
+  });
+  const lanes = { fwd: [], back: [] };
+  for (const side of ['fwd', 'back'])
+    edges.filter(e => e.kind === side).sort((x, y) => (x.hi - x.lo) - (y.hi - y.lo)).forEach(e => {
+      let l = 0; while ((lanes[side][l] || []).some(o => e.lo < o.hi && o.lo < e.hi)) l++;
+      (lanes[side][l] ||= []).push(e); e.lane = l;
+    });
+  const nl = lanes.back.length, nr = lanes.fwd.length, det = order.some(id => !main.has(id));
+  const sx = 14 + nl * LANE + (nl ? 6 : 0), dx = sx + 16, rb = (det ? dx : sx) + 16;
+  const lanesEnd = nr ? rb + (nr - 1) * LANE : (det ? dx : sx);
+  const X = e => e.kind === 'fwd' ? rb + e.lane * LANE : sx - 16 - e.lane * LANE;
+  const L = { byId, best, main, order, row, edges, X, lanesEnd, nx: id => main.has(id) ? sx : dx };
+  cache.set(f, L);
+  return L;
+}
+
+const view = {}, reg = {};
+const V = (pid, f) => view[pid] ||= { cur: f.initial, path: [f.initial], taken: [], sel: null, open: new Set() };
+const nearOf = (L, s) => id => !s.sel || id === s.sel || L.edges.some(e => (e.a === s.sel && e.b === id) || (e.b === s.sel && e.a === id));
+
+function panel(f, pid) {
+  const L = layout(f), s = V(pid, f); reg[pid] = f;
+  const near = nearOf(L, s), label = id => L.byId[id].label;
+  const rows = L.order.map(id => {
+    const st = L.byId[id], open = s.open.has(id);
+    const chips = L.edges.filter(e => e.a === id).map(e =>
+      `<button class="chip ${e.kind}${s.cur === id ? ' fire' : ''}" data-p="${pid}" data-k="${e.k}" style="--c:${e.c}" title="${e.kind === 'back' ? 'back link' : e.kind === 'fwd' ? 'forward jump' : e.kind === 'self' ? 'self loop' : 'main path'}"><i></i>${esc(e.e)} <span>→ ${esc(label(e.b))}</span></button>`).join('');
+    const more = st.sub ? `<button class="more" data-p="${pid}" data-open="${id}">${open ? '▾ hide' : '▸'} ${st.sub.states.length} sub-states</button>` : '';
+    return `<div class="row${near(id) ? '' : ' dim'}"><div></div><div class="c">
+      <div class="ln"><span class="ds">${esc(st.desc)}</span>${chips}${more}</div>
+      ${open ? `<div class="nest">${panel(st.sub, pid + '/' + id)}</div>` : ''}</div></div>`;
+  }).join('');
+  const lbls = L.order.map(id => {
+    const st = L.byId[id], c = s.cur === id ? 'cur' : st.sub ? 'comp' : L.main.has(id) ? '' : 'off';
+    return `<button class="lb ${c}${near(id) ? '' : ' dim'}" data-p="${pid}" data-sel="${id}" data-id="${id}" title="${st.final ? 'final state' : id === f.initial ? 'initial state' : 'state'}">${esc(st.label)}</button>`;
+  }).join('');
+  const n = k => L.edges.filter(e => e.kind === k).length;
+  const trace = s.path.slice(-6).map((id, i, a) => i === a.length - 1 ? `<em>${esc(label(id))}</em>` : esc(label(id))).join(' → ');
+  return `<section class="panel"><div class="ph"><b>${esc(f.title)}</b>
+    <span class="st">${f.states.length} states · main path ${L.best.length} · ${n('fwd')} forward · ${n('back')} back</span>
+    <span class="tr">${s.path.length > 6 ? '… → ' : ''}${trace}</span>
+    <button class="rst" data-p="${pid}" data-reset="1">Reset</button></div>
+    <div class="rows" data-pid="${pid}">${rows}<svg></svg><div class="lbl">${lbls}</div></div></section>`;
+}
+
+const lanePath = (x1, y1, X, y2, x2) => {
+  const sx = Math.sign(X - x1), sy = Math.sign(y2 - y1), S = sx * sy > 0 ? 1 : 0;
+  return `M${x1} ${y1}H${X - sx * R}A${R} ${R} 0 0 ${S} ${X} ${y1 + sy * R}V${y2 - sy * R}A${R} ${R} 0 0 ${S} ${X - sx * R} ${y2}H${x2}`;
+};
+
+function draw(el) {
+  const pid = el.dataset.pid, f = reg[pid]; if (!f) return;
+  const L = layout(f), s = view[pid], svg = el.querySelector(':scope>svg');
+  const bg = getComputedStyle(el.closest('.panel')).backgroundColor;
+  el.style.setProperty('--pnbg', bg);
+  const lbs = Object.fromEntries([...el.querySelectorAll(':scope>.lbl>.lb')].map(b => [b.dataset.id, b]));
+  // Graph column: lanes, with pills laid over them; text starts past both.
+  const G = Math.max(L.lanesEnd + 10, ...L.order.map(id => L.nx(id) + 11 + lbs[id].offsetWidth + 8));
+  if (el.style.getPropertyValue('--g') !== G + 'px') el.style.setProperty('--g', G + 'px');
+  const ys = [...el.querySelectorAll(':scope>.row')].map(r => r.offsetTop + NY);
+  const y = id => ys[L.row[id]];
+  L.order.forEach(id => { const b = lbs[id]; b.style.left = (L.nx(id) + 11) + 'px'; b.style.top = y(id) + 'px'; });
+  const on = e => s.sel && (e.a === s.sel || e.b === s.sel);
+  const parts = L.edges.map(e => {
+    const x1 = L.nx(e.a), y1 = y(e.a), x2 = L.nx(e.b), y2 = y(e.b);
+    let d, a = '';
+    if (e.kind === 'spine') d = `M${x1} ${y1}V${y2}`;
+    else if (e.kind === 'self') d = `M${x1 - 4} ${y1 - 5}C${x1 - 18} ${y1 - 13} ${x1 - 18} ${y1 + 13} ${x1 - 6} ${y1 + 6}`;
+    else {
+      const X = L.X(e), sx = Math.sign(X - x1), tip = x2 + sx * (NR + 2);
+      d = lanePath(x1, y1, X, y2, tip + sx * 5);
+      a = `M${tip} ${y2}L${tip + sx * 6} ${y2 - 3.5}L${tip + sx * 6} ${y2 + 3.5}Z`;
+    }
+    const w = e.kind === 'spine' ? 3 : 2, dash = e.kind === 'back' ? ' stroke-dasharray="4 3"' : '';
+    const cls = `e${on(e) ? ' on' : ''}${s.taken.includes(e.k) ? ' tk' : ''}`;
+    return [e.kind === 'spine', `<g class="${cls}" data-k="${e.k}"><title>${esc(L.byId[e.a].label)} —${esc(e.e)}→ ${esc(L.byId[e.b].label)}</title>
+      ${e.kind === 'spine' ? '' : `<path d="${d}" fill="none" stroke="${bg}" stroke-width="${w + 3}"/>`}
+      <path class="l" d="${d}" fill="none" stroke="${e.c}" stroke-width="${w}"${dash} stroke-linecap="round"/>${a ? `<path class="a" d="${a}" fill="${e.c}"/>` : ''}</g>`];
+  });
+  const edges = parts.filter(p => p[0]).concat(parts.filter(p => !p[0])).map(p => p[1]).join('');
+  const nodes = L.order.map(id => {
+    const st = L.byId[id], x = L.nx(id), yy = y(id), m = L.main.has(id);
+    let g = st.sub ? `<rect x="${x - 5.5}" y="${yy - 5.5}" width="11" height="11" rx="2.5" fill="var(--ink)" stroke="${bg}" stroke-width="2"/>`
+      : st.final ? `<circle cx="${x}" cy="${yy}" r="6.5" fill="${bg}" stroke="var(--ink)" stroke-width="2"/><circle cx="${x}" cy="${yy}" r="2.5" fill="var(--ink)"/>`
+      : `<circle cx="${x}" cy="${yy}" r="${m ? 5 : 4.5}" fill="${m ? 'var(--ink)' : bg}" stroke="${m ? bg : 'var(--ink)'}" stroke-width="2"/>`;
+    if (id === f.initial) g = `<circle cx="${x}" cy="${yy}" r="8.5" fill="${bg}" stroke="var(--ink)" stroke-width="1.5"/>` + g;
+    if (s.cur === id) g += `<circle class="pulse" cx="${x}" cy="${yy}" r="10" fill="none" stroke="var(--brick)" stroke-width="2"/><circle cx="${x}" cy="${yy}" r="10" fill="none" stroke="var(--brick)" stroke-width="2"/>`;
+    return `<g class="n" data-p="${pid}" data-sel="${id}"><title>${esc(st.label)}</title><circle cx="${x}" cy="${yy}" r="12" fill="transparent"/>${g}</g>`;
+  }).join('');
+  svg.setAttribute('class', s.sel ? 'sel' : '');
+  svg.innerHTML = edges + nodes;
+}
+
+const app = document.getElementById('app');
+const ro = new ResizeObserver(es => es.forEach(e => draw(e.target)));
+function render() {
+  ro.disconnect();
+  app.innerHTML = panel(FSM, 'root');
+  [...app.querySelectorAll('.rows')].reverse().forEach(el => draw(el));
+  app.querySelectorAll('.rows').forEach(el => { draw(el); ro.observe(el); });
+}
+
+function fire(pid, k) {
+  const f = reg[pid], L = layout(f), s = view[pid], e = L.edges[k];
+  if (s.cur !== e.a) { s.path = [e.a]; s.taken = []; }
+  s.cur = e.b; s.path.push(e.b); s.taken.push(k);
+  if (L.byId[e.b].sub) { s.open.add(e.b); delete view[pid + '/' + e.b]; }
+}
+
+document.addEventListener('click', ev => {
+  const t = ev.target.closest('[data-p]'); if (!t) return;
+  const pid = t.dataset.p, f = reg[pid], s = view[pid];
+  if (t.dataset.k) fire(pid, +t.dataset.k);
+  else if (t.dataset.sel) s.sel = s.sel === t.dataset.sel ? null : t.dataset.sel;
+  else if (t.dataset.open) s.open.has(t.dataset.open) ? s.open.delete(t.dataset.open) : s.open.add(t.dataset.open);
+  else if (t.dataset.reset) { Object.keys(view).filter(p => p === pid || p.startsWith(pid + '/')).forEach(p => delete view[p]); V(pid, f); }
+  render();
+});
+
+const hover = (ev, onoff) => {
+  const t = ev.target.closest('.chip'); if (!t) return;
+  const svg = document.querySelector(`.rows[data-pid="${CSS.escape(t.dataset.p)}"]>svg`); if (!svg) return;
+  svg.classList.toggle('hov', onoff);
+  svg.querySelectorAll('.e').forEach(g => g.classList.toggle('hot', onoff && g.dataset.k === t.dataset.k));
+};
+app.addEventListener('mouseover', ev => hover(ev, true));
+app.addEventListener('mouseout', ev => hover(ev, false));
+app.addEventListener('focusin', ev => hover(ev, true));
+app.addEventListener('focusout', ev => hover(ev, false));
+
+view.root = { cur: 'draft', path: ['draft'], taken: [], sel: null, open: new Set(['analysis']) };
+render();
+document.fonts?.ready.then(render);
+}
+</script>
+</body>
+</html>

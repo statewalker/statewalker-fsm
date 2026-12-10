@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FSM lane graph, process config</title>
+<meta name="claude:search" content="A prototype that draws a hierarchical state machine config as a commit-graph style lane diagram: the graph runs down the left with one point per state, the longest path from start to exit as a spine, forward jumps in lanes on the right, back links dashed on the left, wildcard transitions as a dotted bus, and event names written along every line. State panels on the right show description, outcome, events and files; composite states fold their sub-states into collapsible panels. Clicking an event fires it and traces the path, and a pasted JSON config can replace the sample.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a calm engineering tool, precise and quiet.
+   IDEA: a commit graph turned into a state chart: rows are states, lanes are transitions, events written on the lines.
+   PICTURE: one-colour lane graph on the left, state panels on the right, nested collapsible panels for sub-states.
+   COLOUR and TYPE: stone ground, white panels, black lines, brick for the live trace and hover; Schibsted Grotesk + IBM Plex Mono.
+   LAYOUT: one column of rows, graph left, panel right, sub-panels nest inside a panel. */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--pn:light-dark(#fff,#211e1b);--pn2:light-dark(#f6f4f1,#1b1916);--card:light-dark(#fff,#262220);--ink:light-dark(#141210,#ece8e2);--mute:light-dark(#6b6660,#9a948c);--line:light-dark(#e2ded8,#34302b);--brick:light-dark(#c8371e,#ef6a4f);--hov:light-dark(#faf8f5,#2b2724)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+code,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+.band{padding:clamp(20px,3vw,40px) max(4vw,14px);max-width:1240px;margin:0 auto}
+header.band{padding-bottom:0}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 8px;text-wrap:balance;font-weight:700}
+.lede{margin:0 0 14px;max-width:72ch;color:var(--mute)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--mute);margin:0 0 6px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend svg{width:30px;height:18px;flex:none}
+.note{font-size:13px;color:var(--mute);margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:start}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--brick);outline-offset:2px;border-radius:6px}
+.panel{background:var(--pn);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.nest .panel{background:var(--pn2);border-radius:8px}
+.ph{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.ph b{font-size:17px}
+.ph .st{font-size:13px;color:var(--mute)}
+.ph .tr{flex:1 1 240px;font-size:13px;text-align:end;color:var(--mute)}
+.ph .tr em{font-style:normal;color:var(--brick);font-weight:500}
+.pd{padding:10px 14px 0;font-size:15px;color:var(--mute);max-width:80ch;margin:0}
+.pd b{color:var(--ink);font-weight:500}
+.rst{font-size:13px;border:1px solid var(--line);border-radius:999px;padding:3px 12px;min-height:32px}
+.rows{position:relative;padding:8px 12px 10px 0}
+.rows>svg{position:absolute;top:0;left:0;width:var(--g);height:100%;overflow:visible;pointer-events:none}
+.rows>svg .n{pointer-events:all;cursor:pointer}
+.row{display:grid;grid-template-columns:var(--g) minmax(0,1fr);padding:5px 0}
+.row.dim>.c{opacity:.4}
+.c{transition:opacity .15s}
+.ps .hd{font-size:13px;color:var(--mute);min-height:28px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 4px}
+.ps .hd b{color:var(--ink);font-weight:500}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px}
+.cur>.c>.card{border-color:var(--brick);box-shadow:0 0 0 1px var(--brick)}
+.hd{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-height:38px;padding:0 12px}
+.hd>button{font-size:16px;font-weight:700}
+.cur>.c>.card>.hd>button{color:var(--brick)}
+.hd .nm{font-size:14px;color:var(--mute)}
+.tag{font-size:11px;font-weight:500;color:var(--mute);border:1px solid var(--line);border-radius:4px;padding:0 6px;line-height:18px}
+.bd{padding:0 12px 10px}
+.bd p{margin:0 0 6px;font-size:15px;max-width:76ch}
+.bd .oc{color:var(--mute);font-size:14px}
+.bd .oc b{color:var(--ink);font-weight:500}
+.evs{border-top:1px solid var(--line);margin-top:8px}
+.ev{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) minmax(0,max-content);gap:2px 12px;align-items:baseline;width:100%;padding:6px 4px;border-bottom:1px solid var(--line);font-size:14px}
+.ev:last-child{border-bottom:0}
+.ev code{font-size:13px;font-weight:500;overflow-wrap:anywhere}
+.ev .w{color:var(--mute)}
+.ev .to{font-size:13px;white-space:nowrap;color:var(--mute)}
+.ev .to.any{font-style:italic}
+button.ev:hover{background:var(--hov)}
+button.ev.fire code{color:var(--brick)}
+button.ev.fire{box-shadow:inset 3px 0 0 var(--brick)}
+details.io{margin-top:8px;font-size:13px;color:var(--mute)}
+details.io summary{cursor:pointer;min-height:28px;display:flex;align-items:center}
+details.io ul{margin:2px 0 4px;padding-left:18px}
+details.io code{color:var(--ink);font-size:12.5px}
+.more{margin-top:8px;font-size:13px;font-weight:500;color:var(--mute);min-height:32px}
+.more:hover{color:var(--ink)}
+.nest{padding:0 8px 8px}
+svg .e{transition:opacity .15s}
+svg text{font:500 10.5px "IBM Plex Mono",monospace;fill:var(--ink);paint-order:stroke;stroke:var(--pnbg);stroke-width:4px;stroke-linejoin:round}
+svg.sel .e:not(.on),svg.hov .e:not(.hot){opacity:.13}
+svg .e.hot .l{stroke:var(--brick);stroke-width:2.5}
+svg .e.hot .a,svg .e.hot .dot{fill:var(--brick)}
+svg .e.hot text{fill:var(--brick)}
+svg .e.tk .l{stroke:var(--brick);stroke-width:3}
+svg .e.tk .a,svg .e.tk .dot{fill:var(--brick)}
+svg .e.tk text{fill:var(--brick)}
+.pulse{animation:p 1.6s ease-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes p{0%{opacity:.9;transform:scale(1)}100%{opacity:0;transform:scale(1.9)}}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none;opacity:0}}
+.load{margin-top:18px;background:var(--pn);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.load summary{cursor:pointer;font-weight:500;min-height:32px;display:flex;align-items:center}
+.load textarea{width:100%;min-height:200px;font:13px/1.45 "IBM Plex Mono",monospace;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--pn2);color:var(--ink)}
+.load .bar{display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.load .bar button{border:1px solid var(--ink);border-radius:999px;padding:4px 16px;min-height:36px;font-weight:500}
+.load .err{color:var(--brick);font-size:14px}
+@media(max-width:600px){.ev{grid-template-columns:minmax(0,1fr) auto}.ev .w{grid-column:1/-1;grid-row:2}.ph .tr{text-align:start}.rows{padding-right:8px}}
+</style>
+</head>
+<body>
+<header class="band">
+  <h1>A process config drawn as a commit graph</h1>
+  <p class="lede">One point per state, in a <code>FsmStateConfig</code> as <code>@statewalker/fsm</code> reads it. The longest path from start to exit is the spine; forward jumps take lanes on the right, back links dashed lanes on the left, and a <code>"*"</code> transition is a dotted bus that every state taps. Event names run along the lines. Panels on the right hold each state's description, outcome, events and files; composite states fold their sub-states into a panel. Click an event to fire it: an exit from a sub-state bubbles to the parent, as in the engine.</p>
+  <div class="legend">
+    <span><svg viewBox="0 0 30 18"><path d="M15 0V18" stroke="currentColor" stroke-width="3"/></svg>main path</span>
+    <span><svg viewBox="0 0 30 18" fill="none"><path d="M4 3H16A5 5 0 0 1 21 8V15" stroke="currentColor" stroke-width="1.75"/></svg>forward jump</span>
+    <span><svg viewBox="0 0 30 18" fill="none"><path d="M26 15H14A5 5 0 0 1 9 10V3" stroke="currentColor" stroke-width="1.75" stroke-dasharray="4 3"/></svg>back link</span>
+    <span><svg viewBox="0 0 30 18" fill="none"><path d="M15 0V18" stroke="currentColor" stroke-width="1.75" stroke-dasharray="1 3" stroke-linecap="round"/><circle cx="15" cy="9" r="2.5" fill="currentColor"/></svg>from any state</span>
+    <span><svg viewBox="0 0 30 18"><circle cx="15" cy="9" r="4" fill="currentColor"/></svg>start</span>
+    <span><svg viewBox="0 0 30 18"><circle cx="15" cy="9" r="6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="15" cy="9" r="2.5" fill="currentColor"/></svg>exit</span>
+    <span><svg viewBox="0 0 30 18"><rect x="10" y="4" width="10" height="10" rx="2.5" fill="currentColor"/></svg>has sub-states</span>
+    <span><svg viewBox="0 0 30 18"><circle cx="15" cy="9" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>off the main path</span>
+  </div>
+  <p class="note">Prototype, variant 4. Sample: the <code>MetricsAnalysis</code> process from statewalker-fsm, branch <code>protos</code>, <code>protos/process-with-history/processes/metrics-analysis/process.fsm.json</code>.</p>
+</header>
+<main class="band">
+  <div id="app"></div>
+  <details class="load"><summary>Load your own config (JSON)</summary>
+    <textarea id="src" spellcheck="false" aria-label="FsmStateConfig as JSON"></textarea>
+    <div class="bar"><button id="apply" type="button">Draw it</button><button id="restore" type="button">Back to the sample</button><span class="err" id="err"></span></div>
+  </details>
+</main>
+<script>
+{
+const SAMPLE = {"key":"MetricsAnalysis","description":"Fill the house's metrics-analysis workbook for the product from the product's documents, every value tied to its source, audited and refined once: the quantitative sub-process of the product-report pipeline.","outcome":"The filled analysis table with its audit and a hand-over naming every finding left, or a failure report.","transitions":[["","*","Intake"],["Intake","documentsFound","FillTabs"],["Intake","noStage","Handover"],["FillTabs","allTabsWritten","Compute"],["Compute","tableFilled","Audit"],["Audit","auditClean","Handover"],["Audit","findingsFound","Refine"],["Audit","findingsRemain","Handover"],["Refine","refined","Compute"],["Refine","refineIneffective","Handover"],["Handover","completed",""],["*","failed","Failed"],["Failed","reported",""]],"states":[{"key":"Intake","description":"Have a usable template (reuse or build it from the house workbook) and the product's documents.","outcome":"A template and a non-empty collection, or no stage to run.","transitions":[["","*","CheckTemplate"],["CheckTemplate","templateReady","CheckCollection"],["CheckTemplate","templateMissing","BuildTemplate"],["CheckTemplate","noStage",""],["BuildTemplate","templateBuilt","CheckCollection"],["BuildTemplate","templateInvalid","BuildTemplate"],["CheckCollection","documentsFound",""],["CheckCollection","documentsMissing","RequestDocuments"],["RequestDocuments","documentsProvided","CheckCollection"],["*","failed",""]],"states":[{"key":"CheckTemplate","description":"Look at the template library: a usable template is reused unless a rebuild is asked; without one, the house workbook is needed to build it.","outcome":"Reuse, build, or nothing to do.","inputs":{"files":[{"path":".qa/template/template.json","required":false,"description":"The template, if one was built."},{"path":".qa/examples/*.md","required":false,"description":"The house analysis workbook (format only)."}],"variables":[{"name":"rebuildTemplate","required":false,"description":"true to rebuild the template."}]},"outputs":{"files":[],"variables":[]},"events":{"templateReady":"A usable template exists and no rebuild is asked.","templateMissing":"No usable template, but a house workbook to build one from.","noStage":"Neither a template nor a house workbook: nothing to produce."}},{"key":"BuildTemplate","description":"Turn the house workbook into a template: its tabs, the inputs each owns (scalars, table columns), its formulas and summary — and nothing of the example's product.","outcome":".qa/template/template.json, with no residue of the example.","inputs":{"files":[{"path":".qa/examples/*.md","required":true,"description":"The house analysis workbook."}],"variables":[]},"outputs":{"files":[{"path":".qa/template/template.json","required":true,"description":"{name, tabs:[{id, title, kind: scalars|table, row?, scalars?:[{key,label,unit,type}], columns?:[{key,label,unit,type,formula?}]}], summary:[{key,label,tab,formula,unit?}]}."}],"variables":[]},"events":{"templateBuilt":"template.json is valid and holds none of the example's figures or names.","templateInvalid":"template.json is missing, malformed or carries residue; the stage runs once more.","failed":"Still invalid after the retry."}},{"key":"CheckCollection","description":"List the product's documents: the only source of values.","outcome":"The list of documents.","inputs":{"files":[{"path":"documents/*","required":false,"description":"The product's documents."}],"variables":[]},"outputs":{"files":[],"variables":[{"name":"documents","description":"Document paths."}]},"events":{"documentsFound":"At least one document.","documentsMissing":"The collection is empty."}},{"key":"RequestDocuments","description":"Ask for the product's documents.","outcome":"Documents in documents/, or the run stops.","inputs":{"files":[],"variables":[]},"outputs":{"files":[{"path":"documents/*","required":true,"description":"The provided documents."}],"variables":[]},"events":{"documentsProvided":"New documents appeared.","failed":"Nothing was provided."}}]},{"key":"FillTabs","description":"Fill the template tab by tab from the documents: one worker per tab, each value paired with the quote its source prints.","outcome":"A part per tab in .qa/tabs/, or tabs passed over after three attempts.","transitions":[["","*","NextTab"],["NextTab","tabSelected","FillTab"],["NextTab","allTabsWritten",""],["FillTab","tabWritten","NextTab"],["FillTab","tabPassedOver","NextTab"],["FillTab","tabIncomplete","FillTab"],["FillTab","questionsRaised","AskAnalyst"],["AskAnalyst","answersGiven","FillTab"],["*","failed",""]],"states":[{"key":"NextTab","description":"Pick the next tab with no valid part and not passed over.","outcome":"The tab to fill, or none left.","inputs":{"files":[{"path":".qa/template/template.json","required":true,"description":"The template's tabs."}],"variables":[]},"outputs":{"files":[],"variables":[{"name":"currentTab","description":"Id of the tab to fill next, or null."},{"name":"passedOver","description":"Tabs given up after three attempts."}]},"events":{"tabSelected":"A tab still needs its part.","allTabsWritten":"Every tab has its part or was passed over."}},{"key":"FillTab","description":"Fill the tab named by currentTab: every input it owns, each with the file and the exact quote that prints it; null with what was searched where the documents hold none; questions where the documents disagree.","outcome":".qa/tabs/<currentTab>.json.","inputs":{"files":[{"path":".qa/template/template.json","required":true,"description":"What the tab owns."},{"path":"documents/*","required":true,"description":"The product's documents."},{"path":".qa/answers.json","required":false,"description":"The analyst's answers to earlier questions."}],"variables":[{"name":"currentTab","required":true,"description":"The tab to fill."},{"name":"documents","required":true,"description":"Document paths."}]},"outputs":{"files":[{"path":".qa/tabs/*.json","required":true,"description":"{tab, scalars?:{key:{value, source:{file, quote}} | {value:null, searched}}, rows?:[{key: cell}], questions:[{id, question, options}]}."}],"variables":[]},"events":{"tabWritten":"The part is valid and no question is open.","questionsRaised":"The part asks questions the analyst has not answered.","tabIncomplete":"The part is missing or malformed; the stage runs again (three attempts in all).","tabPassedOver":"Still invalid after three attempts: the tab is merged blank and named."}},{"key":"AskAnalyst","description":"Have the open questions answered — by a person, or by a layer that asks another agent.","outcome":".qa/answers.json answers every open question.","inputs":{"files":[{"path":".qa/tabs/*.json","required":true,"description":"The parts holding the questions."}],"variables":[]},"outputs":{"files":[{"path":".qa/answers.json","required":true,"description":"{questionId: answer}."}],"variables":[]},"events":{"answersGiven":"Every open question has an answer.","failed":"A question is left unanswered."}}]},{"key":"Compute","description":"Merge the parts, evaluate the template's formulas and summary, and write the table.","outcome":".qa/data.json, .qa/table.md and the fill record .qa/fill.json.","inputs":{"files":[{"path":".qa/template/template.json","required":true,"description":"Formulas and summary."}],"variables":[]},"outputs":{"files":[{"path":".qa/data.json","required":true,"description":"The merged inputs and computed values."},{"path":".qa/table.md","required":true,"description":"The filled table."},{"path":".qa/fill.json","required":true,"description":"{deliverable, tabs, blank, formulaErrors}."}],"variables":[]},"events":{"tableFilled":"The table and its fill record were written.","failed":"Nothing could be merged."}},{"key":"Audit","description":"Check every written value against its source; have the auditor rule on what the check cannot settle.","outcome":"provenance.json and, where needed, audit.results.json.","transitions":[["","*","CheckProvenance"],["CheckProvenance","auditClean",""],["CheckProvenance","needsRuling","RuleFindings"],["RuleFindings","auditClean",""],["RuleFindings","findingsFound",""],["RuleFindings","findingsRemain",""],["RuleFindings","rulingsIncomplete","RuleFindings"],["*","failed",""]],"states":[{"key":"CheckProvenance","description":"Deterministic check: each value's quote is in its cited file and prints the value; empty inputs are listed.","outcome":".qa/provenance.json with a verdict per input.","inputs":{"files":[{"path":".qa/data.json","required":true,"description":"The merged fill."}],"variables":[]},"outputs":{"files":[{"path":".qa/provenance.json","required":true,"description":"{results:[{id, tab, label, value, verdict: match|mismatch|source_not_found|unsourced|empty, file, quote}], summary}."}],"variables":[]},"events":{"auditClean":"Every input is a match.","needsRuling":"Some input is not a match or is empty."}},{"key":"RuleFindings","description":"The auditor reads the sources again and rules on every value the check did not settle: match on reading, mismatch (with the right value), missed (the documents hold it), absent_in_source.","outcome":".qa/audit.results.json with a ruling for every exception.","inputs":{"files":[{"path":".qa/provenance.json","required":true,"description":"The exceptions."},{"path":".qa/template/template.json","required":true,"description":"Labels and units."},{"path":"documents/*","required":true,"description":"The product's documents."}],"variables":[{"name":"refined","required":false,"description":"true once the refinement pass ran."}]},"outputs":{"files":[{"path":".qa/audit.results.json","required":true,"description":"{rulings:[{id, ruling: match|mismatch|missed|absent_in_source, note, value?, file?, quote?}]}."}],"variables":[]},"events":{"auditClean":"Every exception is ruled, and none is a finding.","findingsFound":"Findings (mismatch, missed) and the refinement pass is still to run.","findingsRemain":"Findings after the refinement pass, or rulings still incomplete after three attempts: the table ships with them named.","rulingsIncomplete":"An exception has no ruling; the stage runs again."}}]},{"key":"Refine","description":"The one refinement pass: correct the parts from the auditor's findings, each at the file and quote the ruling cites.","outcome":"Corrected parts in .qa/tabs/.","inputs":{"files":[{"path":".qa/audit.results.json","required":true,"description":"The findings."},{"path":".qa/tabs/*.json","required":true,"description":"The parts to correct."}],"variables":[]},"outputs":{"files":[{"path":".qa/tabs/*.json","required":false,"description":"Corrected parts."}],"variables":[{"name":"refined","description":"Set once the pass ran."}]},"events":{"refined":"A part changed.","refineIneffective":"Nothing changed: the table ships with the findings named."}},{"key":"Handover","description":"Write the hand-over: the table, the audit, every finding left, every value ruled absent, every tab passed over.","outcome":".qa/handover.md.","inputs":{"files":[],"variables":[]},"outputs":{"files":[{"path":".qa/handover.md","required":true,"description":"The hand-over."}],"variables":[]},"events":{"completed":"The hand-over was written.","failed":"It could not be written."}},{"key":"Failed","description":"Record why the run stopped and which state stopped it.","outcome":".qa/failure.md.","trigger":"failure","inputs":{"files":[],"variables":[{"name":"failure","required":false,"description":"{state, reason}."}]},"outputs":{"files":[{"path":".qa/failure.md","required":true,"description":"The failure report."}],"variables":[]},"events":{"reported":"The failure report was written."}}]};
+const START = '(start)', END = '(end)';
+const LANE = 14, R = 6, NR = 6, CH = 6.3;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let ROOT = SAMPLE;
+
+// Layout of one level: pseudo start/exit points, main path, row order, edge kinds, lanes.
+const cache = new WeakMap();
+function layout(f) {
+  if (cache.has(f)) return cache.get(f);
+  const T = f.transitions || [];
+  const byId = {};
+  (f.states || []).forEach(s => byId[s.key] = s);
+  const ids = [...(f.states || []).map(s => s.key)];
+  T.forEach(([a, , b]) => [a, b].forEach(x => { if (x && x !== '*' && !ids.includes(x)) { ids.push(x); byId[x] = { key: x }; } }));
+  const hasEnd = T.some(t => t[2] === '');
+  byId[START] = { key: START, pseudo: 'start' };
+  if (hasEnd) byId[END] = { key: END, pseudo: 'end' };
+  const E = T.map((t, k) => ({ k, t, e: t[1], a: t[0] === '' ? START : t[0], b: t[2] === '' ? END : t[2] }));
+  const out = {}; [START, ...ids, END].forEach(id => out[id] = []);
+  E.filter(x => x.a !== '*').forEach(x => out[x.a].push(x.b));
+  let best = [START];
+  const dfs = (p, seen) => {
+    const last = p[p.length - 1];
+    if ((!hasEnd || last === END) && p.length > best.length) best = [...p];
+    for (const n of out[last]) if (!seen.has(n)) { seen.add(n); p.push(n); dfs(p, seen); p.pop(); seen.delete(n); }
+  };
+  dfs([START], new Set([START]));
+  const main = new Set(best), order = best.filter(id => id !== END);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (let i = 0; i < order.length; i++) for (const n of out[order[i]]) if (n !== END && !order.includes(n)) {
+      let j = i + 1; while (j < order.length && !main.has(order[j])) j++;
+      order.splice(j, 0, n); changed = true;
+    }
+  }
+  ids.forEach(id => { if (!order.includes(id)) order.push(id); });
+  if (hasEnd) order.push(END);
+  const row = Object.fromEntries(order.map((id, i) => [id, i]));
+  const mi = Object.fromEntries(best.map((id, i) => [id, i]));
+  const real = order.filter(id => !byId[id].pseudo);
+  const edges = E.map(x => {
+    let kind, lo, hi;
+    if (x.a === '*') { kind = 'any'; lo = Math.min(row[real[0]], row[x.b]); hi = Math.max(row[real[real.length - 1]], row[x.b]); }
+    else {
+      kind = x.a === x.b ? 'self' : main.has(x.a) && main.has(x.b) && mi[x.b] === mi[x.a] + 1 ? 'spine' : row[x.b] > row[x.a] ? 'fwd' : 'back';
+      lo = Math.min(row[x.a], row[x.b]); hi = Math.max(row[x.a], row[x.b]);
+      if (kind === 'self') { lo -= 0.5; hi += 0.5; }
+    }
+    return { ...x, kind, lo, hi };
+  });
+  const lanes = { fwd: [], back: [] };
+  for (const side of ['fwd', 'back'])
+    edges.filter(e => (side === 'fwd' ? e.kind === 'fwd' || e.kind === 'any' : e.kind === 'back' || e.kind === 'self')).sort((p, q) => (p.hi - p.lo) - (q.hi - q.lo)).forEach(e => {
+      let l = 0; while ((lanes[side][l] || []).some(o => e.lo < o.hi && o.lo < e.hi)) l++;
+      (lanes[side][l] ||= []).push(e); e.lane = l;
+    });
+  const nl = lanes.back.length, nr = lanes.fwd.length, det = order.some(id => !main.has(id));
+  const sx = 18 + nl * LANE + (nl ? 6 : 0), dx = sx + 20, edge = det ? dx : sx, rb = edge + 22;
+  const nx = id => main.has(id) ? sx : dx;
+  const G = nr ? rb + (nr - 1) * LANE + 18 : edge + 24;
+  const X = e => e.kind === 'back' || e.kind === 'self' ? sx - 22 - e.lane * LANE : rb + e.lane * LANE;
+  const L = { byId, best, main, order, row, edges, real, X, G, nx, initial: (T.find(t => t[0] === '') || [])[2] || real[0] };
+  cache.set(f, L);
+  return L;
+}
+
+// The engine's lookup order: exact, then any event, then any state.
+const resolve = (f, from, ev) => {
+  const T = f.transitions || [];
+  return T.findIndex(t => t[0] === from && t[1] === ev) + 1 || T.findIndex(t => t[0] === from && t[1] === '*') + 1
+    || T.findIndex(t => t[0] === '*' && t[1] === ev) + 1 || T.findIndex(t => t[0] === '*' && t[1] === '*') + 1;
+};
+// Events a state can emit: its own declared ones plus any its scope handles for it.
+function eventsOf(f, id) {
+  const st = layout(f).byId[id], T = f.transitions || [];
+  const names = [...Object.keys(st.events || {})];
+  T.forEach(t => { if (t[0] === id && t[1] !== '*' && !names.includes(t[1])) names.push(t[1]); });
+  T.forEach(t => { if (t[0] === '*' && t[1] !== '*' && t[2] !== id && !names.includes(t[1])) names.push(t[1]); });
+  return names.map(ev => ({ ev, when: (st.events || {})[ev] || (T.some(t => t[0] === id && t[1] === ev) ? '' : 'any state'), k: resolve(f, id, ev) - 1 }));
+}
+
+const view = {}, reg = {};
+const V = (pid, f) => view[pid] ||= { cur: layout(f).initial, path: [layout(f).initial], taken: [], sel: null, open: new Set() };
+const nearOf = (L, s) => id => !s.sel || id === s.sel || L.edges.some(e => (e.a === s.sel && e.b === id) || (e.b === s.sel && e.a === id) || (e.kind === 'any' && (e.b === s.sel || e.b === id)));
+const nameOf = (L, id) => id === START ? 'start' : id === END ? 'exit' : id;
+
+function files(io, title) {
+  const f = io?.files || [], v = io?.variables || [];
+  if (!f.length && !v.length) return '';
+  return `<b>${title}</b><ul>${f.map(x => `<li><code>${esc(x.path)}</code>${x.required ? ' · required' : ''}${x.description ? ` — ${esc(x.description)}` : ''}</li>`).join('')}${v.map(x => `<li>variable <code>${esc(x.name)}</code>${x.description ? ` — ${esc(x.description)}` : ''}</li>`).join('')}</ul>`;
+}
+
+function card(f, pid, L, s, id) {
+  const st = L.byId[id], T = f.transitions || [];
+  if (st.pseudo === 'start') return `<div class="hd"><b>start</b> enters <code>${esc(L.initial)}</code></div>`;
+  if (st.pseudo === 'end') {
+    const ex = T.filter(t => t[2] === '').map(t => `<code>${esc(t[1])}</code>${t[0] === '*' ? ' from any state' : ` from <code>${esc(t[0])}</code>`}`);
+    return `<div class="hd"><b>exit</b>${pid.includes('/') ? 'bubbles to the parent on' : 'ends the process on'} ${ex.join(', ')}</div>`;
+  }
+  const tags = [id === L.initial && 'initial', st.states && 'composite', !L.main.has(id) && 'off main path', ...(st.roles || [])].filter(Boolean).map(t => `<span class="tag">${esc(t)}</span>`).join('');
+  const evs = eventsOf(f, id).map(({ ev, when, k }) => {
+    const t = T[k], to = !t ? '<span class="to any">unhandled</span>' : t[2] === '' ? '<span class="to">→ exit</span>' : `<span class="to">→ ${esc(t[2])}</span>`;
+    return `<button class="ev${s.cur === id ? ' fire' : ''}" data-p="${pid}" data-from="${esc(id)}" data-ev="${esc(ev)}" data-k="${k}"><code>${esc(ev)}</code><span class="w">${esc(when || '')}</span>${to}</button>`;
+  }).join('');
+  const io = files(st.inputs, 'Inputs') + files(st.outputs, 'Outputs');
+  const ni = (st.inputs?.files?.length || 0) + (st.inputs?.variables?.length || 0), no = (st.outputs?.files?.length || 0) + (st.outputs?.variables?.length || 0);
+  const open = s.open.has(id);
+  const sub = st.states ? `<button class="more" data-p="${pid}" data-open="${esc(id)}">${open ? '▾ Hide' : '▸ Show'} ${st.states.length} sub-states</button>` + (open ? `<div class="nest">${panel(st, pid + '/' + id)}</div>` : '') : '';
+  return `<div class="card"><div class="hd"><button data-p="${pid}" data-sel="${esc(id)}">${esc(id)}</button>${st.name ? `<span class="nm">${esc(st.name)}</span>` : ''}${tags}</div>
+    <div class="bd">${st.description ? `<p>${esc(st.description)}</p>` : ''}${st.outcome ? `<p class="oc"><b>Outcome:</b> ${esc(st.outcome)}</p>` : ''}${st.trigger ? `<p class="oc"><b>Trigger:</b> ${esc(st.trigger)}</p>` : ''}
+    ${evs ? `<div class="evs">${evs}</div>` : ''}${io ? `<details class="io"><summary>Inputs ${ni} · outputs ${no}</summary>${io}</details>` : ''}${sub}</div></div>`;
+}
+
+function panel(f, pid) {
+  const L = layout(f), s = V(pid, f); reg[pid] = f;
+  const near = nearOf(L, s);
+  const rows = L.order.map(id => `<div class="row${L.byId[id].pseudo ? ' ps' : ''}${near(id) ? '' : ' dim'}${s.cur === id ? ' cur' : ''}"><div></div><div class="c">${card(f, pid, L, s, id)}</div></div>`).join('');
+  const n = k => L.edges.filter(e => e.kind === k).length;
+  const trace = s.path.slice(-6).map((id, i, a) => i === a.length - 1 ? `<em>${esc(nameOf(L, id))}</em>` : esc(nameOf(L, id))).join(' → ');
+  const top = pid === 'root' && (f.description || f.outcome) ? `<p class="pd">${esc(f.description || '')}${f.outcome ? ` <b>Outcome:</b> ${esc(f.outcome)}` : ''}</p>` : '';
+  return `<section class="panel"><div class="ph"><b>${esc(f.name || f.key)}</b>
+    <span class="st">${L.real.length} states · main path ${L.best.length - 1} steps · ${n('fwd')} forward · ${n('back')} back${n('self') ? ` · ${n('self')} to itself` : ''}${n('any') ? ` · ${n('any')} from any` : ''}</span>
+    <span class="tr">${s.path.length > 6 ? '… → ' : ''}${trace}</span>
+    <button class="rst" data-p="${pid}" data-reset="1">Reset</button></div>${top}
+    <div class="rows" data-pid="${pid}" style="--g:${L.G}px">${rows}<svg></svg></div></section>`;
+}
+
+const lanePath = (x1, y1, X, y2, x2) => {
+  const sx = Math.sign(X - x1), sy = Math.sign(y2 - y1), S = sx * sy > 0 ? 1 : 0;
+  return `M${x1} ${y1}H${X - sx * R}A${R} ${R} 0 0 ${S} ${X} ${y1 + sy * R}V${y2 - sy * R}A${R} ${R} 0 0 ${S} ${X - sx * R} ${y2}H${x2}`;
+};
+const vlabel = (x, ya, yb, txt, up) => !txt ? '' : `<text transform="translate(${x} ${(ya + yb) / 2}) rotate(${up ? -90 : 90})" text-anchor="middle" dy="0.35em">${esc(txt)}</text>`;
+
+function draw(el) {
+  const pid = el.dataset.pid, f = reg[pid]; if (!f) return;
+  const L = layout(f), s = view[pid], svg = el.querySelector(':scope>svg');
+  const bg = getComputedStyle(el.closest('.panel')).backgroundColor;
+  svg.style.setProperty('--pnbg', bg);
+  const ys = [...el.querySelectorAll(':scope>.row')].map(r => { const h = r.querySelector('.hd'); return h.offsetTop + h.offsetHeight / 2; });
+  const bots = [...el.querySelectorAll(':scope>.row')].map(r => r.offsetTop + r.offsetHeight);
+  const y = id => ys[L.row[id]];
+  const on = e => s.sel && (e.a === s.sel || e.b === s.sel || (e.kind === 'any' && L.byId[s.sel] && !L.byId[s.sel].pseudo));
+  const parts = L.edges.map(e => {
+    const y2 = y(e.b), x2 = L.nx(e.b);
+    let d, a = '', extra = '', lbl = '';
+    const ev = e.a === START ? '' : e.e;
+    if (e.kind === 'any') {
+      const X = L.X(e), top = ys[e.lo], bot = ys[e.hi], tip = x2 + NR + 3;
+      d = `M${X} ${top}V${y2 - R}A${R} ${R} 0 0 1 ${X - R} ${y2}H${tip + 6}` + (bot > y2 ? `M${X} ${y2 - R}V${bot}` : '');
+      a = `M${tip} ${y2}L${tip + 7} ${y2 - 4}L${tip + 7} ${y2 + 4}Z`;
+      extra = L.real.filter(id => id !== e.b).map(id => `<circle class="dot" cx="${X}" cy="${y(id)}" r="2.5" fill="var(--ink)"/>`).join('');
+      lbl = vlabel(X, top, Math.min(y2, bot), '* ' + ev, false);
+      return [1, e, d, a, extra, lbl, ' stroke-dasharray="1 4"'];
+    }
+    const x1 = L.nx(e.a), y1 = y(e.a);
+    if (e.kind === 'spine') { d = `M${x1} ${y1}V${y2}`; lbl = vlabel(x1, y1, y2, ev, false); }
+    else if (e.kind === 'self') {
+      // Like a back link whose source is the bottom of the state's own box: out at the bottom, up the lane, in from the left.
+      const X = L.X(e), tip = x1 - NR - 3, yb = Math.min(bots[L.row[e.a]] - 6, y1 + Math.max(34, ev.length * CH + 18));
+      d = `M${x1 - 3} ${y1 + NR}Q${x1 - 6} ${yb} ${x1 - 14} ${yb}H${X + R}A${R} ${R} 0 0 1 ${X} ${yb - R}V${y1 + R}A${R} ${R} 0 0 1 ${X + R} ${y1}H${tip - 6}`;
+      a = `M${tip} ${y1}L${tip - 7} ${y1 - 4}L${tip - 7} ${y1 + 4}Z`;
+      lbl = vlabel(X, yb, y1, ev, true);
+    } else {
+      const X = L.X(e), sx = Math.sign(X - x1), tip = x2 + sx * (NR + 3);
+      d = lanePath(x1, y1, X, y2, tip + sx * 6);
+      a = `M${tip} ${y2}L${tip + sx * 7} ${y2 - 4}L${tip + sx * 7} ${y2 + 4}Z`;
+      lbl = vlabel(X, y1, y2, ev, e.kind === 'back');
+    }
+    return [e.kind === 'spine' ? 0 : 1, e, d, a, extra, lbl, e.kind === 'back' || e.kind === 'self' ? ' stroke-dasharray="5 4"' : ''];
+  }).sort((p, q) => p[0] - q[0]);
+  const labels = parts.map(([, e, , , , lbl]) => `<g class="e${on(e) ? ' on' : ''}${s.taken.includes(e.k) ? ' tk' : ''}" data-k="${e.k}">${lbl}</g>`).join('');
+  const lines = parts.map(([, e, d, a, extra, lbl, dash]) => {
+    const w = e.kind === 'spine' ? 3 : 1.75;
+    const cls = `e${on(e) ? ' on' : ''}${s.taken.includes(e.k) ? ' tk' : ''}`;
+    return `<g class="${cls}" data-k="${e.k}"><title>${esc(e.t[0] || 'start')} —${esc(e.e)}→ ${esc(e.t[2] || 'exit')}</title>
+      ${e.kind === 'spine' ? '' : `<path d="${d}" fill="none" stroke="${bg}" stroke-width="${w + 4}"/>`}
+      <path class="l" d="${d}" fill="none" stroke="var(--ink)" stroke-width="${w}"${dash} stroke-linecap="round"/>${a ? `<path class="a" d="${a}" fill="var(--ink)"/>` : ''}${extra}</g>`;
+  }).join('');
+  const nodes = L.order.map(id => {
+    const st = L.byId[id], x = L.nx(id), yy = y(id), m = L.main.has(id);
+    let g = st.pseudo === 'start' ? `<circle cx="${x}" cy="${yy}" r="5" fill="var(--ink)"/>`
+      : st.pseudo === 'end' ? `<circle cx="${x}" cy="${yy}" r="7" fill="${bg}" stroke="var(--ink)" stroke-width="2"/><circle cx="${x}" cy="${yy}" r="3" fill="var(--ink)"/>`
+      : st.states ? `<rect x="${x - 6}" y="${yy - 6}" width="12" height="12" rx="3" fill="var(--ink)" stroke="${bg}" stroke-width="2"/>`
+      : `<circle cx="${x}" cy="${yy}" r="${m ? 5.5 : 5}" fill="${m ? 'var(--ink)' : bg}" stroke="${m ? bg : 'var(--ink)'}" stroke-width="2"/>`;
+    if (s.cur === id) g += `<circle class="pulse" cx="${x}" cy="${yy}" r="11" fill="none" stroke="var(--brick)" stroke-width="2"/><circle cx="${x}" cy="${yy}" r="11" fill="none" stroke="var(--brick)" stroke-width="2"/>`;
+    return `<g class="n" data-p="${pid}" data-sel="${esc(id)}"><title>${esc(nameOf(L, id))}</title><circle cx="${x}" cy="${yy}" r="13" fill="transparent"/>${g}</g>`;
+  }).join('');
+  svg.setAttribute('class', s.sel ? 'sel' : '');
+  svg.innerHTML = lines + nodes + labels;
+}
+
+const app = document.getElementById('app');
+const ro = new ResizeObserver(es => es.forEach(e => draw(e.target)));
+function render() {
+  ro.disconnect();
+  app.innerHTML = panel(ROOT, 'root');
+  [...app.querySelectorAll('.rows')].reverse().forEach(el => draw(el));
+  app.querySelectorAll('.rows').forEach(el => { draw(el); ro.observe(el); });
+}
+
+const clearUnder = pid => Object.keys(view).filter(p => p.startsWith(pid + '/')).forEach(p => delete view[p]);
+function fire(pid, from, ev) {
+  const f = reg[pid], L = layout(f), s = V(pid, f), k = resolve(f, from, ev) - 1;
+  if (k < 0) return;
+  const t = f.transitions[k], to = t[2] === '' ? END : t[2];
+  if (s.cur !== from) { s.path = [from]; s.taken = []; }
+  s.cur = to; s.path.push(to); s.taken.push(k);
+  const cut = pid.lastIndexOf('/');
+  if (to === END && cut > 0) fire(pid.slice(0, cut), pid.slice(cut + 1), ev);
+  else if (L.byId[to].states) { s.open.add(to); clearUnder(pid + '/' + to); }
+}
+
+document.addEventListener('click', ev => {
+  const t = ev.target.closest('[data-p]'); if (!t) return;
+  const pid = t.dataset.p, f = reg[pid], s = view[pid];
+  if (t.dataset.ev) fire(pid, t.dataset.from, t.dataset.ev);
+  else if (t.dataset.sel) s.sel = s.sel === t.dataset.sel ? null : t.dataset.sel;
+  else if (t.dataset.open) s.open.has(t.dataset.open) ? s.open.delete(t.dataset.open) : s.open.add(t.dataset.open);
+  else if (t.dataset.reset) { delete view[pid]; clearUnder(pid); V(pid, f); }
+  render();
+});
+
+const hover = (ev, onoff) => {
+  const t = ev.target.closest('button.ev'); if (!t) return;
+  const svg = document.querySelector(`.rows[data-pid="${CSS.escape(t.dataset.p)}"]>svg`); if (!svg) return;
+  svg.classList.toggle('hov', onoff);
+  svg.querySelectorAll('.e').forEach(g => g.classList.toggle('hot', onoff && g.dataset.k === t.dataset.k));
+};
+app.addEventListener('mouseover', ev => hover(ev, true));
+app.addEventListener('mouseout', ev => hover(ev, false));
+app.addEventListener('focusin', ev => hover(ev, true));
+app.addEventListener('focusout', ev => hover(ev, false));
+
+const src = document.getElementById('src'), err = document.getElementById('err');
+const start = cfg => {
+  ROOT = cfg; Object.keys(view).forEach(p => delete view[p]);
+  const L = layout(cfg); V('root', cfg);
+  const first = (cfg.states || []).find(x => x.key === L.initial);
+  if (first?.states) view.root.open.add(first.key);
+  render();
+};
+document.getElementById('apply').addEventListener('click', () => {
+  try {
+    const cfg = JSON.parse(src.value);
+    if (!cfg || typeof cfg.key !== 'string' || !Array.isArray(cfg.transitions)) throw new Error('Needs a "key" and a "transitions" array.');
+    err.textContent = ''; start(cfg);
+  } catch (x) { err.textContent = x.message; }
+});
+document.getElementById('restore').addEventListener('click', () => { src.value = JSON.stringify(SAMPLE, null, 2); err.textContent = ''; start(SAMPLE); });
+src.value = JSON.stringify(SAMPLE, null, 2);
+start(SAMPLE);
+document.fonts?.ready.then(render);
+}
+</script>
+</body>
+</html>
