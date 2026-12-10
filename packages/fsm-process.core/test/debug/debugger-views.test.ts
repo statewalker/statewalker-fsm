@@ -1,0 +1,308 @@
+// The debugger's surfaces (statewalker-root#668): one surface per panel, each projecting one
+// engine object, every one carrying the debugger's context so a panel works alone. Commands move
+// the cursor behind the live edge and drive Run control at it; finished runs are read-only; a
+// definition opens without a run and starts paused. Every frame is checked against
+// @a2ui/web_core's schemas (the custom components are rendered by fsm-process.view.react's tests).
+import { ClientStub } from "@statewalker/shared-views";
+import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { describe, expect, it } from "vitest";
+import { alice, apiSetup, grantsPolicy, until } from "../../src/conformance/api-scenarios.ts";
+import { chartLibrary, heldIn, stepsLibrary } from "../../src/conformance/control-scenarios.ts";
+import type { Actor } from "../../src/core/index.ts";
+import { filesRunStore } from "../../src/core/index.ts";
+import {
+  createDebuggerViews,
+  DEBUGGER_PANEL_NAMES,
+  DEBUGGER_PANELS,
+  type DebuggerContext,
+  type DebuggerModels,
+  type DebuggerPanel,
+  type DebuggerTarget,
+  type DebuggerViews,
+} from "../../src/debug/index.ts";
+import { nodeBundler } from "../../src/node/index.ts";
+import { frameProblem } from "../hitl/support.ts";
+
+const carol: Actor = { kind: "person", id: "carol" };
+
+/** `Fan` spawns five `Leaf` children in `Spread`, then waits in `Wait` for ever; a Leaf waits in
+ * `Rest` for ever. */
+function fanLibrary() {
+  return {
+    ...chartLibrary(
+      "Fan",
+      {
+        transitions: [
+          ["", "*", "Spread"],
+          ["Spread", "spread", "Wait"],
+        ],
+        states: [
+          {
+            key: "Spread",
+            spawns: ["Leaf"],
+            outputs: { variables: [{ name: "spread", description: "The leaves are spawned." }] },
+            events: { spread: "Spread." },
+          },
+          { key: "Wait", events: {} },
+        ],
+      },
+      {
+        "handlers/main/spread.ts": `export async function Spread(ctx: any) {\n  for (let i = 0; i < 5; i++) ctx.spawn("leaf" + i, { process: "Leaf" });\n}\n`,
+        "triggers/spread.ts": `export const Spread = { watch: [], observe: () => undefined };\n`,
+        "triggers/wait.ts": `export const Wait = { watch: [], observe: () => undefined };\n`,
+      },
+    ),
+    ...chartLibrary(
+      "Leaf",
+      { transitions: [["", "*", "Rest"]], states: [{ key: "Rest", events: {} }] },
+      { "triggers/rest.ts": `export const Rest = { watch: [], observe: () => undefined };\n` },
+    ),
+  };
+}
+
+async function setup(files: Record<string, string> = stepsLibrary()) {
+  const s = await apiSetup(
+    { bundler: nodeBundler(), runStore: () => filesRunStore(new MemFilesApi()) },
+    files,
+    grantsPolicy({ alice: ["*"], carol: ["run.read"] }),
+  );
+  await s.api.publish(alice, s.bundles);
+  return { ...s, views: createDebuggerViews(s.api) };
+}
+
+async function connect(views: DebuggerViews, target: DebuggerTarget, actor: Actor = alice) {
+  const { port1, port2 } = new MessageChannel();
+  const problems: string[] = [];
+  const client = new ClientStub(`${actor.id}-debugger`);
+  client.onFrame((direction, frame) => {
+    const problem = frameProblem(direction, frame);
+    if (problem) problems.push(problem);
+  });
+  const stop = await views.connect(target, actor, port1);
+  client.connect(port2);
+  await until(
+    () => DEBUGGER_PANEL_NAMES.every((p) => client.surfaceIds().includes(p)),
+    "every panel",
+  );
+  const model = <P extends DebuggerPanel>(panel: P) =>
+    client.model(panel) as unknown as DebuggerModels[P] & { context: DebuggerContext };
+  const act = (panel: DebuggerPanel, name: string, value?: unknown) =>
+    client.run(panel, { name, context: (value === undefined ? {} : { value }) as never });
+  return {
+    client,
+    problems,
+    model,
+    act,
+    close() {
+      stop();
+      client.close();
+      port1.close();
+      port2.close();
+    },
+  };
+}
+
+const rootPath = (c: Awaited<ReturnType<typeof connect>>) =>
+  c.model("chart").instances?.find((i) => i.instance === "root")?.path;
+
+describe("debugger surfaces", () => {
+  it("are refused without run.debug", async () => {
+    const { api, views } = await setup();
+    await api.start(alice, { process: "Steps", runId: "r1", paused: true });
+    await expect(
+      views.connect({ run: "r1" }, carol, new MessageChannel().port1),
+    ).rejects.toMatchObject({ name: "AccessDeniedError" });
+  });
+
+  it("are one surface per panel, each with its custom component and the debugger's context", async () => {
+    const { api, views } = await setup();
+    await api.start(alice, { process: "Steps", runId: "r1", paused: true });
+    await heldIn(api, alice, "r1");
+    const c = await connect(views, { run: "r1" });
+    expect(c.client.surfaceIds().sort()).toEqual([...DEBUGGER_PANEL_NAMES].sort());
+    for (const panel of DEBUGGER_PANEL_NAMES) {
+      const components = JSON.stringify(c.client.surface(panel)?.components);
+      expect(components).toContain(DEBUGGER_PANELS[panel].component);
+      expect(c.model(panel).context).toMatchObject({
+        mode: "live",
+        process: "Steps",
+        run: "r1",
+        live: true,
+      });
+    }
+    expect(rootPath(c)).toEqual(["Steps", "Main", "Prep"]);
+    expect(c.model("toolbar").control?.status).toBe("paused");
+    expect(c.model("held").held.map((h) => h.instance)).toEqual(["root"]);
+    expect(c.model("history").entries.length).toBeGreaterThan(0);
+    expect(c.model("timeline").timeline.visits.map((v) => v.state)).toContain("Prep");
+    expect(c.model("tree").tree).toMatchObject({ instance: "root", process: "Steps" });
+    expect(Object.keys(c.model("chart").charts)).toHaveLength(1);
+    expect(c.model("data").instance).toMatchObject({ instance: "root", process: "Steps" });
+    expect(c.problems).toEqual([]);
+    c.close();
+  });
+
+  it("at the live edge drive Run control; behind it move the cursor and fire nothing", async () => {
+    const { api, views } = await setup();
+    await api.start(alice, { process: "Steps", runId: "r1", paused: true });
+    await heldIn(api, alice, "r1");
+    const c = await connect(views, { run: "r1" });
+
+    // At the live edge: a step commits the held proposal.
+    expect((await c.act("toolbar", "step", { kind: "into" })).accepted).toBe(true);
+    await until(
+      () => JSON.stringify(rootPath(c)) === JSON.stringify(["Steps", "Main", "Inner", "A"]),
+      "the step",
+    );
+    // Seek to the first step: the debugger is behind the live edge.
+    const [first] = (await api.history(alice, "r1")).entries.filter((e) => e.type === "step");
+    expect((await c.act("history", "seek", { stamp: first.stamp })).accepted).toBe(true);
+    await until(() => c.model("toolbar").context.cursor === first.stamp, "the cursor");
+    expect(c.model("toolbar").context.mode).toBe("recorded");
+    expect(rootPath(c)).toEqual(["Steps", "Main", "Prep"]);
+
+    // Behind the edge a step moves the cursor forward; the engine does not move.
+    const engineBefore = (await api.history(alice, "r1")).entries.length;
+    await c.act("toolbar", "step", { kind: "into" });
+    await until(
+      () => JSON.stringify(rootPath(c)) === JSON.stringify(["Steps", "Main", "Inner", "A"]),
+      "the cursor moved forward",
+    );
+    expect((await api.history(alice, "r1")).entries.length).toBe(engineBefore);
+    expect((await api.instances(alice, "r1"))[0].machine.path).toEqual([
+      "Steps",
+      "Main",
+      "Inner",
+      "A",
+    ]);
+    // Back moves it back.
+    await c.act("toolbar", "back", {});
+    await until(
+      () => JSON.stringify(rootPath(c)) === JSON.stringify(["Steps", "Main", "Prep"]),
+      "the cursor moved back",
+    );
+    // Continue behind the edge goes to the live edge, firing nothing.
+    await c.act("toolbar", "continue");
+    await until(() => c.model("toolbar").context.mode === "live", "the live edge");
+    expect(c.model("toolbar").context.cursor).toBeUndefined();
+    expect(c.model("toolbar").control?.status).toBe("paused");
+    expect(c.problems).toEqual([]);
+    c.close();
+  });
+
+  it("share the picked state between connections of one Debug session, not with another session", async () => {
+    const { api, views } = await setup(fanLibrary());
+    await api.start(alice, { process: "Fan", runId: "r1" });
+    await until(async () => (await api.instances(alice, "r1")).length === 6, "the children");
+    const a = await connect(views, { run: "r1" });
+    const session = a.model("tree").context.session as string;
+    expect(session).toBeTruthy();
+    const b = await connect(views, { run: "r1", session });
+    const other = await connect(views, { run: "r1" });
+
+    expect((await a.act("tree", "pick", { instance: "root.1" })).accepted).toBe(true);
+    for (const c of [a, b]) {
+      await until(
+        () => DEBUGGER_PANEL_NAMES.every((p) => c.model(p).context.picked?.instance === "root.1"),
+        "every panel follows the pick",
+      );
+    }
+    expect(b.model("data").instance).toMatchObject({ instance: "root.1", process: "Leaf" });
+    expect(other.model("tree").context.picked).toBeUndefined();
+    // the picked state is a Debug session field: the engine API reads it
+    expect((await api.session(alice, session)).picked).toMatchObject({ instance: "root.1" });
+    for (const c of [a, b, other]) c.close();
+  });
+
+  it("group a parent's children per spawning state and expand them a page at a time", async () => {
+    const { api, views } = await setup(fanLibrary());
+    await api.start(alice, { process: "Fan", runId: "r1" });
+    await until(async () => (await api.instances(alice, "r1")).length === 6, "the children");
+    const c = await connect(views, { run: "r1" });
+    await until(() => c.model("tree").tree?.groups.length === 1, "one group");
+    const [group] = c.model("tree").tree?.groups ?? [];
+    expect(group).toMatchObject({ process: "Leaf", state: "Spread", count: 5 });
+    expect(group.label).toMatch(/^Leaf ×5: /);
+    expect(group.members).toBeUndefined();
+    await c.act("tree", "expand", { group: group.key });
+    await until(() => c.model("tree").tree?.groups[0].members?.length === 5, "the members");
+    expect(c.model("tree").expanded).toEqual([group.key]);
+    await c.act("tree", "collapse", { group: group.key });
+    await until(() => c.model("tree").tree?.groups[0].members === undefined, "collapsed");
+    c.close();
+  });
+
+  it("show finished runs read-only: commands move the cursor, Run control's acts are refused", async () => {
+    const { api, views } = await setup();
+    await api.start(alice, { process: "Steps", runId: "r1" });
+    await until(async () => (await api.run(alice, "r1")).status === "completed", "the end");
+    const c = await connect(views, { run: "r1" });
+    expect(c.model("toolbar").context).toMatchObject({ mode: "recorded", live: false });
+    expect(c.model("toolbar").control).toBeNull();
+    const steps = (await api.history(alice, "r1")).entries.filter((e) => e.type === "step");
+    await c.act("history", "seek", { stamp: steps[0].stamp });
+    await until(() => c.model("toolbar").context.cursor === steps[0].stamp, "the cursor");
+    await c.act("toolbar", "step", { kind: "into" });
+    await until(() => c.model("toolbar").context.cursor === steps[1].stamp, "a step forward");
+    expect(await c.act("toolbar", "pause")).toMatchObject({ accepted: false });
+    expect(
+      await c.act("breakpoints", "set", { breakpoints: [{ kind: "state", state: "A" }] }),
+    ).toMatchObject({ accepted: false });
+    expect(await c.act("held", "release", { instance: "root" })).toMatchObject({
+      accepted: false,
+    });
+    c.close();
+  });
+
+  it("set breakpoints and watches, release held events, and evaluate the console", async () => {
+    const { api, views } = await setup();
+    await api.start(alice, { process: "Steps", runId: "r1", paused: true });
+    await heldIn(api, alice, "r1");
+    const c = await connect(views, { run: "r1" });
+    await c.act("breakpoints", "set", { breakpoints: [{ kind: "state", state: "B" }] });
+    await until(() => c.model("breakpoints").breakpoints.length === 1, "the breakpoint");
+    expect(c.model("breakpoints").breakpoints[0]).toMatchObject({ kind: "state", state: "B" });
+    await c.act("watches", "set", { watches: ["state"] });
+    await until(
+      () => c.model("watches").watches[0]?.values[0]?.value === "Prep",
+      "the watch at the cursor",
+    );
+    await c.act("held", "release", { instance: "root" });
+    await until(() => c.model("watches").watches[0]?.values[0]?.value === "A", "the release");
+    await c.act("console", "query", { expression: "size(path)" });
+    await until(() => c.model("console").results.length === 1, "the result");
+    expect(c.model("console").results[0]).toMatchObject({
+      expression: "size(path)",
+      values: [{ instance: "root", value: 4 }],
+    });
+    await c.act("console", "query", { expression: "path[" });
+    await until(() => c.model("console").results.length === 2, "the error");
+    expect(c.model("console").results[1].error).toBeTruthy();
+    await c.act("console", "clear");
+    await until(() => c.model("console").results.length === 0, "cleared");
+    // Continue runs to the breakpoint.
+    await c.act("toolbar", "continue");
+    await until(() => c.model("toolbar").control?.stopped?.reason === "breakpoint", "the stop");
+    expect(c.problems).toEqual([]);
+    c.close();
+  });
+
+  it("open a definition without a run, and start it paused", async () => {
+    const { api, views } = await setup();
+    const c = await connect(views, { process: "Steps" });
+    expect(c.model("toolbar").context).toMatchObject({
+      mode: "definition",
+      process: "Steps",
+      live: false,
+    });
+    expect(c.model("tree").tree).toBeNull();
+    expect(Object.values(c.model("chart").charts)).toHaveLength(1);
+    expect(c.model("chart").instances).toEqual([]);
+    expect(await c.act("toolbar", "step")).toMatchObject({ accepted: false });
+    expect((await c.act("toolbar", "start", { paused: true })).accepted).toBe(true);
+    await until(() => typeof c.model("toolbar").started === "string", "the run");
+    const run = c.model("toolbar").started as string;
+    expect((await api.control(alice, run)).status).toBe("paused");
+    c.close();
+  });
+});

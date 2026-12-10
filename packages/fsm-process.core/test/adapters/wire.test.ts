@@ -1,12 +1,15 @@
 // serveViews / connectViews: the views requests between the page and the engine's Worker.
 import { describe, expect, it } from "vitest";
 import {
+  connectDebugger,
   connectExplorer,
   connectViews,
   fileTransfersClient,
+  serveDebugger,
   serveExplorer,
   serveViews,
 } from "../../src/adapters/wire/index.ts";
+import type { DebuggerViews } from "../../src/debug/index.ts";
 import type { Explorer } from "../../src/explorer/index.ts";
 import type { StateViews } from "../../src/hitl/index.ts";
 
@@ -118,6 +121,36 @@ describe("serveExplorer and connectExplorer", () => {
     connectExplorer(page);
     await tick();
     expect(connected).toHaveLength(1);
+    worker.close();
+  });
+});
+
+describe("serveDebugger and connectDebugger", () => {
+  it("connects each debugger port the page sends to its target, as the host's actor; stop ends them", async () => {
+    const { port1: worker, port2: page } = new MessageChannel();
+    const connected: unknown[] = [];
+    let stopped = 0;
+    const views = {
+      async connect(target: unknown, actor: unknown, port: MessagePort) {
+        connected.push({ target, actor, port: port instanceof MessagePort });
+        return () => stopped++;
+      },
+    } as unknown as DebuggerViews;
+    const stop = serveDebugger(worker, views, me);
+    worker.start();
+    connectDebugger(page, { run: "r1", session: "s1" });
+    connectDebugger(page, { process: "Steps" });
+    page.postMessage({ "fsm-process": "debugger" });
+    page.postMessage({ "fsm-process": "explorer" });
+    await tick();
+    expect(connected).toEqual([
+      { target: { run: "r1", session: "s1" }, actor: me, port: true },
+      { target: { process: "Steps" }, actor: me, port: true },
+    ]);
+    stop();
+    await tick();
+    expect(stopped).toBe(2);
+    page.close();
     worker.close();
   });
 });
