@@ -5,6 +5,7 @@
 //     instances/<instance>/            one per instance (`root` for the root instance)
 //       log/<first stamp>.jsonl        log chunks
 //       snapshot.json                  the instance at the run's last checkpoint (commit, in git)
+//       blobs/<sha256>.json            its large inline data, named by the snapshot's `refs`
 //       data/                          its own files
 //       jobs/<key>.json                one record per recorded job (job-records.ts)
 //       jobs/<key>.files/              the files a job stages until its outcome is applied
@@ -60,6 +61,18 @@ const SNAPSHOT = "snapshot.json";
 
 /** An instance's snapshot, relative to its run folder. */
 export const snapshotPath = (instance: string) => `${instancePath(instance)}/${SNAPSHOT}`;
+
+/** The area of an instance folder holding the blobs of its snapshots' large inline data. */
+const BLOBS = "blobs";
+const BLOB = /^([0-9a-f]{64})\.json$/;
+
+/** A blob of an instance's snapshots, by its SHA-256, relative to its run folder. */
+export const blobPath = (instance: string, hash: string) =>
+  `${instancePath(instance)}/${BLOBS}/${hash}.json`;
+
+/** The blobs of an instance's snapshots, in the run store. */
+export const blobsFolder = (run: string, instance: string) =>
+  `${runFolder(run)}/${instancePath(instance)}/${BLOBS}`;
 
 const LOG = "log";
 const CHUNK = /^(.+)\.jsonl$/;
@@ -153,6 +166,7 @@ export const runOfIndexFile = (name: string): string | undefined =>
 export type RunPath =
   | { kind: "record" }
   | { kind: "snapshot"; instance: string }
+  | { kind: "blob"; instance: string; hash: string }
   | { kind: "log"; instance: string; name: string }
   | { kind: "data"; instance: string; path: string }
   | { kind: "inputs"; instance: string; path: string }
@@ -171,6 +185,10 @@ export function parseRunPath(path: string): RunPath | undefined {
   if (area === LOG && file.length === 1) return { kind: "log", instance, name: file[0] };
   if (area === DATA) return { kind: "data", instance, path: file.join("/") };
   if (area === INPUTS) return { kind: "inputs", instance, path: file.join("/") };
+  if (area === BLOBS && file.length === 1) {
+    const hash = BLOB.exec(file[0])?.[1];
+    if (hash) return { kind: "blob", instance, hash };
+  }
   if (area === JOBS && file.length === 1) {
     const key = jobKeyOfFile(file[0]);
     if (key) return { kind: "job", instance, key };

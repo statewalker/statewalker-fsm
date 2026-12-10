@@ -91,6 +91,7 @@ import {
   listIndexedRuns,
   readIndexEntry,
   readRunRecord,
+  resolveSnapshot,
   writeIndexEntry,
 } from "./run-files.ts";
 
@@ -799,7 +800,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       let snapshot = saved.snapshots.get(instance);
       if (!snapshot && committed.has(instance)) {
         const bytes = await repo.read(head, snapshotPath(instance));
-        if (bytes) snapshot = decodeSnapshot(bytes);
+        if (bytes) {
+          snapshot = await resolveSnapshot(decodeSnapshot(bytes), (path) => repo.read(head, path));
+        }
       }
       // Shared writes count from the run record's stamp, which may be older than the snapshot's.
       let since = snapshot?.stamp;
@@ -899,7 +902,10 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       let snapshot: SnapshotRecord | undefined;
       if (committed.has(instance)) {
         const bytes = await repo.read(commit, snapshotPath(instance));
-        if (bytes) snapshot = decodeSnapshot(bytes);
+        if (bytes) {
+          const at = commit;
+          snapshot = await resolveSnapshot(decodeSnapshot(bytes), (path) => repo.read(at, path));
+        }
       }
       for await (const entry of log.entries(run, instance, snapshot?.stamp)) {
         if (at !== undefined && entry.stamp > at) {

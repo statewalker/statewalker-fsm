@@ -3,6 +3,7 @@
 // shapes are records.ts's, their paths core/layout.ts's; their JSON encoding is this module's.
 // When they are written, and what the working copies mean, is checkpoint.ts's.
 import {
+  blobPath,
   parseRunPath,
   RUN_INDEX,
   RUN_RECORD,
@@ -13,6 +14,7 @@ import {
   snapshotPath,
 } from "../core/index.ts";
 import type { RunIndexEntry, RunRecord, SnapshotRecord } from "./records.ts";
+import { externalize, resolveRefs } from "./snapshot-blobs.ts";
 
 /** A run commit's message: its stamp (the last entry it covers), then what it is. */
 export const commitMessage = (stamp: string, summary: string) => `${stamp} ${summary}`;
@@ -90,17 +92,57 @@ export const readRunRecord = (
 ): Promise<RunRecord | undefined> =>
   readRecordFile(files, runFilePath(run, RUN_RECORD), decodeRunRecord, options.retries ?? 20);
 
-/** Writes an instance's snapshot into its run folder. */
-export const writeSnapshot = (files: RunFiles, run: string, snapshot: SnapshotRecord) =>
-  files.write(runFilePath(run, snapshotPath(snapshot.instance)), [encodeRecordFile(snapshot)]);
+/**
+ * Writes an instance's snapshot into its run folder: the blobs of its large inline data first
+ * (snapshot-blobs.ts; one already there is not written again), then `snapshot.json`. Resolves the
+ * paths written, relative to the run folder.
+ */
+export async function writeSnapshot(
+  files: RunFiles,
+  run: string,
+  snapshot: SnapshotRecord,
+): Promise<string[]> {
+  const { record, blobs } = externalize(snapshot);
+  const paths: string[] = [];
+  for (const [hash, bytes] of blobs) {
+    const path = blobPath(snapshot.instance, hash);
+    if (!(await files.exists(runFilePath(run, path)))) {
+      await files.write(runFilePath(run, path), [bytes]);
+    }
+    paths.push(path);
+  }
+  await files.write(runFilePath(run, snapshotPath(snapshot.instance)), [encodeRecordFile(record)]);
+  paths.push(snapshotPath(snapshot.instance));
+  return paths;
+}
+
+/**
+ * A stored snapshot with its large inline data back in place; `read` gives a file of the run
+ * folder (a path relative to it) as the snapshot's source holds it: the folder, or a commit.
+ */
+export const resolveSnapshot = (
+  stored: SnapshotRecord,
+  read: (path: string) => Promise<Uint8Array | string | undefined>,
+): Promise<SnapshotRecord> =>
+  resolveRefs(stored, async (hash) => {
+    const bytes = await read(blobPath(stored.instance, hash));
+    return bytes === undefined || typeof bytes === "string" ? bytes : decoder.decode(bytes);
+  });
 
 /** An instance's snapshot as its run folder holds it; undefined when absent; throws when torn. */
-export const readSnapshot = (
+export async function readSnapshot(
   files: RunFiles,
   run: string,
   instance: string,
-): Promise<SnapshotRecord | undefined> =>
-  readRecordFile(files, runFilePath(run, snapshotPath(instance)), decodeSnapshot, 0);
+): Promise<SnapshotRecord | undefined> {
+  const stored = await readRecordFile(
+    files,
+    runFilePath(run, snapshotPath(instance)),
+    decodeSnapshot,
+    0,
+  );
+  return stored && resolveSnapshot(stored, (path) => readText(files, runFilePath(run, path)));
+}
 
 /** Writes a run's entry in the run index. */
 export const writeIndexEntry = (files: RunFiles, entry: RunIndexEntry) =>
