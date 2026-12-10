@@ -2,11 +2,14 @@
 // snapshot and its history entries hold one record per active visit, outermost first:
 //
 //   { "state": "Wait", "visit": 2, "enteredAt": 1767225600000, "armed": true, "seen": [...] }
+//   { "state": "Outer", "visit": 1, "enteredAt": 1767225600000, "delivered": ["Outer/after/10m"] }
 //
 // `enteredAt` is the visit's entry time (its clock observations, `after` and `timeout`, are
 // recomputed from it); `armed` is set once the leaf's trigger is armed (its handlers finished);
-// `seen` is a subscription's cursor, which belongs to the visit (decision 18 of #687). Wake-up
-// times, dependencies and timers are never stored: every load evaluates every armed trigger again.
+// `seen` is a subscription's cursor, which belongs to the visit (decision 18 of #687); `delivered`
+// names the visit's own timers whose firing committed while it stayed active (a composite's), so
+// none fires a second time, after a reload too. Wake-up times, dependencies and timers are never
+// stored: every load evaluates every armed trigger again.
 
 export type TriggerRecord = {
   state: string;
@@ -14,6 +17,8 @@ export type TriggerRecord = {
   enteredAt: number;
   armed?: true;
   seen?: unknown;
+  /** The ids of the visit's timers already delivered while it stayed active. */
+  delivered?: string[];
 };
 
 /** A record of a visit entered at `enteredAt`, its trigger not armed yet. */
@@ -31,7 +36,17 @@ export function copyRecord(record: TriggerRecord): TriggerRecord {
     enteredAt: record.enteredAt,
     ...(record.armed ? { armed: true as const } : {}),
     ...(record.seen !== undefined ? { seen: structuredClone(record.seen) } : {}),
+    ...(record.delivered?.length ? { delivered: [...record.delivered] } : {}),
   };
+}
+
+/** Whether the visit's timer `id` was already delivered. */
+export const isDelivered = (record: TriggerRecord, id: string) =>
+  record.delivered?.includes(id) ?? false;
+
+/** Records that the visit's timer `id` was delivered. */
+export function markDelivered(record: TriggerRecord, id: string) {
+  if (!isDelivered(record, id)) record.delivered = [...(record.delivered ?? []), id];
 }
 
 /** Records as a snapshot holds them: copies, or undefined when there is none. */
@@ -49,7 +64,9 @@ export function readRecords(value: unknown): TriggerRecord[] {
     if (
       typeof v?.state !== "string" ||
       typeof v.visit !== "number" ||
-      typeof v.enteredAt !== "number"
+      typeof v.enteredAt !== "number" ||
+      (v.delivered !== undefined &&
+        (!Array.isArray(v.delivered) || !v.delivered.every((d) => typeof d === "string")))
     ) {
       throw new Error(`not a trigger record: ${JSON.stringify(r)}`);
     }

@@ -58,7 +58,14 @@ import {
   timerKind,
   triggerWakeTimer,
 } from "./timers.ts";
-import { newRecord, readRecords, storedRecords, type TriggerRecord } from "./trigger-records.ts";
+import {
+  isDelivered,
+  markDelivered,
+  newRecord,
+  readRecords,
+  storedRecords,
+  type TriggerRecord,
+} from "./trigger-records.ts";
 import {
   fileKey,
   formKey,
@@ -265,8 +272,6 @@ type Visit = {
   wakes: number[];
   /** The proposal its trigger made and the gate has not committed or dropped yet (its JSON). */
   proposed?: string;
-  /** The ids of its timers whose firings committed while it stayed active (a composite's). */
-  delivered: Set<string>;
 };
 
 /** The key of a visit's agent calls. */
@@ -546,7 +551,8 @@ export class Instance {
       const current = this.timersNow().find((t) => t.id === timer.id);
       this.firing.delete(timer.id);
       if (!current) return false;
-      visit?.delivered.add(timer.id);
+      // Delivered: a composite that stays active never fires it again, after a reload too.
+      if (visit && timerKind(timer) !== "ask") markDelivered(visit.record, timer.id);
       const fired = { timer: timer.id, fireAt: timer.fireAt, firedAt: pending.firedAt };
       const kind = timerKind(timer);
       if (kind === "ask") {
@@ -639,7 +645,7 @@ export class Instance {
         this.options.variables,
         visit.info.isLeaf,
       ).timers;
-      timers.push(...own.filter((t) => !visit.delivered.has(t.id)));
+      timers.push(...own.filter((t) => !isDelivered(visit.record, t.id)));
       if (visit.wakes.length && !visit.committed) {
         timers.push(triggerWakeTimer(visit.record, Math.min(...visit.wakes)));
       }
@@ -978,7 +984,6 @@ export class Instance {
       record,
       ready: false,
       wakes: [],
-      delivered: new Set(),
       info,
       number,
       active: true,

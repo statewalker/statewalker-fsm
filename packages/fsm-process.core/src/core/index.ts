@@ -91,6 +91,8 @@ export {
 export { TIMED_OUT, type Timer } from "./timers.ts";
 export {
   copyRecord,
+  isDelivered,
+  markDelivered,
   readRecords,
   recordsKey,
   storedRecords,

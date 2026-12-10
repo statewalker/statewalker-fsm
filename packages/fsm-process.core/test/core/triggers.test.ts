@@ -269,6 +269,55 @@ describe("timers are clock observations", () => {
     ]);
   });
 
+  it("a composite's timer whose event stays inside it never fires again, after a reload too", async () => {
+    const never = `export const A = { watch: [], observe: () => undefined };\nexport const B = A;\n`;
+    const files = library(
+      [
+        {
+          key: "Outer",
+          after: { "10m": "tick" },
+          events: { tick: "Ten minutes in.", end: "Done." },
+          transitions: [
+            ["", "*", "A"],
+            ["A", "tick", "B"],
+          ],
+          states: [
+            { key: "A", description: "A.", outcome: "A.", events: { tick: "Ten minutes in." } },
+            { key: "B", description: "B.", outcome: "B.", events: { end: "Done." } },
+          ],
+        },
+      ],
+      [
+        ["", "*", "Outer"],
+        // Only for the validator: A's own transition takes `tick` first, so Outer stays active.
+        ["Outer", "tick", "Outer"],
+        ["Outer", "end", ""],
+      ],
+      { "triggers/ab.ts": never },
+    );
+    const setup = await engineFor(files);
+    const first = await setup.engine.start({ process: setup.hash, actor: user, runId: "r1" });
+    await until(() => setup.clock.alarm === T0 + 10 * MIN);
+    setup.clock.advance(10 * MIN);
+    await until(() => first.activePath().includes("B"));
+    expect(setup.steps.map((s) => s.event)).toEqual(["tick"]);
+    expect(setup.clock.alarm).toBeUndefined();
+    const snapshot = first.snapshot();
+    expect(snapshot[0].triggers?.find((r) => r.state === "Outer")).toMatchObject({
+      delivered: ["Outer/after/10m"],
+    });
+    first.control.hold();
+    // Reloaded later: the timer is recomputed as reached, and was delivered: it does not fire.
+    setup.clock.advance(60 * MIN);
+    const second = setup.make();
+    const resumed = await second.engine.resume({ run: "r1", owner: user, snapshot });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(second.steps).toEqual([]);
+    expect(resumed.activePath()).toEqual(["P", "Outer", "B"]);
+    expect(setup.clock.alarm).toBeUndefined();
+    await resumed.terminate({ actor: user });
+  });
+
   it("an at timer follows its variable when it changes", async () => {
     const files = waitLibrary(trigger(`{ watch: [], observe: () => undefined }`), {
       at: { dueAt: "other" },

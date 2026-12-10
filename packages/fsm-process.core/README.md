@@ -385,7 +385,7 @@ absent), so a resumed visit checks its outputs against its first start; `end`. S
 since the instance's previous entry. A state's visit starts only once the step that entered it is
 recorded, so its writes always follow that step. A chunk closes at a run commit, 1 MiB or 10,000
 entries. An entry other than `start` and `end` carries `triggers`, the instance's whole list of trigger
-records (`core/trigger-records.ts`: `{ state, visit, enteredAt, armed?, seen? }` per active visit),
+records (`core/trigger-records.ts`: `{ state, visit, enteredAt, armed?, seen?, delivered? }` per active visit),
 when it changed since the instance's previous entry (`[]` once none is left). `close` records a request
 expired or withdrawn; `cancel` a cancel an instance received (`actor`, `at`, `handled`, and on
 the root `graceUntil`);
