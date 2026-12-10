@@ -250,7 +250,9 @@ armed when their state is entered, dropped when it exits. The engine arms the cl
 state's visit through the gate (held while the run is paused) and commits as a step with source
 `timer` and facts `{ timer, fireAt, firedAt }`; it leaves the snapshot only when it commits, so a
 run stopped in between fires it again. An event no transition takes is a failed step check
-(`events`; for a timeout, `timeout`). A bad `at` value fails the visit (`check: "timer"`). Overdue
+(`events`; for a timeout, `timeout`). A proposal a visit makes after its timeout's `fireAt`, before
+the alarm could fire (its code blocked the thread), fires the timeout first: the proposal is
+dropped, as one made after the alarm is. A bad `at` value fails the visit (`check: "timer"`). Overdue
 timers fire at once when a run is resumed, in `fireAt` order: late, never skipped. A request's
 deadline is a timer of its state (`<state>/ask/<id>`): it expires the request (status `expired`;
 the ask rejects with `RequestExpiredError`) or answers it with its default, `answeredBy:

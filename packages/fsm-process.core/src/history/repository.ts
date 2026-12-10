@@ -26,15 +26,14 @@ export type ByteRange = { start?: number; length?: number };
  * the bytes of the range asked for. */
 export type OpenedBlob = { size: number; sha256?: string; content: AsyncIterable<Uint8Array> };
 
-export type RunRepository = {
+/** A run repository opened for reading: nothing it does writes to the run store. */
+export type RunRepositoryReader = {
   /** The branch this run folder commits to: `main`, or a linked worktree's (an alternative's). */
   readonly branch: string;
   /** The run folder whose `.git` holds the repository (another run's, for an alternative). */
   readonly folder: string;
   /** The branch's last commit, if any. */
   head(branch?: string): Promise<string | undefined>;
-  /** Commits `paths` on top of the parent's tree, rewriting only the trees on their way. */
-  commit(options: CommitOptions): Promise<string>;
   /** The commits of a branch (or from a commit), newest first, following first parents. */
   log(from?: string): AsyncIterable<RunCommitInfo>;
   /** A file's content at a commit (an LFS file's, through its pointer); undefined when absent. */
@@ -47,10 +46,25 @@ export type RunRepository = {
   treeId(commit: string, path: string): Promise<string | undefined>;
 };
 
-/** Opens (creating when absent) the git repository of a run folder. */
+/** A run repository opened for recording: a reader that also commits. */
+export type RunRepository = RunRepositoryReader & {
+  /** Commits `paths` on top of the parent's tree, rewriting only the trees on their way. */
+  commit(options: CommitOptions): Promise<string>;
+};
+
+/**
+ * The git repository of a run folder: opened for recording (created when absent) or for reading
+ * (never written). A folder with a `.git` file (a linked worktree) opens the repository it names,
+ * on its branch.
+ */
 export type RunVcs = {
-  /** A folder with a `.git` file (a linked worktree) opens the repository it names, on its branch. */
+  /** Opens the repository of `dir` to record into it, creating it when absent. */
   open(files: RunFiles, dir: string): Promise<RunRepository>;
+  /**
+   * Opens the existing repository of `dir` to read it, writing nothing to `files` (it works on a
+   * read-only store); undefined when `dir` holds no repository.
+   */
+  read(files: RunFiles, dir: string): Promise<RunRepositoryReader | undefined>;
   /**
    * Links `dir` to the repository of the run folder `repo` as a linked worktree on `branch`
    * (born by its first commit), named `name` in `<repo>/.git/worktrees/`.

@@ -76,6 +76,34 @@ describe("webrunVcs", () => {
     expect(text(await again.read(alt, "b.txt"))).toBe("alt");
   });
 
+  it("reads an existing repository without writing, and none where there is no repository", async () => {
+    const files = new MemFilesApi();
+    const repo = await webrunVcs().open(files, "/runs/r1");
+    await write(files, "/runs/r1/a.txt", "a1");
+    const id = await repo.commit({ paths: ["a.txt"], message: "first", time: T0 });
+    const writes: string[] = [];
+    const refuse = (op: string) => (path: string) => {
+      writes.push(`${op} ${path}`);
+      throw new Error(`read-only: ${op} ${path}`);
+    };
+    const readOnly = Object.assign(Object.create(files), {
+      write: refuse("write"),
+      mkdir: refuse("mkdir"),
+      remove: refuse("remove"),
+      move: refuse("move"),
+      copy: refuse("copy"),
+      createExclusive: refuse("createExclusive"),
+    }) as RunFiles;
+
+    const reader = await webrunVcs().read(readOnly, "/runs/r1");
+    expect(reader).toBeDefined();
+    expect(await reader?.head()).toBe(id);
+    expect(text(await reader?.read(id, "a.txt"))).toBe("a1");
+    expect(await webrunVcs().read(readOnly, "/runs/none")).toBeUndefined();
+    expect(writes).toEqual([]);
+    expect(await files.exists("/runs/none")).toBe(false);
+  });
+
   it("rewrites only the trees on changed paths", async () => {
     const files = new MemFilesApi();
     const repo = await webrunVcs().open(files, "/runs/r1");
