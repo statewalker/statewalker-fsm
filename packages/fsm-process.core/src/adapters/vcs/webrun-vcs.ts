@@ -21,6 +21,7 @@ import type {
   RunRepository,
   RunVcs,
 } from "../../history/index.ts";
+import { readWorktreeLink, writeWorktreeLink } from "./worktree-link.ts";
 
 /** Files above this size (1 MiB) are committed as Git LFS pointers. */
 export const LFS_THRESHOLD = 1024 * 1024;
@@ -179,15 +180,35 @@ async function applyChanges(
 
 const isObjectId = (value: string) => /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(value);
 
+/**
+ * Links the run folder `dir` to the repository of the run folder `repo` as a linked worktree on
+ * `branch` (see worktree-link.ts); the branch is born by its first commit.
+ */
+async function linkWorktree(
+  files: RunFiles,
+  dir: string,
+  options: { repo: string; branch: string; name: string },
+): Promise<RunRepository> {
+  await writeWorktreeLink(files, dir, options);
+  return open(files, dir);
+}
+
 async function open(files: RunFiles, dir: string): Promise<RunRepository> {
+  const where = (await readWorktreeLink(files, dir)) ?? {
+    repoDir: `/${trimSlashes(dir)}`,
+    branch: DEFAULT_BRANCH,
+  };
+  const DEFAULT = where.branch;
+  // Created only when absent: opening an existing repository rewrites neither config nor HEAD.
+  const fresh = !(await files.exists(`${where.repoDir}/.git/HEAD`));
   const { history } = await createGitFilesBackend({
-    files: scopedFiles(files, dir),
-    create: true,
+    files: scopedFiles(files, where.repoDir),
+    create: fresh,
     defaultBranch: DEFAULT_BRANCH,
   });
   const base = `/${trimSlashes(dir)}`;
 
-  const head = async (branch = DEFAULT_BRANCH) =>
+  const head = async (branch = DEFAULT) =>
     (await history.refs.resolve(`refs/heads/${branch}`))?.objectId;
 
   /** The entry at `path` in `commit`'s tree (the root tree for `""`). */
@@ -205,7 +226,7 @@ async function open(files: RunFiles, dir: string): Promise<RunRepository> {
   };
 
   const lfs = createFilesLfsStore(
-    scopedFiles(files, dir) as unknown as Parameters<typeof createFilesLfsStore>[0],
+    scopedFiles(files, where.repoDir) as unknown as Parameters<typeof createFilesLfsStore>[0],
     ".git",
   );
 
@@ -231,9 +252,11 @@ async function open(files: RunFiles, dir: string): Promise<RunRepository> {
   }
 
   return {
+    branch: DEFAULT,
+    folder: where.repoDir,
     head,
     async commit(options: CommitOptions) {
-      const branch = options.branch ?? DEFAULT_BRANCH;
+      const branch = options.branch ?? DEFAULT;
       const parent = options.parent ?? (await head(branch));
       const changes: Changes = new Map();
       const attributes = parseAttributes(parent ? await readText(parent, ATTRIBUTES) : undefined);
@@ -340,5 +363,5 @@ async function open(files: RunFiles, dir: string): Promise<RunRepository> {
 
 /** The run store's git layer on webrun-vcs. */
 export function webrunVcs(): RunVcs {
-  return { open };
+  return { open, worktree: linkWorktree };
 }

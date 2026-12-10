@@ -1,5 +1,5 @@
-// Connections over hibernating WebSockets. A socket carries channels through webrun-rpc's port
-// multiplexer, as the Node connectors do (`a2ui:<run>` for the A2UI profile, `api` for the engine
+// Connections over hibernating WebSockets. A socket carries the channels of adapters/wire's
+// channels.ts, as the Node connectors do (`a2ui:<run>` for the A2UI profile, `api` for the engine
 // API; text frames of JSON envelopes). An idle object may be evicted while its sockets stay open:
 // its memory (the mux, the A2UI connections) is gone, and the next event creates the object again.
 //
@@ -13,14 +13,18 @@
 // A socket whose attachment cannot be read (or would not fit the runtime's 16 KiB) is closed with
 // 1012 (service restart) when the object is created again: its client reconnects, sending `hello`
 // with its known surfaces, the profile's own resume path.
-import type { Port } from "@statewalker/shared-views";
+import { multiplexPort } from "@statewalker/webrun-rpc";
 import {
-  getPortCloseSignal,
-  type MessageTarget,
-  multiplexPort,
-  type PortCodec,
-} from "@statewalker/webrun-rpc";
+  type Channel,
+  type ChannelRoute,
+  channelMeta,
+  channelNameOf,
+  jsonCodec,
+  serveChannels,
+} from "../adapters/wire/index.ts";
 import type { HibernatableWebSocketLike } from "./types.ts";
+
+export type { Channel, ChannelRoute };
 
 /** The attachment layout's version: an attachment of another version is not resumed. */
 export const ATTACHMENT_VERSION = 1;
@@ -42,50 +46,10 @@ export type ConnectionAttachment = {
   channels: ChannelRecord[];
 };
 
-/** A channel of a connection: a port, closed when it or its socket closes. */
-export type Channel = Port & MessageTarget & { readonly closeSignal?: AbortSignal };
-
 type Listener = (event: { data: unknown }) => void;
 
 /** Serves a channel the peer opened; false refuses it (the peer sees it closed). */
-export type ChannelHandler = (channel: Channel, name: string, actor: unknown) => boolean;
-
-/** Envelopes as JSON text on the socket. */
-const jsonCodec = {
-  post(port: { postMessage(data: string): void }, envelope: unknown) {
-    port.postMessage(JSON.stringify(envelope));
-  },
-  read(event: { data: unknown }) {
-    if (typeof event.data !== "string") return undefined;
-    try {
-      return JSON.parse(event.data);
-    } catch {
-      return undefined;
-    }
-  },
-} as unknown as PortCodec;
-
-/** Holds a channel's frames until its first listener, so none is lost while it is being set up. */
-function buffered(port: MessageTarget): Channel {
-  const early: Array<{ data: unknown }> = [];
-  let listening = false;
-  const hold: Listener = (event) => {
-    if (!listening) early.push(event);
-  };
-  port.addEventListener("message", hold as never);
-  const channel = Object.create(port) as Channel;
-  channel.addEventListener = ((type: string, listener: Listener) => {
-    port.addEventListener(type as "message", listener as never);
-    if (!listening) {
-      listening = true;
-      port.removeEventListener("message", hold as never);
-      for (const event of early.splice(0)) listener(event);
-    }
-  }) as Channel["addEventListener"];
-  channel.postMessage = (data: unknown) => port.postMessage(data);
-  Object.defineProperty(channel, "closeSignal", { value: getPortCloseSignal(port) });
-  return channel;
-}
+export type ChannelHandler = (channel: Channel, route: ChannelRoute, actor: unknown) => boolean;
 
 const parse = (data: unknown): Record<string, unknown> | undefined => {
   if (typeof data === "object" && data !== null) return data as Record<string, unknown>;
@@ -153,11 +117,9 @@ export function hibernatingConnections(serve: ChannelHandler): HibernatingConnec
       codec: jsonCodec,
       side: "responder",
       signal: closed.signal,
-      onPort(port, meta) {
-        const ch = (meta as { ch?: unknown } | undefined)?.ch;
-        if (typeof ch !== "string") return false;
-        return serve(watch(buffered(port), opening), ch, attachment.actor);
-      },
+      onPort: serveChannels((channel, route) =>
+        serve(watch(channel, opening), route, attachment.actor),
+      ),
     });
     /** Keeps the attachment's view of an A2UI channel: the client's hello, the surfaces shown. */
     const watch = (channel: Channel, id: number): Channel => {
@@ -201,11 +163,12 @@ export function hibernatingConnections(serve: ChannelHandler): HibernatingConnec
     };
     const connection: Live = {
       deliver(text) {
-        const envelope = parse(text) as { type?: string; id?: number; meta?: { ch?: string } };
+        const envelope = parse(text) as { type?: string; id?: number; meta?: unknown };
         if (envelope?.type === "open" && typeof envelope.id === "number") {
           opening = envelope.id;
-          if (!record(envelope.id) && typeof envelope.meta?.ch === "string") {
-            attachment.channels.push({ id: envelope.id, ch: envelope.meta.ch });
+          const ch = channelNameOf(envelope.meta);
+          if (!record(envelope.id) && ch !== undefined) {
+            attachment.channels.push({ id: envelope.id, ch });
             save(ws, attachment);
           }
         } else if (envelope?.type === "close" && typeof envelope.id === "number") {
@@ -223,7 +186,7 @@ export function hibernatingConnections(serve: ChannelHandler): HibernatingConnec
       ...connection,
       /** Replays a resumed channel's open and hello; what they produce for the peer is sent. */
       replay: (rec: ChannelRecord) => {
-        connection.deliver(JSON.stringify({ type: "open", id: rec.id, meta: { ch: rec.ch } }));
+        connection.deliver(JSON.stringify({ type: "open", id: rec.id, meta: channelMeta(rec.ch) }));
         if (rec.clientId !== undefined) {
           const hello = { hello: { clientId: rec.clientId, knownSurfaces: rec.shown ?? [] } };
           connection.deliver(

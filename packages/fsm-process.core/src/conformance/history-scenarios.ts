@@ -32,6 +32,7 @@ export const historyScenarios: Scenario[] = [
       const expected: Array<[string, string[], string | undefined, string]> = [
         ["start", [], undefined, "running"],
         ["step 0", ["Linear", "Draft"], undefined, "running"],
+        ["outputs", ["Linear", "Draft"], undefined, "running"],
         ["write", ["Linear", "Draft"], DRAFT, "running"],
         ["step 1", ["Linear", "Review"], DRAFT, "running"],
         ["step 2", [], DRAFT, "running"],
@@ -88,6 +89,33 @@ export const historyScenarios: Scenario[] = [
       );
       const index = await second.history.runs({ status: "completed" });
       check(index.length === 1 && index[0].run === "r1", `the run index: ${json(index)}`);
+    },
+  },
+  {
+    // statewalker/statewalker-fsm#99: the resumed visit's handler writes the same draft again.
+    name: "history: a visit resumed after its handler wrote its outputs passes the outputs check",
+    async run(host) {
+      const first = await setup(host, linearLibrary());
+      const run = await first.engine.start({
+        process: first.hashes.get("Linear") as string,
+        actor: user,
+        runId: "r1",
+      });
+      run.control.hold();
+      // Draft's handler wrote draft.md and its trigger proposed `drafted`, held: the engine stops.
+      for (let i = 0; i < 200 && run.control.held.length === 0; i++) {
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      check(run.control.held.length === 1, "drafted is held");
+
+      const second = first.another();
+      const resumed = await second.history.resume("r1");
+      const end = await resumed.finished;
+      check(end.status === "completed", `the resumed run completes: ${json(end)}`);
+      const steps = (await readEntries(second.history, "r1"))
+        .filter((e) => e.type === "step")
+        .map((e) => e.event);
+      check(json(steps) === json(["", "drafted", "reviewed"]), `the steps: ${json(steps)}`);
     },
   },
 ];

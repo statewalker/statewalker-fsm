@@ -13,6 +13,9 @@
 //                                 charts of its processes by hash; action `cancel`
 //
 // Projection fields are written by the engine only (writer `engine`); a subscriber writes drafts.
+// The engine refreshes the projections whenever the engine moves, so `choose`, `open` and
+// `cancel` (which names its run) carry no `base` (a base would be refused `stale` by any refresh after it); only the
+// Start form's submit, on drafts the person filled, carries the version it was filled on.
 import {
   type A2uiComponent,
   type ActionHandler,
@@ -290,7 +293,7 @@ class Connection {
     this.hub.publish(runs);
     this.handle("explorer.library", "choose", ({ input }) => this.choose(input));
     this.handle("explorer.runs", "open", ({ input }) => this.open(input));
-    this.handle("explorer.run", "cancel", () => this.cancel());
+    this.handle("explorer.run", "cancel", ({ input }) => this.cancel(input));
   }
 
   private handle(type: string, action: string, run: ActionHandler) {
@@ -463,10 +466,18 @@ class Connection {
     return undefined;
   }
 
-  /** `cancel`: cancels the opened run (`run.cancel`), without waiting for its end. */
-  private async cancel() {
+  /** `cancel {run}`: cancels the run shown, which it names (`run.cancel`; it carries no base, so
+   * the run must be the one the person saw), without waiting for its end. */
+  private async cancel(input: Json) {
+    const named = (input as { run?: unknown } | null)?.run;
     const run = this.opened;
     if (!run) return { refusal: "invalid" as const, detail: "no run is open" };
+    if (named !== run) {
+      return {
+        refusal: "invalid" as const,
+        detail: `the run shown is ${run}, not ${String(named)}`,
+      };
+    }
     const info = await this.api.run(run);
     if (!info.live) return { refusal: "invalid" as const, detail: `run ${run} is not live` };
     // A cancel resolves once the run ended, after its grace period: its act is checked first, so

@@ -292,7 +292,10 @@ shared data, never its parent's files.
 JSONL to log chunks, appending each at once: `start` (a child's, when it is spawned, with its
 `parent` `{ instance, state, visit }` and `item`); a `step` per committed event (step 0 enters
 the first states; each step lists the states it entered with their visit numbers); a `write` per
-file written or removed (its text inline; `shared: true` for the run's shared data); `end`. Steps and writes carry the variables changed
+file written or removed (its text inline; `shared: true` for the run's shared data); `outputs`
+when a leaf visit with declared outputs starts, before its handlers run: `{ state, visit, entry }`,
+the SHA-256 of each declared output (`file:<path>`, `variable:<name>` of its JSON; `null` when
+absent), so a resumed visit checks its outputs against its first start; `end`. Steps and writes carry the variables changed
 since the instance's previous entry. A state's visit starts only once the step that entered it is
 recorded, so its writes always follow that step. A chunk closes at a run commit, 1 MiB or 10,000
 entries. An entry other than `start` and `end` carries `timers`, the instance's whole timer list, when it
@@ -310,7 +313,7 @@ after `since`, and follows a live instance until its `end` entry.
   run.json                      { layout, run, process, hash, pinned, owner, status, startedAt, endedAt?, stamp, shared? }
   instances/<instance>/         `root` for the root instance, `root.1` for its first child
     log/<first stamp>.jsonl
-    snapshot.json               { instance, process, hash, stamp, step, status, machine: { path, event? }, visits, variables, parent?, item?, stateData?, timers?, cancel? }
+    snapshot.json               { instance, process, hash, stamp, step, status, machine: { path, event? }, visits, variables, parent?, item?, stateData?, timers?, cancel?, outputs? }
     data/…                      the instance's own files
   shared/…                      the run's shared data; run.json's `shared` holds each file's version
 /index/runs/<run>.json          the run index: one small file per run
@@ -419,7 +422,7 @@ renderer stages the files and writes their `{ upload, name, size, type }` list t
 
 Programs that inspect or control the engine (a debugger, an operations script, a debugging
 agent's tools) use the **engine API** (`debug`); whoever *answers* a request uses the A2UI
-profile. `createEngineApi({ engine, history, library, start? })` gives operations that each take
+profile. `createEngineApi({ engine, history, library, start?, resume? })` gives operations that each take
 the actor first and check one act with the access policy; a refusal throws `AccessDeniedError`
 and goes to the host's **audit** port (`createEngine({ audit: { refused, accepted? } })`), an
 accepted act that changes a run is recorded in its history with its actor. `api.as(actor)` binds
@@ -432,13 +435,13 @@ the actor (what a connection serves for its peer).
 | `definition(process, { run? })`: name, hash, version, description, `parameters` (JSON Schema), `chart`, `spawns` | `process.start`; with `run`, `run.read` on it, for a hash of its pinned closure |
 | `runs(query)`, `run(run)`, `history(run, { since?, limit?, instance? })`, `instances(run)`, `stateData(run)`, `files(run, instance)`, `readFile(run, instance, path, { at? })`, `watch(run)` | `run.read` |
 | `answer(run, address, write)` | `run.answer` and the addressee |
-| `control(run)`; `watch` also streams Run control | `run.debug` |
+| `control(run)`; `watch` also streams Run control; `attach(run, changes?)`, `session(id)`, `updateSession(id, changes)`, `historyWindow(id)`, `timeline(id)`, `detach(id)` | `run.debug` |
 | `pause`, `continue`, `step(run, { kind, instance?, focus? })`, `setBreakpoints(run, list)` | `run.control` |
 | `force(run, { event, instance?, facts? })`, `fireNow(run, { timer, instance? })`, `move(run, { path, instance? })`, `edit(run, { variables?, files?, instance? })`, `answer(run, address, write, { as })` | `run.change` |
 | `cancel(run, { grace? })`, `terminate(run)` | `run.cancel`, `run.terminate` |
+| `restartFrom(run, { at, runId?, agents?, paused? })` | `run.restore` (`paused`: also `run.control`) |
 
-`run.restore` and `run.migrate` are checked by the operations of the debug session's alternatives
-and of migration. The **process library** behind `publish` is portable:
+`run.migrate` is checked by the operations of migration. The **process library** behind `publish` is portable:
 `filesProcessLibrary(files)` keeps `bundles/<hash>/` and `index/processes/<name>.json` in any
 FilesApi (the Node host's is one).
 
@@ -461,6 +464,50 @@ by `process` name, with a `condition` in the CEL subset (`compileCel`: paths, li
 `facts`, `source`, `variables`, `child`, `key`, `value`, `check`, and a `hitCondition` (`3` or
 `>= 3`, `> 3`, `== 3`, `% 3`). An event breakpoint stops before the event commits (its proposal
 waits); the others stop right after the step, write or spawn they watch.
+
+**Debug sessions** are per debugger: `attach` gives one, known only to the actor who attached it
+(any other gets `UnknownSessionError`), holding a `cursor` (a stamp; none: the run as it is now),
+a `focus` (an instance path, or `process:<name>`), a `picked` state, `watches` (CEL-subset
+expressions over the names breakpoint conditions see, plus `status` and `visits`) and a history
+`window` (`{ since?, limit? }`, or `{ follow: true, limit? }`: the run's last entries; by default
+the last 100). `updateSession(id, changes)` changes them (`null` clears). Its view is the run at
+the cursor, restored read-only (the last run commit at or before it plus the logged entries after
+it): moving the cursor fires nothing and writes nothing. It shows the instances in focus and each
+watch's value (or error) in each of them. **History** (`historyWindow`) is the entries of the
+window, in focus; **Timeline** (`timeline`) is the visits the window overlaps, computed from the
+history: each state's visit with its `depth`, `from`/`start` and, once it ended, `to`/`end` and
+`duration` (ms).
+
+**Restart from here** (`restartFrom`) makes an **alternative**: a new run, owned by its actor,
+that continues the run from the last step at or before `at` (a point inside a step's work restarts
+the step: the resumed visit runs again). Its history is a **branch of the original's run
+repository**: the alternative has its own run folder, linked to the original's `.git` as a git
+linked worktree on the branch `alternatives/<alt>` (`/runs/<alt>/.git` is a `gitdir:` file;
+`/runs/<orig>/.git/worktrees/<alt>/` holds the link), and its first commit's parent is the
+original's run commit at or before the point. Its `run.json` and run index entry carry
+`alternativeOf: { run, stamp, commit }`. The original is never changed. Its log up to the point is
+copied into the alternative's folder, so its history and every restore before the point read the
+same as the original's. The worktree link is locked (`.git/worktrees/<alt>/locked`), so git's
+maintenance (`git worktree prune`, `git gc`) never drops it. With `paused` the alternative starts
+with its proposals waiting for a debugger; `history.resume(run, { paused })` and the Node host's
+`open(run, { paused })` resume any run that way. Deleting or archiving a run takes its
+alternatives' history with it.
+
+A host that leases its runs passes `resume(actor, run, { paused, prepare })`: it takes the
+alternative's lease, runs `prepare` (which writes the alternative) and hosts it, as the Node host
+does; two restarts with one id at once are refused (`RunIdError`) before either writes.
+
+Agents: with `agents: "recorded"` (the default) the alternative's agent states replay the
+original's calls (same instance, state, visit and call number, with the files each wrote) through
+the host's adapter named `recorded`, and no agent is called: register
+`recorded: recordedAdapter(recordedCalls(history))` in `createAgents`. With `"live"` they call
+agents, bound as in the original.
+
+**Debug surfaces**: `createDebugViews(api).connect(run, actor, port)` serves one debugger over the
+A2UI profile (after `run.debug`): its own hub with a `session` surface (fields `cursor`, `focus`,
+`watches`, `window` it writes; `view`, `history`, `timeline`, `problem` the engine writes; action
+`restart`) and a `control` surface (`control`, actions `pause`, `continue`, `step`), each act
+checked by the engine API as the connection's actor. Closing the connection detaches the session.
 
 **Debugger changes** need `run.change` and are recorded with their actor: a forced event is a
 step `source: "forced"`; fire-now commits a pending timer's firing at once, as a forced step with

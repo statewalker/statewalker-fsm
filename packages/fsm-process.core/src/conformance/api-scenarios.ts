@@ -6,6 +6,7 @@ import {
   type AccessPolicy,
   type Act,
   type Actor,
+  type AgentStates,
   type AuditRecord,
   createEngine,
   type Engine,
@@ -51,6 +52,7 @@ export async function apiSetup(
   host: ScenarioHost,
   files: Record<string, string>,
   policy: AccessPolicy = grantsPolicy({ alice: ["*"] }),
+  options: { agents?: (history: History) => AgentStates } = {},
 ): Promise<ApiSetup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
   check(built.valid, `the library must build: ${json(built.issues)}`);
@@ -71,6 +73,7 @@ export async function apiSetup(
       accepted: (record) => void audit.accepted.push(record),
     },
     extensions: [history.extension],
+    ...(options.agents ? { agents: options.agents(history) } : {}),
   });
   const api = createEngineApi({ engine, history, library });
   return { api, engine, history, bundles: built.bundles, clock, audit };
@@ -114,10 +117,18 @@ export const apiScenarios: Scenario[] = [
       const kinds = page.entries.map((e) => `${e.instance}:${e.type}`);
       check(
         json(kinds) ===
-          json(["root:start", "root:step", "root:write", "root:step", "root:step", "root:end"]),
+          json([
+            "root:start",
+            "root:step",
+            "root:outputs",
+            "root:write",
+            "root:step",
+            "root:step",
+            "root:end",
+          ]),
         `the run's history: ${json(kinds)}`,
       );
-      const since = page.entries[2].stamp;
+      const since = page.entries[3].stamp;
       const later = await api.history(alice, "r1", { since, limit: 2 });
       check(
         json(later.entries.map((e) => e.type)) === json(["step", "step"]) &&

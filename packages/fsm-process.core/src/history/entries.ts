@@ -5,6 +5,7 @@ import type {
   AnswerWrite,
   DisplayBlock,
   InputRequest,
+  OutputsBaseline,
   Timer,
 } from "../core/index.ts";
 
@@ -172,6 +173,12 @@ export type AgentEntry = Base &
   };
 
 /**
+ * A leaf visit's outputs baseline (core's outputs.ts), logged before its handlers run: a resumed
+ * visit checks its outputs against it. Built and folded by outputs.ts.
+ */
+export type OutputsEntry = Base & OutputsBaseline & { type: "outputs" };
+
+/**
  * A debugger edited the instance's data (`run.change`): the variables it changed, and the files
  * it wrote or removed (each one also a `write` entry, just before this one).
  */
@@ -197,6 +204,7 @@ export type HistoryEntry =
   | CancelEntry
   | TerminateEntry
   | AgentEntry
+  | OutputsEntry
   | EditEntry;
 
 /** An entry before it is stamped. */

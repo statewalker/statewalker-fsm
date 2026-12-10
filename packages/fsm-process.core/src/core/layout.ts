@@ -38,6 +38,13 @@ export const instancePath = (instance: string) => `instances/${instance}`;
 export const dataFolder = (run: string, instance: string) =>
   `${runFolder(run)}/${instancePath(instance)}/data`;
 
+/** A file of an instance's own data, relative to its run folder. */
+export const dataPath = (instance: string, path: string) =>
+  `${instancePath(instance)}/data/${path}`;
+
+/** A file of the run's shared data, relative to its run folder. */
+export const sharedPath = (path: string) => `shared/${path}`;
+
 /** The run's shared data. */
 export const sharedFolder = (run: string) => `${runFolder(run)}/shared`;
 

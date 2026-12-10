@@ -192,6 +192,8 @@ export type ResumeOptions = {
   layers?: string[];
   /** The run's binding of agent adapters, as it started with it. */
   agents?: AgentBinding;
+  /** Resumes with the gate held: its proposals wait for a debugger. */
+  paused?: boolean;
 };
 
 /** A started run, as its host sees it. */
@@ -610,6 +612,7 @@ export function createEngine(options: EngineOptions): Engine {
         ...(hook ? { agents: hook } : {}),
         onAgentCall: (state, visit, record) =>
           bus.emit("agent.call", { run, instance: id, state, visit, record }),
+        onOutputs: (baseline) => bus.emit("outputs.read", { run, instance: id, ...baseline }),
         onVisitEnd: (ref) => {
           const group = groups.get(groupKey(id, ref));
           if (!group) return;
@@ -1007,6 +1010,8 @@ export function createEngine(options: EngineOptions): Engine {
         );
       };
       const running: Array<[Member, InstanceSnapshot]> = [];
+      /** Running children whose spawning visit had ended: cancelled once resumed. */
+      const orphans: Member[] = [];
       for (const s of sorted) {
         const member =
           s.instance === "root"
@@ -1029,6 +1034,8 @@ export function createEngine(options: EngineOptions): Engine {
           } else if (s.machine.path.length) {
             group.running++;
             running.push([member, s]);
+            // Stopped before its spawning state's exit cancelled it (statewalker-fsm#106).
+            if (!spawningVisitActive(s.parent)) orphans.push(member);
           } else if (spawningVisitActive(s.parent)) {
             group.waiting.push(s.instance);
           } else {
@@ -1054,6 +1061,12 @@ export function createEngine(options: EngineOptions): Engine {
         }
       }
       for (const group of groups.values()) startWaiting(group);
+      // The cancel their spawning state's exit queued, run again (the topmost of each tree).
+      for (const orphan of orphans) {
+        const above = orphan.parent && members.get(orphan.parent.instance);
+        if (above && orphans.includes(above)) continue;
+        void cancelTree(orphan).catch((e) => settle?.reject(e));
+      }
       // Timers came back with the snapshots: overdue ones fire now, in fireAt order.
       reschedule();
       // A cancel not finished when the run stopped goes on: unhandled instances stop (from the
@@ -1210,6 +1223,7 @@ export function createEngine(options: EngineOptions): Engine {
       variables: structuredClone(root.variables),
       layers: options.layers,
       ...(options.agents ? { agents: options.agents } : {}),
+      ...(options.paused ? { paused: true } : {}),
       resume: {
         snapshot: options.snapshot,
         shared: options.shared ?? {},

@@ -100,4 +100,82 @@ describe("resume of a run with children", () => {
     }
     expect(events).toEqual(["", "childFailed"]);
   });
+
+  it("cancels a running child whose spawning visit had ended (statewalker/statewalker-fsm#106)", async () => {
+    // Spread spawns Child and moves on to Done; Child waits forever. A snapshot taken between
+    // Spread's exit and its child's cancel has the child running with no spawning visit.
+    const files: Record<string, string> = {
+      "Parent/process.json": file({ name: "Parent", version: 1, description: "Parent." }),
+      "Parent/process.fsm.json": file({
+        key: "Parent",
+        description: "Parent.",
+        outcome: "Done.",
+        transitions: [
+          ["", "*", "Spread"],
+          ["Spread", "spread", "Done"],
+        ],
+        states: [
+          {
+            key: "Spread",
+            description: "Spread.",
+            outcome: "Done.",
+            spawns: ["Child"],
+            events: { spread: "Spread." },
+          },
+          { key: "Done", description: "Done.", outcome: "Done.", events: {} },
+        ],
+      }),
+      "Child/process.json": file({ name: "Child", version: 1, description: "Child." }),
+      "Child/process.fsm.json": file({
+        key: "Child",
+        description: "Child.",
+        outcome: "Done.",
+        transitions: [
+          ["", "*", "Work"],
+          ["Work", "done", ""],
+        ],
+        states: [
+          { key: "Work", description: "Work.", outcome: "Done.", events: { done: "Done." } },
+        ],
+      }),
+      // Triggers that never propose: only the snapshot moves this run.
+      "Parent/triggers/parent.ts": `export function Spread() {}\nexport function Done() {}\n`,
+      "Child/triggers/work.ts": `export function Work() {}\n`,
+    };
+    const s = await setup(host, files);
+    const parent = s.hashes.get("Parent") as string;
+    const child = s.hashes.get("Child") as string;
+    const run = await s.engine.resume({
+      run: "r1",
+      owner: user,
+      snapshot: [
+        {
+          instance: "root",
+          process: "Parent",
+          hash: parent,
+          step: 1,
+          status: "running",
+          machine: { event: "spread", path: ["Parent", "Done"] },
+          visits: { Parent: 1, Spread: 1, Done: 1 },
+          variables: {},
+        },
+        {
+          instance: "root.1",
+          process: "Child",
+          hash: child,
+          step: 0,
+          status: "running",
+          machine: { path: ["Child", "Work"] },
+          visits: { Child: 1, Work: 1 },
+          variables: {},
+          parent: { instance: "root", state: "Spread", visit: 1 },
+        },
+      ],
+    });
+    for (let i = 0; i < 50; i++) await tick();
+    expect(run.snapshot().map(shape)).toEqual([
+      ["root", "running", "Parent/Done"],
+      ["root.1", "cancelled", ""],
+    ]);
+  });
 });

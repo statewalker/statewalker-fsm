@@ -151,10 +151,21 @@ describe("run object in workerd", () => {
     expect(outcome.accepted).toBe(true);
     expect(await until(() => client.surfaceIds().some((id) => id.endsWith("/ok")))).toBe(true);
     const ok = client.surfaceIds().find((id) => id.endsWith("/ok")) as string;
-    const approved = await client.write(ok, "/answer", {
+    // The engine may still change the request's surface after it appears (its status fields): a
+    // write against the version seen before is refused `stale`, and a client writes again once it
+    // has the newer version.
+    let approved = await client.write(ok, "/answer", {
       action: "accept",
       value: { decision: "approve" },
     });
+    for (let i = 0; i < 5 && !approved.accepted && approved.refusal === "stale"; i++) {
+      const seen = client.version(ok);
+      await until(() => client.version(ok) !== seen);
+      approved = await client.write(ok, "/answer", {
+        action: "accept",
+        value: { decision: "approve" },
+      });
+    }
     expect(JSON.stringify(approved)).toContain('"accepted":true');
     expect(await until(async () => (await statusOf("h1")) === "completed")).toBe(true);
     await connection.close();

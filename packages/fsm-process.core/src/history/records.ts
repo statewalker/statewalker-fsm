@@ -37,7 +37,15 @@ export type RunRecord = {
   shared?: Record<string, string>;
   /** The run's binding of agent adapters, when it started with one. */
   agents?: AgentBinding;
+  /** An alternative's origin: the run it restarted from, at which point, from which commit. */
+  alternativeOf?: AlternativeOf;
 };
+
+/**
+ * Where an alternative comes from (Restart from here): the original run, the stamp it restarted
+ * from, and the original's run commit at or before it (its first commit's parent).
+ */
+export type AlternativeOf = { run: string; stamp: string; commit: string };
 
 /** `snapshot.json`: one instance at a run commit. */
 export type SnapshotRecord = InstanceSnapshot & {
