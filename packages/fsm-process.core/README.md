@@ -100,8 +100,11 @@ is recorded, breakpoints apply and every debugger of the run sees the change. `-
 the ttl of the run leases the CLI's host takes (30 s by default): a killed CLI's runs stay locked
 that long.
 `examples/processes` holds a sample library. Until `@statewalker/shared-views` is published, the
-built bin cannot load it (its checkout has no `dist`): run the CLI from source,
-`tsx --conditions=source src/node/bin.ts <command>`.
+built bin cannot load it (its checkout has no `dist`), and Node cannot run the sources (it does not
+strip types under `node_modules`): run the CLI from source with `pnpm cli <command>`, which bundles
+`src/node/bin.ts` with esbuild (`scripts/cli.mjs`, about a second) and runs the bundle. A test that
+needs the CLI in a process of its own calls `bundleCli(outfile)` from that script
+(`test/node/cli-from-source.test.ts`).
 
 ## Modules
 
