@@ -46,6 +46,7 @@ import {
   deadlineTimerId,
   stateTimers,
   type Timer,
+  timeoutTimerId,
   timerKind,
 } from "./timers.ts";
 
@@ -586,6 +587,21 @@ export class Instance {
     });
   }
 
+  /**
+   * When the visit's timeout is due but its alarm has not fired yet (the visit's code blocked the
+   * thread), fires the instance's due timers now, in `fireAt` order: they go to the gate first, so
+   * a proposal made after the deadline is dropped, as one made after the alarm is
+   * (statewalker-fsm#113), and earlier timers still come before the timeout.
+   */
+  private fireOverdueTimeout(visit: Visit) {
+    const timer = this.timers.get(timeoutTimerId(visit.info.key));
+    if (!timer || this.firing.has(timer.id) || !visit.active || visit.committed) return;
+    const now = this.options.now();
+    if (timer.fireAt > now) return;
+    for (const due of this.dueTimers(now)) this.fire(due, now);
+    this.options.onTimers?.();
+  }
+
   /** Arms timers (replacing those of the same id). */
   private armTimers(timers: Timer[]) {
     if (!timers.length) return;
@@ -984,6 +1000,7 @@ export class Instance {
   }
 
   private propose(visit: Visit, proposal: Proposal, source: "trigger" | "check") {
+    this.fireOverdueTimeout(visit);
     this.options.gate.propose(this, {
       event: proposal.event,
       ...(proposal.facts ? { facts: proposal.facts } : {}),

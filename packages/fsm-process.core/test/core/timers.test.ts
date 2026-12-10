@@ -1,7 +1,7 @@
 // Timers: `after` and `at` timers armed when their state is entered, dropped when it exits, kept
 // in the snapshot and armed through the clock's one alarm; a leaf's `timeout`; request deadlines.
 import { describe, expect, it } from "vitest";
-import type { AccessPolicy } from "../../src/core/index.ts";
+import { type AccessPolicy, type ManualClock, manualClock } from "../../src/core/index.ts";
 import { engineFor, library, T0, until, user } from "../helpers.ts";
 
 const MIN = 60_000;
@@ -184,6 +184,128 @@ describe("a leaf's timeout", () => {
       ["timedOut", "timer"],
       ["noted", "trigger"],
     ]);
+  });
+
+  // A trigger that blocks the thread past the deadline: the clock moves, the alarm cannot fire
+  // (statewalker-fsm#113). The trigger stands in for the blocking loop by moving a stalled clock.
+  const blockingLibrary = (routed: boolean, blockMs: number) =>
+    library(
+      [
+        { key: "Work", timeout: "5m", events: { done: "Done." } },
+        ...(routed ? [{ key: "Slow", events: { noted: "Noted." } }] : []),
+      ],
+      [
+        ["", "*", "Work"],
+        ["Work", "done", ""],
+        ...(routed
+          ? ([
+              ["Work", "timedOut", "Slow"],
+              ["Slow", "noted", ""],
+            ] as [string, string, string][])
+          : []),
+        ["*", "failed", ""],
+      ],
+      {
+        "triggers/work.ts": [
+          `export function Work() {`,
+          `  (globalThis as any).__blockFor(${blockMs});`,
+          `  return "done";`,
+          `}`,
+          ...(routed ? [`export function Slow() {`, `  return "noted";`, `}`] : []),
+          ``,
+        ].join("\n"),
+      },
+    );
+  /** A manual clock whose time also moves while its alarm cannot fire: a blocked thread. */
+  const stalledClock = (): ManualClock => {
+    const base = manualClock(T0);
+    let blocked = 0;
+    (globalThis as { __blockFor?: (ms: number) => void }).__blockFor = (ms) => {
+      blocked += ms;
+    };
+    return { ...base, now: () => base.now() + blocked };
+  };
+
+  it("refuses a proposal made after the deadline as a timeout (#113)", async () => {
+    const { engine, hash, steps, dropped } = await engineFor(blockingLibrary(false, 6 * MIN), {
+      clock: stalledClock(),
+    });
+    const run = await engine.start({ process: hash, actor: user });
+    expect(await run.finished).toEqual({ status: "failed", event: "failed" });
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({
+      event: "failed",
+      source: "check",
+      facts: {
+        check: "timeout",
+        timer: "Work/timeout",
+        fireAt: T0 + 5 * MIN,
+        firedAt: T0 + 6 * MIN,
+      },
+    });
+    await until(() => dropped.length > 0);
+    expect(dropped.map((d) => d.event)).toEqual(["done"]);
+  });
+
+  it("turns a late proposal into timedOut, which the chart may route (#113)", async () => {
+    const { engine, hash, steps } = await engineFor(blockingLibrary(true, 6 * MIN), {
+      clock: stalledClock(),
+    });
+    const run = await engine.start({ process: hash, actor: user });
+    expect(await run.finished).toEqual({ status: "completed", event: "noted" });
+    expect(steps.map((s) => [s.event, s.source])).toEqual([
+      ["timedOut", "timer"],
+      ["noted", "trigger"],
+    ]);
+  });
+
+  it("fires the visit's earlier overdue timers first, in fireAt order (#113)", async () => {
+    const files = library(
+      [
+        {
+          key: "Work",
+          timeout: "5m",
+          after: { "1m": "ping" },
+          events: { done: "Done.", ping: "Pinged." },
+        },
+        { key: "Pinged", events: { noted: "Noted." } },
+      ],
+      [
+        ["", "*", "Work"],
+        ["Work", "done", ""],
+        ["Work", "ping", "Pinged"],
+        ["Pinged", "noted", ""],
+        ["*", "failed", ""],
+      ],
+      {
+        "triggers/work.ts": [
+          `export function Work() {`,
+          `  (globalThis as any).__blockFor(${6 * MIN});`,
+          `  return "done";`,
+          `}`,
+          `export function Pinged() {`,
+          `  return "noted";`,
+          `}`,
+          ``,
+        ].join("\n"),
+      },
+    );
+    const { engine, hash, steps } = await engineFor(files, { clock: stalledClock() });
+    const run = await engine.start({ process: hash, actor: user });
+    expect(await run.finished).toEqual({ status: "completed", event: "noted" });
+    expect(steps.map((s) => [s.event, s.source])).toEqual([
+      ["ping", "timer"],
+      ["noted", "trigger"],
+    ]);
+  });
+
+  it("commits a proposal made before the deadline", async () => {
+    const { engine, hash, steps } = await engineFor(blockingLibrary(false, 4 * MIN), {
+      clock: stalledClock(),
+    });
+    const run = await engine.start({ process: hash, actor: user });
+    expect(await run.finished).toEqual({ status: "completed", event: "done" });
+    expect(steps.map((s) => [s.event, s.source])).toEqual([["done", "trigger"]]);
   });
 });
 

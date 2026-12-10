@@ -30,6 +30,9 @@ export const deadlineRequest = (timer: Timer) =>
 
 export const deadlineTimerId = (state: string, request: string) => `${state}/ask/${request}`;
 
+/** The id of a leaf's timeout timer. */
+export const timeoutTimerId = (state: string) => `${state}/timeout`;
+
 /** Timers in firing order: by `fireAt`, then by id. */
 export function byFireAt(a: Timer, b: Timer): number {
   return a.fireAt - b.fireAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -86,7 +89,7 @@ export function stateTimers(
   const timeout = isLeaf ? parseDuration(config.timeout) : undefined;
   if (timeout !== undefined) {
     timers.push({
-      id: `${key}/timeout`,
+      id: timeoutTimerId(key),
       armingState: key,
       fireAt: now + timeout,
       event: TIMED_OUT,
