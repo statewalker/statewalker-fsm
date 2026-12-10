@@ -9,12 +9,12 @@ import { importPack, listObjects, writePack } from "@statewalker/vcs-core";
 import { createGitFilesBackend } from "@statewalker/vcs-store-files";
 import { createFilesLfsStore } from "@statewalker/vcs-transport-lfs";
 import type { RunFiles } from "../../history/index.ts";
+import { DEFAULT_BRANCH, DEFAULT_BRANCH_REF } from "./default-branch.ts";
 import { scopedFiles, webrunVcs } from "./webrun-vcs.ts";
 
 const SIGNATURE = "# v2 git bundle";
 const LFS_REF = "refs/lfs/";
 const BRANCH_REF = "refs/heads/";
-const MAIN = "refs/heads/main";
 const ATTRIBUTES = ".gitattributes";
 
 const encoder = new TextEncoder();
@@ -64,7 +64,7 @@ export async function writeBundle(files: RunFiles, dir: string): Promise<Uint8Ar
     if (resolved?.objectId) refs.push([ref.name, resolved.objectId]);
   }
   refs.sort(([a], [b]) => (a < b ? -1 : 1));
-  const main = refs.find(([name]) => name === MAIN)?.[1];
+  const main = refs.find(([name]) => name === DEFAULT_BRANCH_REF)?.[1];
   if (!main) throw new Error(`${dir} has no commits on main`);
   const listed: Array<{ id: string; type?: "blob" | "commit" | "tree" | "tag"; path?: string }> =
     [];
@@ -109,13 +109,13 @@ export function parseBundle(bytes: Uint8Array): { refs: Map<string, string>; pac
  */
 export async function readBundle(files: RunFiles, dir: string, bytes: Uint8Array): Promise<string> {
   const { refs, pack } = parseBundle(bytes);
-  const head = refs.get(MAIN);
+  const head = refs.get(DEFAULT_BRANCH_REF);
   if (!head) throw new Error("the bundle has no main branch");
   const scoped = scopedFiles(files, dir);
   const { history, objects, packs } = await createGitFilesBackend({
     files: scoped,
     create: true,
-    defaultBranch: "main",
+    defaultBranch: DEFAULT_BRANCH,
     logAllRefUpdates: false,
   });
   await importPack(objects, once(pack), { packs });

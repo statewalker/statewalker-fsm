@@ -23,6 +23,7 @@ import type {
   RunVcs,
 } from "../../history/index.ts";
 import { readBundle, writeBundle } from "./bundle.ts";
+import { DEFAULT_BRANCH } from "./default-branch.ts";
 import { readWorktreeLink, writeWorktreeLink } from "./worktree-link.ts";
 
 /** Files above this size (1 MiB) are committed as Git LFS pointers. */
@@ -62,7 +63,6 @@ function parseAttributes(text: string | undefined) {
 
 const MODE_FILE = 0o100644;
 const MODE_TREE = 0o040000;
-const DEFAULT_BRANCH = "main";
 const AUTHOR = { name: "fsm-process", email: "fsm-process@statewalker.com" };
 
 type GitFiles = Parameters<typeof createGitFilesBackend>[0]["files"];

@@ -49,7 +49,12 @@ import {
 } from "./debugger-contract.ts";
 import type { EngineApi } from "./engine-api.ts";
 import { runTree } from "./run-tree.ts";
-import { celContextOf, type DebugSessionView, type SessionChanges } from "./sessions.ts";
+import {
+  celContextOf,
+  type DebugSessionView,
+  focusedProcess,
+  type SessionChanges,
+} from "./sessions.ts";
 
 export type DebuggerViewsOptions = {
   /** At most this many instance tracks in the timeline; more are summed up per group (50). */
@@ -223,7 +228,8 @@ class Connection {
   /** The instance commands focus on: the picked one, the focus, or the root. */
   private focusOf(view: DebugSessionView) {
     const instance =
-      view.picked?.instance ?? (view.focus && !view.focus.includes(":") ? view.focus : "root");
+      view.picked?.instance ??
+      (view.focus && focusedProcess(view.focus) === undefined ? view.focus : "root");
     const path = view.instances.find((i) => i.instance === instance)?.machine.path ?? [];
     return { instance, path: [...path] };
   }
