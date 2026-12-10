@@ -10,7 +10,7 @@ import type {
 } from "../core/index.ts";
 
 type Base = {
-  /** Unique and ordered across the run: see stamps.ts. */
+  /** Unique and ordered across the run: see core/stamps.ts. */
   stamp: string;
   /** The instance path: `root` for the run's root instance. */
   instance: string;

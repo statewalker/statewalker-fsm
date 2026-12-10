@@ -9,7 +9,8 @@
 //     shared/                          the run's shared data
 //   /index/runs/<run>.json             the run index: one small file per run
 //
-// Core places instance files here; history writes everything else.
+// Every path of this layout is built and parsed here, and nowhere else (see the README's format
+// owners): core places instance files, history writes everything else.
 
 /**
  * Instance paths: `root`, then a child's is its parent's, a dot, and its number among the
@@ -28,28 +29,125 @@ export function compareInstances(a: string, b: string): number {
   return x.length - y.length;
 }
 
+/** The folder of every run repository. */
+export const RUNS_ROOT = "/runs";
+
 /** The run repository's folder. */
-export const runFolder = (run: string) => `/runs/${run}`;
+export const runFolder = (run: string) => `${RUNS_ROOT}/${run}`;
+
+/** A path relative to a run folder, in the run store. */
+export const runFilePath = (run: string, path: string) => `${runFolder(run)}/${path}`;
+
+/** A run store path of a run's folder, relative to it; undefined when it is outside. */
+export const runRelativePath = (run: string, path: string): string | undefined =>
+  path.startsWith(`${runFolder(run)}/`) ? path.slice(runFolder(run).length + 1) : undefined;
+
+/** The folder of the instances, relative to the run folder. */
+export const INSTANCES = "instances";
+
+/** The folder of a run's instances. */
+export const instancesFolder = (run: string) => `${runFolder(run)}/${INSTANCES}`;
 
 /** An instance's folder, relative to its run folder. */
-export const instancePath = (instance: string) => `instances/${instance}`;
+export const instancePath = (instance: string) => `${INSTANCES}/${instance}`;
+
+/** The run record's path, relative to the run folder. */
+export const RUN_RECORD = "run.json";
+
+const SNAPSHOT = "snapshot.json";
+
+/** An instance's snapshot, relative to its run folder. */
+export const snapshotPath = (instance: string) => `${instancePath(instance)}/${SNAPSHOT}`;
+
+const LOG = "log";
+const CHUNK = /^(.+)\.jsonl$/;
+
+/** An instance's log folder. */
+export const logFolder = (run: string, instance: string) =>
+  `${runFolder(run)}/${instancePath(instance)}/${LOG}`;
+
+/** The name of a log chunk whose first entry has `stamp`. */
+export const chunkName = (stamp: string) => `${stamp}.jsonl`;
+
+/** The stamp of a log chunk's first entry, from its name; undefined when it is not a chunk. */
+export const chunkStamp = (name: string): string | undefined => CHUNK.exec(name)?.[1];
+
+/** A log chunk of an instance, relative to its run folder. */
+export const chunkPath = (instance: string, name: string) =>
+  `${instancePath(instance)}/${LOG}/${name}`;
+
+/** A log chunk of an instance, in the run store. */
+export const chunkFile = (run: string, instance: string, name: string) =>
+  runFilePath(run, chunkPath(instance, name));
+
+/** The areas of an instance folder a run URI may name: its own files and its uploaded inputs. */
+export const DATA = "data";
+export const INPUTS = "inputs";
+
+/** A file of an instance's own data, relative to its instance folder. */
+export const dataFile = (path: string) => `${DATA}/${path}`;
+
+/** An uploaded input of a request, relative to its instance folder. */
+export const inputsFile = (request: string, name: string) => `${INPUTS}/${request}/${name}`;
+
+/** A file of an instance folder (`data/…`, `inputs/…`), relative to its run folder. */
+export const instanceFilePath = (instance: string, path: string) =>
+  `${instancePath(instance)}/${path}`;
 
 /** An instance's own files. */
 export const dataFolder = (run: string, instance: string) =>
-  `${runFolder(run)}/${instancePath(instance)}/data`;
+  `${runFolder(run)}/${instancePath(instance)}/${DATA}`;
 
 /** A file of an instance's own data, relative to its run folder. */
 export const dataPath = (instance: string, path: string) =>
-  `${instancePath(instance)}/data/${path}`;
+  instanceFilePath(instance, dataFile(path));
+
+/** The uploaded inputs of a request, in the run store. */
+export const inputsFolder = (run: string, instance: string, request: string) =>
+  `${runFolder(run)}/${instancePath(instance)}/${INPUTS}/${request}`;
+
+/** The run's shared data, relative to its run folder. */
+export const SHARED = "shared";
 
 /** A file of the run's shared data, relative to its run folder. */
-export const sharedPath = (path: string) => `shared/${path}`;
+export const sharedPath = (path: string) => `${SHARED}/${path}`;
 
 /** The run's shared data. */
-export const sharedFolder = (run: string) => `${runFolder(run)}/shared`;
+export const sharedFolder = (run: string) => `${runFolder(run)}/${SHARED}`;
 
 /** The folder of the run index. */
 export const RUN_INDEX = "/index/runs";
+
+/** A run's entry in the run index. */
+export const runIndexPath = (run: string) => `${RUN_INDEX}/${run}.json`;
+
+/** The run of a run index file, from its name; undefined when it is not an entry. */
+export const runOfIndexFile = (name: string): string | undefined =>
+  name.endsWith(".json") ? name.slice(0, -".json".length) : undefined;
+
+/** What a path relative to a run folder is. */
+export type RunPath =
+  | { kind: "record" }
+  | { kind: "snapshot"; instance: string }
+  | { kind: "log"; instance: string; name: string }
+  | { kind: "data"; instance: string; path: string }
+  | { kind: "inputs"; instance: string; path: string }
+  | { kind: "shared"; path: string };
+
+/** What a path relative to a run folder is; undefined when it is none of the layout's files. */
+export function parseRunPath(path: string): RunPath | undefined {
+  if (path === RUN_RECORD) return { kind: "record" };
+  const [top, ...rest] = path.split("/");
+  if (top === SHARED && rest.length) return { kind: "shared", path: rest.join("/") };
+  if (top !== INSTANCES || rest.length < 2) return undefined;
+  const [instance, area, ...file] = rest;
+  if (area === SNAPSHOT && !file.length) return { kind: "snapshot", instance };
+  if (!file.length) return undefined;
+  if (area === LOG && file.length === 1) return { kind: "log", instance, name: file[0] };
+  if (area === DATA) return { kind: "data", instance, path: file.join("/") };
+  if (area === INPUTS) return { kind: "inputs", instance, path: file.join("/") };
+  return undefined;
+}
 
 /** A run id: letters, digits, `_`, `-`, and dots between them (never `..`, never a `/`). */
 export const isRunId = (run: string): boolean =>

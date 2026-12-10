@@ -45,6 +45,7 @@ describe("format owners", () => {
   it("passes a fixture whose literals stay in their owner", () => {
     const issues = checkFormats(fixture, {
       "src/a/owner.ts":
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: source text of a fixture
         'export const path = (run: string) => `/runs/${run}/record.json`;\nJSON.parse("{}");',
       "src/b/user.ts":
         '// reads record.json through the owner\nimport { path } from "../a/owner.ts";',
@@ -57,6 +58,7 @@ describe("format owners", () => {
       "src/a/owner.ts": "",
       "src/b/user.ts": [
         'const a = "record.json";',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: source text of a fixture
         "const b = `${x}/record.json`;",
         "const c = /record\\.json$/.test(p);",
       ].join("\n"),
@@ -80,6 +82,7 @@ describe("format owners", () => {
       [
         "// 'comment'",
         "const a = 'one' + \"two\";",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: source text of a fixture
         "const b = `three${f(`four${x}`)}five`;",
         "const c = x / 2 / y; const d = /six\\/[/]/g;",
         "/* `seven` */",

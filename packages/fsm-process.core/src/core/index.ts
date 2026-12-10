@@ -49,6 +49,7 @@ export {
 export * from "./ports.ts";
 export * from "./run-uri.ts";
 export { Sha256 } from "./sha256.ts";
+export { createStamper, isStamp, stampTime } from "./stamps.ts";
 export {
   answerProblem,
   type DataAddress,

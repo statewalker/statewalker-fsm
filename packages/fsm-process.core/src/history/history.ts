@@ -6,20 +6,29 @@
 import type { Actor, AnswerWrite, FileReference, StateDataRecord, Timer } from "../core/index.ts";
 import {
   compareInstances,
+  createStamper,
+  dataPath,
   type Engine,
   type Extension,
   exitReasons,
   FileTransferError,
-  formatRunUri,
+  fileNameOf,
+  fileReference,
+  INSTANCES,
   type InstanceSnapshot,
-  instancePath,
+  instancesFolder,
   mediaTypeOf,
+  parseRunPath,
   parseRunUri,
+  RUN_RECORD,
   type RunHandle,
   type RunStore,
   runFolder,
+  runRelativePath,
   runUriPath,
   Sha256,
+  sharedPath,
+  snapshotPath,
 } from "../core/index.ts";
 import { type AlternativeOptions, restartFrom } from "./alternatives.ts";
 import type {
@@ -56,15 +65,12 @@ import {
   decodeSnapshot,
   indexEntryOf,
   listIndexedRuns,
-  RUN_RECORD,
   readIndexEntry,
   readRunRecord,
-  snapshotPath,
   writeIndexEntry,
   writeRunRecord,
   writeSnapshot,
 } from "./run-files.ts";
-import { createStamper } from "./stamps.ts";
 
 export type HistoryOptions = LogOptions & {
   /** The git layer of run repositories; without it, runs are logged but never committed. */
@@ -285,7 +291,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       state.lastStamp = stamped.stamp;
       state.changed.add(entry.instance);
       const chunk = writer.chunk;
-      if (chunk) state.dirty.add(chunk.slice(runFolder(run).length + 1));
+      if (chunk) state.dirty.add(runRelativePath(run, chunk) as string);
       return stamped.stamp;
     };
 
@@ -356,9 +362,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       if (shared) {
         event.version = stamp;
         if (state.record) state.record.shared = { ...state.record.shared, [path]: stamp };
-        state.dirty.add(`shared/${path}`);
+        state.dirty.add(sharedPath(path));
       } else {
-        state.dirty.add(`${instancePath(instance)}/data/${path}`);
+        state.dirty.add(dataPath(instance, path));
       }
       state.dataChanged = true;
     });
@@ -516,9 +522,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     const record = decodeRunRecord((await repo.read(commit, RUN_RECORD)) ?? "{}");
     checkLayout(run, record);
     // Instances with a snapshot at the commit, and those started after it (only logged yet).
-    const committed = new Set(await repo.list(commit, "instances"));
+    const committed = new Set(await repo.list(commit, INSTANCES));
     const logged = new Set<string>();
-    const folder = `${runFolder(run)}/instances`;
+    const folder = instancesFolder(run);
     if (await runStore.files.exists(folder)) {
       for await (const f of runStore.files.list(folder)) {
         if (f.kind === "directory") logged.add(f.name);
@@ -564,9 +570,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     const from = commit;
     /** Writes logged after the commit (text inline) come before what is committed. */
     const loggedAt = (path: string): string | null | undefined => {
-      const data = /^instances\/([^/]+)\/data\/(.+)$/.exec(path);
-      const key = data ? `${data[1]}/${data[2]}` : undefined;
-      const shared = path.startsWith("shared/") ? path.slice("shared/".length) : undefined;
+      const parsed = parseRunPath(path);
+      const key = parsed?.kind === "data" ? `${parsed.instance}/${parsed.path}` : undefined;
+      const shared = parsed?.kind === "shared" ? parsed.path : undefined;
       if (key !== undefined && overlay.has(key)) return overlay.get(key);
       if (shared !== undefined && sharedOverlay.has(shared)) return sharedOverlay.get(shared);
       return undefined;
@@ -579,13 +585,13 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       async read(instance, path) {
         const key = `${instance}/${path}`;
         if (overlay.has(key)) return overlay.get(key) ?? undefined;
-        const bytes = await repo.read(from, `${instancePath(instance)}/data/${path}`);
+        const bytes = await repo.read(from, dataPath(instance, path));
         return bytes ? decoder.decode(bytes) : undefined;
       },
       shared,
       async readShared(path) {
         if (sharedOverlay.has(path)) return sharedOverlay.get(path) ?? undefined;
-        const bytes = await repo.read(from, `shared/${path}`);
+        const bytes = await repo.read(from, sharedPath(path));
         return bytes ? decoder.decode(bytes) : undefined;
       },
       async readFile(path) {
@@ -640,15 +646,12 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     if (!opened) throw new FileTransferError("not-found", `no file ${uri}`);
     // An LFS file's hash is its oid; a small file is hashed whole.
     const hash = opened.sha256 ?? new Sha256().update((await read()) ?? new Uint8Array()).hex();
-    const name = parsed.path.split("/").pop() as string;
     return {
-      reference: {
-        uri: formatRunUri(parsed),
-        name,
+      reference: fileReference(parsed, {
         size: opened.size,
-        type: mediaTypeOf(name),
+        type: mediaTypeOf(fileNameOf(parsed)),
         hash,
-      },
+      }),
       content: opened.content,
     };
   }

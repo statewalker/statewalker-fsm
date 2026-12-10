@@ -1,7 +1,7 @@
 // Log streams: a writer appends each entry, at once, to the instance's current log chunk; a reader
 // reads an instance's entries across its chunks, after a stamp, and follows a live instance.
 // Chunks are `<instance folder>/log/<stamp of the first entry>.jsonl` (see core/layout.ts).
-import { instancePath, type RunStore, runFolder } from "../core/index.ts";
+import { chunkFile, chunkName, chunkStamp, logFolder, type RunStore } from "../core/index.ts";
 import type { HistoryEntry } from "./entries.ts";
 
 export type LogOptions = {
@@ -30,20 +30,6 @@ export type ReadOptions = {
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const CHUNK = /\.jsonl$/;
-
-export const logFolder = (run: string, instance: string) =>
-  `${runFolder(run)}/${instancePath(instance)}/log`;
-
-/** Whether a path relative to a run folder is in an instance's log. */
-export const isLogPath = (path: string) => /^instances\/[^/]+\/log\//.test(path);
-
-/** The log chunk path of an instance, relative to its run folder. */
-export const chunkPath = (instance: string, name: string) =>
-  `${instancePath(instance)}/log/${name}`;
-
-/** The stamp of a chunk's first entry, from its name. */
-export const chunkStart = (name: string) => name.replace(CHUNK, "");
 
 /** One log line as its entry. */
 const parseLine = (line: string) => JSON.parse(line) as HistoryEntry;
@@ -110,7 +96,7 @@ async function chunkNames(store: RunStore, folder: string): Promise<string[]> {
   const names: string[] = [];
   if (!(await store.files.exists(folder))) return names;
   for await (const entry of store.files.list(folder)) {
-    if (entry.kind === "file" && CHUNK.test(entry.name)) names.push(entry.name);
+    if (entry.kind === "file" && chunkStamp(entry.name) !== undefined) names.push(entry.name);
   }
   return names.sort();
 }
@@ -130,7 +116,6 @@ export class HistoryLog {
 
   /** A writer of an instance's log. Its first entry starts a new chunk. */
   writer(run: string, instance: string): LogWriter {
-    const folder = logFolder(run, instance);
     const key = `${run}/${instance}`;
     let chunk: { path: string; text: string; bytes: number; entries: number } | undefined;
     // Appends run one at a time: a store without `append` rewrites the whole chunk, and two
@@ -147,7 +132,12 @@ export class HistoryLog {
       if (chunk && (chunk.entries >= this.chunkEntries || chunk.bytes + size > this.chunkBytes)) {
         chunk = undefined;
       }
-      chunk ??= { path: `${folder}/${entry.stamp}.jsonl`, text: "", bytes: 0, entries: 0 };
+      chunk ??= {
+        path: chunkFile(run, instance, chunkName(entry.stamp)),
+        text: "",
+        bytes: 0,
+        entries: 0,
+      };
       if (!this.store.append) chunk.text += line;
       chunk.bytes += size;
       chunk.entries++;
@@ -192,10 +182,11 @@ export class HistoryLog {
       let first = 0;
       if (last !== undefined) {
         const after = last;
-        while (first + 1 < names.length && names[first + 1].replace(CHUNK, "") <= after) first++;
+        while (first + 1 < names.length && (chunkStamp(names[first + 1]) as string) <= after)
+          first++;
       }
       for (const name of names.slice(first)) {
-        const text = await readText(this.store, `${folder}/${name}`);
+        const text = await readText(this.store, chunkFile(run, instance, name));
         // An appended line becomes readable only with its newline: a torn last line is skipped.
         const complete = text.slice(0, text.lastIndexOf("\n") + 1);
         for (const line of complete.split("\n")) {

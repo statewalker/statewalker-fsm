@@ -14,7 +14,14 @@ import {
   SpawnError,
   type VisitRef,
 } from "./instance.ts";
-import { compareInstances, isRunId, RUN_INDEX, runFolder, sharedFolder } from "./layout.ts";
+import {
+  compareInstances,
+  isRunId,
+  runFilePath,
+  runFolder,
+  runIndexPath,
+  sharedPath as sharedFilePath,
+} from "./layout.ts";
 import {
   type AccessTarget,
   type Act,
@@ -486,7 +493,7 @@ export function createEngine(options: EngineOptions): Engine {
     let sharedQueue: Promise<unknown> = Promise.resolve();
     let localVersion = 0;
     const sharedFor = (instance: string): SharedData => {
-      const full = (path: string) => `${sharedFolder(run)}/${path}`;
+      const full = (path: string) => runFilePath(run, sharedFilePath(path));
       return {
         async read(given) {
           const path = sharedPath(given);
@@ -1195,7 +1202,7 @@ export function createEngine(options: EngineOptions): Engine {
     if (
       live.has(run) ||
       (await runStore.files.exists(runFolder(run))) ||
-      (await runStore.files.exists(`${RUN_INDEX}/${run}.json`))
+      (await runStore.files.exists(runIndexPath(run)))
     ) {
       throw new RunIdError(run, "is taken by an existing run");
     }
