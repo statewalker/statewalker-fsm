@@ -1,0 +1,241 @@
+import { describe, expect, it } from "vitest";
+import { normalizeEvent, validateLibrary } from "../../src/definitions/index.ts";
+import { type Files, validLibrary, withFile, withJson } from "./fixtures.ts";
+
+function errorRules(files: Files): string[] {
+  return validateLibrary(files)
+    .issues.filter((i) => i.severity === "error")
+    .map((i) => i.rule);
+}
+
+const stateOf = (chart: any, key: string) => chart.states.find((s: any) => s.key === key);
+
+describe("validateLibrary", () => {
+  it("accepts a valid library", () => {
+    const result = validateLibrary(validLibrary());
+    expect(result.issues.filter((i) => i.severity === "error")).toEqual([]);
+    expect(result.valid).toBe(true);
+    expect([...result.processes.keys()].sort()).toEqual(["Check", "Review"]);
+  });
+
+  describe("manifest (F1)", () => {
+    it("fails on a missing process.json", () => {
+      expect(errorRules(withFile(validLibrary(), "Check/process.json", undefined))).toContain("F1");
+    });
+    it("fails on a name that is not the folder's", () => {
+      const files = withJson(validLibrary(), "Check/process.json", (m) => {
+        m.name = "Other";
+      });
+      expect(errorRules(files)).toContain("F1");
+    });
+    it("fails on a version that is not a positive integer", () => {
+      const files = withJson(validLibrary(), "Check/process.json", (m) => {
+        m.version = "1.0";
+      });
+      expect(errorRules(files)).toContain("F1");
+    });
+    it("fails on an unknown bundle format version", () => {
+      const files = withJson(validLibrary(), "Check/process.json", (m) => {
+        m.bundleFormat = 99;
+      });
+      expect(errorRules(files)).toContain("F1");
+    });
+  });
+
+  describe("chart (F2)", () => {
+    it("fails on a chart that does not parse", () => {
+      expect(errorRules(withFile(validLibrary(), "Check/process.fsm.json", "{"))).toContain("F2");
+    });
+    it("fails on an event object without a description", () => {
+      const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Checking").events.checked = { label: "Checked" };
+      });
+      expect(errorRules(files)).toEqual(["F2"]);
+    });
+    it("fails on an event object with an unknown field", () => {
+      const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Checking").events.checked = { description: "Done.", lable: "typo" };
+      });
+      expect(errorRules(files)).toEqual(["F2"]);
+    });
+  });
+
+  it("reports fsm-validator's errors (fsm/<rule>)", () => {
+    const files = withJson(validLibrary(), "Check/process.fsm.json", (c) => {
+      c.transitions.push(["Run", "done", "Nowhere"]);
+    });
+    expect(errorRules(files).some((r) => r.startsWith("fsm/"))).toBe(true);
+  });
+
+  it("P1: every leaf has a trigger", () => {
+    const files = withFile(validLibrary(), "Check/triggers/run.ts", "export const x = 1;\n");
+    expect(errorRules(files)).toContain("P1");
+  });
+
+  it("P2: a trigger proposes only declared events", () => {
+    const files = withFile(
+      validLibrary(),
+      "Check/triggers/run.ts",
+      `export async function* Run() {\n  yield "finished";\n}\n`,
+    );
+    expect(errorRules(files)).toEqual(["P2"]);
+  });
+
+  it("P2: also for propose() calls", () => {
+    const files = withFile(
+      validLibrary(),
+      "Check/triggers/run.ts",
+      `export function Run(ctx: any) {\n  ctx.propose("finished");\n}\n`,
+    );
+    expect(errorRules(files)).toEqual(["P2"]);
+  });
+
+  describe("P3: names match states", () => {
+    it("fails on a trigger for no state", () => {
+      const files = withFile(
+        validLibrary(),
+        "Check/triggers/extra.ts",
+        `export function* Unknown() {}\n`,
+      );
+      expect(errorRules(files)).toEqual(["P3"]);
+    });
+    it("fails on a handler for no state", () => {
+      const files = withFile(
+        validLibrary(),
+        "Review/handlers/actions/more.ts",
+        `export function Missing() {}\n`,
+      );
+      expect(errorRules(files)).toEqual(["P3"]);
+    });
+    it("fails on a prompt for no state", () => {
+      const files = withFile(validLibrary(), "Review/prompts/Missing.md", "x\n");
+      expect(errorRules(files)).toEqual(["P3"]);
+    });
+    it("fails on two triggers for one state", () => {
+      const files = withFile(
+        validLibrary(),
+        "Check/triggers/again.ts",
+        `export async function* Run() {\n  yield "done";\n}\n`,
+      );
+      expect(errorRules(files)).toEqual(["P3"]);
+    });
+  });
+
+  it("P4: a leaf with a handler or a prompt declares outputs", () => {
+    const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+      delete stateOf(c, "Draft").outputs;
+    });
+    expect(errorRules(files)).toEqual(["P4"]);
+  });
+
+  it("P5: declared paths stay in the run folder", () => {
+    for (const path of ["../outside.md", "/etc/passwd", "a/../../b", "C:\\x", "file:x"]) {
+      const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Draft").outputs.files[0].path = path;
+      });
+      expect(errorRules(files), path).toEqual(["P5"]);
+    }
+  });
+
+  describe("P6: process code imports only its own files and the contract's types", () => {
+    const withImport = (line: string) =>
+      withFile(
+        validLibrary(),
+        "Review/lib/files.ts",
+        `${line}\nexport const exists = () => true;\n`,
+      );
+    it("fails on a value import of the engine", () => {
+      expect(errorRules(withImport(`import { x } from "@statewalker/fsm-process.core";`))).toEqual([
+        "P6",
+      ]);
+    });
+    it("fails on another package", () => {
+      expect(errorRules(withImport(`import _ from "lodash";`))).toEqual(["P6"]);
+    });
+    it("fails on a path out of the process folder", () => {
+      expect(errorRules(withImport(`import { y } from "../../Check/lib/x.ts";`))).toEqual(["P6"]);
+    });
+    it("fails on a missing file", () => {
+      expect(errorRules(withImport(`import { y } from "./nothing.ts";`))).toEqual(["P6"]);
+    });
+    it("fails on a dynamic import", () => {
+      expect(errorRules(withImport(`const m = import("./files.ts");`))).toEqual(["P6"]);
+    });
+  });
+
+  it("P7: no node: imports", () => {
+    const files = withFile(
+      validLibrary(),
+      "Review/lib/files.ts",
+      `import { readFile } from "node:fs/promises";\nexport const exists = () => readFile;\n`,
+    );
+    expect(errorRules(files)).toEqual(["P7"]);
+  });
+
+  describe("spawning", () => {
+    it("B1: fails on an unknown spawned name in the chart", () => {
+      const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Checking").spawns = ["Nope"];
+      });
+      expect(errorRules(files)).toEqual(["B1"]);
+    });
+    it("B1: fails on an unknown spawned name in code", () => {
+      const files = withFile(
+        validLibrary(),
+        "Review/lib/spawn.ts",
+        `export function check(ctx: any) {\n  return ctx.spawn("Nope", []);\n}\n`,
+      );
+      expect(errorRules(files)).toEqual(["B1"]);
+    });
+    it("B2: fails on parameters the child's schema refuses", () => {
+      for (const parameters of [{ strict: "yes" }, { strict: true, extra: 1 }]) {
+        const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+          stateOf(c, "Checking").spawns = [{ process: "Check", parameters }];
+        });
+        expect(errorRules(files), JSON.stringify(parameters)).toEqual(["B2"]);
+      }
+    });
+    it("B2: fails on a missing required parameter", () => {
+      const files = withJson(validLibrary(), "Check/process.json", (m) => {
+        m.parameters.required = ["level"];
+        m.parameters.properties.level = { type: "integer", minimum: 1 };
+      });
+      expect(errorRules(files)).toEqual(["B2"]);
+    });
+    it("B3: fails on a spawn cycle", () => {
+      const files = withJson(validLibrary(), "Check/process.fsm.json", (c) => {
+        c.states[0].spawns = ["Review"];
+      });
+      const result = validateLibrary(files);
+      expect(result.issues.filter((i) => i.severity === "error").map((i) => i.rule)).toEqual([
+        "B3",
+      ]);
+      expect(result.issues.find((i) => i.rule === "B3")?.message).toContain(
+        "Check → Review → Check",
+      );
+    });
+    it("B3: fails on a process spawning itself", () => {
+      const files = withJson(validLibrary(), "Check/process.fsm.json", (c) => {
+        c.states[0].spawns = ["Check"];
+      });
+      expect(errorRules(files)).toEqual(["B3"]);
+    });
+  });
+});
+
+describe("chart events", () => {
+  it("accept a bare sentence as shorthand for a description", () => {
+    expect(normalizeEvent("The draft is written.")).toEqual({
+      description: "The draft is written.",
+    });
+  });
+  it("keep the optional label, source and condition", () => {
+    const event = { description: "d", label: "l", source: "s", condition: "c" };
+    expect(normalizeEvent(event)).toEqual(event);
+  });
+  it("are normalized to objects in the validated chart", () => {
+    const review = validateLibrary(validLibrary()).processes.get("Review");
+    const draft = review?.chart.states?.find((s) => s.key === "Draft");
+    expect(draft?.events).toEqual({ drafted: { description: "The draft is written." } });
+  });
+});

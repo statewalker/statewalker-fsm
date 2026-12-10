@@ -1,0 +1,18 @@
+/** The rules a build checks beside fsm-validator's (reported as `fsm/<id>`). */
+export const buildRules = {
+  F1: "The manifest (process.json) exists and is valid: name equal to its folder, integer version, description, parameter schema, a known bundle format",
+  F2: "The chart (process.fsm.json) parses, and its events are objects with a description (or sentences) and its spawns are well formed",
+  P1: "Every leaf has a trigger",
+  P2: "A trigger proposes only events its state (or an ancestor) declares",
+  P3: "Triggers, handlers, scripted stand-ins and prompts are named after states, one trigger per state",
+  P4: "A leaf with a handler or a prompt declares at least one output",
+  P5: "Declared paths stay in the run folder",
+  P6: "Process code imports only its own files and the engine's contract types (no engine imports)",
+  P7: "Process code imports no node: modules",
+  B1: "Spawned processes exist in the library",
+  B2: "Parameters passed to a sub-process match its parameter schema",
+  B3: "The spawn graph has no cycles",
+  B4: "The process code bundles into one module",
+} as const;
+
+export type BuildRuleId = keyof typeof buildRules;

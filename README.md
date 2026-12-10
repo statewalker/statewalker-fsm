@@ -7,7 +7,7 @@ TypeScript: the runtime, a configuration validator, a statechart layout and rend
 library, and a browser viewer. Each package is published on its own and can be used
 without the others.
 
-## The four packages and how they depend on each other
+## The packages and how they depend on each other
 
 | Package | What it does | npm |
 | --- | --- | --- |
@@ -15,16 +15,17 @@ without the others.
 | [`@statewalker/fsm-validator`](packages/fsm-validator) | Checks HFSM configurations against 25 lexical, structural and semantic rules, formats reports, and exports prompt texts for AI agents that write HFSM configs. Zero dependencies. | [npm](https://www.npmjs.com/package/@statewalker/fsm-validator) |
 | [`@statewalker/fsm-charts`](packages/fsm-charts) | Lays out a configuration as a statechart (vendored dagre), writes SVG/HTML and CSS, and highlights states on the rendered chart. Zero dependencies; lodash is passed in by the caller. | [npm](https://www.npmjs.com/package/@statewalker/fsm-charts) |
 | [`@statewalker/fsm-viewer`](packages/fsm-viewer) | Browser viewer: draws a process, follows its active state stack (async `FsmProcess` or sync `FsmProcessSync`), reports clicks on states and events. | [npm](https://www.npmjs.com/package/@statewalker/fsm-viewer) |
+| [`@statewalker/fsm-process.core`](packages/fsm-process.core) | The FSM process engine, being built (spec [statewalker-root#650](https://github.com/statewalker/statewalker-root/issues/650)): so far, process libraries and their build into process bundles with definition hashes. Private until the engine's first release. | - |
 
 ```
 packages/
   fsm            (no deps)  <---------+
   fsm-charts     (no deps)  <------+  |
   fsm-viewer     ------------------+--+   depends on fsm-charts and fsm
-  fsm-validator  (no deps)
+  fsm-validator  (no deps)  <---------  fsm-process.core (private, in progress)
 ```
 
-All four are public. Their site, with the examples running in the page, is
+The first four are public. Their site, with the examples running in the page, is
 [fsm.statewalker.com](https://fsm.statewalker.com) (`site/`, see [`site/README.md`](site/README.md)). Package sources live in `packages/*/src`, tests in
 `packages/*/test`. Each package builds with tsdown to `dist/` and publishes both `dist/`
 and `src/`.
