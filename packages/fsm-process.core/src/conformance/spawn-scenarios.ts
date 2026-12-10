@@ -428,16 +428,17 @@ export const spawnScenarios: Scenario[] = [
       for (let i = 0; i < 400 && run.snapshot().some((x) => x.status === "running"); i++) {
         await new Promise((r) => setTimeout(r, 5));
       }
-      const last = (await readEntries(s.history, "r1", "root.1")).at(-1);
+      const logged = await readEntries(s.history, "r1", "root.1");
+      const last = logged[logged.length - 1];
       check(last?.type === "end", `the child's end is logged: ${json(last)}`);
       let lastStamp = "";
       for await (const e of s.history.entries("r1", "root.1")) lastStamp = e.stamp;
-      for (let i = 0; i < 400 && commits.at(-1) !== lastStamp; i++) {
+      for (let i = 0; i < 400 && commits[commits.length - 1] !== lastStamp; i++) {
         await new Promise((r) => setTimeout(r, 5));
       }
       check(
-        commits.at(-1) === lastStamp,
-        `the last commit covers the child: ${commits.at(-1)} < ${lastStamp}`,
+        commits[commits.length - 1] === lastStamp,
+        `the last commit covers the child: ${commits[commits.length - 1]} < ${lastStamp}`,
       );
       const state = await s.history.restore("r1");
       check((await state.readShared("late.txt")) === "late", "the child's shared write is kept");
