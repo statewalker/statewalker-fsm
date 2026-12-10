@@ -1,0 +1,531 @@
+// The explorer's surfaces: the engine API projected as @statewalker/shared-views view objects for
+// one actor per connection (ADR engine-api-and-ui-projection: the A2UI profile is the one wire to
+// UI subscribers). Every connection has its own hub; what it shows is what the engine API gives
+// its actor, so the access policy decides it. Answering requests stays with each run's state views.
+//
+//   library   /processes          the processes the actor may start; action `choose` {process}
+//   start     /process            the chosen process; /draft/<parameter> an input per parameter;
+//                                 action `start` (a submit) starts a run and opens it
+//   runs      /runs               the runs the actor may read, with status and open requests;
+//                                 action `open` {run}
+//   run       /run /instances /requests /charts
+//                                 one run: its instances (active paths), open requests and the
+//                                 charts of its processes by hash; action `cancel`
+//
+// Projection fields are written by the engine only (writer `engine`); a subscriber writes drafts.
+import {
+  type A2uiComponent,
+  type ActionHandler,
+  bind,
+  defineViewType,
+  type FieldSchema,
+  type Json,
+  type Port,
+  serve,
+  ui,
+  ViewHub,
+  ViewObject,
+  type ViewType,
+} from "@statewalker/shared-views";
+import type { Actor, Engine, EngineEvents, JsonSchema, RequestProperty } from "../core/index.ts";
+import type { ActorApi, EngineApi, ProcessDefinition } from "../debug/index.ts";
+import { requestSurfaces } from "../views/index.ts";
+
+export type ExplorerOptions = {
+  api: EngineApi;
+  /** The engine whose events refresh the surfaces. */
+  engine: Engine;
+};
+
+export type Explorer = {
+  /**
+   * Serves the explorer to `actor` (as the host identified it) over `port`; returns the stop
+   * (`close` waits for the reads a stopped connection had in flight).
+   */
+  connect(actor: Actor, port: Port): () => void;
+  /** Re-reads everything for every connection (after a publish, say). */
+  refresh(): void;
+  /** Stops every connection; resolves once their reads in flight are done. */
+  close(): Promise<void>;
+};
+
+/** The writer id of the explorer's own writes. */
+const ENGINE = "engine";
+/** Ids of the explorer's surfaces. */
+export const EXPLORER_SURFACES = {
+  library: "library",
+  start: "start",
+  runs: "runs",
+  run: "run",
+} as const;
+
+/** The engine events after which what a connection shows may have changed. */
+const REFRESHING = [
+  "instance.started",
+  "instance.ended",
+  "step",
+  "state.data",
+  "state.data.removed",
+  "run.committed",
+  "run.terminated",
+] as const satisfies ReadonlyArray<keyof EngineEvents>;
+
+class Projection extends ViewObject {
+  /** Adds a field the engine writes (read-only for subscribers). */
+  project(name: string, schema: FieldSchema, value: unknown) {
+    this.addField(name, schema, value);
+  }
+  defineAction(name: string, label: string, options: { submit?: boolean } = {}) {
+    this.addAction(name, label, true, options);
+  }
+  defineDraft(name: string, schema: FieldSchema, value: unknown, required: boolean) {
+    this.addField(name, schema, value, "draft", { required });
+  }
+}
+
+/** A start form: the process and the parameter each draft holds. */
+class StartForm extends Projection {
+  definition!: ProcessDefinition;
+  parameters: Array<{ key: string; property: JsonSchema; field: string; json: boolean }> = [];
+}
+
+const LIST: FieldSchema = { type: "array" };
+const OBJECT: FieldSchema = { type: "object" };
+const pointer = (key: string) => key.replace(/~/g, "~0").replace(/\//g, "~1");
+
+/** Whether the request forms' drafts hold a parameter as it is (a scalar or an enum). */
+const isScalar = (p: JsonSchema) =>
+  p.type === "string" || p.type === "number" || p.type === "integer" || p.type === "boolean";
+
+const asProperty = (p: JsonSchema) => p as unknown as RequestProperty;
+
+/** The view types of the explorer's surfaces. */
+function viewTypes(): Record<string, ViewType<Projection>> {
+  const projected = (paths: Record<string, string>, components: () => A2uiComponent[]) => ({
+    fields: paths,
+    components,
+  });
+  return {
+    "explorer.library": defineViewType<Projection>({
+      type: "explorer.library",
+      create: (id) => new Projection(id),
+      a2ui: projected({ "/processes": "processes" }, () => [
+        ui.card("root", "body"),
+        ui.column("body", ["title", "list"]),
+        ui.text("title", "## Processes"),
+        { id: "list", component: "ProcessLibrary", processes: bind("/processes") },
+      ]),
+    }),
+    "explorer.runs": defineViewType<Projection>({
+      type: "explorer.runs",
+      create: (id) => new Projection(id),
+      a2ui: projected({ "/runs": "runs" }, () => [
+        ui.card("root", "body"),
+        ui.column("body", ["title", "list"]),
+        ui.text("title", "## Runs"),
+        { id: "list", component: "RunList", runs: bind("/runs") },
+      ]),
+    }),
+    "explorer.run": defineViewType<Projection>({
+      type: "explorer.run",
+      create: (id) => new Projection(id),
+      a2ui: projected(
+        {
+          "/run": "run",
+          "/instances": "instances",
+          "/requests": "requests",
+          "/charts": "charts",
+        },
+        () => [
+          ui.card("root", "view"),
+          {
+            id: "view",
+            component: "RunView",
+            run: bind("/run"),
+            instances: bind("/instances"),
+            requests: bind("/requests"),
+            charts: bind("/charts"),
+          },
+        ],
+      ),
+    }),
+  };
+}
+
+/** The view type of a process's Start form: a draft field per parameter at /draft/<key>. */
+function startType(type: string, form: StartForm): ViewType<Projection> {
+  return defineViewType<StartForm>({
+    type,
+    create: (id) => new StartForm(id),
+    a2ui: {
+      fields: Object.fromEntries(
+        form.parameters.map(({ key, field }) => [`/draft/${pointer(key)}`, field]),
+      ),
+      data: (f) => ({
+        process: {
+          name: f.definition.name,
+          hash: f.definition.hash,
+          version: f.definition.version,
+          description: f.definition.description,
+        },
+      }),
+      components: (f) => startComponents(f),
+    },
+  }) as unknown as ViewType<Projection>;
+}
+
+/** A Start form's components: an input per parameter, as request forms show them. */
+function startComponents(form: StartForm): A2uiComponent[] {
+  const { definition } = form;
+  const required = new Set(definition.parameters?.required ?? []);
+  const ids: string[] = [];
+  const inputs: A2uiComponent[] = [];
+  for (const { key, property, json } of form.parameters) {
+    const id = ui.id(`input_${key}`);
+    const path = `/draft/${pointer(key)}`;
+    const label = property.title ?? key;
+    ids.push(id);
+    if (json) {
+      inputs.push(
+        ui.textField(
+          id,
+          path,
+          `${label} (JSON)`,
+          { type: "string" },
+          {
+            required: required.has(key),
+            long: true,
+            ...(property.description ? { placeholder: property.description } : {}),
+          },
+        ),
+      );
+    } else if (property.enum) {
+      inputs.push(
+        ui.choicePicker(
+          id,
+          path,
+          label,
+          property.enum.map((value) => ({ value: String(value) })),
+          { required: required.has(key) },
+        ),
+      );
+    } else if (property.type === "boolean") {
+      inputs.push(ui.checkBox(id, path, label));
+    } else {
+      inputs.push(
+        ui.textField(id, path, label, requestSurfaces.draft.schema(asProperty(property)), {
+          required: required.has(key),
+          ...(property.description ? { placeholder: property.description } : {}),
+        }),
+      );
+    }
+  }
+  return [
+    ui.card("root", "body"),
+    ui.column("body", ["heading", "description", ...ids, "start", "startError"]),
+    ui.text("heading", `## Start ${definition.name}`),
+    ui.text("description", definition.description),
+    ...inputs,
+    ...ui.button("start", "Start", "start", { primary: true }),
+    ui.notice("startError", "/meta/actions/start/error"),
+  ];
+}
+
+/** The parameters of a Start form, read from its drafts; undefined values are left out. */
+function parametersOf(form: StartForm): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const { key, property, field, json } of form.parameters) {
+    const raw = form.value(field);
+    let value: unknown;
+    if (json) {
+      if (typeof raw === "string" && raw.trim()) {
+        try {
+          value = JSON.parse(raw);
+        } catch {
+          throw new RangeError(`${property.title ?? key} is not JSON`);
+        }
+      }
+    } else value = requestSurfaces.draft.fromInput(asProperty(property), raw);
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** One connection: its hub, its actor's engine API, the run it opened. */
+class Connection {
+  /** The view types: the fixed ones, and a Start form's per process. */
+  private readonly types: Record<string, ViewType<Projection>> = viewTypes();
+  readonly hub = new ViewHub(this.types, {
+    access: {
+      // Subscribers write drafts only; the projections are the engine's.
+      canWrite: (by, _object, field) => by === ENGINE || field.startsWith("draft_"),
+    },
+  });
+  private readonly api: ActorApi;
+  private opened?: string;
+  private readonly charts = new Map<string, Json>();
+  private running?: Promise<void>;
+  private dirty = false;
+  private closed = false;
+  /** Work an action left running (a cancel waiting for the run's end). */
+  private readonly pending = new Set<Promise<unknown>>();
+
+  constructor(
+    api: EngineApi,
+    readonly actor: Actor,
+  ) {
+    this.api = api.as(actor);
+    const library = new Projection(EXPLORER_SURFACES.library);
+    library.type = "explorer.library";
+    library.project("processes", LIST, []);
+    library.defineAction("choose", "Choose");
+    const runs = new Projection(EXPLORER_SURFACES.runs);
+    runs.type = "explorer.runs";
+    runs.project("runs", LIST, []);
+    runs.defineAction("open", "Open");
+    this.hub.publish(library);
+    this.hub.publish(runs);
+    this.handle("explorer.library", "choose", ({ input }) => this.choose(input));
+    this.handle("explorer.runs", "open", ({ input }) => this.open(input));
+    this.handle("explorer.run", "cancel", () => this.cancel());
+  }
+
+  private handle(type: string, action: string, run: ActionHandler) {
+    this.hub.handle(type, action, async (context) => {
+      try {
+        return await run(context);
+      } catch (error) {
+        return { refusal: "invalid", detail: message(error) };
+      }
+    });
+  }
+
+  private write(id: string, field: string, value: unknown) {
+    const object = this.hub.get(id);
+    if (!object || JSON.stringify(object.value(field)) === JSON.stringify(value)) return;
+    this.hub.write({ id, field, value, by: ENGINE });
+  }
+
+  /** Re-reads what the connection shows; refreshes asked while one runs coalesce into one more. */
+  refresh(): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    if (this.running) {
+      this.dirty = true;
+      return this.running;
+    }
+    this.running = (async () => {
+      do {
+        this.dirty = false;
+        try {
+          await this.read();
+        } catch {
+          // A read racing a run's commit is tried again at the next event.
+        }
+      } while (this.dirty && !this.closed);
+      this.running = undefined;
+    })();
+    return this.running;
+  }
+
+  private async read() {
+    const processes = [];
+    for (const entry of await this.api.processes()) {
+      const newest = entry.hashes[entry.hashes.length - 1];
+      const def = await this.api.definition(newest).catch(() => undefined);
+      if (!def) continue;
+      processes.push({
+        name: entry.name,
+        hash: newest,
+        hashes: entry.hashes,
+        version: def.version,
+        description: def.description,
+      });
+    }
+    this.write(EXPLORER_SURFACES.library, "processes", processes);
+
+    const runs = [];
+    for (const info of await this.api.runs()) {
+      const requests = info.live ? await this.requests(info.run) : [];
+      runs.push({ ...info, requests });
+    }
+    runs.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+    this.write(EXPLORER_SURFACES.runs, "runs", runs as unknown as Json);
+    if (this.opened) await this.readRun(this.opened);
+  }
+
+  /** A live run's open requests. */
+  private async requests(run: string) {
+    const items = await this.api.stateData(run).catch(() => []);
+    return items.flatMap(({ instance, record }) =>
+      record.type === "request" && record.request.status === "open"
+        ? [
+            {
+              instance,
+              state: record.state,
+              visit: record.visit,
+              key: record.key,
+              kind: record.request.kind,
+              message: record.request.message,
+              surface: `${instance}/${record.state}/${record.visit}/${record.key}`,
+            },
+          ]
+        : [],
+    );
+  }
+
+  private async readRun(run: string) {
+    const info = await this.api.run(run);
+    const instances = (await this.api.instances(run)).map((s) => ({
+      instance: s.instance,
+      process: s.process,
+      hash: s.hash,
+      status: s.status,
+      path: s.machine.path,
+      ...(s.parent ? { parent: s.parent } : {}),
+    }));
+    for (const hash of new Set(instances.map((i) => i.hash))) {
+      if (this.charts.has(hash)) continue;
+      const def = await this.api.definition(hash, { run }).catch(() => undefined);
+      if (def) this.charts.set(hash, def.chart as unknown as Json);
+    }
+    const charts = Object.fromEntries(
+      [...new Set(instances.map((i) => i.hash))].flatMap((h) =>
+        this.charts.has(h) ? [[h, this.charts.get(h) as Json]] : [],
+      ),
+    );
+    const requests = info.live ? await this.requests(run) : [];
+    if (this.opened !== run) return;
+    this.write(EXPLORER_SURFACES.run, "run", info as unknown as Json);
+    this.write(EXPLORER_SURFACES.run, "instances", instances as unknown as Json);
+    this.write(EXPLORER_SURFACES.run, "requests", requests as unknown as Json);
+    this.write(EXPLORER_SURFACES.run, "charts", charts);
+  }
+
+  /** `choose`: the Start form of a process the actor may start. */
+  private async choose(input: Json) {
+    const process = (input as { process?: unknown } | null)?.process;
+    if (typeof process !== "string") return { refusal: "invalid" as const, detail: "no process" };
+    const definition = await this.api.definition(process);
+    const form = new StartForm(EXPLORER_SURFACES.start);
+    form.definition = definition;
+    const required = new Set(definition.parameters?.required ?? []);
+    for (const [key, property] of Object.entries(definition.parameters?.properties ?? {})) {
+      const field = `draft_${key}`;
+      const json = !isScalar(property);
+      const schema: FieldSchema = json
+        ? { type: "string", ...(property.title ? { title: property.title } : {}) }
+        : requestSurfaces.draft.schema(asProperty(property));
+      const initial = json
+        ? property.default === undefined
+          ? ""
+          : JSON.stringify(property.default)
+        : requestSurfaces.draft.toInput(asProperty(property), property.default);
+      form.defineDraft(field, schema, initial, required.has(key));
+      form.parameters.push({ key, property, field, json });
+    }
+    form.defineAction("start", "Start", { submit: true });
+    form.type = `explorer.start/${definition.hash}`;
+    this.types[form.type] ??= startType(form.type, form);
+    this.handle(form.type, "start", ({ object }) => this.start(object as StartForm));
+    this.hub.remove(form.id);
+    this.hub.publish(form);
+    return undefined;
+  }
+
+  /** `start`: starts a run from the form's drafts, then opens it. */
+  private async start(form: StartForm) {
+    const parameters = parametersOf(form);
+    const info = await this.api.start({ process: form.definition.hash, parameters });
+    await this.open({ run: info.run });
+    return undefined;
+  }
+
+  /** `open`: shows one run the actor may read. */
+  private async open(input: Json) {
+    const run = (input as { run?: unknown } | null)?.run;
+    if (typeof run !== "string") return { refusal: "invalid" as const, detail: "no run" };
+    await this.api.run(run);
+    this.opened = run;
+    if (!this.hub.get(EXPLORER_SURFACES.run)) {
+      const view = new Projection(EXPLORER_SURFACES.run);
+      view.type = "explorer.run";
+      view.project("run", OBJECT, {});
+      view.project("instances", LIST, []);
+      view.project("requests", LIST, []);
+      view.project("charts", OBJECT, {});
+      view.defineAction("cancel", "Cancel the run");
+      this.hub.publish(view);
+    }
+    await this.readRun(run);
+    return undefined;
+  }
+
+  /** `cancel`: cancels the opened run (`run.cancel`), without waiting for its end. */
+  private async cancel() {
+    const run = this.opened;
+    if (!run) return { refusal: "invalid" as const, detail: "no run is open" };
+    // A cancel resolves once the run ended, after its grace period: refusals come at once.
+    const cancelled = this.api.cancel(run);
+    const outcome = await Promise.race([
+      cancelled.then(() => undefined),
+      new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 0)),
+    ]);
+    const after = cancelled.catch(() => {}).then(() => this.refresh());
+    this.pending.add(after);
+    void after.then(() => this.pending.delete(after));
+    return outcome;
+  }
+
+  /** Stops refreshing; resolves once a read in flight is done. */
+  close(): Promise<void> {
+    this.closed = true;
+    return Promise.all([this.running, ...this.pending]).then(() => undefined);
+  }
+}
+
+/**
+ * The explorer over an engine API: each connection gets its own hub of the explorer's surfaces,
+ * projected for its actor and refreshed on the engine's events.
+ */
+export function createExplorer(options: ExplorerOptions): Explorer {
+  const connections = new Set<{ connection: Connection; stop: () => void }>();
+  /** Reads still in flight on stopped connections. */
+  const closing = new Set<Promise<void>>();
+  let scheduled = false;
+  const refreshAll = () => {
+    if (scheduled) return;
+    scheduled = true;
+    setTimeout(() => {
+      scheduled = false;
+      for (const { connection } of connections) void connection.refresh();
+    }, 0);
+  };
+  const offs = REFRESHING.map((name) => options.engine.bus.on(name, () => refreshAll()));
+  return {
+    connect(actor, port) {
+      const connection = new Connection(options.api, actor);
+      const stopServing = serve(connection.hub, port);
+      const entry = {
+        connection,
+        stop: () => {
+          if (!connections.delete(entry)) return;
+          const closed = connection.close();
+          closing.add(closed);
+          void closed.then(() => closing.delete(closed));
+          stopServing();
+        },
+      };
+      connections.add(entry);
+      void connection.refresh();
+      return entry.stop;
+    },
+    refresh: refreshAll,
+    async close() {
+      for (const off of offs) off();
+      for (const { stop } of [...connections]) stop();
+      await Promise.all([...closing]);
+    },
+  };
+}
