@@ -37,6 +37,25 @@ export type AccessPolicy = {
   hasRole(actor: Actor, role: string, run: string): boolean | Promise<boolean>;
 };
 
+/** An act the access policy answered: who, what, on what, when (the engine clock's ms). */
+export type AuditRecord = {
+  actor: Actor;
+  act: Act;
+  target: AccessTarget;
+  at: number;
+  /** Why it was refused, when it was. */
+  detail?: string;
+};
+
+/**
+ * The host's audit log (optional port). Refused acts always go here; accepted ones too, when the
+ * host listens. Acts that change a run are also recorded in its history, with their actor.
+ */
+export type AuditPort = {
+  refused(record: AuditRecord): void | Promise<void>;
+  accepted?(record: AuditRecord): void | Promise<void>;
+};
+
 /** Where the engine reads the time and is woken for its earliest timer. */
 export type Clock = {
   /** Milliseconds since the epoch. */

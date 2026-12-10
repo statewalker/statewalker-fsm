@@ -1,0 +1,596 @@
+// The engine API (ADR engine-api-and-ui-projection): the engine's objects (processes, runs,
+// instances, state data, history, files, Run control) and the operations on them, for programs
+// that inspect or control the engine. Every call carries an actor, checked against the access
+// policy; refusals throw an AccessDeniedError and go to the host's audit. In process, call it
+// directly or bind an actor with `as(actor)`; over webrun-rpc, see adapters/wire.
+import {
+  AccessDeniedError,
+  type AccessTarget,
+  type Act,
+  type Actor,
+  type AnswerWrite,
+  type DataAddress,
+  type DataEdit,
+  type DataOutcome,
+  dataFolder,
+  type Engine,
+  type EngineEvents,
+  type InstanceSnapshot,
+  type ProcessBundle,
+  type ProcessLibrary,
+  RUN_INDEX,
+  type RunData,
+  type RunHandle,
+  runFolder,
+  type StateDataItem,
+} from "../core/index.ts";
+import type { History, HistoryEntry, RunIndexEntry, RunStatus } from "../history/index.ts";
+import type { Breakpoint, BreakpointState } from "./breakpoints.ts";
+import { type RunControlState, SharedRunControl, type StepRequest } from "./run-control.ts";
+
+/** A run as the engine API shows it. */
+export type RunInfo = {
+  run: string;
+  /** The root process: its name and definition hash. */
+  process: string;
+  hash: string;
+  owner: Actor;
+  status: RunStatus;
+  startedAt?: number;
+  endedAt?: number;
+  /** The last history entry of its last run commit. */
+  stamp?: string;
+  /** True while an engine of this API advances it. */
+  live: boolean;
+};
+
+export type StartRequest = {
+  /** A published process: its name (the newest version) or a definition hash. */
+  process: string;
+  parameters?: Record<string, unknown>;
+  runId?: string;
+  /** Starts it paused (`run.control` too): its first proposals wait for a debugger. */
+  paused?: boolean;
+};
+
+export type HistoryQuery = {
+  /** Entries after this stamp; from the first when absent. */
+  since?: string;
+  /** At most this many entries. */
+  limit?: number;
+  /** One instance's entries only. */
+  instance?: string;
+};
+
+export type HistoryPage = {
+  /** The entries of every instance (or the one asked), ordered by stamp. */
+  entries: HistoryEntry[];
+  /** The stamp to read on from, when the limit cut the page. */
+  next?: string;
+};
+
+export type EngineApiOptions = {
+  engine: Engine;
+  history: History;
+  /** The process library: publish and start by name need it. */
+  library?: ProcessLibrary;
+  /**
+   * How the host starts a run (taking its lease, hosting it); `engine.start` when absent. It must
+   * end in `engine.start`, which checks the act.
+   */
+  start?(actor: Actor, request: StartRequest & { hash: string }): Promise<RunHandle>;
+};
+
+export type EngineApi = {
+  /** Adds bundles to the library (`process.publish`); never removes. Resolves the new hashes. */
+  publish(actor: Actor, bundles: ProcessBundle[]): Promise<{ added: string[] }>;
+  /** The library's processes the actor may start (`process.start` for each). */
+  processes(actor: Actor): Promise<Array<{ name: string; hashes: string[] }>>;
+  /** Starts a run of a published process (`process.start`); the actor owns it. */
+  start(actor: Actor, request: StartRequest): Promise<RunInfo>;
+  /** The runs of the run index the actor may read (`run.read`), filtered by `query`. */
+  runs(
+    actor: Actor,
+    query?: { status?: RunStatus; pinned?: string; owner?: Actor },
+  ): Promise<RunInfo[]>;
+  /** A run (`run.read`). */
+  run(actor: Actor, run: string): Promise<RunInfo>;
+  /** A run's history entries after a stamp, in a window (`run.read`). */
+  history(actor: Actor, run: string, query?: HistoryQuery): Promise<HistoryPage>;
+  /** A run's instances: live, as they are now; else at the run's last entry (`run.read`). */
+  instances(actor: Actor, run: string): Promise<InstanceSnapshot[]>;
+  /** A live run's Run control (`run.debug`). */
+  control(actor: Actor, run: string): Promise<RunControlState>;
+  /** Pauses a live run (`run.control`): proposals wait from now on. */
+  pause(actor: Actor, run: string): Promise<RunControlState>;
+  /** Continues a paused live run (`run.control`). */
+  continue(actor: Actor, run: string): Promise<RunControlState>;
+  /** Commits one held proposal of a paused live run (`run.control`): into, over or out. */
+  step(actor: Actor, run: string, request?: StepRequest): Promise<RunControlState>;
+  /** A live run's state data: what its active states show, ask and offer (`run.read`). */
+  stateData(actor: Actor, run: string): Promise<StateDataItem[]>;
+  /**
+   * Answers an open request (`run.answer` and the request's addressee), or, with `as`, answers
+   * as someone else (`run.change`: recorded with both).
+   */
+  answer(
+    actor: Actor,
+    run: string,
+    address: DataAddress,
+    write: AnswerWrite,
+    options?: { as?: Actor },
+  ): Promise<DataOutcome>;
+  /** Commits an event no trigger proposed, in an instance (`root` by default): `run.change`. */
+  force(
+    actor: Actor,
+    run: string,
+    request: { event: string; instance?: string; facts?: Record<string, unknown> },
+  ): Promise<boolean>;
+  /** Fires a pending timer now, as a forced event (`run.change`). */
+  fireNow(
+    actor: Actor,
+    run: string,
+    request: { timer: string; instance?: string },
+  ): Promise<boolean>;
+  /** Moves an instance's token to another path of its chart (`run.change`). */
+  move(actor: Actor, run: string, request: { path: string[]; instance?: string }): Promise<void>;
+  /** Edits an instance's variables and files (`run.change`). */
+  edit(actor: Actor, run: string, request: DataEdit & { instance?: string }): Promise<void>;
+  /** Replaces a live run's breakpoints (`run.control`). */
+  setBreakpoints(actor: Actor, run: string, breakpoints: Breakpoint[]): Promise<BreakpointState[]>;
+  /** The paths of an instance's files (`run.read`). */
+  files(actor: Actor, run: string, instance: string): Promise<string[]>;
+  /** An instance's file: now, or `at` a stamp of the history (`run.read`). */
+  readFile(
+    actor: Actor,
+    run: string,
+    instance: string,
+    path: string,
+    options?: { at?: string },
+  ): Promise<string | undefined>;
+  /** Cancels a live run (`run.cancel`); resolves the run once it ended. */
+  cancel(actor: Actor, run: string, options?: { grace?: number }): Promise<RunInfo>;
+  /** Terminates a live run (`run.terminate`); resolves the run once it ended. */
+  terminate(actor: Actor, run: string): Promise<RunInfo>;
+  /**
+   * A live run's events as they happen (`run.read`), with its Run control's changes when the
+   * actor may debug it (`run.debug`); the stream ends when the run ends or `signal` aborts.
+   */
+  watch(
+    actor: Actor,
+    run: string,
+    options?: { signal?: AbortSignal },
+  ): AsyncIterable<EngineApiEvent>;
+  /** The same operations, each made by `actor`: what a connection serves for its peer. */
+  as(actor: Actor): ActorApi;
+};
+
+/** The engine events {@link EngineApi.watch} streams. */
+const WATCHED = [
+  "instance.started",
+  "step",
+  "instance.ended",
+  "instance.cancel",
+  "run.terminated",
+  "data.written",
+  "data.edited",
+  "run.committed",
+  "proposal.dropped",
+  "state.data",
+  "state.data.removed",
+  "log",
+] as const;
+
+/** One event of a watched run: an engine event (its name as `type`), or Run control's state. */
+export type EngineApiEvent =
+  | {
+      [K in (typeof WATCHED)[number]]: { type: K } & EngineEvents[K];
+    }[(typeof WATCHED)[number]]
+  | { type: "control"; run: string; state: RunControlState };
+
+/** The engine API with its actor bound: every operation without its first argument. */
+export type ActorApi = {
+  [K in Exclude<keyof EngineApi, "as">]: EngineApi[K] extends (
+    actor: Actor,
+    ...args: infer A
+  ) => infer R
+    ? (...args: A) => R
+    : never;
+};
+
+/** The names of the engine API's operations. */
+export const ENGINE_API_METHODS = [
+  "publish",
+  "processes",
+  "start",
+  "runs",
+  "run",
+  "history",
+  "instances",
+  "control",
+  "pause",
+  "continue",
+  "step",
+  "stateData",
+  "answer",
+  "force",
+  "fireNow",
+  "move",
+  "edit",
+  "setBreakpoints",
+  "files",
+  "readFile",
+  "cancel",
+  "terminate",
+  "watch",
+] as const satisfies ReadonlyArray<keyof ActorApi>;
+
+function bindActor(api: EngineApi, actor: Actor): ActorApi {
+  const bound: Record<string, unknown> = {};
+  for (const name of ENGINE_API_METHODS) {
+    const method = api[name] as (actor: Actor, ...args: unknown[]) => unknown;
+    bound[name] = (...args: unknown[]) => method(actor, ...args);
+  }
+  return bound as ActorApi;
+}
+
+const decoder = new TextDecoder();
+
+/** A run the API does not know. */
+export class UnknownRunError extends Error {
+  readonly run: string;
+  constructor(run: string) {
+    super(`no run ${run}`);
+    this.name = "UnknownRunError";
+    this.run = run;
+  }
+}
+
+/** An act that needs a run this engine advances, asked of one that is not (ended, or elsewhere). */
+export class RunNotLiveError extends Error {
+  readonly run: string;
+  constructor(run: string) {
+    super(`run ${run} is not advanced by this engine (it ended, or another host advances it)`);
+    this.name = "RunNotLiveError";
+    this.run = run;
+  }
+}
+
+export function createEngineApi(options: EngineApiOptions): EngineApi {
+  const { engine, history, library } = options;
+  const { files } = engine.ports.runStore;
+  const now = () => engine.ports.clock.now();
+
+  /** One Run control per live run, shared by every caller; dropped when the run ends. */
+  const controls = new Map<string, SharedRunControl>();
+  function controlOf(handle: RunHandle): SharedRunControl {
+    let control = controls.get(handle.id);
+    if (!control) {
+      const created = new SharedRunControl(handle, { now, bus: engine.bus });
+      controls.set(handle.id, created);
+      const forget = () => {
+        controls.delete(handle.id);
+        created.close();
+      };
+      handle.finished.then(forget, forget);
+      control = created;
+    }
+    return control;
+  }
+  /** A host's start: it ends in `engine.start`, which checks `process.start` (and audits it). */
+  const startHosted = (actor: Actor, request: StartRequest & { hash: string }) =>
+    (options.start as NonNullable<EngineApiOptions["start"]>)(actor, request);
+
+  const dataOf = (run: string): RunData => {
+    const data = engine.data(run);
+    if (!data) throw new RunNotLiveError(run);
+    return data;
+  };
+
+  const readText = async (path: string): Promise<string | undefined> => {
+    if (!(await files.exists(path))) return undefined;
+    let text = "";
+    for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
+    return text + decoder.decode();
+  };
+
+  /**
+   * For acts the engine checks and audits itself: refused here first (audited once, thrown),
+   * otherwise left to the engine.
+   */
+  async function precheck(actor: Actor, act: Act, run: string) {
+    const info = await infoOf(run);
+    const target = { run, process: info.process };
+    if (!(await engine.ports.policy.can(actor, act, target))) await demand(actor, act, target);
+  }
+
+  /** The events of one run, as they happen, with its Run control's changes; ends with the run. */
+  async function* watchRun(
+    actor: Actor,
+    run: string,
+    signal?: AbortSignal,
+  ): AsyncGenerator<EngineApiEvent> {
+    const handle = await onLive(actor, "run.read", run);
+    const queue: EngineApiEvent[] = [];
+    let wake: (() => void) | undefined;
+    let done = false;
+    const push = (event: EngineApiEvent) => {
+      queue.push(event);
+      wake?.();
+    };
+    const offs: Array<() => void> = [];
+    for (const type of WATCHED) {
+      offs.push(
+        engine.bus.on(type, (payload) => {
+          if (payload.run !== run) return;
+          push({ type, ...structuredClone(payload) } as EngineApiEvent);
+        }),
+      );
+    }
+    let control: SharedRunControl | undefined;
+    if (await engine.ports.policy.can(actor, "run.debug", { run })) {
+      control = controlOf(handle);
+      offs.push(control.onUpdate((state) => push({ type: "control", run, state })));
+      push({ type: "control", run, state: control.toJSON() });
+    }
+    const finish = () => {
+      done = true;
+      wake?.();
+    };
+    handle.finished.then(finish, finish);
+    signal?.addEventListener("abort", finish);
+    try {
+      for (;;) {
+        while (queue.length) yield queue.shift() as EngineApiEvent;
+        if (done) return;
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+        wake = undefined;
+      }
+    } finally {
+      for (const off of offs) off();
+      signal?.removeEventListener("abort", finish);
+    }
+  }
+
+  /** Checks `act` on a live run; resolves its handle. */
+  async function onLive(actor: Actor, act: Act, run: string): Promise<RunHandle> {
+    await onRun(actor, act, run);
+    const handle = engine.handle(run);
+    if (!handle) throw new RunNotLiveError(run);
+    return handle;
+  }
+
+  /**
+   * Reads a JSON file another writer may be rewriting (the run index at each run commit): a torn
+   * read is tried again.
+   */
+  const readJson = async <T>(path: string): Promise<T | undefined> => {
+    for (let attempt = 0; ; attempt++) {
+      if (!(await files.exists(path))) return undefined;
+      let text = "";
+      for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
+      try {
+        return JSON.parse(text + decoder.decode()) as T;
+      } catch (error) {
+        if (attempt >= 20) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    }
+  };
+
+  const needLibrary = () => {
+    if (!library) throw new Error("this engine API has no process library");
+    return library;
+  };
+
+  async function demand(actor: Actor, act: Act, target: AccessTarget) {
+    if (!(await engine.allowed(actor, act, target))) {
+      const on = target.run ? ` on run ${target.run}` : target.process ? ` ${target.process}` : "";
+      throw new AccessDeniedError(`${actor.kind}:${actor.id} may not ${act}${on}`);
+    }
+  }
+
+  const fromIndex = (entry: RunIndexEntry, handle?: RunHandle): RunInfo => ({
+    run: entry.run,
+    process: entry.process,
+    hash: entry.hash,
+    owner: entry.owner,
+    status: handle ? "running" : entry.status,
+    startedAt: entry.startedAt,
+    ...(entry.endedAt !== undefined && !handle ? { endedAt: entry.endedAt } : {}),
+    stamp: entry.stamp,
+    live: !!handle,
+  });
+
+  /** A run as known now: the run index, or the live handle before its first commit. */
+  async function infoOf(run: string): Promise<RunInfo> {
+    const handle = engine.handle(run);
+    const entry = await readJson<RunIndexEntry>(`${RUN_INDEX}/${run}.json`);
+    if (entry) return fromIndex(entry, handle);
+    if (handle) {
+      const root = handle.snapshot().find((s) => s.instance === "root");
+      return {
+        run,
+        process: root?.process ?? "",
+        hash: root?.hash ?? "",
+        owner: handle.owner,
+        status: "running",
+        live: true,
+      };
+    }
+    throw new UnknownRunError(run);
+  }
+
+  /** Checks `act` on a run; resolves the run. */
+  async function onRun(actor: Actor, act: Act, run: string): Promise<RunInfo> {
+    const info = await infoOf(run);
+    await demand(actor, act, { run, process: info.process });
+    return info;
+  }
+
+  async function instancesOf(run: string): Promise<string[]> {
+    const folder = `${runFolder(run)}/instances`;
+    if (!(await files.exists(folder))) return [];
+    const out: string[] = [];
+    for await (const entry of files.list(folder))
+      if (entry.kind === "directory") out.push(entry.name);
+    return out;
+  }
+
+  const api: EngineApi = {
+    async publish(actor, bundles) {
+      await demand(actor, "process.publish", {});
+      return { added: await needLibrary().publish(bundles) };
+    },
+    async processes(actor) {
+      const out = [];
+      for (const entry of await needLibrary().list()) {
+        if (await engine.ports.policy.can(actor, "process.start", { process: entry.name })) {
+          out.push(entry);
+        }
+      }
+      return out;
+    },
+    async start(actor, request) {
+      const hash = await needLibrary().resolve(request.process);
+      if (request.paused) {
+        const name = (await needLibrary().nameOf(hash)) ?? request.process;
+        await demand(actor, "run.control", { process: name });
+      }
+      const handle = options.start
+        ? await startHosted(actor, { ...request, hash })
+        : await engine.start({
+            process: hash,
+            actor,
+            ...(request.parameters ? { parameters: request.parameters } : {}),
+            ...(request.runId ? { runId: request.runId } : {}),
+            ...(request.paused ? { paused: true } : {}),
+          });
+      if (request.paused && engine.handle(handle.id)) controlOf(handle);
+      return infoOf(handle.id);
+    },
+    async runs(actor, query = {}) {
+      const out: RunInfo[] = [];
+      for (const entry of await history.runs(query)) {
+        const target = { run: entry.run, process: entry.process };
+        if (await engine.ports.policy.can(actor, "run.read", target)) {
+          out.push(fromIndex(entry, engine.handle(entry.run)));
+        }
+      }
+      return out;
+    },
+    run: (actor, run) => onRun(actor, "run.read", run),
+    async history(actor, run, query = {}) {
+      await onRun(actor, "run.read", run);
+      const instances = query.instance ? [query.instance] : await instancesOf(run);
+      const entries: HistoryEntry[] = [];
+      for (const instance of instances) {
+        for await (const entry of history.entries(run, instance, query.since)) entries.push(entry);
+      }
+      entries.sort((a, b) => (a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : 0));
+      const limit = query.limit ?? Number.POSITIVE_INFINITY;
+      if (entries.length <= limit) return { entries };
+      const page = entries.slice(0, limit);
+      return { entries: page, next: page[page.length - 1].stamp };
+    },
+    async instances(actor, run) {
+      await onRun(actor, "run.read", run);
+      const handle = engine.handle(run);
+      if (handle) return handle.snapshot();
+      return (await history.restore(run)).instances.map(({ stamp: _, ...instance }) => instance);
+    },
+    async control(actor, run) {
+      return controlOf(await onLive(actor, "run.debug", run)).toJSON();
+    },
+    async pause(actor, run) {
+      const control = controlOf(await onLive(actor, "run.control", run));
+      control.pause(actor);
+      return control.toJSON();
+    },
+    async continue(actor, run) {
+      const control = controlOf(await onLive(actor, "run.control", run));
+      control.continue();
+      return control.toJSON();
+    },
+    async step(actor, run, request = {}) {
+      const control = controlOf(await onLive(actor, "run.control", run));
+      await control.step(request);
+      return control.toJSON();
+    },
+    async stateData(actor, run) {
+      await onLive(actor, "run.read", run);
+      return dataOf(run).list();
+    },
+    async answer(actor, run, address, write, answerOptions = {}) {
+      // The engine checks the act itself (and audits it); a refusal is thrown here first.
+      await precheck(actor, answerOptions.as ? "run.change" : "run.answer", run);
+      const data = dataOf(run);
+      if (answerOptions.as) return data.answer(address, write, answerOptions.as, { by: actor });
+      return data.answer(address, write, actor);
+    },
+    async files(actor, run, instance) {
+      await onRun(actor, "run.read", run);
+      const folder = dataFolder(run, instance);
+      if (!(await files.exists(folder))) return [];
+      const out: string[] = [];
+      for await (const entry of files.list(folder, { recursive: true })) {
+        if (entry.kind === "file") out.push(entry.path.slice(folder.length + 1));
+      }
+      return out.sort();
+    },
+    async readFile(actor, run, instance, path, { at } = {}) {
+      await onRun(actor, "run.read", run);
+      if (path.startsWith("/") || path.split("/").includes("..")) {
+        throw new Error(`"${path}" is not a path inside the instance's files`);
+      }
+      if (at !== undefined) return (await history.restore(run, at)).read(instance, path);
+      return readText(`${dataFolder(run, instance)}/${path}`);
+    },
+    async cancel(actor, run, { grace } = {}) {
+      await precheck(actor, "run.cancel", run);
+      const handle = engine.handle(run);
+      if (!handle) throw new RunNotLiveError(run);
+      await handle.cancel({ actor, ...(grace !== undefined ? { grace } : {}) });
+      return infoOf(run);
+    },
+    async terminate(actor, run) {
+      await precheck(actor, "run.terminate", run);
+      const handle = engine.handle(run);
+      if (!handle) throw new RunNotLiveError(run);
+      await handle.terminate({ actor });
+      return infoOf(run);
+    },
+    watch(actor, run, { signal } = {}) {
+      return watchRun(actor, run, signal);
+    },
+    as(actor) {
+      return bindActor(api, actor);
+    },
+    async force(actor, run, { event, instance, facts }) {
+      const handle = await onLive(actor, "run.change", run);
+      return handle.control.force(event, {
+        actor,
+        ...(facts ? { facts } : {}),
+        ...(instance ? { instance } : {}),
+      });
+    },
+    async fireNow(actor, run, { timer, instance = "root" }) {
+      const handle = await onLive(actor, "run.change", run);
+      return handle.control.fire(instance, timer, { actor });
+    },
+    async move(actor, run, { path, instance = "root" }) {
+      const handle = await onLive(actor, "run.change", run);
+      await handle.control.move(instance, path, { actor });
+    },
+    async edit(actor, run, { instance = "root", ...changes }) {
+      const handle = await onLive(actor, "run.change", run);
+      await handle.control.edit(instance, changes, { actor });
+    },
+    async setBreakpoints(actor, run, breakpoints) {
+      return controlOf(await onLive(actor, "run.control", run)).setBreakpoints(breakpoints);
+    },
+  };
+  return api;
+}

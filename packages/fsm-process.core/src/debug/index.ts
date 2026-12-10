@@ -1,3 +1,7 @@
-// Debug: the engine API's debug objects and operations.
-// Filled by later tickets of the spec statewalker/statewalker-root#650; see modules.json for what it may import.
-export {};
+// Debug: the engine API's debug objects and operations (Run control, breakpoints, the CEL subset
+// of their conditions). See modules.json for what it may import.
+
+export * from "./breakpoints.ts";
+export * from "./cel.ts";
+export * from "./engine-api.ts";
+export * from "./run-control.ts";

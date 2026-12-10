@@ -42,6 +42,14 @@ import {
   timerKind,
 } from "./timers.ts";
 
+/** A debugger's change that cannot be made: no such instance, timer or path. */
+export class RunChangeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RunChangeError";
+  }
+}
+
 /** The engine event a failed step check commits; a chart routes it like any event. */
 export const FAILED = "failed";
 
@@ -90,7 +98,7 @@ export type CommittedStep = {
   /** The states the step entered, with the number of each one's new visit. */
   visits: Record<string, number>;
   facts?: Record<string, unknown>;
-  source: "start" | "trigger" | "check" | "forced" | "timer";
+  source: "start" | "trigger" | "check" | "forced" | "timer" | "moved";
   from: string[];
   to: string[];
   actor?: Actor;
@@ -478,6 +486,8 @@ export class Instance {
         source = "check";
       }
     }
+    // A timer fired now by an actor (fire-now) is a forced event.
+    if (source === "timer" && pending.actor) source = "forced";
     // A timer of a composite state may leave it active: its visit may still commit.
     if (visit && (pending.source !== "timer" || visit.info.isLeaf)) visit.committed = true;
     const from = this.activePath();
@@ -628,6 +638,136 @@ export class Instance {
     this.dropTimers([...this.timers.keys()]);
     for (const visit of visits) await this.data.end(visit.info.key, visit.number);
     await this.options.onEnd({ status: "terminated", event: TERMINATE });
+  }
+
+  /**
+   * The proposal that fires a pending timer now (fire-now, a forced event by `actor`): committed
+   * at once by the gate, recorded as a forced step with the timer's facts. Throws a
+   * {@link RunChangeError} when there is no such timer, or it is a cancel's grace period.
+   */
+  firingNow(timerId: string, actor: Actor, firedAt: number): PendingProposal {
+    const timer = this.timers.get(timerId);
+    if (this.ended || !timer) {
+      throw new RunChangeError(`instance ${this.id} has no pending timer "${timerId}"`);
+    }
+    if (timerKind(timer) === "cancel") {
+      throw new RunChangeError(
+        `"${timerId}" is a cancel's grace period: terminate the run instead`,
+      );
+    }
+    const visit = [...this.visits.values()].find(
+      (v) => v.active && v.info.key === timer.armingState,
+    );
+    if (timerKind(timer) === "timeout") visit?.controller.abort();
+    return {
+      event: timer.event,
+      source: "timer",
+      ...(visit ? { visit } : {}),
+      timer,
+      firedAt,
+      actor,
+    };
+  }
+
+  /**
+   * Moves the token (between commits): the active path jumps to `path`, a path of the chart that
+   * ends on a leaf, without an event. The states of the common prefix stay active with their
+   * visits; the states left exit innermost first; the states entered get new visits. Recorded as
+   * a step `moved` by `actor`. Throws a {@link RunChangeError}, changing nothing, when `path` is
+   * not a path of the chart.
+   */
+  async move(path: string[], actor: Actor): Promise<void> {
+    if (this.ended) throw new RunChangeError(`instance ${this.id} has ended: it cannot be moved`);
+    await this.fsm.whenIdle();
+    this.checkPath(path);
+    const from = this.activePath();
+    const old: FsmState[] = [];
+    for (let s: FsmState | undefined = this.fsm.state; s; s = s.parent) old.unshift(s);
+    let common = 0;
+    while (common < from.length && common < path.length && from[common] === path[common]) common++;
+    // Moving onto the active path restarts its leaf.
+    common = Math.min(common, path.length - 1);
+    for (let i = old.length - 1; i >= common; i--) await this.exit(old[i]);
+    const kept = old.slice(0, common).map((s) => this.visits.get(s) as Visit);
+    for (const s of old.slice(0, common)) this.visits.delete(s);
+    // The machine is rebuilt on the new path (FsmProcess.restore runs no exits and no entries):
+    // kept visits are re-keyed to the new states, entered ones start below. No event, as the
+    // history folds a step with event "".
+    await this.fsm.restore({
+      status: STATUS_LEAF,
+      stack: path.map((key) => ({ key, data: {} })),
+    });
+    const states: FsmState[] = [];
+    for (let s: FsmState | undefined = this.fsm.state; s; s = s.parent) states.unshift(s);
+    const visits: Record<string, number> = {};
+    const started: Visit[] = [];
+    this.entering = { visits, started };
+    try {
+      states.forEach((state, i) => {
+        if (i < common) this.visits.set(state, kept[i]);
+        else this.enter(state, this.chains.get(state) as ProcessState[]);
+      });
+    } finally {
+      this.entering = undefined;
+    }
+    await this.options.onStep({
+      event: "",
+      visits,
+      source: "moved",
+      from,
+      to: this.activePath(),
+      actor,
+    });
+    this.run(started);
+  }
+
+  /** Throws unless `path` is a path of the chart, from its root down to a leaf. */
+  private checkPath(path: string[]) {
+    const chart = this.options.process.bundle.chart;
+    const fail = (why: string): never => {
+      throw new RunChangeError(`cannot move ${this.id} to [${path.join(", ")}]: ${why}`);
+    };
+    if (!path.length) fail("the path is empty");
+    if (path[0] !== chart.key) fail(`it does not start at the root state ${chart.key}`);
+    let config: ProcessState = chart;
+    for (const key of path.slice(1)) {
+      const next = config.states?.find((s) => s.key === key);
+      if (!next) fail(`${key} is not a state of ${config.key}`);
+      config = next as ProcessState;
+    }
+    if (!isLeaf(config)) fail(`${config.key} is not a leaf`);
+  }
+
+  /**
+   * Edits the instance's data (between commits): variables set and removed, files written
+   * (`content`) or removed (`null`). Resolves the variables and files it changed.
+   */
+  async edit(changes: {
+    variables?: { set?: Record<string, unknown>; unset?: string[] };
+    files?: Record<string, string | null>;
+  }): Promise<{ files: string[] }> {
+    if (this.ended) throw new RunChangeError(`instance ${this.id} has ended: it cannot be edited`);
+    for (const path of Object.keys(changes.files ?? {})) {
+      try {
+        dataPath(path);
+      } catch (error) {
+        throw new RunChangeError((error as Error).message);
+      }
+    }
+    // Files first: each write is recorded as it happens, and the variables changed after them
+    // travel on the edit's own entry.
+    const files: string[] = [];
+    for (const [path, content] of Object.entries(changes.files ?? {})) {
+      if (content === null) await this.files.remove(path);
+      else await this.files.write(path, content);
+      files.push(path);
+    }
+    const variables = this.options.variables;
+    for (const [key, value] of Object.entries(changes.variables?.set ?? {})) {
+      variables[key] = structuredClone(value);
+    }
+    for (const key of changes.variables?.unset ?? []) delete variables[key];
+    return { files };
   }
 
   /** Arms the grace period of a cancel: its end, a `cancel` timer of the root state. */

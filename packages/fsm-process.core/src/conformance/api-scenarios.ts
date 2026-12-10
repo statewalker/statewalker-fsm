@@ -1,0 +1,344 @@
+// Engine API scenarios: programs inspecting and controlling runs through the engine API, every
+// call carrying an actor checked against the access policy (statewalker/statewalker-root#661).
+import { webrunVcs } from "../adapters/vcs/index.ts";
+import { connectEngineApi, serveEngineApi } from "../adapters/wire/index.ts";
+import {
+  type AccessPolicy,
+  type Act,
+  type Actor,
+  type AuditRecord,
+  createEngine,
+  filesProcessLibrary,
+  manualClock,
+} from "../core/index.ts";
+import { createEngineApi, type EngineApi, type EngineApiEvent } from "../debug/index.ts";
+import { buildLibrary, type ProcessBundle } from "../definitions/index.ts";
+import { createHistory, type History } from "../history/index.ts";
+import { stepsLibrary } from "./control-scenarios.ts";
+import { linearLibrary } from "./engine-scenarios.ts";
+import type { Scenario, ScenarioHost } from "./index.ts";
+import { check, json } from "./util.ts";
+
+const START = Date.UTC(2026, 0, 1);
+
+export const alice: Actor = { kind: "person", id: "alice" };
+export const bob: Actor = { kind: "person", id: "bob" };
+
+/** A policy granting each actor (by id) the listed acts; `*` grants every act. */
+export function grantsPolicy(grants: Record<string, Array<Act | "*">>): AccessPolicy {
+  return {
+    can: (actor, act) => {
+      const acts = grants[actor.id] ?? [];
+      return acts.includes("*") || acts.includes(act) || acts.includes(act.split(":")[0] as Act);
+    },
+    hasRole: () => false,
+  };
+}
+
+export type ApiSetup = {
+  api: EngineApi;
+  history: History;
+  bundles: ProcessBundle[];
+  clock: ReturnType<typeof manualClock>;
+  /** What the host's audit received. */
+  audit: { refused: AuditRecord[]; accepted: AuditRecord[] };
+};
+
+/** An engine with history over the host's run store, its process library, and the engine API. */
+export async function apiSetup(
+  host: ScenarioHost,
+  files: Record<string, string>,
+  policy: AccessPolicy = grantsPolicy({ alice: ["*"] }),
+): Promise<ApiSetup> {
+  const built = await buildLibrary(files, { bundler: host.bundler });
+  check(built.valid, `the library must build: ${json(built.issues)}`);
+  const runStore = await host.runStore();
+  const clock = manualClock(START);
+  const library = filesProcessLibrary(runStore.files);
+  const audit = { refused: [] as AuditRecord[], accepted: [] as AuditRecord[] };
+  const history = createHistory(runStore, { vcs: webrunVcs() });
+  const engine = createEngine({
+    runStore,
+    clock,
+    loader: library.loader,
+    policy,
+    audit: {
+      refused: (record) => void audit.refused.push(record),
+      accepted: (record) => void audit.accepted.push(record),
+    },
+    extensions: [history.extension],
+  });
+  const api = createEngineApi({ engine, history, library });
+  return { api, history, bundles: built.bundles, clock, audit };
+}
+
+/** Waits (macrotask turns) until `ready()` holds. */
+export async function until(ready: () => boolean | Promise<boolean>, what: string) {
+  for (let i = 0; i < 2000; i++) {
+    if (await ready()) return;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+async function refusedWith(promise: Promise<unknown>, name: string) {
+  try {
+    await promise;
+  } catch (error) {
+    check((error as Error).name === name, `expected ${name}, got ${error}`);
+    return;
+  }
+  check(false, `expected ${name}, but it was accepted`);
+}
+
+export const apiScenarios: Scenario[] = [
+  {
+    name: "engine API: publish, start by name, then read the run and its history",
+    async run(host) {
+      const { api, bundles } = await apiSetup(host, linearLibrary());
+      const published = await api.publish(alice, bundles);
+      check(published.added.length === 1, `one bundle is added: ${json(published)}`);
+      const processes = await api.processes(alice);
+      check(
+        processes.length === 1 && processes[0].name === "Linear",
+        `the library lists Linear: ${json(processes)}`,
+      );
+      const started = await api.start(alice, { process: "Linear", runId: "r1" });
+      check(started.run === "r1" && started.owner.id === "alice", `started: ${json(started)}`);
+      await until(async () => (await api.run(alice, "r1")).status === "completed", "the end");
+      const page = await api.history(alice, "r1");
+      const kinds = page.entries.map((e) => `${e.instance}:${e.type}`);
+      check(
+        json(kinds) ===
+          json(["root:start", "root:step", "root:write", "root:step", "root:step", "root:end"]),
+        `the run's history: ${json(kinds)}`,
+      );
+      const since = page.entries[2].stamp;
+      const later = await api.history(alice, "r1", { since, limit: 2 });
+      check(
+        json(later.entries.map((e) => e.type)) === json(["step", "step"]) &&
+          later.next === later.entries[1].stamp,
+        `entries after a stamp, a window of 2: ${json(later)}`,
+      );
+      const runs = await api.runs(alice, { status: "completed" });
+      check(runs.length === 1 && runs[0].run === "r1", `the completed runs: ${json(runs)}`);
+    },
+  },
+  {
+    name: "engine API: publishing adds versions by hash and never removes one",
+    async run(host) {
+      const { api, bundles } = await apiSetup(host, linearLibrary());
+      await api.publish(alice, bundles);
+      const v1 = bundles[0].manifest.hash;
+      const changed = linearLibrary();
+      changed["Linear/process.json"] = changed["Linear/process.json"].replace(
+        "Draft, then review.",
+        "Draft, then review it.",
+      );
+      const rebuilt = await buildLibrary(changed, { bundler: host.bundler });
+      const v2 = rebuilt.bundles[0].manifest.hash;
+      check(v1 !== v2, "the change makes a new version");
+      check(
+        json((await api.publish(alice, rebuilt.bundles)).added) === json([v2]),
+        "the new version is added",
+      );
+      check(
+        json((await api.publish(alice, bundles)).added) === json([]),
+        "publishing a published hash adds nothing",
+      );
+      const [entry] = await api.processes(alice);
+      check(
+        entry.hashes.includes(v1) && entry.hashes.includes(v2),
+        `both versions stay published: ${json(entry)}`,
+      );
+      const old = await api.start(alice, { process: v1, runId: "old" });
+      check(old.hash === v1, `a run of the old version starts by its hash: ${json(old)}`);
+      await until(async () => (await api.run(alice, "old")).status === "completed", "the end");
+    },
+  },
+  {
+    name: "engine API: a refused start throws, goes to the host's audit and starts nothing",
+    async run(host) {
+      const policy = grantsPolicy({ alice: ["*"], bob: ["run.read"] });
+      const { api, bundles, audit } = await apiSetup(host, linearLibrary(), policy);
+      await api.publish(alice, bundles);
+      await refusedWith(api.start(bob, { process: "Linear", runId: "r1" }), "AccessDeniedError");
+      check(
+        audit.refused.length === 1 &&
+          audit.refused[0].act === "process.start" &&
+          audit.refused[0].actor.id === "bob" &&
+          audit.refused[0].target.process === "Linear",
+        `the refusal is audited: ${json(audit.refused)}`,
+      );
+      check((await api.runs(alice)).length === 0, "no run was started");
+      await refusedWith(api.publish(bob, bundles), "AccessDeniedError");
+      check(audit.refused[1]?.act === "process.publish", `audited: ${json(audit.refused)}`);
+    },
+  },
+  {
+    name: "engine API: an instance's files, now and at a stamp of the history",
+    async run(host) {
+      const { api, bundles } = await apiSetup(host, linearLibrary());
+      await api.publish(alice, bundles);
+      await api.start(alice, { process: "Linear", runId: "r1" });
+      await until(async () => (await api.run(alice, "r1")).status === "completed", "the end");
+      check(
+        json(await api.files(alice, "r1", "root")) === json(["draft.md"]),
+        "the instance's files are listed",
+      );
+      const text = await api.readFile(alice, "r1", "root", "draft.md");
+      check(text?.startsWith("# Draft") === true, `the file reads: ${json(text)}`);
+      const start = (await api.history(alice, "r1")).entries[0].stamp;
+      check(
+        (await api.readFile(alice, "r1", "root", "draft.md", { at: start })) === undefined,
+        "at the start, the file did not exist yet",
+      );
+    },
+  },
+  {
+    name: "engine API: cancel and terminate need their acts, and end the run",
+    async run(host) {
+      const policy = grantsPolicy({ alice: ["*"], bob: ["run.read"] });
+      const { api, bundles, audit } = await apiSetup(host, stepsLibrary(), policy);
+      await api.publish(alice, bundles);
+      await api.start(alice, { process: "Steps", runId: "r1", paused: true });
+      await api.start(alice, { process: "Steps", runId: "r2", paused: true });
+      await refusedWith(api.cancel(bob, "r1"), "AccessDeniedError");
+      await refusedWith(api.terminate(bob, "r2"), "AccessDeniedError");
+      check(
+        json(audit.refused.map((r) => [r.act, r.target.run])) ===
+          json([
+            ["run.cancel", "r1"],
+            ["run.terminate", "r2"],
+          ]),
+        `both refusals are audited: ${json(audit.refused)}`,
+      );
+      const cancelled = await api.cancel(alice, "r1");
+      const terminated = await api.terminate(alice, "r2");
+      check(
+        cancelled.status === "cancelled" && terminated.status === "terminated",
+        `the runs ended: ${json([cancelled, terminated])}`,
+      );
+    },
+  },
+  {
+    name: "engine API: watch streams a run's events and its Run control, until the run ends",
+    async run(host) {
+      const { api, bundles } = await apiSetup(host, stepsLibrary());
+      await api.publish(alice, bundles);
+      await api.start(alice, { process: "Steps", runId: "r1", paused: true });
+      const events: EngineApiEvent[] = [];
+      const watching = (async () => {
+        for await (const event of api.watch(alice, "r1")) events.push(event);
+      })();
+      await until(() => events.some((e) => e.type === "control"), "a Run control event");
+      await api.continue(alice, "r1");
+      await watching;
+      const steps = events.flatMap((e) => (e.type === "step" ? [e.event] : []));
+      check(json(steps) === json(["go", "a", "b", "fin"]), `the steps streamed: ${json(steps)}`);
+      const last = events[events.length - 1];
+      check(
+        last.type === "instance.ended" && last.instance === "root",
+        `the stream ends with the run: ${json(last)}`,
+      );
+    },
+  },
+  {
+    name: "engine API: each act is checked, and each refusal goes to the host's audit",
+    async run(host) {
+      const policy = grantsPolicy({ alice: ["*"] });
+      const { api, bundles, audit } = await apiSetup(host, stepsLibrary(), policy);
+      await api.publish(alice, bundles);
+      await api.start(alice, { process: "Steps", runId: "r1", paused: true });
+      const address = { instance: "root", state: "Prep", key: "none" };
+      const write = { action: "accept" as const, value: {} };
+      const calls: Array<[Act, () => Promise<unknown>]> = [
+        ["process.publish", () => api.publish(bob, bundles)],
+        ["process.start", () => api.start(bob, { process: "Steps" })],
+        ["run.read", () => api.run(bob, "r1")],
+        ["run.read", () => api.history(bob, "r1")],
+        ["run.read", () => api.instances(bob, "r1")],
+        ["run.read", () => api.files(bob, "r1", "root")],
+        ["run.read", () => api.readFile(bob, "r1", "root", "x")],
+        ["run.read", () => api.stateData(bob, "r1")],
+        ["run.answer", () => api.answer(bob, "r1", address, write)],
+        ["run.debug", () => api.control(bob, "r1")],
+        ["run.control", () => api.pause(bob, "r1")],
+        ["run.control", () => api.continue(bob, "r1")],
+        ["run.control", () => api.step(bob, "r1")],
+        ["run.control", () => api.setBreakpoints(bob, "r1", [])],
+        ["run.change", () => api.force(bob, "r1", { event: "go" })],
+        ["run.change", () => api.fireNow(bob, "r1", { timer: "x" })],
+        ["run.change", () => api.move(bob, "r1", { path: ["Steps"] })],
+        ["run.change", () => api.edit(bob, "r1", { variables: { set: { x: 1 } } })],
+        ["run.change", () => api.answer(bob, "r1", address, write, { as: alice })],
+        ["run.cancel", () => api.cancel(bob, "r1")],
+        ["run.terminate", () => api.terminate(bob, "r1")],
+      ];
+      for (const [act, call] of calls) {
+        const before = audit.refused.length;
+        try {
+          await call();
+          check(false, `${act}: bob's call was accepted`);
+        } catch (error) {
+          check(
+            (error as Error).name === "AccessDeniedError",
+            `${act}: refused with ${(error as Error).name}: ${(error as Error).message}`,
+          );
+        }
+        const record = audit.refused[before];
+        check(
+          audit.refused.length === before + 1 && record.act === act && record.actor.id === "bob",
+          `${act}: one refusal audited, got ${json(audit.refused.slice(before))}`,
+        );
+      }
+      const watched = api.watch(bob, "r1")[Symbol.asyncIterator]();
+      await refusedWith(watched.next(), "AccessDeniedError");
+      check((await api.run(alice, "r1")).status === "running", "bob changed nothing");
+      await api.terminate(alice, "r1");
+    },
+  },
+  {
+    name: "engine API over webrun-rpc: the connection's actor makes every call",
+    async run(host) {
+      const policy = grantsPolicy({ alice: ["*"], bob: ["run.read", "run.debug"] });
+      const { api, bundles } = await apiSetup(host, stepsLibrary(), policy);
+      await api.publish(alice, bundles);
+      const connect = (actor: Actor) => {
+        const { port1, port2 } = new MessageChannel();
+        const stop = serveEngineApi(port2, api, actor);
+        const client = connectEngineApi(port1);
+        return {
+          client,
+          close: () => {
+            stop();
+            port1.close();
+            port2.close();
+          },
+        };
+      };
+      const asAlice = connect(alice);
+      const asBob = connect(bob);
+      try {
+        const started = await asAlice.client.start({ process: "Steps", runId: "r1", paused: true });
+        check(started.owner.id === "alice", `started as alice: ${json(started)}`);
+        await refusedWith(asBob.client.pause("r1"), "AccessDeniedError");
+        check((await asBob.client.run("r1")).run === "r1", "bob reads the run");
+        const events: EngineApiEvent[] = [];
+        const watching = (async () => {
+          for await (const event of asBob.client.watch("r1")) events.push(event);
+        })();
+        await until(() => events.some((e) => e.type === "control"), "the first event");
+        await asAlice.client.continue("r1");
+        await watching;
+        check(
+          events.some((e) => e.type === "instance.ended"),
+          `bob saw the run end: ${json(events.map((e) => e.type))}`,
+        );
+      } finally {
+        asAlice.close();
+        asBob.close();
+      }
+    },
+  },
+];

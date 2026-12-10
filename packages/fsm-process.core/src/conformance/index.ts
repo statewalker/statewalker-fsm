@@ -4,6 +4,10 @@
 import type { RunStore } from "../core/index.ts";
 import { type Bundler, buildLibrary, bundleFiles, loadBundle } from "../definitions/index.ts";
 import { agentScenarios } from "./agent-scenarios.ts";
+import { apiScenarios } from "./api-scenarios.ts";
+import { breakpointScenarios } from "./breakpoint-scenarios.ts";
+import { changeScenarios } from "./change-scenarios.ts";
+import { controlScenarios } from "./control-scenarios.ts";
 import { engineScenarios } from "./engine-scenarios.ts";
 import { filesScenarios } from "./files-scenarios.ts";
 import { historyScenarios } from "./history-scenarios.ts";
@@ -73,4 +77,8 @@ export const scenarios: Scenario[] = [
   ...timerScenarios,
   ...agentScenarios,
   ...filesScenarios,
+  ...apiScenarios,
+  ...controlScenarios,
+  ...breakpointScenarios,
+  ...changeScenarios,
 ];

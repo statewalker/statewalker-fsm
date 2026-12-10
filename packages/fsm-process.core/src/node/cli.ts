@@ -6,6 +6,7 @@ import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
 import { parseArgs } from "node:util";
 import { clientText, surfaceText } from "@statewalker/shared-views";
+import { serveEngineApi } from "../adapters/wire/index.ts";
 import { type Actor, type AnswerWrite, type InstanceEnd, singleUserPolicy } from "../core/index.ts";
 import { type BuildIssue, buildLibrary, validateLibrary } from "../definitions/index.ts";
 import type { HistoryEntry } from "../history/index.ts";
@@ -344,7 +345,13 @@ async function serve(
     if (values.stdio) {
       if (!io.stdin || !io.stdoutStream) throw new Error("--stdio needs the process's stdio");
       const transport: Transport = stdioTransport(io.stdin, io.stdoutStream as never);
-      closers.push(serveConnection(transport, { views: host.views, actor: host.actor }));
+      closers.push(
+        serveConnection(transport, {
+          views: host.views,
+          actor: host.actor,
+          api: (port) => serveEngineApi(port, host.api, host.actor),
+        }),
+      );
       // The peer went away: nobody is served any more, so stop (and release the leases).
       transportClosed = new Promise((resolveClosed) =>
         transport.closeSignal.addEventListener("abort", () => resolveClosed()),

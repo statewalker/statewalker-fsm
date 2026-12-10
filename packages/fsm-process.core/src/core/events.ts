@@ -48,7 +48,7 @@ export type EngineEvents = {
      * failed step check; `forced`: by an actor; `timer`: a timer fired (its facts give the timer's
      * id, `fireAt` and `firedAt`).
      */
-    source: "start" | "trigger" | "check" | "forced" | "timer";
+    source: "start" | "trigger" | "check" | "forced" | "timer" | "moved";
     from: string[];
     to: string[];
     actor?: Actor;
@@ -106,6 +106,19 @@ export type EngineEvents = {
     actor?: Actor;
     /** For `ran`: the action that ran. */
     action?: string;
+    /** For `answered`: who answered as `actor` (a debugger with `run.change`). */
+    by?: Actor;
+  };
+  /**
+   * A debugger edited an instance's data (`run.change`): its variables (as they are now in the
+   * instance), and the files it wrote or removed (each one also a `data.written` before it).
+   */
+  "data.edited": {
+    run: string;
+    instance: string;
+    actor: Actor;
+    at: number;
+    files?: string[];
   };
   /** A visit's state data was removed: its state exited. */
   "state.data.removed": {

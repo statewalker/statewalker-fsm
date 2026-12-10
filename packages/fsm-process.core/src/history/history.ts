@@ -24,6 +24,7 @@ import {
 } from "../core/index.ts";
 import type {
   AgentEntry,
+  EditEntry,
   HistoryEntry,
   StartEntry,
   StepEntry,
@@ -242,13 +243,18 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           state.timers.set(entry.instance, key);
         }
       }
-      if (stamped.type === "step" || stamped.type === "write" || stamped.type === "agent") {
+      if (
+        stamped.type === "step" ||
+        stamped.type === "write" ||
+        stamped.type === "agent" ||
+        stamped.type === "edit"
+      ) {
         const now = live?.variables;
         const change = now
           ? variableChanges(state.variables.get(entry.instance) ?? {}, now)
           : undefined;
         if (change && now) {
-          (stamped as StepEntry | WriteEntry | AgentEntry).variables = change;
+          (stamped as StepEntry | WriteEntry | AgentEntry | EditEntry).variables = change;
           state.variables.set(entry.instance, now);
         }
       }
@@ -337,93 +343,103 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       }
       state.dataChanged = true;
     });
-    engine.bus.on("state.data", async ({ run, instance, change, record: data, actor, action }) => {
-      const { state, visit } = data;
-      if (change === "shown" && data.type === "view") {
-        const actions = data.actions
-          ? Object.fromEntries(
-              Object.entries(data.actions).map(([name, a]) => [name, { label: a.label }]),
-            )
-          : undefined;
-        await record(run, {
-          type: "show",
-          instance,
-          state,
-          visit,
-          key: data.key,
-          blocks: data.blocks,
-          ...(actions ? { actions } : {}),
-        });
-      } else if (change === "opened" && data.type === "request") {
-        await record(run, { type: "request", instance, state, visit, request: data.request });
-      } else if (change === "answered" && data.type === "request") {
-        const { answer, answeredBy, answeredAt, uploadedBy } = data.request;
-        await record(run, {
-          type: "answer",
-          instance,
-          state,
-          visit,
-          id: data.key,
-          answer: answer as AnswerWrite,
-          actor: (actor ?? answeredBy) as Actor,
-          at: answeredAt as number,
-          ...(uploadedBy ? { uploadedBy } : {}),
-        });
-      } else if ((change === "expired" || change === "withdrawn") && data.type === "request") {
-        await record(run, {
-          type: "close",
-          instance,
-          state,
-          visit,
-          id: data.key,
-          status: change,
-        });
-      } else if (change === "ran" && data.type === "view" && action) {
-        const ran = data.actions?.[action]?.run;
-        if (!ran) return;
-        await record(run, {
-          type: "action",
-          instance,
-          state,
-          visit,
-          key: data.key,
-          name: action,
-          input: ran.input,
-          actor: ran.actor,
-          at: ran.at,
-        });
-      }
-      const rec = recording(run);
-      rec.changed.add(instance);
-      // A files answer's uploads were moved into the instance's inputs: committed with it.
-      const files =
-        change === "answered" && data.type === "request" && data.request.kind === "files"
-          ? ((data.request.answer?.action === "accept"
-              ? data.request.answer.value.files
-              : undefined) as FileReference[] | undefined)
-          : undefined;
-      for (const f of files ?? []) {
-        const parsed = parseRunUri(f.uri);
-        if (parsed) rec.dirty.add(runUriPath(parsed));
-      }
-      if (files?.length) {
-        await commit(run, `answered ${data.state}/${data.key}`);
-        return;
-      }
-      // A file block names a committed file: what it shows is committed before it is published.
-      if (
-        change === "shown" &&
-        data.type === "view" &&
-        data.blocks.some((b) => b.kind === "file")
-      ) {
-        await commit(run, `shown ${data.state}/${data.key}`);
-        return;
-      }
-      // An answer, a show and an action run are worth a commit at the next step; an open request
-      // is committed at once: the run now waits for someone, maybe for long.
-      rec.dataChanged = true;
-      if (change === "opened") await commit(run, `asked ${data.state}/${data.key}`);
+    engine.bus.on("data.edited", async ({ run, ...rest }) => {
+      await record(run, { type: "edit", ...rest });
+      const state = recording(run);
+      state.changed.add(rest.instance);
+      await commit(run, `${rest.instance} edited by ${rest.actor.kind}:${rest.actor.id}`);
     });
+    engine.bus.on(
+      "state.data",
+      async ({ run, instance, change, record: data, actor, action, by }) => {
+        const { state, visit } = data;
+        if (change === "shown" && data.type === "view") {
+          const actions = data.actions
+            ? Object.fromEntries(
+                Object.entries(data.actions).map(([name, a]) => [name, { label: a.label }]),
+              )
+            : undefined;
+          await record(run, {
+            type: "show",
+            instance,
+            state,
+            visit,
+            key: data.key,
+            blocks: data.blocks,
+            ...(actions ? { actions } : {}),
+          });
+        } else if (change === "opened" && data.type === "request") {
+          await record(run, { type: "request", instance, state, visit, request: data.request });
+        } else if (change === "answered" && data.type === "request") {
+          const { answer, answeredBy, answeredAt, uploadedBy } = data.request;
+          await record(run, {
+            type: "answer",
+            instance,
+            state,
+            visit,
+            id: data.key,
+            answer: answer as AnswerWrite,
+            actor: (actor ?? answeredBy) as Actor,
+            ...(by ? { by } : {}),
+            at: answeredAt as number,
+            ...(uploadedBy ? { uploadedBy } : {}),
+          });
+        } else if ((change === "expired" || change === "withdrawn") && data.type === "request") {
+          await record(run, {
+            type: "close",
+            instance,
+            state,
+            visit,
+            id: data.key,
+            status: change,
+          });
+        } else if (change === "ran" && data.type === "view" && action) {
+          const ran = data.actions?.[action]?.run;
+          if (!ran) return;
+          await record(run, {
+            type: "action",
+            instance,
+            state,
+            visit,
+            key: data.key,
+            name: action,
+            input: ran.input,
+            actor: ran.actor,
+            at: ran.at,
+          });
+        }
+        const rec = recording(run);
+        rec.changed.add(instance);
+        // A files answer's uploads were moved into the instance's inputs: committed with it.
+        const files =
+          change === "answered" && data.type === "request" && data.request.kind === "files"
+            ? ((data.request.answer?.action === "accept"
+                ? data.request.answer.value.files
+                : undefined) as FileReference[] | undefined)
+            : undefined;
+        for (const f of files ?? []) {
+          const parsed = parseRunUri(f.uri);
+          if (parsed) rec.dirty.add(runUriPath(parsed));
+        }
+        if (files?.length) {
+          await commit(run, `answered ${data.state}/${data.key}`);
+          return;
+        }
+        // A file block names a committed file: what it shows is committed before it is published.
+        if (
+          change === "shown" &&
+          data.type === "view" &&
+          data.blocks.some((b) => b.kind === "file")
+        ) {
+          await commit(run, `shown ${data.state}/${data.key}`);
+          return;
+        }
+        // An answer, a show and an action run are worth a commit at the next step; an open request
+        // is committed at once: the run now waits for someone, maybe for long.
+        rec.dataChanged = true;
+        if (change === "opened") await commit(run, `asked ${data.state}/${data.key}`);
+      },
+    );
     engine.bus.on("agent.call", async ({ run, instance, state, visit, record: call }) => {
       await record(run, { type: "agent", instance, state, visit, ...call });
       const rec = recording(run);
@@ -643,6 +659,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       case "write":
         // Shared files are folded across instances, in the run's order (see restore).
         if (!entry.shared) files.set(`${entry.instance}/${entry.path}`, entry.content);
+        applyVariableChanges(snapshot.variables, entry.variables);
+        break;
+      case "edit":
         applyVariableChanges(snapshot.variables, entry.variables);
         break;
       case "step":

@@ -47,7 +47,7 @@ export type StepEntry = Base & {
    * failed step check; `forced`: by an actor; `timer`: a timer fired (facts: `timer`, `fireAt`,
    * `firedAt`).
    */
-  source: "start" | "trigger" | "check" | "forced" | "timer";
+  source: "start" | "trigger" | "check" | "forced" | "timer" | "moved";
   from: string[];
   to: string[];
   actor?: Actor;
@@ -108,6 +108,8 @@ export type AnswerEntry = Base & {
   answer: AnswerWrite;
   /** Who answered: an actor, or `deadline` for the default its deadline gave. */
   actor: Actor | "deadline";
+  /** Who answered as `actor`: a debugger with `run.change` (answering as someone else). */
+  by?: Actor;
   /** Milliseconds since the epoch, from the engine's clock. */
   at: number;
   /** A files answer: who uploaded each file, by its run URI. */
@@ -169,6 +171,19 @@ export type AgentEntry = Base &
     variables?: VariableChanges;
   };
 
+/**
+ * A debugger edited the instance's data (`run.change`): the variables it changed, and the files
+ * it wrote or removed (each one also a `write` entry, just before this one).
+ */
+export type EditEntry = Base & {
+  type: "edit";
+  actor: Actor;
+  at: number;
+  /** The instance's variables changed since its previous entry. */
+  variables?: VariableChanges;
+  files?: string[];
+};
+
 export type HistoryEntry =
   | StartEntry
   | StepEntry
@@ -181,7 +196,8 @@ export type HistoryEntry =
   | CloseEntry
   | CancelEntry
   | TerminateEntry
-  | AgentEntry;
+  | AgentEntry
+  | EditEntry;
 
 /** An entry before it is stamped. */
 export type UnstampedEntry = HistoryEntry extends infer E
