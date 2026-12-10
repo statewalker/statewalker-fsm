@@ -42,7 +42,13 @@ import {
   type RunRecord,
   type SnapshotRecord,
 } from "./records.ts";
-import type { ByteRange, OpenedBlob, RunRepository, RunVcs } from "./repository.ts";
+import type {
+  ByteRange,
+  OpenedBlob,
+  RunRepository,
+  RunRepositoryReader,
+  RunVcs,
+} from "./repository.ts";
 import {
   commitMessage,
   commitStamp,
@@ -193,10 +199,15 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
   const recordings = new Map<string, Recording>();
   let attached: Engine | undefined;
 
-  const openRepo = (run: string) => {
+  const vcs = (): RunVcs => {
     if (!options.vcs) throw new Error("this history has no vcs: runs are not committed");
-    return options.vcs.open(runStore.files, runFolder(run));
+    return options.vcs;
   };
+  /** The run's repository, to record into (created when absent). */
+  const openRepo = (run: string) => vcs().open(runStore.files, runFolder(run));
+  /** The run's repository, to read (never written); undefined when the run has none. */
+  const readRepo = (run: string): Promise<RunRepositoryReader | undefined> =>
+    vcs().read(runStore.files, runFolder(run));
 
   const newRecording = (clock: { now(): number }, from?: RunState): Recording => ({
     stamp: createStamper(clock, from ? { start: from.stamp } : {}),
@@ -490,9 +501,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
   };
 
   async function restore(run: string, at?: string): Promise<RunState> {
-    const repo = await openRepo(run);
-    const head = await repo.head();
-    if (!head) throw new Error(`run ${run} has no commits`);
+    const repo = await readRepo(run);
+    const head = await repo?.head();
+    if (!repo || !head) throw new Error(`run ${run} has no commits`);
     checkLayout(run, decodeRunRecord((await repo.read(head, RUN_RECORD)) ?? "{}"));
     let commit: string | undefined;
     for await (const c of repo.log()) {
@@ -621,10 +632,10 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       opened = await state.openFile(path, options.range);
       read = () => state.readFile(path);
     } else {
-      const repo = await openRepo(run);
-      const head = await repo.head();
-      opened = head ? await repo.open(head, path, options.range) : undefined;
-      read = async () => (head ? repo.read(head, path) : undefined);
+      const repo = await readRepo(run);
+      const head = await repo?.head();
+      opened = repo && head ? await repo.open(head, path, options.range) : undefined;
+      read = async () => (repo && head ? repo.read(head, path) : undefined);
     }
     if (!opened) throw new FileTransferError("not-found", `no file ${uri}`);
     // An LFS file's hash is its oid; a small file is hashed whole.

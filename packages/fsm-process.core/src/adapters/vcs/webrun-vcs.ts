@@ -19,6 +19,7 @@ import type {
   RunCommitInfo,
   RunFiles,
   RunRepository,
+  RunRepositoryReader,
   RunVcs,
 } from "../../history/index.ts";
 import { readWorktreeLink, writeWorktreeLink } from "./worktree-link.ts";
@@ -193,17 +194,41 @@ async function linkWorktree(
   return open(files, dir);
 }
 
-async function open(files: RunFiles, dir: string): Promise<RunRepository> {
+/** Where the repository of the run folder `dir` is (its own `.git`, or a linked worktree's). */
+async function locate(files: RunFiles, dir: string) {
   const where = (await readWorktreeLink(files, dir)) ?? {
     repoDir: `/${trimSlashes(dir)}`,
     branch: DEFAULT_BRANCH,
   };
+  const exists = await files.exists(`${where.repoDir}/.git/HEAD`);
+  return { ...where, exists };
+}
+
+/** Opens the repository of `dir` to record into it: created only when absent (an existing one
+ * keeps its config and HEAD). */
+async function open(files: RunFiles, dir: string): Promise<RunRepository> {
+  const where = await locate(files, dir);
+  return repository(files, dir, where, !where.exists);
+}
+
+/** Opens the existing repository of `dir` to read it: writes nothing; undefined when absent. */
+async function read(files: RunFiles, dir: string): Promise<RunRepositoryReader | undefined> {
+  const where = await locate(files, dir);
+  if (!where.exists) return undefined;
+  const { commit: _commit, ...reader } = await repository(files, dir, where, false);
+  return reader;
+}
+
+async function repository(
+  files: RunFiles,
+  dir: string,
+  where: { repoDir: string; branch: string },
+  create: boolean,
+): Promise<RunRepository> {
   const DEFAULT = where.branch;
-  // Created only when absent: opening an existing repository rewrites neither config nor HEAD.
-  const fresh = !(await files.exists(`${where.repoDir}/.git/HEAD`));
   const { history } = await createGitFilesBackend({
     files: scopedFiles(files, where.repoDir),
-    create: fresh,
+    create,
     defaultBranch: DEFAULT_BRANCH,
   });
   const base = `/${trimSlashes(dir)}`;
@@ -363,5 +388,5 @@ async function open(files: RunFiles, dir: string): Promise<RunRepository> {
 
 /** The run store's git layer on webrun-vcs. */
 export function webrunVcs(): RunVcs {
-  return { open, worktree: linkWorktree };
+  return { open, read, worktree: linkWorktree };
 }
