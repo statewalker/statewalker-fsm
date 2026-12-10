@@ -112,6 +112,8 @@ async function importModule(code: string): Promise<ProcessModule> {
   return {
     triggers: localTriggers(module.triggers ?? {}),
     handlers: module.handlers ?? {},
+    exits: module.exits ?? {},
+    cleanups: module.cleanups ?? {},
     scripted: module.scripted ?? {},
   };
 }

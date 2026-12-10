@@ -38,6 +38,15 @@ export type * from "./context.ts";
 export * from "./engine.ts";
 export type * from "./events.ts";
 export {
+  BUILT_IN_CLEANUPS,
+  type CleanupRecord,
+  copyCleanup,
+  putCleanup,
+  readCleanup,
+  readCleanups,
+  storedCleanups,
+} from "./exit-records.ts";
+export {
   Gate,
   type GateInterceptor,
   type GateTarget,

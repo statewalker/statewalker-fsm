@@ -43,11 +43,11 @@ describe("the gate", () => {
           `  ctx.variables.aborted = [];`,
           `}`,
           `export async function Wait(ctx: any) {`,
-          `  await new Promise((resolve) => ctx.signal.addEventListener("abort", resolve));`,
-          `  ctx.log("aborted");`,
+          `  await new Promise(() => {});`,
           `}`,
           ``,
         ].join("\n"),
+        "exits/wait.ts": `export function Wait(ctx: any) {\n  ctx.log("aborted");\n}\n`,
         "triggers/wait.ts": `export const Wait = { watch: [], observe: () => undefined };\nexport const After = { watch: [], observe: () => "done" };\n`,
       },
     );
@@ -200,7 +200,7 @@ describe("step checks", () => {
 });
 
 describe("the state context", () => {
-  it("is narrow: the state, its visit, files, variables, item, shared data, signal, spawn, show, ask, action, log and now", async () => {
+  it("is narrow: the state, its visit, files, variables, item, shared data, spawn, show, ask, action, onExit, log and now", async () => {
     const files = library(
       [{ key: "Look", outputs: { variables: [{ name: "seen" }] }, events: { done: "Done." } }],
       [
@@ -216,7 +216,6 @@ describe("the state context", () => {
           `    path: ctx.state.path,`,
           `    visit: ctx.visit,`,
           `    now: ctx.now(),`,
-          `    aborted: ctx.signal.aborted,`,
           `    start: ctx.variables.start,`,
           `  });`,
           `}`,
@@ -246,9 +245,9 @@ describe("the state context", () => {
             "item",
             "log",
             "now",
+            "onExit",
             "shared",
             "show",
-            "signal",
             "spawn",
             "state",
             "variables",
@@ -257,7 +256,6 @@ describe("the state context", () => {
           path: ["P", "Look"],
           visit: 1,
           now: Date.UTC(2026, 0, 1),
-          aborted: false,
           start: 1,
         },
       },

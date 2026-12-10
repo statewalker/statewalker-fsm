@@ -3,6 +3,7 @@ import type {
   Actor,
   AgentCallRecord,
   AnswerWrite,
+  CleanupRecord,
   DisplayBlock,
   InputRequest,
   OutputsBaseline,
@@ -182,6 +183,12 @@ export type AgentEntry = Base &
 export type OutputsEntry = Base & OutputsBaseline & { type: "outputs" };
 
 /**
+ * A visit recorded a cleanup (`ctx.onExit`), changed it, or ran it (`done`): the record, whole
+ * (core's exit-records.ts). Folded into the snapshot's `cleanups` by its state, visit and key.
+ */
+export type CleanupEntry = Base & { type: "cleanup"; record: CleanupRecord };
+
+/**
  * A debugger edited the instance's data (`run.change`): the variables it changed, and the files
  * it wrote or removed (each one also a `write` entry, just before this one).
  */
@@ -208,6 +215,7 @@ export type HistoryEntry =
   | TerminateEntry
   | AgentEntry
   | OutputsEntry
+  | CleanupEntry
   | EditEntry;
 
 /** An entry before it is stamped. */

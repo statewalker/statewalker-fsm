@@ -28,7 +28,6 @@ import {
 import { checkedBlocks, resolveBlocks } from "./blocks.ts";
 import type {
   Child,
-  Cleanup,
   Proposal,
   SharedData,
   StateContext,
@@ -36,6 +35,15 @@ import type {
   StateFiles,
   StateInfo,
 } from "./context.ts";
+import {
+  type CleanupRecord,
+  newCleanup,
+  pendingCleanups,
+  putCleanup,
+  readCleanups,
+  storedCleanups,
+} from "./exit-records.ts";
+import { exitContext, runCleanup } from "./exits.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
 import { dataFolder } from "./layout.ts";
 import {
@@ -169,6 +177,8 @@ export type InstanceState = {
   cancel?: CancelRecord;
   /** The agent calls of the active visits (absent when there is none). */
   agentCalls?: AgentCallMark[];
+  /** The cleanups the active visits recorded (`ctx.onExit`; absent when none): exit-records.ts. */
+  cleanups?: CleanupRecord[];
   /** Why each state was last left, when with a reason (absent when there is none). */
   reasons?: Record<string, string>;
   /**
@@ -243,6 +253,8 @@ export type InstanceOptions = {
   onAgentCall?(state: string, visit: number, record: AgentCallRecord): Promise<void>;
   /** Called (awaited) when a leaf visit read its outputs baseline, before its handlers run. */
   onOutputs?(baseline: OutputsBaseline): Promise<void>;
+  /** Called (awaited, in order) when a visit recorded, changed or ran a cleanup. */
+  onCleanup?(record: CleanupRecord): Promise<void>;
 };
 
 type Visit = {
@@ -251,7 +263,6 @@ type Visit = {
   active: boolean;
   committed: boolean;
   controller: AbortController;
-  cleanups: Cleanup[];
   /** The spawn calls made so far. */
   spawned: number;
   /** Declared outputs as they were on its first start (outputs.ts), to check they changed. */
@@ -318,6 +329,19 @@ function instanceFiles(
       if (removed) await onWrite(path, null);
       return removed;
     },
+    async removeFolder(path) {
+      const folder = full(path.replace(/\/+$/, ""));
+      if (!(await files.exists(folder))) return;
+      const found: string[] = [];
+      for await (const entry of files.list(folder, { recursive: true })) {
+        if (entry.kind === "file") found.push(entry.path);
+      }
+      // Each file is removed and reported on its own: the history replays file removals.
+      for (const target of found.sort()) {
+        if (await files.remove(target)) await onWrite(target.slice(base.length + 1), null);
+      }
+      await files.remove(folder);
+    },
   };
 }
 
@@ -353,6 +377,10 @@ export class Instance {
   private cancelRecord: CancelRecord | undefined;
   /** The ids of the timers fired whose firing is not committed yet. */
   private readonly firing = new Set<string>();
+  /** The cleanups the active visits recorded, in the order first recorded (exit-records.ts). */
+  private readonly cleanups: CleanupRecord[] = [];
+  /** The cleanup records reported so far, in order (`onCleanup`). */
+  private reporting: Promise<void> = Promise.resolve();
   /** The trigger records of the active visits, by state key (restored ones until re-entered). */
   private readonly records = new Map<string, TriggerRecord>();
   /** Each variable's JSON when the triggers last saw it: what a write changed. */
@@ -456,6 +484,7 @@ export class Instance {
     const stateData = this.data.records();
     const triggers = this.ended ? undefined : storedRecords(this.activeRecords());
     const agentCalls = [...this.agentCalls.values()].map((m) => ({ ...m }));
+    const cleanups = this.ended ? undefined : storedCleanups(this.cleanups);
     const reasons = { ...this.reasons };
     const outputs: OutputsBaseline[] = [];
     for (const v of this.visits.values()) {
@@ -475,6 +504,7 @@ export class Instance {
       ...(triggers ? { triggers } : {}),
       ...(this.cancelRecord ? { cancel: structuredClone(this.cancelRecord) } : {}),
       ...(agentCalls.length ? { agentCalls } : {}),
+      ...(cleanups ? { cleanups } : {}),
       ...(Object.keys(reasons).length ? { reasons } : {}),
       ...(outputs.length ? { outputs } : {}),
     };
@@ -502,6 +532,7 @@ export class Instance {
     for (const [key, count] of Object.entries(state.visits)) this.counts.set(key, count);
     this.data.restore(state.stateData ?? []);
     for (const record of readRecords(state.triggers)) this.records.set(record.state, record);
+    this.cleanups.push(...readCleanups(state.cleanups));
     if (state.cancel) {
       this.cancelRecord = structuredClone(state.cancel);
       this.graceUntil = state.cancel.graceUntil;
@@ -993,7 +1024,6 @@ export class Instance {
       active: true,
       committed: false,
       controller: new AbortController(),
-      cleanups: [],
       spawned: 0,
       chain,
     };
@@ -1014,14 +1044,59 @@ export class Instance {
     this.agentCalls.delete(callKey(visit.info.key, visit.number));
     await this.data.end(visit.info.key, visit.number);
     visit.cleaning = true;
-    for (const cleanup of visit.cleanups.reverse()) {
+    try {
+      await this.runExits(visit);
+    } finally {
+      visit.cleaning = false;
+    }
+  }
+
+  /**
+   * Runs what a visit's exit runs (exits.ts): its state's exit handler, then the cleanups it
+   * recorded, newest first, each reported done once it ran. A failure is logged; the rest still
+   * run. The visit's records are gone after.
+   */
+  private async runExits(visit: Visit) {
+    await this.reporting;
+    const { key } = visit.info;
+    const ctx = exitContext(this.context(visit));
+    const { module } = this.options.process;
+    const handler = module.exits?.[key];
+    if (typeof handler === "function") {
       try {
-        await cleanup();
+        await handler(ctx);
+        this.variablesChanged();
       } catch (error) {
-        this.options.log(visit.info.path, "a cleanup failed", { error: String(error) });
+        this.options.log(visit.info.path, "an exit handler failed", { error: String(error) });
       }
     }
-    visit.cleaning = false;
+    for (const record of pendingCleanups(this.cleanups, key, visit.number)) {
+      try {
+        await runCleanup(record, module, ctx);
+        this.variablesChanged();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.options.log(visit.info.path, "a cleanup failed", {
+          error: `${record.key}: ${message}`,
+        });
+      }
+      await this.recordCleanup({ ...record, done: true });
+    }
+    for (let i = this.cleanups.length - 1; i >= 0; i--) {
+      const r = this.cleanups[i];
+      if (r.state === key && r.visit === visit.number) this.cleanups.splice(i, 1);
+    }
+  }
+
+  /** Stores a cleanup record (new, changed or done) and reports it, in order; awaits the report. */
+  private recordCleanup(record: CleanupRecord): Promise<void> {
+    if (!putCleanup(this.cleanups, record)) return this.reporting;
+    const copy = structuredClone(record);
+    const next = this.reporting.then(() => this.options.onCleanup?.(copy));
+    this.reporting = next.catch((error) => {
+      this.options.log([this.id], "a cleanup record was not stored", { error: String(error) });
+    });
+    return this.reporting;
   }
 
   private context(visit: Visit): StateContext {
@@ -1060,7 +1135,6 @@ export class Instance {
       variables: this.options.variables,
       item: this.options.item,
       shared,
-      signal: visit.controller.signal,
       spawn: async (process, parameters = {}, item = undefined) => {
         const ref = { state: visit.info.key, visit: visit.number };
         try {
@@ -1105,6 +1179,10 @@ export class Instance {
         if (!visit.active) throw new Error(`${visit.info.key} exited`);
         const label = options.label ?? name;
         return this.data.action(visit.info.key, visit.number, name, label, options.on ?? "actions");
+      },
+      onExit: (key, kind, params) => {
+        if (this.ended || !visit.active) throw new Error(`${visit.info.key} exited`);
+        void this.recordCleanup(newCleanup(visit.info.key, visit.number, key, kind, params));
       },
       log: (message, data) => this.options.log(visit.info.path, message, data),
       now: () => this.options.now(),
@@ -1414,19 +1492,12 @@ export class Instance {
         if (!visit.active) return;
         const handler = handlers[layer]?.[visit.info.key];
         if (!handler) continue;
-        const cleanup = await handler(ctx);
+        const result: unknown = await handler(ctx);
         this.variablesChanged();
-        if (typeof cleanup === "function") {
-          if (visit.active) visit.cleanups.push(cleanup);
-          else {
-            // Its state already exited: the cleanup runs now, and may still write.
-            visit.cleaning = true;
-            try {
-              await cleanup();
-            } finally {
-              visit.cleaning = false;
-            }
-          }
+        if (typeof result === "function") {
+          throw new Error(
+            "it returned a function: a handler returns nothing, and records what its state's exit undoes with ctx.onExit",
+          );
         }
       }
     } catch (error) {
@@ -1459,6 +1530,7 @@ export class Instance {
         instance: this.id,
         process: this.options.process,
         ctx,
+        signal: visit.controller.signal,
         ...(this.options.binding ? { binding: this.options.binding } : {}),
         store: this.options.files,
         folder: dataFolder(this.options.run, this.id),

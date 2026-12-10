@@ -161,13 +161,9 @@ describe("a leaf's timeout", () => {
         ["*", "failed", ""],
       ],
       {
-        "handlers/main/work.ts": [
-          `export async function Work(ctx: any) {`,
-          `  await new Promise((resolve) => ctx.signal.addEventListener("abort", resolve));`,
-          `  ctx.variables.aborted = true;`,
-          `}`,
-          ``,
-        ].join("\n"),
+        // Work's handler never finishes; its exit handler runs when the timeout leaves it.
+        "handlers/main/work.ts": `export async function Work(ctx: any) {\n  await new Promise(() => {});\n}\n`,
+        "exits/work.ts": `export function Work(ctx: any) {\n  ctx.variables.aborted = true;\n}\n`,
         "triggers/work.ts": [
           `export const Work = { watch: [], observe: () => undefined };`,
           ...(routed ? [`export const Slow = { watch: [], observe: () => "noted" };`] : []),
@@ -176,7 +172,7 @@ describe("a leaf's timeout", () => {
       },
     );
 
-  it("aborts the signal and, unrouted, fails the step check", async () => {
+  it("runs the exit handler and, unrouted, fails the step check", async () => {
     const { engine, hash, clock, steps } = await engineFor(slowLibrary(false));
     const run = await engine.start({ process: hash, actor: user });
     clock.advance(5 * MIN);

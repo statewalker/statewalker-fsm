@@ -1,7 +1,7 @@
 // The four required ports of the engine. A host gives one adapter of each; the engine refuses to
 // start without them. Portable adapters: ./adapters.ts.
 import type { ProcessBundle } from "../definitions/index.ts";
-import type { StateHandler } from "./context.ts";
+import type { CleanupHandler, ExitHandler, StateHandler } from "./context.ts";
 import type { LoadedTrigger } from "./triggers.ts";
 
 /**
@@ -118,6 +118,10 @@ export type ProcessModule = {
   /** The exports of `triggers/`, as the engine evaluates them. */
   triggers: Record<string, LoadedTrigger>;
   handlers: Record<string, Record<string, StateHandler>>;
+  /** The exports of `exits/`: each state's exit handler, by state. */
+  exits: Record<string, ExitHandler>;
+  /** The exports of `cleanups/`: the process's cleanup kinds, by kind. */
+  cleanups: Record<string, CleanupHandler>;
   scripted: Record<string, unknown>;
 };
 

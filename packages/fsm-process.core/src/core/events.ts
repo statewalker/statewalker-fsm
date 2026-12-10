@@ -2,6 +2,7 @@
 // history writer) has handled it before the run moves on.
 import type { AgentBinding, AgentCallRecord } from "./agent-states.ts";
 import type { StateDataRecord } from "./context.ts";
+import type { CleanupRecord } from "./exit-records.ts";
 import type { OutputsBaseline } from "./outputs.ts";
 import type { Actor } from "./ports.ts";
 
@@ -136,6 +137,11 @@ export type EngineEvents = {
     visit: number;
     key: string;
   };
+  /**
+   * A visit recorded a cleanup (`ctx.onExit`), changed it, or ran it (`done`): `record` is whole.
+   * Its state's exit runs it (statewalker-root#695).
+   */
+  cleanup: { run: string; instance: string; record: CleanupRecord };
   /** A line a state handler or trigger logged. */
   log: {
     run: string;

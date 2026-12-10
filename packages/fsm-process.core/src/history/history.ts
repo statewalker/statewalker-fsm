@@ -7,6 +7,7 @@ import {
   type Actor,
   type AnswerWrite,
   compareInstances,
+  copyCleanup,
   createStamper,
   dataPath,
   type Engine,
@@ -23,9 +24,11 @@ import {
   mediaTypeOf,
   parseRunPath,
   parseRunUri,
+  putCleanup,
   RUN_RECORD,
   type RunHandle,
   type RunStore,
+  readCleanup,
   readRecords,
   recordsKey,
   runFilePath,
@@ -244,6 +247,7 @@ const RUN_EVENTS = [
   "instance.started",
   "agent.call",
   "outputs.read",
+  "cleanup",
   "trigger.evaluated",
   "step",
   "instance.ended",
@@ -622,6 +626,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     on("outputs.read", async ({ run, instance, ...baseline }) => {
       await record(run, outputsEntry(instance, baseline));
     });
+    on("cleanup", async ({ run, instance, record: cleanup }) => {
+      await record(run, { type: "cleanup", instance, record: copyCleanup(cleanup) });
+    });
     on("step", async ({ run, ...rest }) => {
       await record(run, { type: "step", ...rest });
       // Every leaf entry is a checkpoint; a run commit once the log timeout passed. Awaited: the
@@ -999,6 +1006,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         applyVariableChanges(snapshot.variables, entry.variables);
         dropEndedData(snapshot);
         dropEndedOutputs(snapshot);
+        dropEndedCleanups(snapshot);
         foldReasons(snapshot, entry);
         break;
       case "end":
@@ -1007,6 +1015,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         delete snapshot.stateData;
         delete snapshot.agentCalls;
         delete snapshot.triggers;
+        delete snapshot.cleanups;
         clearOutputs(snapshot);
         break;
       case "close": {
@@ -1025,6 +1034,12 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       case "outputs":
         foldOutputs(snapshot, entry);
         break;
+      case "cleanup": {
+        const cleanups = snapshot.cleanups ?? [];
+        putCleanup(cleanups, readCleanup(entry.record));
+        snapshot.cleanups = cleanups;
+        break;
+      }
       case "agent": {
         applyVariableChanges(snapshot.variables, entry.variables);
         const marks = (snapshot.agentCalls ?? []).filter(
@@ -1124,6 +1139,16 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     if (i >= 0) data[i] = record;
     else data.push(record);
     snapshot.stateData = data;
+  }
+
+  /** After a step: the cleanups of visits no longer active are gone (their states exited). */
+  function dropEndedCleanups(snapshot: SnapshotRecord) {
+    const path = new Set(snapshot.machine.path);
+    const kept = (snapshot.cleanups ?? []).filter(
+      (c) => path.has(c.state) && snapshot.visits[c.state] === c.visit,
+    );
+    if (kept.length) snapshot.cleanups = kept;
+    else delete snapshot.cleanups;
   }
 
   /** After a step: the records of visits no longer active are gone (their states exited). */

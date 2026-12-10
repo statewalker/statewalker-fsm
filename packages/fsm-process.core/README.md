@@ -159,6 +159,8 @@ stored bytes on their own and are not read.
 | Data keys | `definitions/data-keys.ts`, `definitions/trigger-api.ts` | what a trigger watches and reads (`var:`, `file:/`, `shared:/`, `form:`, `child:`, `state:`, `clock`, folder and kind patterns) and the one matching rule: `parseKey`, `kindOf`, `dataKey`, `folderPattern`, `isDataKey`, `isWatch`, `affects`, `covers`, `listCovered`, `KEY_RULES` |
 | Trigger declarations and the trigger helpers module | `definitions/trigger-api.ts` | `observe`, `subscribe`, `watchFolder`, `isTriggerDecl`, `evaluateTrigger`; `@statewalker/fsm-process.core/triggers` as the bundler serves it: `TRIGGERS_MODULE`, `triggersModuleSource`, `triggerRuntimeSource` |
 | Trigger records | `core/trigger-records.ts` | an instance snapshot's and a history entry's `triggers`: `newRecord`, `copyRecord`, `storedRecords`, `readRecords`, `recordsKey` |
+| Exit records (cleanups and transitions) | `core/exit-records.ts` | an instance snapshot's `cleanups` and a history `cleanup` entry's record: `newCleanup`, `copyCleanup`, `putCleanup`, `pendingCleanups`, `storedCleanups`, `readCleanup`, `readCleanups` |
+| Built-in cleanup kinds | `definitions/cleanup-kinds.ts` | `BUILT_IN_CLEANUPS` (`removeFolder`, `removeFile`), `BUILT_IN_CLEANUP_KINDS` |
 | Run records | `history/run-files.ts` | `run.json`, `snapshot.json`, run index entries: `readRunRecord`/`writeRunRecord`, `decodeRunRecord`, `decodeSnapshot`/`readSnapshot`/`writeSnapshot`, `readIndexEntry`/`writeIndexEntry`/`listIndexedRuns`, `indexEntryOf`, `isHistoryPath` |
 | Run checkpoint | `history/checkpoint.ts` | the working `run.json` and `snapshot.json`s of a run folder, the run at its last leaf entry: `writeCheckpoint` (snapshots, then `run.json`), `readCheckpoint` (a torn one is ignored), `uncommitted` (what the next run commit takes, rebuilt from the folder) |
 | Run commit message | `history/run-files.ts` | `commitMessage`, `commitStamp` |
@@ -185,6 +187,8 @@ A library holds one folder per process, `<Name>/`:
 | `process.fsm.json` | the chart: states with `transitions`, `states`, `events`, `inputs`, `outputs`, `spawns`, `asks`, `after`, `at`, `timeout` |
 | `triggers/*.ts` | one trigger per leaf, a declaration (`observe`, `subscribe`) exported under the state's name |
 | `handlers/<layer>/*.ts` | state handlers by layer, exports named after states |
+| `exits/*.ts` | states' exit handlers, exports named after states |
+| `cleanups/*.ts` | the process's cleanup kinds, exports named after kinds (never `removeFolder`, `removeFile`) |
 | `scripted/*.ts` | scripted stand-ins, exports named after states |
 | `prompts/<State>.md`, `prompts/_*.md` | prompts of states, and shared ones |
 | `surfaces/<State>.json` | hand-written A2UI surfaces of a state's requests: `{ "<request id>": [components] }`, one with id `root` |
@@ -214,8 +218,8 @@ it then needs).
 
 **Timers**: `"after": { "30m": "late" }` sends `late` 30 minutes after the state is entered;
 `"at": { "order.dueAt": "due" }` sends `due` at the time held in the instance's variables at that
-path (milliseconds or a date string; no value, no timer); a leaf's `"timeout": "5m"` aborts its
-context's signal and sends `timedOut`. Durations are amounts of `ms`, `s`, `m`, `h`, `d`
+path (milliseconds or a date string; no value, no timer); a leaf's `"timeout": "5m"` sends
+`timedOut`. Durations are amounts of `ms`, `s`, `m`, `h`, `d`
 (`1h30m`). Their events must be declared by the state or an ancestor (rule T1); `timedOut` and
 `cancel` are engine events, routed like `failed`.
 
@@ -286,8 +290,8 @@ use selects `singleUserPolicy()` explicitly). Portable adapters: `filesRunStore`
 
 **Core.** Entering a state starts a **visit**: every layer's handler named after the state runs.
 A visit runs detached from the state machine (`@statewalker/fsm`'s `FsmProcess`), so a long
-handler never blocks a commit; its `signal` aborts when the state exits and a returned cleanup
-runs. Every proposal goes through the **gate**, which commits one at a time; `run.control` holds,
+handler never blocks a commit. A handler returns nothing (a returned function fails the visit):
+what a state's exit undoes is recorded, see **Exits**. Every proposal goes through the **gate**, which commits one at a time; `run.control` holds,
 releases, steps and forces (a forced event records its actor). A proposal of a visit that has
 ended, or a second one of the same visit, is dropped.
 
@@ -339,11 +343,26 @@ in `definitions`) need no declaration: the build declares them on the chart's ro
 fsm-validator, so routing them raises no `fsm/M2`.
 
 **State context** (`StateContext`, a handler's): `state` (key, path, description, outcome,
-inputs, outputs, events), `visit`, `files` (the instance's own files), `variables`, `signal`,
-`log`, `now`. It never exposes the run or the engine.
+inputs, outputs, events), `visit`, `files` (the instance's own files, with `removeFolder`),
+`variables`, `item`, `shared`, `spawn`, `show`, `ask`, `action`, `onExit`, `log`, `now`. It never
+exposes the run or the engine. It has no signal.
+
+**Exits** (statewalker-root#695). A visit records what its state's exit undoes with
+`ctx.onExit(key, kind, params)`: a **cleanup**, stored in the instance's snapshot (`cleanups`,
+core's `exit-records.ts`) and logged as a `cleanup` entry, so it runs even after the run was
+unloaded and reloaded. The built-in kinds are `removeFolder` and `removeFile` (`params.path`, in
+the instance's files; a folder is removed file by file); a process adds its own kinds as the
+exports of `cleanups/`, `(params, ctx) => void`. When the state exits, its **exit handler** runs
+first (the export of `exits/` named after the state, given the exit context: `state`, `visit`,
+`files`, `variables`, `item`, `shared`, `log`, `now`), then its visit's cleanups, newest first;
+each is marked `done` (another `cleanup` entry) once it ran, and never runs again. A failing exit
+handler or cleanup is logged (`an exit handler failed`, `a cleanup failed`); the others still run.
+Recording the same key again replaces the cleanup, so a handler that runs again records it once.
+Exit handlers and cleanup kinds must be idempotent: a run reloaded in the middle of one runs it
+again.
 
 **Event bus.** `engine.bus` (typed `EngineEvents`: `instance.started`, `step`, `data.written`,
-`instance.ended`, `run.committed`, `proposal.dropped`, `log`, `state.data`, `state.data.removed`, `instance.cancel`, `run.terminated`) is the only extension point besides layers. `emit` awaits every
+`instance.ended`, `run.committed`, `proposal.dropped`, `log`, `state.data`, `state.data.removed`, `instance.cancel`, `run.terminated`, `cleanup`) is the only extension point besides layers. `emit` awaits every
 listener, so the history is written before the run moves on.
 
 **Timers** are observations of the clock: a timer `{ id, armingState, fireAt, event }` is the
@@ -368,12 +387,12 @@ every instance, the deepest first, receives `cancel`. A chart that handles it (a
 `cancel`, innermost state first) goes on, for example to a compensation state; otherwise the
 instance's children are cancelled first, then its open requests are withdrawn (their asks reject
 with `RequestWithdrawnError`), its timers dropped, and its active states exit innermost first
-(cleanups run). Cancelled instances end `cancelled` (unless they fail). A cancel not finished within
+(their exits run). Cancelled instances end `cancelled` (unless they fail). A cancel not finished within
 `grace` (the host's `cancelGrace`, 60 s by default; a `cancel` timer of the root) becomes a
 terminate. `run.terminate({ actor })` (`run.terminate`) ends every instance at once, without exits:
-signals abort, cleanups do not run, the run ends `terminated`. A spawning state's exit cancels its
+exits do not run, the run ends `terminated`. A spawning state's exit cancels its
 unfinished children (waiting ones end `cancelled` without starting). Code of a visit that has
-exited (but for its cleanups) writes nothing more: `files` and `shared` writes reject. A resumed
+exited (but for its exit handler and cleanups) writes nothing more: `files` and `shared` writes reject. A resumed
 run goes on with a cancel it had not finished.
 
 **Sub-processes.** `ctx.spawn(name, parameters?, item?)` starts a child instance of a process the
@@ -866,7 +885,9 @@ For workerd, CellD and CellB. The entry imports nothing from Cloudflare: the run
   handlers over RPC: the shim rebuilds a state context from a copy (state, visit, item, variables,
   time) and function stubs; the variables' changes travel as diffs with every call and result and
   are applied in place to the engine's; fire-and-forget calls (`show`, `log`) are flushed before
-  any result; the signal crosses as an abort stub; errors keep their own properties (a stale shared
+  any result; exit handlers (`exits/`) and cleanup kinds (`cleanups/`) are called the same way,
+  with the exit context; the host's stubs are released once a call's result and its lingering
+  calls are done; errors keep their own properties (a stale shared
   write's `code`). Changes the engine makes to the variables while a call runs are not seen by
   that call. The loaded workers have no network (`globalOutbound: null`).
 - **`mountedRunStore(base, { "/index/runs": files })`**: a store whose paths under a mount go to
