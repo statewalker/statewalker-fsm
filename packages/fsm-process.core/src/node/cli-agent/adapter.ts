@@ -20,22 +20,17 @@ import type { AgentUsage } from "../../core/index.ts";
 import { serveMcp } from "./mcp.ts";
 import {
   type CliLineEvent,
-  type CliParser,
+  type CliParserFactory,
+  type CommandTemplate,
+  MCP_SERVER,
   PRESETS,
   type PresetName,
   textParser,
 } from "./presets.ts";
 import { materialise } from "./workdir.ts";
 
-/**
- * A command template: argv, or a string split on spaces. `{name}` placeholders are filled per
- * call (see PLACEHOLDERS); a nested array is a group, dropped whole when one of its placeholders
- * has no value (`["--model", "{model}"]` without a model).
- */
-export type CommandTemplate = string | (string | string[])[];
+export type { CommandTemplate };
 
-/** The MCP server's name the agent sees the call's tools under (`mcp__fsm__<tool>` in Claude). */
-export const MCP_SERVER = "fsm";
 /** The tool the agent gives its outputs with. */
 export const SUBMIT_TOOL = "submit_outputs";
 
@@ -61,8 +56,8 @@ export type CliAdapterOptions = {
   cmd?: CommandTemplate;
   /** Writes the prompt to the agent's stdin (otherwise stdin is empty). */
   stdin?: boolean;
-  /** Turns a stdout line into events; each line is text by default. */
-  parse?: CliParser;
+  /** Makes a call's stdout parser; each line is text by default. */
+  parser?: CliParserFactory;
   /** Extra environment variables for the agent (on top of the host's). */
   env?: Record<string, string>;
   /** How long a killed agent has between SIGTERM and SIGKILL (3000 ms). */
@@ -150,13 +145,16 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 /** The CLI agent adapter. */
 export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapter {
   const opts: CliAdapterOptions = typeof options === "string" ? { preset: options } : options;
-  const preset = opts.preset ? PRESETS[opts.preset] : undefined;
+  const preset = opts.preset
+    ? (PRESETS as Record<string, (typeof PRESETS)[PresetName]>)[opts.preset]
+    : undefined;
   if (opts.preset && !preset) throw new Error(`no CLI agent preset "${opts.preset}"`);
   const template = opts.cmd ?? preset?.cmd;
   if (!template) throw new Error("the CLI agent adapter needs a command (cmd) or a preset");
   const cmd: CommandTemplate = template;
   const stdin = opts.stdin ?? preset?.stdin ?? false;
-  const parse = opts.parse ?? preset?.parse ?? textParser;
+  const parser = opts.parser ?? preset?.parser ?? textParser;
+  const presetEnv = (preset as { env?: Record<string, string> } | undefined)?.env;
   const killGrace = opts.killGrace ?? 3000;
   const canSpawn = opts.canSpawn ?? defaultCanSpawn;
   const parent = opts.tmpDir ?? tmpdir();
@@ -243,10 +241,12 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
       signal.throwIfAborted();
 
       const final: { outputs?: Record<string, unknown>; summary?: string; usage?: AgentUsage } = {};
+      const parse = parser();
       const exit = await spawnAgent(argv, {
         cwd: dir.path,
         env: {
           ...process.env,
+          ...presetEnv,
           ...opts.env,
           FSM_MCP_URL: mcp.url,
           FSM_MCP_TOKEN: mcp.token,
