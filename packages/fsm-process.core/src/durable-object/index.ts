@@ -1,0 +1,7 @@
+// The Durable Object entry (`@statewalker/fsm-process.core/durable-object`): what a host on
+// workerd, CellD or CellB adds to the portable engine. It imports nothing from Cloudflare: the
+// runtime's objects are passed in, typed by ./types.ts.
+
+export { type AlarmClock, alarmClock } from "./clock.ts";
+export { durableObjectRunLock } from "./lock.ts";
+export type * from "./types.ts";
