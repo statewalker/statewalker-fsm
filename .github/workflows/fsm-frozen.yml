@@ -19,8 +19,12 @@ jobs:
         with:
           fetch-depth: 0
       - name: No change under packages/fsm/
+        # bash -eo pipefail: a failing git diff fails the step instead of passing an empty list.
+        shell: bash
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           ALLOW: ${{ contains(github.event.pull_request.labels.*.name, 'fsm-change-approved') && 'allow' || '' }}
-        run: git diff --name-only "$BASE...$HEAD" | scripts/check-frozen-paths.sh $ALLOW
+        # --no-renames: a file moved out of packages/fsm/ is listed as deleted there.
+        # core.quotePath=false: paths with non-ASCII characters are printed unquoted.
+        run: git -c core.quotePath=false diff --no-renames --name-only "$BASE...$HEAD" | scripts/check-frozen-paths.sh $ALLOW
