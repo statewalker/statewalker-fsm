@@ -45,8 +45,11 @@ file per run, `<store>/locks/<run>.lease`:
   (`onLost`) and stops advancing the run.
 - Taken over by another host only after `expiresAt`: the expired file is renamed to a unique
   tombstone first (one rename wins); if the renamed file is not the lease judged expired, it is
-  linked back and the takeover gives up. A file that is not a lease counts as held until `ttl`
-  after its last change.
+  linked back and the takeover gives up (if something is there already, the tombstone stays). A
+  tombstone younger than `ttl` means a takeover is under way: a host that just created the lease
+  gives it up again. A file that is not a lease counts as held until `ttl` after its last change.
+- `lease.held` is bounded by time: it reads false from `ttl / 4` before expiry, even when the
+  renewal timer is late.
 
 ## Modules
 

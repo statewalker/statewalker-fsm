@@ -77,4 +77,30 @@ describe("leaseRunLock on disk", () => {
     await lease?.release();
     expect((await readdir(join(dir, "locks"))).length).toBe(0);
   });
+
+  it("does not take a run while a takeover of it is under way (a fresh tombstone)", async () => {
+    const dir = await tempDir();
+    await mkdir(join(dir, "locks"), { recursive: true });
+    // Another host renamed the run's lease away and is putting it back, or taking it over.
+    await writeFile(join(dir, "locks/r1.lease.0000.expired"), "{}");
+    const lock = leaseRunLock(nodeRunStore(dir), { ttl });
+    expect(await lock.acquire("r1")).toBeUndefined();
+    expect(await readdir(join(dir, "locks"))).toEqual(["r1.lease.0000.expired"]);
+    await sleep(ttl * 1.5);
+    const lease = await lock.acquire("r1");
+    expect(lease?.held).toBe(true);
+    await lease?.release();
+  });
+
+  it("a lease past its expiry is not held, even before its renewal timer runs", async () => {
+    const dir = await tempDir();
+    const lease = await leaseRunLock(nodeRunStore(dir), { ttl }).acquire("r1");
+    let lost = 0;
+    lease?.onLost(() => lost++);
+    // Block the event loop past the expiry: the renewal timer cannot run.
+    const until = Date.now() + ttl * 1.2;
+    while (Date.now() < until) {}
+    expect(lease?.held).toBe(false);
+    expect(lost).toBe(1);
+  });
 });

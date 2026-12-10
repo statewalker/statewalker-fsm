@@ -8,12 +8,14 @@
 // when a lease exists, and nobody ever sees a half-written one). Taking over an expired lease:
 // it is renamed to a unique tombstone (one rename wins); if what was renamed is not the lease
 // judged expired (another host took it over in between), it is linked back and the takeover
-// gives up. Renewing: only while the lease is more than `ttl / 4` from its expiry and still
+// gives up, leaving the tombstone (a lease is never deleted unseen). While a tombstone of the run
+// younger than `ttl` exists, a takeover is under way: a host that just created the lease gives
+// it up again, so no lease appears in the moment a takeover empties the path. Renewing: only while the lease is more than `ttl / 4` from its expiry and still
 // ours, by writing a temporary file and renaming it over the lease. A holder past that margin has
 // lost its lease and must stop advancing the run. A file that is not a lease (torn, foreign)
 // counts as held until `ttl` after it was last modified.
 import { randomUUID } from "node:crypto";
-import { link, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import type { RunLease, RunLock } from "../core/index.ts";
@@ -143,13 +145,31 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
     }
     const moved = await readFound(tombstone);
     if (!sameFound(moved, found)) {
-      // Not the lease judged expired: another host's, taken in between. Put it back.
-      await link(tombstone, path).catch(() => {});
-      await unlink(tombstone).catch(() => {});
+      // Not the lease judged expired: another host's, taken in between. Put it back; if
+      // something is there already, keep the tombstone (it blocks fresh leases, see `fresh`).
+      const back = await link(tombstone, path).then(
+        () => true,
+        () => false,
+      );
+      if (back) await unlink(tombstone).catch(() => {});
       return false;
     }
     await unlink(tombstone).catch(() => {});
     return true;
+  };
+
+  /** Whether a tombstone of `run` younger than `ttl` exists: a takeover is under way. */
+  const takeoverUnderWay = async (run: string) => {
+    const prefix = `${run}.lease.`;
+    for (const name of await readdir(folder).catch(() => [] as string[])) {
+      if (!name.startsWith(prefix) || !name.endsWith(".expired")) continue;
+      const modified = await stat(join(folder, name)).then(
+        (st) => st.mtimeMs,
+        () => 0,
+      );
+      if (modified + ttl > Date.now()) return true;
+    }
+    return false;
   };
 
   return {
@@ -164,6 +184,14 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
         if (!(await takeOver(path, found))) return undefined;
         current = record(run, now);
         if (!(await create(path, current))) return undefined;
+      }
+      if (await takeoverUnderWay(run)) {
+        // Created in the moment a takeover emptied the path: give it up.
+        const found = await readFound(path);
+        if (found.kind === "lease" && found.lease.holder === holder) {
+          await unlink(path).catch(() => {});
+        }
+        return undefined;
       }
 
       let held = true;
@@ -191,6 +219,10 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
         const next = { ...current, expiresAt: Date.now() + ttl };
         const temp = `${path}.${randomUUID()}.tmp`;
         await writeFile(temp, JSON.stringify(next));
+        if (Date.now() >= current.expiresAt - margin) {
+          await unlink(temp).catch(() => {});
+          return lose();
+        }
         await rename(temp, path);
         current = next;
       };
@@ -206,6 +238,8 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
       const lease: RunLease = {
         run,
         get held() {
+          // Bounded by time: a late renewal timer never lets an expiring lease read as held.
+          if (held && Date.now() >= current.expiresAt - margin) lose();
           return held;
         },
         onLost(handler) {
