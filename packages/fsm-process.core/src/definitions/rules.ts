@@ -13,6 +13,7 @@ export const buildRules = {
   H1: "A state's asks are well formed: a kind this engine runs, a message, an answer schema in the subset Claude structured outputs and MCP elicitation accept, a default that fits it, a valid addressee",
   T1: "A state's timers are well formed: after maps durations to declared events, at maps paths in the instance's variables to declared events, only a leaf has a timeout, a duration",
   H2: "Hand-written surfaces (surfaces/<State>.json) name a state, map its asks to A2UI components with a root",
+  M1: "Migration steps (migrations/<from>-<to>.json, optionally with a .ts exporting a pure migrate) go forward, make one chain up to the process's version, and rename states to states of the chart",
   B1: "Spawned processes exist in the library",
   B2: "Parameters passed to a sub-process match its parameter schema",
   B3: "The spawn graph has no cycles",

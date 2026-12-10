@@ -207,6 +207,49 @@ async function orderSetup(
 
 export const migrationScenarios: Scenario[] = [
   {
+    name: "migration: a run at rest is released from memory and resumes from its checkpoint",
+    replay: true,
+    async run(host) {
+      const s = await orderSetup(host, [order.v1]);
+      await s.api.pause(alice, "r1");
+      await s.api.answer(
+        alice,
+        "r1",
+        { instance: "root", state: "Fill", key: "details" },
+        accept({ amount: 4 }),
+      );
+      await until(
+        async () => (await s.api.control(alice, "r1")).held.length > 0,
+        "a held proposal",
+      );
+      check(!s.engine.release("r1"), "a run whose gate holds a proposal is not released");
+      await s.api.continue(alice, "r1");
+      await until(
+        async () =>
+          (await s.api.stateData(alice, "r1")).some(
+            (i) => i.record.type === "request" && i.record.state === "Approve",
+          ),
+        "the approval",
+      );
+      await s.history.settled("r1");
+      const before = await s.api.instances(alice, "r1");
+      check(s.engine.release("r1"), "a run at rest is released");
+      check(!s.engine.handle("r1") && !s.engine.release("r1"), "it is no longer live");
+      await s.history.resume("r1");
+      check(
+        json(await s.api.instances(alice, "r1")) === json(before),
+        "resumed, it is where it rested",
+      );
+      await s.api.answer(
+        alice,
+        "r1",
+        { instance: "root", state: "Approve", key: "ok" },
+        accept({ decision: "approve" }),
+      );
+      await until(async () => (await s.api.run(alice, "r1")).status === "completed", "the end");
+    },
+  },
+  {
     name: "migration: a deploy changes nothing for running runs; runs are listed by pinned hash",
     replay: true,
     async run(host) {
@@ -251,7 +294,11 @@ export const migrationScenarios: Scenario[] = [
       await s.api.publish(alice, [...v2, ...v3]);
       const data = s.engine.data("r1");
       check(data, "r1 is live");
-      await data.draft({ instance: "root", state: "Fill", key: "details" }, { value: { amount: 7 } }, alice);
+      await data.draft(
+        { instance: "root", state: "Fill", key: "details" },
+        { value: { amount: 7 } },
+        alice,
+      );
       const [before] = await s.api.instances(alice, "r1");
       const enteredAt = before.triggers?.find((t) => t.state === "Fill")?.enteredAt;
       const report = await s.api.dryRunMigration(alice, "r1", { to: "Order" });
@@ -260,14 +307,11 @@ export const migrationScenarios: Scenario[] = [
         report.clean &&
           report.to === hashOf(v3) &&
           json(root.scripts) === json(["1-2", "2-3"]) &&
-          json(root.path) === json(["Enter"]),
+          json(root.path) === json(["Order", "Enter"]),
         `the dry run: ${json(report)}`,
       );
       // The dry run wrote nothing.
-      check(
-        migrateEntries(await entriesOf(s.api, "r1")).length === 0,
-        "a dry run writes no entry",
-      );
+      check(migrateEntries(await entriesOf(s.api, "r1")).length === 0, "a dry run writes no entry");
       const applied = await s.api.migrate(alice, "r1", { to: "Order" });
       check(applied.clean, `applied: ${json(applied)}`);
       const entries = await entriesOf(s.api, "r1");
@@ -295,7 +339,7 @@ export const migrationScenarios: Scenario[] = [
       const form = after.stateData?.find((r) => r.type === "request");
       check(
         after.hash === hashOf(v3) &&
-          json(after.machine.path) === json(["Enter"]) &&
+          json(after.machine.path) === json(["Order", "Enter"]) &&
           after.variables.currency === "EUR" &&
           form?.type === "request" &&
           json(form.draft) === json({ value: { amount: 7 } }) &&
@@ -307,7 +351,12 @@ export const migrationScenarios: Scenario[] = [
         "the script wrote its file",
       );
       // The run goes on in the new version: answered and approved, it ends.
-      await s.api.answer(alice, "r1", { instance: "root", state: "Enter", key: "details" }, accept({ amount: 7 }));
+      await s.api.answer(
+        alice,
+        "r1",
+        { instance: "root", state: "Enter", key: "details" },
+        accept({ amount: 7 }),
+      );
       await until(
         async () =>
           (await s.api.stateData(alice, "r1")).some(
@@ -315,7 +364,12 @@ export const migrationScenarios: Scenario[] = [
           ),
         "the approval in Check",
       );
-      await s.api.answer(alice, "r1", { instance: "root", state: "Check", key: "ok" }, accept({ decision: "approve" }));
+      await s.api.answer(
+        alice,
+        "r1",
+        { instance: "root", state: "Check", key: "ok" },
+        accept({ decision: "approve" }),
+      );
       await until(async () => (await s.api.run(alice, "r1")).status === "completed", "the end");
     },
   },
@@ -331,14 +385,19 @@ export const migrationScenarios: Scenario[] = [
       const [root] = report.instances;
       check(
         report.clean &&
-          json(root.path) === json(["Intake", "Fill"]) &&
+          json(root.path) === json(["Order", "Intake", "Fill"]) &&
           json(root.remap) === json({ Fill: "Intake/Fill" }) &&
           root.scripts.length === 0,
         `remapped: ${json(report)}`,
       );
       const [entry] = migrateEntries(await entriesOf(s.api, "r1"));
       check(json(entry?.remap) === json({ Fill: "Intake/Fill" }), `recorded: ${json(entry)}`);
-      await s.api.answer(alice, "r1", { instance: "root", state: "Fill", key: "details" }, accept({ amount: 1 }));
+      await s.api.answer(
+        alice,
+        "r1",
+        { instance: "root", state: "Fill", key: "details" },
+        accept({ amount: 1 }),
+      );
       await until(
         async () =>
           (await s.api.stateData(alice, "r1")).some(
@@ -362,7 +421,9 @@ export const migrationScenarios: Scenario[] = [
       const report = await s.api.dryRunMigration(alice, "r1", { to: hashOf(v2) });
       check(
         !report.clean &&
-          report.problems.some((p) => p.instance === "root" && p.code === "path" && /Fill/.test(p.message)),
+          report.problems.some(
+            (p) => p.instance === "root" && p.code === "path" && /Fill/.test(p.message),
+          ),
         `the dry run names the problem: ${json(report)}`,
       );
       const error = await refused(s.api.migrate(alice, "r1", { to: hashOf(v2) }), "MigrationError");
@@ -372,7 +433,12 @@ export const migrationScenarios: Scenario[] = [
       check(json(after) === json(instance), `the run is unchanged: ${json(after)}`);
       check((await s.api.run(alice, "r1")).hash === hashOf(s.bundles), "still pinned to 1");
       // It still runs in version 1.
-      await s.api.answer(alice, "r1", { instance: "root", state: "Fill", key: "details" }, accept({ amount: 2 }));
+      await s.api.answer(
+        alice,
+        "r1",
+        { instance: "root", state: "Fill", key: "details" },
+        accept({ amount: 2 }),
+      );
       await until(
         async () =>
           (await s.api.stateData(alice, "r1")).some(
@@ -392,7 +458,11 @@ export const migrationScenarios: Scenario[] = [
       await s.api.publish(alice, v2);
       const data = s.engine.data("r1");
       check(data, "r1 is live");
-      await data.draft({ instance: "root", state: "Fill", key: "details" }, { value: { amount: 7 } }, alice);
+      await data.draft(
+        { instance: "root", state: "Fill", key: "details" },
+        { value: { amount: 7 } },
+        alice,
+      );
       const report = await s.api.migrate(alice, "r1", { to: hashOf(v2) });
       check(
         report.clean && json(report.instances[0].withdrawn) === json(["Fill/details"]),
@@ -461,7 +531,9 @@ export const migrationScenarios: Scenario[] = [
         {
           migrationAgent: async ({ problems }) => ({
             author: agent,
-            instances: { root: { states: { Fill: "Collect" }, variables: { set: { fixed: true } } } },
+            instances: {
+              root: { states: { Fill: "Collect" }, variables: { set: { fixed: true } } },
+            },
             note: `fixes ${problems.length} problem(s)`,
           }),
         },
@@ -477,7 +549,10 @@ export const migrationScenarios: Scenario[] = [
         s.api.migrate(agent, "r1", { to: hashOf(v2), script: proposal }),
         "MigrationError",
       );
-      const checked = await s.api.dryRunMigration(alice, "r1", { to: hashOf(v2), script: proposal });
+      const checked = await s.api.dryRunMigration(alice, "r1", {
+        to: hashOf(v2),
+        script: proposal,
+      });
       check(checked.clean, `with the script, the dry run is clean: ${json(checked)}`);
       const applied = await s.api.migrate(alice, "r1", { to: hashOf(v2), script: proposal });
       check(applied.clean, `applied once a person approved: ${json(applied)}`);
@@ -488,7 +563,7 @@ export const migrationScenarios: Scenario[] = [
       );
       const [root] = await s.api.instances(alice, "r1");
       check(
-        json(root.machine.path) === json(["Collect"]) && root.variables.fixed === true,
+        json(root.machine.path) === json(["Order", "Collect"]) && root.variables.fixed === true,
         `the script's changes: ${json(root)}`,
       );
     },
@@ -497,10 +572,15 @@ export const migrationScenarios: Scenario[] = [
     name: "migration: refused without run.migrate, audited",
     replay: true,
     async run(host) {
-      const s = await orderSetup(host, [order.v1, order.v2], {}, grantsPolicy({
-        alice: ["*"],
-        bob: ["run.read"],
-      }));
+      const s = await orderSetup(
+        host,
+        [order.v1, order.v2],
+        {},
+        grantsPolicy({
+          alice: ["*"],
+          bob: ["run.read"],
+        }),
+      );
       const [v2] = s.versions;
       await s.api.publish(alice, v2);
       await refused(s.api.dryRunMigration(bob, "r1", { to: "Order" }), "AccessDeniedError");
@@ -526,8 +606,16 @@ export const migrationScenarios: Scenario[] = [
       await s.api.publish(alice, v2);
       // A proposal held by a paused run is not quiet.
       await s.api.pause(alice, "r1");
-      await s.api.answer(alice, "r1", { instance: "root", state: "Fill", key: "details" }, accept({ amount: 3 }));
-      await until(async () => (await s.api.control(alice, "r1")).held.length > 0, "a held proposal");
+      await s.api.answer(
+        alice,
+        "r1",
+        { instance: "root", state: "Fill", key: "details" },
+        accept({ amount: 3 }),
+      );
+      await until(
+        async () => (await s.api.control(alice, "r1")).held.length > 0,
+        "a held proposal",
+      );
       const report = await s.api.dryRunMigration(alice, "r1", { to: "Order" });
       check(
         !report.clean && report.problems.some((p) => p.code === "busy"),
@@ -544,11 +632,9 @@ export const migrationScenarios: Scenario[] = [
       );
       const applied = await s.api.migrate(alice, "r1", { to: "Order" });
       check(
-        applied.clean && json(applied.instances[0].path) === json(["Approve"]),
+        applied.clean && json(applied.instances[0].path) === json(["Order", "Approve"]),
         `quiet again, it migrates: ${json(applied)}`,
       );
     },
   },
 ];
-
-void bob;

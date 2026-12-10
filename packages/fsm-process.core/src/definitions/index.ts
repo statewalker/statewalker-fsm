@@ -52,6 +52,19 @@ export {
 export { canonicalJson, sha256Hex } from "./hash.ts";
 export { BUNDLE_FORMAT, KNOWN_BUNDLE_FORMATS, manifestProblems } from "./manifest.ts";
 export {
+  type BundledMigrationStep,
+  chartKeysOf,
+  MIGRATIONS_EXPORT,
+  type Migrate,
+  type MigrateContext,
+  type MigrateInput,
+  type MigrateResult,
+  type MigrationStep,
+  readMigrationSteps,
+  stepId,
+  stepsBetween,
+} from "./migrations.ts";
+export {
   type Addressee,
   ANSWERER_KINDS,
   type AnswererKind,

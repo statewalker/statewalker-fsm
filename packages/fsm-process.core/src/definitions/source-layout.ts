@@ -5,6 +5,7 @@
 //   <Name>/triggers/ handlers/ exits/ cleanups/ scripted/ lib/    code (and the data files code imports)
 //   <Name>/prompts/             prompts (Markdown)
 //   <Name>/surfaces/<State>.json  hand-written surfaces
+//   <Name>/migrations/<from>-<to>.json|.ts  migration steps (definitions/migrations.ts)
 //
 // Anything else in the folder (examples/, README.md) is not part of the definition.
 
@@ -21,6 +22,7 @@ export const SOURCE_FOLDERS = {
   lib: "lib/",
   prompts: "prompts/",
   surfaces: "surfaces/",
+  migrations: "migrations/",
 } as const;
 
 export type SourceFolder = keyof typeof SOURCE_FOLDERS;
@@ -33,6 +35,7 @@ export const CODE_FOLDERS: SourceFolder[] = [
   "cleanups",
   "scripted",
   "lib",
+  "migrations",
 ];
 
 const DEFINITION_FILES: string[] = Object.values(SOURCE_FILES);

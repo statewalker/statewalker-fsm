@@ -5,6 +5,7 @@
 
 import {
   type Actor,
+  type AgentScript,
   type AnswerWrite,
   answerRecord,
   closeRecord,
@@ -27,6 +28,7 @@ import {
   instancesFolder,
   jobPath,
   keptCleanups,
+  type MigrationPlan,
   mediaTypeOf,
   parseRunPath,
   parseRunUri,
@@ -62,6 +64,7 @@ import type {
   WriteEntry,
 } from "./entries.ts";
 import { HistoryLog, type LogOptions, type LogWriter, type ReadOptions } from "./log.ts";
+import { applyMigration } from "./migration.ts";
 import { clearOutputs, dropEndedOutputs, foldOutputs, outputsEntry } from "./outputs.ts";
 import {
   checkLayout,
@@ -162,6 +165,15 @@ export type History = {
    * changed.
    */
   alternative(options: AlternativeOptions): Promise<void>;
+  /**
+   * Applies a clean migration plan (statewalker-root#663) to a run at rest that no engine
+   * advances, planned at the stamp `base`: its entries, records, checkpoint and a run commit
+   * (history/migration.ts). Replay folds what it wrote and never runs a migration again.
+   */
+  migrate(
+    plan: MigrationPlan,
+    options: { actor: Actor; script?: AgentScript; base: string },
+  ): Promise<void>;
   /**
    * Opens a file of a run by its run URI: as the run folder holds it (the last checkpoint), or
    * with `?at=` as it was at that history entry. Needs `run.read` (the engine this history is
@@ -881,7 +893,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         if (bytes) snapshot = decodeSnapshot(bytes);
       }
       for await (const entry of log.entries(run, instance, snapshot?.stamp)) {
-        if (at !== undefined && entry.stamp > at) break;
+        // A stamp inside a migration's act reads the run at its end: never half migrated.
+        const inAct = entry.type === "migrate" && at !== undefined && entry.act.first <= at;
+        if (at !== undefined && entry.stamp > at && !inAct) break;
         if (!snapshot) {
           if (entry.type !== "start") break;
           snapshot = startedSnapshot(entry);
@@ -1143,6 +1157,16 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       case "start":
         snapshot.variables = structuredClone(entry.variables);
         break;
+      case "migrate": {
+        // The instance as the migration left it, whole (statewalker-root#663).
+        const { stamp } = snapshot;
+        for (const key of Object.keys(snapshot)) delete (snapshot as Record<string, unknown>)[key];
+        Object.assign(snapshot, structuredClone(entry.snapshot), {
+          instance: entry.instance,
+          stamp,
+        });
+        break;
+      }
     }
   }
 
@@ -1296,6 +1320,13 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       if (!attached) throw new Error("this history is not plugged into an engine");
       if (!options.vcs) throw new Error("this history has no vcs: runs are not committed");
       return restartFrom(history, attached, options.vcs, alternative);
+    },
+    migrate(plan, migrateOptions) {
+      if (!attached) throw new Error("this history is not plugged into an engine");
+      if (attached.handle(plan.run)) throw new Error(`run ${plan.run} is live: release it first`);
+      recordings.delete(plan.run);
+      const deps = { runStore, log, vcs: vcs(), clock: attached.ports.clock };
+      return applyMigration(history, deps, plan, migrateOptions);
     },
     writer: (run, instance) => log.writer(run, instance),
     entries: (run, instance, since, readOptions) => log.entries(run, instance, since, readOptions),
