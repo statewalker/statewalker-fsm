@@ -1282,7 +1282,9 @@ export class Instance {
     const folder = dataFolder(this.options.run, this.id);
     const files = this.options.files;
     const listFiles = async (path: string): Promise<ListEntry[]> => {
-      const full = `${folder}${path === "/" ? "" : path.replace(/\/+$/, "")}`;
+      const relative = path.replace(/^\/+|\/+$/g, "");
+      // The same check as every other access to the instance's files: inside its data folder.
+      const full = relative ? `${folder}/${dataPath(relative)}` : folder;
       if (!(await files.exists(full))) return [];
       const out: ListEntry[] = [];
       for await (const e of files.list(full)) out.push({ name: e.name });

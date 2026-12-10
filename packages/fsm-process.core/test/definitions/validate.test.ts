@@ -157,11 +157,20 @@ describe("validateLibrary", () => {
       `export function Run() {\n  return "done";\n}\n`,
       `export async function Run() {\n  return "done";\n}\n`,
       `export async function* Run() {\n  yield "done";\n}\n`,
+      `export const Run = async (ctx: any) => "done";\n`,
+      `export const Run = () => "done";\n`,
+      `export const Run = (): string => "done";\n`,
+      `export const Run = function () {\n  return "done";\n};\n`,
+      `export const Run = async function* () {\n  yield "done";\n};\n`,
     ]) {
-      it(`fails on ${text.split("(")[0]}`, () => {
+      it(`fails on ${text.split("\n")[0]}`, () => {
         expect(errorRules(withFile(validLibrary(), "Check/triggers/run.ts", text))).toEqual(["P8"]);
       });
     }
+    it("accepts a declaration whose functions are inside it", () => {
+      const text = `export const Run = { watch: [], observe: () => "done" };\n`;
+      expect(errorRules(withFile(validLibrary(), "Check/triggers/run.ts", text))).toEqual([]);
+    });
     it("accepts a function in a handler", () => {
       const files = withFile(
         validLibrary(),

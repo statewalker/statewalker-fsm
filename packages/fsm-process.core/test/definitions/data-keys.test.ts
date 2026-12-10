@@ -44,6 +44,18 @@ describe("data keys", () => {
     expect(isWatch("file:/inbox/*")).toBe(true);
     expect(isWatch("form:details")).toBe(true);
     expect(isWatch("file:/a/*/b")).toBe(false);
+    // File and shared paths stay inside their folder: no `.` or `..` segments, no backslashes.
+    for (const key of [
+      "file:/../x",
+      "file:/a/../../b",
+      "shared:/./x",
+      "file:/a\\b",
+      "file:/a//b",
+    ]) {
+      expect(isDataKey(key), key).toBe(false);
+    }
+    expect(isWatch("file:/../*")).toBe(false);
+    expect(isWatch("shared:/../../*")).toBe(false);
     expect(isWatch("var:")).toBe(false);
     // Kind patterns are for flat kinds; files and shared data are watched by folder.
     expect(isWatch("child:*")).toBe(true);

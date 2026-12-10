@@ -21,6 +21,7 @@ import {
   runFolder,
   runIndexPath,
   sharedPath as sharedFilePath,
+  sharedFolder,
 } from "./layout.ts";
 import {
   type AccessTarget,
@@ -628,7 +629,11 @@ export function createEngine(options: EngineOptions): Engine {
         children: () =>
           [...members.values()].filter((m) => m.parent?.instance === id).map((m) => m.id),
         listShared: async (folder) => {
-          const full = runFilePath(run, sharedFilePath(folder.replace(/^\/+|\/+$/g, "")));
+          // The same check as every shared read and write: inside the run's shared folder.
+          const relative = folder.replace(/^\/+|\/+$/g, "");
+          const full = relative
+            ? runFilePath(run, sharedFilePath(sharedPath(relative)))
+            : sharedFolder(run);
           if (!(await runStore.files.exists(full))) return [];
           const entries: { name: string }[] = [];
           for await (const e of runStore.files.list(full)) entries.push({ name: e.name });

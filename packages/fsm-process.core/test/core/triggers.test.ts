@@ -87,6 +87,27 @@ describe("observe triggers", () => {
     expect(await run.finished).toEqual({ status: "completed", event: "done" });
   });
 
+  it("list a folder of the run's shared data, written by a handler", async () => {
+    const files = waitLibrary(
+      {
+        ...trigger(
+          `{ watch: ["shared:/votes/*"], observe: (d: any) => (d.list("shared:/votes").length === 2 ? "done" : undefined) }`,
+        ),
+        "handlers/main/wait.ts": [
+          `export async function Wait(ctx: any) {`,
+          `  await ctx.shared.write("votes/a.json", "1");`,
+          `  await ctx.shared.write("votes/b.json", "1");`,
+          `}`,
+          ``,
+        ].join("\n"),
+      },
+      { outputs: { variables: [{ name: "none", required: false }] } },
+    );
+    const { engine, hash } = await engineFor(files);
+    const run = await engine.start({ process: hash, actor: user });
+    expect(await run.finished).toEqual({ status: "completed", event: "done" });
+  });
+
   it("assign variables in the commit of their transition", async () => {
     const files = library(
       [

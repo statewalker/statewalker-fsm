@@ -220,7 +220,12 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
       if (folder === "triggers") {
         for (const [fn, events] of proposedEvents(text)) triggerEvents.set(fn, events);
         // P8: a trigger is a declaration, not a function.
-        for (const m of text.matchAll(/^export\s+(?:async\s+)?function\s*\*?\s*(\w+)/gm)) {
+        const functions = [
+          /^export\s+(?:async\s+)?function\s*\*?\s*(\w+)/gm,
+          // `export const X = (…) => …`, `= x => …`, `= async …`, `= function …`
+          /^export\s+(?:const|let|var)\s+(\w+)\s*(?::[^=]+)?=\s*(?:async\b|function\b|\([^)]*\)\s*(?::[^=]+)?=>|\w+\s*=>)/gm,
+        ];
+        for (const m of functions.flatMap((re) => [...text.matchAll(re)])) {
           add(
             "P8",
             name,

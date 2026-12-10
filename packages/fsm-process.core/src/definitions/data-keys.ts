@@ -62,7 +62,12 @@ export function isDataKey(key: string): boolean {
     return false;
   }
   if (parsed.path.indexOf("*") >= 0) return false;
-  if (parsed.kind === "file" || parsed.kind === "shared") return parsed.path.startsWith("/");
+  if (parsed.kind === "file" || parsed.kind === "shared") {
+    // An absolute path inside its folder: no empty, `.` or `..` segments, no backslashes.
+    if (!parsed.path.startsWith("/") || parsed.path.indexOf("\\") >= 0) return false;
+    const segments = parsed.path.slice(1).split("/");
+    return segments.every((s) => s !== "" && s !== "." && s !== "..");
+  }
   return true;
 }
 
