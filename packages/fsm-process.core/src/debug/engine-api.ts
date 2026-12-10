@@ -8,6 +8,7 @@ import {
   type AccessTarget,
   type Act,
   type Actor,
+  type AgentBinding,
   type AnswerWrite,
   type DataAddress,
   type DataEdit,
@@ -22,15 +23,30 @@ import {
   type ProcessBundle,
   type ProcessLibrary,
   type ProcessState,
-  RUN_INDEX,
   type RunData,
   type RunHandle,
+  RunIdError,
   runFolder,
   type StateDataItem,
 } from "../core/index.ts";
-import type { History, HistoryEntry, RunIndexEntry, RunStatus } from "../history/index.ts";
+import {
+  type AlternativeOf,
+  type History,
+  type HistoryEntry,
+  isStamp,
+  type RunIndexEntry,
+  type RunStatus,
+  readIndexEntry,
+} from "../history/index.ts";
 import type { Breakpoint, BreakpointState } from "./breakpoints.ts";
 import { type RunControlState, SharedRunControl, type StepRequest } from "./run-control.ts";
+import {
+  DebugSessions,
+  type DebugSessionView,
+  type SessionChanges,
+  sessionReader,
+} from "./sessions.ts";
+import { type HistoryPage, type Timeline, timelineOf, windowOf } from "./timeline.ts";
 
 /** A run as the engine API shows it. */
 export type RunInfo = {
@@ -46,6 +62,23 @@ export type RunInfo = {
   stamp?: string;
   /** True while an engine of this API advances it. */
   live: boolean;
+  /** An alternative's origin: the run it restarted from, and the step it restarted at. */
+  alternativeOf?: Pick<AlternativeOf, "run" | "stamp">;
+};
+
+/** Restart from here: where, as which run, with which agents. */
+export type RestartRequest = {
+  /** A stamp of the run's history; the alternative starts at the last step at or before it. */
+  at: string;
+  /** The alternative's run id (a new one when absent). */
+  runId?: string;
+  /**
+   * `recorded` (the default): agent states replay the original's results through the host's
+   * `recorded` adapter, and call no agent; `live`: they call agents, bound as in the original.
+   */
+  agents?: "recorded" | "live";
+  /** Starts it paused (`run.control` too): its proposals wait for a debugger. */
+  paused?: boolean;
 };
 
 export type StartRequest = {
@@ -64,13 +97,6 @@ export type HistoryQuery = {
   limit?: number;
   /** One instance's entries only. */
   instance?: string;
-};
-
-export type HistoryPage = {
-  /** The entries of every instance (or the one asked), ordered by stamp. */
-  entries: HistoryEntry[];
-  /** The stamp to read on from, when the limit cut the page. */
-  next?: string;
 };
 
 /** A published process's definition, as a Start form and a chart view need it. */
@@ -97,6 +123,16 @@ export type EngineApiOptions = {
    * end in `engine.start`, which checks the act.
    */
   start?(actor: Actor, request: StartRequest & { hash: string }): Promise<RunHandle>;
+  /**
+   * How the host resumes a run it did not advance yet (taking its lease, hosting it): it runs
+   * `prepare` (which writes the run) once the run is its own, then resumes it through history.
+   * `history.resume` after `prepare` when absent.
+   */
+  resume?(
+    actor: Actor,
+    run: string,
+    options: { paused?: boolean; prepare(): Promise<void> },
+  ): Promise<RunHandle>;
 };
 
 export type EngineApi = {
@@ -184,6 +220,26 @@ export type EngineApi = {
     run: string,
     options?: { signal?: AbortSignal },
   ): AsyncIterable<EngineApiEvent>;
+  /**
+   * Attaches a Debug session to a run (`run.debug`): the debugger's own cursor, focus, picked
+   * state, watches and history window, never shown to another debugger.
+   */
+  attach(actor: Actor, run: string, changes?: SessionChanges): Promise<DebugSessionView>;
+  /** The actor's session: the run at its cursor, its watches evaluated (`run.debug`). */
+  session(actor: Actor, session: string): Promise<DebugSessionView>;
+  /** Changes the actor's session (`run.debug`): moving the cursor only reads, nothing fires. */
+  updateSession(actor: Actor, session: string, changes: SessionChanges): Promise<DebugSessionView>;
+  /** The entries of the session's history window, narrowed to its focus (`run.debug`). */
+  historyWindow(actor: Actor, session: string): Promise<HistoryPage>;
+  /** The visits and their durations the session's window overlaps, in its focus (`run.debug`). */
+  timeline(actor: Actor, session: string): Promise<Timeline>;
+  /**
+   * Restart from here (`run.restore`): a new run, owned by the actor, continuing the run from a
+   * point of its history on a branch of its run repository. The original is not changed.
+   */
+  restartFrom(actor: Actor, run: string, request: RestartRequest): Promise<RunInfo>;
+  /** Ends the actor's session. */
+  detach(actor: Actor, session: string): Promise<void>;
   /** The same operations, each made by `actor`: what a connection serves for its peer. */
   as(actor: Actor): ActorApi;
 };
@@ -247,6 +303,13 @@ export const ENGINE_API_METHODS = [
   "cancel",
   "terminate",
   "watch",
+  "attach",
+  "session",
+  "updateSession",
+  "historyWindow",
+  "timeline",
+  "restartFrom",
+  "detach",
 ] as const satisfies ReadonlyArray<keyof ActorApi>;
 
 function bindActor(api: EngineApi, actor: Actor): ActorApi {
@@ -393,24 +456,6 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     return handle;
   }
 
-  /**
-   * Reads a JSON file another writer may be rewriting (the run index at each run commit): a torn
-   * read is tried again.
-   */
-  const readJson = async <T>(path: string): Promise<T | undefined> => {
-    for (let attempt = 0; ; attempt++) {
-      if (!(await files.exists(path))) return undefined;
-      let text = "";
-      for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
-      try {
-        return JSON.parse(text + decoder.decode()) as T;
-      } catch (error) {
-        if (attempt >= 20) throw error;
-        await new Promise((resolve) => setTimeout(resolve, 5));
-      }
-    }
-  };
-
   /** The pinned closure of a root hash: it and every hash its bundles' `spawns` reach. */
   async function closureOf(root: string): Promise<Set<string>> {
     const seen = new Set<string>();
@@ -446,6 +491,9 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     ...(entry.endedAt !== undefined && !handle ? { endedAt: entry.endedAt } : {}),
     stamp: entry.stamp,
     live: !!handle,
+    ...(entry.alternativeOf
+      ? { alternativeOf: { run: entry.alternativeOf.run, stamp: entry.alternativeOf.stamp } }
+      : {}),
   });
 
   /** A run as known now: the run index, or the live handle before its first commit. */
@@ -453,7 +501,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     // Ids name folders: one that could leave its folder never reaches the store.
     if (!isRunId(run)) throw new RangeError(`${JSON.stringify(run)} is not a run id`);
     const handle = engine.handle(run);
-    const entry = await readJson<RunIndexEntry>(`${RUN_INDEX}/${run}.json`);
+    const entry = await readIndexEntry(files, run);
     if (entry) return fromIndex(entry, handle);
     if (handle) {
       const root = handle.snapshot().find((s) => s.instance === "root");
@@ -483,6 +531,55 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     for await (const entry of files.list(folder))
       if (entry.kind === "directory") out.push(entry.name);
     return out;
+  }
+
+  /** The entries of `instances`, after `since`, ordered by stamp across them. */
+  async function mergedEntries(run: string, instances: string[], since?: string) {
+    const entries: HistoryEntry[] = [];
+    for (const instance of instances) {
+      for await (const entry of history.entries(run, instance, since)) entries.push(entry);
+    }
+    return entries.sort((a, b) => (a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : 0));
+  }
+
+  /** A session's run's entries, of the instances in its focus. */
+  async function focusedEntries(session: { run: string; focus?: string }) {
+    const { run, focus } = session;
+    const all = await instancesOf(run);
+    if (focus === undefined) return mergedEntries(run, all);
+    if (!focus.startsWith("process:"))
+      return mergedEntries(run, all.includes(focus) ? [focus] : []);
+    const name = focus.slice("process:".length);
+    const entries = await mergedEntries(run, all);
+    const of = new Set(
+      entries.filter((e) => e.type === "start" && e.process === name).map((e) => e.instance),
+    );
+    return entries.filter((e) => of.has(e.instance));
+  }
+
+  /**
+   * The binding of an alternative with recorded agents: every agent state of the run's pinned
+   * closure on the host's `recorded` adapter (by process name, which outranks a chart's own
+   * adapter), and the default for any process the library cannot name.
+   */
+  async function recordedBinding(run: string): Promise<AgentBinding> {
+    const processes: Record<string, string> = {};
+    for (const hash of (await history.record(run))?.pinned ?? []) {
+      const name = await library?.nameOf(hash);
+      if (name) processes[name] = "recorded";
+    }
+    return { default: "recorded", ...(Object.keys(processes).length ? { processes } : {}) };
+  }
+
+  /** Alternatives being made, by id: a second restart with the same id is refused. */
+  const restarting = new Set<string>();
+
+  const sessions = new DebugSessions(sessionReader(engine, history));
+  /** The actor's session, once `run.debug` on its run is checked again. */
+  async function sessionOf(actor: Actor, id: string) {
+    const session = sessions.get(actor, id);
+    await onRun(actor, "run.debug", session.run);
+    return session;
   }
 
   const api: EngineApi = {
@@ -556,11 +653,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       await onRun(actor, "run.read", run);
       if (query.instance !== undefined) checkInstance(query.instance);
       const instances = query.instance ? [query.instance] : await instancesOf(run);
-      const entries: HistoryEntry[] = [];
-      for (const instance of instances) {
-        for await (const entry of history.entries(run, instance, query.since)) entries.push(entry);
-      }
-      entries.sort((a, b) => (a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : 0));
+      const entries = await mergedEntries(run, instances, query.since);
       const limit = query.limit ?? Number.POSITIVE_INFINITY;
       if (entries.length <= limit) return { entries };
       const page = entries.slice(0, limit);
@@ -660,6 +753,66 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     async edit(actor, run, { instance = "root", ...changes }) {
       const handle = await onLive(actor, "run.change", run);
       await handle.control.edit(instance, changes, { actor });
+    },
+    async attach(actor, run, changes) {
+      await onRun(actor, "run.debug", run);
+      return sessions.view(await sessions.attach(actor, run, changes));
+    },
+    async session(actor, id) {
+      return sessions.view(await sessionOf(actor, id));
+    },
+    async updateSession(actor, id, changes) {
+      await sessionOf(actor, id);
+      return sessions.view(await sessions.update(actor, id, changes));
+    },
+    async historyWindow(actor, id) {
+      const session = await sessionOf(actor, id);
+      return windowOf(await focusedEntries(session), session.window);
+    },
+    async timeline(actor, id) {
+      const session = await sessionOf(actor, id);
+      const entries = await focusedEntries(session);
+      return timelineOf(entries, windowOf(entries, session.window));
+    },
+    async restartFrom(actor, run, { at, runId, agents = "recorded", paused }) {
+      if (!isStamp(at)) throw new RangeError(`${JSON.stringify(at)} is not a stamp`);
+      const info = await onRun(actor, "run.restore", run);
+      if (paused) await demand(actor, "run.control", { run, process: info.process });
+      const alt = runId ?? crypto.randomUUID();
+      if (!isRunId(alt)) throw new RunIdError(alt, "is not a valid run id");
+      // Claimed before anything is awaited: a second restart with the id is refused at once.
+      if (restarting.has(alt)) throw new RunIdError(alt, "is taken by an existing run");
+      restarting.add(alt);
+      try {
+        if (engine.handle(alt) || (await files.exists(runFolder(alt)))) {
+          throw new RunIdError(alt, "is taken by an existing run");
+        }
+        // A point inside a step's work restarts from the step: resumed, the visit runs again.
+        const steps = (await mergedEntries(run, await instancesOf(run))).filter(
+          (e) => e.type === "step" && e.stamp <= at,
+        );
+        const step = steps[steps.length - 1];
+        if (!step) throw new RangeError(`run ${run} has no step at or before ${at}`);
+        const binding = agents === "recorded" ? await recordedBinding(run) : undefined;
+        const prepare = () =>
+          history.alternative({
+            run,
+            at: step.stamp,
+            alt,
+            owner: actor,
+            ...(binding ? { agents: binding } : {}),
+          });
+        const handle = options.resume
+          ? await options.resume(actor, alt, { paused: paused === true, prepare })
+          : await prepare().then(() => history.resume(alt, { paused: paused === true }));
+        if (paused && engine.handle(alt)) controlOf(handle);
+      } finally {
+        restarting.delete(alt);
+      }
+      return infoOf(alt);
+    },
+    async detach(actor, id) {
+      sessions.detach(actor, id);
     },
     async setBreakpoints(actor, run, breakpoints) {
       return controlOf(await onLive(actor, "run.control", run)).setBreakpoints(breakpoints);

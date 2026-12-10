@@ -6,6 +6,7 @@ import {
   type AccessPolicy,
   type Act,
   type Actor,
+  type AgentStates,
   type AuditRecord,
   createEngine,
   type Engine,
@@ -51,6 +52,7 @@ export async function apiSetup(
   host: ScenarioHost,
   files: Record<string, string>,
   policy: AccessPolicy = grantsPolicy({ alice: ["*"] }),
+  options: { agents?: (history: History) => AgentStates } = {},
 ): Promise<ApiSetup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
   check(built.valid, `the library must build: ${json(built.issues)}`);
@@ -71,6 +73,7 @@ export async function apiSetup(
       accepted: (record) => void audit.accepted.push(record),
     },
     extensions: [history.extension],
+    ...(options.agents ? { agents: options.agents(history) } : {}),
   });
   const api = createEngineApi({ engine, history, library });
   return { api, engine, history, bundles: built.bundles, clock, audit };

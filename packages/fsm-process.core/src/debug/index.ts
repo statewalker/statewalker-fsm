@@ -3,5 +3,9 @@
 
 export * from "./breakpoints.ts";
 export * from "./cel.ts";
+export * from "./debug-views.ts";
 export * from "./engine-api.ts";
+export * from "./recorded-calls.ts";
 export * from "./run-control.ts";
+export * from "./sessions.ts";
+export * from "./timeline.ts";

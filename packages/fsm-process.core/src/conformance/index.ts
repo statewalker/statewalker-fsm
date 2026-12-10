@@ -10,6 +10,7 @@ import {
   type ProcessBundle,
 } from "../definitions/index.ts";
 import { agentScenarios } from "./agent-scenarios.ts";
+import { alternativeScenarios } from "./alternative-scenarios.ts";
 import { apiScenarios } from "./api-scenarios.ts";
 import { breakpointScenarios } from "./breakpoint-scenarios.ts";
 import { changeScenarios } from "./change-scenarios.ts";
@@ -19,6 +20,7 @@ import { explorerScenarios } from "./explorer-scenarios.ts";
 import { filesScenarios } from "./files-scenarios.ts";
 import { historyScenarios } from "./history-scenarios.ts";
 import { hitlScenarios } from "./hitl-scenarios.ts";
+import { sessionScenarios } from "./session-scenarios.ts";
 import { spawnScenarios } from "./spawn-scenarios.ts";
 import { timerScenarios } from "./timer-scenarios.ts";
 import { check, json, oneLeafProcess } from "./util.ts";
@@ -94,5 +96,7 @@ export const scenarios: Scenario[] = [
   ...controlScenarios,
   ...breakpointScenarios,
   ...changeScenarios,
+  ...sessionScenarios,
+  ...alternativeScenarios,
   ...explorerScenarios,
 ];

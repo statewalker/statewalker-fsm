@@ -35,6 +35,37 @@ const CHUNK = /\.jsonl$/;
 export const logFolder = (run: string, instance: string) =>
   `${runFolder(run)}/${instancePath(instance)}/log`;
 
+/** Whether a path relative to a run folder is in an instance's log. */
+export const isLogPath = (path: string) => /^instances\/[^/]+\/log\//.test(path);
+
+/** The log chunk path of an instance, relative to its run folder. */
+export const chunkPath = (instance: string, name: string) =>
+  `${instancePath(instance)}/log/${name}`;
+
+/** The stamp of a chunk's first entry, from its name. */
+export const chunkStart = (name: string) => name.replace(CHUNK, "");
+
+/** One log line as its entry. */
+const parseLine = (line: string) => JSON.parse(line) as HistoryEntry;
+
+/**
+ * A chunk cut after `stamp`: its bytes as they are when every entry is at or before it, its
+ * entries up to it otherwise; undefined when none is. A torn last line is left out.
+ */
+export function cutChunk(bytes: Uint8Array, stamp: string): Uint8Array | undefined {
+  const text = decoder.decode(bytes);
+  const complete = text.slice(0, text.lastIndexOf("\n") + 1);
+  const lines = complete.split("\n").filter(Boolean);
+  const kept = lines.filter((line) => parseLine(line).stamp <= stamp);
+  if (!kept.length) return undefined;
+  if (kept.length === lines.length && complete.length === text.length) return bytes;
+  return encoder.encode(`${kept.join("\n")}\n`);
+}
+
+/** The names of an instance's log chunks, in order. */
+export const listChunks = (store: RunStore, run: string, instance: string) =>
+  chunkNames(store, logFolder(run, instance));
+
 /** Wakes readers following an instance whenever its writer appends. */
 class Notifier {
   private readonly versions = new Map<string, number>();
@@ -77,6 +108,7 @@ async function readText(store: RunStore, path: string): Promise<string> {
 /** The chunk names of an instance's log, in stamp order. */
 async function chunkNames(store: RunStore, folder: string): Promise<string[]> {
   const names: string[] = [];
+  if (!(await store.files.exists(folder))) return names;
   for await (const entry of store.files.list(folder)) {
     if (entry.kind === "file" && CHUNK.test(entry.name)) names.push(entry.name);
   }
@@ -168,7 +200,7 @@ export class HistoryLog {
         const complete = text.slice(0, text.lastIndexOf("\n") + 1);
         for (const line of complete.split("\n")) {
           if (!line) continue;
-          const entry = JSON.parse(line) as HistoryEntry;
+          const entry = parseLine(line);
           // An instance that has ended writes nothing more, even when its end entry is skipped.
           if (entry.type === "end") ended = true;
           if (last !== undefined && entry.stamp <= last) continue;
