@@ -3,6 +3,16 @@ import { indexStates, normalizeChart, toValidatorConfig } from "./chart.ts";
 import { manifestProblems } from "./manifest.ts";
 import { normalizeAsks, type StateSurfaces, surfaceProblems } from "./requests.ts";
 import { checkSchema } from "./schema.ts";
+import {
+  folderOf,
+  isDefinitionFile,
+  isInCodeFolder,
+  promptFile,
+  promptOf,
+  SOURCE_FILES,
+  sourcePath,
+  surfaceStateOf,
+} from "./source-layout.ts";
 import { exportNames, proposedEvents, scanImports, spawnedNames } from "./sources.ts";
 import { timerProblems } from "./timers.ts";
 import type {
@@ -15,17 +25,10 @@ import type {
   Severity,
 } from "./types.ts";
 
-/** Folders of a process whose files are its definition; anything else (examples/, README.md) is not. */
-const DEFINITION_FOLDERS = ["triggers/", "handlers/", "scripted/", "lib/", "prompts/", "surfaces/"];
-const DEFINITION_FILES = ["process.json", "process.fsm.json"];
-const CODE_FOLDERS = ["triggers/", "handlers/", "scripted/", "lib/"];
 const CODE_FILE = /\.(ts|js|mjs)$/;
 
 /** The package whose types process code may import (`import type` only). */
 export const CONTRACT_PACKAGE = "@statewalker/fsm-process.core";
-
-const isDefinitionFile = (path: string) =>
-  DEFINITION_FILES.includes(path) || DEFINITION_FOLDERS.some((f) => path.startsWith(f));
 
 /** Resolves `specifier` against the folder of `from`; undefined when it leaves the root. */
 function resolvePath(from: string, specifier: string): string | undefined {
@@ -85,30 +88,36 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
 
     // F1: the manifest.
     let manifest: ProcessManifest | undefined;
-    if (folderFiles["process.json"] === undefined) {
-      add("F1", name, [name], "process.json is missing");
+    const manifestPath = sourcePath(name, SOURCE_FILES.manifest);
+    if (folderFiles[SOURCE_FILES.manifest] === undefined) {
+      add("F1", name, [name], `${SOURCE_FILES.manifest} is missing`);
     } else {
       try {
-        const value = JSON.parse(folderFiles["process.json"]);
+        const value = JSON.parse(folderFiles[SOURCE_FILES.manifest]);
         const problems = manifestProblems(value, name);
-        for (const p of problems) add("F1", name, [`${name}/process.json`], p);
+        for (const p of problems) add("F1", name, [manifestPath], p);
         if (!problems.length) manifest = value as ProcessManifest;
       } catch (e) {
-        add("F1", name, [`${name}/process.json`], `does not parse: ${(e as Error).message}`);
+        add("F1", name, [manifestPath], `does not parse: ${(e as Error).message}`);
       }
     }
 
     // F2: the chart.
     let chart: ProcessState | undefined;
-    if (folderFiles["process.fsm.json"] === undefined) {
-      add("F2", name, [name], "process.fsm.json is missing");
+    if (folderFiles[SOURCE_FILES.chart] === undefined) {
+      add("F2", name, [name], `${SOURCE_FILES.chart} is missing`);
     } else {
       try {
-        const normalized = normalizeChart(JSON.parse(folderFiles["process.fsm.json"]));
+        const normalized = normalizeChart(JSON.parse(folderFiles[SOURCE_FILES.chart]));
         for (const p of normalized.problems) add("F2", name, p.path, p.message);
         if (!normalized.problems.length) chart = normalized.chart;
       } catch (e) {
-        add("F2", name, [`${name}/process.fsm.json`], `does not parse: ${(e as Error).message}`);
+        add(
+          "F2",
+          name,
+          [sourcePath(name, SOURCE_FILES.chart)],
+          `does not parse: ${(e as Error).message}`,
+        );
       }
     }
 
@@ -118,20 +127,19 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
     }
     const sources: Record<string, string> = {};
     for (const [path, text] of Object.entries(definitionFiles)) {
-      if (CODE_FOLDERS.some((f) => path.startsWith(f)) && CODE_FILE.test(path))
-        sources[path] = text;
+      if (isInCodeFolder(path) && CODE_FILE.test(path)) sources[path] = text;
     }
     const prompts: Record<string, string> = {};
     for (const [path, text] of Object.entries(definitionFiles)) {
-      const m = /^prompts\/([^/]+)\.md$/.exec(path);
-      if (m) prompts[m[1]] = text;
+      const prompt = promptOf(path);
+      if (prompt !== undefined) prompts[prompt] = text;
     }
 
     // P6, P7: imports of process code.
     const codeSpawns = new Set<string>();
     for (const [path, text] of Object.entries(sources)) {
       for (const ref of scanImports(text)) {
-        const where = [`${name}/${path}:${ref.line}`];
+        const where = [`${sourcePath(name, path)}:${ref.line}`];
         const s = ref.specifier;
         if (s.startsWith("node:")) {
           add("P7", name, where, `imports ${s}: process code runs on every runtime`);
@@ -183,35 +191,41 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
     const handled = new Set<string>(Object.keys(prompts).filter((k) => !k.startsWith("_")));
     const triggerEvents = new Map<string, Set<string>>();
     for (const [path, text] of Object.entries(sources)) {
-      if (path.startsWith("lib/")) continue;
-      if (path.startsWith("handlers/") && path.split("/").length < 3) {
-        add("P3", name, [`${name}/${path}`], "handlers live in handlers/<layer>/");
+      const folder = folderOf(path);
+      if (folder === "lib") continue;
+      if (folder === "handlers" && path.split("/").length < 3) {
+        add("P3", name, [sourcePath(name, path)], "handlers live in handlers/<layer>/");
         continue;
       }
       for (const exported of exportNames(text)) {
         if (!stateKeys.has(exported)) {
-          add("P3", name, [`${name}/${path}`], `exports "${exported}", which names no state`);
+          add("P3", name, [sourcePath(name, path)], `exports "${exported}", which names no state`);
           continue;
         }
-        if (path.startsWith("triggers/")) {
+        if (folder === "triggers") {
           const other = triggers.get(exported);
           if (other) {
             add(
               "P3",
               name,
-              [`${name}/${path}`],
+              [sourcePath(name, path)],
               `a second trigger for "${exported}" (first in ${other})`,
             );
           } else triggers.set(exported, path);
-        } else if (path.startsWith("handlers/")) handled.add(exported);
+        } else if (folder === "handlers") handled.add(exported);
       }
-      if (path.startsWith("triggers/")) {
+      if (folder === "triggers") {
         for (const [fn, events] of proposedEvents(text)) triggerEvents.set(fn, events);
       }
     }
     for (const prompt of Object.keys(prompts)) {
       if (!prompt.startsWith("_") && !stateKeys.has(prompt)) {
-        add("P3", name, [`${name}/prompts/${prompt}.md`], `prompt "${prompt}" names no state`);
+        add(
+          "P3",
+          name,
+          [sourcePath(name, promptFile(prompt))],
+          `prompt "${prompt}" names no state`,
+        );
       }
     }
 
@@ -276,11 +290,11 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
     const surfaces: Record<string, StateSurfaces> = {};
     const configs = new Map([chart, ...nodes.map((n) => n.config)].map((c) => [c.key, c]));
     for (const [path, text] of Object.entries(definitionFiles)) {
-      if (!path.startsWith("surfaces/")) continue;
-      const where = [`${name}/${path}`];
-      const m = /^surfaces\/([^/]+)\.json$/.exec(path);
-      const config = m ? configs.get(m[1]) : undefined;
-      if (!m || !config) {
+      if (folderOf(path) !== "surfaces") continue;
+      const where = [sourcePath(name, path)];
+      const state = surfaceStateOf(path);
+      const config = state !== undefined ? configs.get(state) : undefined;
+      if (!config) {
         add("H2", name, where, "a surface file is surfaces/<State>.json, named after a state");
         continue;
       }
@@ -293,7 +307,7 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
       }
       const problems = surfaceProblems(content, config.asks);
       for (const p of problems) add("H2", name, where, p);
-      if (!problems.length) surfaces[m[1]] = content as StateSurfaces;
+      if (!problems.length) surfaces[state as string] = content as StateSurfaces;
     }
     chartSpawns.set(name, spawns);
 
