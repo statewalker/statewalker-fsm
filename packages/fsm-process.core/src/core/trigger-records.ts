@@ -5,7 +5,8 @@
 //   { "state": "Outer", "visit": 1, "enteredAt": 1767225600000, "delivered": ["Outer/after/10m"] }
 //
 // `enteredAt` is the visit's entry time (its clock observations, `after` and `timeout`, are
-// recomputed from it); `armed` is set once the leaf's trigger is armed (its handlers finished);
+// recomputed from it); `armed` is set when the leaf's trigger is armed, at the leaf's entry (it
+// is first evaluated once the visit's handlers finished);
 // `seen` is a subscription's cursor, which belongs to the visit (decision 18 of #687); `delivered`
 // names the visit's own timers whose firing committed while it stayed active (a composite's), so
 // none fires a second time, after a reload too. Wake-up times, dependencies and timers are never
