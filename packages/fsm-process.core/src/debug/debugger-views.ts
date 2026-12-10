@@ -20,7 +20,7 @@ import {
 import type { Actor, InstanceSnapshot } from "../core/index.ts";
 import { isStamp } from "../history/index.ts";
 import { compileCel } from "./cel.ts";
-import { cursorBack, cursorForward, type PageReader } from "./cursor-commands.ts";
+import { cursorBack, cursorForward, lastEntry, type PageReader } from "./cursor-commands.ts";
 import {
   DEBUGGER_ACTIONS as A,
   type BreakpointsInput,
@@ -125,6 +125,8 @@ const instanceOf = (s: InstanceSnapshot): DebuggerInstance => ({
 /** What the connections of one Debug session share beside the session itself. */
 type Shared = {
   connections: Set<Connection>;
+  /** Whether these views attached the session (then they detach it with its last connection). */
+  attached: boolean;
   /** The groups the run tree expands, with the member each page starts after. */
   expanded: Map<string, string | undefined>;
   results: ConsoleResult[];
@@ -274,7 +276,8 @@ class Connection {
     this.handle<RestartInput>("toolbar", T.restart, async ({ runId }) => {
       const run = this.needRun();
       const view = await this.api.session(this.actor, this.session as string);
-      const at = view.cursor ?? view.stamp;
+      // At the live edge: the run's last entry.
+      const at = view.cursor ?? view.stamp ?? (await lastEntry(this.reader()));
       if (!at) throw new Error("the run has no history yet");
       await this.api.restartFrom(this.actor, run, {
         at,
@@ -516,6 +519,7 @@ export function createDebuggerViews(
   const sessions = new Map<string, Shared>();
   const newShared = (): Shared => ({
     connections: new Set(),
+    attached: false,
     expanded: new Map(),
     results: [],
     started: null,
@@ -526,13 +530,23 @@ export function createDebuggerViews(
       let session: string | undefined;
       let shared: Shared;
       if ("run" in target) {
+        let attached = false;
         if (target.session !== undefined) {
-          // Joining: the session must be this actor's (the engine API refuses another's).
-          session = (await api.session(actor, target.session)).id;
+          // Joining: the session must be this actor's (the engine API refuses another's), on
+          // the run the target names.
+          const view = await api.session(actor, target.session);
+          if (view.run !== target.run) {
+            throw new RangeError(
+              `debug session ${view.id} is on run ${view.run}, not ${target.run}`,
+            );
+          }
+          session = view.id;
         } else {
           session = (await api.attach(actor, target.run)).id;
+          attached = true;
         }
         shared = sessions.get(session) ?? newShared();
+        shared.attached ||= attached;
         sessions.set(session, shared);
       } else {
         await api.definition(actor, target.process);
@@ -567,7 +581,8 @@ export function createDebuggerViews(
         shared.connections.delete(connection);
         if (session !== undefined && !shared.connections.size) {
           sessions.delete(session);
-          void api.detach(actor, session).catch(() => {});
+          // A session attached elsewhere (another views, the debug profile) stays theirs.
+          if (shared.attached) void api.detach(actor, session).catch(() => {});
         }
       };
     },

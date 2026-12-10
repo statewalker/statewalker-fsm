@@ -4,6 +4,8 @@
 // state; a double click moves the cursor to the step that entered it. SVG, sized by its tracks.
 import {
   DEBUGGER_ACTIONS,
+  isStamp,
+  stampTime,
   type TimelineGroup,
   type TimelineVisit,
 } from "@statewalker/fsm-process.core";
@@ -19,14 +21,6 @@ const WIDTH = 900;
 type Track =
   | { kind: "instance"; instance: string; visits: TimelineVisit[]; depth: number }
   | { kind: "group"; group: TimelineGroup };
-
-/** Milliseconds since the epoch of a stamp (`YYYYMMDDTHHMMSSmmmZ-…`). */
-function stampMs(stamp: string | undefined): number | undefined {
-  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})Z/.exec(stamp ?? "");
-  if (!m) return undefined;
-  const [, y, mo, d, h, mi, s, ms] = m.map(Number);
-  return Date.UTC(y, mo - 1, d, h, mi, s, ms);
-}
 
 export function FlameChart(p: ComponentProps) {
   const { context, timeline } = usePanelModel(p, "timeline");
@@ -63,7 +57,7 @@ export function FlameChart(p: ComponentProps) {
   const x = (t: number) => LABEL + ((t - t0) / (t1 - t0)) * (WIDTH - LABEL - 10);
   const heights = tracks.map((t) => (t.kind === "instance" ? t.depth : 1) * BAR + GAP);
   const height = heights.reduce((a, b) => a + b, 0) + 20;
-  const cursor = stampMs(context.cursor);
+  const cursor = isStamp(context.cursor) ? stampTime(context.cursor) : undefined;
   const picked = context.picked;
   let y = 0;
   return (

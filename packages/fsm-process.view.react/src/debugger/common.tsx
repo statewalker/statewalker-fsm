@@ -7,6 +7,8 @@ import {
   type DebuggerModels,
   type DebuggerPanel,
   type DebuggerTarget,
+  isStamp,
+  stampTime,
 } from "@statewalker/fsm-process.core";
 import type { ComponentProps } from "@statewalker/shared-views-react";
 import { createContext, useEffect, useState } from "react";
@@ -75,10 +77,10 @@ export const listOf = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : 
 export const text = (v: unknown) =>
   v === undefined || v === null ? "" : typeof v === "string" ? v : JSON.stringify(v);
 
-/** A stamp's time of day (stamps start with `YYYYMMDDTHHMMSSmmmZ`). */
-export function stampTime(stamp: string | undefined): string {
-  const m = /^\d{8}T(\d{2})(\d{2})(\d{2})(\d{3})Z/.exec(stamp ?? "");
-  return m ? `${m[1]}:${m[2]}:${m[3]}.${m[4]}` : "";
+/** A stamp's time of day (UTC, to the millisecond), from core's stamp format. */
+export function stampClock(stamp: string | undefined): string {
+  if (!isStamp(stamp)) return "";
+  return new Date(stampTime(stamp)).toISOString().slice(11, 23);
 }
 
 /** Whether the run's Run control may be driven from this panel (a live run). */
