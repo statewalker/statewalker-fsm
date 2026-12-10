@@ -15,7 +15,7 @@ let workerd: Workerd;
 beforeAll(async () => {
   workerd = await startWorkerd();
   const built = await buildLibrary(
-    { ...expenseLibrary(), ...timerLibrary(), ...draftLibrary() },
+    { ...expenseLibrary(), ...timerLibrary(), ...draftLibrary(), ...bossLibrary() },
     {
       bundler: nodeBundler(),
     },
@@ -62,7 +62,7 @@ function draftLibrary(): Record<string, string> {
   };
 }
 
-/** Nap: its one leaf waits 300 ms (an `after` timer), then the run ends. */
+/** Nap: its one leaf waits 2 s (an `after` timer), then the run ends. */
 function timerLibrary(): Record<string, string> {
   return {
     "Nap/process.json": file({ name: "Nap", version: 1, description: "Wait a moment." }),
@@ -79,13 +79,13 @@ function timerLibrary(): Record<string, string> {
           key: "Wait",
           description: "Wait.",
           outcome: "Waited.",
-          after: { "300ms": "done" },
+          after: { "2s": "done" },
           events: { done: "The time is up." },
         },
       ],
     }),
     "Nap/triggers/wait.ts": "export const Wait = { watch: [], observe: () => undefined };\n",
-    // Doze: shows a note while it waits 1.5 s.
+    // Doze: shows a note while it waits 2 s.
     "Doze/process.json": file({ name: "Doze", version: 1, description: "Wait, showing a note." }),
     "Doze/process.fsm.json": file({
       key: "Doze",
@@ -100,7 +100,7 @@ function timerLibrary(): Record<string, string> {
           key: "Wait",
           description: "Wait.",
           outcome: "Waited.",
-          after: { "1500ms": "done" },
+          after: { "2s": "done" },
           // Its handler only shows a note: no output it must change.
           outputs: { variables: [{ name: "note", required: false }] },
           events: { done: "The time is up." },
@@ -110,6 +110,62 @@ function timerLibrary(): Record<string, string> {
     "Doze/handlers/main/wait.ts":
       'export function Wait(ctx: any) {\n  ctx.show("note", "Waiting.");\n}\n',
     "Doze/triggers/wait.ts": "export const Wait = { watch: [], observe: () => undefined };\n",
+  };
+}
+
+/** Boss: spawns a Kid, which waits 2 s, and ends once the Kid has ended. */
+function bossLibrary(): Record<string, string> {
+  return {
+    "Boss/process.json": file({ name: "Boss", version: 1, description: "Wait for a kid." }),
+    "Boss/process.fsm.json": file({
+      key: "Boss",
+      description: "Wait for a kid.",
+      outcome: "The kid ended.",
+      transitions: [
+        ["", "*", "Watch"],
+        ["Watch", "joined", ""],
+      ],
+      states: [
+        {
+          key: "Watch",
+          description: "Spawn the kid and wait for it.",
+          outcome: "The kid ended.",
+          spawns: ["Kid"],
+          outputs: { variables: [{ name: "joined", required: false }] },
+          events: { joined: "The kid ended." },
+        },
+      ],
+    }),
+    "Boss/handlers/main/watch.ts":
+      'export function Watch(ctx: any) {\n  ctx.spawn("kid", { process: "Kid" });\n}\n',
+    "Boss/triggers/watch.ts": [
+      `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+      `export const Watch = observe({ watch: ["job:kid"] }, (d) => {`,
+      `  const job = d.get("job:kid") as any;`,
+      `  return job?.status === "done" ? "joined" : undefined;`,
+      `});`,
+      ``,
+    ].join("\n"),
+    "Kid/process.json": file({ name: "Kid", version: 1, description: "Wait a moment." }),
+    "Kid/process.fsm.json": file({
+      key: "Kid",
+      description: "Wait a moment.",
+      outcome: "Waited.",
+      transitions: [
+        ["", "*", "Rest"],
+        ["Rest", "done", ""],
+      ],
+      states: [
+        {
+          key: "Rest",
+          description: "Rest.",
+          outcome: "Rested.",
+          after: { "2s": "done" },
+          events: { done: "The time is up." },
+        },
+      ],
+    }),
+    "Kid/triggers/rest.ts": "export const Rest = { watch: [], observe: () => undefined };\n",
   };
 }
 
@@ -156,8 +212,43 @@ const listed = (status?: string) =>
   workerd.call<IndexEntry[]>("/directory/runs", status ? { status } : {});
 const statusOf = async (run: string) => (await listed()).find((e) => e.run === run)?.status;
 
-async function connect(run: string): Promise<Connection> {
-  return connectChannels(await webSocketTo(workerd, `/runs/${run}/connect`));
+async function connect(run: string, w: Workerd = workerd): Promise<Connection> {
+  return connectChannels(await webSocketTo(w, `/runs/${run}/connect`));
+}
+
+/**
+ * How long an eviction of an idle object may take (ms). An object something holds (a call or a
+ * stub into its loaded worker) is evicted only once that ends: the run's end, or never.
+ */
+const EVICTS_WITHIN = 1_000;
+
+/**
+ * Evicts a run's object while the run waits (statewalker-root#697): the eviction returns at once,
+ * and the run, still running, did not end to let its object go.
+ */
+async function evictMidWait(run: string, w: Workerd = workerd) {
+  const began = Date.now();
+  await w.evict("RUN", run);
+  expect(Date.now() - began).toBeLessThan(EVICTS_WITHIN);
+  const index = await w.call<IndexEntry[]>("/directory/runs", {});
+  expect(index.find((e) => e.run === run)?.status).toBe("running");
+}
+
+/** Answers a run's open form `id` over A2UI, retrying a write refused as stale. */
+async function answerForm(connection: Connection, run: string, id: string, value: unknown) {
+  const client = new ClientStub("tester");
+  client.connect(await connection.open(`a2ui:${run}`));
+  expect(await until(() => client.surfaceIds().some((s) => s.endsWith(`/${id}`)), 10_000)).toBe(
+    true,
+  );
+  const surface = client.surfaceIds().find((s) => s.endsWith(`/${id}`)) as string;
+  let outcome = await client.write(surface, "/answer", { action: "accept", value });
+  for (let i = 0; i < 5 && !outcome.accepted && outcome.refusal === "stale"; i++) {
+    const seen = client.version(surface);
+    await until(() => client.version(surface) !== seen);
+    outcome = await client.write(surface, "/answer", { action: "accept", value });
+  }
+  expect(JSON.stringify(outcome)).toContain('"accepted":true');
 }
 
 describe("run object in workerd", () => {
@@ -265,7 +356,7 @@ describe("run object in workerd", () => {
     expect(await until(() => client.surfaceIds().some((id) => id.endsWith("/note")))).toBe(true);
 
     // Idle (only a timer pending), the object is evicted; the socket stays open.
-    await workerd.evict("RUN", "z1");
+    await evictMidWait("z1");
 
     // A message wakes it: the connection is taken over (a channel opened after the wake works).
     const api = await connection.open("api");
@@ -276,7 +367,7 @@ describe("run object in workerd", () => {
     expect(replies).toEqual([{ echo: "after", actor: "me" }]);
 
     // Evicted again, the alarm wakes it: the state exits, and its surface leaves the client.
-    await workerd.evict("RUN", "z1");
+    await evictMidWait("z1");
     expect(await until(async () => (await statusOf("z1")) === "completed", 10_000)).toBe(true);
     expect(await until(() => !client.surfaceIds().some((id) => id.endsWith("/note")))).toBe(true);
     await connection.close();
@@ -295,7 +386,7 @@ describe("run object in workerd", () => {
     expect(await until(async () => workerd.slow.calls === 1)).toBe(true);
     // Nothing of the run's object waits for the job: it is evicted, and created again by the
     // next request, which finds the run still waiting for its job.
-    await workerd.evict("RUN", "j1");
+    await evictMidWait("j1");
     expect((await workerd.call<{ status: string }>("/runs/j1/status")).status).toBe("running");
     workerd.slow.release("the draft");
     expect(await until(async () => (await statusOf("j1")) === "completed", 10_000)).toBe(true);
@@ -304,8 +395,29 @@ describe("run object in workerd", () => {
 
   it("a timer wakes an evicted run through the object's alarm", async () => {
     await workerd.call("/runs/t1/start", { process: "Nap" });
-    await workerd.evict("RUN", "t1");
+    await evictMidWait("t1");
     expect(await until(async () => (await statusOf("t1")) === "completed", 10_000)).toBe(true);
+  });
+
+  it("a run waiting for a person is evicted, and goes on with the answer", async () => {
+    await workerd.call("/runs/f1/start", { process: "Expense" });
+    const connection = await connect("f1");
+    const client = new ClientStub("tester");
+    client.connect(await connection.open("a2ui:f1"));
+    expect(await until(() => client.surfaceIds().some((id) => id.endsWith("/details")))).toBe(true);
+    await evictMidWait("f1");
+    await answerForm(connection, "f1", "details", { title: "Taxi", amount: 12 });
+    await evictMidWait("f1");
+    await answerForm(connection, "f1", "ok", { decision: "approve" });
+    expect(await until(async () => (await statusOf("f1")) === "completed", 10_000)).toBe(true);
+    await connection.close();
+  });
+
+  it("a run waiting for a child is evicted, and ends once the child has", async () => {
+    await workerd.call("/runs/b1/start", { process: "Boss" });
+    expect(await until(async () => (await statusOf("b1")) === "running")).toBe(true);
+    await evictMidWait("b1");
+    expect(await until(async () => (await statusOf("b1")) === "completed", 10_000)).toBe(true);
   });
 });
 
@@ -335,6 +447,55 @@ describe("run object across a workerd restart", () => {
           10_000,
         );
       expect(await ended()).toBe(true);
+    } finally {
+      await second?.dispose();
+      await rm(persist, { recursive: true, force: true });
+    }
+  });
+
+  it("runs waiting on a form, a job, a timer and a child survive a real restart and complete", async () => {
+    const persist = await mkdtemp(join(tmpdir(), "fsm-process-workerd-"));
+    const built = await buildLibrary(
+      { ...expenseLibrary(), ...timerLibrary(), ...draftLibrary(), ...bossLibrary() },
+      { bundler: nodeBundler() },
+    );
+    expect(built.issues).toEqual([]);
+    const first = await startWorkerd({ persist });
+    let second: Workerd | undefined;
+    try {
+      await first.call("/directory/publish", { bundles: built.bundles });
+      for (const [run, process] of [
+        ["rf", "Expense"],
+        ["rj", "Draft"],
+        ["rt", "Nap"],
+        ["rc", "Boss"],
+      ]) {
+        await first.call(`/runs/${run}/start`, { process });
+      }
+      expect(await until(async () => first.slow.calls === 1)).toBe(true);
+      // Each object lets go at once: nothing holds it while its run waits.
+      for (const run of ["rf", "rj", "rt", "rc"]) await evictMidWait(run, first);
+      await first.dispose();
+
+      second = await startWorkerd({ persist });
+      const w = second;
+      const status = async (run: string) =>
+        (await w.call<{ status: string }>(`/runs/${run}/status`)).status;
+      const completed = (run: string) =>
+        until(async () => (await status(run)) === "completed", 15_000);
+      // The timer and the child's timer fire from the objects' alarms after the restart.
+      expect(await completed("rt")).toBe(true);
+      expect(await completed("rc")).toBe(true);
+      // The form is answered after the restart.
+      const connection = await connect("rf", w);
+      await answerForm(connection, "rf", "details", { title: "Taxi", amount: 12 });
+      await answerForm(connection, "rf", "ok", { decision: "approve" });
+      expect(await completed("rf")).toBe(true);
+      await connection.close();
+      // The job's runner runs it again after the restart; its outcome ends the run.
+      expect(await until(async () => w.slow.calls === 1, 10_000)).toBe(true);
+      w.slow.release("the draft");
+      expect(await completed("rj")).toBe(true);
     } finally {
       await second?.dispose();
       await rm(persist, { recursive: true, force: true });
