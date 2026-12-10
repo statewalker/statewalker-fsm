@@ -1,7 +1,12 @@
 // The engine's side of agent states: a state with a prompt is an agent state, and its work is done
 // by the engine's agent-states hook (the agents module gives one). Here the hook is hand-made.
 import { describe, expect, it } from "vitest";
-import type { AgentStates, AgentVisit, EngineEvents } from "../../src/core/index.ts";
+import {
+  type AgentStates,
+  type AgentVisit,
+  EngineConfigError,
+  type EngineEvents,
+} from "../../src/core/index.ts";
 import { engineFor, library, until, user } from "../helpers.ts";
 
 /** Draft is an agent state (it has a prompt); its trigger checks draft.md. */
@@ -164,5 +169,26 @@ describe("agent states", () => {
     expect(seen).toEqual([null, { state: "Draft", visit: 1, calls: 1 }]);
     await resumed.control.force("drafted", { actor: user });
     expect(await resumed.finished).toEqual({ status: "completed", event: "drafted" });
+  });
+
+  it("refuse a run at start when the hook's check finds a problem, new or resumed", async () => {
+    const checked: unknown[] = [];
+    const hook: AgentStates = {
+      run: async () => undefined,
+      check(processes, binding) {
+        checked.push({ processes: processes.map((p) => p.bundle.manifest.name), binding });
+        return "Draft needs the CLI adapter, which cannot run here";
+      },
+    };
+    const { engine, hash, steps } = await engineFor(draftLibrary(), { agents: hook });
+    await expect(
+      engine.start({ process: hash, actor: user, runId: "r1", agents: { default: "cli" } }),
+    ).rejects.toThrow(EngineConfigError);
+    await expect(engine.start({ process: hash, actor: user })).rejects.toThrow(
+      "Draft needs the CLI adapter, which cannot run here",
+    );
+    expect(steps).toEqual([]);
+    expect(engine.snapshot("r1")).toBeUndefined();
+    expect(checked[0]).toEqual({ processes: ["P"], binding: { default: "cli" } });
   });
 });

@@ -71,6 +71,11 @@ export type AgentEvent =
  */
 export type AgentAdapter = {
   run(call: AgentCall, options: { signal: AbortSignal }): AsyncIterable<AgentEvent>;
+  /**
+   * Why the adapter cannot run on this runtime (the CLI adapter where processes cannot be
+   * spawned), or undefined. A run whose agent states it would serve is refused at start.
+   */
+  unavailable?(): string | undefined;
 };
 
 /**

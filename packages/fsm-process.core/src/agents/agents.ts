@@ -3,14 +3,16 @@
 // the tool set and a FilesApi view, streams the call, keeps only the declared outputs, records the
 // call and the files it changed, and shows its progress while it works. No retries: a failure is a
 // failed step check. A visit that recorded its call before (a resumed run) is not called again.
-import type {
-  AgentCallRecord,
-  AgentEventSummary,
-  AgentStates,
-  AgentUsage,
-  AgentVisit,
-  ProcessState,
-  RunFiles,
+import {
+  type AgentBinding,
+  type AgentCallRecord,
+  type AgentEventSummary,
+  type AgentStates,
+  type AgentUsage,
+  type AgentVisit,
+  isAgentState,
+  type ProcessState,
+  type RunFiles,
 } from "../core/index.ts";
 import type { AgentAdapter, AgentCall, AgentEvent, AgentOptions, AgentTool } from "./port.ts";
 import { buildPrompt, outputSchema } from "./prompt.ts";
@@ -133,6 +135,17 @@ function chainOf(chart: ProcessState, path: string[]): ProcessState[] {
   return chain;
 }
 
+/** The path of keys from the chart's root to the state `key` (the first found), or undefined. */
+function pathOf(chart: ProcessState, key: string, path: string[] = []): string[] | undefined {
+  const here = [...path, chart.key];
+  if (chart.key === key && path.length) return here;
+  for (const child of chart.states ?? []) {
+    const found = pathOf(child, key, here);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 /** The state's agent options: every `agent` along its path, nearer ones winning. */
 function agentOptionsOf(chart: ProcessState, path: string[]): AgentOptions {
   const options: AgentOptions = {};
@@ -181,7 +194,43 @@ export function createAgents(options: AgentsOptions): AgentStates {
   const hostDefault = options.default ?? (names.length === 1 ? names[0] : undefined);
   const lines = options.progressLines ?? 5;
 
+  /** The adapter's name for a state: the run's binding, the state's options, the defaults. */
+  const adapterFor = (
+    processName: string,
+    key: string,
+    agent: AgentOptions,
+    binding: AgentBinding = {},
+  ): string | undefined =>
+    binding.states?.[`${processName}/${key}`] ??
+    binding.states?.[key] ??
+    binding.processes?.[processName] ??
+    (typeof agent.adapter === "string" ? agent.adapter : undefined) ??
+    binding.default ??
+    hostDefault;
+
   return {
+    check(processes, binding) {
+      const problems: string[] = [];
+      for (const process of processes) {
+        const { chart, manifest, prompts } = process.bundle;
+        for (const key of Object.keys(prompts)) {
+          if (!isAgentState(process, key)) continue;
+          const path = pathOf(chart, key);
+          if (!path) continue;
+          const name = adapterFor(manifest.name, key, agentOptionsOf(chart, path), binding);
+          if (!name) continue; // the state fails with its reason when it is visited
+          const where = `${manifest.name}/${key}`;
+          const adapter = options.adapters[name];
+          if (!adapter)
+            problems.push(`${where} needs the agent adapter "${name}", which is not registered`);
+          else {
+            const why = adapter.unavailable?.();
+            if (why) problems.push(`${where} needs the agent adapter "${name}": ${why}`);
+          }
+        }
+      }
+      return problems.length ? problems.join("; ") : undefined;
+    },
     async run(visit) {
       if (visit.recorded) {
         return visit.recorded.failure ? { failure: visit.recorded.failure } : { replayed: true };
@@ -190,14 +239,7 @@ export function createAgents(options: AgentsOptions): AgentStates {
       const state = ctx.state;
       const processName = process.bundle.manifest.name;
       const agent = agentOptionsOf(process.bundle.chart, state.path);
-      const binding = visit.binding ?? {};
-      const adapterName =
-        binding.states?.[`${processName}/${state.key}`] ??
-        binding.states?.[state.key] ??
-        binding.processes?.[processName] ??
-        (typeof agent.adapter === "string" ? agent.adapter : undefined) ??
-        binding.default ??
-        hostDefault;
+      const adapterName = adapterFor(processName, state.key, agent, visit.binding);
       if (!adapterName) return { failure: `no agent adapter is bound to ${state.key}` };
       const adapter = options.adapters[adapterName];
       if (!adapter) {

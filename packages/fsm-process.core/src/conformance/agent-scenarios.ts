@@ -13,7 +13,12 @@ import {
   type StandIn,
   scriptedAdapter,
 } from "../agents/index.ts";
-import type { AccessPolicy, Actor, EngineEvents } from "../core/index.ts";
+import {
+  type AccessPolicy,
+  type Actor,
+  EngineConfigError,
+  type EngineEvents,
+} from "../core/index.ts";
 import type { AgentEntry, HistoryEntry } from "../history/index.ts";
 import type { StateViews } from "../hitl/index.ts";
 import { readEntries, type Setup, setup, user } from "./engine-scenarios.ts";
@@ -437,13 +442,17 @@ export const agentScenarios: Scenario[] = [
           `${json(binding)} binds ${json(expected)}: ${json(used)}`,
         );
       }
-      const { s, run } = await start(host, { adapters }, { binding: { default: "x" } });
-      await run.finished;
-      const failed = await failedSteps(s);
+      // An adapter the host has not registered refuses the run at start.
+      let refused: unknown;
+      await start(host, { adapters }, { binding: { default: "x" } }).catch((e) => {
+        refused = e;
+      });
       check(
-        json(failed.map((e) => (e.facts as { message?: string } | undefined)?.message)) ===
-          json(['no agent adapter "x" is registered for Draft']),
-        `an unknown adapter fails the state: ${json(failed)}`,
+        refused instanceof EngineConfigError &&
+          refused.message.includes(
+            'Paper/Draft needs the agent adapter "x", which is not registered',
+          ),
+        `an unknown adapter refuses the run at start: ${String(refused)}`,
       );
     },
   },

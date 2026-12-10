@@ -108,7 +108,10 @@ describe("serveMcp", () => {
       method: "tools/call",
       params: { name: "fails", arguments: {} },
     });
-    expect(bad.body.result).toEqual({ content: [{ type: "text", text: "no luck" }], isError: true });
+    expect(bad.body.result).toEqual({
+      content: [{ type: "text", text: "no luck" }],
+      isError: true,
+    });
     expect(calls).toEqual([
       { name: "echo", input: { text: "hi" }, output: { text: "hi" } },
       { name: "fails", input: {}, error: "no luck" },

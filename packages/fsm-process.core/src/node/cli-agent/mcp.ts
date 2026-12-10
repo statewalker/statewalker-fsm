@@ -140,12 +140,11 @@ export async function serveMcp(
       });
     }
     const batch = Array.isArray(message);
-    const replies = (await Promise.all((batch ? message : [message]).map(reply))).filter(
+    const messages: unknown[] = batch ? (message as unknown[]) : [message];
+    const replies = (await Promise.all(messages.map(reply))).filter(
       (r): r is Reply => r !== undefined,
     );
-    const initialize = (batch ? message : [message]).some(
-      (m: Request) => m?.method === "initialize",
-    );
+    const initialize = messages.some((m) => (m as Request)?.method === "initialize");
     const headers = initialize ? { "mcp-session-id": randomUUID() } : {};
     if (!replies.length) return send(res, 202, undefined, headers);
     send(res, 200, batch ? replies : replies[0], headers);
