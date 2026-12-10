@@ -33,6 +33,7 @@ import type {
   WriteEntry,
 } from "./entries.ts";
 import { HistoryLog, type LogOptions, type LogWriter, type ReadOptions } from "./log.ts";
+import { clearOutputs, dropEndedOutputs, foldOutputs, outputsEntry } from "./outputs.ts";
 import {
   checkLayout,
   LAYOUT_VERSION,
@@ -446,8 +447,8 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       rec.changed.add(instance);
       rec.dataChanged = true;
     });
-    engine.bus.on("outputs.read", async ({ run, ...rest }) => {
-      await record(run, { type: "outputs", ...rest });
+    engine.bus.on("outputs.read", async ({ run, instance, ...baseline }) => {
+      await record(run, outputsEntry(instance, baseline));
     });
     engine.bus.on("step", async ({ run, ...rest }) => {
       await record(run, { type: "step", ...rest });
@@ -685,7 +686,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         delete snapshot.stateData;
         delete snapshot.agentCalls;
         delete snapshot.timers;
-        delete snapshot.outputs;
+        clearOutputs(snapshot);
         break;
       case "close": {
         const record = findData(snapshot, entry.state, entry.id);
@@ -699,12 +700,9 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
           handled: entry.handled,
         };
         break;
-      case "outputs": {
-        const { state, visit, entry: baseline } = entry;
-        const kept = (snapshot.outputs ?? []).filter((b) => b.state !== state);
-        snapshot.outputs = [...kept, { state, visit, entry: { ...baseline } }];
+      case "outputs":
+        foldOutputs(snapshot, entry);
         break;
-      }
       case "agent": {
         applyVariableChanges(snapshot.variables, entry.variables);
         const marks = (snapshot.agentCalls ?? []).filter(
@@ -815,16 +813,6 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     );
     if (kept.length) snapshot.stateData = kept;
     else delete snapshot.stateData;
-  }
-
-  function dropEndedOutputs(snapshot: SnapshotRecord) {
-    if (!snapshot.outputs) return;
-    const path = new Set(snapshot.machine.path);
-    const kept = snapshot.outputs.filter(
-      (b) => path.has(b.state) && snapshot.visits[b.state] === b.visit,
-    );
-    if (kept.length) snapshot.outputs = kept;
-    else delete snapshot.outputs;
   }
 
   async function resume(run: string): Promise<RunHandle> {

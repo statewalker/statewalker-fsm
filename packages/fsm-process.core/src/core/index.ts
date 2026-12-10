@@ -34,7 +34,6 @@ export {
   FAILED,
   type InstanceEnd,
   type InstanceState,
-  type OutputsBaseline,
   RunChangeError,
   SpawnError,
   type StepCheck,
@@ -42,6 +41,11 @@ export {
 } from "./instance.ts";
 export * from "./layout.ts";
 export * from "./library.ts";
+export {
+  type OutputDigests,
+  type OutputsBaseline,
+  outputsBaseline,
+} from "./outputs.ts";
 export * from "./ports.ts";
 export * from "./run-uri.ts";
 export { Sha256 } from "./sha256.ts";

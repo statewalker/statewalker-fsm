@@ -2,7 +2,7 @@
 // history writer) has handled it before the run moves on.
 import type { AgentBinding, AgentCallRecord } from "./agent-states.ts";
 import type { StateDataRecord } from "./context.ts";
-import type { OutputsBaseline } from "./instance.ts";
+import type { OutputsBaseline } from "./outputs.ts";
 import type { Actor } from "./ports.ts";
 
 export type EngineEvents = {

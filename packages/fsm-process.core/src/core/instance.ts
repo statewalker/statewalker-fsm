@@ -31,8 +31,14 @@ import type {
 } from "./context.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
 import { dataFolder } from "./layout.ts";
+import {
+  type OutputDigests,
+  type OutputsBaseline,
+  outputsBaseline,
+  readOutputDigests,
+  unchangedOutputs,
+} from "./outputs.ts";
 import type { Actor, LoadedProcess, RunFiles } from "./ports.ts";
-import { Sha256 } from "./sha256.ts";
 import { openRequest, StateData } from "./state-data.ts";
 import {
   byFireAt,
@@ -130,19 +136,11 @@ export type InstanceState = {
   agentCalls?: AgentCallMark[];
   /** Why each state was last left, when with a reason (absent when there is none). */
   reasons?: Record<string, string>;
-  /** The declared outputs of the active leaf visits as they were on entry (absent when none). */
+  /**
+   * The outputs baselines of the active leaf visits (see outputs.ts; absent when none): a visit
+   * resumed later checks its outputs against its first start.
+   */
   outputs?: OutputsBaseline[];
-};
-
-/**
- * A leaf visit's declared outputs as they were when it first started: the SHA-256 of each one
- * (`file:<path>`, or `variable:<name>` of its JSON), `null` when absent. A visit resumed later
- * compares against it, so the outputs its handler wrote before the stop count as changed.
- */
-export type OutputsBaseline = {
-  state: string;
-  visit: number;
-  entry: Record<string, string | null>;
 };
 
 export type InstanceOptions = {
@@ -213,8 +211,8 @@ type Visit = {
   cleanups: Cleanup[];
   /** The spawn calls made so far. */
   spawned: number;
-  /** Declared outputs as they were on entry (see OutputsBaseline), to check they changed. */
-  outputsOnEntry?: Record<string, string | null>;
+  /** Declared outputs as they were on its first start (outputs.ts), to check they changed. */
+  outputsOnEntry?: OutputDigests;
   /** The configs from the root down to this state. */
   chain: ProcessState[];
   /** Why its timers could not be armed on entry: the visit fails its `timer` check. */
@@ -228,14 +226,6 @@ const callKey = (state: string, visit: number) => `${state}\u0000${visit}`;
 
 const encoder = new TextEncoder();
 
-/** The SHA-256 of each value (`null` for an absent one). */
-function digests(values: Map<string, string | undefined>): Record<string, string | null> {
-  const out: Record<string, string | null> = {};
-  for (const [key, value] of values) {
-    out[key] = value === undefined ? null : new Sha256().update(encoder.encode(value)).hex();
-  }
-  return out;
-}
 const decoder = new TextDecoder();
 
 function dataPath(path: string): string {
@@ -312,7 +302,7 @@ export class Instance {
   /** The agent calls of the active visits, by `<state>\u0000<visit>`. */
   private readonly agentCalls = new Map<string, AgentCallMark>();
   /** The outputs baselines a resume restored, by `<state>\u0000<visit>`, until their visit reads them. */
-  private readonly baselines = new Map<string, Record<string, string | null>>();
+  private readonly baselines = new Map<string, OutputDigests>();
   /** Why each state was last left, when with a reason. */
   private readonly reasons: Record<string, string> = {};
   private ended = false;
@@ -409,8 +399,8 @@ export class Instance {
     const outputs: OutputsBaseline[] = [];
     for (const v of this.visits.values()) {
       const entry = v.outputsOnEntry ?? this.baselines.get(callKey(v.info.key, v.number));
-      if (v.active && entry && Object.keys(entry).length)
-        outputs.push({ state: v.info.key, visit: v.number, entry: { ...entry } });
+      const baseline = v.active ? outputsBaseline(v.info.key, v.number, entry) : undefined;
+      if (baseline) outputs.push(baseline);
     }
     return {
       status: this.endStatus ?? "running",
@@ -445,8 +435,9 @@ export class Instance {
       this.agentCalls.set(callKey(mark.state, mark.visit), { ...mark });
     }
     Object.assign(this.reasons, state.reasons);
-    for (const b of state.outputs ?? [])
+    for (const b of state.outputs ?? []) {
       this.baselines.set(callKey(b.state, b.visit), { ...b.entry });
+    }
     // Restored states are created (onStateCreate) but not entered: their visits start below.
     await this.fsm.restore({
       // At rest, a running machine always stands on a leaf.
@@ -1026,11 +1017,9 @@ export class Instance {
         visit.outputsOnEntry = restored;
         this.baselines.delete(key);
       } else {
-        const entry = digests(await this.readOutputs(visit.info.outputs));
-        visit.outputsOnEntry = entry;
-        if (Object.keys(entry).length) {
-          await this.options.onOutputs?.({ state: visit.info.key, visit: visit.number, entry });
-        }
+        visit.outputsOnEntry = await this.readOutputs(visit.info.outputs);
+        const baseline = outputsBaseline(visit.info.key, visit.number, visit.outputsOnEntry);
+        if (baseline) await this.options.onOutputs?.(baseline);
       }
     }
     const { handlers, triggers } = this.options.process.module;
@@ -1135,18 +1124,8 @@ export class Instance {
   }
 
   /** The current value of each declared output: file text, or a variable's JSON. */
-  private async readOutputs(outputs: DataSpecs | undefined) {
-    const values = new Map<string, string | undefined>();
-    for (const f of outputs?.files ?? []) {
-      if (f.required === false) continue;
-      values.set(`file:${f.path}`, await this.files.read(f.path));
-    }
-    for (const v of outputs?.variables ?? []) {
-      if (v.required === false) continue;
-      const value = this.options.variables[v.name];
-      values.set(`variable:${v.name}`, value === undefined ? undefined : JSON.stringify(value));
-    }
-    return values;
+  private readOutputs(outputs: DataSpecs | undefined) {
+    return readOutputDigests(outputs, (path) => this.files.read(path), this.options.variables);
   }
 
   /** A failed check when `event` is not declared on the path or leads nowhere. */
@@ -1170,13 +1149,12 @@ export class Instance {
   /** A failed check when a declared output did not change during the visit. */
   private async checkOutputs(visit: Visit) {
     if (!visit.outputsOnEntry) return undefined;
-    const before = visit.outputsOnEntry;
-    const after = digests(await this.readOutputs(visit.info.outputs));
-    const unchanged = Object.keys(before).filter((k) => before[k] === after[k]);
+    const after = await this.readOutputs(visit.info.outputs);
+    const unchanged = unchangedOutputs(visit.outputsOnEntry, after);
     if (!unchanged.length) return undefined;
     return {
       check: "outputs" as StepCheck,
-      message: `declared outputs did not change: ${unchanged.map((k) => k.replace(/^\w+:/, "")).join(", ")}`,
+      message: `declared outputs did not change: ${unchanged.join(", ")}`,
     };
   }
 }
