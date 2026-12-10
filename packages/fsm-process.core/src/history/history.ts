@@ -147,7 +147,8 @@ export type History = {
   alternative(options: AlternativeOptions): Promise<void>;
   /**
    * Opens a file of a run by its run URI: as the run folder holds it (the last checkpoint), or
-   * with `?at=` as it was at that history entry. Needs `run.read` (the engine this history is plugged in asks its policy).
+   * with `?at=` as it was at that history entry. Needs `run.read` (the engine this history is
+   * plugged in asks its policy).
    * Rejects with a `FileTransferError`: `invalid` (not a run URI of the run), `not-readable`,
    * `not-found`.
    */
@@ -406,7 +407,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
 
     /**
      * A working checkpoint (checkpoint.ts): the snapshots of the instances in `instances`, at the
-     * run's last stamp, then run.json. Resolves the paths written.
+     * run's last stamp, then run.json; the paths it wrote join the next run commit's.
      */
     const save = async (run: string, state: Recording, instances: Set<string>) => {
       const stamp = state.lastStamp;

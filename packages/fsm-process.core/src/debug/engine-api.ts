@@ -62,7 +62,7 @@ export type RunInfo = {
   status: RunStatus;
   startedAt?: number;
   endedAt?: number;
-  /** The last history entry of its last run commit. */
+  /** The last history entry of its last checkpoint the run index holds. */
   stamp?: string;
   /** True while an engine of this API advances it. */
   live: boolean;

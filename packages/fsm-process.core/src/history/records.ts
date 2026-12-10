@@ -17,7 +17,10 @@ export class UnknownLayoutError extends Error {
 
 export type RunStatus = "running" | "completed" | "failed" | "cancelled" | "terminated";
 
-/** `run.json`: the run as a whole, rewritten at each run commit. */
+/**
+ * `run.json`: the run as a whole. The run folder's copy is the last checkpoint's (rewritten at
+ * every leaf entry), the committed copy the last run commit's (checkpoint.ts).
+ */
 export type RunRecord = {
   layout: number;
   run: string;
@@ -31,7 +34,7 @@ export type RunRecord = {
   status: RunStatus;
   startedAt: number;
   endedAt?: number;
-  /** The last history entry this commit covers. */
+  /** The last history entry this checkpoint (or run commit) covers. */
   stamp: string;
   /** The version of each file of the run's shared data: the stamp of its last write. */
   shared?: Record<string, string>;
@@ -47,15 +50,18 @@ export type RunRecord = {
  */
 export type AlternativeOf = { run: string; stamp: string; commit: string };
 
-/** `snapshot.json`: one instance at a run commit. */
+/** `snapshot.json`: one instance at a checkpoint (the run folder's) or a run commit. */
 export type SnapshotRecord = InstanceSnapshot & {
   /** The instance's last history entry this snapshot covers. */
   stamp: string;
 };
 
-/** The run index entry: one small file per run, rewritten at each run commit. */
+/**
+ * The run index entry: one small file per run, rewritten at each run commit and when the run
+ * starts or stops waiting for an answer. Its fields are the last checkpoint's.
+ */
 export type RunIndexEntry = Omit<RunRecord, "layout"> & {
-  /** The run commit it describes. */
+  /** The run's last run commit. */
   commit: string;
 };
 
