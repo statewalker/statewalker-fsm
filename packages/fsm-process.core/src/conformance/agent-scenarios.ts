@@ -597,6 +597,7 @@ export const agentScenarios: Scenario[] = [
   },
   {
     name: "agents: an adapter that does not resume holds its ask in the call, in one turn",
+    replay: false,
     // Not in the replay mode: this is the limit the mode would show, a reload while the call holds
     // its ask finds the call interrupted (recovery `fail`). Adapters that resume pass it (above).
     async run(host) {
@@ -828,6 +829,9 @@ export const agentScenarios: Scenario[] = [
   },
   {
     name: "agents: a working agent state shows a progress display block",
+    replay: false,
+    // Not in the replay mode: its agent call waits for the scenario's signal, which no reload
+    // gets: a reload never rests.
     async run(host) {
       let finish: () => void = () => {};
       const done = new Promise<void>((resolve) => {
@@ -954,6 +958,9 @@ function paperWith(agent: Record<string, unknown>): Record<string, string> {
 agentScenarios.push(
   {
     name: "agents: a state that exits aborts its agent call; nothing is recorded",
+    replay: false,
+    // Not in the replay mode: its agent call waits until it is aborted, which no reload does: a
+    // reload never rests.
     async run(host) {
       let aborted = false;
       let started = false;

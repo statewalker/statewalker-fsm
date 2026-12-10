@@ -18,6 +18,11 @@ describe("conformance suite", () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
+  it("says of every scenario whether it runs in the replay-everything mode", () => {
+    const unsaid = scenarios.filter((s) => typeof s.replay !== "boolean").map((s) => s.name);
+    expect(unsaid).toEqual([]);
+  });
+
   it("does not depend on Vitest", () => {
     const manifest = JSON.parse(readFileSync(new URL("../modules.json", import.meta.url), "utf8"));
     expect(manifest.modules.conformance.dependencies).not.toContain("vitest");
