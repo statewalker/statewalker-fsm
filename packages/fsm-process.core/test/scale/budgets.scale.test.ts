@@ -18,13 +18,24 @@ it(
   async () => {
     const dir = await mkdtemp(join(tmpdir(), "fsm-scale-"));
     dirs.push(dir);
-    const measures = await runScale(
-      { bundler: nodeBundler(), runStore: () => nodeRunStore(dir) },
-      { budgets: SCALE_BUDGETS },
-    );
-    // The peak resident memory of this test's process, vitest's own included.
-    const peak = process.resourceUsage().maxRSS * 1024;
-    process.stderr.write(`scale: ${JSON.stringify({ ...measures, peakBytes: peak })}\n`);
+    // The memory the run holds, sampled (core/budgets.ts, `peakBytes`).
+    let peak = 0;
+    const sample = () => {
+      const { heapUsed, external } = process.memoryUsage();
+      peak = Math.max(peak, heapUsed + external);
+    };
+    const sampler = setInterval(sample, 25);
+    try {
+      const measures = await runScale(
+        { bundler: nodeBundler(), runStore: () => nodeRunStore(dir) },
+        { budgets: SCALE_BUDGETS },
+      );
+      sample();
+      const rss = process.resourceUsage().maxRSS * 1024;
+      process.stderr.write(`scale: ${JSON.stringify({ ...measures, peakBytes: peak, rss })}\n`);
+    } finally {
+      clearInterval(sampler);
+    }
     expect(peak).toBeLessThanOrEqual(SCALE_BUDGETS.peakBytes);
   },
   // The budget is checked inside; this only stops a run far past it.

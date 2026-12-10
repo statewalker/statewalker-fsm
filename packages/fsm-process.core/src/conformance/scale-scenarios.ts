@@ -247,7 +247,9 @@ export async function runScale(
   const timeline = await api.timeline(user, session.id, { maxTracks: 5 });
   check(
     timeline.groups.length === 1 &&
-      timeline.groups[0].instances === size.children &&
+      // Parts still waiting their turn (the concurrency limit) have no visit yet.
+      timeline.groups[0].instances >= size.children - size.waiting &&
+      timeline.groups[0].instances <= size.children &&
       timeline.visits.every((v) => v.instance === "root"),
     `the timeline sums the parts up: ${json(timeline.groups)}`,
   );

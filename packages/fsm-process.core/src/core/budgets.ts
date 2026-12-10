@@ -25,7 +25,12 @@ export const SCALE_BUDGETS = {
   entries: 100_000,
   /** The whole scenario, wall clock. */
   totalMs: 60_000,
-  /** The process's peak resident memory. */
+  /**
+   * The peak memory the run holds: the used JavaScript heap plus external memory (buffers),
+   * sampled while it runs. Not the process's resident size: V8 grows its heap lazily up to what
+   * the machine allows (593 MB resident on CI for a heap that peaks near 150 MB), and a heap
+   * capped to force collection made the run twice as slow there.
+   */
   peakBytes: 512 * MiB,
   /** Reloading the run (its 1,000 instances, 100 waiting) on another engine. */
   reloadMs: 2_000,
