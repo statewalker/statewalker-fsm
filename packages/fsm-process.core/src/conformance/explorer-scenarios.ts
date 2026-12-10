@@ -363,13 +363,19 @@ export const explorerScenarios: Scenario[] = [
         );
         const opener = await a.run("runs", "open", { run: "nope" });
         check(!opener.accepted, `an unknown run is refused: ${json(opener)}`);
-        const refused = await b.run("run", "cancel");
+        const refused = await b.run("run", "cancel", { run: "g1" });
         check(
           !refused.accepted && "detail" in refused && /may not run\.cancel/.test(refused.detail),
           `bob may not cancel it: ${json(refused)}`,
         );
         check((await api.run(alice, "g1")).live, "the refused cancel left the run live");
-        const cancelled = await a.run("run", "cancel");
+        const other = await a.run("run", "cancel", { run: "g2" });
+        check(
+          !other.accepted && "detail" in other && /run shown is g1/.test(other.detail),
+          `a cancel naming another run than the one shown is refused: ${json(other)}`,
+        );
+        check((await api.run(alice, "g1")).live, "the run shown is still live");
+        const cancelled = await a.run("run", "cancel", { run: "g1" });
         check(cancelled.accepted, `cancel: ${json(cancelled)}`);
         await a.until("run", (m) => (m.run as Row).status === "cancelled", "the cancelled run");
         await until(async () => !(await api.run(alice, "g1")).live, "the run's end");
