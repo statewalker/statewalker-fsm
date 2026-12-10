@@ -13,6 +13,7 @@ import {
   type Engine,
   filesProcessLibrary,
   manualClock,
+  type ProcessLoader,
   type RunStore,
 } from "../core/index.ts";
 import {
@@ -78,12 +79,17 @@ export async function apiSetup(
   // The host's loader when it has one (workerd cannot import code); the library's otherwise.
   const loader =
     host.loader?.(new Map(built.bundles.map((b) => [b.manifest.hash, b]))) ?? library.loader;
-  const engines = (store: RunStore, engineClock: Clock, recordAudit = false) => {
+  const engines = (
+    store: RunStore,
+    engineClock: Clock,
+    recordAudit = false,
+    wrap: (loader: ProcessLoader) => ProcessLoader = (l) => l,
+  ) => {
     const made = createHistory(store, { vcs: webrunVcs({ reflog: false }) });
     const madeEngine = createEngine({
       runStore: store,
       clock: engineClock,
-      loader,
+      loader: wrap(loader),
       policy,
       ...(recordAudit
         ? {
@@ -104,7 +110,7 @@ export async function apiSetup(
     runStore,
     clock,
     copyStore: host.runStore,
-    engines: (store, engineClock) => engines(store, engineClock),
+    engines: (store, engineClock, wrap) => engines(store, engineClock, false, wrap),
   });
   const api = createEngineApi({
     engine,
