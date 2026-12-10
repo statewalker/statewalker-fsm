@@ -57,6 +57,11 @@ export type JobExecutor = {
    */
   handsOver?: boolean;
   run(record: JobRecord, ctx: JobExecutorContext): Promise<unknown | typeof DEFERRED>;
+  /**
+   * Called when a started job stops before its `run` was called (cancelled or superseded during
+   * its write-ahead): what the executor set aside for it can go.
+   */
+  dropped?(record: JobRecord): void;
   /** Whether an interrupted job's effect happened (policy `probe`, and `running` records). */
   probe?(record: JobRecord): Promise<ProbeResult>;
 };
@@ -129,9 +134,12 @@ export class Jobs {
     const digest = jobDigest(request);
     if (current && current.digest === digest) {
       if (current.status !== "cancelled") return view(current);
-      // Cancelled with its visit: a later request starts it again.
+      // Cancelled with its visit: a later request starts it again, afresh (a spawn gets a new
+      // child, not the cancelled one).
       current.by = { ...by };
       delete current.error;
+      delete current.outcome;
+      delete current.handle;
       this.launch(current);
       return view(current);
     }
@@ -313,7 +321,10 @@ export class Jobs {
     // Write-ahead: the record says `started` before the effect can happen.
     await this.write(r);
     if (!executor.handsOver) startedUp();
-    if (signal.aborted || this.abandoned) return;
+    if (signal.aborted || this.abandoned) {
+      executor.dropped?.(structuredClone(r));
+      return;
+    }
     let result: unknown;
     try {
       result = await executor.run(structuredClone(r), {

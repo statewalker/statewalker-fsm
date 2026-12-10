@@ -40,6 +40,8 @@ export type SpawnPort = {
   allocate(): string;
   /** Creates the child with this id, unless it exists: once per id. */
   create(child: string, input: SpawnInput, by: { state: string; visit: number }): Promise<void>;
+  /** The job of `key` is done with its start (its child created, or not): its place is freed. */
+  settle(key: string): void;
   /** The child: absent, running (or waiting its turn), or how it ended. */
   status(child: string): "absent" | "running" | ChildEnd;
 };
@@ -48,11 +50,18 @@ export function spawnExecutor(port: SpawnPort): JobExecutor {
   return {
     handsOver: true,
     async run(record, { started }) {
-      const child = (record.handle as string | undefined) ?? port.allocate();
-      // Recorded durably before the child exists: a retry creates this one, never another.
-      await started(child);
-      await port.create(child, record.input as SpawnInput, record.by);
-      return DEFERRED;
+      try {
+        const child = (record.handle as string | undefined) ?? port.allocate();
+        // Recorded durably before the child exists: a retry creates this one, never another.
+        await started(child);
+        await port.create(child, record.input as SpawnInput, record.by);
+        return DEFERRED;
+      } finally {
+        port.settle(record.key);
+      }
+    },
+    dropped(record) {
+      port.settle(record.key);
     },
     async probe(record) {
       const child = record.handle as string | undefined;

@@ -36,7 +36,7 @@ import type {
   StateInfo,
 } from "./context.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
-import type { JobRecord, JobRequest } from "./job-records.ts";
+import { checkJobKey, type JobRecord, type JobRequest } from "./job-records.ts";
 import { type JobExecutor, Jobs, type JobView } from "./jobs.ts";
 import { dataFolder } from "./layout.ts";
 import {
@@ -207,7 +207,7 @@ export type InstanceOptions = {
    * check fails (an undeclared process, bad parameters, a limit). Its job's executor (`spawn`
    * among `executors`) creates the child.
    */
-  checkSpawn?(visit: VisitRef, input: SpawnInput): void;
+  checkSpawn?(visit: VisitRef, input: SpawnInput, key: string): void;
   /** Called when a visit ends (its state exited). */
   onVisitEnd?(visit: VisitRef): void;
   /** Called (awaited) for each change of the state data. */
@@ -1072,8 +1072,10 @@ export class Instance {
       spawn: (key, request) => {
         const job = spawnJob(request);
         if (visit.active && this.jobTable && !this.jobTable.has(key, job)) {
+          checkJobKey(key);
           try {
-            this.options.checkSpawn?.({ state: visit.info.key, visit: visit.number }, job.input);
+            const ref = { state: visit.info.key, visit: visit.number };
+            this.options.checkSpawn?.(ref, job.input, key);
           } catch (error) {
             if (error instanceof SpawnError) this.fail(visit, "spawn", error.message);
             throw error;

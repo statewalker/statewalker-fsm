@@ -295,7 +295,104 @@ function hangingStore(store: RunStore) {
   };
 }
 
+/**
+ * `Loop` enters `Spread` again and again: each visit spawns a `Kid` under a key, and its trigger
+ * enters `Spread` again (`again`) until `rounds` visits, then ends once the last spawn's child
+ * ended. `sameKey` uses one key for every visit; `waitForChild` re-enters only once the visit's
+ * child exists.
+ */
+function loopLibrary(options: { sameKey: boolean; waitForChild: boolean; rounds: number }) {
+  const key = options.sameKey ? `"c"` : `"c" + ctx.visit`;
+  const job = options.sameKey ? `"job:c"` : `"job:c" + d.get("state:visit")`;
+  return {
+    "Loop/process.json": file({ name: "Loop", version: 1, description: "Spawn in a loop." }),
+    "Loop/process.fsm.json": file({
+      key: "Loop",
+      description: "Spawn a child per visit.",
+      outcome: "The last child ended.",
+      transitions: [
+        ["", "*", "Spread"],
+        ["Spread", "again", "Spread"],
+        ["Spread", "joined", ""],
+      ],
+      states: [
+        {
+          key: "Spread",
+          description: "Spawn a child.",
+          outcome: "Spawned.",
+          spawns: ["Kid"],
+          outputs: { variables: [{ name: "round", required: false }] },
+          events: { again: "Again.", joined: "The last child ended." },
+        },
+      ],
+    }),
+    "Loop/handlers/main/spread.ts": `export function Spread(ctx: any) {\n  ctx.spawn(${key}, { process: "Kid" });\n}\n`,
+    "Loop/triggers/spread.ts": [
+      `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+      `export const Spread = observe({ watch: ["child:*", "job:*"] }, (d) => {`,
+      `  const visit = d.get("state:visit") as number;`,
+      `  if (visit < ${options.rounds}) {`,
+      `    const ready = ${options.waitForChild} ? d.list("child:").length >= visit : true;`,
+      `    return ready ? { event: "again", assign: { round: visit } } : undefined;`,
+      `  }`,
+      `  return (d.get(${job}) as any)?.status === "done" ? "joined" : undefined;`,
+      `});`,
+      ``,
+    ].join("\n"),
+    "Kid/process.json": file({ name: "Kid", version: 1, description: "Wait a little." }),
+    "Kid/process.fsm.json": file({
+      key: "Kid",
+      description: "End at once.",
+      outcome: "Done.",
+      transitions: [
+        ["", "*", "Work"],
+        ["Work", "done", ""],
+      ],
+      states: [{ key: "Work", description: "End.", outcome: "Done.", events: { done: "Done." } }],
+    }),
+    "Kid/triggers/work.ts": `export const Work = { watch: [], observe: () => "done" };\n`,
+  };
+}
+
 export const spawnScenarios: Scenario[] = [
+  {
+    name: "spawn: a spawning state entered again spawns a new child under the same key",
+    replay: true,
+    async run(host) {
+      const s = await setup(host, loopLibrary({ sameKey: true, waitForChild: true, rounds: 2 }));
+      const run = await s.engine.start({
+        process: s.hashes.get("Loop") as string,
+        actor: user,
+        runId: "r1",
+      });
+      const end = await run.finished;
+      await s.history.settled("r1");
+      check(end.event === "joined", `the run ends: ${json(end)}`);
+      const record = await jobStore(s.runStore.files, "r1", "root").read("c");
+      const outcome = record?.outcome as { instance?: string; status?: string } | undefined;
+      check(
+        record?.by.visit === 2 && outcome?.instance === "root.2" && outcome.status === "completed",
+        `the second visit's job got a new child: ${json(record)}`,
+      );
+    },
+  },
+  {
+    name: "spawn: a spawn cancelled before its child exists frees its place under the limits",
+    replay: true,
+    async run(host) {
+      const s = await setup(host, loopLibrary({ sameKey: false, waitForChild: false, rounds: 4 }), {
+        limits: { instancesPerRun: 3 },
+      });
+      const run = await s.engine.start({
+        process: s.hashes.get("Loop") as string,
+        actor: user,
+        runId: "r1",
+      });
+      const end = await run.finished;
+      await s.history.settled("r1");
+      check(end.status === "completed", `the run completes within its limits: ${json(end)}`);
+    },
+  },
   {
     name: "spawn: a crash between recording a child's id and creating the child gives one child",
     async run(host) {

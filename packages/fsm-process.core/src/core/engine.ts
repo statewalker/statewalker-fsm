@@ -612,7 +612,7 @@ export function createEngine(options: EngineOptions): Engine {
         onStep: (committed) => bus.emit("step", { run, instance: id, step: ++step, ...committed }),
         onEnd: (end) => ended(member, end),
         onWrite: (path, content) => bus.emit("data.written", { run, instance: id, path, content }),
-        checkSpawn: (ref, input) => checkSpawn(member, ref, input),
+        checkSpawn: (ref, input, key) => checkSpawn(member, ref, input, key),
         onData: (change, record, actor, action) => {
           const by = change === "answered" ? answeringAs.get(answerKey(id, record)) : undefined;
           return bus.emit("state.data", {
@@ -787,12 +787,16 @@ export function createEngine(options: EngineOptions): Engine {
       }
     }
 
-    /** Spawns checked but whose child is not created yet, by spawning visit (a limit counts them). */
-    const reserved = new Map<string, number>();
-    const reservedTotal = () => [...reserved.values()].reduce((a, b) => a + b, 0);
+    /**
+     * Spawns checked whose child is not created yet (a limit counts them): the spawning visit's
+     * group, by `<parent>|<job key>`. Freed once the job is done with its start, whatever became of it.
+     */
+    const reserved = new Map<string, string>();
+    const reservedIn = (group: string) => [...reserved.values()].filter((g) => g === group).length;
+    const release = (parent: Member, key: string) => reserved.delete(`${parent.id}|${key}`);
 
     /** Checks a new spawn of `parent`'s visit `ref`: throws a SpawnError when a step check fails. */
-    function checkSpawn(parent: Member, ref: VisitRef, input: SpawnInput) {
+    function checkSpawn(parent: Member, ref: VisitRef, input: SpawnInput, jobKey: string) {
       const manifest = parent.process.bundle.manifest;
       const name = input.process;
       const hash = manifest.spawns?.[name];
@@ -808,14 +812,14 @@ export function createEngine(options: EngineOptions): Engine {
       const key = groupKey(parent.id, ref);
       const group = groupOf(parent, ref);
       const perState = limit("spawnsPerState", parent.process);
-      if (group.members.length + (reserved.get(key) ?? 0) >= perState) {
+      if (group.members.length + reservedIn(key) >= perState) {
         throw new SpawnError(`${ref.state} may spawn at most ${perState} children`);
       }
       const perRun = limit("instancesPerRun", rootProcess);
-      if (members.size + reservedTotal() >= perRun) {
+      if (members.size + reserved.size >= perRun) {
         throw new SpawnError(`the run may have at most ${perRun} instances`);
       }
-      reserved.set(key, (reserved.get(key) ?? 0) + 1);
+      reserved.set(`${parent.id}|${jobKey}`, key);
     }
 
     /** A new child id of `parent`: never one created, nor one its spawn jobs recorded. */
@@ -832,10 +836,6 @@ export function createEngine(options: EngineOptions): Engine {
     /** Creates the child `id` of `parent`'s visit `ref`, unless it exists: it waits its turn. */
     async function createChild(parent: Member, id: string, input: SpawnInput, ref: VisitRef) {
       if (members.has(id)) return;
-      const key = groupKey(parent.id, ref);
-      const count = reserved.get(key) ?? 0;
-      if (count > 1) reserved.set(key, count - 1);
-      else reserved.delete(key);
       const name = input.process;
       const hash = parent.process.bundle.manifest.spawns?.[name];
       if (!hash || !closure.get(hash)) {
@@ -887,6 +887,7 @@ export function createEngine(options: EngineOptions): Engine {
       [SPAWN_JOB]: spawnExecutor({
         allocate: () => allocate(member()),
         create: (child, input, by) => createChild(member(), child, input, by),
+        settle: (key) => release(member(), key),
         status: childStatus,
       }),
     });
