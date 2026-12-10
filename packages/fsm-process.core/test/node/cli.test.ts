@@ -190,4 +190,32 @@ describe("fsm-process CLI", () => {
     expect(code).toBe(0);
     expect(out.join("")).toMatch(/usage: fsm-process/);
   });
+
+  it("run --stdio stops, releasing its leases, when its stdin ends", async () => {
+    const dir = await workspace();
+    const toHost = new PassThrough();
+    const done = runCli(["run", "Expense", "--library", "processes", "--run", "r1", "--stdio"], {
+      cwd: dir,
+      stdout: () => {},
+      stderr: () => {},
+      stdin: toHost,
+      stdoutStream: new PassThrough(),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    toHost.end();
+    expect(await done).toBe(0);
+    expect((await cli(dir, ["inspect", "r1"])).out).toMatch(/lease: free/);
+  });
+
+  it("run finishes the commands typed before its stdin ended", async () => {
+    const dir = await workspace();
+    await cli(dir, ["build"]);
+    await cli(dir, ["start", "Expense", "--run", "r1", "--idle", "150"]);
+    const input = new PassThrough();
+    input.end('answer details {"title":"Taxi","amount":12}\n');
+    const result = await cli(dir, ["run", "--run", "r1"], input);
+    expect(result.code).toBe(0);
+    const inspected = await cli(dir, ["inspect", "r1"]);
+    expect(inspected.out).toMatch(/open: root\/Review\/ok/);
+  });
 });

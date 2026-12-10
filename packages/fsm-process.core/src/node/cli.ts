@@ -329,6 +329,7 @@ async function serve(
       });
       if (code) return code;
     }
+    let transportClosed: Promise<void> = new Promise<void>(() => {});
     let target: HostedRun | undefined;
     if (process) {
       target = await host.start(process, {
@@ -344,6 +345,10 @@ async function serve(
       if (!io.stdin || !io.stdoutStream) throw new Error("--stdio needs the process's stdio");
       const transport: Transport = stdioTransport(io.stdin, io.stdoutStream as never);
       closers.push(serveConnection(transport, { views: host.views, actor: host.actor }));
+      // The peer went away: nobody is served any more, so stop (and release the leases).
+      transportClosed = new Promise((resolveClosed) =>
+        transport.closeSignal.addEventListener("abort", () => resolveClosed()),
+      );
     }
 
     // The terminal view: each run's surfaces as text, and its Run control, when they change.
@@ -370,7 +375,9 @@ async function serve(
       if (!io.stdin || values.stdio) return;
       const lines = createInterface({ input: io.stdin });
       closers.push(() => lines.close());
-      lines.on("line", async (line) => {
+      // Commands run one after the other; the end of the input waits for them.
+      let pending: Promise<unknown> = Promise.resolve();
+      const handle = async (line: string) => {
         const [word, request, ...rest] = line.trim().split(/\s+/);
         const run = pick();
         try {
@@ -396,9 +403,14 @@ async function serve(
         } catch (error) {
           say(`error: ${(error as Error).message}\n`);
         }
+      };
+      lines.on("line", (line) => {
+        pending = pending.then(() => handle(line));
       });
       lines.on("close", () => {
-        if (!values.stdio) resolveQuit();
+        pending
+          .then(() => Promise.all(host.runs().map((run) => run.settle({ idle: 200 }))))
+          .then(() => resolveQuit());
       });
     });
     const ended = target
@@ -407,7 +419,7 @@ async function serve(
           say(`run ${target.id}: ended${await ending(target)}\n`);
         })
       : new Promise<void>(() => {});
-    await Promise.race([quit, ended]);
+    await Promise.race([quit, ended, transportClosed]);
     return 0;
   } finally {
     for (const close of closers.reverse()) await close();
