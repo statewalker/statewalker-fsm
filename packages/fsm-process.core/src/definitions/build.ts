@@ -1,0 +1,132 @@
+import {
+  type BundleManifest,
+  definitionHash,
+  type ProcessBundle,
+  type Provenance,
+} from "./bundle.ts";
+import type { Bundler, BundlerProblem } from "./bundler.ts";
+import { sha256Hex } from "./hash.ts";
+import { BUNDLE_FORMAT } from "./manifest.ts";
+import type { BuildIssue, LibraryFiles, ParsedProcess } from "./types.ts";
+import { validateLibrary } from "./validate.ts";
+
+export type BuildOptions = {
+  bundler: Bundler;
+  /** Where the library comes from; each bundle records it with its own folder appended to `path`. */
+  provenance?: Provenance;
+};
+
+export type BuildResult = {
+  valid: boolean;
+  issues: BuildIssue[];
+  /** One bundle per process, sorted by name; empty unless the whole library is valid. */
+  bundles: ProcessBundle[];
+};
+
+/** The name of the generated entry module inside a process folder. */
+export const ENTRY_FILE = "__entry__.ts";
+
+/**
+ * The generated entry of a process's module: `triggers` (every export of `triggers/`),
+ * `handlers` by layer (`handlers/<layer>/`) and `scripted` stand-ins (`scripted/`).
+ */
+export function generateEntry(sources: Record<string, string>): string {
+  const lines: string[] = [];
+  const triggers: string[] = [];
+  const scripted: string[] = [];
+  const layers = new Map<string, string[]>();
+  Object.keys(sources)
+    .sort()
+    .forEach((path, i) => {
+      const id = `m${i}`;
+      if (path.startsWith("triggers/")) triggers.push(id);
+      else if (path.startsWith("scripted/")) scripted.push(id);
+      else if (path.startsWith("handlers/")) {
+        const layer = path.split("/")[1];
+        layers.set(layer, [...(layers.get(layer) ?? []), id]);
+      } else return;
+      lines.push(`import * as ${id} from "./${path}";`);
+    });
+  const spread = (ids: string[]) => `{ ${ids.map((id) => `...${id}`).join(", ")} }`;
+  lines.push(`export const triggers = ${spread(triggers)};`);
+  lines.push(
+    `export const handlers = { ${[...layers]
+      .map(([layer, ids]) => `${JSON.stringify(layer)}: ${spread(ids)}`)
+      .join(", ")} };`,
+  );
+  lines.push(`export const scripted = ${spread(scripted)};`);
+  return `${lines.join("\n")}\n`;
+}
+
+async function bundleProcess(
+  process: ParsedProcess,
+  options: BuildOptions,
+): Promise<ProcessBundle | BundlerProblem[]> {
+  let module: string;
+  try {
+    module = await options.bundler({
+      entry: ENTRY_FILE,
+      files: { ...process.sources, [ENTRY_FILE]: generateEntry(process.sources) },
+    });
+  } catch (e) {
+    return (e as { problems?: BundlerProblem[] }).problems ?? [{ message: (e as Error).message }];
+  }
+  const inputs: Record<string, string> = {};
+  for (const [path, text] of Object.entries(process.definitionFiles)) {
+    inputs[path] = await sha256Hex(text);
+  }
+  const manifest: BundleManifest = {
+    ...process.manifest,
+    bundleFormat: BUNDLE_FORMAT,
+    hash: "",
+    inputs,
+    spawns: process.spawns,
+  };
+  if (options.provenance) {
+    const base = options.provenance.path;
+    manifest.provenance = {
+      ...options.provenance,
+      path: base ? `${base}/${process.name}` : process.name,
+    };
+  }
+  const bundle: ProcessBundle = {
+    manifest,
+    chart: process.chart,
+    prompts: process.prompts,
+    module,
+  };
+  manifest.hash = await definitionHash(bundle);
+  return bundle;
+}
+
+/**
+ * Builds a process library: validates all of it ({@link validateLibrary}), then bundles each
+ * process (chart, prompts, one ES module) with its definition hash. Portable: the bundler is a
+ * port. Any error, in validation or bundling, leaves `bundles` empty.
+ */
+export async function buildLibrary(
+  files: LibraryFiles,
+  options: BuildOptions,
+): Promise<BuildResult> {
+  const validation = validateLibrary(files);
+  if (!validation.valid) return { valid: false, issues: validation.issues, bundles: [] };
+  const issues = [...validation.issues];
+  const bundles: ProcessBundle[] = [];
+  for (const name of [...validation.processes.keys()].sort()) {
+    const result = await bundleProcess(validation.processes.get(name) as ParsedProcess, options);
+    if (Array.isArray(result)) {
+      for (const p of result) {
+        const where = p.file ? `${name}/${p.file}${p.line ? `:${p.line}` : ""}` : name;
+        issues.push({
+          rule: "B4",
+          severity: "error",
+          process: name,
+          path: [where],
+          message: p.message,
+        });
+      }
+    } else bundles.push(result);
+  }
+  const valid = !issues.some((i) => i.severity === "error");
+  return { valid, issues, bundles: valid ? bundles : [] };
+}

@@ -1,0 +1,329 @@
+import { validate as validateChart } from "@statewalker/fsm-validator";
+import { indexStates, normalizeChart, toValidatorConfig } from "./chart.ts";
+import { manifestProblems } from "./manifest.ts";
+import { checkSchema } from "./schema.ts";
+import { exportNames, proposedEvents, scanImports, spawnedNames } from "./sources.ts";
+import type {
+  BuildIssue,
+  LibraryFiles,
+  LibraryValidation,
+  ParsedProcess,
+  ProcessManifest,
+  ProcessState,
+  Severity,
+} from "./types.ts";
+
+/** Folders of a process whose files are its definition; anything else (examples/, README.md) is not. */
+const DEFINITION_FOLDERS = ["triggers/", "handlers/", "scripted/", "lib/", "prompts/"];
+const DEFINITION_FILES = ["process.json", "process.fsm.json"];
+const CODE_FOLDERS = ["triggers/", "handlers/", "scripted/", "lib/"];
+const CODE_FILE = /\.(ts|js|mjs)$/;
+
+/** The package whose types process code may import (`import type` only). */
+export const CONTRACT_PACKAGE = "@statewalker/fsm-process.core";
+
+const isDefinitionFile = (path: string) =>
+  DEFINITION_FILES.includes(path) || DEFINITION_FOLDERS.some((f) => path.startsWith(f));
+
+/** Resolves `specifier` against the folder of `from`; undefined when it leaves the root. */
+function resolvePath(from: string, specifier: string): string | undefined {
+  const parts = from.split("/").slice(0, -1);
+  for (const segment of specifier.split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") {
+      if (!parts.length) return undefined;
+      parts.pop();
+    } else parts.push(segment);
+  }
+  return parts.join("/");
+}
+
+function pathProblem(path: string): string | undefined {
+  if (path.startsWith("/") || path.includes("\\") || /^[a-zA-Z][\w+.-]*:/.test(path)) {
+    return "is not a relative path";
+  }
+  if (path.split("/").includes("..")) return "leaves the run folder";
+  return undefined;
+}
+
+/**
+ * Validates a whole process library: every process's manifest, chart (fsm-validator's rules),
+ * code and prompts, and the spawn graph between them. Rules: {@link buildRules}. The library is
+ * valid when no issue is an error.
+ */
+export function validateLibrary(files: LibraryFiles): LibraryValidation {
+  const issues: BuildIssue[] = [];
+  const add = (
+    rule: string,
+    process: string | undefined,
+    path: string[],
+    message: string,
+    severity: Severity = "error",
+  ) => issues.push({ rule, severity, ...(process ? { process } : {}), path, message });
+
+  // Group the files by process folder.
+  const folders = new Map<string, Record<string, string>>();
+  for (const [path, text] of Object.entries(files)) {
+    const slash = path.indexOf("/");
+    if (slash <= 0) continue;
+    const folder = path.slice(0, slash);
+    const inner = path.slice(slash + 1);
+    if (!folders.has(folder)) folders.set(folder, {});
+    (folders.get(folder) as Record<string, string>)[inner] = text;
+  }
+
+  const processes = new Map<string, ParsedProcess>();
+  const chartSpawns = new Map<
+    string,
+    Array<{ state: string[]; process: string; parameters?: Record<string, unknown> }>
+  >();
+
+  for (const name of [...folders.keys()].sort()) {
+    const folderFiles = folders.get(name) as Record<string, string>;
+
+    // F1: the manifest.
+    let manifest: ProcessManifest | undefined;
+    if (folderFiles["process.json"] === undefined) {
+      add("F1", name, [name], "process.json is missing");
+    } else {
+      try {
+        const value = JSON.parse(folderFiles["process.json"]);
+        const problems = manifestProblems(value, name);
+        for (const p of problems) add("F1", name, [`${name}/process.json`], p);
+        if (!problems.length) manifest = value as ProcessManifest;
+      } catch (e) {
+        add("F1", name, [`${name}/process.json`], `does not parse: ${(e as Error).message}`);
+      }
+    }
+
+    // F2: the chart.
+    let chart: ProcessState | undefined;
+    if (folderFiles["process.fsm.json"] === undefined) {
+      add("F2", name, [name], "process.fsm.json is missing");
+    } else {
+      try {
+        const normalized = normalizeChart(JSON.parse(folderFiles["process.fsm.json"]));
+        for (const p of normalized.problems) add("F2", name, p.path, p.message);
+        if (!normalized.problems.length) chart = normalized.chart;
+      } catch (e) {
+        add("F2", name, [`${name}/process.fsm.json`], `does not parse: ${(e as Error).message}`);
+      }
+    }
+
+    const definitionFiles: Record<string, string> = {};
+    for (const path of Object.keys(folderFiles).sort()) {
+      if (isDefinitionFile(path)) definitionFiles[path] = folderFiles[path];
+    }
+    const sources: Record<string, string> = {};
+    for (const [path, text] of Object.entries(definitionFiles)) {
+      if (CODE_FOLDERS.some((f) => path.startsWith(f)) && CODE_FILE.test(path))
+        sources[path] = text;
+    }
+    const prompts: Record<string, string> = {};
+    for (const [path, text] of Object.entries(definitionFiles)) {
+      const m = /^prompts\/([^/]+)\.md$/.exec(path);
+      if (m) prompts[m[1]] = text;
+    }
+
+    // P6, P7: imports of process code.
+    const codeSpawns = new Set<string>();
+    for (const [path, text] of Object.entries(sources)) {
+      for (const ref of scanImports(text)) {
+        const where = [`${name}/${path}:${ref.line}`];
+        const s = ref.specifier;
+        if (s.startsWith("node:")) {
+          add("P7", name, where, `imports ${s}: process code runs on every runtime`);
+        } else if (ref.dynamic) {
+          add(
+            "P6",
+            name,
+            where,
+            `imports "${s}" dynamically: the build bundles static imports only`,
+          );
+        } else if (s.startsWith(".")) {
+          const target = resolvePath(path, s);
+          if (target === undefined) {
+            add("P6", name, where, `imports "${s}", outside its process folder`);
+          } else if (definitionFiles[target] === undefined) {
+            add("P6", name, where, `imports "${s}", which is not a file of the process`);
+          }
+        } else if (s === CONTRACT_PACKAGE || s.startsWith(`${CONTRACT_PACKAGE}/`)) {
+          if (!ref.typeOnly) {
+            add("P6", name, where, `imports the engine: use \`import type\` from "${s}"`);
+          }
+        } else {
+          add(
+            "P6",
+            name,
+            where,
+            `imports the package "${s}": process code imports only its own files and the engine's contract types`,
+          );
+        }
+      }
+      for (const spawned of spawnedNames(text)) codeSpawns.add(spawned);
+    }
+
+    if (!chart) continue;
+
+    // fsm-validator's rules.
+    const fsm = validateChart(toValidatorConfig(chart));
+    for (const issue of fsm.issues) {
+      if (issue.severity === "error" || issue.severity === "warning") {
+        add(`fsm/${issue.rule}`, name, issue.path, issue.message, issue.severity);
+      }
+    }
+
+    const nodes = indexStates(chart);
+    const stateKeys = new Set([chart.key, ...nodes.map((n) => n.config.key)]);
+
+    // P3: names match states; collect triggers and handlers.
+    const triggers = new Map<string, string>();
+    const handled = new Set<string>(Object.keys(prompts).filter((k) => !k.startsWith("_")));
+    const triggerEvents = new Map<string, Set<string>>();
+    for (const [path, text] of Object.entries(sources)) {
+      if (path.startsWith("lib/")) continue;
+      if (path.startsWith("handlers/") && path.split("/").length < 3) {
+        add("P3", name, [`${name}/${path}`], "handlers live in handlers/<layer>/");
+        continue;
+      }
+      for (const exported of exportNames(text)) {
+        if (!stateKeys.has(exported)) {
+          add("P3", name, [`${name}/${path}`], `exports "${exported}", which names no state`);
+          continue;
+        }
+        if (path.startsWith("triggers/")) {
+          const other = triggers.get(exported);
+          if (other) {
+            add(
+              "P3",
+              name,
+              [`${name}/${path}`],
+              `a second trigger for "${exported}" (first in ${other})`,
+            );
+          } else triggers.set(exported, path);
+        } else if (path.startsWith("handlers/")) handled.add(exported);
+      }
+      if (path.startsWith("triggers/")) {
+        for (const [fn, events] of proposedEvents(text)) triggerEvents.set(fn, events);
+      }
+    }
+    for (const prompt of Object.keys(prompts)) {
+      if (!prompt.startsWith("_") && !stateKeys.has(prompt)) {
+        add("P3", name, [`${name}/prompts/${prompt}.md`], `prompt "${prompt}" names no state`);
+      }
+    }
+
+    const spawns: Array<{
+      state: string[];
+      process: string;
+      parameters?: Record<string, unknown>;
+    }> = [];
+    for (const node of [
+      { config: chart, path: [chart.key], ancestors: [], isLeaf: false },
+      ...nodes,
+    ]) {
+      const c = node.config;
+      if (node.isLeaf) {
+        // P1: a trigger per leaf.
+        if (!triggers.has(c.key))
+          add("P1", name, node.path, `leaf "${c.key}" has no trigger in triggers/`);
+        // P2: only declared events.
+        const proposed = triggerEvents.get(c.key);
+        if (proposed) {
+          const declared = new Set<string>();
+          for (const s of [c, ...node.ancestors])
+            for (const e of Object.keys(s.events ?? {})) declared.add(e);
+          const undeclared = [...proposed].filter((e) => !declared.has(e));
+          if (undeclared.length) {
+            add(
+              "P2",
+              name,
+              node.path,
+              `trigger "${c.key}" proposes undeclared events: ${undeclared.join(", ")}`,
+            );
+          }
+        }
+        // P4: declared outputs for a leaf that does work.
+        if (handled.has(c.key) && !(c.outputs?.files?.length || c.outputs?.variables?.length)) {
+          add(
+            "P4",
+            name,
+            node.path,
+            `leaf "${c.key}" has a handler or a prompt but declares no output`,
+          );
+        }
+      }
+      // P5: paths stay in the run folder.
+      for (const spec of [...(c.inputs?.files ?? []), ...(c.outputs?.files ?? [])]) {
+        const problem = typeof spec.path === "string" ? pathProblem(spec.path) : "is not a string";
+        if (problem) add("P5", name, node.path, `path ${JSON.stringify(spec.path)} ${problem}`);
+      }
+      for (const s of c.spawns ?? []) spawns.push({ state: node.path, ...s });
+    }
+    chartSpawns.set(name, spawns);
+
+    if (manifest) {
+      const names = new Set([...spawns.map((s) => s.process), ...codeSpawns]);
+      processes.set(name, {
+        name,
+        manifest,
+        chart,
+        prompts,
+        sources,
+        definitionFiles,
+        spawns: [...names].sort(),
+      });
+    }
+    for (const spawned of codeSpawns) {
+      if (!folders.has(spawned))
+        add("B1", name, [name], `code spawns "${spawned}", which is not in the library`);
+    }
+  }
+
+  // B1, B2: spawned processes exist and get matching parameters.
+  for (const [name, spawns] of chartSpawns) {
+    for (const s of spawns) {
+      if (!folders.has(s.process)) {
+        add("B1", name, s.state, `spawns "${s.process}", which is not in the library`);
+        continue;
+      }
+      const child = processes.get(s.process);
+      if (!child || s.parameters === undefined) continue;
+      const schema = child.manifest.parameters ?? { type: "object", additionalProperties: false };
+      for (const problem of checkSchema(schema, s.parameters, "parameters")) {
+        add("B2", name, s.state, `spawns "${s.process}": ${problem}`);
+      }
+    }
+  }
+
+  // B3: no cycles in the spawn graph.
+  const edges = new Map<string, string[]>();
+  for (const [name, p] of processes)
+    edges.set(
+      name,
+      p.spawns.filter((s) => folders.has(s)),
+    );
+  const reported = new Set<string>();
+  const state = new Map<string, "visiting" | "done">();
+  const visit = (name: string, stack: string[]) => {
+    state.set(name, "visiting");
+    for (const next of edges.get(name) ?? []) {
+      if (state.get(next) === "visiting") {
+        const cycle = [...stack.slice(stack.indexOf(next)), next];
+        const id = [...cycle.slice(0, -1)].sort().join(",");
+        if (!reported.has(id)) {
+          reported.add(id);
+          add("B3", cycle[0], [cycle[0]], `spawn cycle: ${cycle.join(" → ")}`);
+        }
+      } else if (!state.has(next)) visit(next, [...stack, next]);
+    }
+    state.set(name, "done");
+  };
+  for (const name of [...edges.keys()].sort()) if (!state.has(name)) visit(name, [name]);
+
+  return {
+    valid: !issues.some((i) => i.severity === "error"),
+    issues,
+    processes,
+  };
+}
