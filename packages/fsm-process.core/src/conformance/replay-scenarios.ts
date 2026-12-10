@@ -28,17 +28,25 @@ export function replayLibrary(work: string[]): Record<string, string> {
           key: "Work",
           description: "Work, then wait for an approval.",
           outcome: "Approved.",
+          // Its handler does work (rule P4); what it writes is not checked as an output.
+          outputs: { variables: [{ name: "entries", required: false }] },
           events: { go: "Approved." },
           asks: { go: { kind: "approval", message: "Go on?" } },
         },
       ],
     }),
-    "P/triggers/p.ts": [
+    "P/handlers/main/p.ts": [
       `export async function Work(ctx: any) {`,
       ...work.map((line) => `  ${line}`),
       `  await ctx.ask("go");`,
-      `  return "go";`,
       `}`,
+      ``,
+    ].join("\n"),
+    "P/triggers/p.ts": [
+      `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+      `export const Work = observe({ watch: ["form:go"] }, (d) =>`,
+      `  (d.get("form:go") as { status?: string } | undefined)?.status === "answered" ? "go" : undefined,`,
+      `);`,
       ``,
     ].join("\n"),
   };
