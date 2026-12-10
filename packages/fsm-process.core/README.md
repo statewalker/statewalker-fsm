@@ -877,6 +877,11 @@ presets' parsers with recorded line shapes; no test calls a model.
 statewalker-shared's sources, pinned at a commit of its `main` in the catalog
 (`pnpm-workspace.yaml`: `github:statewalker/statewalker-shared#<commit>&path:/packages/shared-views`),
 its `workspace:` dependency on shared-baseclass pinned to npm by an override, and read from its
-`src` (a git checkout has no `dist`) through `tsconfig.json` `paths` and the vitest alias. To move
-to a newer commit, change the commit in the catalog and run `pnpm install`. At the release, both
-become npm ranges and the `paths` and alias go.
+`src` (a git checkout has no `dist`): by the type checker through `tsconfig.json` `paths`, by the
+tests through the `source` condition (below). To move to a newer commit, change the commit in the
+catalog and run `pnpm install`. At the release, both become npm ranges and the `paths` go.
+
+The tests read every workspace package (`@statewalker/fsm`, `@statewalker/fsm-validator`, shared-views)
+from its sources through the `source` export condition (`vitest.workspace-sources.ts` at the
+repository root, merged into each Vitest config), so `pnpm test` runs in a fresh checkout without
+building them first and never against a stale `dist`.

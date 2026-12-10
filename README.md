@@ -39,7 +39,9 @@ root `package.json` (`packageManager`).
 2. `pnpm install`
 3. `pnpm build` - builds every package. `fsm`, `fsm-validator` and `fsm-charts` run their
    tests before bundling, so a failing test fails the build.
-4. `pnpm test` - runs vitest in every package.
+4. `pnpm test` - runs vitest in every package. Tests read the workspace packages from their
+   sources (the `source` export condition, `vitest.workspace-sources.ts`), so `pnpm test` needs
+   no build first.
 5. `pnpm lint:check` and `pnpm format:check` - the same Biome checks CI runs.
 
 One package only: `pnpm --filter @statewalker/fsm test`.
