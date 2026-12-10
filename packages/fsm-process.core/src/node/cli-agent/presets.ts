@@ -6,6 +6,7 @@
 // reports them as it serves them.
 import type { AgentEvent } from "../../agents/index.ts";
 import type { AgentUsage } from "../../core/index.ts";
+import { AGENT_ENV, isServedTool, MCP_SERVER } from "./contract.ts";
 
 export type CliLineEvent =
   | Exclude<AgentEvent, { type: "result" }>
@@ -31,9 +32,6 @@ export type Preset = {
   parser: CliParserFactory;
   env?: Record<string, string>;
 };
-
-/** The MCP server's name the agent sees the call's tools under (`mcp__fsm__<tool>` in Claude). */
-export const MCP_SERVER = "fsm";
 
 /** How long one MCP tool call may take (an `ask` waits for a person): a day. */
 const TOOL_TIMEOUT_SECONDS = 24 * 60 * 60;
@@ -90,7 +88,6 @@ const textOf = (content: unknown): unknown => {
 export const claudeParser: CliParserFactory = () => {
   const pending = new Map<string, { name: string; input: unknown }>();
   const counted = new Set<string>();
-  const own = `mcp__${MCP_SERVER}__`;
   return (line) => {
     const msg = parseJson(line);
     if (!msg) return line.trim() ? [{ type: "text", text: line }] : [];
@@ -103,7 +100,7 @@ export const claudeParser: CliParserFactory = () => {
         if (block.type === "text" && typeof block.text === "string" && block.text) {
           out.push({ type: "text", text: block.text });
         } else if (block.type === "tool_use" && typeof block.name === "string") {
-          if (block.name.startsWith(own)) continue;
+          if (isServedTool(block.name)) continue;
           pending.set(String(block.id), { name: block.name, input: block.input });
         }
       }
@@ -266,7 +263,7 @@ export const PRESETS = {
   },
   /**
    * Codex non-interactive: the prompt on stdin (`-`), writes allowed in its directory only, the
-   * call's MCP server by `-c` overrides (the token from `FSM_MCP_TOKEN`), the final message by
+   * call's MCP server by `-c` overrides (the token from its environment), the final message by
    * the outputs' schema.
    */
   codex: {
@@ -288,7 +285,7 @@ export const PRESETS = {
       "-c",
       `mcp_servers.${MCP_SERVER}.url="{mcpUrl}"`,
       "-c",
-      `mcp_servers.${MCP_SERVER}.bearer_token_env_var="FSM_MCP_TOKEN"`,
+      `mcp_servers.${MCP_SERVER}.bearer_token_env_var="${AGENT_ENV.mcpToken}"`,
       "-c",
       `mcp_servers.${MCP_SERVER}.tool_timeout_sec=${TOOL_TIMEOUT_SECONDS}`,
       "-c",

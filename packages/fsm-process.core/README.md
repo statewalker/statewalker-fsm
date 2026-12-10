@@ -614,6 +614,10 @@ views as its own actor. It answers every open request it may answer: the adapter
 as its prompt, and the answer schema as its outputs. It writes `/answer` through the A2UI profile,
 so the engine records the agent in `answeredBy`.
 
+**Refused at start.** A run is refused at start or resume (`EngineConfigError`) when one of its
+pinned processes has an agent state whose adapter is not registered, or cannot run on this runtime
+(`adapter.unavailable()` gives the reason: the CLI adapter where processes cannot be spawned).
+
 ## Durable Object runtime (`./durable-object`)
 
 For workerd, CellD and CellB. The entry imports nothing from Cloudflare: the runtime's objects
@@ -709,10 +713,6 @@ through the Worker Loader) in workerd: Vitest in Node starts the test worker
 served from Node (esbuild cannot run in workerd). CI runs it on pull requests touching the engine
 (`.github/workflows/engine-workerd.yml`).
 
-**Refused at start.** A run is refused at start or resume (`EngineConfigError`) when one of its
-pinned processes has an agent state whose adapter is not registered, or cannot run on this runtime
-(`adapter.unavailable()` gives the reason: the CLI adapter where processes cannot be spawned).
-
 ## The CLI agent adapter
 
 `cliAdapter` (node entry) runs a coding agent's command line for each call:
@@ -755,6 +755,10 @@ const agents = createAgents({
 |---|---|
 | `claude` | `claude -p --output-format stream-json --verbose --no-session-persistence --mcp-config {mcpConfigFile} --strict-mcp-config --allowedTools {allowedTools} --permission-mode dontAsk [--model] [--append-system-prompt] --json-schema {outputsSchema}`, prompt on stdin, `MCP_TOOL_TIMEOUT` of a day |
 | `codex` | `codex exec --json --skip-git-repo-check --ephemeral --sandbox workspace-write -C {dir} [-m] --output-schema {outputsSchemaFile}`, `approval_policy="never"`, the `fsm` server by `-c mcp_servers.fsm.*` (`url`, `bearer_token_env_var`, `tool_timeout_sec`, `default_tools_approval_mode="approve"`), prompt on stdin (`-`) |
+
+The names agents depend on (the server `fsm`, `submit_outputs`, the `FSM_*` variables, the
+placeholders, the MCP configuration's shape) have one definition, `src/node/cli-agent/contract.ts`
+(exported from the node entry); everything else imports them.
 
 Tests drive the adapter with a fake agent program (`test/node/cli-agent/fake-agent.mjs`) and the
 presets' parsers with recorded line shapes; no test calls a model.

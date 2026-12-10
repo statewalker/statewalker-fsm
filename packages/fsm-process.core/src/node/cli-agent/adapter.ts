@@ -17,12 +17,21 @@ import {
   eventStream,
 } from "../../agents/index.ts";
 import type { AgentUsage } from "../../core/index.ts";
+import {
+  AGENT_ENV,
+  encodeMcpConfig,
+  encodeOutputsSchema,
+  isPlaceholder,
+  MCP_SERVER,
+  mcpToolName,
+  type Placeholder,
+  SUBMIT_TOOL,
+} from "./contract.ts";
 import { serveMcp } from "./mcp.ts";
 import {
   type CliLineEvent,
   type CliParserFactory,
   type CommandTemplate,
-  MCP_SERVER,
   PRESETS,
   type PresetName,
   textParser,
@@ -30,24 +39,6 @@ import {
 import { materialise } from "./workdir.ts";
 
 export type { CommandTemplate };
-
-/** The tool the agent gives its outputs with. */
-export const SUBMIT_TOOL = "submit_outputs";
-
-export const PLACEHOLDERS = [
-  "prompt",
-  "promptFile",
-  "system",
-  "systemFile",
-  "model",
-  "dir",
-  "mcpUrl",
-  "mcpConfigFile",
-  "outputsSchema",
-  "outputsSchemaFile",
-  "allowedTools",
-] as const;
-export type Placeholder = (typeof PLACEHOLDERS)[number];
 
 export type CliAdapterOptions = {
   /** A preset (`claude`, `codex`) whose command, input and parser the other options override. */
@@ -78,7 +69,7 @@ export function expandTemplate(
   const items = typeof template === "string" ? template.split(/\s+/).filter(Boolean) : template;
   const fill = (arg: string) =>
     arg.replace(PATTERN, (_, name: string) => {
-      if (!(PLACEHOLDERS as readonly string[]).includes(name)) {
+      if (!isPlaceholder(name)) {
         throw new Error(`unknown placeholder "{${name}}" in the agent command`);
       }
       const value = values[name as Placeholder];
@@ -92,7 +83,7 @@ export function expandTemplate(
       continue;
     }
     const names = item.flatMap((arg) => [...arg.matchAll(PATTERN)].map((m) => m[1]));
-    const unknown = names.find((n) => !(PLACEHOLDERS as readonly string[]).includes(n));
+    const unknown = names.find((n) => !isPlaceholder(n));
     if (unknown) throw new Error(`unknown placeholder "{${unknown}}" in the agent command`);
     if (names.some((n) => values[n as Placeholder] === undefined)) continue;
     out.push(...item.map(fill));
@@ -101,8 +92,8 @@ export function expandTemplate(
 }
 
 const usesAny = (template: CommandTemplate, names: Placeholder[]) => {
-  const text = JSON.stringify(template);
-  return names.some((n) => text.includes(`{${n}}`));
+  const args = typeof template === "string" ? [template] : template.flat();
+  return args.some((arg) => names.some((n) => arg.includes(`{${n}}`)));
 };
 
 /** The prompt the agent gets: the call's, how its workspace works, how to give its outputs. */
@@ -212,16 +203,8 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
         await writeFile(path, content, { mode: 0o600 });
         return path;
       };
-      const schema = JSON.stringify(call.outputs);
-      const mcpConfig = JSON.stringify({
-        mcpServers: {
-          [MCP_SERVER]: {
-            type: "http",
-            url: mcp.url,
-            headers: { Authorization: `Bearer ${mcp.token}` },
-          },
-        },
-      });
+      const schema = encodeOutputsSchema(call.outputs);
+      const mcpConfig = encodeMcpConfig(mcp.url, mcp.token);
       const model = typeof call.agent.model === "string" ? call.agent.model : undefined;
       const argv = expandTemplate(cmd, {
         prompt,
@@ -234,9 +217,7 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
         mcpConfigFile: await file("mcp.json", mcpConfig),
         outputsSchema: schema,
         outputsSchemaFile: await file("outputs.schema.json", schema),
-        allowedTools: [...tools.map((t) => `mcp__${MCP_SERVER}__${t.name}`), ...call.ownTools].join(
-          ",",
-        ),
+        allowedTools: [...tools.map((t) => mcpToolName(t.name)), ...call.ownTools].join(","),
       });
       signal.throwIfAborted();
 
@@ -248,9 +229,9 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
           ...process.env,
           ...presetEnv,
           ...opts.env,
-          FSM_MCP_URL: mcp.url,
-          FSM_MCP_TOKEN: mcp.token,
-          FSM_AGENT_DIR: dir.path,
+          [AGENT_ENV.mcpUrl]: mcp.url,
+          [AGENT_ENV.mcpToken]: mcp.token,
+          [AGENT_ENV.dir]: dir.path,
         },
         input: stdin ? prompt : undefined,
         signal,

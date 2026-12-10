@@ -6,10 +6,15 @@ export {
   type CliAdapterOptions,
   cliAdapter,
   expandTemplate,
+} from "./cli-agent/adapter.ts";
+export {
+  AGENT_ENV,
+  MCP_SERVER,
+  mcpToolName,
   PLACEHOLDERS,
   type Placeholder,
   SUBMIT_TOOL,
-} from "./cli-agent/adapter.ts";
+} from "./cli-agent/contract.ts";
 export {
   type CliLineEvent,
   type CliParser,
@@ -17,7 +22,6 @@ export {
   type CommandTemplate,
   claudeParser,
   codexParser,
-  MCP_SERVER,
   PRESETS,
   type Preset,
   type PresetName,
