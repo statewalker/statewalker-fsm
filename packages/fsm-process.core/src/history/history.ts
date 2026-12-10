@@ -666,6 +666,35 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     return { committed, all: [...all].sort() };
   }
 
+  /**
+   * A range of a file of the run folder, streamed; undefined when absent. Its size and sha256 come
+   * from one streamed pass over the file, so it is never held whole in memory.
+   */
+  async function folderBlob(
+    run: string,
+    path: string,
+    range: ByteRange = {},
+  ): Promise<OpenedBlob | undefined> {
+    const full = runFilePath(run, path);
+    if (!(await runStore.files.exists(full))) return undefined;
+    const sha = new Sha256();
+    let size = 0;
+    for await (const part of runStore.files.read(full)) {
+      sha.update(part);
+      size += part.length;
+    }
+    const start = Math.min(size, Math.max(0, range.start ?? 0));
+    const length = range.length === undefined ? size - start : Math.min(size - start, range.length);
+    const files = runStore.files;
+    return {
+      size,
+      sha256: sha.hex(),
+      content: (async function* () {
+        if (length > 0) yield* files.read(full, { start, length });
+      })(),
+    };
+  }
+
   /** A file of the run folder, whole; undefined when absent. */
   async function folderBytes(run: string, path: string): Promise<Uint8Array | undefined> {
     const full = runFilePath(run, path);
@@ -893,10 +922,20 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       opened = await state.openFile(path, options.range);
       read = () => state.readFile(path);
     } else {
-      // The run folder: the file as the last checkpoint (or a later write) left it.
-      const bytes = await folderBytes(run, path);
-      opened = bytes ? blobOf(bytes, options.range) : undefined;
-      read = async () => bytes;
+      // The file as the last checkpoint (or a later write) left it. A file its live recording has
+      // not written since the last commit is the commit's: served from it (an LFS file by range,
+      // its oid as hash). Otherwise from the run folder, streamed by range and hashed by streaming,
+      // never held whole in memory.
+      const recording = recordings.get(run);
+      const repo = recording && !recording.dirty.has(path) ? await readRepo(run) : undefined;
+      const head = await repo?.head();
+      opened = repo && head ? await repo.open(head, path, options.range) : undefined;
+      if (opened) {
+        read = async () => (repo && head ? repo.read(head, path) : undefined);
+      } else {
+        opened = await folderBlob(run, path, options.range);
+        read = async () => undefined;
+      }
     }
     if (!opened) throw new FileTransferError("not-found", `no file ${uri}`);
     // An LFS file's hash is its oid; a small file is hashed whole.

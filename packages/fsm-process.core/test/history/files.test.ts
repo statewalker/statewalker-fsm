@@ -171,6 +171,56 @@ describe("run files", () => {
     expect(got).toEqual([...content.subarray(1024 * 1024, 1024 * 1024 + 5)]);
   });
 
+  it("a range of a large file in the run folder is read by range, never whole into memory", async () => {
+    const { engine, data, history, run, runStore } = await setup();
+    const size = 2 * 1024 * 1024 + 3;
+    const content = new Uint8Array(size).map((_, i) => (i * 7) & 0xff);
+    async function* parts() {
+      for (let i = 0; i < size; i += 65536) yield content.subarray(i, i + 65536);
+    }
+    const a = await engine.uploadFile(
+      {
+        run: "r1",
+        address,
+        field: "files",
+        name: "big.bin",
+        type: "application/octet-stream",
+        size,
+      },
+      parts(),
+      user,
+    );
+    await data.answer(address, { action: "accept", value: { files: [a] } }, user);
+    await run.finished;
+    // Record every read of the file, in the run folder or as its LFS object.
+    const files = runStore.files;
+    const read = files.read.bind(files);
+    const reads: { path: string; start?: number; length?: number; largest: number }[] = [];
+    files.read = (path, options) => {
+      const record = { path, start: options?.start, length: options?.length, largest: 0 };
+      if (path.endsWith("/big.bin") || path.includes(a.hash)) reads.push(record);
+      const it = read(path, options);
+      return (async function* () {
+        for await (const b of it) {
+          record.largest = Math.max(record.largest, b.length);
+          yield b;
+        }
+      })();
+    };
+    const opened = await history.openFile("r1", "run:root/inputs/scans/big.bin", {
+      actor: user,
+      range: { start: 1024 * 1024, length: 5 },
+    });
+    const got: number[] = [];
+    for await (const b of opened.content) got.push(...b);
+    files.read = read;
+    expect(got).toEqual([...content.subarray(1024 * 1024, 1024 * 1024 + 5)]);
+    expect(opened.reference).toMatchObject({ size, hash: a.hash });
+    // Every read of the file (in the run folder, or its LFS object) is the requested range.
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.every((r) => r.length === 5 && r.largest <= 5)).toBe(true);
+  });
+
   it("reads a range of a file", async () => {
     const { engine, data, history, run } = await setup();
     const a = await engine.uploadFile(
