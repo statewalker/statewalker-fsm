@@ -19,8 +19,10 @@ import {
   type InstanceSnapshot,
   isInstancePath,
   isRunId,
+  type JsonSchema,
   type ProcessBundle,
   type ProcessLibrary,
+  type ProcessState,
   type RunData,
   type RunHandle,
   RunIdError,
@@ -97,6 +99,20 @@ export type HistoryQuery = {
   instance?: string;
 };
 
+/** A published process's definition, as a Start form and a chart view need it. */
+export type ProcessDefinition = {
+  name: string;
+  hash: string;
+  version: number;
+  description: string;
+  /** The JSON Schema of its parameters. */
+  parameters?: JsonSchema;
+  /** Its chart (`process.fsm.json`). */
+  chart: ProcessState;
+  /** The processes it may spawn, by name, each with its pinned hash. */
+  spawns: Record<string, string>;
+};
+
 export type EngineApiOptions = {
   engine: Engine;
   history: History;
@@ -114,6 +130,11 @@ export type EngineApi = {
   publish(actor: Actor, bundles: ProcessBundle[]): Promise<{ added: string[] }>;
   /** The library's processes the actor may start (`process.start` for each). */
   processes(actor: Actor): Promise<Array<{ name: string; hashes: string[] }>>;
+  /**
+   * A process's definition: a published name (its newest) or hash (`process.start`), or, with
+   * `run`, a hash of that run's pinned closure (`run.read` on the run).
+   */
+  definition(actor: Actor, process: string, options?: { run?: string }): Promise<ProcessDefinition>;
   /** Starts a run of a published process (`process.start`); the actor owns it. */
   start(actor: Actor, request: StartRequest): Promise<RunInfo>;
   /** The runs of the run index the actor may read (`run.read`), filtered by `query`. */
@@ -250,6 +271,7 @@ export type ActorApi = {
 export const ENGINE_API_METHODS = [
   "publish",
   "processes",
+  "definition",
   "start",
   "runs",
   "run",
@@ -424,6 +446,19 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     return handle;
   }
 
+  /** The pinned closure of a root hash: it and every hash its bundles' `spawns` reach. */
+  async function closureOf(root: string): Promise<Set<string>> {
+    const seen = new Set<string>();
+    const queue = [root];
+    while (queue.length) {
+      const hash = queue.pop() as string;
+      if (seen.has(hash)) continue;
+      seen.add(hash);
+      queue.push(...Object.values((await engine.ports.loader.load(hash)).bundle.manifest.spawns));
+    }
+    return seen;
+  }
+
   const needLibrary = () => {
     if (!library) throw new Error("this engine API has no process library");
     return library;
@@ -541,6 +576,30 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     async publish(actor, bundles) {
       await demand(actor, "process.publish", {});
       return { added: await needLibrary().publish(bundles) };
+    },
+    async definition(actor, process, options = {}) {
+      let hash: string;
+      if (options.run !== undefined) {
+        const info = await onRun(actor, "run.read", options.run);
+        if (!(await closureOf(info.hash)).has(process)) {
+          throw new RangeError(`run ${options.run} did not pin ${JSON.stringify(process)}`);
+        }
+        hash = process;
+      } else {
+        hash = await needLibrary().resolve(process);
+        const name = (await needLibrary().nameOf(hash)) ?? process;
+        await demand(actor, "process.start", { process: name });
+      }
+      const { manifest, chart } = (await engine.ports.loader.load(hash)).bundle;
+      return {
+        name: manifest.name,
+        hash: manifest.hash,
+        version: manifest.version,
+        description: manifest.description,
+        ...(manifest.parameters ? { parameters: manifest.parameters } : {}),
+        chart,
+        spawns: manifest.spawns,
+      };
     },
     async processes(actor) {
       const out = [];

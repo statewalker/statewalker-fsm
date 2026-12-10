@@ -9,6 +9,7 @@ import {
   type AgentStates,
   type AuditRecord,
   createEngine,
+  type Engine,
   filesProcessLibrary,
   manualClock,
 } from "../core/index.ts";
@@ -38,6 +39,7 @@ export function grantsPolicy(grants: Record<string, Array<Act | "*">>): AccessPo
 
 export type ApiSetup = {
   api: EngineApi;
+  engine: Engine;
   history: History;
   bundles: ProcessBundle[];
   clock: ReturnType<typeof manualClock>;
@@ -74,7 +76,7 @@ export async function apiSetup(
     ...(options.agents ? { agents: options.agents(history) } : {}),
   });
   const api = createEngineApi({ engine, history, library });
-  return { api, history, bundles: built.bundles, clock, audit };
+  return { api, engine, history, bundles: built.bundles, clock, audit };
 }
 
 /** Waits (macrotask turns) until `ready()` holds. */
@@ -115,10 +117,18 @@ export const apiScenarios: Scenario[] = [
       const kinds = page.entries.map((e) => `${e.instance}:${e.type}`);
       check(
         json(kinds) ===
-          json(["root:start", "root:step", "root:write", "root:step", "root:step", "root:end"]),
+          json([
+            "root:start",
+            "root:step",
+            "root:outputs",
+            "root:write",
+            "root:step",
+            "root:step",
+            "root:end",
+          ]),
         `the run's history: ${json(kinds)}`,
       );
-      const since = page.entries[2].stamp;
+      const since = page.entries[3].stamp;
       const later = await api.history(alice, "r1", { since, limit: 2 });
       check(
         json(later.entries.map((e) => e.type)) === json(["step", "step"]) &&

@@ -9,6 +9,7 @@ export * from "./agents/index.ts";
 export * from "./core/index.ts";
 export * from "./debug/index.ts";
 export * from "./definitions/index.ts";
+export * from "./explorer/index.ts";
 export * from "./history/index.ts";
 export * from "./hitl/index.ts";
 export * from "./views/index.ts";

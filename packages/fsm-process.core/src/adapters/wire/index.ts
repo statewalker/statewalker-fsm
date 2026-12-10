@@ -1,7 +1,9 @@
 // MessagePort and Duplex transports on webrun-wire: the browser setup's views over MessageChannels
-// between the page and the engine's Worker, and the transfer streams of files.
+// between the page and the engine's Worker, the transfer streams of files, and the channels the
+// Node and Durable Object connectors share.
 // See modules.json for what it may import.
 
+export * from "./channels.ts";
 export * from "./engine-api.ts";
 export {
   type FileService,
