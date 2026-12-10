@@ -396,13 +396,11 @@ export function createEngine(options: EngineOptions): Engine {
         startWaiting(group);
       }
       if (end.status === "failed") {
-        members
-          .get(member.parent.instance)
-          ?.instance.childFailed(member.parent, {
-            child: member.id,
-            process: name,
-            event: end.event,
-          });
+        members.get(member.parent.instance)?.instance.childFailed(member.parent, {
+          child: member.id,
+          process: name,
+          event: end.event,
+        });
       }
     }
 
