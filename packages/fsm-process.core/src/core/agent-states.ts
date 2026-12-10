@@ -3,6 +3,8 @@
 // the agent adapters a host registers). Without a hook, an agent state fails at its start. A
 // visit's call runs as its agent job (agent-jobs.ts): a resumed visit gets the job's outcome back
 // and is not called again.
+
+import type { Transcript, TranscriptSlice } from "./agent-transcript.ts";
 import type { Answer, InputRequest, StateContext } from "./context.ts";
 import type { LoadedProcess, RunFiles } from "./ports.ts";
 
@@ -89,19 +91,30 @@ export type AgentVisit = {
   wrote(path: string, content: string | null): Promise<void>;
   /** Opens an input request on the visit (resolves with its answer); asked again, the same one. */
   ask(request: InputRequest): Promise<Answer>;
+  /**
+   * Opens an input request on the visit (or finds the one opened before) without waiting: its
+   * answer once it closed, undefined while it is open (the call then ends its turn).
+   */
+  request?(request: InputRequest): Promise<Answer | undefined>;
+  /** A later turn of the call: its earlier turns, every ask answered (agent-transcript.ts). */
+  transcript?: Transcript;
   /** Records a call: its history entry, and the visit's mark in the snapshot. */
   record(call: AgentCallRecord): Promise<void>;
 };
+
+/** What the hook's work on a visit gives (see {@link AgentStates.run}). */
+export type AgentRun = { failure?: string; replayed?: boolean; suspended?: TranscriptSlice };
 
 /** The engine's agent-states hook. */
 export type AgentStates = {
   /**
    * Does an agent state's work; a `failure` is a failed step check `agent`. `replayed`: the visit's
    * recorded call stood in for a new one (its outputs had changed before the run stopped, so the
-   * trigger's check that they changed during the visit is skipped).
+   * trigger's check that they changed during the visit is skipped). `suspended`: an ask whose form
+   * is open ended the call's turn (adapters that resume): the turn's slice of its transcript.
    */
   // biome-ignore lint/suspicious/noConfusingVoidType: a hook may return nothing
-  run(visit: AgentVisit): Promise<{ failure?: string; replayed?: boolean } | undefined | void>;
+  run(visit: AgentVisit): Promise<AgentRun | undefined | void>;
   /**
    * Checked when a run starts or resumes, over its pinned processes and binding: why its agent
    * states cannot run here (an adapter not registered, or one this runtime cannot run), which

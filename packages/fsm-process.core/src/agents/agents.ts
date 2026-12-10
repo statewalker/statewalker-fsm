@@ -10,9 +10,14 @@ import {
   type AgentStates,
   type AgentUsage,
   type AgentVisit,
+  asksIn,
   isAgentState,
+  type PendingAsk,
   type ProcessState,
   type RunFiles,
+  sliceWriter,
+  type TranscriptEntry,
+  transcriptUsage,
 } from "../core/index.ts";
 import type { AgentAdapter, AgentCall, AgentEvent, AgentOptions, AgentTool } from "./port.ts";
 import { buildPrompt, outputSchema } from "./prompt.ts";
@@ -84,10 +89,13 @@ async function textOf(files: RunFiles, path: string): Promise<string | undefined
 /**
  * The view an adapter gets: it remembers, for every path the call writes or removes, the text it
  * had before (only the call's own changes are recorded or undone, never another visit's), and
- * refuses writes once the call has ended.
+ * refuses writes once the call has ended. A later turn of a call starts with the files its earlier
+ * turns touched (`earlier`, `null`: they did not exist).
  */
-function trackedFiles(files: RunFiles) {
-  const touched = new Map<string, string | undefined>();
+function trackedFiles(files: RunFiles, earlier: Record<string, string | null> = {}) {
+  const touched = new Map<string, string | undefined>(
+    Object.entries(earlier).map(([path, was]) => [path, was ?? undefined]),
+  );
   let closed = false;
   const open = async (path: string) => {
     if (closed) throw new Error("the agent call has ended: its files are closed");
@@ -110,6 +118,12 @@ function trackedFiles(files: RunFiles) {
   return {
     view,
     touched,
+    /** The files this turn touched first, with their text before the call (`null`: none). */
+    touchedHere(): Record<string, string | null> {
+      const out: Record<string, string | null> = {};
+      for (const [path, was] of touched) if (!(path in earlier)) out[path] = was ?? null;
+      return out;
+    },
     close() {
       closed = true;
     },
@@ -188,6 +202,20 @@ const declaredPath = (paths: string[], path: string) =>
 
 const message = (error: unknown) => (error as Error)?.message ?? String(error);
 
+/** The progress block's state after a transcript's earlier turns: their lines, tools and usage. */
+function progressOf(entries: TranscriptEntry[], lines: number) {
+  const progress = { lines: [] as string[], tools: 0, usage: {} as AgentUsage };
+  for (const e of entries) {
+    if (e.type === "text") progress.lines.push(...e.text.split("\n").filter((l) => l.trim()));
+    else if (e.type === "tool") {
+      progress.tools++;
+      progress.lines.push(`tool ${e.name}`);
+    } else if (e.type === "turn") addUsage(progress.usage, e.usage);
+  }
+  progress.lines = progress.lines.slice(-lines);
+  return progress;
+}
+
 /** The engine's agent-states hook over the host's adapters. */
 export function createAgents(options: AgentsOptions): AgentStates {
   const names = Object.keys(options.adapters);
@@ -264,7 +292,8 @@ export function createAgents(options: AgentsOptions): AgentStates {
         ...(ctx.previousReason ? { previousReason: ctx.previousReason } : {}),
       });
       const store = options.files?.(visit) ?? scopedFiles(visit.store, visit.folder);
-      const tracked = trackedFiles(store);
+      const earlier = visit.transcript;
+      const tracked = trackedFiles(store, earlier?.touched);
       const files = tracked.view;
       /** Undoes every change the call made: an aborted call leaves nothing behind. */
       const undoAll = async () => {
@@ -274,19 +303,54 @@ export function createAgents(options: AgentsOptions): AgentStates {
         }
       };
 
-      // The call's signal: the visit's, and the agent's timeout.
-      const signals = [exited];
+      // An adapter that resumes from a transcript: an ask whose form is open ends the call's turn
+      // (the turn's signal aborts); the turn's slice of the transcript is its job's outcome, and a
+      // fresh call follows the answer (agent-transcript.ts). Other adapters' asks wait in the call.
+      const resumes = adapter.resumes === true && !!visit.request;
+      const turn = new AbortController();
+      const writer = sliceWriter();
+      const turnEnded = new Error("the turn ended on an ask");
+      let pending: PendingAsk | undefined;
+      const suspend = (ask: PendingAsk): never => {
+        pending = ask;
+        turn.abort(turnEnded);
+        throw turnEnded;
+      };
+      /** A tool whose calls the transcript keeps (served again on a later turn). */
+      const logged = (tool: AgentTool): AgentTool => ({
+        ...tool,
+        async run(input, o) {
+          try {
+            const output = await tool.run(input, o);
+            writer.add({ type: "call", tool: tool.name, input, output });
+            return output;
+          } catch (e) {
+            if (e !== turnEnded) {
+              writer.add({ type: "call", tool: tool.name, input, error: message(e) });
+            }
+            throw e;
+          }
+        },
+      });
+
+      /** Only an adapter that resumes has its tool calls kept in the transcript. */
+      const keptIn = (tool: AgentTool) => (resumes ? logged(tool) : tool);
+
+      const signals = [exited, turn.signal];
       if (typeof timeout === "number" && timeout > 0) signals.push(AbortSignal.timeout(timeout));
-      const signal = signals.length > 1 ? AbortSignal.any(signals) : exited;
+      const signal = AbortSignal.any(signals);
 
       const tools: AgentTool[] = [];
       const ownTools: string[] = [];
-      const offered = engineTools(visit, files);
+      const offered = engineTools(visit, files, {
+        asked: asksIn(earlier),
+        ...(resumes ? { suspend } : {}),
+      });
       for (const name of Array.isArray(toolNames) ? (toolNames as unknown[]) : []) {
         if (typeof name !== "string") continue;
         if ((ENGINE_TOOLS as readonly string[]).includes(name)) {
-          tools.push(offered[name as EngineToolName]);
-        } else if (options.tools?.[name]) tools.push(options.tools[name]);
+          tools.push(keptIn(offered[name as EngineToolName]));
+        } else if (options.tools?.[name]) tools.push(keptIn(options.tools[name]));
         else ownTools.push(name);
       }
 
@@ -308,10 +372,14 @@ export function createAgents(options: AgentsOptions): AgentStates {
           visit: ctx.visit,
           call: number,
         },
+        ...(earlier ? { transcript: structuredClone(earlier.entries) } : {}),
       };
 
       // The progress block, updated as events come.
-      const progress = { lines: [] as string[], tools: 0, usage: {} as AgentUsage };
+      // A later turn goes on with the earlier turns' lines, tool calls and usage.
+      const progress = progressOf(earlier?.entries ?? [], lines);
+      /** This turn's usage, from its events. */
+      const turnUsage: AgentUsage = {};
       const show = (status: string) => {
         const usage = Object.entries(progress.usage)
           .map(([k, v]) => `${k} ${v}`)
@@ -332,17 +400,27 @@ export function createAgents(options: AgentsOptions): AgentStates {
       try {
         result = await consume(adapter.run(call, { signal }), signal, (event) => {
           events.push(event);
+          if (resumes && (event.type === "text" || event.type === "tool")) writer.add(event);
           if (event.type === "text") {
             const added = event.text.split("\n").filter((l) => l.trim());
             progress.lines = [...progress.lines, ...added].slice(-lines);
           } else if (event.type === "tool") {
             progress.tools++;
             progress.lines = [...progress.lines, `tool ${event.name}`].slice(-lines);
-          } else if (event.type === "usage") addUsage(progress.usage, event.usage);
+          } else if (event.type === "usage") {
+            addUsage(progress.usage, event.usage);
+            addUsage(turnUsage, event.usage);
+          }
           show("Working");
         });
         if (!result) error = "the agent returned no result";
       } catch (e) {
+        if (pending && turn.signal.aborted && !exited.aborted) {
+          // The turn ended on an ask: its slice is kept, its files carried to the next turn.
+          tracked.close();
+          show("Waiting for an answer");
+          return { suspended: writer.end(pending, turnUsage, tracked.touchedHere()) };
+        }
         if (exited.aborted) {
           // The state exited: nothing is recorded, and the call's changes are undone.
           await undoAll();
@@ -392,14 +470,19 @@ export function createAgents(options: AgentsOptions): AgentStates {
         else Object.assign(ctx.variables, structuredClone(kept));
       }
 
-      const usage: AgentUsage = {};
-      addUsage(usage, result?.usage ?? progress.usage);
+      // The usage of every turn: a result's `usage` is its own turn's (it replaces that turn's sum).
+      const usage: AgentUsage = transcriptUsage(earlier);
+      addUsage(usage, result?.usage ?? turnUsage);
+      const before: AgentEvent[] = (earlier?.entries ?? []).filter(
+        (e): e is Extract<AgentEvent, { type: "text" | "tool" }> =>
+          e.type === "text" || e.type === "tool",
+      );
       const record: AgentCallRecord = {
         call: number,
         adapter: adapterName,
         ...(model ? { model } : {}),
         prompt,
-        events: summarise(events),
+        events: summarise([...before, ...events]),
         ...(result && !error ? { outputs: kept } : {}),
         ...(result?.summary ? { summary: result.summary } : {}),
         ...(Object.keys(usage).length ? { usage } : {}),

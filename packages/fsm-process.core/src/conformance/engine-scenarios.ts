@@ -14,6 +14,7 @@ import {
   importLoader,
   type JobExecutor,
   manualClock,
+  type ProcessLoader,
   type RunStore,
   singleUserPolicy,
   type UploadCheck,
@@ -67,13 +68,18 @@ export async function setup(
   const runStore = await host.runStore();
   const clock = manualClock(START);
   const loader = host.loader?.(byHash) ?? importLoader(async (hash) => byHash.get(hash));
-  const engines = (runStore: RunStore, clock: Clock, jobs = options.jobs) => {
+  const engines = (
+    runStore: RunStore,
+    clock: Clock,
+    jobs = options.jobs,
+    wrap: (loader: ProcessLoader) => ProcessLoader = (l) => l,
+  ) => {
     const history = createHistory(runStore, { vcs: webrunVcs({ reflog: false }) });
     const views = options.views ? createStateViews({ surfaces: requestSurfaces }) : undefined;
     const engine = createEngine({
       runStore,
       clock,
-      loader,
+      loader: wrap(loader),
       policy: options.policy ?? singleUserPolicy(user),
       extensions: [history.extension, ...(views ? [views.extension] : [])],
       ...(options.limits ? { limits: options.limits } : {}),
@@ -91,7 +97,7 @@ export async function setup(
       runStore,
       clock,
       copyStore: host.runStore,
-      engines: (store, at) => engines(store, at, overrides.jobs ?? options.jobs),
+      engines: (store, at, wrap) => engines(store, at, overrides.jobs ?? options.jobs, wrap),
     });
     return made;
   };
@@ -287,6 +293,7 @@ function failingLibrary(): Record<string, string> {
 export const engineScenarios: Scenario[] = [
   {
     name: "engine: a linear process runs to its end, every step a history entry",
+    replay: true,
     async run(host) {
       const { engine, history, hashes } = await setup(host, linearLibrary());
       const hash = hashes.get("Linear") as string;
@@ -355,6 +362,7 @@ export const engineScenarios: Scenario[] = [
   },
   {
     name: "engine: a branching process takes the branch its trigger chooses",
+    replay: true,
     async run(host) {
       const { engine, history, hashes } = await setup(host, branchingLibrary());
       const hash = hashes.get("Branch") as string;
@@ -383,6 +391,7 @@ export const engineScenarios: Scenario[] = [
   },
   {
     name: "engine: a failed step check is routed to the failure state and the run ends failed",
+    replay: true,
     async run(host) {
       const { engine, history, hashes } = await setup(host, failingLibrary());
       const run = await engine.start({ process: hashes.get("Failing") as string, actor: user });

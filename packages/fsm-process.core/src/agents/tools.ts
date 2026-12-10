@@ -5,7 +5,9 @@ import {
   type AgentVisit,
   type AnswerSchema,
   answerSchemaProblems,
+  askResult,
   type InputRequest,
+  type PendingAsk,
   type RunFiles,
 } from "../core/index.ts";
 import type { AgentTool } from "./port.ts";
@@ -21,8 +23,17 @@ const TEXT_ANSWER: AnswerSchema = {
 };
 
 /** The engine tools for one visit; `ask` numbers its requests `agent-ask-<n>` within the visit. */
-export function engineTools(visit: AgentVisit, files: RunFiles): Record<EngineToolName, AgentTool> {
-  let asked = 0;
+export function engineTools(
+  visit: AgentVisit,
+  files: RunFiles,
+  options: {
+    /** Asks made in earlier turns: this turn numbers its own after them. */
+    asked?: number;
+    /** Ends the call's turn on an ask whose form is open (it throws). */
+    suspend?: (pending: PendingAsk) => never;
+  } = {},
+): Record<EngineToolName, AgentTool> {
+  let asked = options.asked ?? 0;
   return {
     ask: {
       name: "ask",
@@ -50,10 +61,12 @@ export function engineTools(visit: AgentVisit, files: RunFiles): Record<EngineTo
           schema,
           status: "open",
         };
-        const answer = await visit.ask(request);
-        return answer.action === "accept"
-          ? { action: "accept", value: answer.value, answeredBy: answer.answeredBy }
-          : { action: "decline", reason: answer.reason, answeredBy: answer.answeredBy };
+        if (options.suspend && visit.request) {
+          const answer = await visit.request(request);
+          if (answer) return askResult(answer);
+          return options.suspend({ tool: "ask", id: request.id, input: structuredClone(input) });
+        }
+        return askResult(await visit.ask(request));
       },
     },
     read_data: {

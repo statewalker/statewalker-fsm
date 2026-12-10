@@ -102,10 +102,12 @@ export type Scenario = {
   /** Unique, readable as a test name. */
   name: string;
   /**
-   * The scenario's process code follows the authoring rules (idempotent handlers, exits and
-   * cleanups; triggers that only observe): it also passes in the replay-everything mode
-   * ({@link runScenario} with `replay`). Every scenario gets it once its process code is
-   * rewritten (statewalker-root#693–#696).
+   * Whether the scenario also runs in the replay-everything mode ({@link runScenario} with
+   * `replay`): true when its process code follows the authoring rules (idempotent handlers, exits
+   * and cleanups; triggers that only observe). Every scenario of this suite sets it; one that sets
+   * `false` says why in a comment beside it (it starts no run, it counts calls to the host's
+   * executors, or it waits for something only the scenario gives). A host's own scenario may
+   * leave it out (false).
    */
   replay?: boolean;
   /** Resolves when the scenario passes; throws a {@link ConformanceError} when it does not. */
@@ -115,6 +117,8 @@ export type Scenario = {
 export const scenarios: Scenario[] = [
   {
     name: "definitions: a library builds and every bundle loads back by its hash",
+    replay: false,
+    // Not in the replay mode: it builds a library and starts no run.
     async run({ bundler }) {
       const files = { ...oneLeafProcess("Parent", ["Child"]), ...oneLeafProcess("Child") };
       const result = await buildLibrary(files, { bundler });
@@ -128,6 +132,8 @@ export const scenarios: Scenario[] = [
   },
   {
     name: "definitions: a spawn cycle stops the build",
+    replay: false,
+    // Not in the replay mode: it builds a library and starts no run.
     async run({ bundler }) {
       const files = { ...oneLeafProcess("A", ["B"]), ...oneLeafProcess("B", ["A"]) };
       const result = await buildLibrary(files, { bundler });

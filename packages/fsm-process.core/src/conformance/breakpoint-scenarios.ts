@@ -66,6 +66,7 @@ async function refused(promise: Promise<unknown>, name: string) {
 export const breakpointScenarios: Scenario[] = [
   {
     name: "breakpoints: an event breakpoint holds the event before it commits, with a condition",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, loopLibrary());
       await api.publish(alice, bundles);
@@ -91,6 +92,7 @@ export const breakpointScenarios: Scenario[] = [
   },
   {
     name: "breakpoints: a state-entry breakpoint stops after the step that entered it, on its hit count",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, loopLibrary());
       await api.publish(alice, bundles);
@@ -115,6 +117,7 @@ export const breakpointScenarios: Scenario[] = [
   },
   {
     name: "breakpoints: a data breakpoint stops after the key changed, with its new value",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, loopLibrary());
       await api.publish(alice, bundles);
@@ -140,6 +143,7 @@ export const breakpointScenarios: Scenario[] = [
   },
   {
     name: "breakpoints: spawn breakpoints are scoped by process name",
+    replay: true,
     async run(host) {
       const files = {
         ...chartLibrary(
@@ -212,6 +216,7 @@ export const breakpointScenarios: Scenario[] = [
   },
   {
     name: "breakpoints: a failed step check stops the run right after the failure",
+    replay: true,
     async run(host) {
       const files = chartLibrary(
         "Bad",
@@ -251,6 +256,7 @@ export const breakpointScenarios: Scenario[] = [
   },
   {
     name: "breakpoints: setting them needs run.control, and a condition outside the CEL subset is refused",
+    replay: true,
     async run(host) {
       const policy = grantsPolicy({ alice: ["*"], bob: ["run.read", "run.debug"] });
       const { api, bundles, audit } = await apiSetup(host, stepsLibrary(), policy);
@@ -278,6 +284,7 @@ export const breakpointScenarios: Scenario[] = [
   },
   {
     name: "breakpoints: continuing from an event breakpoint commits the event it stopped at",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, loopLibrary());
       await api.publish(alice, bundles);

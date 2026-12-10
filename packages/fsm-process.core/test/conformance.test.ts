@@ -18,6 +18,11 @@ describe("conformance suite", () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
+  it("says of every scenario whether it runs in the replay-everything mode", () => {
+    const unsaid = scenarios.filter((s) => typeof s.replay !== "boolean").map((s) => s.name);
+    expect(unsaid).toEqual([]);
+  });
+
   it("does not depend on Vitest", () => {
     const manifest = JSON.parse(readFileSync(new URL("../modules.json", import.meta.url), "utf8"));
     expect(manifest.modules.conformance.dependencies).not.toContain("vitest");
@@ -101,7 +106,6 @@ describe("conformance suite on the Node adapters, run repositories checked by na
           expect(fsck.status, `${run}: git fsck`).toBe(0);
           // The git log is the run's commits, newest first; each names the last history entry it
           // covers, and the newest covers the whole history.
-          // HEAD: the run's own branch (an alternative's worktree is on its own, not on main).
           const subjects = git(dir, "log", "--format=%s", "HEAD").stdout.trim().split("\n");
           const commitStamps = subjects.map((s) => s.split(" ")[0]);
           const entries = await historyEntries(dir);

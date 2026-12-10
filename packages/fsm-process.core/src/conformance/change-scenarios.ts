@@ -68,6 +68,7 @@ const entriesOf = async (
 export const changeScenarios: Scenario[] = [
   {
     name: "debugger changes: a forced event commits in the instance named, recorded with its actor",
+    replay: true,
     async run(host) {
       const policy = grantsPolicy({ alice: ["*"], bob: ["run.read", "run.debug", "run.control"] });
       const { api, bundles, audit } = await apiSetup(host, stepsLibrary(), policy);
@@ -100,6 +101,7 @@ export const changeScenarios: Scenario[] = [
   },
   {
     name: "debugger changes: fire-now fires a pending timer at once, as a forced firing",
+    replay: true,
     async run(host) {
       const files = chartLibrary(
         "Timed",
@@ -131,6 +133,7 @@ export const changeScenarios: Scenario[] = [
   },
   {
     name: "debugger changes: moving the token jumps the active path, keeping the common states",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, stepsLibrary());
       await api.publish(alice, bundles);
@@ -162,6 +165,7 @@ export const changeScenarios: Scenario[] = [
   },
   {
     name: "debugger changes: data edits set variables and files, recorded with their actor",
+    replay: true,
     async run(host) {
       const { api, bundles, history } = await apiSetup(host, loopLibrary());
       await api.publish(alice, bundles);

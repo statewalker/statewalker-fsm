@@ -51,6 +51,7 @@ async function pathsUnder(setup: ApiSetup, folder: string): Promise<string[]> {
 export const debugStateScenarios: Scenario[] = [
   {
     name: "Debug state: breakpoints, the paused state and a Debug session survive a host restart",
+    replay: true,
     async run(host) {
       const first = await pausedRun(host);
       await first.api.setBreakpoints(alice, "r1", [
@@ -110,6 +111,7 @@ export const debugStateScenarios: Scenario[] = [
   },
   {
     name: "Debug state: open with paused false continues a paused run, its breakpoints armed",
+    replay: true,
     async run(host) {
       const first = await pausedRun(host);
       await first.api.setBreakpoints(alice, "r1", [{ id: "atB", kind: "state", state: "B" }]);
@@ -127,6 +129,7 @@ export const debugStateScenarios: Scenario[] = [
   },
   {
     name: "Debug state: a run a debugger let run opens running, its breakpoints armed",
+    replay: true,
     async run(host) {
       const first = await pausedRun(host);
       await first.api.setBreakpoints(alice, "r1", [{ id: "atB", kind: "state", state: "B" }]);
@@ -147,6 +150,7 @@ export const debugStateScenarios: Scenario[] = [
   },
   {
     name: "Debug state: a run stopped at an event breakpoint goes on past it on another host",
+    replay: true,
     async run(host) {
       const first = await pausedRun(host);
       await first.api.setBreakpoints(alice, "r1", [{ id: "onA", kind: "event", event: "a" }]);
@@ -170,6 +174,7 @@ export const debugStateScenarios: Scenario[] = [
   },
   {
     name: "Debug state: kept beside the run, in the run store, never in its history",
+    replay: true,
     async run(host) {
       const first = await pausedRun(host);
       const repository = await pathsUnder(first, "/runs/r1");
@@ -198,6 +203,7 @@ export const debugStateScenarios: Scenario[] = [
   },
   {
     name: "Debug state: each attach restores one of the actor's stored sessions, then a new one",
+    replay: true,
     async run(host) {
       const first = await pausedRun(host);
       const one = await first.api.attach(alice, "r1", { focus: "root" });
@@ -237,6 +243,7 @@ export const debugStateScenarios: Scenario[] = [
   },
   {
     name: "Host start: resumeRunning opens every running run it does not advance, skipping locked ones",
+    replay: true,
     async run(host) {
       const first = await pausedRun(host);
       await first.api.start(alice, { process: "Steps", runId: "r2", paused: true });

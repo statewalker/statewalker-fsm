@@ -14,6 +14,7 @@ import {
   filesProcessLibrary,
   type JobExecutor,
   manualClock,
+  type ProcessLoader,
   type RunStore,
 } from "../core/index.ts";
 import {
@@ -95,12 +96,17 @@ export async function apiSetup(
     host.loader?.(
       new Map([...built.bundles, ...versions.flat()].map((b) => [b.manifest.hash, b])),
     ) ?? library.loader;
-  const engines = (store: RunStore, engineClock: Clock, recordAudit = false) => {
+  const engines = (
+    store: RunStore,
+    engineClock: Clock,
+    recordAudit = false,
+    wrap: (loader: ProcessLoader) => ProcessLoader = (l) => l,
+  ) => {
     const made = createHistory(store, { vcs: webrunVcs({ reflog: false }) });
     const madeEngine = createEngine({
       runStore: store,
       clock: engineClock,
-      loader,
+      loader: wrap(loader),
       policy,
       ...(recordAudit
         ? {
@@ -122,7 +128,7 @@ export async function apiSetup(
     runStore,
     clock,
     copyStore: host.runStore,
-    engines: (store, engineClock) => engines(store, engineClock),
+    engines: (store, engineClock, wrap) => engines(store, engineClock, false, wrap),
   });
   const api = createEngineApi({
     engine,
@@ -156,6 +162,7 @@ async function refusedWith(promise: Promise<unknown>, name: string) {
 export const apiScenarios: Scenario[] = [
   {
     name: "engine API: publish, start by name, then read the run and its history",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, linearLibrary());
       const published = await api.publish(alice, bundles);
@@ -196,6 +203,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: publishing adds versions by hash and never removes one",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, linearLibrary());
       await api.publish(alice, bundles);
@@ -228,6 +236,8 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: a refused start throws, goes to the host's audit and starts nothing",
+    replay: false,
+    // Not in the replay mode: the start is refused: no run, no checkpoint.
     async run(host) {
       const policy = grantsPolicy({ alice: ["*"], bob: ["run.read"] });
       const { api, bundles, audit } = await apiSetup(host, linearLibrary(), policy);
@@ -247,6 +257,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: an instance's files, now and at a stamp of the history",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, linearLibrary());
       await api.publish(alice, bundles);
@@ -267,6 +278,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: cancel and terminate need their acts, and end the run",
+    replay: true,
     async run(host) {
       const policy = grantsPolicy({ alice: ["*"], bob: ["run.read"] });
       const { api, bundles, audit } = await apiSetup(host, stepsLibrary(), policy);
@@ -293,6 +305,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: watch streams a run's events and its Run control, until the run ends",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, stepsLibrary());
       await api.publish(alice, bundles);
@@ -315,6 +328,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: each act is checked, and each refusal goes to the host's audit",
+    replay: true,
     async run(host) {
       const policy = grantsPolicy({ alice: ["*"] });
       const { api, bundles, audit } = await apiSetup(host, stepsLibrary(), policy);
@@ -370,6 +384,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API over webrun-rpc: the connection's actor makes every call",
+    replay: true,
     async run(host) {
       const policy = grantsPolicy({ alice: ["*"], bob: ["run.read", "run.debug"] });
       const { api, bundles } = await apiSetup(host, stepsLibrary(), policy);
@@ -413,6 +428,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: an instance or run id that leaves its folder is refused",
+    replay: true,
     async run(host) {
       const policy: AccessPolicy = {
         can: (actor, _act, target) =>
@@ -439,6 +455,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: a start never reuses the id of an existing run",
+    replay: true,
     async run(host) {
       const policy = grantsPolicy({ alice: ["process.start", "run.read"], bob: ["*"] });
       const { api, bundles } = await apiSetup(host, linearLibrary(), policy);
@@ -473,6 +490,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: watch streams Run control to an actor who may debug the run's process",
+    replay: true,
     async run(host) {
       const policy: AccessPolicy = {
         can: (actor, act, target) =>
@@ -494,6 +512,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: open a stopped run, paused, where a host that stopped left it",
+    replay: true,
     async run(host) {
       const policy = grantsPolicy({ alice: ["*"], bob: ["run.read"] });
       const first = await apiSetup(host, fanLibrary(), policy);
@@ -544,6 +563,7 @@ export const apiScenarios: Scenario[] = [
   },
   {
     name: "engine API: open resumes a stopped run unpaused through the host's resume",
+    replay: true,
     async run(host) {
       const first = await apiSetup(host, linearLibrary());
       await first.api.publish(alice, first.bundles);

@@ -16,6 +16,7 @@ async function stampsOf(history: { entries(run: string, i: string): AsyncIterabl
 export const historyScenarios: Scenario[] = [
   {
     name: "history: a run restored at any stamp is the run as it was then",
+    replay: true,
     async run(host) {
       const { engine, history, hashes, runStore } = await setup(host, linearLibrary());
       const run = await engine.start({
@@ -53,6 +54,7 @@ export const historyScenarios: Scenario[] = [
   },
   {
     name: "history: a stopped run resumes from its repository and ends as an unstopped run does",
+    replay: true,
     async run(host) {
       const first = await setup(host, linearLibrary());
       const run = await first.engine.start({
@@ -94,6 +96,7 @@ export const historyScenarios: Scenario[] = [
   {
     // statewalker/statewalker-fsm#99: the resumed visit's handler writes the same draft again.
     name: "history: a visit resumed after its handler wrote its outputs passes the outputs check",
+    replay: true,
     async run(host) {
       const first = await setup(host, linearLibrary());
       const run = await first.engine.start({

@@ -388,6 +388,9 @@ export const spawnScenarios: Scenario[] = [
   },
   {
     name: "spawn: a crash between recording a child's id and creating the child gives one child",
+    replay: false,
+    // Not in the replay mode: its run store hangs on purpose (the crash it tests): a copy of it
+    // hangs too.
     async run(host) {
       let wrapped: ReturnType<typeof hangingStore> | undefined;
       const hanging: ScenarioHost = {

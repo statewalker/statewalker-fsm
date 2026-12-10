@@ -43,6 +43,7 @@ const settle = async () => {
 export const sessionScenarios: Scenario[] = [
   {
     name: "Debug session: moving the cursor restores the run at it, read-only",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, loopLibrary());
       await api.publish(alice, bundles);
@@ -94,6 +95,7 @@ export const sessionScenarios: Scenario[] = [
   },
   {
     name: "Debug session: moving the cursor in a paused live run fires nothing",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, stepsLibrary());
       await api.publish(alice, bundles);
@@ -136,6 +138,7 @@ export const sessionScenarios: Scenario[] = [
   },
   {
     name: "Debug session: watches in the CEL subset are evaluated at the cursor",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, loopLibrary());
       await api.publish(alice, bundles);
@@ -173,6 +176,7 @@ export const sessionScenarios: Scenario[] = [
   },
   {
     name: "Debug session: two debuggers share Run control but keep their own sessions",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(
         host,
@@ -222,6 +226,7 @@ export const sessionScenarios: Scenario[] = [
   },
   {
     name: "Debug session: attaching needs run.debug, and a refusal is audited",
+    replay: true,
     async run(host) {
       const { api, bundles, audit } = await apiSetup(
         host,
@@ -241,6 +246,7 @@ export const sessionScenarios: Scenario[] = [
   },
   {
     name: "Debug session: focus on an instance or a process narrows what the session shows",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, loopLibrary());
       await api.publish(alice, bundles);
@@ -268,6 +274,7 @@ export const sessionScenarios: Scenario[] = [
   },
   {
     name: "History: a session's window gives the entries after a stamp, or follows the run",
+    replay: true,
     async run(host) {
       const { api, bundles } = await apiSetup(host, stepsLibrary());
       await api.publish(alice, bundles);
@@ -301,6 +308,7 @@ export const sessionScenarios: Scenario[] = [
   },
   {
     name: "Timeline: visits and their durations, computed for the session's window",
+    replay: true,
     async run(host) {
       const { api, bundles, clock } = await apiSetup(host, stepsLibrary());
       await api.publish(alice, bundles);
@@ -354,6 +362,7 @@ export const sessionScenarios: Scenario[] = [
   },
   {
     name: "Debug session over webrun-rpc: each connection's actor has its own sessions",
+    replay: true,
     async run(host) {
       const policy = grantsPolicy({ alice: ["*"], bob: ["run.read", "run.debug"] });
       const { api, bundles } = await apiSetup(host, loopLibrary(), policy);
