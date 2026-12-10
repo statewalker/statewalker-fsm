@@ -6,6 +6,7 @@ import {
   type AccessPolicy,
   type Actor,
   type AgentStates,
+  type Clock,
   createEngine,
   type Engine,
   type EngineLimits,
@@ -59,7 +60,7 @@ export async function setup(
   const runStore = await host.runStore();
   const clock = manualClock(START);
   const loader = host.loader?.(byHash) ?? importLoader(async (hash) => byHash.get(hash));
-  const another = () => {
+  const engines = (runStore: RunStore, clock: Clock) => {
     const history = createHistory(runStore, { vcs: webrunVcs({ reflog: false }) });
     const views = options.views ? createStateViews({ surfaces: requestSurfaces }) : undefined;
     const engine = createEngine({
@@ -74,6 +75,12 @@ export async function setup(
       ...(options.fileCeilings ? { fileCeilings: options.fileCeilings } : {}),
     });
     return { engine, history, ...(views ? { views } : {}) };
+  };
+  // Every engine of the scenario is checked in the replay-everything mode when the host asks.
+  const another = () => {
+    const made = engines(runStore, clock);
+    host.replay?.attach(made.engine, { runStore, clock, copyStore: host.runStore, engines });
+    return made;
   };
   return { ...another(), clock, runStore, hashes, another };
 }

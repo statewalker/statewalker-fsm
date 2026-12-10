@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { afterEach, describe, expect, it } from "vitest";
-import { type Scenario, scenarios } from "../src/conformance/index.ts";
+import { runScenario, type Scenario, scenarios } from "../src/conformance/index.ts";
 import { filesRunStore } from "../src/core/index.ts";
 import { nodeBundler, nodeRunStore } from "../src/node/index.ts";
 import { frameProblem } from "./hitl/support.ts";
@@ -26,6 +26,18 @@ describe("conformance suite", () => {
   for (const scenario of scenarios) {
     it(scenario.name, () =>
       scenario.run({ bundler: nodeBundler(), runStore: () => filesRunStore(new MemFilesApi()) }),
+    );
+  }
+});
+
+describe("conformance suite in the replay-everything mode", () => {
+  for (const scenario of scenarios.filter((s) => s.replay)) {
+    it(scenario.name, () =>
+      runScenario(
+        scenario,
+        { bundler: nodeBundler(), runStore: () => filesRunStore(new MemFilesApi()) },
+        { replay: true },
+      ),
     );
   }
 });

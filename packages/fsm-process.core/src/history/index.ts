@@ -3,6 +3,7 @@
 
 export { createStamper, isStamp, stampTime } from "../core/index.ts";
 export { type AlternativeOptions, alternativeBranch } from "./alternatives.ts";
+export { writeCheckpoint } from "./checkpoint.ts";
 export type * from "./entries.ts";
 export {
   createHistory,

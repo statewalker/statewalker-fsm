@@ -7,6 +7,7 @@ import {
   type PortSuite,
   processLoaderSuite,
   runLockSuite,
+  runScenario,
   runStoreSuite,
   scenarios,
 } from "../../src/conformance/index.ts";
@@ -76,6 +77,7 @@ export class PortHarness {
     try {
       if (suite === "bench") return Response.json({ ok: true, result: await this.bench(test) });
       if (suite === "scenario") await this.scenario(test);
+      else if (suite === "replay") await this.scenario(test, { replay: true });
       else await this.run(suite, test);
       return Response.json({ ok: true });
     } catch (error) {
@@ -83,22 +85,26 @@ export class PortHarness {
     }
   }
 
-  /** Runs one engine scenario in this object, at a tenth of its size. */
-  async scenario(name: string): Promise<void> {
+  /** Runs one engine scenario in this object, at a tenth of its size; with `replay`, in that mode. */
+  async scenario(name: string, options: { replay?: boolean } = {}): Promise<void> {
     const scenario = scenarios.find((s) => s.name === name);
     if (!scenario) throw new Error(`no scenario "${name}"`);
     const store = sqlRunStore(this.state.storage);
     let stores = 0;
-    await scenario.run({
-      bundler: serviceBundler(this.env),
-      runStore: () => inFolder(store, `/store-${++stores}`),
-      loader: (bundles) =>
-        workerLoaderProcessLoader({
-          loader: this.env.LOADER,
-          source: async (hash) => bundles.get(hash),
-        }),
-      scale: 0.1,
-    });
+    await runScenario(
+      scenario,
+      {
+        bundler: serviceBundler(this.env),
+        runStore: () => inFolder(store, `/store-${++stores}`),
+        loader: (bundles) =>
+          workerLoaderProcessLoader({
+            loader: this.env.LOADER,
+            source: async (hash) => bundles.get(hash),
+          }),
+        scale: 0.1,
+      },
+      options,
+    );
   }
 
   /**
