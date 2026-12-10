@@ -126,7 +126,7 @@ export function scanLiterals(source: string): { literals: Literal[]; code: strin
       depth--;
       i++;
       templateText();
-    } else if (c === "/" && !/[\w$)\]"'`]/.test(last)) {
+    } else if (c === "/" && startsRegex(last, code)) {
       const start = line;
       let text = "";
       let inClass = false;
@@ -159,6 +159,18 @@ export function scanLiterals(source: string): { literals: Literal[]; code: strin
     }
   }
   return { literals, code };
+}
+
+/** Keywords after which a `/` starts a regular expression, not a division. */
+const BEFORE_REGEX = new Set(
+  "return typeof case do else in of new delete void throw yield await instanceof".split(" "),
+);
+
+/** Whether a `/` starts a regular expression, after `last` (the last code character). */
+function startsRegex(last: string, code: string): boolean {
+  if (!/[\w$)\]"'`]/.test(last)) return true;
+  const word = /[A-Za-z_$][\w$]*$/.exec(code.trimEnd())?.[0];
+  return word !== undefined && BEFORE_REGEX.has(word);
 }
 
 const listed = (entries: Record<string, string> | undefined, file: string) =>

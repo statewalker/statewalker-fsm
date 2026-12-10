@@ -61,12 +61,14 @@ describe("format owners", () => {
         // biome-ignore lint/suspicious/noTemplateCurlyInString: source text of a fixture
         "const b = `${x}/record.json`;",
         "const c = /record\\.json$/.test(p);",
+        "function f(p) { return /record\\.json$/.test(p); }",
       ].join("\n"),
     });
     expect(issues.map((i) => [i.file, i.line, i.kind])).toEqual([
       ["src/b/user.ts", 1, "literal"],
       ["src/b/user.ts", 2, "literal"],
       ["src/b/user.ts", 3, "literal"],
+      ["src/b/user.ts", 4, "literal"],
     ]);
   });
 
