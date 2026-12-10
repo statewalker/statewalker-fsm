@@ -106,6 +106,8 @@ export async function readLease(
 export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions = {}): RunLock {
   const ttl = options.ttl ?? DEFAULT_TTL;
   const margin = ttl / 4;
+  /** How far before its expiry a released lease is still removed (see `release`). */
+  const releaseGuard = Math.min(margin, ttl / 20);
   const holder = randomUUID();
   const folder = leaseFolder(store);
   const fileOf = (run: string) => {
@@ -208,6 +210,7 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
       }
 
       let held = true;
+      let released = false;
       let writing = true;
       const lostHandlers = new Set<() => void>();
       const lose = () => {
@@ -260,7 +263,11 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
           return () => lostHandlers.delete(handler);
         },
         async release() {
-          if (!held) return;
+          // Also after the lease was lost (a stall past the renewal margin): while the file is
+          // still this lease, nobody else holds the run, and leaving it would lock the run out
+          // until it expires.
+          if (released) return;
+          released = true;
           held = false;
           clearInterval(timer);
           await renewing;
@@ -268,7 +275,11 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
           if (
             found.kind === "lease" &&
             found.lease.holder === holder &&
-            found.lease.acquiredAt === current.acquiredAt
+            found.lease.acquiredAt === current.acquiredAt &&
+            // Only before it expires, by more than the unlink takes: from its expiry on, another
+            // host may be taking it over, and an unlink could remove that host's new lease.
+            // Expired, it locks nobody out: the next acquire takes it over.
+            Date.now() < found.lease.expiresAt - releaseGuard
           ) {
             await unlink(path).catch(() => {});
           }

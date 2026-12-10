@@ -566,7 +566,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       await commit(run, continuedFrom ? `start, continuing ${continuedFrom}` : "start");
     });
     on("data.written", async (event) => {
-      const { run, instance, path, content, shared, stored } = event;
+      const { run, instance, path, content, shared } = event;
       const stamp = await record(run, {
         type: "write",
         instance,
@@ -574,16 +574,6 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         content,
         ...(shared ? { shared: true as const } : {}),
       });
-      // A run commit reads the file: it takes it only once it is stored (a failed write leaves
-      // the file as it was, which the next commit takes as it is).
-      if (
-        stored &&
-        !(await stored.then(
-          () => true,
-          () => false,
-        ))
-      )
-        return;
       const state = recording(run);
       if (shared) {
         event.version = stamp;

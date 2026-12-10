@@ -619,22 +619,37 @@ export function createEngine(options: EngineOptions): Engine {
     const limit = (name: keyof EngineLimits, process: LoadedProcess) =>
       Math.min(limits[name], process.bundle.manifest.limits?.[name] ?? Number.POSITIVE_INFINITY);
 
-    // The run's shared data: versions are the stamps of the writes that made them.
+    // The run's shared data: versions are the stamps of the writes that made them. Reads and
+    // writes run one at a time, in order, so a read gives a file's content with its own version:
+    // a write that ends while a slow store reads must not lend its version to the old content
+    // (statewalker/statewalker-fsm#173).
     const versions = new Map(Object.entries(options.resume?.shared ?? {}));
     let sharedQueue: Promise<unknown> = Promise.resolve();
+    const inTurn = <T>(fn: () => Promise<T>): Promise<T> => {
+      const next = sharedQueue.then(fn);
+      sharedQueue = next.catch(() => {});
+      return next;
+    };
     let localVersion = 0;
     const sharedFor = (instance: string): SharedData => {
       const full = (path: string) => runFilePath(run, sharedFilePath(path));
       return {
-        async read(given) {
-          const path = sharedPath(given);
-          const target = full(path);
-          if (!(await runStore.files.exists(target))) return undefined;
-          let content = "";
-          for await (const bytes of runStore.files.read(target)) {
-            content += decoder.decode(bytes, { stream: true });
+        read(given) {
+          let path: string;
+          try {
+            path = sharedPath(given);
+          } catch (error) {
+            return Promise.reject(error);
           }
-          return { content: content + decoder.decode(), version: versions.get(path) ?? "" };
+          const target = full(path);
+          return inTurn(async () => {
+            if (!(await runStore.files.exists(target))) return undefined;
+            let content = "";
+            for await (const bytes of runStore.files.read(target)) {
+              content += decoder.decode(bytes, { stream: true });
+            }
+            return { content: content + decoder.decode(), version: versions.get(path) ?? "" };
+          });
         },
         write(given, content, written = {}) {
           let path: string;
@@ -644,7 +659,7 @@ export function createEngine(options: EngineOptions): Engine {
             return Promise.reject(error);
           }
           const target = full(path);
-          const next = sharedQueue.then(async () => {
+          return inTurn(async () => {
             const exists = await runStore.files.exists(target);
             const current = exists ? (versions.get(path) ?? "") : undefined;
             if (written.version !== current) throw new SharedWriteError(path);
@@ -664,8 +679,6 @@ export function createEngine(options: EngineOptions): Engine {
             }
             return version;
           });
-          sharedQueue = next.catch(() => {});
-          return next;
         },
       };
     };
@@ -741,12 +754,7 @@ export function createEngine(options: EngineOptions): Engine {
           sweep();
         },
         onEnd: (end) => ended(member, end),
-        onWrite: (path, content, stored) => {
-          const event: EngineEvents["data.written"] = { run, instance: id, path, content };
-          // Not part of the event's data: a watcher copies events, and a promise cannot be copied.
-          if (stored) Object.defineProperty(event, "stored", { value: stored, enumerable: false });
-          return bus.emit("data.written", event);
-        },
+        onWrite: (path, content) => bus.emit("data.written", { run, instance: id, path, content }),
         checkSpawn: (ref, input, key) => checkSpawn(member, ref, input, key),
         onData: (change, record, actor, action) => {
           const by = change === "answered" ? answeringAs.get(answerKey(id, record)) : undefined;
