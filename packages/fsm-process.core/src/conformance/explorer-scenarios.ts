@@ -323,10 +323,12 @@ export const explorerScenarios: Scenario[] = [
   {
     name: "explorer: one run shows its instances, active states, open requests and charts",
     async run(host) {
-      const { api, bundles, engine } = await apiSetup(host, greetingLibrary());
+      const policy = grantsPolicy({ alice: ["*"], bob: ["run.read"] });
+      const { api, bundles, engine } = await apiSetup(host, greetingLibrary(), policy);
       await api.publish(alice, bundles);
       const explorer = createExplorer({ api, engine });
       const a = await open(host, explorer, alice);
+      const b = await open(host, explorer, bob);
       try {
         await api.start(alice, {
           process: "Greeting",
@@ -336,6 +338,8 @@ export const explorerScenarios: Scenario[] = [
         await a.until("runs", (m) => rows(m, "runs").length === 1, "the run listed");
         const opened = await a.run("runs", "open", { run: "g1" });
         check(opened.accepted, `open: ${json(opened)}`);
+        check((await b.run("runs", "open", { run: "g1" })).accepted, "bob opens it too");
+        await b.until("run", (m) => (m.run as Row | undefined)?.run === "g1", "bob's run view");
         const view = await a.until(
           "run",
           (m) => rows(m, "requests").length === 1,
@@ -356,6 +360,12 @@ export const explorerScenarios: Scenario[] = [
         );
         const opener = await a.run("runs", "open", { run: "nope" });
         check(!opener.accepted, `an unknown run is refused: ${json(opener)}`);
+        const refused = await b.run("run", "cancel");
+        check(
+          !refused.accepted && "detail" in refused && /may not run\.cancel/.test(refused.detail),
+          `bob may not cancel it: ${json(refused)}`,
+        );
+        check((await api.run(alice, "g1")).live, "the refused cancel left the run live");
         const cancelled = await a.run("run", "cancel");
         check(cancelled.accepted, `cancel: ${json(cancelled)}`);
         await a.until("run", (m) => (m.run as Row).status === "cancelled", "the cancelled run");
@@ -363,6 +373,7 @@ export const explorerScenarios: Scenario[] = [
         check(!a.problems.length, `frames: ${a.problems.join("\n")}`);
       } finally {
         a.close();
+        b.close();
         await explorer.close();
       }
     },

@@ -274,6 +274,7 @@ class Connection {
 
   constructor(
     api: EngineApi,
+    private readonly engine: Engine,
     readonly actor: Actor,
   ) {
     this.api = api.as(actor);
@@ -466,16 +467,19 @@ class Connection {
   private async cancel() {
     const run = this.opened;
     if (!run) return { refusal: "invalid" as const, detail: "no run is open" };
-    // A cancel resolves once the run ended, after its grace period: refusals come at once.
+    const info = await this.api.run(run);
+    if (!info.live) return { refusal: "invalid" as const, detail: `run ${run} is not live` };
+    // A cancel resolves once the run ended, after its grace period: its act is checked first, so
+    // a refusal is the action's outcome (the API refuses it again, and audits it, once).
+    const target = { run, process: info.process };
+    if (!(await this.engine.ports.policy.can(this.actor, "run.cancel", target))) {
+      await this.api.cancel(run);
+    }
     const cancelled = this.api.cancel(run);
-    const outcome = await Promise.race([
-      cancelled.then(() => undefined),
-      new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 0)),
-    ]);
     const after = cancelled.catch(() => {}).then(() => this.refresh());
     this.pending.add(after);
     void after.then(() => this.pending.delete(after));
-    return outcome;
+    return undefined;
   }
 
   /** Stops refreshing; resolves once a read in flight is done. */
@@ -505,7 +509,7 @@ export function createExplorer(options: ExplorerOptions): Explorer {
   const offs = REFRESHING.map((name) => options.engine.bus.on(name, () => refreshAll()));
   return {
     connect(actor, port) {
-      const connection = new Connection(options.api, actor);
+      const connection = new Connection(options.api, options.engine, actor);
       const stopServing = serve(connection.hub, port);
       const entry = {
         connection,
