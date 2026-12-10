@@ -811,7 +811,7 @@ or not). Every panel carries `context` (mode, run, session, cursor, picked state
 placed alone follows the picked state. At the live edge the toolbar's commands drive Run control;
 behind it, and in a finished run, they move the cursor (`debug/cursor-commands.ts`) and fire
 nothing; Run control's acts on a finished run are refused. Over a Worker:
-`serveDebugger`/`connectDebugger`.
+`serveDebugger`/`connectDebugger`, whose `close()` ends the connection on the engine's side too.
 
 **Debugger changes** need `run.change` and are recorded with their actor: a forced event is a
 step `source: "forced"`; fire-now commits a pending timer's firing at once, as a forced step with

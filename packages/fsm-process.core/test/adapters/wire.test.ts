@@ -138,7 +138,7 @@ describe("serveDebugger and connectDebugger", () => {
     } as unknown as DebuggerViews;
     const stop = serveDebugger(worker, views, me);
     worker.start();
-    connectDebugger(page, { run: "r1", session: "s1" });
+    const first = connectDebugger(page, { run: "r1", session: "s1" });
     connectDebugger(page, { process: "Steps" });
     page.postMessage({ "fsm-process": "debugger" });
     page.postMessage({ "fsm-process": "explorer" });
@@ -147,6 +147,12 @@ describe("serveDebugger and connectDebugger", () => {
       { target: { run: "r1", session: "s1" }, actor: me, port: true },
       { target: { process: "Steps" }, actor: me, port: true },
     ]);
+    // a connection the page closes stops at once, once
+    expect(first.port).toBeInstanceOf(MessagePort);
+    first.close();
+    first.close();
+    await tick();
+    expect(stopped).toBe(1);
     stop();
     await tick();
     expect(stopped).toBe(2);
