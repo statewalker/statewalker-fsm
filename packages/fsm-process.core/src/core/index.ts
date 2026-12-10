@@ -6,5 +6,12 @@ export type * from "./context.ts";
 export * from "./engine.ts";
 export type * from "./events.ts";
 export { Gate, type GateTarget, type HeldProposal, type PendingProposal } from "./gate.ts";
-export { type CommittedStep, FAILED, type InstanceEnd, type StepCheck } from "./instance.ts";
+export {
+  type CommittedStep,
+  FAILED,
+  type InstanceEnd,
+  type InstanceState,
+  type StepCheck,
+} from "./instance.ts";
+export * from "./layout.ts";
 export * from "./ports.ts";

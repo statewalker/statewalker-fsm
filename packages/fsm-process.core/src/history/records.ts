@@ -1,0 +1,54 @@
+// What a run repository stores beside its logs: `run.json`, each instance's `snapshot.json`, and
+// the run index entry (outside the repository). Their shapes are the layout version's.
+import type { Actor, InstanceSnapshot } from "../core/index.ts";
+
+/** The run repository layout this version writes and reads. */
+export const LAYOUT_VERSION = 1;
+
+/** A run repository whose layout this version does not know. */
+export class UnknownLayoutError extends Error {
+  constructor(run: string, layout: unknown) {
+    super(
+      `run ${run} has layout ${JSON.stringify(layout)}; this engine reads layout ${LAYOUT_VERSION}`,
+    );
+    this.name = "UnknownLayoutError";
+  }
+}
+
+export type RunStatus = "running" | "completed" | "failed";
+
+/** `run.json`: the run as a whole, rewritten at each run commit. */
+export type RunRecord = {
+  layout: number;
+  run: string;
+  /** The root process: its name and definition hash. */
+  process: string;
+  hash: string;
+  /** The pinned closure: the hashes of the root and every process it can spawn. */
+  pinned: string[];
+  /** Who started the run. */
+  owner: Actor;
+  status: RunStatus;
+  startedAt: number;
+  endedAt?: number;
+  /** The last history entry this commit covers. */
+  stamp: string;
+};
+
+/** `snapshot.json`: one instance at a run commit. */
+export type SnapshotRecord = InstanceSnapshot & {
+  /** The instance's last history entry this snapshot covers. */
+  stamp: string;
+};
+
+/** The run index entry: one small file per run, rewritten at each run commit. */
+export type RunIndexEntry = Omit<RunRecord, "layout"> & {
+  /** The run commit it describes. */
+  commit: string;
+};
+
+export type RunQuery = { status?: RunStatus; pinned?: string; owner?: Actor };
+
+export function checkLayout(run: string, record: { layout?: unknown }) {
+  if (record.layout !== LAYOUT_VERSION) throw new UnknownLayoutError(run, record.layout);
+}

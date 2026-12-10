@@ -23,13 +23,33 @@ export type StepEntry = Base & {
   /** Numbered from the start of the run. */
   step: number;
   event: string;
+  /** The states the step entered, with the number of each one's new visit. */
+  visits: Record<string, number>;
   facts?: Record<string, unknown>;
-  /** `trigger`: proposed by a trigger; `check`: a failed step check; `forced`: by an actor. */
-  source: "trigger" | "check" | "forced";
+  /**
+   * `start`: step 0, entering the first states; `trigger`: proposed by a trigger; `check`: a
+   * failed step check; `forced`: by an actor.
+   */
+  source: "start" | "trigger" | "check" | "forced";
   from: string[];
   to: string[];
   actor?: Actor;
+  /** The instance's variables changed since its previous entry. */
+  variables?: VariableChanges;
 };
+
+/** A file of the instance's own data written (its text) or removed (`null`). */
+export type WriteEntry = Base & {
+  type: "write";
+  /** Relative to the instance's data folder. */
+  path: string;
+  content: string | null;
+  /** The instance's variables changed since its previous entry. */
+  variables?: VariableChanges;
+};
+
+/** Variables set (their new values) and removed since an instance's previous entry. */
+export type VariableChanges = { set?: Record<string, unknown>; unset?: string[] };
 
 /** An instance ended. */
 export type EndEntry = Base & {
@@ -39,7 +59,7 @@ export type EndEntry = Base & {
   event: string;
 };
 
-export type HistoryEntry = StartEntry | StepEntry | EndEntry;
+export type HistoryEntry = StartEntry | StepEntry | WriteEntry | EndEntry;
 
 /** An entry before it is stamped. */
 export type UnstampedEntry = HistoryEntry extends infer E

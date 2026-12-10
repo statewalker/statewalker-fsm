@@ -4,8 +4,9 @@ The FSM process engine: it builds and runs **processes** written as folders of a
 library**. Specified in
 [statewalker-root#650](https://github.com/statewalker/statewalker-root/issues/650); terms are those
 of statewalker-fsm's `GLOSSARY.md` (on the `protos` branch). The package is **private** until the
-engine's first release. What it holds so far: the `definitions` module (build and load), and
-`core` and `history` running a code-only process to its end.
+engine's first release. What it holds so far: the `definitions` module (build and load), `core`
+and `history` running a code-only process to its end, and run repositories on webrun-vcs
+(`adapters/vcs`) with restore at any stamp and resume.
 
 ## Entries
 
@@ -90,11 +91,12 @@ and that the hash matches.
 ```ts
 import {
   createEngine, createHistory, filesRunStore, importLoader, manualClock, singleUserPolicy,
+  webrunVcs,
 } from "@statewalker/fsm-process.core";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 
 const runStore = filesRunStore(new MemFilesApi()); // any FilesApi
-const history = createHistory(runStore);
+const history = createHistory(runStore, { vcs: webrunVcs() });
 const engine = createEngine({
   runStore,
   clock: manualClock(Date.now()),
@@ -133,14 +135,44 @@ ends `failed`.
 outcome, inputs, outputs, events), `visit`, `files` (the instance's own files), `variables`,
 `signal`, `propose`, `log`, `now`. It never exposes the run or the engine.
 
-**Event bus.** `engine.bus` (typed `EngineEvents`: `instance.started`, `step`, `instance.ended`,
-`proposal.dropped`, `log`) is the only extension point besides layers. `emit` awaits every
+**Event bus.** `engine.bus` (typed `EngineEvents`: `instance.started`, `step`, `data.written`,
+`instance.ended`, `run.committed`, `proposal.dropped`, `log`) is the only extension point besides layers. `emit` awaits every
 listener, so the history is written before the run moves on.
 
-**History.** `createHistory(runStore).extension` writes each instance's `start`, `step` and `end`
-entries, stamped (`20261210T081608123Z-000000`: the UTC time and a counter, unique and ordered
-across the run), as JSONL to log chunks `/<run>/<instance>/log/<first stamp>.jsonl`, appending
-each at once. A chunk closes at 1 MiB or 10,000 entries. `entries(run, instance, since?, { follow,
-signal })` reads across chunks, continues right after `since`, and follows a live instance until
-its `end` entry.
+**History.** `createHistory(runStore, { vcs }).extension` writes each instance's entries, stamped
+(`20261210T081608123Z-000000`: the UTC time and a counter, unique and ordered across the run), as
+JSONL to log chunks, appending each at once: `start`; a `step` per committed event (step 0 enters
+the first states; each step lists the states it entered with their visit numbers); a `write` per
+file written or removed (its text inline); `end`. Steps and writes carry the variables changed
+since the instance's previous entry. A state's visit starts only once the step that entered it is
+recorded, so its writes always follow that step. A chunk closes at a run commit, 1 MiB or 10,000
+entries. `entries(run, instance, since?, { follow, signal })` reads across chunks, continues right
+after `since`, and follows a live instance until its `end` entry.
 
+**Run repository** (layout 1, `core/layout.ts`):
+
+```
+/runs/<run>/                    a git repository, written only through webrun-vcs
+  run.json                      { layout, run, process, hash, pinned, owner, status, startedAt, endedAt?, stamp }
+  instances/<instance>/         `root` for the root instance
+    log/<first stamp>.jsonl
+    snapshot.json               { instance, process, hash, stamp, step, status, machine: { path, event? }, visits, variables }
+    data/…                      the instance's own files
+/index/runs/<run>.json          the run index: one small file per run
+```
+
+A **run commit** happens at start, after a step that followed data writes, at the next step once
+the log timeout (`logTimeout`, 60 s) has passed, and at each instance's end. It rewrites `run.json`
+and the changed instances' snapshots, takes their chunks and data, closes the chunks and rewrites
+the run's index entry. `adapters/vcs` (`webrunVcs()`) writes it through webrun-vcs's History API:
+only the trees on changed paths are rewritten; no index or worktree is written. Its message starts
+with the last stamp it covers. Native `git fsck --strict` accepts it.
+
+**Restore and resume.** `history.restore(run, at?)` gives the run at any stamp: the last commit at
+or before it, plus the logged entries after it folded in (writes, variables, steps, end). Replay
+never runs process code, so recorded values (the time, random numbers, later agent outputs and
+answers) come back as they were. `history.resume(run)` continues a stopped run where its history
+ends: the engine rebuilds each instance from its snapshot and restarts the visits of its active
+states (their handlers run again, as the same visit). A run repository of an unknown layout is
+refused (`UnknownLayoutError`). `history.runs({ status?, pinned?, owner? })` lists runs from the
+run index.

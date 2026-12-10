@@ -2,10 +2,11 @@
 // its handlers (every layer's export named after the state), then, for a leaf, its trigger. A
 // visit runs detached from the machine, so a long handler never blocks a commit. Proposals go to
 // the gate; the gate commits them here, one at a time, after the step checks.
-import { FsmProcess, type FsmState, isStateTransitionEnabled } from "@statewalker/fsm";
+import { FsmProcess, type FsmState, isStateTransitionEnabled, STATUS_LEAF } from "@statewalker/fsm";
 import type { ChartEvent, DataSpecs, ProcessState } from "../definitions/index.ts";
 import type { Cleanup, Proposal, StateContext, StateFiles, StateInfo, Trigger } from "./context.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
+import { dataFolder } from "./layout.ts";
 import type { Actor, LoadedProcess, RunFiles } from "./ports.ts";
 
 /** The engine event a failed step check commits; a chart routes it like any event. */
@@ -16,14 +17,28 @@ export type StepCheck = "inputs" | "outputs" | "events" | "error";
 /** A committed step, as the instance reports it to its run. */
 export type CommittedStep = {
   event: string;
+  /** The states the step entered, with the number of each one's new visit. */
+  visits: Record<string, number>;
   facts?: Record<string, unknown>;
-  source: "trigger" | "check" | "forced";
+  source: "start" | "trigger" | "check" | "forced";
   from: string[];
   to: string[];
   actor?: Actor;
 };
 
 export type InstanceEnd = { status: "completed" | "failed"; event: string };
+
+/**
+ * An instance as a snapshot holds it: enough to rebuild it and continue. `machine` is the state
+ * machine at rest: its last event and the active path (empty once it ended).
+ */
+export type InstanceState = {
+  status: "running" | "completed" | "failed";
+  machine: { event?: string; path: string[] };
+  /** The number of visits of each state so far. */
+  visits: Record<string, number>;
+  variables: Record<string, unknown>;
+};
 
 export type InstanceOptions = {
   run: string;
@@ -40,6 +55,8 @@ export type InstanceOptions = {
   /** Called for each commit, awaited before the next one. */
   onStep(step: CommittedStep): Promise<void>;
   onEnd(end: InstanceEnd): Promise<void>;
+  /** Called after each write (`content`) or removal (`null`) of the instance's files. */
+  onWrite(path: string, content: string | null): Promise<void>;
 };
 
 type Visit = {
@@ -65,8 +82,15 @@ function dataPath(path: string): string {
   return path;
 }
 
-/** The instance's own files: `/<run>/<instance>/data/<path>` in the run store. */
-function instanceFiles(files: RunFiles, base: string): StateFiles {
+/**
+ * The instance's own files: its data folder in the run store (see layout.ts). Each write and
+ * removal is reported (awaited) once it is done.
+ */
+function instanceFiles(
+  files: RunFiles,
+  base: string,
+  onWrite: (path: string, content: string | null) => Promise<void>,
+): StateFiles {
   const full = (path: string) => `${base}/${dataPath(path)}`;
   return {
     async read(path) {
@@ -76,9 +100,16 @@ function instanceFiles(files: RunFiles, base: string): StateFiles {
       for await (const bytes of files.read(target)) text += decoder.decode(bytes, { stream: true });
       return text + decoder.decode();
     },
-    write: (path, content) => files.write(full(path), [encoder.encode(content)]),
+    async write(path, content) {
+      await files.write(full(path), [encoder.encode(content)]);
+      await onWrite(path, content);
+    },
     exists: (path) => files.exists(full(path)),
-    remove: (path) => files.remove(full(path)),
+    async remove(path) {
+      const removed = await files.remove(full(path));
+      if (removed) await onWrite(path, null);
+      return removed;
+    },
   };
 }
 
@@ -114,11 +145,14 @@ export class Instance {
   private readonly visits = new Map<FsmState, Visit>();
   private readonly counts = new Map<string, number>();
   private ended = false;
+  private endStatus: InstanceEnd["status"] | undefined;
+  /** The states entered by the dispatch in progress. */
+  private entering: { visits: Record<string, number>; started: Visit[] } | undefined;
 
   constructor(options: InstanceOptions) {
     this.options = options;
     this.id = options.id;
-    this.files = instanceFiles(options.files, `/${options.run}/${options.id}/data`);
+    this.files = instanceFiles(options.files, dataFolder(options.run, options.id), options.onWrite);
     const chart = options.process.bundle.chart;
     this.fsm = new FsmProcess(chart);
     this.fsm.onStateCreate((state) => {
@@ -142,11 +176,74 @@ export class Instance {
     return path;
   }
 
-  /** Enters the chart's initial states. */
-  async start(): Promise<void> {
-    const alive = await this.fsm.dispatch("");
-    await this.fsm.whenIdle();
+  /**
+   * Enters the chart's initial states. `onStarted` gets the states entered and their visits; the
+   * visits start once it resolves (so their writes and proposals come after it is recorded).
+   */
+  async start(onStarted: (visits: Record<string, number>) => Promise<void>): Promise<void> {
+    const { alive, visits, started } = await this.dispatch("");
+    await onStarted(visits);
+    this.run(started);
     if (!alive) await this.end("");
+  }
+
+  /** Dispatches `event`; the visits it entered are returned, not started. */
+  private async dispatch(event: string) {
+    const visits: Record<string, number> = {};
+    const started: Visit[] = [];
+    this.entering = { visits, started };
+    try {
+      const alive = await this.fsm.dispatch(event);
+      await this.fsm.whenIdle();
+      return { alive, visits, started };
+    } finally {
+      this.entering = undefined;
+    }
+  }
+
+  /** Starts the visits of a dispatch, detached: the machine rests on the leaf while they work. */
+  private run(visits: Visit[]) {
+    for (const visit of visits) void this.runVisit(visit);
+  }
+
+  /** The instance as a snapshot holds it. */
+  state(): InstanceState {
+    return {
+      status: this.endStatus ?? "running",
+      machine: {
+        ...(this.fsm.event !== undefined ? { event: this.fsm.event } : {}),
+        path: this.activePath(),
+      },
+      visits: Object.fromEntries(this.counts),
+      variables: structuredClone(this.options.variables),
+    };
+  }
+
+  /**
+   * Rebuilds the instance from a snapshot and restarts the visits of its active states: their
+   * handlers and the leaf's trigger run again, as the same visits (their numbers do not change).
+   */
+  async resume(state: InstanceState): Promise<void> {
+    if (state.status !== "running" || !state.machine.path.length) {
+      throw new Error(`instance ${this.id} has ended: it cannot be resumed`);
+    }
+    for (const [key, count] of Object.entries(state.visits)) this.counts.set(key, count);
+    // Restored states are created (onStateCreate) but not entered: their visits start below.
+    await this.fsm.restore({
+      // At rest, a running machine always stands on a leaf.
+      status: STATUS_LEAF,
+      ...(state.machine.event !== undefined ? { event: state.machine.event } : {}),
+      stack: state.machine.path.map((key) => ({ key, data: {} })),
+    });
+    const states: FsmState[] = [];
+    for (let s: FsmState | undefined = this.fsm.state; s; s = s.parent) states.unshift(s);
+    this.run(
+      states.map((fsmState) => {
+        const chain = this.chains.get(fsmState) as ProcessState[];
+        const info = this.stateInfo(fsmState, chain);
+        return this.newVisit(fsmState, chain, info, this.counts.get(info.key) ?? 1);
+      }),
+    );
   }
 
   /** Whether a pending proposal may still commit: its visit is the active one and uncommitted. */
@@ -173,16 +270,17 @@ export class Instance {
     }
     if (visit) visit.committed = true;
     const from = this.activePath();
-    const alive = await this.fsm.dispatch(event);
-    await this.fsm.whenIdle();
+    const { alive, visits, started } = await this.dispatch(event);
     await this.options.onStep({
       event,
+      visits,
       ...(facts ? { facts } : {}),
       source,
       from,
       to: this.activePath(),
       ...(pending.actor ? { actor: pending.actor } : {}),
     });
+    this.run(started);
     if (!alive) await this.end(event);
     return true;
   }
@@ -190,6 +288,7 @@ export class Instance {
   private async end(event: string) {
     if (this.ended) return;
     this.ended = true;
+    this.endStatus = event === FAILED ? "failed" : "completed";
     await this.options.onEnd({ status: event === FAILED ? "failed" : "completed", event });
   }
 
@@ -211,6 +310,16 @@ export class Instance {
     const info = this.stateInfo(state, chain);
     const number = (this.counts.get(info.key) ?? 0) + 1;
     this.counts.set(info.key, number);
+    const visit = this.newVisit(state, chain, info, number);
+    if (this.entering) {
+      this.entering.visits[info.key] = number;
+      this.entering.started.push(visit);
+    } else {
+      this.run([visit]);
+    }
+  }
+
+  private newVisit(state: FsmState, chain: ProcessState[], info: StateInfo, number: number) {
     const visit: Visit = {
       info,
       number,
@@ -221,8 +330,7 @@ export class Instance {
       chain,
     };
     this.visits.set(state, visit);
-    // Detached: the machine settles on the leaf while the visit works.
-    void this.runVisit(visit);
+    return visit;
   }
 
   private async exit(state: FsmState) {

@@ -13,6 +13,7 @@ function steps(stamp: () => string, count: number, first = 1): HistoryEntry[] {
     instance: "root",
     step: first + i,
     event: "next",
+    visits: { A: first + i + 1 },
     source: "trigger" as const,
     from: ["P", "A"],
     to: ["P", "A"],
@@ -38,7 +39,7 @@ describe("history log", () => {
     const writer = history.writer("r1", "root");
     const [a, b] = steps(stamp, 2);
     await writer.append(a);
-    const chunk = `/r1/root/log/${a.stamp}.jsonl`;
+    const chunk = `/runs/r1/instances/root/log/${a.stamp}.jsonl`;
     const read = () => readText(files, chunk);
     expect(await read()).toBe(`${JSON.stringify(a)}\n`);
     await writer.append(b);
@@ -54,7 +55,7 @@ describe("history log", () => {
       })(),
     );
     const names: string[] = [];
-    for await (const f of files.list("/r1/root/log")) names.push(f.name);
+    for await (const f of files.list("/runs/r1/instances/root/log")) names.push(f.name);
     expect(names).toEqual([all[0], all[3], all[6]].map((e) => `${e.stamp}.jsonl`));
     expect(await collect(history.entries("r1", "root"))).toEqual(all);
   });
@@ -64,7 +65,7 @@ describe("history log", () => {
     const writer = history.writer("r1", "root");
     for (const entry of steps(stamp, 5)) await writer.append(entry);
     const names: string[] = [];
-    for await (const f of files.list("/r1/root/log")) names.push(f.name);
+    for await (const f of files.list("/runs/r1/instances/root/log")) names.push(f.name);
     expect(names.length).toBeGreaterThan(1);
     expect((await collect(history.entries("r1", "root"))).length).toBe(5);
   });
@@ -149,7 +150,7 @@ describe("history log", () => {
     const all = steps(stamp, 3);
     const writer = history.writer("r1", "root");
     for (const entry of all) await writer.append(entry);
-    const chunk = `/r1/root/log/${all[0].stamp}.jsonl`;
+    const chunk = `/runs/r1/instances/root/log/${all[0].stamp}.jsonl`;
     expect(calls).toEqual([`append ${chunk}`, `append ${chunk}`, `append ${chunk}`]);
     expect(await collect(history.entries("r1", "root"))).toEqual(all);
   });
@@ -158,7 +159,7 @@ describe("history log", () => {
     const { files, history, stamp } = setup();
     const [a, b] = steps(stamp, 2);
     const half = JSON.stringify(b).slice(0, 20);
-    await files.write(`/r1/root/log/${a.stamp}.jsonl`, [
+    await files.write(`/runs/r1/instances/root/log/${a.stamp}.jsonl`, [
       new TextEncoder().encode(`${JSON.stringify(a)}\n${half}`),
     ]);
     expect(await collect(history.entries("r1", "root"))).toEqual([a]);

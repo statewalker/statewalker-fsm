@@ -1,11 +1,14 @@
 // Engine scenarios: a process library, the acts of a client and the results expected (history
 // entries, run status). They run with a manual clock and the host's run store.
+
+import { webrunVcs } from "../adapters/vcs/index.ts";
 import {
   type Actor,
   createEngine,
   type Engine,
   importLoader,
   manualClock,
+  type RunStore,
   singleUserPolicy,
 } from "../core/index.ts";
 import { buildLibrary, type ProcessBundle } from "../definitions/index.ts";
@@ -14,37 +17,44 @@ import type { Scenario, ScenarioHost } from "./index.ts";
 import { check, json } from "./util.ts";
 
 const START = Date.UTC(2026, 0, 1);
-const user: Actor = { kind: "person", id: "author" };
+export const user: Actor = { kind: "person", id: "author" };
 
-type Setup = {
+export type Setup = {
   engine: Engine;
   history: History;
   clock: ReturnType<typeof manualClock>;
+  runStore: RunStore;
   /** The definition hash of each process, by name. */
   hashes: Map<string, string>;
+  /** Another engine with its own history over the same run store, clock and bundles. */
+  another(): { engine: Engine; history: History };
 };
 
 /** Builds `files`, and creates an engine over the host's run store with a manual clock. */
-async function setup(host: ScenarioHost, files: Record<string, string>): Promise<Setup> {
+export async function setup(host: ScenarioHost, files: Record<string, string>): Promise<Setup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
   check(built.valid, `the library must build: ${json(built.issues)}`);
   const byHash = new Map<string, ProcessBundle>(built.bundles.map((b) => [b.manifest.hash, b]));
   const hashes = new Map(built.bundles.map((b) => [b.manifest.name, b.manifest.hash]));
   const runStore = await host.runStore();
   const clock = manualClock(START);
-  const history = createHistory(runStore);
-  const engine = createEngine({
-    runStore,
-    clock,
-    loader: importLoader(async (hash) => byHash.get(hash)),
-    policy: singleUserPolicy(user),
-    extensions: [history.extension],
-  });
-  return { engine, history, clock, hashes };
+  const loader = importLoader(async (hash) => byHash.get(hash));
+  const another = () => {
+    const history = createHistory(runStore, { vcs: webrunVcs() });
+    const engine = createEngine({
+      runStore,
+      clock,
+      loader,
+      policy: singleUserPolicy(user),
+      extensions: [history.extension],
+    });
+    return { engine, history };
+  };
+  return { ...another(), clock, runStore, hashes, another };
 }
 
 /** The entries of an instance without their stamps, which depend on the clock. */
-async function readEntries(history: History, run: string, instance = "root") {
+export async function readEntries(history: History, run: string, instance = "root") {
   const out: Array<Record<string, unknown>> = [];
   for await (const entry of history.entries(run, instance)) {
     const { stamp: _stamp, ...rest } = entry as HistoryEntry & Record<string, unknown>;
@@ -63,7 +73,7 @@ function checkEntries(actual: unknown[], expected: unknown[]) {
 const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 /** A linear process: Draft writes draft.md, Review proposes with facts. */
-function linearLibrary(): Record<string, string> {
+export function linearLibrary(): Record<string, string> {
   return {
     "Linear/process.json": file({ name: "Linear", version: 1, description: "Draft, then review." }),
     "Linear/process.fsm.json": file({
@@ -245,8 +255,25 @@ export const engineScenarios: Scenario[] = [
         {
           type: "step",
           instance: "root",
+          step: 0,
+          event: "",
+          visits: { Linear: 1, Draft: 1 },
+          source: "start",
+          from: [],
+          to: ["Linear", "Draft"],
+        },
+        {
+          type: "write",
+          instance: "root",
+          path: "draft.md",
+          content: "# Draft\n\nfour words of text\n",
+        },
+        {
+          type: "step",
+          instance: "root",
           step: 1,
           event: "drafted",
+          visits: { Review: 1 },
           source: "trigger",
           from: ["Linear", "Draft"],
           to: ["Linear", "Review"],
@@ -256,6 +283,7 @@ export const engineScenarios: Scenario[] = [
           instance: "root",
           step: 2,
           event: "reviewed",
+          visits: {},
           facts: { lines: 3 },
           source: "trigger",
           from: ["Linear", "Review"],
@@ -281,13 +309,14 @@ export const engineScenarios: Scenario[] = [
         checkEntries(
           steps.map((e) => [e.event, e.to]),
           [
+            ["", ["Branch", "Decide"]],
             [branch === "Approved" ? "approve" : "reject", ["Branch", branch]],
             ["done", []],
           ],
         );
         check(
-          json(steps[0].facts) === json({ amount }),
-          `the facts are recorded: ${json(steps[0])}`,
+          json(steps[1].facts) === json({ amount }),
+          `the facts are recorded: ${json(steps[1])}`,
         );
       }
     },
@@ -304,8 +333,19 @@ export const engineScenarios: Scenario[] = [
         {
           type: "step",
           instance: "root",
+          step: 0,
+          event: "",
+          visits: { Failing: 1, Work: 1 },
+          source: "start",
+          from: [],
+          to: ["Failing", "Work"],
+        },
+        {
+          type: "step",
+          instance: "root",
           step: 1,
           event: "failed",
+          visits: { Failed: 1 },
           facts: {
             check: "events",
             message: '"finished" is not declared by Work or its ancestors',
@@ -320,9 +360,11 @@ export const engineScenarios: Scenario[] = [
           instance: "root",
           step: 2,
           event: "failed",
+          visits: {},
           source: "trigger",
           from: ["Failing", "Failed"],
           to: [],
+          variables: { set: { failure: { state: "Work" } } },
         },
         { type: "end", instance: "root", status: "failed", event: "failed" },
       ]);

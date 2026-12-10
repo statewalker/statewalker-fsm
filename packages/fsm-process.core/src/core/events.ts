@@ -19,9 +19,14 @@ export type EngineEvents = {
     /** Numbered from the start of the run. */
     step: number;
     event: string;
+    /** The states the step entered, with the number of each one's new visit. */
+    visits: Record<string, number>;
     facts?: Record<string, unknown>;
-    /** `trigger`: proposed by a trigger; `check`: a failed step check; `forced`: by an actor. */
-    source: "trigger" | "check" | "forced";
+    /**
+     * `start`: step 0, entering the first states; `trigger`: proposed by a trigger; `check`: a
+     * failed step check; `forced`: by an actor.
+     */
+    source: "start" | "trigger" | "check" | "forced";
     from: string[];
     to: string[];
     actor?: Actor;
@@ -33,6 +38,10 @@ export type EngineEvents = {
     status: "completed" | "failed";
     event: string;
   };
+  /** A file of an instance's own data was written (`content`) or removed (`null`). */
+  "data.written": { run: string; instance: string; path: string; content: string | null };
+  /** A run commit was made: the run's repository now holds everything up to `stamp`. */
+  "run.committed": { run: string; commit: string; stamp: string };
   /** A proposal was dropped: its visit had ended, or the instance had. */
   "proposal.dropped": { run: string; instance: string; event: string; reason: string };
   /** A line a state handler or trigger logged. */

@@ -1,7 +1,7 @@
 // Log streams: a writer appends each entry, at once, to the instance's current log chunk; a reader
 // reads an instance's entries across its chunks, after a stamp, and follows a live instance.
-// Chunks are `/<run>/<instance>/log/<stamp of the first entry>.jsonl`.
-import type { RunStore } from "../core/index.ts";
+// Chunks are `<instance folder>/log/<stamp of the first entry>.jsonl` (see core/layout.ts).
+import { instancePath, type RunStore, runFolder } from "../core/index.ts";
 import type { HistoryEntry } from "./entries.ts";
 
 export type LogOptions = {
@@ -18,6 +18,8 @@ export type LogWriter = {
   consume(entries: AsyncIterable<HistoryEntry>): Promise<void>;
   /** Closes the current chunk: the next entry starts a new one. */
   closeChunk(): void;
+  /** The path of the current chunk, if one is open. */
+  readonly chunk: string | undefined;
 };
 
 export type ReadOptions = {
@@ -30,7 +32,8 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const CHUNK = /\.jsonl$/;
 
-export const logFolder = (run: string, instance: string) => `/${run}/${instance}/log`;
+export const logFolder = (run: string, instance: string) =>
+  `${runFolder(run)}/${instancePath(instance)}/log`;
 
 /** Wakes readers following an instance whenever its writer appends. */
 class Notifier {
@@ -123,6 +126,9 @@ export class HistoryLog {
       },
       closeChunk() {
         chunk = undefined;
+      },
+      get chunk() {
+        return chunk?.path;
       },
     };
   }
