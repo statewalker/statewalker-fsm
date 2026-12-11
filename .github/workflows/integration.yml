@@ -1,0 +1,131 @@
+name: Integration
+
+# The release gate of the FSM process engine (statewalker/statewalker-root#669): every package of
+# the set built from source, statewalker-shared included, then every engine scenario on Node, in
+# Chromium and in workerd, the scale budgets, the views' tests and both apps' end-to-end tests.
+# Nothing of the set is released unless this job is green on the commit that releases it.
+#
+# statewalker-shared comes from a checkout, not from the commit or npm range pnpm-workspace.yaml
+# pins: on a pull request, the branch of the same name in statewalker-shared when there is one (a
+# change across both projects uses one branch name, statewalker-root's docs/process/README.md §3),
+# otherwise its main; on a manual run, the `shared-ref` input. scripts/integration/shared-source.mjs
+# builds and packs its packages and points pnpm's overrides at the tarballs.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      shared-ref:
+        description: "statewalker-shared branch, tag or commit"
+        required: false
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SHARED: ${{ github.workspace }}/../statewalker-shared
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: statewalker-shared's ref
+        id: shared
+        env:
+          INPUT: ${{ inputs.shared-ref }}
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          ref="${INPUT:-main}"
+          if [ -z "$INPUT" ] && [ -n "$BRANCH" ] && git ls-remote --exit-code --heads https://github.com/statewalker/statewalker-shared.git "$BRANCH" >/dev/null; then
+            ref="$BRANCH"
+          fi
+          echo "statewalker-shared at $ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - name: statewalker-shared
+        uses: actions/checkout@v7
+        with:
+          repository: statewalker/statewalker-shared
+          ref: ${{ steps.shared.outputs.ref }}
+          path: .statewalker-shared
+          persist-credentials: false
+
+      # Outside this workspace, so pnpm does not take it for one of its packages.
+      - name: Move statewalker-shared out of the workspace
+        run: mv .statewalker-shared "$SHARED"
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: The integration scripts' tests
+        run: node --test scripts/integration/*.test.mjs
+
+      - name: Install statewalker-shared
+        working-directory: ${{ env.SHARED }}
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and pack statewalker-shared's packages, and use them
+        run: node scripts/integration/shared-source.mjs "$SHARED" "$RUNNER_TEMP/shared-packages"
+
+      # The overrides changed, so the lockfile does too; it is not committed.
+      - name: Install
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Chromium
+        run: pnpm --filter @statewalker/fsm-process.core exec playwright install --with-deps chromium
+
+      - name: Build the engine's dependencies
+        run: pnpm --filter "@statewalker/fsm-process.core^..." run build
+
+      # The engine's own steps one by one, rather than its `build` script (which runs the first
+      # two), so none of them can drop out of the gate unnoticed.
+      - name: Engine scenarios on Node
+        working-directory: packages/fsm-process.core
+        run: pnpm test
+
+      - name: Engine scale budgets
+        working-directory: packages/fsm-process.core
+        run: pnpm test:scale
+
+      - name: Engine scenarios in Chromium
+        working-directory: packages/fsm-process.core
+        run: pnpm test:browser
+
+      - name: Engine scenarios in workerd
+        working-directory: packages/fsm-process.core
+        run: pnpm test:workerd
+
+      - name: Build the engine
+        working-directory: packages/fsm-process.core
+        run: pnpm exec tsdown
+
+      - name: Build every other package and both apps
+        run: pnpm -r --filter "!@statewalker/fsm-process.core" run build
+
+      - name: Typecheck
+        run: pnpm -r run typecheck
+
+      - name: Every other package's tests
+        run: pnpm -r --filter "!@statewalker/fsm-process.core" --if-present run test
+
+      - name: Explorer end to end
+        working-directory: apps/fsm-process-explorer
+        run: pnpm test:e2e
+
+      - name: Debugger end to end
+        working-directory: apps/fsm-process-debugger
+        run: pnpm test:e2e
