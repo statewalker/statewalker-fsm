@@ -1,0 +1,47 @@
+name: proto-195 scale gate proof
+
+# Throwaway (statewalker/statewalker-fsm#195): never merged. Runs the prototype scale check on many
+# runners at once and prints one `scale-json:` line per attempt, plus the runner's CPU.
+on:
+  push:
+    branches: [proto/195-proof]
+
+permissions:
+  contents: read
+
+jobs:
+  scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+        slow: [""]
+        include:
+          - { run: 21, slow: cpu }
+          - { run: 22, slow: cpu }
+          - { run: 23, slow: cpu }
+          - { run: 24, slow: io }
+          - { run: 25, slow: io }
+          - { run: 26, slow: io }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+      - name: Runner
+        run: |
+          grep -m1 "model name" /proc/cpuinfo; nproc
+          free -m
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter "@statewalker/fsm-process.core^..." run build
+      - name: Scale
+        working-directory: packages/fsm-process.core
+        env:
+          SCALE_SLOW: ${{ matrix.slow }}
+        run: pnpm test:scale

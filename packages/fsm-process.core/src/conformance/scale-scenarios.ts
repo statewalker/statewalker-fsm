@@ -25,6 +25,7 @@ import {
   overWorkBudget,
   type ScaleWork,
 } from "./scale-work.ts";
+import { slowBuild } from "./slow-build.ts";
 import { check, json } from "./util.ts";
 
 const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
@@ -219,7 +220,8 @@ export async function runScale(
   const cpuBegin = cpu?.();
   const begin = performance.now();
   const s: Setup = await setup(host, scaleLibrary(size), {
-    store: (store) => countingRunStore(store, work),
+    // PROOF ONLY: the slow build sits above the counts, as an engine doing more work would.
+    store: (store) => slowBuild(countingRunStore(store, work)),
     loader: (bundles) =>
       countingLoader(
         host.loader?.(bundles) ?? importLoader(async (hash) => bundles.get(hash)),
