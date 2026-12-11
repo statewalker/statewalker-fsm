@@ -37,5 +37,6 @@ export {
   REQUEST_PATHS,
   requestAddressOf,
   requestDraftPath,
+  SURFACE_ROOT,
   surfaceIdOf,
 } from "./surface-model.ts";

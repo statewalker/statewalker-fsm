@@ -39,7 +39,7 @@ import type {
   RequestProperty,
 } from "../core/index.ts";
 import type { ActorApi, EngineApi, ProcessDefinition } from "../debug/index.ts";
-import { surfaceIdOf } from "../hitl/index.ts";
+import { SURFACE_ROOT, surfaceIdOf } from "../hitl/index.ts";
 import { requestSurfaces } from "../views/index.ts";
 import {
   EXPLORER_ACTIONS as A,
@@ -134,7 +134,7 @@ function projectedType(surface: ProjectedSurface): ViewType<Projection> {
     a2ui: {
       fields: Object.fromEntries(fields.map((f) => [fieldPath(f), f])),
       components: () => [
-        ui.card("root", "body"),
+        ui.card(SURFACE_ROOT, "body"),
         ui.column("body", title ? ["title", "view"] : ["view"]),
         ...(title ? [ui.text("title", title)] : []),
         {
@@ -233,7 +233,7 @@ function startComponents(form: StartForm): A2uiComponent[] {
     }
   }
   return [
-    ui.card("root", "body"),
+    ui.card(SURFACE_ROOT, "body"),
     ui.column("body", ["heading", "description", ...ids, "start", "startError"]),
     ui.text("heading", `## Start ${definition.name}`),
     ui.text("description", definition.description),

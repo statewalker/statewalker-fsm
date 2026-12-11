@@ -18,6 +18,7 @@ import {
   type RequestProperty,
   requestDraftPath,
   type StateViewRecord,
+  SURFACE_ROOT,
   type Surfaces,
 } from "../hitl/index.ts";
 
@@ -141,7 +142,7 @@ function requestComponents(request: InputRequest): A2uiComponent[] {
   const form = inputs(request, labels);
   const display = blockComponents(request.display ?? [], REQUEST_PATHS.display, "display");
   return [
-    ui.card("root", "body"),
+    ui.card(SURFACE_ROOT, "body"),
     ui.column("body", [
       "heading",
       ...display.ids,
@@ -211,7 +212,7 @@ function viewComponents(record: StateViewRecord): A2uiComponent[] {
   );
   const buttonIds = Object.keys(record.actions ?? {}).map((name) => ui.id(`action_${name}`));
   return [
-    ui.card("root", "body"),
+    ui.card(SURFACE_ROOT, "body"),
     ui.column("body", [...blocks.ids, ...(buttonIds.length ? ["actions"] : [])]),
     ...blocks.components,
     ...(buttonIds.length ? [ui.row("actions", buttonIds)] : []),

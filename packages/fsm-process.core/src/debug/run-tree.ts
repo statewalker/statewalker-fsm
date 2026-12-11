@@ -3,7 +3,7 @@
 // spawned of one process form a group, summed up ("Part ×120: 97 done, 20 running, 3 failed") and
 // expanded only on request, a page of members at a time; a timeline with more tracks than fit
 // sums its child tracks up per group. Computed engine-side from the run's instances, never stored.
-import { compareInstances, type InstanceSnapshot } from "../core/index.ts";
+import { compareInstances, type InstanceSnapshot, ROOT_INSTANCE } from "../core/index.ts";
 import type { Timeline, TimelineVisit } from "./timeline.ts";
 
 /** How an instance stands in a group's counts: an ended status, running, or waiting its turn. */
@@ -122,7 +122,7 @@ export function runTree(instances: InstanceSnapshot[], options: RunTreeOptions =
     }
     return out;
   };
-  const root = instances.find((s) => s.instance === "root");
+  const root = instances.find((s) => s.instance === ROOT_INSTANCE);
   if (!root) throw new Error("the run has no root instance");
   return node(root);
 }

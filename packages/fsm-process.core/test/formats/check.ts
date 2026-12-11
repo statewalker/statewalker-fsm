@@ -12,6 +12,11 @@ export type FormatSpec = {
   owners: string[];
   /** Regular expressions (source text) a literal of the format matches. */
   literals: string[];
+  /**
+   * Regular expressions (source text) a line of code that builds or parses the format by hand
+   * matches: its source text, literals included, comments left out.
+   */
+  code?: string[];
   /** Files that hold such a literal for another reason, each with why. */
   exempt?: Record<string, string>;
 };
@@ -27,7 +32,7 @@ export type FormatManifest = {
 export type FormatIssue = {
   file: string;
   line: number;
-  kind: "literal" | "json-parse";
+  kind: "literal" | "code" | "json-parse";
   /** The format whose literal it is (for `literal`). */
   format?: string;
   text: string;
@@ -37,12 +42,14 @@ export type FormatIssue = {
 export type Literal = { text: string; line: number };
 
 /**
- * The literals of a TypeScript source and the text of its code (comments and literals blanked).
- * A small scanner: strings, template literals (with nested `${…}`), regular expressions, comments.
+ * The literals of a TypeScript source, the text of its code (comments and literals blanked) and
+ * its source without comments (`bare`). A small scanner: strings, template literals (with nested
+ * `${…}`), regular expressions, comments.
  */
-export function scanLiterals(source: string): { literals: Literal[]; code: string } {
+export function scanLiterals(source: string): { literals: Literal[]; code: string; bare: string } {
   const literals: Literal[] = [];
   let code = "";
+  let bare = "";
   let line = 1;
   let i = 0;
   // Before a `/`, the last significant code character tells a division from a regular expression.
@@ -97,14 +104,20 @@ export function scanLiterals(source: string): { literals: Literal[]; code: strin
   while (i < n) {
     const c = source[i];
     const next = source[i + 1];
+    const from = i;
     if (c === "/" && next === "/") {
       while (i < n && source[i] !== "\n") i++;
-    } else if (c === "/" && next === "*") {
+      continue;
+    }
+    if (c === "/" && next === "*") {
       const end = source.indexOf("*/", i + 2);
       const stop = end < 0 ? n : end + 2;
       take(i, stop);
+      bare += source.slice(i, stop).replace(/[^\n]/g, "");
       i = stop;
-    } else if (c === '"' || c === "'") {
+      continue;
+    }
+    if (c === '"' || c === "'") {
       const start = line;
       let text = "";
       i++;
@@ -157,8 +170,9 @@ export function scanLiterals(source: string): { literals: Literal[]; code: strin
       code += c;
       i++;
     }
+    bare += source.slice(from, i);
   }
-  return { literals, code };
+  return { literals, code, bare };
 }
 
 /** Keywords after which a `/` starts a regular expression, not a division. */
@@ -185,10 +199,12 @@ export function checkFormats(
   const rules = manifest.formats.map((f) => ({
     ...f,
     patterns: f.literals.map((l) => new RegExp(l)),
+    codePatterns: (f.code ?? []).map((l) => new RegExp(l)),
   }));
   for (const [file, text] of Object.entries(sources)) {
     if (listed(manifest.formatExempt, file)) continue;
-    const { literals, code } = scanLiterals(text);
+    const { literals, code, bare } = scanLiterals(text);
+    const bareLines = bare.split("\n");
     for (const rule of rules) {
       if (rule.owners.includes(file) || listed(rule.exempt, file)) continue;
       for (const literal of literals) {
@@ -204,6 +220,17 @@ export function checkFormats(
           });
         }
       }
+      bareLines.forEach((codeLine, index) => {
+        if (rule.codePatterns.some((p) => p.test(codeLine))) {
+          issues.push({
+            file,
+            line: index + 1,
+            kind: "code",
+            format: rule.format,
+            text: codeLine.trim(),
+          });
+        }
+      });
     }
     if (!listed(manifest.jsonParse, file)) {
       code.split("\n").forEach((codeLine, index) => {
@@ -221,5 +248,7 @@ export const describeIssues = (issues: FormatIssue[]) =>
   issues.map((i) =>
     i.kind === "literal"
       ? `${i.file}:${i.line} holds a literal of "${i.format}": ${JSON.stringify(i.text)}`
-      : `${i.file}:${i.line} calls JSON.parse outside the files modules.json lists: ${i.text}`,
+      : i.kind === "code"
+        ? `${i.file}:${i.line} builds or parses "${i.format}" by hand: ${i.text}`
+        : `${i.file}:${i.line} calls JSON.parse outside the files modules.json lists: ${i.text}`,
   );
