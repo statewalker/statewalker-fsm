@@ -2,6 +2,7 @@
 // workerd, CellD or CellB adds to the portable engine. It imports nothing from Cloudflare: the
 // runtime's objects are passed in, typed by ./types.ts.
 
+export { ATTACHMENT_VERSION, type ConnectionAttachment } from "./attachment.ts";
 export { type AlarmClock, alarmClock } from "./clock.ts";
 export {
   type FetcherLike,
@@ -37,11 +38,9 @@ export {
 } from "./sql-store.ts";
 export type * from "./types.ts";
 export {
-  ATTACHMENT_VERSION,
   type Channel,
   type ChannelHandler,
   type ChannelRoute,
-  type ConnectionAttachment,
   type HibernatingConnections,
   hibernatingConnections,
 } from "./websockets.ts";

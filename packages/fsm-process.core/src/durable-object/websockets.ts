@@ -13,54 +13,39 @@
 // A socket whose attachment cannot be read (or would not fit the runtime's 16 KiB) is closed with
 // 1012 (service restart) when the object is created again: its client reconnects, sending `hello`
 // with its known surfaces, the profile's own resume path.
+//
+// Every shape this module handles has an owner it goes through (statewalker-fsm#180): the mux
+// envelopes adapters/wire's channels.ts, the A2UI frames hitl's a2ui-frames.ts, the attachment
+// attachment.ts.
 import { multiplexPort } from "@statewalker/webrun-rpc";
 import {
   type Channel,
   type ChannelRoute,
-  channelMeta,
-  channelNameOf,
+  closedChannelOf,
+  decodeEnvelope,
+  encodeEnvelope,
   jsonCodec,
+  messageEnvelope,
+  openEnvelope,
+  openedChannelOf,
   serveChannels,
 } from "../adapters/wire/index.ts";
+import { decodeFrame, encodeHello, helloOf, surfaceChangeOf } from "../hitl/index.ts";
+import {
+  type ChannelRecord,
+  type ConnectionAttachment,
+  newAttachment,
+  readAttachment,
+  writeAttachment,
+} from "./attachment.ts";
 import type { HibernatableWebSocketLike } from "./types.ts";
 
 export type { Channel, ChannelRoute };
-
-/** The attachment layout's version: an attachment of another version is not resumed. */
-export const ATTACHMENT_VERSION = 1;
-
-/** One open channel of a socket, as its attachment keeps it. */
-type ChannelRecord = {
-  id: number;
-  ch: string;
-  /** The A2UI client's id and the surfaces it holds (A2UI channels, once it said hello). */
-  clientId?: string;
-  shown?: string[];
-};
-
-/** What a socket's attachment holds. */
-export type ConnectionAttachment = {
-  v: number;
-  /** The actor the host authenticated the socket as (opaque to this module). */
-  actor: unknown;
-  channels: ChannelRecord[];
-};
 
 type Listener = (event: { data: unknown }) => void;
 
 /** Serves a channel the peer opened; false refuses it (the peer sees it closed). */
 export type ChannelHandler = (channel: Channel, route: ChannelRoute, actor: unknown) => boolean;
-
-const parse = (data: unknown): Record<string, unknown> | undefined => {
-  if (typeof data === "object" && data !== null) return data as Record<string, unknown>;
-  if (typeof data !== "string") return undefined;
-  try {
-    const value = JSON.parse(data);
-    return typeof value === "object" && value !== null ? value : undefined;
-  } catch {
-    return undefined;
-  }
-};
 
 /** A live connection: what the object holds in memory for one socket. */
 type Live = { deliver(text: string): void; close(): void };
@@ -83,18 +68,7 @@ export type HibernatingConnections = {
 export function hibernatingConnections(serve: ChannelHandler): HibernatingConnections {
   const live = new Map<HibernatableWebSocketLike, Live>();
 
-  const save = (ws: HibernatableWebSocketLike, attachment: ConnectionAttachment) => {
-    try {
-      ws.serializeAttachment(attachment);
-    } catch {
-      // Too large to keep: a new object cannot resume it, and closes it (the client reconnects).
-      try {
-        ws.serializeAttachment({ v: 0 });
-      } catch {
-        // Nothing to keep.
-      }
-    }
-  };
+  const save = writeAttachment;
 
   const start = (ws: HibernatableWebSocketLike, attachment: ConnectionAttachment): Live => {
     const listeners = new Set<Listener>();
@@ -125,11 +99,10 @@ export function hibernatingConnections(serve: ChannelHandler): HibernatingConnec
     const watch = (channel: Channel, id: number): Channel => {
       const out = Object.create(channel) as Channel;
       out.postMessage = (data: unknown) => {
-        const frame = parse(data);
+        const frame = decodeFrame(data);
         const rec = record(id);
         if (rec && frame) {
-          const created = (frame.createSurface as { surfaceId?: string } | undefined)?.surfaceId;
-          const deleted = (frame.deleteSurface as { surfaceId?: string } | undefined)?.surfaceId;
+          const { created, deleted } = surfaceChangeOf(frame);
           if (created && rec.shown && !rec.shown.includes(created)) {
             rec.shown.push(created);
             save(ws, attachment);
@@ -144,15 +117,11 @@ export function hibernatingConnections(serve: ChannelHandler): HibernatingConnec
         channel.addEventListener(
           type as "message",
           ((event: { data: unknown }) => {
-            const hello = parse(event.data)?.hello as
-              | { clientId?: unknown; knownSurfaces?: unknown }
-              | undefined;
+            const said = helloOf(decodeFrame(event.data));
             const rec = record(id);
-            if (rec && hello && typeof hello.clientId === "string") {
-              rec.clientId = hello.clientId;
-              rec.shown = Array.isArray(hello.knownSurfaces)
-                ? hello.knownSurfaces.filter((s): s is string => typeof s === "string")
-                : [];
+            if (rec && said) {
+              rec.clientId = said.clientId;
+              rec.shown = said.surfaces;
               save(ws, attachment);
             }
             listener(event);
@@ -163,16 +132,17 @@ export function hibernatingConnections(serve: ChannelHandler): HibernatingConnec
     };
     const connection: Live = {
       deliver(text) {
-        const envelope = parse(text) as { type?: string; id?: number; meta?: unknown };
-        if (envelope?.type === "open" && typeof envelope.id === "number") {
-          opening = envelope.id;
-          const ch = channelNameOf(envelope.meta);
-          if (!record(envelope.id) && ch !== undefined) {
-            attachment.channels.push({ id: envelope.id, ch });
+        const envelope = decodeEnvelope(text);
+        const opened = openedChannelOf(envelope);
+        const closedId = closedChannelOf(envelope);
+        if (opened) {
+          opening = opened.id;
+          if (!record(opened.id) && opened.name !== undefined) {
+            attachment.channels.push({ id: opened.id, ch: opened.name });
             save(ws, attachment);
           }
-        } else if (envelope?.type === "close" && typeof envelope.id === "number") {
-          attachment.channels = attachment.channels.filter((c) => c.id !== envelope.id);
+        } else if (closedId !== undefined) {
+          attachment.channels = attachment.channels.filter((c) => c.id !== closedId);
           save(ws, attachment);
         }
         for (const listener of [...listeners]) listener({ data: text });
@@ -186,12 +156,10 @@ export function hibernatingConnections(serve: ChannelHandler): HibernatingConnec
       ...connection,
       /** Replays a resumed channel's open and hello; what they produce for the peer is sent. */
       replay: (rec: ChannelRecord) => {
-        connection.deliver(JSON.stringify({ type: "open", id: rec.id, meta: channelMeta(rec.ch) }));
+        connection.deliver(encodeEnvelope(openEnvelope(rec.id, rec.ch)));
         if (rec.clientId !== undefined) {
-          const hello = { hello: { clientId: rec.clientId, knownSurfaces: rec.shown ?? [] } };
-          connection.deliver(
-            JSON.stringify({ type: "message", id: rec.id, payload: JSON.stringify(hello) }),
-          );
+          const said = encodeHello(rec.clientId, rec.shown ?? []);
+          connection.deliver(encodeEnvelope(messageEnvelope(rec.id, said)));
         }
       },
     } as Live & { replay(rec: ChannelRecord): void };
@@ -199,24 +167,15 @@ export function hibernatingConnections(serve: ChannelHandler): HibernatingConnec
 
   return {
     accept(ws, actor) {
-      const attachment: ConnectionAttachment = { v: ATTACHMENT_VERSION, actor, channels: [] };
+      const attachment = newAttachment(actor);
       save(ws, attachment);
       start(ws, attachment);
     },
     resume(sockets) {
       for (const ws of sockets) {
         if (live.has(ws)) continue;
-        let attachment: ConnectionAttachment | undefined;
-        try {
-          attachment = ws.deserializeAttachment() as ConnectionAttachment | undefined;
-        } catch {
-          attachment = undefined;
-        }
-        if (
-          !attachment ||
-          attachment.v !== ATTACHMENT_VERSION ||
-          !Array.isArray(attachment.channels)
-        ) {
+        const attachment = readAttachment(ws);
+        if (!attachment) {
           try {
             ws.close(1012, "the server restarted: reconnect");
           } catch {

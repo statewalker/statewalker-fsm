@@ -10,6 +10,7 @@ import {
   getPortCloseSignal,
   type MessageTarget,
   type PortCodec,
+  type PortEnvelope,
   type PortMuxOptions,
 } from "@statewalker/webrun-rpc";
 import type { Actor } from "../../core/index.ts";
@@ -50,18 +51,66 @@ export function channelNameOf(meta: unknown): string | undefined {
   return typeof ch === "string" ? ch : undefined;
 }
 
+export type { PortEnvelope };
+
+/** A mux envelope as the JSON text the transport carries. */
+export const encodeEnvelope = (envelope: PortEnvelope): string => JSON.stringify(envelope);
+
+/** A transport frame's JSON value; undefined when it is not JSON text. */
+function parseFrame(data: unknown): unknown {
+  if (typeof data !== "string") return undefined;
+  try {
+    return JSON.parse(data);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The mux envelope a transport frame carries; undefined when it is not JSON text of one. */
+export function decodeEnvelope(data: unknown): PortEnvelope | undefined {
+  const envelope = parseFrame(data) as { type?: unknown } | null | undefined;
+  return typeof envelope === "object" &&
+    envelope !== null &&
+    !Array.isArray(envelope) &&
+    typeof envelope.type === "string"
+    ? (envelope as PortEnvelope)
+    : undefined;
+}
+
+/** The envelope that opens the channel `name` as the mux's port `id`. */
+export const openEnvelope = (id: number, name: string): PortEnvelope => ({
+  type: "open",
+  id,
+  meta: channelMeta(name),
+});
+
+/** The envelope that carries `payload` on the mux's port `id`. */
+export const messageEnvelope = (id: number, payload: unknown): PortEnvelope => ({
+  type: "message",
+  id,
+  payload,
+});
+
+/** The channel an envelope opens: its port id and its name (undefined when it names none). */
+export function openedChannelOf(
+  envelope: PortEnvelope | undefined,
+): { id: number; name: string | undefined } | undefined {
+  if (envelope?.type !== "open" || typeof envelope.id !== "number") return undefined;
+  return { id: envelope.id, name: channelNameOf(envelope.meta) };
+}
+
+/** The port id of the channel an envelope closes. */
+export function closedChannelOf(envelope: PortEnvelope | undefined): number | undefined {
+  return envelope?.type === "close" && typeof envelope.id === "number" ? envelope.id : undefined;
+}
+
 /** Envelopes as JSON text on the transport; a frame that is not JSON text reads as nothing. */
 export const jsonCodec = {
-  post(port: { postMessage(data: string): void }, envelope: unknown) {
-    port.postMessage(JSON.stringify(envelope));
+  post(port: { postMessage(data: string): void }, envelope: PortEnvelope) {
+    port.postMessage(encodeEnvelope(envelope));
   },
   read(event: { data: unknown }) {
-    if (typeof event.data !== "string") return undefined;
-    try {
-      return JSON.parse(event.data);
-    } catch {
-      return undefined;
-    }
+    return parseFrame(event.data);
   },
 } as unknown as PortCodec;
 

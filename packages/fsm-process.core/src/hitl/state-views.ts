@@ -44,6 +44,7 @@ import {
   type StateDataRecord,
   type SurfaceComponent,
 } from "../core/index.ts";
+import { withHelloClient } from "./a2ui-frames.ts";
 import { parseSurfaceId, REQUEST_PATHS, requestDraftPath, surfaceIdOf } from "./surface-model.ts";
 
 export type StateViewRecord = Extract<StateDataRecord, { type: "view" }>;
@@ -536,23 +537,10 @@ class RunViews {
   }
 }
 
-/** A port whose client's `hello` names the client the server chose. */
+/** A port whose client's hello names the client the server chose. */
 function namedPort(port: Port, clientId: string): Port {
   const wrapped = new Map<unknown, (event: { data: unknown }) => void>();
-  const rename = (data: unknown) => {
-    const text = typeof data === "string" ? data : undefined;
-    let frame: unknown = data;
-    if (text !== undefined) {
-      try {
-        frame = JSON.parse(text);
-      } catch {
-        return data;
-      }
-    }
-    if (!isObject(frame) || !isObject(frame.hello)) return data;
-    const renamed = { ...frame, hello: { ...frame.hello, clientId } };
-    return text !== undefined ? JSON.stringify(renamed) : renamed;
-  };
+  const rename = (data: unknown) => withHelloClient(data, clientId);
   return {
     postMessage: (data) => port.postMessage(data),
     addEventListener(type, listener) {

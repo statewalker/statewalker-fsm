@@ -195,7 +195,9 @@ stored bytes on their own and are not read.
 | Run lease file | `node/lease.ts` | `<run store>/locks/<run>.lease`: `leaseRunLock`, `readLease` |
 | Git worktree links | `adapters/vcs/worktree-link.ts` | an alternative's `.git` file and its admin folder in the original's `.git/worktrees/`: `readWorktreeLink`, `writeWorktreeLink` |
 | Alternative branches | `history/alternatives.ts` | `alternatives/<alt>`: `alternativeBranch` |
-| Connection channels | `adapters/wire/channels.ts` | `a2ui:<run>`, `api`: `channelName`, `parseChannel`, `channelMeta`, `channelNameOf` |
+| Connection channels | `adapters/wire/channels.ts` | `a2ui:<run>`, `api`: `channelName`, `parseChannel`, `channelMeta`, `channelNameOf`; webrun-rpc's mux envelopes as JSON text: `encodeEnvelope`/`decodeEnvelope`, `openEnvelope`, `messageEnvelope`, `openedChannelOf`, `closedChannelOf`, `jsonCodec` |
+| A2UI frames the engine reads or writes itself (a client's hello, a surface created or deleted) | `hitl/a2ui-frames.ts` | `decodeFrame`, `helloOf`/`encodeHello`, `surfaceChangeOf`, `withHelloClient` |
+| Hibernating WebSocket attachments | `durable-object/attachment.ts` | `{ v: 1, actor, channels: [{ id, ch, clientId?, shown? }] }`: `newAttachment`, `encodeAttachment`/`decodeAttachment`, `writeAttachment`/`readAttachment`, `ATTACHMENT_VERSION` |
 | Debug focus | `debug/sessions.ts` | an instance path or `process:<name>`: `processFocus`, `focusedProcess` |
 | Debug state | `debug/debug-store.ts` | a run's Run control and Debug sessions beside it (`/debug/runs/<run>/`), never in its history: `debugStore` |
 | Upload staging | `core/uploads.ts` | files uploaded for an open request before its answer moves them into the inputs, under `/uploads/<run>/`: `UPLOADS`, `Uploads` |

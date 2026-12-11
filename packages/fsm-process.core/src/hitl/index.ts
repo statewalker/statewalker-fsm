@@ -21,6 +21,14 @@ export {
   type UploadOptions,
 } from "../core/index.ts";
 export {
+  decodeFrame,
+  encodeHello,
+  type Hello,
+  helloOf,
+  surfaceChangeOf,
+  withHelloClient,
+} from "./a2ui-frames.ts";
+export {
   blockData,
   createStateViews,
   ENGINE_WRITER,

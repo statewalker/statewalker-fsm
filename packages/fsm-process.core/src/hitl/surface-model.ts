@@ -2,10 +2,10 @@
 // model. Built and parsed only here; views, answerers, hosts and the file transfers import them.
 import { pointer, unpointer } from "../core/index.ts";
 
-/** The address people give an open request by (the CLI's `open:` lines, a host's `answer`): `instance/state/key`. */
 /** The id of a surface's root component, which A2UI renders first. */
 export const SURFACE_ROOT = "root";
 
+/** The address people give an open request by (the CLI's `open:` lines, a host's `answer`): `instance/state/key`. */
 export const requestAddressOf = (instance: string, record: { state: string; key: string }) =>
   `${instance}/${record.state}/${record.key}`;
 
