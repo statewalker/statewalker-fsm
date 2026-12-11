@@ -117,6 +117,34 @@ describe("run lock port: leaseRunLock", () => {
   }
 });
 
+describe("run lock port: leaseRunLock on a runner that stalls (statewalker-fsm#196)", () => {
+  // A slow CI runner stalls the event loop for longer than a renewal's margin. A scenario judges
+  // the old holder, not the new one: a stall after its waits must not make it fail.
+  const ttl = 600;
+  const stall = (ms: number) => {
+    const until = Date.now() + ms;
+    while (Date.now() < until) {
+      // the event loop is blocked, as on a stalled runner
+    }
+  };
+  const abandoned = runLockSuite.tests.filter((test) => test.name.includes("abandoned lease"));
+  it("has the abandoned-lease scenario", () => expect(abandoned).toHaveLength(1));
+  for (const test of abandoned) {
+    it(test.name, async () => {
+      const dir = await tempDir();
+      await test.run({
+        ttl,
+        lock: () => leaseRunLock(nodeRunStore(dir), { ttl }),
+        abandon: async (lease) => abandonLease(lease),
+        wait: async (ms) => {
+          await new Promise((resolve) => setTimeout(resolve, ms));
+          stall(ttl);
+        },
+      });
+    });
+  }
+});
+
 describe("leaseRunLock on disk", () => {
   const ttl = 300;
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

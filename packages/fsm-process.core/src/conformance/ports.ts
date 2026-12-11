@@ -235,10 +235,14 @@ export const runLockSuite: PortSuite<RunLockSubject> = {
         await abandon(lease);
         check((await b.acquire("r1")) === undefined, "an unexpired lease must not be taken over");
         await wait(ttl * 2);
-        const next = await held(b, "r1");
-        await wait(ttl);
-        check(!lease.held, "the abandoned lease is no longer held");
+        // Its holder learns of the loss by itself (its renewal timer), before anyone asks.
         check(lost === 1, `the abandoned holder learns once that it lost the lease: ${lost}`);
+        const next = await held(b, "r1");
+        check(!lease.held, "the abandoned lease is no longer held");
+        check(lost === 1, `the abandoned holder learns only once: ${lost}`);
+        // Right after the takeover, with no wait: the new lease is fresh, so a third host can be
+        // refused only by it, whatever a slow runner's stalls do to the new holder's renewals
+        // (statewalker-fsm#196).
         await lease.release();
         const third = await lock();
         check(
