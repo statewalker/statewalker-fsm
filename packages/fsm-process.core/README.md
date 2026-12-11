@@ -899,26 +899,18 @@ The browser needs no entry of its own:
 ```ts
 // engine.worker.ts
 import {
-  createEngine, createHistory, createStateViews, importLoader, opfsRunStore, requestSurfaces,
-  serveViews, singleUserPolicy, systemClock, webLocksRunLock, webrunVcs,
+  createBrowserEngineHost, createStateViews, requestSurfaces, serveViews,
 } from "@statewalker/fsm-process.core";
 
 const me = { kind: "person", id: "me" } as const;
-const runStore = await opfsRunStore(); // the origin's OPFS root, or { root: aDirectoryHandle }
-const history = createHistory(runStore, { vcs: webrunVcs() });
 const views = createStateViews({ surfaces: requestSurfaces });
-const engine = createEngine({
-  runStore,
-  clock: systemClock(), // timers fire while the page lives; overdue ones on the next load
-  loader: importLoader(async (hash) => bundles.get(hash)),
-  policy: singleUserPolicy(me),
-  extensions: [history.extension, views.extension],
+const { api, engine, history, resumed } = await createBrowserEngineHost({
+  actor: me,
+  bundles, // published at start (a promise is fine: `fetchLibrary(...)`)
+  extensions: [views.extension], // beside the history's
 });
-serveViews(self, views, me);
-const lease = await webLocksRunLock().acquire(runId);
-if (!lease) throw new Error(`run ${runId} is advanced in another tab`); // read it, never advance it
-const run = await engine.start({ process: hash, actor: me, runId });
-run.finished.then(() => lease.release());
+serveViews(self, views, me, { files: { openFile: history.openFile, uploadFile: engine.uploadFile } });
+const run = await api.start(me, { process: "Expense" }); // takes the run's Web Lock
 
 // the page
 import { ClientStub } from "@statewalker/shared-views";
@@ -927,6 +919,15 @@ const worker = new Worker(new URL("./engine.worker.ts", import.meta.url), { type
 const client = new ClientStub("page").connect(connectViews(worker, runId));
 ```
 
+- **`createBrowserEngineHost({ actor, bundles, extensions })`**
+  (`src/adapters/browser/host.ts`, statewalker/statewalker-fsm#172): the one browser host set-up,
+  what both apps' Workers run. It puts the runs on OPFS (`opfsRunStore`), history without a
+  reflog (OPFS has no append), the page-lifetime clock and `singleUserPolicy(actor)`, and builds
+  the engine API whose start and resume take the run's Web Lock first (`RunLockedError` when
+  another tab holds it), release it when the run ends, and at once when the start fails. At start
+  it publishes `bundles`, then resumes the runs an earlier page load left running
+  (`resumeRunning`; `resumed` says which, those another tab holds are left to it). `runStore`,
+  `lock`, `clock` and `policy` replace the defaults (tests run it on Node with them).
 - **`opfsRunStore`** (`@statewalker/webrun-files-browser`): in a Worker, log appends go through a
   sync access handle kept open while they continue (under 1 ms each), flushed after each. Outside
   a Worker they go through `createWritable`. A torn last line is cut back when a file is next
