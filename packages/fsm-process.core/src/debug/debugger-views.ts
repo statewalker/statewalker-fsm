@@ -17,8 +17,9 @@ import {
   ViewObject,
   type ViewType,
 } from "@statewalker/shared-views";
-import type { Actor, InstanceSnapshot } from "../core/index.ts";
+import { type Actor, type InstanceSnapshot, ROOT_INSTANCE } from "../core/index.ts";
 import { isStamp } from "../history/index.ts";
+import { SURFACE_ROOT } from "../hitl/index.ts";
 import { compileCel } from "./cel.ts";
 import { cursorBack, cursorForward, lastEntry, type PageReader } from "./cursor-commands.ts";
 import {
@@ -101,7 +102,7 @@ function viewType(panel: DebuggerPanel): ViewType<Panel> {
     a2ui: {
       fields: Object.fromEntries(fields.map((f) => [debuggerFieldPath(f), f])),
       components: () => [
-        ui.card("root", "view"),
+        ui.card(SURFACE_ROOT, "view"),
         {
           id: "view",
           component: DEBUGGER_PANELS[panel].component,
@@ -229,7 +230,7 @@ class Connection {
   private focusOf(view: DebugSessionView) {
     const instance =
       view.picked?.instance ??
-      (view.focus && focusedProcess(view.focus) === undefined ? view.focus : "root");
+      (view.focus && focusedProcess(view.focus) === undefined ? view.focus : ROOT_INSTANCE);
     const path = view.instances.find((i) => i.instance === instance)?.machine.path ?? [];
     return { instance, path: [...path] };
   }
@@ -486,7 +487,7 @@ class Connection {
       instances.map((i) => i.hash),
       run,
     );
-    const pickedInstance = view.picked?.instance ?? "root";
+    const pickedInstance = view.picked?.instance ?? ROOT_INSTANCE;
     const picked = view.instances.find((i) => i.instance === pickedInstance);
     this.model("toolbar", { control, started: null });
     this.model("timeline", { timeline });

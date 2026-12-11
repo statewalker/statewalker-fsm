@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  childInstancePath,
   chunkName,
   chunkPath,
   chunkStamp,
   dataPath,
   inputsFile,
+  instanceDepth,
   instanceFilePath,
+  isInstancePath,
+  isWithinInstance,
   logFolder,
   parseRunPath,
+  ROOT_INSTANCE,
   RUN_RECORD,
   runFolder,
   runIndexPath,
@@ -62,5 +67,25 @@ describe("run repository layout", () => {
     for (const other of ["instances/root", "instances/root/other/x", "shared", ".git/HEAD"]) {
       expect(parseRunPath(other), other).toBeUndefined();
     }
+  });
+});
+
+describe("instance paths (statewalker-fsm#179)", () => {
+  it("names the root instance and builds a child's path from its parent's and its number", () => {
+    expect(ROOT_INSTANCE).toBe("root");
+    expect(isInstancePath(ROOT_INSTANCE)).toBe(true);
+    expect(childInstancePath(ROOT_INSTANCE, 2)).toBe("root.2");
+    expect(childInstancePath("root.2", 10)).toBe("root.2.10");
+    expect(isInstancePath(childInstancePath("root.2", 10))).toBe(true);
+  });
+
+  it("tells an instance's depth and whether it is within another's tree", () => {
+    expect(instanceDepth("root")).toBe(1);
+    expect(instanceDepth("root.2.1")).toBe(3);
+    expect(isWithinInstance("root", "root")).toBe(true);
+    expect(isWithinInstance("root.2.1", "root")).toBe(true);
+    expect(isWithinInstance("root.2.1", "root.2")).toBe(true);
+    expect(isWithinInstance("root.20", "root.2")).toBe(false);
+    expect(isWithinInstance("root", "root.2")).toBe(false);
   });
 });

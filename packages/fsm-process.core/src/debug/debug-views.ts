@@ -29,7 +29,7 @@ import {
 } from "@statewalker/shared-views";
 import type { Actor } from "../core/index.ts";
 import { isStamp } from "../history/index.ts";
-import { ENGINE_WRITER } from "../hitl/index.ts";
+import { ENGINE_WRITER, SURFACE_ROOT } from "../hitl/index.ts";
 import type { EngineApi, RestartRequest } from "./engine-api.ts";
 import type { StepRequest } from "./run-control.ts";
 import type { SessionChanges } from "./sessions.ts";
@@ -84,7 +84,7 @@ const refusalOf = (error: unknown): ActionRefusal => ({
 
 function sessionComponents(): A2uiComponent[] {
   return [
-    ui.card("root", "body"),
+    ui.card(SURFACE_ROOT, "body"),
     ui.column("body", ["heading", "cursor", "focus", "restartRow", "restartError", "problem"]),
     ui.text("heading", "## Debug session"),
     ui.textField("cursor", "/cursor", "Cursor (a stamp; empty: now)", { type: "string" }),
@@ -99,7 +99,7 @@ function sessionComponents(): A2uiComponent[] {
 function controlComponents(): A2uiComponent[] {
   const names = ["pause", "continue", "step"];
   return [
-    ui.card("root", "body"),
+    ui.card(SURFACE_ROOT, "body"),
     ui.column("body", ["heading", "status", "buttons", ...names.map((n) => `${n}Error`)]),
     ui.text("heading", "## Run control"),
     ui.text("status", bind("/control/status"), { variant: "caption" }),
