@@ -149,6 +149,11 @@ export class HistoryLog {
       chunk.bytes += size;
       chunk.entries++;
       if (this.store.append) {
+        // PROTOTYPE (statewalker-fsm#195): SCALE_SLOW=clone round-trips each entry through JSON,
+        // a CPU-only slow build.
+        if (globalThis.process?.env?.SCALE_SLOW === "clone") {
+          for (let i = 0; i < 20; i++) JSON.parse(JSON.stringify(entry));
+        }
         await this.store.append(chunk.path, encoder.encode(line));
       } else {
         // A FilesApi has no append: the chunk is rewritten whole, so readers see each entry at once.
@@ -187,7 +192,9 @@ export class HistoryLog {
       const names = await chunkNames(this.store, folder);
       // Skip chunks that end at or before `last`: those whose successor starts at or before it.
       let first = 0;
-      if (last !== undefined) {
+      // PROTOTYPE (statewalker-fsm#195): SCALE_SLOW=algo reads every chunk from the first, a
+      // deliberately slow build for the count gate.
+      if (last !== undefined && globalThis.process?.env?.SCALE_SLOW !== "algo") {
         const after = last;
         while (first + 1 < names.length && (chunkStamp(names[first + 1]) as string) <= after)
           first++;

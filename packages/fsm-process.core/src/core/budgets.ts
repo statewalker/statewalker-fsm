@@ -132,3 +132,54 @@ export function stepBudgetOf(
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------------------------
+// PROTOTYPE (statewalker-fsm#195): the scale scenario's work counts, which do not depend on the
+// runner. Measured on Node (`pnpm test:scale`, the `counts` of a `scale-json:` line) and given
+// HEADROOM.
+
+/** Headroom over the measured counts. */
+export const SCALE_COUNT_HEADROOM = 1.25;
+
+/**
+ * The counts measured at scale 1 (Node, 2026-12-11; identical in 4 runs but for `lists`, `exists`
+ * and `jsonParse`, which moved by at most 5 from timing). Not gated: `stats`, `createExclusive`,
+ * `move`, `mkdir` (the Node FilesApi's own calls), the per-file-kind counts (diagnostics only).
+ */
+const measured = {
+  // The run store.
+  writes: 111_551,
+  appends: 104_616,
+  reads: 20_640,
+  lists: 6_060,
+  exists: 22_541,
+  bytesWritten: 10_697_235,
+  bytesAppended: 12_913_603,
+  bytesRead: 49_732_943,
+  /** Distinct paths written or appended. */
+  pathsWritten: 3_165,
+  // Process code (through the loader).
+  handlerCalls: 5_683,
+  triggerEvaluations: 7_883,
+  // JSON calls in the process while the scenario runs.
+  jsonParse: 225_549,
+  jsonStringify: 890_766,
+} as Record<string, number>;
+
+/** Upper bounds on the scale scenario's work counts (counts the test collects; others ignored). */
+export const SCALE_COUNT_BUDGETS: Record<string, number> = Object.fromEntries(
+  Object.entries(measured).map(([k, v]) => [k, Math.ceil(v * SCALE_COUNT_HEADROOM)]),
+);
+
+/** The count budgets `counts` exceeded, each with its value. */
+export function overCountBudget(
+  counts: Record<string, unknown>,
+  budgets: Record<string, number>,
+): string[] {
+  const over: string[] = [];
+  for (const [name, max] of Object.entries(budgets)) {
+    const value = counts[name];
+    if (typeof value === "number" && value > max) over.push(`${name} ${value} > ${max}`);
+  }
+  return over;
+}
