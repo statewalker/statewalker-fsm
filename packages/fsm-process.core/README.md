@@ -3,12 +3,11 @@
 The FSM process engine: it builds and runs **processes** written as folders of a **process
 library**. Specified in
 [statewalker-root#650](https://github.com/statewalker/statewalker-root/issues/650); terms are those
-of statewalker-fsm's `GLOSSARY.md` (on the `protos` branch). The package is **private** until the
-engine's first release. What it holds so far: the `definitions` module (build and load), `core`
-and `history` running a process to its end, run repositories on webrun-vcs (`adapters/vcs`) with
-restore at any stamp and resume, sub-processes and shared data, asking people (`hitl` and
-`views`: state data served through `@statewalker/shared-views`' A2UI profile), and agent states
-(`agents`: the agent-adapter port, scripted stand-ins and answerer agents).
+of statewalker-fsm's `GLOSSARY.md` (on the `protos` branch). What it holds: the `definitions` module
+(build and load), `core` and `history` running a process to its end, run repositories on webrun-vcs
+(`adapters/vcs`) with restore at any stamp and resume, sub-processes and shared data, asking people
+(`hitl` and `views`: state data served through `@statewalker/shared-views`' A2UI profile), and agent
+states (`agents`: the agent-adapter port, scripted stand-ins and answerer agents).
 
 ## Entries
 

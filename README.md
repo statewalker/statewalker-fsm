@@ -15,14 +15,15 @@ without the others.
 | [`@statewalker/fsm-validator`](packages/fsm-validator) | Checks HFSM configurations against 25 lexical, structural and semantic rules, formats reports, and exports prompt texts for AI agents that write HFSM configs. Zero dependencies. | [npm](https://www.npmjs.com/package/@statewalker/fsm-validator) |
 | [`@statewalker/fsm-charts`](packages/fsm-charts) | Lays out a configuration as a statechart (vendored dagre), writes SVG/HTML and CSS, and highlights states on the rendered chart. Zero dependencies; lodash is passed in by the caller. | [npm](https://www.npmjs.com/package/@statewalker/fsm-charts) |
 | [`@statewalker/fsm-viewer`](packages/fsm-viewer) | Browser viewer: draws a process, follows its active state stack (async `FsmProcess` or sync `FsmProcessSync`), reports clicks on states and events. | [npm](https://www.npmjs.com/package/@statewalker/fsm-viewer) |
-| [`@statewalker/fsm-process.core`](packages/fsm-process.core) | The FSM process engine, being built (spec [statewalker-root#650](https://github.com/statewalker/statewalker-root/issues/650)): so far, process libraries and their build into process bundles with definition hashes. Private until the engine's first release. | - |
+| [`@statewalker/fsm-process.core`](packages/fsm-process.core) | The FSM process engine (spec [statewalker-root#650](https://github.com/statewalker/statewalker-root/issues/650)): process libraries built into process bundles, fully persistent runs in git-compatible run repositories, people and agents answering through A2UI surfaces, a debugger and an explorer API; on Node, in the browser and in Cloudflare Durable Objects. | [npm](https://www.npmjs.com/package/@statewalker/fsm-process.core) |
+| [`@statewalker/fsm-process.view.react`](packages/fsm-process.view.react) | React views of the engine: the explorer's and the debugger's panels, on `@statewalker/shared-views-react`. | [npm](https://www.npmjs.com/package/@statewalker/fsm-process.view.react) |
 
 ```
 packages/
   fsm            (no deps)  <---------+
   fsm-charts     (no deps)  <------+  |
   fsm-viewer     ------------------+--+   depends on fsm-charts and fsm
-  fsm-validator  (no deps)  <---------  fsm-process.core (private, in progress)
+  fsm-validator  (no deps)  <---------  fsm-process.core
 ```
 
 The first four are public. Their site, with the examples running in the page, is
