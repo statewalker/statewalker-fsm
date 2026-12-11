@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { bufferedSource } from "../src/buffered-source.ts";
-import { decodeLibrary, encodeLibrary } from "../src/library-file.ts";
+import { decodeLibrary, encodeLibrary, fetchLibrary } from "../src/library-file.ts";
 
 describe("bufferedSource", () => {
   it("gives a listener added later every message that came before, then the new ones", () => {
@@ -23,5 +23,17 @@ describe("the library file", () => {
     const bundles = [{ manifest: { name: "X" } }] as never;
     expect(decodeLibrary(encodeLibrary(bundles))).toEqual(bundles);
     expect(() => decodeLibrary("[]")).toThrow(/format 1/);
+  });
+
+  it("is fetched from beside the page", async () => {
+    const bundles = [{ manifest: { name: "X" } }] as never;
+    const fetch = vi.fn(async (_url: URL) => new Response(encodeLibrary(bundles)));
+    vi.stubGlobal("fetch", fetch);
+    try {
+      expect(await fetchLibrary("https://app.test/explorer/engine.worker.js")).toEqual(bundles);
+      expect(String(fetch.mock.calls[0][0])).toBe("https://app.test/explorer/library.json");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

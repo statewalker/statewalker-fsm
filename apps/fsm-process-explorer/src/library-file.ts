@@ -16,3 +16,10 @@ export function decodeLibrary(text: string): ProcessBundle[] {
   }
   return value.bundles as ProcessBundle[];
 }
+
+/** Fetches and reads the library file beside `base` (the page's or the Worker's URL). */
+export async function fetchLibrary(base: string): Promise<ProcessBundle[]> {
+  const response = await fetch(new URL(LIBRARY_FILE, base));
+  if (!response.ok) throw new Error(`${LIBRARY_FILE}: ${response.status} ${response.statusText}`);
+  return decodeLibrary(await response.text());
+}

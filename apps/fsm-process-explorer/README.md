@@ -6,7 +6,7 @@ schemas, see the runs with their status and open requests, and answer them in a 
 published.
 
 - **The engine runs in a page Worker** (`src/engine.worker.ts`, the browser host of
-  statewalker-root#665): OPFS run store, page-lifetime clock, one Web Lock per run taken before a
+  statewalker-root#665, `createBrowserEngineHost` of the engine): OPFS run store, page-lifetime clock, one Web Lock per run taken before a
   run starts or resumes and released when it ends, history and state views, the engine API and
   the explorer (`createExplorer`). The sample library (`processes/`) is built at build time into
   `library.json` and published at start; then the runs an earlier page load left running are

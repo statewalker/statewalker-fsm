@@ -21,8 +21,8 @@ panels). Not published.
 - **Reused, not copied**, from `apps/fsm-process-explorer`: the library file's codec
   (`src/library-file.ts`, its one owner), the buffered Worker source, the library's build script
   and the static server. The Worker's engine host set-up (OPFS, history, Web Lock leases, the
-  engine API's start and resume) is still a copy of the explorer's: one shared module is
-  statewalker/statewalker-fsm#172. The address's hash (`#run=…` or `#process=…`, `&layout=tabs`)
+  engine API's start and resume, resuming the runs left running) is the explorer's too, one module
+  in the engine: `createBrowserEngineHost` (statewalker/statewalker-fsm#172). The address's hash (`#run=…` or `#process=…`, `&layout=tabs`)
   is read and written only by `src/targets.ts`.
 
 Samples: `Steps` (nested states, each moving on at once) and `Batch` (spawns 120 `Item`s: the run
