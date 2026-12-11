@@ -34,6 +34,7 @@ import {
   parseRunUri,
   pathOf,
   putCleanup,
+  ROOT_INSTANCE,
   RUN_RECORD,
   type RunFiles,
   type RunHandle,
@@ -546,7 +547,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
 
     on("instance.started", async ({ run, pinned, agents, continuedFrom, carried, ...rest }) => {
       await record(run, { type: "start", ...rest });
-      if (rest.instance !== "root") return;
+      if (rest.instance !== ROOT_INSTANCE) return;
       const state = recording(run);
       // A continuation's carried files are committed with its start.
       for (const path of carried ?? []) state.dirty.add(path);
@@ -566,7 +567,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       await commit(run, continuedFrom ? `start, continuing ${continuedFrom}` : "start");
     });
     on("data.written", async (event) => {
-      const { run, instance, path, content, shared, stored } = event;
+      const { run, instance, path, content, shared } = event;
       const stamp = await record(run, {
         type: "write",
         instance,
@@ -574,16 +575,6 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         content,
         ...(shared ? { shared: true as const } : {}),
       });
-      // A run commit reads the file: it takes it only once it is stored (a failed write leaves
-      // the file as it was, which the next commit takes as it is).
-      if (
-        stored &&
-        !(await stored.then(
-          () => true,
-          () => false,
-        ))
-      )
-        return;
       const state = recording(run);
       if (shared) {
         event.version = stamp;
@@ -730,13 +721,13 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       await commit(run, `${rest.instance} cancel`);
     });
     on("run.terminated", async ({ run, ...rest }) => {
-      await record(run, { type: "terminate", instance: "root", ...rest });
+      await record(run, { type: "terminate", instance: ROOT_INSTANCE, ...rest });
       await commit(run, "terminate");
     });
     on("instance.ended", async ({ run, continuedAs, ...rest }) => {
       await record(run, { type: "end", ...rest });
       const state = recording(run);
-      if (rest.instance === "root" && state.record) {
+      if (rest.instance === ROOT_INSTANCE && state.record) {
         state.record.status = rest.status;
         state.record.endedAt = clock.now();
         // Written ahead: the continuation starts only once this commit holds its id.
@@ -746,7 +737,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       // end while the root runs is a checkpoint (its snapshot is frozen from there), committed with
       // the next run commit (statewalker-root#664: a commit per child end rewrote the run's
       // instances tree once per child).
-      if (rest.instance === "root" || state.record?.status !== "running") {
+      if (rest.instance === ROOT_INSTANCE || state.record?.status !== "running") {
         await commit(run, `${rest.instance} ${rest.status}`);
       } else {
         await checkpoint(run);
@@ -876,7 +867,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     instances.sort((a, b) => compareInstances(a.instance, b.instance));
     record.stamp = last;
     record.shared = shared;
-    const root = instances.find((s) => s.instance === "root");
+    const root = instances.find((s) => s.instance === ROOT_INSTANCE);
     record.status = root?.status ?? "running";
     if (record.status === "running") delete record.endedAt;
     /** Writes logged after the checkpoint come first; the run folder has the rest. */
@@ -982,7 +973,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     instances.sort((a, b) => compareInstances(a.instance, b.instance));
     record.stamp = last;
     record.shared = shared;
-    const root = instances.find((s) => s.instance === "root");
+    const root = instances.find((s) => s.instance === ROOT_INSTANCE);
     record.status = root?.status ?? "running";
     if (record.status === "running") delete record.endedAt;
     const from = commit;
@@ -1451,7 +1442,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     // A start that carried files over but never committed: none of it is history yet.
     if (await runStore.files.exists(runFolder(next))) await runStore.files.remove(runFolder(next));
     const end = await restore(run);
-    const root = end.instances.find((i) => i.instance === "root");
+    const root = end.instances.find((i) => i.instance === ROOT_INSTANCE);
     return engine.start({
       process: record.hash,
       actor: record.owner,

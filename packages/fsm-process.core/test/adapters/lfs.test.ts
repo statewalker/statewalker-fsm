@@ -36,7 +36,10 @@ describe("LFS pointers", () => {
     });
     const oid = new Sha256().update(content).hex();
     // The blob is the pointer; reads give the content.
-    expect(await repo.read(id, "instances/root/inputs/r/big.bin")).toEqual(content);
+    // Compared as bytes: a deep toEqual of a 1 MiB array takes seconds, past the test timeout
+    // on a loaded runner (statewalker/statewalker-root#669).
+    const read = await repo.read(id, "instances/root/inputs/r/big.bin");
+    expect(read && Buffer.compare(read, content)).toBe(0);
     expect(decoder.decode(await repo.read(id, ".gitattributes"))).toBe(
       "/instances/root/inputs/r/big.bin filter=lfs diff=lfs merge=lfs -text\n",
     );

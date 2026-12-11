@@ -18,10 +18,14 @@ import {
 } from "./instance.ts";
 import type { JobExecutor, Jobs } from "./jobs.ts";
 import {
+  childInstancePath,
   compareInstances,
   dataFolder,
   dataPath,
+  instanceDepth,
   isRunId,
+  isWithinInstance,
+  ROOT_INSTANCE,
   runFilePath,
   runFolder,
   runIndexPath,
@@ -619,22 +623,37 @@ export function createEngine(options: EngineOptions): Engine {
     const limit = (name: keyof EngineLimits, process: LoadedProcess) =>
       Math.min(limits[name], process.bundle.manifest.limits?.[name] ?? Number.POSITIVE_INFINITY);
 
-    // The run's shared data: versions are the stamps of the writes that made them.
+    // The run's shared data: versions are the stamps of the writes that made them. Reads and
+    // writes run one at a time, in order, so a read gives a file's content with its own version:
+    // a write that ends while a slow store reads must not lend its version to the old content
+    // (statewalker/statewalker-fsm#173).
     const versions = new Map(Object.entries(options.resume?.shared ?? {}));
     let sharedQueue: Promise<unknown> = Promise.resolve();
+    const inTurn = <T>(fn: () => Promise<T>): Promise<T> => {
+      const next = sharedQueue.then(fn);
+      sharedQueue = next.catch(() => {});
+      return next;
+    };
     let localVersion = 0;
     const sharedFor = (instance: string): SharedData => {
       const full = (path: string) => runFilePath(run, sharedFilePath(path));
       return {
-        async read(given) {
-          const path = sharedPath(given);
-          const target = full(path);
-          if (!(await runStore.files.exists(target))) return undefined;
-          let content = "";
-          for await (const bytes of runStore.files.read(target)) {
-            content += decoder.decode(bytes, { stream: true });
+        read(given) {
+          let path: string;
+          try {
+            path = sharedPath(given);
+          } catch (error) {
+            return Promise.reject(error);
           }
-          return { content: content + decoder.decode(), version: versions.get(path) ?? "" };
+          const target = full(path);
+          return inTurn(async () => {
+            if (!(await runStore.files.exists(target))) return undefined;
+            let content = "";
+            for await (const bytes of runStore.files.read(target)) {
+              content += decoder.decode(bytes, { stream: true });
+            }
+            return { content: content + decoder.decode(), version: versions.get(path) ?? "" };
+          });
         },
         write(given, content, written = {}) {
           let path: string;
@@ -644,7 +663,7 @@ export function createEngine(options: EngineOptions): Engine {
             return Promise.reject(error);
           }
           const target = full(path);
-          const next = sharedQueue.then(async () => {
+          return inTurn(async () => {
             const exists = await runStore.files.exists(target);
             const current = exists ? (versions.get(path) ?? "") : undefined;
             if (written.version !== current) throw new SharedWriteError(path);
@@ -664,8 +683,6 @@ export function createEngine(options: EngineOptions): Engine {
             }
             return version;
           });
-          sharedQueue = next.catch(() => {});
-          return next;
         },
       };
     };
@@ -741,12 +758,7 @@ export function createEngine(options: EngineOptions): Engine {
           sweep();
         },
         onEnd: (end) => ended(member, end),
-        onWrite: (path, content, stored) => {
-          const event: EngineEvents["data.written"] = { run, instance: id, path, content };
-          // Not part of the event's data: a watcher copies events, and a promise cannot be copied.
-          if (stored) Object.defineProperty(event, "stored", { value: stored, enumerable: false });
-          return bus.emit("data.written", event);
-        },
+        onWrite: (path, content) => bus.emit("data.written", { run, instance: id, path, content }),
         checkSpawn: (ref, input, key) => checkSpawn(member, ref, input, key),
         onData: (change, record, actor, action) => {
           const by = change === "answered" ? answeringAs.get(answerKey(id, record)) : undefined;
@@ -894,7 +906,7 @@ export function createEngine(options: EngineOptions): Engine {
       // A root ending with a continuing event names its continuation in its end (the history
       // writes it in the run's last commit), then starts it (statewalker-root#664).
       const continuedAs =
-        member.id === "root" &&
+        member.id === ROOT_INSTANCE &&
         end.status === "completed" &&
         continuesOn(member.process.bundle.chart, end.event)
           ? (continuationIdOf?.(run) ?? continuationId(run, !!launched.continuedFrom))
@@ -995,7 +1007,7 @@ export function createEngine(options: EngineOptions): Engine {
       for (;;) {
         const number = (childCounts.get(parent.id) ?? 0) + 1;
         childCounts.set(parent.id, number);
-        const id = `${parent.id}.${number}`;
+        const id = childInstancePath(parent.id, number);
         if (!members.has(id) && !taken.has(id)) return id;
       }
     }
@@ -1067,12 +1079,11 @@ export function createEngine(options: EngineOptions): Engine {
       if (jobs && job) await jobs.complete(job.key, job.digest, { outcome: end });
     }
 
-    const depth = (id: string) => id.split(".").length;
     /** The members of `top`'s tree not ended yet, the deepest first (siblings in spawn order). */
     const treeOf = (top: Member) =>
       [...members.values()]
-        .filter((m) => (m.id === top.id || m.id.startsWith(`${top.id}.`)) && m.status !== "ended")
-        .sort((a, b) => depth(b.id) - depth(a.id) || compareInstances(a.id, b.id));
+        .filter((m) => isWithinInstance(m.id, top.id) && m.status !== "ended")
+        .sort((a, b) => instanceDepth(b.id) - instanceDepth(a.id) || compareInstances(a.id, b.id));
     const childrenOf = (m: Member) =>
       [...members.values()].filter((c) => c.parent?.instance === m.id && c.status !== "ended");
 
@@ -1206,7 +1217,8 @@ export function createEngine(options: EngineOptions): Engine {
      * or running child of its own.
      */
     const parkable = (m: Member, parents: Set<string>, heldFor: Set<string>): boolean => {
-      if (m.id === "root" || m.status !== "running" || m.parked || m.waking || m.pins) return false;
+      if (m.id === ROOT_INSTANCE || m.status !== "running" || m.parked || m.waking || m.pins)
+        return false;
       if (parents.has(m.id) || heldFor.has(m.id)) return false;
       const instance = m.instance;
       if (!instance.activePath().length || instance.cancelled) return false;
@@ -1250,7 +1262,13 @@ export function createEngine(options: EngineOptions): Engine {
       const heldFor = new Set(gate.held.map((h) => h.instance));
       for (const m of members.values()) {
         if (parkable(m, parents, heldFor)) park(m);
-        else if (m.status === "ended" && m.id !== "root" && !m.parked && !m.frozen && !m.pins) {
+        else if (
+          m.status === "ended" &&
+          m.id !== ROOT_INSTANCE &&
+          !m.parked &&
+          !m.frozen &&
+          !m.pins
+        ) {
           // An ended child keeps only its snapshot, as plain data: read on request.
           m.parked = { snapshot: snapshotOf(m), records: [] };
           m.instance = undefined as unknown as Instance;
@@ -1502,7 +1520,7 @@ export function createEngine(options: EngineOptions): Engine {
       return uploads.stage(upload, request, content, actor);
     });
 
-    const root = createMember("root", options.hash, options.variables);
+    const root = createMember(ROOT_INSTANCE, options.hash, options.variables);
     live.set(run, snapshot);
     wakers.set(run, (id, act) =>
       pinned(id, async () => {
@@ -1533,6 +1551,7 @@ export function createEngine(options: EngineOptions): Engine {
         if (m.status !== "running" || m.parked) continue;
         if (m.waking) return false;
         if (m.instance.jobs?.starting) return false;
+        if (m.instance.busy) return false;
         if (!m.instance.activePath().length) continue;
         if (parents.has(m.id) || m.instance.waitsForData() || waitsForPerson(m)) continue;
         return false;
@@ -1575,7 +1594,7 @@ export function createEngine(options: EngineOptions): Engine {
       await bus.emit("instance.started", {
         ...(options.continuedFrom ? { continuedFrom: options.continuedFrom, carried } : {}),
         run,
-        instance: "root",
+        instance: ROOT_INSTANCE,
         process: rootProcess.bundle.manifest.name,
         hash: options.hash,
         variables: structuredClone(options.variables),
@@ -1587,7 +1606,7 @@ export function createEngine(options: EngineOptions): Engine {
       await root.instance.start((visits) =>
         bus.emit("step", {
           run,
-          instance: "root",
+          instance: ROOT_INSTANCE,
           step: 0,
           event: "",
           visits,
@@ -1619,7 +1638,7 @@ export function createEngine(options: EngineOptions): Engine {
       const orphans: Member[] = [];
       for (const s of sorted) {
         const member =
-          s.instance === "root"
+          s.instance === ROOT_INSTANCE
             ? root
             : createMember(s.instance, s.hash, structuredClone(s.variables), s.parent, s.item);
         if (s.parent) {
@@ -1657,7 +1676,9 @@ export function createEngine(options: EngineOptions): Engine {
       // cancels a child finds it resumed (statewalker-root#695).
       const unwinding = running
         .filter(([, s]) => s.transition !== undefined)
-        .sort(([a], [b]) => depth(b.id) - depth(a.id) || compareInstances(a.id, b.id));
+        .sort(
+          ([a], [b]) => instanceDepth(b.id) - instanceDepth(a.id) || compareInstances(a.id, b.id),
+        );
       for (const [member, s] of running) {
         if (!unwinding.some(([m]) => m === member)) await member.instance.resume(s);
       }
@@ -1732,7 +1753,7 @@ export function createEngine(options: EngineOptions): Engine {
         step: (which) => gate.step(which),
         intercept: (interceptor) => gate.intercept(interceptor),
         onHeld: (listener) => gate.onHeld(listener),
-        force: (event, { actor, facts, instance = "root" }) =>
+        force: (event, { actor, facts, instance = ROOT_INSTANCE }) =>
           pinned(instance, async () => {
             const member = await hotMember(instance);
             if (!member) throw new RunChangeError(`no running instance ${instance}`);
@@ -1770,7 +1791,7 @@ export function createEngine(options: EngineOptions): Engine {
         }
         return finished;
       },
-      async notify(keys, { instance = "root" } = {}) {
+      async notify(keys, { instance = ROOT_INSTANCE } = {}) {
         const member = await hotMember(instance);
         if (!member) throw new RunChangeError(`no running instance ${instance}`);
         member.instance.notify(keys);
@@ -1837,7 +1858,7 @@ export function createEngine(options: EngineOptions): Engine {
   async function carryOver(from: string, to: string): Promise<string[]> {
     const paths: string[] = [];
     const areas: Array<[string, (path: string) => string]> = [
-      [dataFolder(from, "root"), (path) => dataPath("root", path)],
+      [dataFolder(from, ROOT_INSTANCE), (path) => dataPath(ROOT_INSTANCE, path)],
       [sharedFolder(from), (path) => sharedFilePath(path)],
     ];
     for (const [folder, inRun] of areas) {
@@ -1853,7 +1874,7 @@ export function createEngine(options: EngineOptions): Engine {
   }
 
   async function resume(options: ResumeOptions): Promise<RunHandle> {
-    const root = options.snapshot.find((s) => s.instance === "root");
+    const root = options.snapshot.find((s) => s.instance === ROOT_INSTANCE);
     if (!root) throw new Error(`run ${options.run} has no root instance in its snapshot`);
     if (root.status !== "running") {
       throw new Error(`run ${options.run} has ended (${root.status}): it cannot be resumed`);

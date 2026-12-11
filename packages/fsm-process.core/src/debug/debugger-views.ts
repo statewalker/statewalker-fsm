@@ -9,7 +9,7 @@ import {
   bind,
   defineViewType,
   type FieldSchema,
-  type Json,
+  type JsonObject,
   type Port,
   serve,
   ui,
@@ -17,8 +17,9 @@ import {
   ViewObject,
   type ViewType,
 } from "@statewalker/shared-views";
-import type { Actor, InstanceSnapshot } from "../core/index.ts";
+import { type Actor, type InstanceSnapshot, ROOT_INSTANCE } from "../core/index.ts";
 import { isStamp } from "../history/index.ts";
+import { SURFACE_ROOT } from "../hitl/index.ts";
 import { compileCel } from "./cel.ts";
 import { cursorBack, cursorForward, lastEntry, type PageReader } from "./cursor-commands.ts";
 import {
@@ -49,7 +50,12 @@ import {
 } from "./debugger-contract.ts";
 import type { EngineApi } from "./engine-api.ts";
 import { runTree } from "./run-tree.ts";
-import { celContextOf, type DebugSessionView, type SessionChanges } from "./sessions.ts";
+import {
+  celContextOf,
+  type DebugSessionView,
+  focusedProcess,
+  type SessionChanges,
+} from "./sessions.ts";
 
 export type DebuggerViewsOptions = {
   /** At most this many instance tracks in the timeline; more are summed up per group (50). */
@@ -96,7 +102,7 @@ function viewType(panel: DebuggerPanel): ViewType<Panel> {
     a2ui: {
       fields: Object.fromEntries(fields.map((f) => [debuggerFieldPath(f), f])),
       components: () => [
-        ui.card("root", "view"),
+        ui.card(SURFACE_ROOT, "view"),
         {
           id: "view",
           component: DEBUGGER_PANELS[panel].component,
@@ -136,7 +142,7 @@ type Shared = {
 
 class Connection {
   readonly hub: ViewHub;
-  private readonly charts = new Map<string, Json>();
+  private readonly charts = new Map<string, JsonObject>();
   private running?: Promise<void>;
   private dirty = false;
   closed = false;
@@ -223,7 +229,8 @@ class Connection {
   /** The instance commands focus on: the picked one, the focus, or the root. */
   private focusOf(view: DebugSessionView) {
     const instance =
-      view.picked?.instance ?? (view.focus && !view.focus.includes(":") ? view.focus : "root");
+      view.picked?.instance ??
+      (view.focus && focusedProcess(view.focus) === undefined ? view.focus : ROOT_INSTANCE);
     const path = view.instances.find((i) => i.instance === instance)?.machine.path ?? [];
     return { instance, path: [...path] };
   }
@@ -401,7 +408,7 @@ class Connection {
       const def = await this.api
         .definition(this.actor, hash, run ? { run } : {})
         .catch(() => undefined);
-      if (def) this.charts.set(hash, def.chart as unknown as Json);
+      if (def) this.charts.set(hash, def.chart as unknown as JsonObject);
     }
     return Object.fromEntries(
       [...new Set(hashes)].flatMap((h) => (this.charts.has(h) ? [[h, this.charts.get(h)]] : [])),
@@ -480,7 +487,7 @@ class Connection {
       instances.map((i) => i.hash),
       run,
     );
-    const pickedInstance = view.picked?.instance ?? "root";
+    const pickedInstance = view.picked?.instance ?? ROOT_INSTANCE;
     const picked = view.instances.find((i) => i.instance === pickedInstance);
     this.model("toolbar", { control, started: null });
     this.model("timeline", { timeline });
@@ -500,7 +507,7 @@ class Connection {
     const def = await this.api.definition(this.actor, process);
     this.process = def.name;
     this.writeContext({ mode: "definition", process: def.name, live: false });
-    this.charts.set(def.hash, def.chart as unknown as Json);
+    this.charts.set(def.hash, def.chart as unknown as JsonObject);
     this.model("toolbar", { control: null, started: this.shared.started });
     this.model("chart", { instances: [], charts: { [def.hash]: def.chart } });
   }

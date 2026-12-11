@@ -123,6 +123,8 @@ export class RunLockedError extends Error {
   }
 }
 
+import type { StepBudget } from "./budgets.ts";
+
 /** The code of a process bundle: what its generated entry exports. */
 export type ProcessModule = {
   /** The exports of `triggers/`, as the engine evaluates them. */
@@ -142,6 +144,12 @@ export type LoadedProcess = { bundle: ProcessBundle; module: ProcessModule };
 /** Turns a process bundle, named by its definition hash, into its code. */
 export type ProcessLoader = {
   load(hash: string): Promise<LoadedProcess>;
+  /**
+   * The step budget this loader enforces on every call of the code it loads (statewalker-fsm
+   * #115): a call that exceeds it is stopped and rejects with a `StepBudgetError`. Absent: none,
+   * as when the code runs in the engine's own isolate, where nothing can stop it.
+   */
+  readonly budget?: StepBudget;
 };
 
 /** The required ports. */

@@ -97,6 +97,23 @@ export class BundleLoadError extends Error {
   }
 }
 
+/** A bundle's stored manifest (`process.json`); throws a {@link BundleLoadError} unless it holds an object. */
+export function decodeBundleManifest(text: string): BundleManifest {
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(text);
+  } catch (e) {
+    throw new BundleLoadError(
+      "manifest",
+      `${BUNDLE_FILES.manifest} does not parse: ${(e as Error).message}`,
+    );
+  }
+  if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) {
+    throw new BundleLoadError("manifest", `${BUNDLE_FILES.manifest} must hold an object`);
+  }
+  return manifest as BundleManifest;
+}
+
 /**
  * Reads a bundle back from its files with light checks only: a known bundle format, a chart that
  * parses, and content matching its definition hash (and `options.hash` when given). The build
@@ -115,10 +132,10 @@ export async function loadBundle(
       throw new BundleLoadError(code, `${path} does not parse: ${(e as Error).message}`);
     }
   };
-  const manifest = parse(BUNDLE_FILES.manifest, "manifest") as BundleManifest;
-  if (typeof manifest !== "object" || manifest === null) {
-    throw new BundleLoadError("manifest", `${BUNDLE_FILES.manifest} must hold an object`);
-  }
+  const text = files[BUNDLE_FILES.manifest];
+  if (text === undefined)
+    throw new BundleLoadError("manifest", `${BUNDLE_FILES.manifest} is missing`);
+  const manifest = decodeBundleManifest(text);
   if (!KNOWN_BUNDLE_FORMATS.includes(manifest.bundleFormat)) {
     throw new BundleLoadError(
       "format",

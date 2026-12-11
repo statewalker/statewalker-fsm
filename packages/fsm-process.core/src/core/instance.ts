@@ -27,6 +27,8 @@ import {
 } from "./agent-states.ts";
 import { pendingOf } from "./agent-transcript.ts";
 import { checkedBlocks, resolveBlocks } from "./blocks.ts";
+import { type BudgetCall, budgetFacts } from "./budget-records.ts";
+import { isStepBudgetError, type StepBudgetError } from "./budgets.ts";
 import type {
   ExitContext,
   Proposal,
@@ -155,7 +157,8 @@ export type StepCheck =
   | "timer"
   | "timeout"
   | "agent"
-  | "show";
+  | "show"
+  | "budget";
 
 /** A visit of a state of an instance: what a child instance's parent is. */
 export type VisitRef = { state: string; visit: number };
@@ -242,10 +245,10 @@ export type InstanceOptions = {
   onStep(step: CommittedStep): Promise<void>;
   onEnd(end: InstanceEnd): Promise<void>;
   /**
-   * Called for each write (`content`) or removal (`null`) of the instance's files: after a
-   * removal; with a write while it is stored (`stored` settles once the file is stored).
+   * Called for each write (`content`) or removal (`null`) of the instance's files, once the file
+   * is stored or removed: a write the store refused is not reported (statewalker-fsm#168).
    */
-  onWrite(path: string, content: string | null, stored?: Promise<void>): Promise<void>;
+  onWrite(path: string, content: string | null): Promise<void>;
   /**
    * Checks a new spawn of a visit (statewalker-root#696): throws a {@link SpawnError} when a step
    * check fails (an undeclared process, bad parameters, a limit). Its job's executor (`spawn`
@@ -317,6 +320,8 @@ type Visit = {
   ready: boolean;
   /** Why its trigger could not be armed: the visit fails its `error` check when it starts. */
   armProblem?: string;
+  /** The trigger's arming exceeded its step budget: the visit fails its `budget` check. */
+  armBudget?: StepBudgetError;
   /** The wake-up times its trigger's last evaluation gave. */
   wakes: number[];
   /** The proposal its trigger made and the gate has not committed or dropped yet (its JSON). */
@@ -339,14 +344,15 @@ function dataPath(path: string): string {
 
 /**
  * The instance's own files: its data folder in the run store (see layout.ts). Each write and
- * removal is reported (awaited); a write is reported while it is stored (`stored`), its entry and
- * its file going to the store at once (the log is the truth: a stop between the two restores the
- * logged content).
+ * removal is reported (awaited) once the store has done it: the history logs only what the live
+ * run has. A write the store refuses throws to its caller and logs nothing (statewalker-fsm#168);
+ * a stop between the file and its entry leaves the file without an entry, which the handler,
+ * run again on resume, writes again.
  */
 function instanceFiles(
   files: RunFiles,
   base: string,
-  onWrite: (path: string, content: string | null, stored?: Promise<void>) => Promise<void>,
+  onWrite: (path: string, content: string | null) => Promise<void>,
 ): StateFiles {
   const full = (path: string) => `${base}/${dataPath(path)}`;
   return {
@@ -358,7 +364,8 @@ function instanceFiles(
       return text + decoder.decode();
     },
     async write(path, content) {
-      await onWrite(path, content, files.write(full(path), [encoder.encode(content)]));
+      await files.write(full(path), [encoder.encode(content)]);
+      await onWrite(path, content);
     },
     exists: (path) => files.exists(full(path)),
     async remove(path) {
@@ -416,6 +423,8 @@ export class Instance {
   private jobTable: Jobs | undefined;
   /** The cleanups the active visits recorded, in the order first recorded (exit-records.ts). */
   private readonly cleanups: CleanupRecord[] = [];
+  /** Visits whose handlers are running (runVisit). */
+  private runningHandlers = 0;
   /** Retries of cleanups a failed attempt left pending, one at a time. */
   private retrying: Promise<void> = Promise.resolve();
   /** The transition under way, from its store before its first exit to its step (or end). */
@@ -445,10 +454,9 @@ export class Instance {
     this.files = instanceFiles(
       options.files,
       dataFolder(options.run, options.id),
-      async (path, content, stored) => {
-        // The file and its entry together; the triggers read it only once both are done.
-        const both = await Promise.allSettled([stored, options.onWrite(path, content, stored)]);
-        for (const result of both) if (result.status === "rejected") throw result.reason;
+      async (path, content) => {
+        // The triggers read the file only once it and its entry are stored.
+        await options.onWrite(path, content);
         this.written([fileKey(path)]);
       },
     );
@@ -1686,7 +1694,8 @@ export class Instance {
         visit.record.armed = true;
       } catch (error) {
         visit.trigger = undefined;
-        visit.armProblem = `the trigger failed: ${(error as Error)?.message ?? error}`;
+        if (isStepBudgetError(error)) visit.armBudget = error;
+        else visit.armProblem = `the trigger failed: ${(error as Error)?.message ?? error}`;
       }
     }
   }
@@ -1717,9 +1726,9 @@ export class Instance {
         visit.record.armed = true;
         result = await trigger.evaluate(await this.inputOf(visit, trigger, false));
       } catch (error) {
-        if (visit.active) {
-          this.fail(visit, "error", `the trigger failed: ${(error as Error)?.message ?? error}`);
-        }
+        if (!visit.active) return;
+        if (isStepBudgetError(error)) this.failBudget(visit, "trigger", error);
+        else this.fail(visit, "error", `the trigger failed: ${(error as Error)?.message ?? error}`);
         return;
       }
       if (!visit.active || visit.committed) return;
@@ -1770,6 +1779,15 @@ export class Instance {
    * evaluation is queued. A leaf whose handlers still work is not waiting (unless it waits for
    * a request, a person's action or a child, which the run's records show).
    */
+  /**
+   * Handlers or trigger evaluations of its visits still running: the instance is at work, whatever its data says (a
+   * visit already waiting for a person runs its handlers again after a reload, statewalker-fsm
+   * #115). Code in another isolate takes long enough for a host to see it.
+   */
+  get busy(): boolean {
+    return this.runningHandlers > 0 || this.pendingEvaluations > 0;
+  }
+
   waitsForData(): boolean {
     if (this.ended || this.pendingEvaluations > 0) return false;
     // A job being started (a child being created) is work under way, not a wait.
@@ -1862,9 +1880,20 @@ export class Instance {
     if (visit.active) this.propose(visit, { event: FAILED, facts: { check, message } }, "check");
   }
 
+  /** A call of the visit's code exceeded its step budget (statewalker-fsm#115). */
+  private failBudget(visit: Visit, call: BudgetCall, error: StepBudgetError) {
+    if (!visit.active) return;
+    this.propose(
+      visit,
+      { event: FAILED, facts: budgetFacts(call, visit.info.key, error) },
+      "check",
+    );
+  }
+
   private async runVisit(visit: Visit) {
     const ctx = this.context(visit);
     if (visit.timerProblems) return this.fail(visit, "timer", visit.timerProblems.join("; "));
+    if (visit.armBudget) return this.failBudget(visit, "trigger", visit.armBudget);
     if (visit.armProblem) return this.fail(visit, "error", visit.armProblem);
     const agentState = isAgentState(this.options.process, visit.info.key);
     if (agentState && !this.options.agents) {
@@ -1891,6 +1920,7 @@ export class Instance {
     }
     const { handlers } = this.options.process.module;
     const layers = this.options.layers ?? Object.keys(handlers);
+    this.runningHandlers++;
     try {
       for (const layer of layers) {
         if (!visit.active) return;
@@ -1905,7 +1935,10 @@ export class Instance {
         }
       }
     } catch (error) {
+      if (isStepBudgetError(error)) return this.failBudget(visit, "handler", error);
       return this.fail(visit, "error", `a handler failed: ${(error as Error)?.message ?? error}`);
+    } finally {
+      this.runningHandlers--;
     }
     if (agentState && visit.active) {
       const { failure, replayed } = await this.runAgent(visit);
@@ -2003,9 +2036,7 @@ export class Instance {
         if (!visit) return undefined;
         const live = this.context(visit);
         // A staged write reports nothing: it is done once stored.
-        const files = instanceFiles(store, base, async (_path, _content, stored) => {
-          await stored;
-        });
+        const files = instanceFiles(store, base, async () => {});
         const ctx: StateContext = {
           ...live,
           files,

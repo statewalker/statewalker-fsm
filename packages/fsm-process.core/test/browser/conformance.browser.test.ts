@@ -4,10 +4,20 @@ import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import * as esbuild from "esbuild-wasm";
 import wasmURL from "esbuild-wasm/esbuild.wasm?url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { clockSuite, runScenario, scenarios } from "../../src/conformance/index.ts";
+import { webWorkerLoader } from "../../src/adapters/browser/index.ts";
+import {
+  clockSuite,
+  runScenario,
+  type ScenarioHost,
+  scenarios,
+} from "../../src/conformance/index.ts";
 import { filesRunStore, systemClock } from "../../src/core/index.ts";
 import { esbuildBundler } from "../../src/definitions/index.ts";
 import { inWorker } from "./opfs-util.ts";
+
+/** The isolating loader of the budget scenarios: Web Workers, wall time only (statewalker-fsm#115). */
+const budgetLoader: ScenarioHost["budgetLoader"] = (bundles, budget) =>
+  webWorkerLoader({ source: async (hash) => bundles.get(hash), budget });
 
 beforeAll(() => esbuild.initialize({ wasmURL, worker: true }));
 
@@ -18,6 +28,7 @@ describe("conformance suite in the browser, in-memory run store", () => {
         bundler: esbuildBundler(esbuild),
         runStore: () => filesRunStore(new MemFilesApi()),
         scale: 0.1,
+        budgetLoader,
       }),
     );
   }
@@ -32,6 +43,7 @@ describe("conformance suite in the browser, in the replay-everything mode", () =
           bundler: esbuildBundler(esbuild),
           runStore: () => filesRunStore(new MemFilesApi()),
           scale: 0.1,
+          budgetLoader,
         },
         { replay: true },
       ),

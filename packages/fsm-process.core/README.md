@@ -163,13 +163,15 @@ stored bytes on their own and are not read.
 
 | Format | Owner | Functions |
 |---|---|---|
-| Run repository layout | `core/layout.ts` | `RUNS_ROOT`, `runFolder`, `runFilePath`, `runRelativePath`, `parseRunPath`, `RUN_RECORD`, `snapshotPath`, `instancesFolder`, `logFolder`, `chunkName`, `chunkStamp`, `chunkPath`, `chunkFile`, `dataFile`, `inputsFile`, `instanceFilePath`, `dataPath`, `dataFolder`, `inputsFolder`, `jobsFolder`, `jobFileName`, `jobKeyOfFile`, `jobPath`, `sharedPath`, `sharedFolder`, `RUN_INDEX`, `runIndexPath`, `runOfIndexFile`, `isRunId`, `isInstancePath` |
+| Run repository layout | `core/layout.ts` | `RUNS_ROOT`, `runFolder`, `runFilePath`, `runRelativePath`, `parseRunPath`, `RUN_RECORD`, `snapshotPath`, `instancesFolder`, `logFolder`, `chunkName`, `chunkStamp`, `chunkPath`, `chunkFile`, `dataFile`, `inputsFile`, `instanceFilePath`, `dataPath`, `dataFolder`, `inputsFolder`, `jobsFolder`, `jobFileName`, `jobKeyOfFile`, `jobPath`, `sharedPath`, `sharedFolder`, `RUN_INDEX`, `runIndexPath`, `runIndexFile`, `runOfIndexFile`, `isRunId`, `isInstancePath`, `ROOT_INSTANCE`, `childInstancePath`, `instanceDepth`, `isWithinInstance`, `compareInstances` |
 | Data keys | `definitions/data-keys.ts`, `definitions/trigger-api.ts` | what a trigger watches and reads (`var:`, `file:/`, `shared:/`, `form:`, `child:`, `state:`, `clock`, folder and kind patterns) and the one matching rule: `parseKey`, `kindOf`, `dataKey`, `folderPattern`, `isDataKey`, `isWatch`, `affects`, `covers`, `listCovered`, `KEY_RULES` |
 | Trigger declarations and the trigger helpers module | `definitions/trigger-api.ts` | `observe`, `subscribe`, `watchFolder`, `isTriggerDecl`, `evaluateTrigger`; `@statewalker/fsm-process.core/triggers` as the bundler serves it: `TRIGGERS_MODULE`, `triggersModuleSource`, `triggerRuntimeSource` |
 | Job records | `core/job-records.ts` | `instances/<instance>/jobs/<key>.json`, versioned and written ahead: `jobStore`, `encodeJobRecord`, `decodeJobRecord`, `newJobRecord`, `jobDigest`, `checkJobKey`, `recoveryOf` |
 | Agent call transcripts | `core/agent-transcript.ts` | a turn's slice in an agent job's outcome (`transcript`), versioned: what the call did before the ask that ended its turn, the ask, the files it touched first; joined, the transcript a later turn is given: `encodeSlice`, `decodeSlice`, `pendingOf`, `sliceWriter`, `joinSlices`, `asksIn`, `transcriptUsage`, `toolReplay` |
 | Remote handler context data (what a Worker Loader shim answers form, action, job and spawn from) | `core/context-runtime.ts` | what the engine ships with each handler call and the shim answers from, with the owners' own rules generated from their source: `CONTEXT_DATA`, `contextData`, `localAnswersWith`, `contextRuntimeSource` |
 | Job tasks and deliveries | `durable-object/job-runner.ts` | what a run object hands a runner and the runner posts back: `encodeMessage`, `decodeTask`, `decodeDelivery`, `deliveryOf`, `taskId` |
+| Step budget records (the facts of a failed budget check, statewalker-fsm#115) | `core/budget-records.ts` | a `step` entry's `facts` when a call exceeded its step budget: `BUDGET_CHECK`, `budgetFacts`, `readBudgetRecord` |
+| Isolate call protocol (the engine's messages to and from a worker of the isolated loader) | `core/isolated-loader.ts` | `load`, `call`, `host`, `host-result`, `loaded`, `result` messages between the pool and its workers: `isolatedLoader`, `isolateWorkerSource` |
 | Trigger records | `core/trigger-records.ts` | an instance snapshot's and a history entry's `triggers`: `newRecord`, `copyRecord`, `storedRecords`, `readRecords`, `recordsKey` |
 | Form records | `core/forms.ts` | an instance snapshot's `stateData` (views with their actions and runs, requests with their answers and drafts) and the history entries that change it: `Forms` (synchronous: `open`, `offer`, `show`, `answer`, `draft`, `run`, `expire`, `withdraw`, `end`), `openRequest`, `encodeForms`, `decodeForms` |
 | Exit records (cleanups and transitions) | `core/exit-records.ts` | an instance snapshot's `cleanups` and a history `cleanup` entry's record: `newCleanup`, `copyCleanup`, `putCleanup`, `pendingCleanups`, `storedCleanups`, `readCleanup`, `readCleanups`; its `transition` and a history `transition` entry's record: `copyTransition`, `readTransition`, `exitsOf`, `pathOf`, `isMove`, `moveTarget` |
@@ -187,7 +189,7 @@ stored bytes on their own and are not read.
 | Process library layout | `core/library-layout.ts` | `/bundles/<hash>/…`, `/index/processes/<name>.json`: `writeBundle`, `readBundleFiles`, `readBundleName`, `isPublished`, `indexBundle`, `readLibraryEntry`, `listLibraryEntries`, `isDefinitionHash`, `isProcessName` |
 | Migration steps | `definitions/migrations.ts` (the folder: `definitions/source-layout.ts`) | `migrations/<from>-<to>.json` and `.ts` of a process folder, checked by rule M1 and kept in the bundle's manifest (`migrations`): `readMigrationSteps`, `stepsBetween`, `stepId`, `MigrationStep`, `Migrate` |
 | Process source folder | `definitions/source-layout.ts` | `process.json`, `process.fsm.json` and the definition folders of a library's process folder: `SOURCE_FILES`, `SOURCE_FOLDERS`, `folderOf`, `isDefinitionFile`, `isInCodeFolder`, `promptFile`/`promptOf`, `surfaceStateOf`, `sourcePath` |
-| Request surfaces | `hitl/surface-model.ts` | surface ids and the data-model paths of a request or view surface: `surfaceIdOf`/`parseSurfaceId`, `REQUEST_PATHS`, `BLOCKS_PATH`, `requestDraftPath`/`draftPropertyOf` |
+| Request surfaces | `hitl/surface-model.ts` | surface ids and the data-model paths of a request or view surface: `surfaceIdOf`/`parseSurfaceId`, `requestAddressOf`, `REQUEST_PATHS`, `BLOCKS_PATH`, `requestDraftPath`/`draftPropertyOf` |
 | JSON Pointer segments | `core/json-pointer.ts` | `pointer`/`unpointer` |
 | Run lease file | `node/lease.ts` | `<run store>/locks/<run>.lease`: `leaseRunLock`, `readLease` |
 | Git worktree links | `adapters/vcs/worktree-link.ts` | an alternative's `.git` file and its admin folder in the original's `.git/worktrees/`: `readWorktreeLink`, `writeWorktreeLink` |
@@ -195,6 +197,11 @@ stored bytes on their own and are not read.
 | Connection channels | `adapters/wire/channels.ts` | `a2ui:<run>`, `api`: `channelName`, `parseChannel`, `channelMeta`, `channelNameOf` |
 | Debug focus | `debug/sessions.ts` | an instance path or `process:<name>`: `processFocus`, `focusedProcess` |
 | Debug state | `debug/debug-store.ts` | a run's Run control and Debug sessions beside it (`/debug/runs/<run>/`), never in its history: `debugStore` |
+| Upload staging | `core/uploads.ts` | files uploaded for an open request before its answer moves them into the inputs, under `/uploads/<run>/`: `UPLOADS`, `Uploads` |
+| Durable Object SQLite layout | `durable-object/sql-store.ts` | a run object's files in its SQLite storage (`fs_meta`, `fs_entries`, `fs_extents`): `sqlRunStore` |
+| Agent CLI presets | `node/cli-agent/presets.ts` | the agent CLIs `cliAdapter` drives by name (`claude`, `codex`): `PRESETS` |
+| Engine API calls | `adapters/wire/engine-api.ts` | the engine API's RPC names on the `api` channel (`fsm-process.api`, `fsm-process.api.watch`): `serveEngineApi`, `connectEngineApi` |
+| Run repository branch | `adapters/vcs/default-branch.ts` | the branch a run repository's history is on and a run archive's `HEAD` names: `DEFAULT_BRANCH`, `DEFAULT_BRANCH_REF` |
 
 ## The process format
 
@@ -581,6 +588,41 @@ commit, once every instance ended); code still working outside the engine, or a 
 for a forced event, never rests. A run repository of an unknown layout is
 refused (`UnknownLayoutError`). `history.runs({ status?, pinned?, owner? })` lists runs from the
 run index.
+
+## Step budgets
+
+A call of process code (a handler, a trigger's evaluation, an exit handler, a cleanup attempt, a
+migration step) has a **step budget**: wall time and CPU time (statewalker-fsm#115). Only a loader
+that runs the code in another isolate or thread can stop it, since code in the engine's own
+isolate blocks the engine's timers too. So the budget is an option of the **isolating loaders**,
+and `importLoader` (in-isolate) enforces none:
+
+| Runtime | Loader | Wall | CPU |
+|---|---|---|---|
+| Node | `workerThreadLoader({ source, budget?, poolSize?, idleMs? })` (`/node`) | yes | yes (`worker.cpuUsage()`, sampled every 5 ms) |
+| Browser | `webWorkerLoader({ source, budget?, poolSize?, idleMs? })` | yes (Chromium stops a loop that never yields about 2 s after the call is rejected) | **no**: refused |
+| workerd on Cloudflare | `workerLoaderProcessLoader({ …, budget, runtimeLimits: true })` (`/durable-object`) | race (the worker is left behind) | the loaded worker's `limits.cpuMs` (unverified on production) |
+| workerd locally (Miniflare) | `workerLoaderProcessLoader({ …, budget })` | **no**: refused | **no**: refused (the open-source server ignores `limits`; a spinning worker blocks the whole process) |
+
+`budget` is `{ wallMs?, cpuMs? }`; what it leaves out is `DEFAULT_STEP_BUDGET`
+(`{ wallMs: 30_000, cpuMs: 2_000 }`, in `core/budgets.ts`). A runtime that cannot enforce a
+resource the host asks for throws `StepBudgetUnsupportedError` instead of ignoring it. The loader
+states what it enforces in `loader.budget`. The worker loaders keep a pool of workers per bundle
+(`poolSize`, 4 by default; a worker idle for `idleMs`, 10 s by default, is terminated),
+each running one call at a time, so a worker's CPU time during a call is that call's own. Time a
+call spends awaiting the engine (its context's files, its shared data) or a timer costs no CPU. A
+call that exceeds its budget is stopped (its worker is terminated) and rejects with a
+`StepBudgetError`:
+
+- a handler or a trigger: its visit fails the `budget` step check. The `failed` step's facts are
+  `{ check: "budget", message, budget: { call, state, resource, limitMs } }` (`readBudgetRecord`),
+  which hold the limit, never the time measured, so a reload records the same step;
+- an exit handler or a cleanup attempt: the attempt fails, as one that missed `exitTimeout`.
+
+A host's tests give the conformance suite its isolating loader as `ScenarioHost.budgetLoader`.
+The `budgets:` scenarios check that a CPU-bound handler and trigger are stopped (by CPU and by wall
+time), that code waiting past its CPU budget is not stopped, and, on a runtime that refuses a
+budget, that the refusal is explicit.
 
 ## Ask a person
 

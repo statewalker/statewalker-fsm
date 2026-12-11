@@ -18,6 +18,7 @@ import {
 } from "../definitions/index.ts";
 import type { InstanceSnapshot } from "./engine.ts";
 import type { JobRecord } from "./job-records.ts";
+import { ROOT_INSTANCE } from "./layout.ts";
 import type { Actor, LoadedProcess, ProcessLoader } from "./ports.ts";
 import { SPAWN_JOB } from "./spawn-jobs.ts";
 
@@ -174,7 +175,7 @@ export async function planMigration(
   options: PlanOptions,
 ): Promise<MigrationPlan> {
   const { loader } = options;
-  const root = source.instances.find((s) => s.instance === "root");
+  const root = source.instances.find((s) => s.instance === ROOT_INSTANCE);
   if (!root) throw new Error(`run ${source.run} has no root instance`);
   const { byName, pinned } = await closureOf(loader, options.to);
   const plan: MigrationPlan = {

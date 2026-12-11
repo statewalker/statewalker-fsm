@@ -112,6 +112,14 @@ export class PortHarness {
             loader: this.env.LOADER,
             source: async (hash) => bundles.get(hash),
           }),
+        // Local workerd enforces no Worker Loader limits: it refuses every budget, explicitly
+        // (statewalker-fsm#115).
+        budgetLoader: (bundles, budget) =>
+          workerLoaderProcessLoader({
+            loader: this.env.LOADER,
+            source: async (hash) => bundles.get(hash),
+            budget,
+          }),
         scale: 0.1,
       },
       options,

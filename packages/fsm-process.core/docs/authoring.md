@@ -129,3 +129,11 @@ run twice on a copy of the store and compares what it rests in, and within each 
 evaluates every trigger and runs every exit handler and cleanup twice in a row. It reports, with
 the first difference: a counting handler, a handler appending to a file, a trigger with hidden
 memory, a trigger that writes, a non-idempotent exit handler or cleanup.
+
+## Step budgets
+
+Every call of process code has a wall-time and a CPU budget, enforced by the host's isolating
+loader (the package README, "Step budgets"; 30 s and 2 s by default). A handler or trigger that
+exceeds it is stopped, and its state fails the `budget` check: the chart routes `failed` as for
+any failed check. Keep handlers and triggers short. A long computation or a call to the world is a
+recorded job (`ctx.job`), which runs outside the budget.

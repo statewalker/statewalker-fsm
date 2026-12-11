@@ -22,7 +22,7 @@ import {
   bind,
   defineViewType,
   type FieldSchema,
-  type Json,
+  type JsonObject,
   type Port,
   serve,
   ui,
@@ -39,6 +39,8 @@ import type {
   RequestProperty,
 } from "../core/index.ts";
 import type { ActorApi, EngineApi, ProcessDefinition } from "../debug/index.ts";
+import type { ProcessState } from "../definitions/index.ts";
+import { SURFACE_ROOT, surfaceIdOf } from "../hitl/index.ts";
 import { requestSurfaces } from "../views/index.ts";
 import {
   EXPLORER_ACTIONS as A,
@@ -133,7 +135,7 @@ function projectedType(surface: ProjectedSurface): ViewType<Projection> {
     a2ui: {
       fields: Object.fromEntries(fields.map((f) => [fieldPath(f), f])),
       components: () => [
-        ui.card("root", "body"),
+        ui.card(SURFACE_ROOT, "body"),
         ui.column("body", title ? ["title", "view"] : ["view"]),
         ...(title ? [ui.text("title", title)] : []),
         {
@@ -232,7 +234,7 @@ function startComponents(form: StartForm): A2uiComponent[] {
     }
   }
   return [
-    ui.card("root", "body"),
+    ui.card(SURFACE_ROOT, "body"),
     ui.column("body", ["heading", "description", ...ids, "start", "startError"]),
     ui.text("heading", `## Start ${definition.name}`),
     ui.text("description", definition.description),
@@ -276,7 +278,7 @@ class Connection {
   });
   private readonly api: ActorApi;
   private opened?: string;
-  private readonly charts = new Map<string, Json>();
+  private readonly charts = new Map<string, ProcessState>();
   private running?: Promise<void>;
   private dirty = false;
   private closed = false;
@@ -383,7 +385,7 @@ class Connection {
               key: record.key,
               kind: record.request.kind,
               message: record.request.message,
-              surface: `${instance}/${record.state}/${record.visit}/${record.key}`,
+              surface: surfaceIdOf(instance, record),
             },
           ]
         : [],
@@ -396,11 +398,11 @@ class Connection {
     for (const hash of new Set(instances.map((i) => i.hash))) {
       if (this.charts.has(hash)) continue;
       const def = await this.api.definition(hash, { run }).catch(() => undefined);
-      if (def) this.charts.set(hash, def.chart as unknown as Json);
+      if (def) this.charts.set(hash, def.chart);
     }
     const charts = Object.fromEntries(
       [...new Set(instances.map((i) => i.hash))].flatMap((h) =>
-        this.charts.has(h) ? [[h, this.charts.get(h) as Json]] : [],
+        this.charts.has(h) ? [[h, this.charts.get(h) as ProcessState]] : [],
       ),
     );
     const requests = info.live ? await this.requests(run) : [];
@@ -409,7 +411,7 @@ class Connection {
   }
 
   /** `choose`: the Start form of a process the actor may start. */
-  private async choose(input: Json) {
+  private async choose(input: JsonObject) {
     const process = (input as { process?: unknown } | null)?.process;
     if (typeof process !== "string") return { refusal: "invalid" as const, detail: "no process" };
     const definition = await this.api.definition(process);
@@ -448,7 +450,7 @@ class Connection {
   }
 
   /** `open`: shows one run the actor may read. */
-  private async open(input: Json) {
+  private async open(input: JsonObject) {
     const run = (input as { run?: unknown } | null)?.run;
     if (typeof run !== "string") return { refusal: "invalid" as const, detail: "no run" };
     await this.api.run(run);
@@ -464,7 +466,7 @@ class Connection {
 
   /** `cancel {run}`: cancels the run shown, which it names (`run.cancel`; it carries no base, so
    * the run must be the one the person saw), without waiting for its end. */
-  private async cancel(input: Json) {
+  private async cancel(input: JsonObject) {
     const named = (input as { run?: unknown } | null)?.run;
     const run = this.opened;
     if (!run) return { refusal: "invalid" as const, detail: "no run is open" };

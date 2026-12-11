@@ -104,8 +104,9 @@ export type EngineEvents = {
   "run.terminated": { run: string; actor?: Actor; reason: "requested" | "grace"; at: number };
   /**
    * A file of an instance's own data, or of the run's shared data (`shared`), was written
-   * (`content`) or removed (`null`). For a shared file, a listener that stamps the write (the
-   * history) sets `version` to its stamp: that is the file's new version.
+   * (`content`) or removed (`null`): emitted once the store holds it, never for a refused write.
+   * For a shared file, a listener that stamps the write (the history) sets `version` to its stamp:
+   * that is the file's new version.
    */
   "data.written": {
     run: string;
@@ -114,12 +115,6 @@ export type EngineEvents = {
     content: string | null;
     shared?: boolean;
     version?: string;
-    /**
-     * An instance file's write, when its entry goes to the store while the file is still being
-     * written: settles once the file is stored (a run commit takes the file only after it). Not
-     * enumerable: copies of the event (a watcher's) leave it out.
-     */
-    stored?: Promise<void>;
   };
   /** A run commit was made: the run's repository now holds everything up to `stamp`. */
   "run.committed": { run: string; commit: string; stamp: string };

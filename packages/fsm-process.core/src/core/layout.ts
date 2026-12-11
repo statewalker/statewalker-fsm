@@ -164,6 +164,9 @@ export const RUN_INDEX = "/index/runs";
 /** A run's entry in the run index. */
 export const runIndexPath = (run: string) => `${RUN_INDEX}/${run}.json`;
 
+/** A file of the run index, by its name (`<run>.json`), as a store mount reads and writes it. */
+export const runIndexFile = (fileName: string) => `${RUN_INDEX}/${fileName}`;
+
 /** The run of a run index file, from its name; undefined when it is not an entry. */
 export const runOfIndexFile = (name: string): string | undefined =>
   name.endsWith(".json") ? name.slice(0, -".json".length) : undefined;
@@ -208,6 +211,19 @@ export const isRunId = (run: string): boolean =>
 
 /** An instance path: `root`, then `.<n>` per level (`root.2.1`). */
 export const INSTANCE_PATH = /^root(\.[1-9][0-9]*)*$/;
+
+/** The root instance's path. */
+export const ROOT_INSTANCE = "root";
+
+/** The path of `parent`'s child number `n` (from 1, in spawn order). */
+export const childInstancePath = (parent: string, n: number) => `${parent}.${n}`;
+
+/** How deep an instance is: 1 for the root. */
+export const instanceDepth = (instance: string) => instance.split(".").length;
+
+/** Whether `instance` is `ancestor` or one of its descendants. */
+export const isWithinInstance = (instance: string, ancestor: string) =>
+  instance === ancestor || instance.startsWith(`${ancestor}.`);
 
 /** Whether `instance` is an instance path. */
 export const isInstancePath = (instance: string): boolean =>

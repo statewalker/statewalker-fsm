@@ -336,15 +336,21 @@ export async function runScale(
   };
   const budgets = options.budgets;
   if (budgets) {
-    const over: string[] = [];
-    if (measures.totalMs > budgets.totalMs) over.push(`total ${measures.totalMs} ms`);
-    if (measures.reloadMs > budgets.reloadMs) over.push(`reload ${measures.reloadMs} ms`);
-    if (measures.nextEntriesMs > budgets.nextEntriesMs) {
-      over.push(`next entries ${measures.nextEntriesMs} ms`);
-    }
+    const over = overBudget(measures, budgets);
     check(!over.length, `over budget: ${over.join(", ")} (${json(measures)})`);
   }
   return measures;
+}
+
+/** The timing budgets a run of the scale scenario exceeded, each named with its measure. */
+export function overBudget(measures: ScaleMeasures, budgets: ScaleBudgets): string[] {
+  const over: string[] = [];
+  if (measures.totalMs > budgets.totalMs) over.push(`total ${measures.totalMs} ms`);
+  if (measures.reloadMs > budgets.reloadMs) over.push(`reload ${measures.reloadMs} ms`);
+  if (measures.nextEntriesMs > budgets.nextEntriesMs) {
+    over.push(`next entries ${measures.nextEntriesMs} ms`);
+  }
+  return over;
 }
 
 export const scaleScenarios: Scenario[] = [

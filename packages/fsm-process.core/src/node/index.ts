@@ -56,3 +56,4 @@ export {
 } from "./lease.ts";
 export { nodeBundler, readLibrary } from "./library.ts";
 export { nodeRunStore } from "./run-store.ts";
+export { workerThreadLoader, workerThreadRuntime } from "./worker-threads.ts";
