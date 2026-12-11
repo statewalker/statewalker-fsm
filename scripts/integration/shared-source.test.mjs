@@ -69,3 +69,11 @@ test("the closure holds what the workspace names and their statewalker-shared de
     "@statewalker/shared-views-react",
   ]);
 });
+
+test("a package the workspace names that the checkout lacks is an error, not a silent pass on its pin", () => {
+  const manifests = [{ name: "@statewalker/shared-views", dependencies: {} }];
+  assert.throws(
+    () => sharedClosure('  "@statewalker/shared-views": x\n  "@statewalker/shared-x": y\n', manifests),
+    /@statewalker\/shared-x/,
+  );
+});

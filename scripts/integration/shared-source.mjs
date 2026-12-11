@@ -28,7 +28,14 @@ export function sharedClosure(workspaceYaml, manifests) {
     out.add(name);
     for (const d of depsOf(byName.get(name))) visit(d);
   };
-  for (const name of workspaceYaml.match(SHARED_NAME) ?? []) visit(name);
+  const named = new Set(workspaceYaml.match(SHARED_NAME) ?? []);
+  // A package the workspace pins that the checkout lacks would keep its pin: the job would test
+  // the pinned version while reporting the checkout's.
+  const missing = [...named].filter((name) => !byName.has(name));
+  if (missing.length) {
+    throw new Error(`not in the statewalker-shared checkout: ${missing.join(", ")}`);
+  }
+  for (const name of named) visit(name);
   return [...out].sort();
 }
 
