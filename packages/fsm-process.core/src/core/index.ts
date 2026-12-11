@@ -43,6 +43,7 @@ export {
 export * from "./agent-states.ts";
 export * from "./agent-transcript.ts";
 export { blockProblem, mediaTypeOf } from "./blocks.ts";
+export * from "./budget-records.ts";
 export * from "./budgets.ts";
 export * from "./bus.ts";
 export type * from "./context.ts";
@@ -102,6 +103,21 @@ export {
   type StepCheck,
   type VisitRef,
 } from "./instance.ts";
+export {
+  type Description as IsolateDescription,
+  type Entrypoint,
+  moduleOf,
+  shimSource,
+} from "./isolate.ts";
+export {
+  type IsolatedLoader,
+  type IsolatedLoaderOptions,
+  type IsolateRuntime,
+  type IsolateWorker,
+  isolatedLoader,
+  isolateWorkerSource,
+  readBundle,
+} from "./isolated-loader.ts";
 export {
   type BranchMode,
   type BranchPoint,

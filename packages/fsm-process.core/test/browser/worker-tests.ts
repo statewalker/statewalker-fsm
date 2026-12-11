@@ -3,7 +3,7 @@
 // one `{ name, error? }` per test, then `{ done: true }`.
 import * as esbuild from "esbuild-wasm";
 import wasmURL from "esbuild-wasm/esbuild.wasm?url";
-import { opfsRunStore } from "../../src/adapters/browser/index.ts";
+import { opfsRunStore, webWorkerLoader } from "../../src/adapters/browser/index.ts";
 import { runStoreSuite, scenarios } from "../../src/conformance/index.ts";
 import { esbuildBundler } from "../../src/definitions/index.ts";
 import { bench } from "../checkpoint/bench.ts";
@@ -47,6 +47,9 @@ async function tests(request: WorkerTestRequest) {
         await s.run({
           bundler: esbuildBundler(esbuild),
           scale: 0.1,
+          // Nested Web Workers: the engine runs in this one (statewalker-fsm#115).
+          budgetLoader: (bundles, budget) =>
+            webWorkerLoader({ source: async (hash) => bundles.get(hash), budget }),
           runStore: async () => {
             const dir = await freshDir(`${request.dir}/${i}-${stores.length}`);
             const store = await opfsRunStore({ root: dir });

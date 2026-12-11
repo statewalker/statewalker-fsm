@@ -66,6 +66,8 @@ export async function setup(
      * some of its writes fail. The scenario's own `runStore` stays the host's.
      */
     store?: (store: RunStore) => RunStore;
+    /** The loader over the built bundles, in place of the host's. */
+    loader?: (bundles: Map<string, ProcessBundle>) => ProcessLoader;
   } = {},
 ): Promise<Setup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
@@ -74,7 +76,10 @@ export async function setup(
   const hashes = new Map(built.bundles.map((b) => [b.manifest.name, b.manifest.hash]));
   const runStore = await host.runStore();
   const clock = manualClock(START);
-  const loader = host.loader?.(byHash) ?? importLoader(async (hash) => byHash.get(hash));
+  const loader =
+    options.loader?.(byHash) ??
+    host.loader?.(byHash) ??
+    importLoader(async (hash) => byHash.get(hash));
   const engines = (
     given: RunStore,
     clock: Clock,

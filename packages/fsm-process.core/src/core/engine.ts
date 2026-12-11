@@ -1541,6 +1541,7 @@ export function createEngine(options: EngineOptions): Engine {
         if (m.status !== "running" || m.parked) continue;
         if (m.waking) return false;
         if (m.instance.jobs?.starting) return false;
+        if (m.instance.busy) return false;
         if (!m.instance.activePath().length) continue;
         if (parents.has(m.id) || m.instance.waitsForData() || waitsForPerson(m)) continue;
         return false;

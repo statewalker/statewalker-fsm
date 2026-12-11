@@ -6,10 +6,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { afterEach, describe, expect, it } from "vitest";
-import { runScenario, type Scenario, scenarios } from "../src/conformance/index.ts";
+import {
+  runScenario,
+  type Scenario,
+  type ScenarioHost,
+  scenarios,
+} from "../src/conformance/index.ts";
 import { filesRunStore } from "../src/core/index.ts";
-import { nodeBundler, nodeRunStore } from "../src/node/index.ts";
+import { nodeBundler, nodeRunStore, workerThreadLoader } from "../src/node/index.ts";
 import { frameProblem } from "./hitl/support.ts";
+
+/** The isolating loader of the budget scenarios: worker threads (statewalker-fsm#115). */
+const budgetLoader: ScenarioHost["budgetLoader"] = (bundles, budget) =>
+  workerThreadLoader({ source: async (hash) => bundles.get(hash), budget, idleMs: 500 });
 
 /** The scale scenarios take seconds even at a tenth of their size. */
 const timeoutOf = (scenario: Scenario) => (scenario.name.startsWith("scale:") ? 60_000 : undefined);
@@ -41,6 +50,7 @@ describe("conformance suite", () => {
           bundler: nodeBundler(),
           runStore: () => filesRunStore(new MemFilesApi()),
           scale: 0.1,
+          budgetLoader,
         }),
       timeoutOf(scenario),
     );
@@ -61,6 +71,7 @@ describe("conformance suite in the replay-everything mode", () => {
           {
             bundler: nodeBundler(),
             runStore: () => filesRunStore(new MemFilesApi()),
+            budgetLoader,
             // Every checkpoint reloads the run: the scale scenarios at a hundredth of their size.
             scale: 0.01,
           },
@@ -111,6 +122,7 @@ describe("conformance suite on the Node adapters, run repositories checked by na
           bundler: nodeBundler(),
           checkFrame: frameProblem,
           scale: 0.1,
+          budgetLoader,
           runStore: async () => {
             const root = await mkdtemp(join(tmpdir(), "fsm-conformance-"));
             roots.push(root);
