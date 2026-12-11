@@ -72,6 +72,27 @@ describe("format owners", () => {
     ]);
   });
 
+  it("fails on a planted code pattern outside the owner, not in a comment or the owner", () => {
+    const rule: FormatManifest = {
+      formats: [
+        {
+          format: "instance paths",
+          owners: ["src/a/owner.ts"],
+          literals: [],
+          code: ["\\$\\{[^}]*\\bid\\b[^}]*\\}\\."],
+        },
+      ],
+      jsonParse: {},
+    };
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: source text of a fixture
+    const build = "const child = `${parent.id}.${n}`;";
+    const issues = checkFormats(rule, {
+      "src/a/owner.ts": build,
+      "src/b/user.ts": `// ${build}\n${build}`,
+    });
+    expect(issues.map((i) => [i.file, i.line, i.kind])).toEqual([["src/b/user.ts", 2, "code"]]);
+  });
+
   it("fails on JSON.parse outside the listed files, with its line", () => {
     const issues = checkFormats(fixture, {
       "src/b/user.ts": "/* a\n comment */\nconst t = `a\nb`;\nconst v = JSON.parse(text);",

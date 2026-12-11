@@ -212,6 +212,19 @@ export const isRunId = (run: string): boolean =>
 /** An instance path: `root`, then `.<n>` per level (`root.2.1`). */
 export const INSTANCE_PATH = /^root(\.[1-9][0-9]*)*$/;
 
+/** The root instance's path. */
+export const ROOT_INSTANCE = "root";
+
+/** The path of `parent`'s child number `n` (from 1, in spawn order). */
+export const childInstancePath = (parent: string, n: number) => `${parent}.${n}`;
+
+/** How deep an instance is: 1 for the root. */
+export const instanceDepth = (instance: string) => instance.split(".").length;
+
+/** Whether `instance` is `ancestor` or one of its descendants. */
+export const isWithinInstance = (instance: string, ancestor: string) =>
+  instance === ancestor || instance.startsWith(`${ancestor}.`);
+
 /** Whether `instance` is an instance path. */
 export const isInstancePath = (instance: string): boolean =>
   typeof instance === "string" && INSTANCE_PATH.test(instance);

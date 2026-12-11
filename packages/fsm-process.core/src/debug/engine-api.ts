@@ -33,6 +33,7 @@ import {
   type ProcessLibrary,
   type ProcessState,
   planMigration,
+  ROOT_INSTANCE,
   type RunData,
   type RunHandle,
   RunIdError,
@@ -605,7 +606,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     const entry = await readIndexEntry(files, run);
     if (entry) return fromIndex(entry, handle);
     if (handle) {
-      const root = handle.snapshot().find((s) => s.instance === "root");
+      const root = handle.snapshot().find((s) => s.instance === ROOT_INSTANCE);
       return {
         run,
         process: root?.process ?? "",
@@ -696,10 +697,14 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     const busy: MigrationProblem[] = [];
     if (live) {
       if (live.control.held.length) {
-        busy.push({ instance: "root", code: "busy", message: "a proposal is held" });
+        busy.push({ instance: ROOT_INSTANCE, code: "busy", message: "a proposal is held" });
       } else if (!engine.isBusy(run)) await history.settled(run);
       if (engine.isBusy(run)) {
-        busy.push({ instance: "root", code: "busy", message: "the engine is at work on it" });
+        busy.push({
+          instance: ROOT_INSTANCE,
+          code: "busy",
+          message: "the engine is at work on it",
+        });
       }
     }
     const state = await history.restore(run);
@@ -724,7 +729,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     plan.problems.unshift(...busy);
     if (apply && request.script && actor.kind !== "person") {
       plan.problems.push({
-        instance: "root",
+        instance: ROOT_INSTANCE,
         code: "approval",
         message: `an agent-written script applies only once a person approves it, not ${actor.kind}:${actor.id}`,
       });
@@ -956,15 +961,15 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
         ...(instance ? { instance } : {}),
       });
     },
-    async fireNow(actor, run, { timer, instance = "root" }) {
+    async fireNow(actor, run, { timer, instance = ROOT_INSTANCE }) {
       const handle = await onLive(actor, "run.change", run);
       return handle.control.fire(instance, timer, { actor });
     },
-    async move(actor, run, { path, instance = "root" }) {
+    async move(actor, run, { path, instance = ROOT_INSTANCE }) {
       const handle = await onLive(actor, "run.change", run);
       await handle.control.move(instance, path, { actor });
     },
-    async edit(actor, run, { instance = "root", ...changes }) {
+    async edit(actor, run, { instance = ROOT_INSTANCE, ...changes }) {
       const handle = await onLive(actor, "run.change", run);
       await handle.control.edit(instance, changes, { actor });
     },
@@ -1046,7 +1051,11 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
         if (report.same) return report;
         if (live && !engine.release(run)) {
           report.clean = false;
-          report.problems.push({ instance: "root", code: "busy", message: "it left its rest" });
+          report.problems.push({
+            instance: ROOT_INSTANCE,
+            code: "busy",
+            message: "it left its rest",
+          });
           throw new MigrationError(report);
         }
         // Resumed as a debugger left it (resumeWithRunControl): on the new process, or unchanged
