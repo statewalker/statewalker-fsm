@@ -15,13 +15,11 @@ import {
 import { filesRunStore } from "../src/core/index.ts";
 import { nodeBundler, nodeRunStore, workerThreadLoader } from "../src/node/index.ts";
 import { frameProblem } from "./hitl/support.ts";
+import { REPLAY_TIMEOUT, timeoutOf } from "./scenario-timeouts.ts";
 
 /** The isolating loader of the budget scenarios: worker threads (statewalker-fsm#115). */
 const budgetLoader: ScenarioHost["budgetLoader"] = (bundles, budget) =>
   workerThreadLoader({ source: async (hash) => bundles.get(hash), budget, idleMs: 500 });
-
-/** The scale scenarios take seconds even at a tenth of their size. */
-const timeoutOf = (scenario: Scenario) => (scenario.name.startsWith("scale:") ? 60_000 : undefined);
 
 describe("conformance suite", () => {
   it("exports scenarios with unique names", () => {
@@ -56,10 +54,6 @@ describe("conformance suite", () => {
     );
   }
 });
-
-// The mode reloads the run at every checkpoint and runs every handler and trigger again: a long
-// scenario takes seconds, near Vitest's 5 s default (statewalker/statewalker-fsm#140).
-const REPLAY_TIMEOUT = 30_000;
 
 describe("conformance suite in the replay-everything mode", () => {
   for (const scenario of scenarios.filter((s) => s.replay)) {
