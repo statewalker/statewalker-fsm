@@ -1,6 +1,10 @@
 // The History list: the entries of the Debug session's window, each with the active path after
 // it and the variables it changed; a step moves the cursor there; Live returns to the live edge.
-import { DEBUGGER_ACTIONS, type HistoryEntry } from "@statewalker/fsm-process.core";
+import {
+  DEBUGGER_ACTIONS,
+  type HistoryEntry,
+  type VariableChanges,
+} from "@statewalker/fsm-process.core";
 import type { ComponentProps } from "@statewalker/shared-views-react";
 import { act, listOf, PanelShell, stampClock, text, usePanelModel } from "./common.tsx";
 
@@ -24,8 +28,7 @@ function summary(e: HistoryEntry): string {
 
 /** The variables an entry changed (`set` and `unset`), as `name = value` lines. */
 function diffOf(e: HistoryEntry): string[] {
-  const changes = (e as { variables?: { set?: Record<string, unknown>; unset?: string[] } })
-    .variables;
+  const changes: VariableChanges | undefined = "variables" in e ? e.variables : undefined;
   if (!changes) return [];
   return [
     ...Object.entries(changes.set ?? {}).map(([k, v]) => `+ ${k} = ${JSON.stringify(v)}`),

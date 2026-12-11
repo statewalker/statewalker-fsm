@@ -3,6 +3,7 @@
 // projection (explorer.ts) and every renderer (fsm-process.view.react) import it from here; a
 // change to the contract is made in this file only.
 import type { RunInfo } from "../debug/index.ts";
+import type { ProcessState } from "../definitions/index.ts";
 
 /** The surfaces' ids. */
 export const EXPLORER_SURFACES = {
@@ -96,7 +97,7 @@ export type ExplorerModels = {
     instances: RunInstance[];
     requests: OpenRequest[];
     /** Each process's chart (`process.fsm.json`), by definition hash. */
-    charts: Record<string, unknown>;
+    charts: Record<string, ProcessState>;
   };
 };
 

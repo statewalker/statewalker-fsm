@@ -39,6 +39,7 @@ import type {
   RequestProperty,
 } from "../core/index.ts";
 import type { ActorApi, EngineApi, ProcessDefinition } from "../debug/index.ts";
+import type { ProcessState } from "../definitions/index.ts";
 import { surfaceIdOf } from "../hitl/index.ts";
 import { requestSurfaces } from "../views/index.ts";
 import {
@@ -277,7 +278,7 @@ class Connection {
   });
   private readonly api: ActorApi;
   private opened?: string;
-  private readonly charts = new Map<string, Json>();
+  private readonly charts = new Map<string, ProcessState>();
   private running?: Promise<void>;
   private dirty = false;
   private closed = false;
@@ -397,11 +398,11 @@ class Connection {
     for (const hash of new Set(instances.map((i) => i.hash))) {
       if (this.charts.has(hash)) continue;
       const def = await this.api.definition(hash, { run }).catch(() => undefined);
-      if (def) this.charts.set(hash, def.chart as unknown as Json);
+      if (def) this.charts.set(hash, def.chart);
     }
     const charts = Object.fromEntries(
       [...new Set(instances.map((i) => i.hash))].flatMap((h) =>
-        this.charts.has(h) ? [[h, this.charts.get(h) as Json]] : [],
+        this.charts.has(h) ? [[h, this.charts.get(h) as ProcessState]] : [],
       ),
     );
     const requests = info.live ? await this.requests(run) : [];
