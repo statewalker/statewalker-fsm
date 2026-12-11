@@ -53,9 +53,13 @@ describe("conformance suite in the browser, in the replay-everything mode", () =
 
 describe("conformance suite in a Worker, OPFS run store (as the browser host runs it)", () => {
   let results: Map<string, string | undefined>;
+  // Every scenario runs in one Worker. A limit on the whole run failed on a slow runner
+  // (statewalker-fsm#196): the run fails instead when no scenario ends within 5 minutes, the
+  // limit the whole run had (the scale scenario, rewriting a chunk per entry on OPFS, takes
+  // minutes alone), and the whole stays below the job's 20 (.github/workflows/engine-browser.yml).
   beforeAll(async () => {
-    results = await inWorker("scenarios on OPFS", "scenarios");
-  }, 300_000);
+    results = await inWorker("scenarios on OPFS", "scenarios", { progressMs: 300_000 });
+  }, 15 * 60_000);
   for (const scenario of scenarios) {
     it(scenario.name, () => {
       expect(results.has(scenario.name), "the Worker ran it").toBe(true);
