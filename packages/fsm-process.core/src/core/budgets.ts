@@ -32,8 +32,7 @@ export const SCALE_BUDGETS = {
   totalMs: 60_000,
   /**
    * The CPU time of the whole scenario (user and system, the process's threads included): 1.27x
-   * the slowest of 20 GitHub runners (47.4 s); a build doing twice the work per write took 70 s
-   * and more.
+   * the slowest of 20 GitHub runners (47.4 s); builds 2x slower by CPU work took 70-114 s.
    */
   cpuMs: 60_000,
   /**
@@ -46,10 +45,10 @@ export const SCALE_BUDGETS = {
   /** Reloading the run (its 1,000 instances, 100 waiting) on another engine, wall clock: a warning. */
   reloadMs: 2_000,
   /**
-   * The CPU time of that reload (its file reads run on other threads, counted too: 1.9 s here
-   * for 1.76 s of wall time).
+   * The CPU time of that reload, its file reads on other threads included: 0.73-2.03 s on 20
+   * GitHub runners, where its wall time took up to 1.88 s of its 2 s.
    */
-  reloadCpuMs: 4_000,
+  reloadCpuMs: 3_000,
   /** Reading the next `nextEntries` history entries of the run from a stamp. */
   nextEntries: 1_000,
   nextEntriesMs: 200,
