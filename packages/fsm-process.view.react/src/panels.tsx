@@ -10,6 +10,7 @@ import {
   EXPLORER_FIELDS,
   type ExplorerModels,
   type OpenInput,
+  type ProcessState,
   type ProjectedSurface,
 } from "@statewalker/fsm-process.core";
 import { ClientStub } from "@statewalker/shared-views";
@@ -118,17 +119,10 @@ export function RunList(p: ComponentProps) {
   );
 }
 
-type ChartState = {
-  key?: string;
-  description?: string;
-  outcome?: string;
-  states?: ChartState[];
-};
-
 /** The states of a chart along a path (from the chart's own key down). */
-function statesAlong(chart: ChartState | undefined, path: string[]): ChartState[] {
-  const out: ChartState[] = [];
-  let level: ChartState | undefined = chart;
+function statesAlong(chart: ProcessState | undefined, path: string[]): ProcessState[] {
+  const out: ProcessState[] = [];
+  let level: ProcessState | undefined = chart;
   for (const key of path.slice(1)) {
     level = level?.states?.find((s) => s.key === key);
     if (!level) break;
@@ -144,7 +138,7 @@ export function RunView(p: ComponentProps) {
   const run = (model.run ?? {}) as Partial<Models["run"]["run"]>;
   const instances = listOf<Models["run"]["instances"][number]>(model.instances);
   const requests = listOf<Models["run"]["requests"][number]>(model.requests);
-  const charts = (model.charts ?? {}) as Record<string, ChartState>;
+  const charts = model.charts ?? {};
   const [view, setView] = useState<"process" | "graph">("process");
   if (!run.run) return null;
   const live = run.live === true;
