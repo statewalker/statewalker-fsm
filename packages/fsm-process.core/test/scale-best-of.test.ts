@@ -1,7 +1,12 @@
 // The scale budgets measured as the best of a few attempts (test/scale/best-of.ts): runner noise
 // alone put the same code between 21 s and 61 s on CI against a 60 s budget (statewalker/statewalker-root#669).
 import { describe, expect, it } from "vitest";
-import { overBudget, type ScaleMeasures } from "../src/conformance/index.ts";
+import {
+  newScaleWork,
+  overBudget,
+  type ScaleMeasures,
+  wallWarnings,
+} from "../src/conformance/index.ts";
 import { SCALE_BUDGETS } from "../src/core/index.ts";
 import { bestOf } from "./scale/best-of.ts";
 
@@ -15,19 +20,59 @@ const measures = (over: Partial<ScaleMeasures>): ScaleMeasures => ({
   phasesMs: { spread: 0, answers: 0, loop: 0 },
   heldWaiting: 0,
   heldReloaded: 0,
+  cpuMs: 1,
+  reloadCpuMs: 1,
+  work: newScaleWork(),
   ...over,
 });
 
 describe("overBudget", () => {
-  it("names every timing budget a run exceeded", () => {
+  it("is empty within every budget", () => {
     expect(overBudget(measures({}), SCALE_BUDGETS)).toEqual([]);
+  });
+
+  it("gates on what does not depend on the runner's latency: CPU time, the next page, the work", () => {
     const over = overBudget(
+      measures({
+        cpuMs: SCALE_BUDGETS.cpuMs + 1,
+        reloadCpuMs: SCALE_BUDGETS.reloadCpuMs + 1,
+        nextEntriesMs: SCALE_BUDGETS.nextEntriesMs + 1,
+        work: { ...newScaleWork(), appends: 10_000_000 },
+      }),
+      SCALE_BUDGETS,
+    );
+    expect(over).toHaveLength(4);
+    expect(over[0]).toMatch(/^CPU /);
+    expect(over[1]).toMatch(/^reload CPU /);
+    expect(over[2]).toMatch(/^next entries /);
+    expect(over[3]).toMatch(/^appends 10000000 > /);
+  });
+
+  it("does not gate on wall time: a slow runner alone takes 41-71 s (statewalker-fsm#195)", () => {
+    const slow = measures({
+      totalMs: SCALE_BUDGETS.totalMs * 2,
+      reloadMs: SCALE_BUDGETS.reloadMs * 2,
+    });
+    expect(overBudget(slow, SCALE_BUDGETS)).toEqual([]);
+  });
+
+  it("fails a run whose CPU time was not measured: the gate cannot pass unseen", () => {
+    expect(overBudget(measures({ cpuMs: undefined }), SCALE_BUDGETS)).toEqual([
+      "CPU time not measured",
+    ]);
+  });
+});
+
+describe("wallWarnings", () => {
+  it("names the wall-time budgets a run exceeded, reported but not gated", () => {
+    expect(wallWarnings(measures({}), SCALE_BUDGETS)).toEqual([]);
+    const warnings = wallWarnings(
       measures({ totalMs: SCALE_BUDGETS.totalMs + 1, reloadMs: SCALE_BUDGETS.reloadMs + 1 }),
       SCALE_BUDGETS,
     );
-    expect(over).toHaveLength(2);
-    expect(over[0]).toMatch(/^total /);
-    expect(over[1]).toMatch(/^reload /);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toMatch(/^total /);
+    expect(warnings[1]).toMatch(/^reload /);
   });
 });
 
@@ -36,10 +81,10 @@ describe("bestOf", () => {
     const seen: number[] = [];
     const result = await bestOf(3, async (i) => {
       seen.push(i);
-      return measures({ totalMs: i === 0 ? SCALE_BUDGETS.totalMs + 1 : 10 });
+      return measures({ cpuMs: i === 0 ? SCALE_BUDGETS.cpuMs + 1 : 10 });
     });
     expect(seen).toEqual([0, 1]);
-    expect(result.measures.totalMs).toBe(10);
+    expect(result.measures.cpuMs).toBe(10);
     expect(result.attempts).toHaveLength(2);
   });
 
@@ -48,10 +93,21 @@ describe("bestOf", () => {
     await expect(
       bestOf(3, async () => {
         calls++;
-        return measures({ totalMs: SCALE_BUDGETS.totalMs * 2 });
+        return measures({ cpuMs: SCALE_BUDGETS.cpuMs * 2 });
       }),
     ).rejects.toThrow(/over budget in all 3 attempts/);
     expect(calls).toBe(3);
+  });
+
+  it("does not retry more work than budgeted: the counts are the same on every runner", async () => {
+    let calls = 0;
+    await expect(
+      bestOf(3, async () => {
+        calls++;
+        return measures({ work: { ...newScaleWork(), writes: 10_000_000 } });
+      }),
+    ).rejects.toThrow(/writes 10000000 >/);
+    expect(calls).toBe(1);
   });
 
   it("does not retry a failed check: a wrong result is not noise", async () => {

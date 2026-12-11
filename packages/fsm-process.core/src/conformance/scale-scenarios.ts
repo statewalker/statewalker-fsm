@@ -7,11 +7,24 @@
 //
 // Runner-neutral: it measures, and checks the budgets only when the host passes them (the Node
 // test does, at scale 1). Its counts are multiplied by the host's `scale`.
-import { SCALE_BUDGETS, type ScaleBudgets } from "../core/index.ts";
+import {
+  importLoader,
+  SCALE_BUDGETS,
+  SCALE_WORK_BUDGETS,
+  type ScaleBudgets,
+  type ScaleWorkBudgets,
+} from "../core/index.ts";
 import { createEngineApi } from "../debug/index.ts";
 import type { History } from "../history/index.ts";
 import { type Setup, setup, user } from "./engine-scenarios.ts";
 import type { Scenario, ScenarioHost } from "./index.ts";
+import {
+  countingLoader,
+  countingRunStore,
+  newScaleWork,
+  overWorkBudget,
+  type ScaleWork,
+} from "./scale-work.ts";
 import { check, json } from "./util.ts";
 
 const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
@@ -172,6 +185,11 @@ export type ScaleMeasures = {
   /** The instances the engine held while the children waited, and after the reload. */
   heldWaiting: number;
   heldReloaded: number;
+  /** CPU time of the whole scenario and of the reload (ms), when the host measures it. */
+  cpuMs?: number;
+  reloadCpuMs?: number;
+  /** The work it did, the same on every runner (scale-work.ts). */
+  work: ScaleWork;
 };
 
 /** Every entry of a run, counted through its run-wide pages. */
@@ -196,8 +214,18 @@ export async function runScale(
 ): Promise<ScaleMeasures> {
   // The replay-everything mode reloads the run twice at every checkpoint: a tenth of the size.
   const size = scaleSize((host.scale ?? 1) * (host.replay ? 0.1 : 1));
+  const work = newScaleWork();
+  const cpu = host.cpuTime;
+  const cpuBegin = cpu?.();
   const begin = performance.now();
-  const s: Setup = await setup(host, scaleLibrary(size));
+  const s: Setup = await setup(host, scaleLibrary(size), {
+    store: (store) => countingRunStore(store, work),
+    loader: (bundles) =>
+      countingLoader(
+        host.loader?.(bundles) ?? importLoader(async (hash) => bundles.get(hash)),
+        work,
+      ),
+  });
   // The root's loop: as many rounds as the history needs to reach its entries. A part writes
   // about four entries (start, two steps, end); the waiting ones a request and an answer more.
   const partEntries = 4 * size.children + 2 * size.waiting;
@@ -258,8 +286,10 @@ export async function runScale(
   // either until something reaches them.
   const other = s.another();
   const reloadStart = performance.now();
+  const reloadCpuStart = cpu?.();
   const resumed = await other.history.resume(run);
   const reloadMs = performance.now() - reloadStart;
+  const reloadCpuEnd = cpu?.();
   await other.history.settled(run);
   const heldReloaded = other.engine.held(run).length;
   check(heldReloaded <= 1, `a reloaded run holds its root only: ${json(other.engine.held(run))}`);
@@ -333,6 +363,10 @@ export async function runScale(
     phasesMs: { spread: spreadMs, answers: answersMs, loop: loopMs },
     heldWaiting,
     heldReloaded,
+    ...(cpu && cpuBegin !== undefined && reloadCpuStart !== undefined && reloadCpuEnd !== undefined
+      ? { cpuMs: cpu() - cpuBegin, reloadCpuMs: reloadCpuEnd - reloadCpuStart }
+      : {}),
+    work,
   };
   const budgets = options.budgets;
   if (budgets) {
@@ -342,14 +376,37 @@ export async function runScale(
   return measures;
 }
 
-/** The timing budgets a run of the scale scenario exceeded, each named with its measure. */
-export function overBudget(measures: ScaleMeasures, budgets: ScaleBudgets): string[] {
+/**
+ * The budgets a run of the scale scenario exceeded, each named with its measure: what the gate
+ * checks (core/budgets.ts): CPU time, reading the next page, and the work. A run whose CPU time
+ * was not measured fails: the gate cannot pass unseen.
+ */
+export function overBudget(
+  measures: ScaleMeasures,
+  budgets: ScaleBudgets,
+  workBudgets: ScaleWorkBudgets = SCALE_WORK_BUDGETS,
+): string[] {
   const over: string[] = [];
-  if (measures.totalMs > budgets.totalMs) over.push(`total ${measures.totalMs} ms`);
-  if (measures.reloadMs > budgets.reloadMs) over.push(`reload ${measures.reloadMs} ms`);
+  if (measures.cpuMs === undefined) over.push("CPU time not measured");
+  else if (measures.cpuMs > budgets.cpuMs) over.push(`CPU ${measures.cpuMs} ms`);
+  if (measures.reloadCpuMs !== undefined && measures.reloadCpuMs > budgets.reloadCpuMs) {
+    over.push(`reload CPU ${measures.reloadCpuMs} ms`);
+  }
   if (measures.nextEntriesMs > budgets.nextEntriesMs) {
     over.push(`next entries ${measures.nextEntriesMs} ms`);
   }
+  over.push(...overWorkBudget(measures.work, workBudgets));
+  return over;
+}
+
+/**
+ * The wall-time budgets a run exceeded: reported, not gated. On shared runners wall time follows
+ * the runner's latency as much as the code (statewalker-fsm#195).
+ */
+export function wallWarnings(measures: ScaleMeasures, budgets: ScaleBudgets): string[] {
+  const over: string[] = [];
+  if (measures.totalMs > budgets.totalMs) over.push(`total ${measures.totalMs} ms`);
+  if (measures.reloadMs > budgets.reloadMs) over.push(`reload ${measures.reloadMs} ms`);
   return over;
 }
 

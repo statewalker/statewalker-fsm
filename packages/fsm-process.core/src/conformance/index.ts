@@ -61,7 +61,15 @@ export {
   type ScaleSize,
   scaleLibrary,
   scaleSize,
+  wallWarnings,
 } from "./scale-scenarios.ts";
+export {
+  countingLoader,
+  countingRunStore,
+  newScaleWork,
+  overWorkBudget,
+  type ScaleWork,
+} from "./scale-work.ts";
 export { ConformanceError } from "./util.ts";
 
 /**
@@ -114,6 +122,11 @@ export type ScenarioHost = {
    * Give it only to scenarios marked `replay`, then call its `verify()`.
    */
   replay?: Replay;
+  /**
+   * The CPU time this process has used so far, in ms, where the runtime can measure it (Node:
+   * `process.cpuUsage()`); the scale scenario measures its CPU time with it. Optional.
+   */
+  cpuTime?(): number;
 };
 
 export type Scenario = {
