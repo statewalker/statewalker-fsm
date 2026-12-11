@@ -1,13 +1,28 @@
 // The scale scenario on Node, against the budgets of core/budgets.ts (statewalker-root#664): the
-// Node run store on a temporary folder, at full size; the timing budgets as the best of 3 attempts.
+// Node run store on a temporary folder, at full size; the CPU and work budgets gated, the timing
+// ones as the best of 3 attempts; wall time reported as a warning (statewalker-fsm#195).
+import { appendFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { runScale } from "../../src/conformance/index.ts";
+import { runScale, wallWarnings } from "../../src/conformance/index.ts";
 import { SCALE_BUDGETS } from "../../src/core/index.ts";
 import { nodeBundler, nodeRunStore } from "../../src/node/index.ts";
 import { bestOf } from "./best-of.ts";
+
+/** The CPU time this process has used, in ms (user and system, its threads included). */
+const cpuTime = () => {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+};
+
+/** A warning on stderr and, on GitHub Actions, in the job summary. */
+const warn = (line: string) => {
+  process.stderr.write(`warning: ${line}\n`);
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (summary) appendFileSync(summary, `- :warning: ${line}\n`);
+};
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -15,7 +30,7 @@ afterEach(async () => {
 });
 
 it(
-  "the scale scenario meets its budgets on Node (best of 3 attempts, test/scale/best-of.ts)",
+  "the scale scenario meets its budgets on Node: its work, its CPU time (best of 3 attempts, test/scale/best-of.ts)",
   async () => {
     const { attempts } = await bestOf(3, async (attempt) => {
       const dir = await mkdtemp(join(tmpdir(), "fsm-scale-"));
@@ -33,6 +48,7 @@ it(
         const measures = await runScale({
           bundler: nodeBundler(),
           runStore: () => nodeRunStore(dir),
+          cpuTime,
         });
         sample();
         const rss = process.resourceUsage().maxRSS * 1024;
@@ -40,6 +56,9 @@ it(
           `scale (attempt ${attempt + 1}): ${JSON.stringify({ ...measures, peakBytes: peak, rss })}\n`,
         );
         expect(peak).toBeLessThanOrEqual(SCALE_BUDGETS.peakBytes);
+        for (const over of wallWarnings(measures, SCALE_BUDGETS)) {
+          warn(`scale attempt ${attempt + 1}: wall time over budget (not gated): ${over}`);
+        }
         return measures;
       } finally {
         clearInterval(sampler);
