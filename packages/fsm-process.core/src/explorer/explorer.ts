@@ -22,7 +22,7 @@ import {
   bind,
   defineViewType,
   type FieldSchema,
-  type Json,
+  type JsonObject,
   type Port,
   serve,
   ui,
@@ -411,7 +411,7 @@ class Connection {
   }
 
   /** `choose`: the Start form of a process the actor may start. */
-  private async choose(input: Json) {
+  private async choose(input: JsonObject) {
     const process = (input as { process?: unknown } | null)?.process;
     if (typeof process !== "string") return { refusal: "invalid" as const, detail: "no process" };
     const definition = await this.api.definition(process);
@@ -450,7 +450,7 @@ class Connection {
   }
 
   /** `open`: shows one run the actor may read. */
-  private async open(input: Json) {
+  private async open(input: JsonObject) {
     const run = (input as { run?: unknown } | null)?.run;
     if (typeof run !== "string") return { refusal: "invalid" as const, detail: "no run" };
     await this.api.run(run);
@@ -466,7 +466,7 @@ class Connection {
 
   /** `cancel {run}`: cancels the run shown, which it names (`run.cancel`; it carries no base, so
    * the run must be the one the person saw), without waiting for its end. */
-  private async cancel(input: Json) {
+  private async cancel(input: JsonObject) {
     const named = (input as { run?: unknown } | null)?.run;
     const run = this.opened;
     if (!run) return { refusal: "invalid" as const, detail: "no run is open" };
