@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 // PROTOTYPE (statewalker-fsm#195, option "count work"): counts the work the scale scenario does
 // through the ports a host gives it, so a gate can check counts that do not depend on the runner.
 // Also the deliberately slow builds (`SCALE_SLOW=cpu|io|algo`) the counts are tested against.
@@ -84,6 +85,17 @@ const byKind = (c: ScaleCounts, path: string) => {
 
 const slow = process.env.SCALE_SLOW;
 
+/**
+ * The CPU slow build: a fixed amount of hashing per store write or append (about 0.1 ms each on
+ * a fast machine, ~2x the scenario's CPU time), scaling with the runner like real code would.
+ * Invisible to the counts.
+ */
+const burn = () => {
+  if (slow !== "cpu") return;
+  let h: Uint8Array = new Uint8Array(1024).fill(7);
+  for (let i = 0; i < 100; i++) h = createHash("sha256").update(h).digest();
+};
+
 /** A run store that counts every call and byte; with SCALE_SLOW=io, one that writes twice. */
 export function countingStore(store: RunStore, c: ScaleCounts, written: Set<string>): RunStore {
   const f = store.files;
@@ -115,6 +127,7 @@ export function countingStore(store: RunStore, c: ScaleCounts, written: Set<stri
         }
         await f.write(path, parts);
       };
+      burn();
       await once();
       if (slow === "io") await once();
     },
@@ -159,6 +172,7 @@ export function countingStore(store: RunStore, c: ScaleCounts, written: Set<stri
         k.wb += bytes.byteLength;
         await append(p, bytes);
       };
+      burn();
       await once(path);
       if (slow === "io") await once(`/__twin__${path}`);
     };
@@ -229,7 +243,7 @@ export function countJson(c: ScaleCounts): () => void {
 
 /** The CPU slow build: a hog that busy-spins ~10 ms every 10 ms while the scenario runs. */
 export function cpuHog(): () => void {
-  if (slow !== "cpu") return () => {};
+  if (slow !== "hog") return () => {};
   const timer = setInterval(() => {
     const until = performance.now() + 10;
     while (performance.now() < until) {}

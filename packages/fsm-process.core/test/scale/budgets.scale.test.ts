@@ -12,6 +12,7 @@ import { afterEach, expect, it } from "vitest";
 import { overBudget, runScale } from "../../src/conformance/index.ts";
 import { overCountBudget, SCALE_BUDGETS, SCALE_COUNT_BUDGETS } from "../../src/core/index.ts";
 import { nodeBundler, nodeRunStore } from "../../src/node/index.ts";
+import { calibrate } from "./calibrate.ts";
 import { countingLoader, countingStore, countJson, cpuHog, newCounts } from "./counting.ts";
 
 const dirs: string[] = [];
@@ -34,16 +35,19 @@ it(
         peak = Math.max(peak, heapUsed + external);
       };
       const sampler = setInterval(sample, 25);
+      const calibration = await calibrate(3);
       const counts = newCounts();
       const written = new Set<string>();
       const stopHog = cpuHog();
       const restoreJson = countJson(counts);
+      const cpu0 = process.cpuUsage();
       try {
         const measures = await runScale({
           bundler: nodeBundler(),
           runStore: () => countingStore(nodeRunStore(dir), counts, written),
           loader: countingLoader(counts),
         });
+        const cpu = process.cpuUsage(cpu0);
         restoreJson();
         stopHog();
         sample();
@@ -51,7 +55,7 @@ it(
         const rss = process.resourceUsage().maxRSS * 1024;
         const slow = process.env.SCALE_SLOW ?? "";
         process.stderr.write(
-          `scale-json: ${JSON.stringify({ attempt: attempt + 1, slow, ...measures, peakBytes: peak, rss, counts })}\n`,
+          `scale-json: ${JSON.stringify({ attempt: attempt + 1, slow, ...measures, peakBytes: peak, rss, cpuUserMs: cpu.user / 1000, cpuSystemMs: cpu.system / 1000, calibrationMs: calibration.calibrationMs, calibrationPasses: calibration.passes, counts })}\n`,
         );
         const wallOver = overBudget(measures, SCALE_BUDGETS);
         if (wallOver.length) {
@@ -70,7 +74,8 @@ it(
         await rm(dir, { recursive: true, force: true });
       }
     }
-    expect(failures).toEqual([]);
+    // The measurement branch records; it does not gate.
+    if (!process.env.SCALE_MEASURE_ONLY) expect(failures).toEqual([]);
   },
   Number(process.env.SCALE_TIMEOUT_MS ?? SCALE_BUDGETS.totalMs * 6) * ATTEMPTS,
 );
