@@ -28,7 +28,9 @@ function summary(e: HistoryEntry): string {
 
 /** The variables an entry changed (`set` and `unset`), as `name = value` lines. */
 function diffOf(e: HistoryEntry): string[] {
-  const changes: VariableChanges | undefined = "variables" in e ? e.variables : undefined;
+  // A start entry's variables are the starting values, not changes: it shows none.
+  const changes: VariableChanges | undefined =
+    e.type !== "start" && "variables" in e ? e.variables : undefined;
   if (!changes) return [];
   return [
     ...Object.entries(changes.set ?? {}).map(([k, v]) => `+ ${k} = ${JSON.stringify(v)}`),
