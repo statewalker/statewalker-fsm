@@ -1,5 +1,5 @@
 // Builds the debugger into dist/ (or `--outdir`): the sample library's file, the page and the
-// engine's Worker bundled by esbuild, every workspace and statewalker-shared package read from
+// engine's Worker bundled by esbuild, every workspace package read from
 // its sources (the `source` export condition). The library file's build and the static server
 // are the explorer's (apps/fsm-process-explorer): one owner each. `--serve [port]` then serves it
 // on localhost (OPFS and Web Locks need a secure context, which localhost is).

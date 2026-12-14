@@ -5,6 +5,10 @@
 // never another session's. A connection to a process definition has no run: its chart only, and
 // Start. Commands at the live edge drive Run control; behind it, or in a finished run, they move
 // the cursor (time travel only reads).
+
+import { type Actor, type InstanceSnapshot, ROOT_INSTANCE } from "../core/index.ts";
+import { isStamp } from "../history/index.ts";
+import { SURFACE_ROOT } from "../hitl/index.ts";
 import {
   bind,
   defineViewType,
@@ -16,10 +20,7 @@ import {
   ViewHub,
   ViewObject,
   type ViewType,
-} from "@statewalker/shared-views";
-import { type Actor, type InstanceSnapshot, ROOT_INSTANCE } from "../core/index.ts";
-import { isStamp } from "../history/index.ts";
-import { SURFACE_ROOT } from "../hitl/index.ts";
+} from "../view-objects/index.ts";
 import { compileCel } from "./cel.ts";
 import { cursorBack, cursorForward, lastEntry, type PageReader } from "./cursor-commands.ts";
 import {

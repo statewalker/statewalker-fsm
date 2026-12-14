@@ -1,7 +1,7 @@
 # @statewalker/fsm-process.view.react
 
 React views of the FSM process engine (`@statewalker/fsm-process.core`): the explorer's panels,
-registered with `@statewalker/shared-views-react`. Specified in
+registered with its React renderer of view-object surfaces (`view-renderer`). Specified in
 [statewalker-root#650](https://github.com/statewalker/statewalker-root/issues/650) and built in
 [#667](https://github.com/statewalker/statewalker-root/issues/667). Private until the engine's
 first release.
@@ -20,7 +20,7 @@ actor its surfaces over the A2UI profile; this package draws them:
 
 Requests are answered through the run's own state views: `RunView` asks the host for a
 connection to them (`ExplorerHost.connectRun(run)`), and renders their surfaces with
-shared-views-react, files included (uploads and sandboxed previews, through `transferFiles`).
+the renderer, files included (uploads and sandboxed previews, through `transferFiles`).
 
 The surface ids, component names, actions and data shapes come from the engine's explorer
 contract (`EXPLORER_SURFACES`, `EXPLORER_COMPONENTS`, `EXPLORER_ACTIONS`, `ExplorerModels` in
@@ -29,7 +29,7 @@ contract (`EXPLORER_SURFACES`, `EXPLORER_COMPONENTS`, `EXPLORER_ACTIONS`, `Explo
 ## Usage
 
 ```tsx
-import { ClientStub } from "@statewalker/shared-views";
+import { ClientStub } from "@statewalker/fsm-process.core";
 import { Explorer, transferFiles, type ExplorerHost } from "@statewalker/fsm-process.view.react";
 
 const client = new ClientStub("page").connect(connectExplorer(worker)); // serveExplorer in the Worker
@@ -54,9 +54,16 @@ const host: ExplorerHost = {
 `pnpm test` (Vitest, happy-dom) drives the explorer against an engine in process: a Start form,
 an approval, an upload, a file preview, an action, and the graph view.
 
-## shared-views from source
+## The renderer (`view-renderer`)
 
-`@statewalker/shared-views` and `@statewalker/shared-views-react` come from statewalker-shared's
-sources (the catalog in `pnpm-workspace.yaml`), read, like fsm-process.core itself, through the
-`source` export condition by the tests (`vitest.workspace-sources.ts` at the repository root) and
-the type checker (`customConditions` in `tsconfig.json`).
+`src/view-renderer` is a local copy of statewalker-shared's `shared-views-react` (at `main`
+9dc9573, statewalker/statewalker-fsm#200): `ViewsSurfaces` / `ViewsSurface` render a client's
+surfaces on `@a2ui/web_core`, as plain elements with `sw-*` classes; `SurfaceMirror` keeps a
+client's surfaces with their file transfers and previews; `ComponentRegistry` / `createRegistry`
+and `bindable` add components. It renders the view objects of fsm-process.core
+(`src/view-objects`), whose names it imports from that package's main entry. Changes are made
+here; statewalker-shared keeps its own copy.
+
+`@statewalker/fsm-process.core` is read, like the other workspace packages, through the `source`
+export condition by the tests (`vitest.workspace-sources.ts` at the repository root) and the type
+checker (`customConditions` in `tsconfig.json`).

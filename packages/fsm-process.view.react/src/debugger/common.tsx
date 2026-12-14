@@ -10,8 +10,8 @@ import {
   isStamp,
   stampTime,
 } from "@statewalker/fsm-process.core";
-import type { ComponentProps } from "@statewalker/shared-views-react";
 import { createContext, useEffect, useState } from "react";
+import type { ComponentProps } from "../view-renderer/index.ts";
 
 /** What a debugger needs from its host: opening another target (the run a Start created). */
 export type DebuggerHost = { open(target: DebuggerTarget): void };

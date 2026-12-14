@@ -1,5 +1,5 @@
 // State views: a run's state data served to every subscriber (a renderer, a CLI, an agent) as A2UI
-// surfaces through @statewalker/shared-views' profile. One hub per run; one surface per record,
+// surfaces through the view objects' A2UI profile. One hub per run; one surface per record,
 // its id `<instance>/<state>/<visit>/<key>`. The engine stays the authority: every answer and
 // action run goes through the run's data (`engine.data(run)`), which checks the access policy and
 // the addressee again and records it; the hub only mirrors.
@@ -12,19 +12,7 @@
 //   /answer                     versioned: the answer write `{action, value | reason}`
 //   actions submit (the drafts, an event's `value` laid over them) and decline
 // A view's object: its blocks at /blocks, an action per offered action.
-import {
-  type A2uiComponent,
-  type ActionRefusal,
-  defineViewType,
-  type FieldSchema,
-  type FieldWrite,
-  type Outcome,
-  type Port,
-  serve,
-  ViewHub,
-  ViewObject,
-  type ViewType,
-} from "@statewalker/shared-views";
+
 import {
   type Actor,
   type AnswerSchema,
@@ -44,6 +32,19 @@ import {
   type StateDataRecord,
   type SurfaceComponent,
 } from "../core/index.ts";
+import {
+  type A2uiComponent,
+  type ActionRefusal,
+  defineViewType,
+  type FieldSchema,
+  type FieldWrite,
+  type Outcome,
+  type Port,
+  serve,
+  ViewHub,
+  ViewObject,
+  type ViewType,
+} from "../view-objects/index.ts";
 import { withHelloClient } from "./a2ui-frames.ts";
 import { parseSurfaceId, REQUEST_PATHS, requestDraftPath, surfaceIdOf } from "./surface-model.ts";
 
@@ -66,7 +67,7 @@ export type Surfaces = {
 
 export type StateViewsOptions = {
   surfaces: Surfaces;
-  /** The catalog the surfaces name (shared-views' default when absent). */
+  /** The catalog the surfaces name (the view objects' default when absent). */
   catalogId?: string;
 };
 
@@ -168,7 +169,7 @@ class StateView extends EngineView {
   record!: StateViewRecord;
 }
 
-/** Refusals the shared-views hub passes through from a handler (it types only two). */
+/** Refusals the view hub passes through from a handler (it types only two). */
 const refusal = (outcome: DataOutcome): ActionRefusal | undefined =>
   outcome.accepted ? undefined : ({ refusal: outcome.refusal, detail: outcome.detail } as never);
 

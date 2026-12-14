@@ -8,8 +8,8 @@ import {
   DEBUGGER_ACTIONS,
   type WatchView,
 } from "@statewalker/fsm-process.core";
-import type { ComponentProps } from "@statewalker/shared-views-react";
 import { useState } from "react";
+import type { ComponentProps } from "../view-renderer/index.ts";
 import { act, isLive, listOf, PanelShell, text, usePanelModel } from "./common.tsx";
 
 const A = DEBUGGER_ACTIONS;

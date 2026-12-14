@@ -1,9 +1,10 @@
 // HITL scenarios: input requests answered over in-process A2UI connections (MessageChannel), each
 // frame checked by the host when it can (`checkFrame`); runs recorded in the host's run store.
-import { ClientStub } from "@statewalker/shared-views";
+
 import type { AccessPolicy, Actor } from "../core/index.ts";
 import type { HistoryEntry } from "../history/index.ts";
 import type { StateViews } from "../hitl/index.ts";
+import { ClientStub } from "../view-objects/index.ts";
 import { type Setup, setup, user } from "./engine-scenarios.ts";
 import type { Scenario, ScenarioHost } from "./index.ts";
 import { check, json } from "./util.ts";

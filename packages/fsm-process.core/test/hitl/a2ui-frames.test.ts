@@ -1,4 +1,4 @@
-// The A2UI frames the engine reads or writes outside shared-views' server and client
+// The A2UI frames the engine reads or writes outside the view objects' server and client
 // (statewalker-fsm#180): built and read only through hitl/a2ui-frames.ts.
 import { describe, expect, it } from "vitest";
 import {

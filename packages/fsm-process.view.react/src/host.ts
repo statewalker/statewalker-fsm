@@ -1,9 +1,10 @@
 // What the explorer needs from its host beside the explorer's own connection: a connection to a
 // run's state views (to answer its requests), and the bytes of files over that connection.
+
+import type { Port } from "@statewalker/fsm-process.core";
 import { fileTransfersClient } from "@statewalker/fsm-process.core";
-import type { Port } from "@statewalker/shared-views";
-import type { FileFunctions } from "@statewalker/shared-views-react";
 import { createContext } from "react";
+import type { FileFunctions } from "./view-renderer/index.ts";
 
 /** A connection to one run's state views. */
 export type RunConnection = {

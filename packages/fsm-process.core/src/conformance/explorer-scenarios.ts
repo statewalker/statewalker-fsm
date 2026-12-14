@@ -1,8 +1,9 @@
 // Explorer scenarios: the process library, Start forms, the runs and one run, projected from the
 // engine API as A2UI surfaces for one actor per connection (statewalker/statewalker-root#667).
-import { ClientStub, type RunOutcome } from "@statewalker/shared-views";
+
 import type { Actor } from "../core/index.ts";
 import { createExplorer, type Explorer } from "../explorer/index.ts";
+import { ClientStub, type RunOutcome } from "../view-objects/index.ts";
 import { alice, apiSetup, bob, grantsPolicy, until } from "./api-scenarios.ts";
 import type { Scenario, ScenarioHost } from "./index.ts";
 import { check, json } from "./util.ts";

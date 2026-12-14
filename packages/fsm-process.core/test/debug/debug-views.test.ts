@@ -1,7 +1,7 @@
 // The debug surfaces: a debugger's Debug session and the run's Run control as A2UI surfaces over
-// shared-views' profile, one connection per debugger, gated by `run.debug`. Every frame is checked
+// the view objects' A2UI profile, one connection per debugger, gated by `run.debug`. Every frame is checked
 // against @a2ui/web_core's schemas and rendered by its processor, strictly.
-import { ClientStub } from "@statewalker/shared-views";
+
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import { alice, apiSetup, grantsPolicy, until } from "../../src/conformance/api-scenarios.ts";
@@ -10,6 +10,7 @@ import type { Act, Actor } from "../../src/core/index.ts";
 import { filesRunStore } from "../../src/core/index.ts";
 import { createDebugViews, type DebugViews } from "../../src/debug/index.ts";
 import { nodeBundler } from "../../src/node/index.ts";
+import { ClientStub } from "../../src/view-objects/index.ts";
 import { frameProblem, renderer } from "../hitl/support.ts";
 
 const carol: Actor = { kind: "person", id: "carol" };

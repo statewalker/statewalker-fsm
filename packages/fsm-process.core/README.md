@@ -7,7 +7,7 @@ of statewalker-fsm's `GLOSSARY.md` (on the `protos` branch). The package is **pr
 engine's first release. What it holds so far: the `definitions` module (build and load), `core`
 and `history` running a process to its end, run repositories on webrun-vcs (`adapters/vcs`) with
 restore at any stamp and resume, sub-processes and shared data, asking people (`hitl` and
-`views`: state data served through `@statewalker/shared-views`' A2UI profile), and agent states
+`views`: state data served as view objects through the A2UI profile, `view-objects`), and agent states
 (`agents`: the agent-adapter port, scripted stand-ins and answerer agents).
 
 ## Entries
@@ -137,9 +137,8 @@ typed commands: `answer <request> <json>`, `decline <request> <reason>`, `pause`
 is recorded, breakpoints apply and every debugger of the run sees the change. `--lease <ms>` sets
 the ttl of the run leases the CLI's host takes (30 s by default): a killed CLI's runs stay locked
 that long.
-`examples/processes` holds a sample library. Until `@statewalker/shared-views` is published, the
-built bin cannot load it (its checkout has no `dist`), and Node cannot run the sources (it does not
-strip types under `node_modules`): run the CLI from source with `pnpm cli <command>`, which bundles
+`examples/processes` holds a sample library. To run the CLI without building the package, run it
+from source with `pnpm cli <command>`, which bundles
 `src/node/bin.ts` with esbuild (`scripts/cli.mjs`, about a second) and runs the bundle. A test that
 needs the CLI in a process of its own calls `bundleCli(outfile)` from that script
 (`test/node/cli-from-source.test.ts`).
@@ -205,6 +204,7 @@ stored bytes on their own and are not read.
 | Agent CLI presets | `node/cli-agent/presets.ts` | the agent CLIs `cliAdapter` drives by name (`claude`, `codex`): `PRESETS` |
 | Engine API calls | `adapters/wire/engine-api.ts` | the engine API's RPC names on the `api` channel (`fsm-process.api`, `fsm-process.api.watch`): `serveEngineApi`, `connectEngineApi` |
 | Run repository branch | `adapters/vcs/default-branch.ts` | the branch a run repository's history is on and a run archive's `HEAD` names: `DEFAULT_BRANCH`, `DEFAULT_BRANCH_REF` |
+| Statewalker A2UI profile (the view objects' frames, and a frame as the text a port carries) | `view-objects/a2ui/profile.ts`, `view-objects/wire/port.ts` | the frames a server and a client exchange (`ServerFrame`, `ClientFrame`, `Hello`, `ActionFrame`), the profile's data paths (`actionStatusPath`, `VERSION_PATH`), `VIEWS_CATALOG_ID`; a frame as JSON text: `sendFrame`, `onFrames` |
 
 ## The process format
 
@@ -913,8 +913,7 @@ serveViews(self, views, me, { files: { openFile: history.openFile, uploadFile: e
 const run = await api.start(me, { process: "Expense" }); // takes the run's Web Lock
 
 // the page
-import { ClientStub } from "@statewalker/shared-views";
-import { connectViews } from "@statewalker/fsm-process.core";
+import { ClientStub, connectViews } from "@statewalker/fsm-process.core";
 const worker = new Worker(new URL("./engine.worker.ts", import.meta.url), { type: "module" });
 const client = new ClientStub("page").connect(connectViews(worker, runId));
 ```
@@ -1286,18 +1285,23 @@ placeholders, the MCP configuration's shape) have one definition, `src/node/cli-
 Tests drive the adapter with a fake agent program (`test/node/cli-agent/fake-agent.mjs`) and the
 presets' parsers with recorded line shapes; no test calls a model.
 
-## @statewalker/shared-views from source
+## View objects (`view-objects`)
 
-`@statewalker/shared-views` is not on npm until statewalker-root#669. Until then it comes from
-statewalker-shared's sources, pinned at a commit of its `main` in the catalog
-(`pnpm-workspace.yaml`: `github:statewalker/statewalker-shared#<commit>&path:/packages/shared-views`),
-its `workspace:` dependency on shared-baseclass pinned to npm by an override, and read from its
-`src` (a git checkout has no `dist`) through the `source` condition (below). To move to a newer
-commit, change the commit in the catalog and run `pnpm install`. At the release, both become npm
-ranges.
+`src/view-objects` is a local copy of statewalker-shared's `shared-views` (at `main` 9dc9573,
+statewalker/statewalker-fsm#200), so the engine depends on nothing of statewalker-shared: the
+view objects (`ViewObject`, `defineViewType`), the hub that holds them (`ViewHub`), the A2UI
+profile they are served through (`a2ui/`, its frames in `a2ui/profile.ts`), and the server and
+client over a port (`serve`, `ClientStub`, a frame's text in `wire/port.ts`). `BaseClass` and
+`Notifier` come with it (`base/`, from shared-baseclass). Left out, as nothing here used them: the
+continuous bindings (`bindSurfaceValue`, `ContinuousBinding`) and the hub's snapshots
+(`ViewHub.serialize` / `restore`). The main entry re-exports what renderers and apps use; the
+engine's modules import it through `view-objects/index.ts`. Changes are made here; statewalker-shared
+keeps its own copy.
+
+## Sources in tests
 
 The tests and the type checker read every workspace package (`@statewalker/fsm`,
-`@statewalker/fsm-validator`, shared-views) from its sources through the `source` export condition:
+`@statewalker/fsm-validator`) from its sources through the `source` export condition:
 `vitest.workspace-sources.ts` at the repository root, merged into each Vitest config, and
 `customConditions` in `tsconfig.json`. So `pnpm test` and `pnpm typecheck` run in a fresh checkout
 without building them first, and never against a stale `dist`.

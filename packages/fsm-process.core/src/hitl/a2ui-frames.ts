@@ -1,4 +1,4 @@
-// The A2UI frames the engine reads or writes itself, outside shared-views' server and client: a
+// The A2UI frames the engine reads or writes itself, outside the view objects' server and client: a
 // client's `hello` (its id and the surfaces it holds), and the surface a server frame creates or
 // deletes. A port carries them as JSON text or as objects. Built and read here, and nowhere else.
 

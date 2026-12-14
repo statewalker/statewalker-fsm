@@ -1,5 +1,5 @@
 // Builds the explorer into dist/ (or `--outdir`): the sample library's file (src/library-file.ts), the page
-// and the engine's Worker bundled by esbuild, every workspace and statewalker-shared package read
+// and the engine's Worker bundled by esbuild, every workspace package read
 // from its sources (the `source` export condition). `--serve [port]` then serves it on
 // localhost (OPFS and Web Locks need a secure context, which localhost is).
 import { cp, mkdir, readFile, rm, stat } from "node:fs/promises";

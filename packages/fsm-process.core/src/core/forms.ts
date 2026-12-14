@@ -22,7 +22,7 @@ import type {
 } from "./context.ts";
 import type { Actor } from "./ports.ts";
 
-/** Why an answer, a draft or an action run was refused, the hub's codes (`@statewalker/shared-views`). */
+/** Why an answer, a draft or an action run was refused, the hub's codes (src/view-objects). */
 export type DataRefusal = "stale" | "invalid" | "not-writable" | "gone" | "disabled";
 
 export type DataOutcome =

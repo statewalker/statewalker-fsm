@@ -1,14 +1,16 @@
 // The debugger's catalog: the four catalog components (FlameChart, RunTree, StateChart,
 // HistoryList) and the standard panels, by the contract's component names, registered with
-// shared-views-react; and DebuggerPanel, one panel placed anywhere (alone in a tab or a dock, or
+// the view renderer; and DebuggerPanel, one panel placed anywhere (alone in a tab or a dock, or
 // beside the others in the app's layout).
+
+import type { ClientStub } from "@statewalker/fsm-process.core";
 import {
   CONTEXT_FIELD,
   DEBUGGER_FIELDS,
   DEBUGGER_PANELS,
   type DebuggerPanel as Panel,
 } from "@statewalker/fsm-process.core";
-import type { ClientStub } from "@statewalker/shared-views";
+import { useState } from "react";
 import {
   bindable,
   type ComponentRegistry,
@@ -17,8 +19,7 @@ import {
   type SurfaceMirror,
   useSurfaceMirror,
   ViewsSurface,
-} from "@statewalker/shared-views-react";
-import { useState } from "react";
+} from "../view-renderer/index.ts";
 import { PANEL_TITLES } from "./common.tsx";
 import { FlameChart } from "./flame-chart.tsx";
 import { HistoryList } from "./history-list.tsx";

@@ -1,9 +1,10 @@
 // State views: a run's state data served to subscribers as A2UI surfaces through
-// @statewalker/shared-views, answered through the A2UI profile only.
-import type { ClientStub } from "@statewalker/shared-views";
+// the view objects (src/view-objects), answered through the A2UI profile only.
+
 import { afterEach, describe, expect, it } from "vitest";
 import type { AccessPolicy, Actor } from "../../src/core/index.ts";
 import { createStateViews, type StateViews } from "../../src/hitl/index.ts";
+import type { ClientStub } from "../../src/view-objects/index.ts";
 import { requestSurfaces } from "../../src/views/index.ts";
 import { engineFor, library, user } from "../helpers.ts";
 import { type Connected, connect, eventually } from "./support.ts";

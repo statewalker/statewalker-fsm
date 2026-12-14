@@ -5,7 +5,7 @@ import {
   type HistoryEntry,
   type VariableChanges,
 } from "@statewalker/fsm-process.core";
-import type { ComponentProps } from "@statewalker/shared-views-react";
+import type { ComponentProps } from "../view-renderer/index.ts";
 import { act, listOf, PanelShell, stampClock, text, usePanelModel } from "./common.tsx";
 
 const A = DEBUGGER_ACTIONS.history;

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The `fsm-process` CLI from source, with no build and no tsx: `pnpm cli <command>` bundles
 // src/node/bin.ts with esbuild (the package's own dependency) and runs the bundle with Node.
-// Node alone cannot run the sources: it does not strip types under node_modules, where
-// @statewalker/shared-views' TypeScript lives until it is published (statewalker-root#669).
+// Node alone does not run the sources: they read the workspace packages through their `source`
+// export condition, which the bundle resolves.
 // Tests that need the CLI in a process of its own call `bundleCli` (test/node/cli-from-source.test.ts).
 import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";

@@ -1,13 +1,14 @@
 // Transfer streams: file bytes move over webrun-rpc on the same connection as the A2UI profile,
 // never inside A2UI frames. A client uploads for a request's surface and field, answers through
 // A2UI with the upload, and opens the committed file by its run URI.
-import { ClientStub } from "@statewalker/shared-views";
+
 import { describe, expect, it } from "vitest";
 import { webrunVcs } from "../../src/adapters/vcs/index.ts";
 import { fileTransfersClient, serveFileTransfers } from "../../src/adapters/wire/index.ts";
 import { type AccessPolicy, type Actor, FileTransferError } from "../../src/core/index.ts";
 import { createHistory, type History } from "../../src/history/index.ts";
 import { createStateViews, type StateViews } from "../../src/hitl/index.ts";
+import { ClientStub } from "../../src/view-objects/index.ts";
 import { requestSurfaces } from "../../src/views/index.ts";
 import { engineFor, library, until, user } from "../helpers.ts";
 

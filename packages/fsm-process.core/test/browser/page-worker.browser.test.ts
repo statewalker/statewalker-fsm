@@ -1,9 +1,10 @@
 // The browser setup end to end: the engine runs in a page Worker on OPFS, and the page answers an
 // input request through views connected over a MessageChannel.
-import { ClientStub } from "@statewalker/shared-views";
+
 import { expect, it } from "vitest";
 import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
 import { connectViews, webLocksRunLock } from "../../src/index.ts";
+import { ClientStub } from "../../src/view-objects/index.ts";
 
 function next<T>(worker: Worker, pick: (data: Record<string, unknown>) => T | undefined) {
   return new Promise<T>((resolve, reject) => {

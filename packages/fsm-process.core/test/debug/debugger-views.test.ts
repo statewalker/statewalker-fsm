@@ -3,7 +3,7 @@
 // the cursor behind the live edge and drive Run control at it; finished runs are read-only; a
 // definition opens without a run and starts paused. Every frame is checked against
 // @a2ui/web_core's schemas (the custom components are rendered by fsm-process.view.react's tests).
-import { ClientStub } from "@statewalker/shared-views";
+
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import { alice, apiSetup, grantsPolicy, until } from "../../src/conformance/api-scenarios.ts";
@@ -21,6 +21,7 @@ import {
   type DebuggerViews,
 } from "../../src/debug/index.ts";
 import { nodeBundler } from "../../src/node/index.ts";
+import { ClientStub } from "../../src/view-objects/index.ts";
 import { frameProblem } from "../hitl/support.ts";
 
 const carol: Actor = { kind: "person", id: "carol" };
