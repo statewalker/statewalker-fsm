@@ -111,10 +111,69 @@ async function chunkNames(store: RunStore, folder: string): Promise<string[]> {
   return names.sort();
 }
 
+/** How many instances' chunk lists a log keeps (the least recently read are dropped first). */
+const CHUNK_LISTS = 10_000;
+
+/**
+ * The chunk names of instances' logs, kept between reads (statewalker-fsm#248): listing a log
+ * folder costs its whole length (a stat per chunk on Node), so a page would cost the history's
+ * length. A run folder's chunks are only added while it exists: the log's writers add the chunks
+ * they start, and a reader lists again where a list kept may be behind, at the end of a log that
+ * has not ended (another history may write it) and when a kept chunk reads empty (the run folder
+ * was removed).
+ */
+class ChunkLists {
+  private readonly lists = new Map<string, { names: string[]; ended: boolean }>();
+
+  constructor(private readonly store: RunStore) {}
+
+  private keep(key: string, list: { names: string[]; ended: boolean }) {
+    this.lists.delete(key);
+    this.lists.set(key, list);
+    if (this.lists.size > CHUNK_LISTS) {
+      this.lists.delete(this.lists.keys().next().value as string);
+    }
+    return list;
+  }
+
+  /** The instance's chunk names, kept or listed (`fresh`: listed now). */
+  async get(
+    run: string,
+    instance: string,
+    fresh = false,
+  ): Promise<{ names: string[]; ended: boolean }> {
+    const key = `${run}/${instance}`;
+    const kept = this.lists.get(key);
+    if (kept && !fresh) return this.keep(key, kept);
+    const names = await chunkNames(this.store, logFolder(run, instance));
+    return this.keep(key, { names, ended: false });
+  }
+
+  /** A writer started the chunk `name`. */
+  added(run: string, instance: string, name: string) {
+    const kept = this.lists.get(`${run}/${instance}`);
+    if (!kept || kept.names.includes(name)) return;
+    kept.names.push(name);
+    kept.names.sort();
+  }
+
+  /** The instance's log holds its `end` entry: it writes no more chunks. */
+  ended(run: string, instance: string) {
+    const kept = this.lists.get(`${run}/${instance}`);
+    if (kept) kept.ended = true;
+  }
+
+  /** Forgets every list of a run (its folder was removed). */
+  forget(run: string) {
+    for (const key of this.lists.keys()) if (key.startsWith(`${run}/`)) this.lists.delete(key);
+  }
+}
+
 export class HistoryLog {
   private readonly notifier = new Notifier();
   private readonly chunkBytes: number;
   private readonly chunkEntries: number;
+  private readonly chunks: ChunkLists;
 
   constructor(
     readonly store: RunStore,
@@ -122,6 +181,12 @@ export class HistoryLog {
   ) {
     this.chunkBytes = options.chunkBytes ?? LOG_CHUNK_LIMITS.bytes;
     this.chunkEntries = options.chunkEntries ?? LOG_CHUNK_LIMITS.entries;
+    this.chunks = new ChunkLists(store);
+  }
+
+  /** Forgets what the log keeps of a run whose folder was removed. */
+  forget(run: string) {
+    this.chunks.forget(run);
   }
 
   /** A writer of an instance's log. Its first entry starts a new chunk. */
@@ -152,12 +217,11 @@ export class HistoryLog {
         }
         named = true;
       }
-      chunk ??= {
-        path: chunkFile(run, instance, chunkName(entry.stamp)),
-        text: "",
-        bytes: 0,
-        entries: 0,
-      };
+      if (!chunk) {
+        const name = chunkName(entry.stamp);
+        chunk = { path: chunkFile(run, instance, name), text: "", bytes: 0, entries: 0 };
+        this.chunks.added(run, instance, name);
+      }
       if (!this.store.append) chunk.text += line;
       chunk.bytes += size;
       chunk.entries++;
@@ -167,6 +231,7 @@ export class HistoryLog {
         // A FilesApi has no append: the chunk is rewritten whole, so readers see each entry at once.
         await this.store.files.write(chunk.path, [encoder.encode(chunk.text)]);
       }
+      if (entry.type === "end") this.chunks.ended(run, instance);
       this.notifier.notify(key);
     };
     return {
@@ -190,33 +255,57 @@ export class HistoryLog {
     since?: string,
     options: ReadOptions = {},
   ): AsyncGenerator<HistoryEntry> {
-    const folder = logFolder(run, instance);
     const key = `${run}/${instance}`;
     let last = since;
     for (;;) {
       if (options.signal?.aborted) return;
       const version = this.notifier.version(key);
       let ended = false;
-      const names = await chunkNames(this.store, folder);
-      // Skip chunks that end at or before `last`: those whose successor starts at or before it.
-      let first = 0;
-      if (last !== undefined) {
-        const after = last;
-        while (first + 1 < names.length && (chunkStamp(names[first + 1]) as string) <= after)
-          first++;
-      }
-      for (const name of names.slice(first)) {
-        const text = await readText(this.store, chunkFile(run, instance, name));
-        // An appended line becomes readable only with its newline: a torn last line is skipped.
-        const complete = text.slice(0, text.lastIndexOf("\n") + 1);
-        for (const line of complete.split("\n")) {
-          if (!line) continue;
-          const entry = parseLine(line);
-          // An instance that has ended writes nothing more, even when its end entry is skipped.
-          if (entry.type === "end") ended = true;
-          if (last !== undefined && entry.stamp <= last) continue;
-          last = entry.stamp;
-          yield entry;
+      let list = await this.chunks.get(run, instance);
+      let fresh = false;
+      /** The last chunk read through. */
+      let done: string | undefined;
+      let more = true;
+      while (more) {
+        more = false;
+        const after = done;
+        const names = after === undefined ? list.names : list.names.filter((n) => n > after);
+        // Skip chunks that end at or before `last`: those whose successor starts at or before it.
+        let first = 0;
+        if (last !== undefined) {
+          const until = last;
+          while (first + 1 < names.length && (chunkStamp(names[first + 1]) as string) <= until)
+            first++;
+        }
+        for (const name of names.slice(first)) {
+          const text = await readText(this.store, chunkFile(run, instance, name));
+          if (!text && !fresh) {
+            // A chunk is never empty: the list kept is behind a removed run folder.
+            list = await this.chunks.get(run, instance, true);
+            fresh = true;
+            more = true;
+            break;
+          }
+          // An appended line becomes readable only with its newline: a torn last line is skipped.
+          const complete = text.slice(0, text.lastIndexOf("\n") + 1);
+          for (const line of complete.split("\n")) {
+            if (!line) continue;
+            const entry = parseLine(line);
+            // An instance that has ended writes nothing more, even when its end entry is skipped.
+            if (entry.type === "end") ended = true;
+            if (last !== undefined && entry.stamp <= last) continue;
+            last = entry.stamp;
+            yield entry;
+          }
+          done = name;
+        }
+        if (more) continue;
+        if (ended) this.chunks.ended(run, instance);
+        // At the end of a log that may go on: another history may have started chunks since.
+        if (!ended && !list.ended && !fresh) {
+          list = await this.chunks.get(run, instance, true);
+          fresh = true;
+          more = true;
         }
       }
       if (!options.follow || ended) return;
@@ -233,17 +322,34 @@ export class HistoryLog {
     instance: string,
     before?: string,
   ): AsyncGenerator<HistoryEntry> {
-    const names = await chunkNames(this.store, logFolder(run, instance));
+    // The newest chunks of a log that may go on are known only by listing it.
+    let list = await this.chunks.get(run, instance);
+    let fresh = false;
+    if (!list.ended) {
+      list = await this.chunks.get(run, instance, true);
+      fresh = true;
+    }
+    let names = list.names;
     for (let i = names.length - 1; i >= 0; i--) {
       // A chunk starting at or after `before` holds nothing before it.
       if (before !== undefined && (chunkStamp(names[i]) as string) >= before) continue;
       const text = await readText(this.store, chunkFile(run, instance, names[i]));
+      if (!text && !fresh) {
+        // A chunk is never empty: the list kept is behind a removed run folder. List it again,
+        // and go on below the entries given already.
+        list = await this.chunks.get(run, instance, true);
+        fresh = true;
+        names = list.names;
+        i = names.length;
+        continue;
+      }
       const complete = text.slice(0, text.lastIndexOf("\n") + 1);
       const lines = complete.split("\n");
       for (let l = lines.length - 1; l >= 0; l--) {
         if (!lines[l]) continue;
         const entry = parseLine(lines[l]);
         if (before !== undefined && entry.stamp >= before) continue;
+        before = entry.stamp;
         yield entry;
       }
     }
