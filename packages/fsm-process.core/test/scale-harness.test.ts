@@ -2,7 +2,7 @@
 // knobs, run at small sizes here; the sweeps run it large on demand (`pnpm scale:sweep`).
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
-import { runShape, shapeLibrary } from "../src/conformance/index.ts";
+import { prepareShape, runShape, shapeLibrary } from "../src/conformance/index.ts";
 import { BASE_SHAPE, filesRunStore, type ScaleShape } from "../src/core/index.ts";
 import { buildLibrary } from "../src/definitions/index.ts";
 import { nodeBundler } from "../src/node/index.ts";
@@ -117,4 +117,21 @@ describe("shapeLibrary's versions (statewalker-root#772)", () => {
     expect(changed.sort()).toEqual(["L0/process.fsm.json", "L0/process.json"]);
     expect(v2["L0/process.json"]).toMatch(/"version": 2/);
   });
+});
+
+describe("prepareShape", () => {
+  it(
+    "names its runs from `firstRun` on: a store fills with runs a chunk at a time",
+    async () => {
+      const runStore = filesRunStore(new MemFilesApi());
+      const chunkHost = { ...host(), runStore: () => runStore };
+      const first = await prepareShape(chunkHost, { runs: 2, entries: 1 });
+      const next = await prepareShape(chunkHost, { runs: 2, entries: 1 }, { firstRun: 2 });
+      expect(first.runIds).toEqual(["scale-0", "scale-1"]);
+      expect(next.runIds).toEqual(["scale-2", "scale-3"]);
+      const runs = await next.setup.history.runs();
+      expect(runs.map((r) => r.run).sort()).toEqual(["scale-0", "scale-1", "scale-2", "scale-3"]);
+    },
+    SCENARIO_TIMEOUT,
+  );
 });
