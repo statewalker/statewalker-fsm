@@ -34,6 +34,7 @@ import {
   sharedPath as sharedFilePath,
   sharedFolder,
 } from "./layout.ts";
+import type { Pacer } from "./pacer.ts";
 import {
   type AccessTarget,
   type Act,
@@ -114,6 +115,11 @@ export type EngineOptions = Ports & {
    * person leaves it, and loads again when something reaches it (statewalker-root#664).
    */
   hotSet?: boolean;
+  /**
+   * Runs the commits of every run in slices (statewalker-fsm#226): once the pacer's slice is
+   * spent, commits wait until the host begins the next one (a Durable Object, at its next event).
+   */
+  pacer?: Pacer;
 };
 
 /** A write to the run's shared data refused: the file is no longer at the version written on. */
@@ -489,6 +495,7 @@ export function createEngine(options: EngineOptions): Engine {
   const limits: Required<EngineLimits> = { ...DEFAULT_LIMITS, ...options.limits };
   const cancelGrace = options.cancelGrace ?? DEFAULT_CANCEL_GRACE;
   const hotSet = options.hotSet ?? true;
+  const pacer = options.pacer;
   const continuationIdOf = options.continuationId;
   const hook = options.agents;
   const hostExecutors = options.jobs ?? {};
@@ -642,6 +649,7 @@ export function createEngine(options: EngineOptions): Engine {
           })
           .catch(() => {}),
       onError: (error) => settle?.reject(error),
+      ...(pacer ? { pace: () => pacer.admit() } : {}),
     });
     if (options.paused) gate.hold();
     const members = new Map<string, Member>();
