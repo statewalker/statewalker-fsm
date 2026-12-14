@@ -8,6 +8,10 @@ export default mergeConfig(
   defineConfig({
     test: {
       include: ["test/**/*.test.ts"],
+      // The examples' end-to-end runs take 2 to 3 s each, past CI's per-test budget (about 2 s):
+      // the explorer's own run start and end on OPFS take about 0.8 s each. They run only
+      // explicitly, with `pnpm test:examples` (vitest.examples.config.ts).
+      exclude: ["test/examples.test.ts", "**/node_modules/**"],
       testTimeout: 60_000,
       hookTimeout: 120_000,
     },

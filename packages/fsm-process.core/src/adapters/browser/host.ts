@@ -6,11 +6,13 @@
 import {
   type AccessPolicy,
   type Actor,
+  type AgentStates,
   type Clock,
   createEngine,
   type Engine,
   type Extension,
   filesProcessLibrary,
+  type ProcessLoader,
   type RunHandle,
   type RunLock,
   RunLockedError,
@@ -45,6 +47,12 @@ export type BrowserEngineHostOptions = {
   lock?: RunLock;
   /** The clock; the page-lifetime system clock when absent. */
   clock?: Clock;
+  /**
+   * The agent states of the engine (`createAgents`), made from the host's process loader, which
+   * the scripted adapter takes to find a bundle's `scripted/` stand-ins. Without them, an agent
+   * state fails its `agent` check.
+   */
+  agents?: (loader: ProcessLoader) => AgentStates;
 };
 
 export type BrowserEngineHost = {
@@ -74,6 +82,7 @@ export async function createBrowserEngineHost(
     loader: library.loader,
     policy: options.policy ?? singleUserPolicy(actor),
     extensions: [history.extension, ...(options.extensions ?? [])],
+    ...(options.agents ? { agents: options.agents(library.loader) } : {}),
   });
   const locks = options.lock ?? webLocksRunLock();
 

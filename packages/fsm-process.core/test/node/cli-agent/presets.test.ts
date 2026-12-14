@@ -9,7 +9,7 @@ import type { RunFiles } from "../../../src/core/index.ts";
 import { cliAdapter, expandTemplate } from "../../../src/node/cli-agent/adapter.ts";
 import { claudeParser, codexParser, PRESETS } from "../../../src/node/cli-agent/presets.ts";
 
-const FAKE = fileURLToPath(new URL("./fake-agent.mjs", import.meta.url));
+const FAKE = fileURLToPath(new URL("../../../scripts/fake-agent.mjs", import.meta.url));
 
 const values = {
   prompt: "P",
