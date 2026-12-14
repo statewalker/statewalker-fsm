@@ -203,6 +203,13 @@ describe("history.settled", () => {
     expect(heads[0]).toBe(last.stamp);
     // The run stays ended.
     expect((await history.record("r1"))?.status).toBe("completed");
+    // Its ended instances' summary knows the write came after the end: a page from the end reads it.
+    const end = entries[entries.length - 2];
+    expect(end.type).toBe("end");
+    const fresh = createHistory(runStore, { vcs: webrunVcs({ reflog: false }) });
+    await fresh.restore("r1");
+    const page = await fresh.page("r1", { since: end.stamp });
+    expect(page.entries.map((e) => `${e.type}@${e.stamp}`)).toEqual([`write@${last.stamp}`]);
   });
 
   it("resolves while the run waits for an answer, its last checkpoint written", async () => {

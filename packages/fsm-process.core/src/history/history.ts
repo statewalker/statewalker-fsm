@@ -1667,6 +1667,11 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
   ): Promise<Recording> {
     const recording = newRecording(clock, state);
     recording.commitId = state.commit;
+    // An instance that ended and logs again (a late write): its ended line in the next commit's
+    // summary carries that entry's stamp (statewalker-fsm#291).
+    for (const s of state.instances) {
+      if (s.status !== "running") recording.endedStatus.set(s.instance, s.status);
+    }
     const repo = await readRepo(run);
     // The head commit's stamp is its message's (its run.json's may be older, #265).
     const headStamp = repo ? await commitStampOf(repo, state.commit) : "";
