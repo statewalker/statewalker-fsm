@@ -1,0 +1,146 @@
+{
+  "key": "Followup",
+  "description": "Drive a set of follow-up issues through the standard procedure: one lane per repository, every pull request through the gate, every repository released, then hand off.",
+  "outcome": "Every named follow-up issue is merged and closed or waits on a human with exact steps; the root ticket holds a Progress checkpoint and the human has the report.",
+  "transitions": [
+    ["", "*", "Scope"],
+    ["Scope", "submitted", "Collect"],
+    ["Scope", "unusable", "Scope"],
+    ["Scope", "cancelled", ""],
+    ["Collect", "collected", "Prepare"],
+    ["Collect", "nothingToDo", ""],
+    ["Collect", "failed", ""],
+    ["Collect", "timedOut", ""],
+    ["Prepare", "prepared", "Lanes"],
+    ["Prepare", "failed", ""],
+    ["Prepare", "timedOut", ""],
+    ["Lanes", "lanesDone", "Collate"],
+    ["Lanes", "childFailed", ""],
+    ["Collate", "collated", "Handoff"],
+    ["Handoff", "handedOff", ""],
+    ["Handoff", "waitingOnHuman", ""],
+    ["Handoff", "failed", ""],
+    ["Handoff", "timedOut", ""]
+  ],
+  "states": [
+    {
+      "key": "Scope",
+      "description": "Ask the human which follow-up issues to resolve: a root ticket whose comments link them, or a list of owner/repo#n references.",
+      "outcome": "scope names a root ticket or at least one issue reference.",
+      "events": {
+        "submitted": "The human named a root ticket or issue references.",
+        "unusable": "The answer named neither a root ticket nor any reference.",
+        "cancelled": "The human declined to name the issues."
+      },
+      "outputs": {
+        "variables": [{ "name": "scope", "description": "{ rootTicket, refs }: what the human named.", "required": false }]
+      },
+      "asks": {
+        "scope": {
+          "kind": "questions",
+          "message": "Which follow-up issues should this session resolve? Give a root ticket whose comments link them, or a list of owner/repo#n references (one per line or comma-separated).",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "rootTicket": { "type": "string", "title": "Root ticket (owner/repo#n)" },
+              "refs": { "type": "string", "title": "Issue references, one per line or comma-separated" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "Collect",
+      "description": "Read the process docs, collect the named issues, check each one and order them into one lane per repository.",
+      "outcome": "Every named issue sits in exactly one ordered lane, or is set aside with a stated reason.",
+      "inputs": {
+        "variables": [
+          { "name": "scope", "description": "What the human named." },
+          { "name": "tracker", "description": "Path of the issue tracker JSON." },
+          { "name": "docs", "description": "Folder of the process docs (projects table in docs/projects.md)." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"], "timeout": 1800000 },
+      "events": {
+        "collected": "At least one lane holds an issue.",
+        "nothingToDo": "Every named issue was set aside."
+      },
+      "outputs": {
+        "files": [{ "path": "collect.md", "description": "The lanes in layer order with their ordered issues, and each set-aside issue with its reason." }],
+        "variables": [
+          { "name": "lanes", "description": "[{ repo, layer, issues: [{ ref, number, title, kind, body, risk, notes }] }], repositories in layer order, issues in lane order." },
+          { "name": "setAside", "description": "[{ ref, reason }]: issues closed, claimed or duplicates." }
+        ]
+      }
+    },
+    {
+      "key": "Prepare",
+      "description": "For each lane's repository: attach it with push access, clone and register it, list its deferred bugs and note its release mechanics.",
+      "outcome": "Every lane's repository has a checkout, its deferred bugs listed and its release mechanics noted.",
+      "inputs": {
+        "variables": [
+          { "name": "lanes", "description": "The ordered lanes." },
+          { "name": "repos", "description": "Folder where repositories are attached and cloned." },
+          { "name": "tracker", "description": "Path of the issue tracker JSON." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Bash", "Read"], "timeout": 1800000 },
+      "events": { "prepared": "Every repository is ready." },
+      "outputs": {
+        "variables": [
+          { "name": "prepared", "description": "[{ repo, checkout, deferredBugs: [..], mechanics: { versionPr, publishJob, packages: [{ name, published }], firstPublish } }], one per lane." }
+        ]
+      }
+    },
+    {
+      "key": "Lanes",
+      "description": "Start one lane per repository, all at once, and wait until every lane has ended.",
+      "outcome": "Every lane ended, released or held, and none of their issues overlap.",
+      "inputs": {
+        "variables": [
+          { "name": "lanes", "description": "The ordered lanes." },
+          { "name": "prepared", "description": "Checkouts, deferred bugs and release mechanics." }
+        ]
+      },
+      "spawns": ["Lane"],
+      "events": { "lanesDone": "Every lane started here has ended." },
+      "outputs": {
+        "variables": [{ "name": "pending", "description": "The spawn keys of the lanes." }]
+      }
+    },
+    {
+      "key": "Collate",
+      "description": "Gather each lane's result from the run's shared data.",
+      "outcome": "results holds one entry per lane: merged issues, releases, Waiting on human items, issues not started.",
+      "inputs": { "variables": [{ "name": "lanes", "description": "The ordered lanes." }] },
+      "events": { "collated": "Every lane's result is gathered." },
+      "outputs": {
+        "files": [{ "path": "results.json", "description": "The lanes' results." }],
+        "variables": [{ "name": "results", "description": "[{ repo, merged, waiting, released, notStarted }]." }]
+      }
+    },
+    {
+      "key": "Handoff",
+      "description": "Checkpoint the root ticket, write the handoff note when the issues cannot hold what is left, label or comment the root ticket, and report to the human leading with what is blocked on them.",
+      "outcome": "The root ticket holds a Progress comment with the table and Waiting on human lines; report.md leads with what is blocked on the human.",
+      "inputs": {
+        "variables": [
+          { "name": "results", "description": "The lanes' results." },
+          { "name": "setAside", "description": "Issues set aside with reasons." },
+          { "name": "scope", "description": "What the human named (the root ticket)." },
+          { "name": "tracker", "description": "Path of the issue tracker JSON." },
+          { "name": "docs", "description": "Folder of the process docs (issue-tracker.md Checkpoints, handoffs.md)." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"], "timeout": 1800000 },
+      "events": {
+        "handedOff": "Checkpoint posted; the Waiting on human list is empty.",
+        "waitingOnHuman": "Checkpoint posted; the Waiting on human list is not empty."
+      },
+      "outputs": {
+        "files": [{ "path": "report.md", "description": "The report to the human: the numbered Waiting on human list first, then the issue → PR → release table." }],
+        "variables": [{ "name": "waiting", "description": "The number of Waiting on human items." }]
+      }
+    }
+  ]
+}
