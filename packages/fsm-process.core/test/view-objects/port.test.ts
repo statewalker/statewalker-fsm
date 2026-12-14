@@ -42,3 +42,13 @@ describe("port frames", () => {
     expect(got).toEqual([{ structured: true }]);
   });
 });
+
+describe("frame text", () => {
+  it("frameText and parseFrameText are each other's inverse; text that is not JSON is undefined", async () => {
+    const { frameText, parseFrameText } = await import("../../src/view-objects/index.ts");
+    const frame = { hello: { clientId: "a", knownSurfaces: ["s"] } };
+    expect(frameText(frame)).toBe('{"hello":{"clientId":"a","knownSurfaces":["s"]}}');
+    expect(parseFrameText(frameText(frame))).toEqual(frame);
+    expect(parseFrameText("not json")).toBeUndefined();
+  });
+});

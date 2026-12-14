@@ -205,7 +205,7 @@ stored bytes on their own and are not read.
 | Agent CLI presets | `node/cli-agent/presets.ts` | the agent CLIs `cliAdapter` drives by name (`claude`, `codex`): `PRESETS` |
 | Engine API calls | `adapters/wire/engine-api.ts` | the engine API's RPC names on the `api` channel (`fsm-process.api`, `fsm-process.api.watch`): `serveEngineApi`, `connectEngineApi` |
 | Run repository branch | `adapters/vcs/default-branch.ts` | the branch a run repository's history is on and a run archive's `HEAD` names: `DEFAULT_BRANCH`, `DEFAULT_BRANCH_REF` |
-| Statewalker A2UI profile (the view objects' frames, and a frame as the text a port carries) | `view-objects/a2ui/profile.ts`, `view-objects/wire/port.ts` | the frames a server and a client exchange (`ServerFrame`, `ClientFrame`, `Hello`, `ActionFrame`), the profile's data paths (`actionStatusPath`, `VERSION_PATH`), `VIEWS_CATALOG_ID`; a frame as JSON text: `sendFrame`, `onFrames` |
+| Statewalker A2UI profile (the view objects' frames, and a frame as the text a port carries) | `view-objects/a2ui/profile.ts`, `view-objects/wire/port.ts` | the frames a server and a client exchange (`ServerFrame`, `ClientFrame`, `Hello`, `ActionFrame`), the profile's data paths (`actionStatusPath`, `VERSION_PATH`), `VIEWS_CATALOG_ID`; a frame as the text a port carries, the one codec the engine's frames also use (`hitl/a2ui-frames.ts`): `frameText`, `parseFrameText`, `sendFrame`, `onFrames` |
 
 ## The process format
 

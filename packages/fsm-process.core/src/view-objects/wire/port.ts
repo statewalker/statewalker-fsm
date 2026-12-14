@@ -8,10 +8,22 @@ export interface Port {
   start?(): void;
 }
 
-/** Sends `frame` over `port` as its JSON text: the one place a frame is encoded (`onFrames`
- * decodes). */
+/** A frame as the text a port carries: the one place a frame is encoded. */
+export const frameText = (frame: unknown): string => JSON.stringify(frame);
+
+/** The frame `text` carries; undefined for text that is not JSON. The one place a frame's text
+ * is decoded. */
+export function parseFrameText(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Sends `frame` over `port` as its text (`frameText`). */
 export function sendFrame(port: Port, frame: unknown): void {
-  port.postMessage(JSON.stringify(frame));
+  port.postMessage(frameText(frame));
 }
 
 /** Calls `handle` with each frame `port` receives (a string that is not JSON is dropped);
@@ -20,13 +32,8 @@ export function onFrames(port: Port, handle: (frame: unknown) => void): () => vo
   const listener = (event: { data: unknown }) => {
     const data = event.data;
     if (typeof data !== "string") return handle(data);
-    let frame: unknown;
-    try {
-      frame = JSON.parse(data);
-    } catch {
-      return;
-    }
-    handle(frame);
+    const frame = parseFrameText(data);
+    if (frame !== undefined) handle(frame);
   };
   port.addEventListener("message", listener);
   port.start?.();
