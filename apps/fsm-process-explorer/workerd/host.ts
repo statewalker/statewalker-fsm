@@ -68,6 +68,12 @@ export class FsmEngine {
   }
 }
 
+/** No `Origin` (not a browser page), or the host's own. */
+export function sameOrigin(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  return origin === null || origin === new URL(request.url).origin;
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
@@ -77,6 +83,9 @@ export default {
       });
     }
     if (path === `/${CONNECT}`) {
+      // Every connection is the host's one person: only the host's own pages (and programs that
+      // are no browser page, which send no Origin) may open one, never another site's page.
+      if (!sameOrigin(request)) return new Response("forbidden", { status: 403 });
       return env.ENGINE.get(env.ENGINE.idFromName(TENANT)).fetch(request);
     }
     return env.ASSETS.fetch(request);
