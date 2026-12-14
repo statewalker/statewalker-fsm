@@ -38,11 +38,14 @@ const WRITES_PER_VISIT = 20;
 export type ScaleSize = { children: number; waiting: number; entries: number };
 
 export function scaleSize(scale = 1): ScaleSize {
+  // The floors keep the checks meaningful at the smallest size, the replay-everything mode at
+  // CI_SCALE (a tenth of it), which reloads the run at every checkpoint: small enough for the
+  // CI test budget there (statewalker-root#775).
   const of = (n: number, min: number) => Math.max(min, Math.round(n * scale));
   return {
-    children: of(SCALE_BUDGETS.children, 10),
+    children: of(SCALE_BUDGETS.children, 5),
     waiting: of(SCALE_BUDGETS.waiting, 2),
-    entries: of(SCALE_BUDGETS.entries, 400),
+    entries: of(SCALE_BUDGETS.entries, 100),
   };
 }
 
