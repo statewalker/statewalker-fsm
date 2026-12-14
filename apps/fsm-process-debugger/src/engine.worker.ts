@@ -6,11 +6,13 @@
 // (connectViews).
 import {
   type Actor,
+  createAgents,
   createBrowserEngineHost,
   createDebuggerViews,
   createExplorer,
   createStateViews,
   requestSurfaces,
+  scriptedAdapter,
   serveDebugger,
   serveExplorer,
   serveViews,
@@ -31,6 +33,8 @@ const started = (async () => {
     actor: me,
     bundles: fetchLibrary(self.location.href),
     extensions: [views.extension],
+    // Agent states play the processes' scripted stand-ins (`scripted/`): no agent CLI runs here.
+    agents: (loader) => createAgents({ adapters: { scripted: scriptedAdapter({ loader }) } }),
   });
   serveExplorer(requests, createExplorer({ api, engine }), me);
   serveViews(requests, views, me, {

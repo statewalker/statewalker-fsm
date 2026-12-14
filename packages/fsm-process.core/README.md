@@ -1159,7 +1159,10 @@ lines, tool calls and running usage.
 
 **Scripted stand-ins.** `scriptedAdapter({ standIns, loader })` plays calls with functions keyed by
 `<Process>/<State>` or `<State>`. With a `loader`, it also uses the bundle's `scripted/` exports. A
-stand-in returns a result, or yields events, and may use `call.files` and `call.tools`. The scripted
+stand-in returns a result, or yields events, and may use `call.files` and `call.tools`. Through an
+isolating loader (the Worker Loader, worker threads, Web Workers) the stand-in runs in the loaded
+worker: its call's tools and files are reached back in the engine, and its events come back when it
+ends. The scripted
 adapter resumes: a later turn runs the stand-in again from its start. The tool results of the
 earlier turns are served from `call.transcript` in call order, so a stand-in must call its tools in
 the same order up to its last ask, and the events it yields until then are not streamed again.
