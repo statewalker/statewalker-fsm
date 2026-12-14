@@ -2,9 +2,19 @@
 // never inside A2UI frames. A client uploads for a request's surface and field, answers through
 // A2UI with the upload, and opens the committed file by its run URI.
 
+import { multiplexPort } from "@statewalker/webrun-rpc";
 import { describe, expect, it } from "vitest";
 import { webrunVcs } from "../../src/adapters/vcs/index.ts";
-import { fileTransfersClient, serveFileTransfers } from "../../src/adapters/wire/index.ts";
+import {
+  buffered,
+  channelMeta,
+  channelName,
+  fileTransfersClient,
+  jsonCodec,
+  serveChannels,
+  serveFileTransfers,
+  serveViewsChannel,
+} from "../../src/adapters/wire/index.ts";
 import { type AccessPolicy, type Actor, FileTransferError } from "../../src/core/index.ts";
 import { createHistory, type History } from "../../src/history/index.ts";
 import { createStateViews, type StateViews } from "../../src/hitl/index.ts";
@@ -178,4 +188,103 @@ describe("transfer streams on the A2UI connection", () => {
       v.close();
     }
   });
+
+  it("moves bytes both ways over a run's a2ui channel of a text transport (a WebSocket's)", async () => {
+    const s = await setup();
+    const c = await connectOverText(s, user);
+    try {
+      await until(() => c.client.surfaceIds().some((id) => id.endsWith("/scans")));
+      const surface = c.client.surfaceIds().find((id) => id.endsWith("/scans")) as string;
+      const size = 200_000;
+      const staged = await c.files.uploadFile(
+        {
+          surface,
+          field: "/draft/files",
+          name: "scan.bin",
+          type: "application/octet-stream",
+          size,
+        },
+        bytes(size, 30_000),
+      );
+      expect(staged).toMatchObject({ name: "scan.bin", size });
+      const written = await c.client.write(surface, "/answer", {
+        action: "accept",
+        value: { files: [{ upload: staged.upload }] },
+      });
+      expect(written.accepted).toBe(true);
+      await s.run.finished;
+      const opened = await c.files.openFile("run:root/inputs/scans/scan.bin", {
+        range: { start: 70_000, length: 4 },
+      });
+      const got: number[] = [];
+      for await (const b of opened.content) got.push(...b);
+      expect(got).toEqual([70_000, 70_001, 70_002, 70_003].map((n) => n & 0xff));
+    } finally {
+      c.close();
+    }
+  });
 });
+
+/** Two ends of a text transport: every frame crosses as a string, as on a WebSocket. */
+function textPipe() {
+  type Listener = (event: { data: unknown }) => void;
+  const end = (peer: () => Set<Listener>) => {
+    const listeners = new Set<Listener>();
+    return {
+      listeners,
+      postMessage(data: unknown) {
+        if (typeof data !== "string") throw new Error("text frames only");
+        queueMicrotask(() => {
+          for (const l of [...peer()]) l({ data });
+        });
+      },
+      addEventListener(_type: string, l: Listener) {
+        listeners.add(l);
+      },
+      removeEventListener(_type: string, l: Listener) {
+        listeners.delete(l);
+      },
+    };
+  };
+  const a: ReturnType<typeof end> = end(() => b.listeners);
+  const b: ReturnType<typeof end> = end(() => a.listeners);
+  return [a, b] as const;
+}
+
+/** One connection over a text transport's channel `a2ui:r1`: A2UI and transfer streams. */
+async function connectOverText(s: Awaited<ReturnType<typeof setup>>, actor: Actor) {
+  const [serverEnd, clientEnd] = textPipe();
+  const closed = new AbortController();
+  multiplexPort(serverEnd as never, {
+    codec: jsonCodec,
+    side: "responder",
+    signal: closed.signal,
+    onPort: serveChannels((channel, route) => {
+      if (route.type !== "a2ui") return false;
+      serveViewsChannel(s.views, route.run, actor, channel, {
+        files: { openFile: s.history.openFile, uploadFile: s.engine.uploadFile },
+      });
+      return true;
+    }),
+  });
+  const mux = multiplexPort(clientEnd as never, {
+    codec: jsonCodec,
+    side: "initiator",
+    signal: closed.signal,
+  });
+  const channel = buffered(
+    await mux.openPort(channelMeta(channelName({ type: "a2ui", run: "r1" }))),
+  );
+  const client = new ClientStub(`${actor.id}-text`);
+  client.connect(channel);
+  const files = fileTransfersClient(channel);
+  return {
+    client,
+    files,
+    close() {
+      files.close();
+      client.close();
+      closed.abort();
+    },
+  };
+}

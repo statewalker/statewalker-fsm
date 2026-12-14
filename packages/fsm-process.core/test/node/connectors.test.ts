@@ -10,6 +10,8 @@ import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
 import {
   buildLibrary,
   connectEngineApi,
+  createDebuggerViews,
+  createExplorer,
   serveEngineApi,
   singleUserPolicy,
 } from "../../src/index.ts";
@@ -148,6 +150,75 @@ for (const [name, pair] of [
       expect(host.runs().map((r) => r.id)).toContain("r2");
       const page = await api.history("r2");
       expect(page.entries[0]?.type).toBe("start");
+    });
+
+    it("refuses the explorer and debugger channels when the connection serves neither", async () => {
+      const host = await hostWithRun();
+      const [serverSide, clientSide] = await pair();
+      const toApi: unknown[] = [];
+      serveConnection(serverSide, {
+        views: host.views,
+        actor: me,
+        api: (port) => port.addEventListener("message", (e) => toApi.push(e.data)),
+      });
+      const connection = connectChannels(clientSide);
+      cleanups.push(() => connection.close());
+      for (const name of ["explorer", "debugger:run:r1", "debugger:process:Expense"]) {
+        const refused = await connection.open(name);
+        expect(await until(() => refused.closeSignal?.aborted === true), name).toBe(true);
+      }
+      expect(toApi).toEqual([]);
+    });
+
+    it("serves the explorer's surfaces on the explorer channel, as the connection's actor", async () => {
+      const host = await hostWithRun();
+      const explorer = createExplorer({ api: host.api, engine: host.engine });
+      cleanups.push(() => explorer.close());
+      const [serverSide, clientSide] = await pair();
+      serveConnection(serverSide, { views: host.views, actor: me, explorer });
+      const connection = connectChannels(clientSide);
+      cleanups.push(() => connection.close());
+      const client = new ClientStub("remote-explorer");
+      client.connect(await connection.open("explorer"));
+      const listed = () =>
+        ((client.model("runs") as { runs?: Array<{ run: string }> }).runs ?? []).map((r) => r.run);
+      expect(await until(() => listed().includes("r1"))).toBe(true);
+      const processes = (client.model("library") as { processes?: Array<{ name: string }> })
+        .processes;
+      expect(processes?.map((p) => p.name)).toEqual(["Expense"]);
+    });
+
+    it("serves a debugger of a run on its channel; closing the channel detaches its session", async () => {
+      const host = await hostWithRun();
+      const [serverSide, clientSide] = await pair();
+      serveConnection(serverSide, {
+        views: host.views,
+        actor: me,
+        debugger: createDebuggerViews(host.api),
+      });
+      const connection = connectChannels(clientSide);
+      cleanups.push(() => connection.close());
+      const channel = await connection.open("debugger:run:r1");
+      const client = new ClientStub("remote-debugger");
+      client.connect(channel);
+      const context = () =>
+        (client.model("toolbar") as { context?: { session?: string; run?: string } }).context;
+      expect(await until(() => typeof context()?.session === "string")).toBe(true);
+      expect(context()?.run).toBe("r1");
+      const session = context()?.session as string;
+      const outcome = await client.run("toolbar", { name: "pause", context: {} as never });
+      expect(outcome.accepted, JSON.stringify(outcome)).toBe(true);
+      expect((await host.api.control(me, "r1")).status).toBe("paused");
+      channel.close?.();
+      let gone = false;
+      for (let i = 0; i < 400 && !gone; i++) {
+        gone = await host.api.session(me, session).then(
+          () => false,
+          () => true,
+        );
+        if (!gone) await new Promise((r) => setTimeout(r, 5));
+      }
+      expect(gone).toBe(true);
     });
 
     it("closes every channel when the transport closes", async () => {

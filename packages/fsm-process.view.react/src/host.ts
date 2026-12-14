@@ -1,7 +1,7 @@
 // What the explorer needs from its host beside the explorer's own connection: a connection to a
 // run's state views (to answer its requests), and the bytes of files over that connection.
 
-import { fileTransfersClient } from "@statewalker/fsm-process.core";
+import { type EngineConnection, fileTransfersClient } from "@statewalker/fsm-process.core";
 import type { Port } from "@statewalker/fsm-process.core/views";
 import { createContext } from "react";
 import type { FileFunctions } from "./view-renderer/index.ts";
@@ -51,4 +51,25 @@ export function transferFiles(port: Parameters<typeof fileTransfersClient>[0]) {
     },
   };
   return { files, close: () => client.close() };
+}
+
+/**
+ * The explorer's host over an engine connection (`workerConnection`, `webSocketConnection`): each
+ * run's views and file transfers on the connection's port for the run.
+ */
+export function connectionHost(connection: EngineConnection): ExplorerHost {
+  return {
+    connectRun(run) {
+      const port = connection.views(run);
+      const transfers = transferFiles(port);
+      return {
+        port,
+        files: transfers.files,
+        close() {
+          transfers.close();
+          port.close();
+        },
+      };
+    },
+  };
 }

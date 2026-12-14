@@ -45,4 +45,13 @@ describe("mux envelopes", () => {
     expect(openedChannelOf(undefined)).toBeUndefined();
     expect(closedChannelOf(undefined)).toBeUndefined();
   });
+
+  it("carries bytes in a payload as base64, and reads them back as bytes", () => {
+    const bytes = new Uint8Array([0, 1, 254, 255]);
+    const text = encodeEnvelope(messageEnvelope(3, { chunk: bytes, n: 1 }));
+    expect(text).toContain('"$bytes":"AAH+/w=="');
+    const back = decodeEnvelope(text) as { payload: { chunk: Uint8Array; n: number } };
+    expect(back.payload.chunk).toEqual(bytes);
+    expect(back.payload.n).toBe(1);
+  });
 });
