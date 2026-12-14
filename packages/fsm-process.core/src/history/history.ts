@@ -63,6 +63,7 @@ import {
 } from "./archive.ts";
 import { mapAtOnce } from "./at-once.ts";
 import { readCheckpoint, uncommitted, writeCheckpoint, writtenCopy } from "./checkpoint.ts";
+import { type EndedInstance, readEndedInstances, writeEndedInstances } from "./ended-instances.ts";
 import type {
   AgentEntry,
   EditEntry,
@@ -344,6 +345,10 @@ type Recording = {
   lastCommit: number;
   /** Entries logged since the last commit. */
   logged: number;
+  /** The statuses of the instances that ended while recording. */
+  endedStatus: Map<string, InstanceSnapshot["status"]>;
+  /** Ended instances with entries since the last commit: its summary (ended-instances.ts). */
+  ended: Map<string, EndedInstance>;
   /** Serializes this run's commits. */
   queue: Promise<unknown>;
 };
@@ -430,6 +435,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     waiting: from ? waitingOf(from.instances) : false,
     lastCommit: clock.now(),
     logged: 0,
+    endedStatus: new Map(),
+    ended: new Map(),
     queue: Promise.resolve(),
   });
 
@@ -519,6 +526,20 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         }
       }
       await writer.append(stamped);
+      // An instance's end, and anything it logs after: its line in the next commit's summary,
+      // once the entry is in its log.
+      if (entry.type === "end") state.endedStatus.set(entry.instance, entry.status);
+      const endedAs = state.endedStatus.get(entry.instance);
+      if (endedAs) {
+        const known = state.ended.get(entry.instance);
+        if (!known || known.stamp < stamped.stamp) {
+          state.ended.set(entry.instance, {
+            instance: entry.instance,
+            stamp: stamped.stamp,
+            status: endedAs,
+          });
+        }
+      }
       state.lastStamp = stamped.stamp;
       state.changed.add(entry.instance);
       state.unsaved.add(entry.instance);
@@ -558,6 +579,12 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         await save(run, state, state.changed);
         const paths = [...state.dirty];
         state.dirty.clear();
+        // Only what the commit holds: an end stamped after it (while it was saved) waits for the next.
+        const ended = [...state.ended.values()].filter((e) => e.stamp <= stamp);
+        for (const e of ended) state.ended.delete(e.instance);
+        if (ended.length) {
+          paths.push(await writeEndedInstances(runStore.files, run, stamp, ended));
+        }
         for (const instance of state.changed) state.writers.get(instance)?.closeChunk();
         state.changed.clear();
         state.lastCommit = clock.now();
@@ -922,6 +949,12 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     const { committed, all } = await instancesAt(run, repo, head);
     const saved = await readCheckpoint(runStore.files, run, all);
     if (!saved) return undefined;
+    // The instances the run's commits summed up as ended, and their last entries (#247).
+    const ends = endsOf(run);
+    for (const [instance, e] of await readEndedInstances(runStore.files, run)) {
+      const known = ends.get(instance);
+      if (known === undefined || known < e.stamp) ends.set(instance, e.stamp);
+    }
     const record = saved.record;
     // The record's shared versions hold every shared write up to its stamp and up to the head
     // commit's (a commit writes run.json whenever they changed): the log is read back from there.
