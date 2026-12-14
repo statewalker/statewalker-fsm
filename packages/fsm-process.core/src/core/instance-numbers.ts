@@ -53,15 +53,31 @@ type State = {
 
 const appenders = new WeakMap<RunFiles, NonNullable<RunStore["append"]>>();
 const registry = new WeakMap<RunFiles, Map<string, InstanceNumbers>>();
+const bases = new WeakMap<RunFiles, RunFiles>();
+
+/**
+ * Declares `wrapper` a view of `files` (the same store): their runs share one numbering. Every
+ * writer of a run must reach the same numbering, or two would number instances on their own.
+ */
+export function sameRunFiles(wrapper: RunFiles, files: RunFiles) {
+  if (wrapper !== files) bases.set(wrapper, files);
+}
+
+/** The files a numbering is kept by: the innermost known view of the store. */
+function baseOf(files: RunFiles): RunFiles {
+  let base = files;
+  for (let next = bases.get(base); next; next = bases.get(base)) base = next;
+  return base;
+}
 
 /** Lets the numbers of `store`'s runs append their lines (without, the file is rewritten). */
 export function useRunStore(store: RunStore) {
-  if (store.append) appenders.set(store.files, store.append.bind(store));
+  if (store.append) appenders.set(baseOf(store.files), store.append.bind(store));
 }
 
 /** Forgets what is kept of a run's numbers (its folder was removed or replaced). */
 export function forgetInstanceNumbers(files: RunFiles, run: string) {
-  registry.get(files)?.delete(run);
+  registry.get(baseOf(files))?.delete(run);
 }
 
 /** The mapping file's text, parsed: each line's number, parent and child number. */
@@ -89,7 +105,8 @@ async function readText(files: RunFiles, path: string): Promise<string> {
 }
 
 /** The numbers of `run` on the store of `files`: one object per run and store. */
-export function instanceNumbers(files: RunFiles, run: string): InstanceNumbers {
+export function instanceNumbers(given: RunFiles, run: string): InstanceNumbers {
+  const files = baseOf(given);
   let runs = registry.get(files);
   if (!runs) {
     runs = new Map();

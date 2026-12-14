@@ -8,6 +8,7 @@ import {
   instanceNumbers,
   parseInstanceNumbers,
   runFilePath,
+  sameRunFiles,
 } from "../src/core/index.ts";
 
 const text = async (files: { read(p: string): AsyncIterable<Uint8Array> }, path: string) => {
@@ -47,5 +48,16 @@ describe("instance numbers", () => {
     );
     forgetInstanceNumbers(store.files, "r1");
     expect(await instanceNumbers(store.files, "r1").instanceOf(2)).toBe("root.1.5");
+  });
+
+  it("is one numbering for every view of a store declared the same", async () => {
+    const store = filesRunStore(new MemFilesApi());
+    const view = new Proxy(store.files, {});
+    sameRunFiles(view, store.files);
+    const a = instanceNumbers(store.files, "r1");
+    const b = instanceNumbers(view, "r1");
+    expect(a).toBe(b);
+    expect(await a.numberOf("root.1")).toBe(1);
+    expect(await b.numberOf("root.2")).toBe(2);
   });
 });

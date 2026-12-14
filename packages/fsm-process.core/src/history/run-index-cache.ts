@@ -7,7 +7,7 @@
 // store, is told with `changed`. With `revalidate`, one list of the
 // index also finds the entries another writer of the same store added, changed (its file's size
 // or time) or removed. The index's files are read and listed through run-files.ts only.
-import type { RunFiles } from "../core/index.ts";
+import { type RunFiles, sameRunFiles } from "../core/index.ts";
 import type { RunIndexEntry } from "./records.ts";
 import { indexPathOf, listIndexFiles, readIndexEntry } from "./run-files.ts";
 
@@ -71,6 +71,7 @@ export function runIndexCache(files: RunFiles, options: RunIndexCacheOptions = {
   };
   // The store's files as they are (a FilesApi has more than RunFiles: the run repositories use
   // mkdir, stats…), with `write` and `remove` seen first.
+  // The same store: the run's instance numbers are one numbering (core/instance-numbers.ts).
   const tracked = new Proxy(files, {
     get(target, key) {
       if (key === "write") return write;
@@ -79,6 +80,7 @@ export function runIndexCache(files: RunFiles, options: RunIndexCacheOptions = {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
+  sameRunFiles(tracked, files);
 
   async function ask(): Promise<RunIndexEntry[]> {
     let entries = cache;
