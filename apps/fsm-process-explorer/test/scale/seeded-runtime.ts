@@ -17,6 +17,7 @@ import { decodeLibrary, encodeLibrary, LIBRARY_FILE } from "../../src/library-fi
 import { type Runtime, type RuntimeName, startRuntime } from "../runtimes.ts";
 import type { Seed } from "./seed.ts";
 import { SEED_PATH } from "./seed-route.ts";
+import { settle } from "./settle.ts";
 import { readBatches } from "./store-transfer.ts";
 
 /** The bytes of file content per batch sent to a page or an engine object. */
@@ -114,6 +115,18 @@ export async function startSeededRuntime(
   } finally {
     await page.close();
   }
+  // The first page after the seed page closes is slow to open: not the app's time (#264).
+  const opened = await settle(async () => {
+    const begin = performance.now();
+    const probe = await context.newPage();
+    try {
+      await probe.goto(new URL(SEED_PAGE, runtime.url).href);
+    } finally {
+      await probe.close();
+    }
+    return performance.now() - begin;
+  });
+  if (!opened.settled) console.warn(`the browser did not settle after seeding: ${opened.probes}`);
   return runtime;
 }
 
