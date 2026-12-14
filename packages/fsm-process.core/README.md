@@ -408,9 +408,11 @@ export const Inbox = watchFolder("/inbox", { added: "received" });
 - **Armed** at the leaf's entry: the step that entered it stores its record (and a subscription's
   first cursor, from the data as the visit found it). **Evaluated** once the visit's handlers
   finished; then, by dependency, after every write the engine makes (variables, files, shared data
-  for every instance of the run, state data, children's starts and ends) to the keys it watches;
-  on `run.notify(keys, { instance })`, for writes from outside the engine; at its wake-up times;
-  and every armed trigger once on load. On workerd an evaluation is one plain call into the
+  for every instance of the run, state data, children's starts and ends) to the keys it watches,
+  and on `run.notify(keys, { instance })`, for writes from outside the engine: on the next turn
+  of the event loop, once for every change made until then, so a join over thousands of children
+  is not evaluated on each child's change (statewalker-fsm#272); at its wake-up times; and every
+  armed trigger once on load. On workerd an evaluation is one plain call into the
   process's isolate.
 - The helpers module is served by the bundler from the engine's own source; plain
   `{ watch, observe }` and `{ watch, init, on }` objects are triggers too. A trigger exported as a
