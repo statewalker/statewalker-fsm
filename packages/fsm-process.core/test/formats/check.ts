@@ -23,6 +23,11 @@ export type FormatSpec = {
 
 export type FormatManifest = {
   formats: FormatSpec[];
+  /**
+   * Folders outside this package the guard also reads (from the repository root, a `*` segment for
+   * every folder there), each with what it holds. Their files are keyed by that path.
+   */
+  formatPlaces?: Record<string, string>;
   /** Files (or folders, ending in `/`) the guard does not read, each with why. */
   formatExempt?: Record<string, string>;
   /** The files that may call `JSON.parse`, each with what it parses. */

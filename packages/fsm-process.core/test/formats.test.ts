@@ -6,7 +6,7 @@ import {
   type FormatManifest,
   scanLiterals,
 } from "./formats/check.ts";
-import { readSources } from "./module-graph/check.ts";
+import { readFormatSources } from "./formats/sources.ts";
 
 const root = new URL("..", import.meta.url).pathname;
 const manifest: FormatManifest = JSON.parse(readFileSync(`${root}modules.json`, "utf8"));
@@ -18,12 +18,26 @@ const fixture: FormatManifest = {
 };
 
 describe("format owners", () => {
+  it("reads the package's .ts and .tsx sources, the view package's and the apps'", () => {
+    const files = Object.keys(readFormatSources(root, manifest));
+    expect(files).toEqual(
+      expect.arrayContaining([
+        "src/index.ts",
+        "packages/fsm-process.view.react/src/explorer.tsx",
+        "packages/fsm-process.view.react/src/view-renderer/mirror.ts",
+        "apps/fsm-process-debugger/src/targets.ts",
+        "apps/fsm-process-explorer/src/main.tsx",
+      ]),
+    );
+    expect(files.filter((f) => f.includes("node_modules") || f.includes("/test/"))).toEqual([]);
+  });
+
   it("no source file outside a format's owners holds its literals or parses a store read", () => {
-    expect(describeIssues(checkFormats(manifest, readSources(root)))).toEqual([]);
+    expect(describeIssues(checkFormats(manifest, readFormatSources(root, manifest)))).toEqual([]);
   });
 
   it("every owner exists, and the README's table of formats lists each format and its owners", () => {
-    const sources = readSources(root);
+    const sources = readFormatSources(root, manifest);
     for (const { format, owners } of manifest.formats) {
       const row = readme.split("\n").find((l) => l.startsWith(`| ${format} |`));
       expect(row, `README row of "${format}"`).toBeDefined();
