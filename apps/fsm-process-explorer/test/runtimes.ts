@@ -15,7 +15,7 @@ import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { singleUserPolicy } from "@statewalker/fsm-process.core";
+import { createAgents, scriptedAdapter, singleUserPolicy } from "@statewalker/fsm-process.core";
 import { createNodeHost, serveEngine } from "@statewalker/fsm-process.core/node";
 import { build as esbuild } from "esbuild";
 import { Miniflare, Response as MiniflareResponse } from "miniflare";
@@ -73,6 +73,8 @@ async function nodeRuntime(app: string): Promise<Runtime> {
       actor: me,
       policy: singleUserPolicy(me),
       resumeRuns,
+      // Agent states play the processes' scripted stand-ins, as in the browser's Worker.
+      agents: (loader) => createAgents({ adapters: { scripted: scriptedAdapter({ loader }) } }),
     });
     await started.publish(bundles);
     const webSockets = new WebSocketServer({ noServer: true });

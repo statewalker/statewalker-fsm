@@ -9,8 +9,10 @@
 // names a deployment answers to; a local host answers only to localhost, 127.0.0.1 and [::1]).
 import {
   type Actor,
+  createAgents,
   ENGINE_FILE,
   encodeEngineFile,
+  scriptedAdapter,
   singleUserPolicy,
 } from "@statewalker/fsm-process.core";
 import {
@@ -52,6 +54,8 @@ export class FsmEngine {
         return decodeLibrary(await response.text());
       },
       debugger: { maxTracks: 20 },
+      // Agent states play the processes' scripted stand-ins (`scripted/`): no agent CLI runs here.
+      agents: (loader) => createAgents({ adapters: { scripted: scriptedAdapter({ loader }) } }),
     });
   }
   fetch(request: Request) {

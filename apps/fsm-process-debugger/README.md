@@ -20,6 +20,8 @@ panels). Not published.
   one Debug session, as a workbench's tabs or docks would; every panel follows the picked state.
 - **Requests**: a live run's open requests show in the F layout's right column, answerable as in
   the explorer (view.react's `RunRequests` over the connection's `views(run)`).
+- **Start a definition** with an input per parameter of its schema (a required one must be
+  given).
 - **Commands**: at the live edge they drive Run control; behind it, and in a finished run
   (read-only), they move the cursor. Restart from here opens the alternative run it creates; Cancel and
   Terminate end a live run. A definition opens without a run and starts paused or not.
@@ -43,6 +45,7 @@ pnpm build          # minified build into dist/
 pnpm test:e2e       # builds into a temporary folder and drives it in Chromium (Playwright)
 pnpm test:e2e:full  # also the tests over a CI test's time budget: the 120-item run tree on
                     # every runtime, a restart of the browser's engine
+pnpm test:examples  # fsm-process.core's example processes, each run to its end, on every runtime
 ```
 
 As for the explorer, fsm-viewer's workspace dependencies come from their `dist`
@@ -58,3 +61,9 @@ live again, to the end; a breakpoint, a watch and the console; Restart from here
 alternative run; a run cancelled and another terminated; a finished run read-only after a
 reload; the grouped run tree at scale (120 items, a page of 100 members, the next page, the
 grouped timeline); each panel in a tab of its own following the picked state.
+
+`test/examples.test.ts` (`pnpm test:examples`): fsm-process.core's example processes
+(statewalker-root#769) on every runtime, each opened as a definition, started with its parameters
+(the toolbar has an input per parameter of the definition's schema) and answered in the Requests
+panel from its scripted answers until the run ends (the explorer's `test/example-forms.ts`). CI runs
+them on Node and workerd; in the browser only explicitly, past CI's per-test budget.
