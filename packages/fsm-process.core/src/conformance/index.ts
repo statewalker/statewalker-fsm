@@ -102,6 +102,7 @@ export {
   type ScaleSize,
   scaleLibrary,
   scaleSize,
+  scaleSizeOf,
   wallWarnings,
 } from "./scale-scenarios.ts";
 export {
