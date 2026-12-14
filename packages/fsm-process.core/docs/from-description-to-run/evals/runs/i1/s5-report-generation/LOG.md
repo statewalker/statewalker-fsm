@@ -1,0 +1,52 @@
+# LOG — eval i1 s5-report-generation
+
+Start: 22:14:19
+Times marked `~` were entered by hand after the fact (estimated from the neighbouring `date` stamps and the run logs); unmarked times come from `date +%H:%M:%S`.
+
+- 22:14:19 — Start; ran `pnpm install` at repo root. Result: done in 3s (2 WARN: bin for fsm-process missing in apps/*, dist not built).
+- ~22:14:25 — Read SKILL.md and reference/{patterns,chart,code,testing}.md. `cat`. Result: 6-step method understood.
+- ~22:14:30 — Read source.md (s5-report-generation). `cat`. Result: 5 stages, 2 ends (approved, abandoned), loops: outline revise, section review (max 2 fix rounds), final changes → rewrite named sections.
+- 22:14:34 — Created work folder, logs/, processes/, paths/, .gitignore (`.home/`). `mkdir -p; echo`. Result: ok.
+- 22:15:43 — Step 1: wrote MAPPING.md (19 rows, ends approved/abandoned, 3 loops, 7 decisions). Read examples TeamPoll + Summarize to confirm spawn/scripted shapes. `cat`. Result: ok.
+- FRICTION: the skill's references give no complete worked example of a spawning parent + scripted child; I read `packages/fsm-process.core/examples/processes/{TeamPoll,Summarize}` (not pointed to by the skill) to see a working trigger/handler/scripted file. Also code.md says `scripted/<process>.ts` while the Summarize example uses `scripted/draft.ts`; I followed code.md.
+- FRICTION: chart.md says a `questions` schema holds only string/number/integer/boolean props, so 'up to eight questions' cannot be a list; I used question1..question8 fields.
+- FRICTION: the skill says nothing about how a person 'cancels'; patterns.md only says a declined form is a fact. I mapped cancel = declining the form (answers file `decline`).
+- ~22:17:05 — Step 2: wrote processes/{ReportGeneration,Section}/{process.json,process.fsm.json}. Result: written.
+- 22:17:16 — validate #1 (chart only). `$FSM validate <work>/processes` → logs/01-validate-chart.txt. Result: 13 errors, all P1 "no trigger" (expected), no warnings.
+- FRICTION: the engine's handling of stale outputs on a re-visited agent state (e.g. `verdict` left from the previous review) is not described in the skill or references. I made the triggers robust instead: each review records `reviewedRevision`, each frame `frameRound`, and triggers compare them with the current `revisions` / `round`.
+- 22:17:16 — Step 3: wrote goal tables under each composite in MAPPING.md. Result: every fact has a producer, every child serves a fact; no chart change.
+- ~22:18:30 — Step 4: wrote triggers/, handlers/main/, prompts/, scripted/ for ReportGeneration (8 triggers, 6 handlers, 2 prompts, 2 stand-ins) and Section (5 triggers, 1 handler, 3 prompts, 3 stand-ins).
+- 22:18:35 — validate #2. `$FSM validate <work>/processes` → logs/02-validate-code.txt. Result: `valid: ReportGeneration, Section` (first try).
+- FRICTION: the scripted stand-ins only get `prompt` and `files.write`; to drive different paths per section (accept at once / one round of fixes / exhausted after two) without any answers-file hook for agents, I made the scripted reviewer key off markers in the section heading ("[fix once]", "[stubborn]"), which come from the brief's questions in the answers file.
+- ~22:18:36 — Step 5: wrote 5 answers files in paths/ (approved, outline-returned-then-approved, abandoned-at-outline, changes-then-approved, abandoned-at-final).
+- 22:18:37 — run #1 approved. `(sleep 120; echo quit) | $FSM run ReportGeneration --library <work>/processes --answers <work>/paths/approved.json --home <work>/.home/approved` → logs/03-run-approved.txt. Result: `ended (failed)`.
+- 22:20:54 — inspect. `$FSM inspect <run> --home <work>/.home/approved --history` → logs/04-inspect-approved.txt. Result: child root.1 KeepSection handler failed: '"/section.md" is not a path inside the instance's files'.
+- FRICTION: code.md does not say that `ctx.files.read/write` take paths **without** a leading slash, while trigger keys use `file:/x.md` and the stand-in example writes `/draft.md`. Fixed the handlers to use relative paths (`section.md`, `body.md`…).
+- ~22:21:00 — run #2 approved (after path fix; validate #3 → logs/05-validate.txt: valid). → logs/06-run-approved.txt. Result: `ended (failed)`.
+- ~22:21:20 — inspect → logs/07-inspect-approved.txt. Result: root.3 ReviewSection: 'declared outputs did not change: verdict' (stubborn reviewer said "fix" twice).
+- FRICTION: neither the skill nor chart.md says that the engine fails a visit when a required declared output has the same value at the end as at entry (src/core/outputs.ts, instance.checkOutputs). Every loop re-visit where an output can legitimately stay equal (verdict "fix" twice, identical appendix, FinalApproval not reassigning round/redo/feedback on approve) fails the run. Fix: marked those outputs `"required": false` (12 outputs) and made both declines assign outlineReview/finalReview.
+- ~22:22:00 — validate #4 → logs/08-validate.txt: valid. run #3 approved → logs/09-run-approved.txt. Result: no `ended`: stopped waiting (quit after 20s).
+- ~22:22:30 — inspect → logs/10-inspect-approved.txt. Result: root waits in Sections although root.1-3 are completed: my trigger read `child:<spawn key>`, but child values are keyed by instance id (root.N).
+- FRICTION: patterns.md says "its trigger waits until `child:*` lists every item" and code.md's Join example counts children, but neither says that `child:` names are instance ids (root.1…), not the spawn keys, nor that a value carries no key. With a re-spawn round (rework of named sections) the trigger must pick this round's children; I used spawn order (the last `pending.length` entries of `d.list("child:")`).
+- FRICTION: code.md's Ctx types `shared.write(p, c)` with two arguments; the engine (src/core/context.ts SharedData) rejects a write over an existing file unless `{ version }` of the current file is passed. Found by reading the engine before the rework path hit it; KeepSection now reads then writes with the version.
+- 22:23:21 — validate #5 → logs/11-validate.txt: valid. run #4 approved → logs/12-run-approved.txt. Result: `ended (approved)`. inspect → logs/13-inspect-approved.txt: root + root.1..3 completed; root.1 accepted, root.2 needsFixes→revised→accepted, root.3 needsFixes×3→roundsExhausted, notes in appendix.
+- 22:23:21 — run outline-returned-then-approved. `(sleep 15; echo quit) | $FSM run ReportGeneration --library <work>/processes --answers <work>/paths/outline-returned-then-approved.json --home <work>/.home/outline-returned-then-approved` → logs/14-run-outline-returned-then-approved.txt. Result: `run b994b954-909e-4825-b330-60d75c5d0888: ended (approved)`.
+- 22:23:36 — run abandoned-at-outline. `(sleep 15; echo quit) | $FSM run ReportGeneration --library <work>/processes --answers <work>/paths/abandoned-at-outline.json --home <work>/.home/abandoned-at-outline` → logs/15-run-abandoned-at-outline.txt. Result: `run 900ae787-2c6c-4611-a54e-9b438c691278: ended (abandoned)`.
+- 22:23:51 — run changes-then-approved. `(sleep 15; echo quit) | $FSM run ReportGeneration --library <work>/processes --answers <work>/paths/changes-then-approved.json --home <work>/.home/changes-then-approved` → logs/16-run-changes-then-approved.txt. Result: `run ae1cc364-571b-45c8-bc6e-b8234580fa41: ended (approved)`.
+- 22:24:06 — run abandoned-at-final. `(sleep 15; echo quit) | $FSM run ReportGeneration --library <work>/processes --answers <work>/paths/abandoned-at-final.json --home <work>/.home/abandoned-at-final` → logs/17-run-abandoned-at-final.txt. Result: `run 491e4c81-61a3-41ef-ac47-59568fb4c778: ended (abandoned)`.
+- ~22:24:10 — inspect outline-returned → logs/18-inspect-outline-returned.txt: outlineProposed, outlineReturned, outlineProposed, outlineApproved; title "(revised)". inspect changes → logs/19-inspect-changes.txt: root.4 spawned only for section 2, changesRequested → sectionsWritten → assembled; but the report lacked the requester's comment.
+- ~22:24:20 — Diagnosis: root.4's start variables and DraftSection prompt hold `feedback` (engine ok); my scripted ReviewSection still asked a fix for "[fix once]" and the scripted ReviseSection rewrote the text without the comment. Fixed the stand-in (a reworked section is accepted at once) and added `feedback` as an input of ReviewSection.
+- 22:24:47 — validate #6 → logs/20-validate.txt: valid. run changes-then-approved → logs/21-run-changes-then-approved.txt. Result: `ended (approved)`, report shows "(Reworked: Give a week-by-week plan)", root.4 ran DraftSection + ReviewSection only.
+- 22:25:12 — final run approved. `(sleep 12; echo quit) | $FSM run ReportGeneration --library <work>/processes --answers <work>/paths/approved.json --home <work>/.home/approved` → logs/22-run-final-approved.txt. Result: `run f597603d-44db-4d1b-80d0-ece207beae2d: ended (approved)`.
+- 22:25:24 — final run outline-returned-then-approved. `(sleep 12; echo quit) | $FSM run ReportGeneration --library <work>/processes --answers <work>/paths/outline-returned-then-approved.json --home <work>/.home/outline-returned-then-approved` → logs/24-run-final-outline-returned-then-approved.txt. Result: `run bf2b3cce-4d5f-4698-bbbe-b741ab738eb9: ended (approved)`.
+- 22:25:37 — final run abandoned-at-outline. `(sleep 12; echo quit) | $FSM run ReportGeneration --library <work>/processes --answers <work>/paths/abandoned-at-outline.json --home <work>/.home/abandoned-at-outline` → logs/26-run-final-abandoned-at-outline.txt. Result: `run f0297915-0b31-4ca5-86f3-2f459390b340: ended (abandoned)`.
+- 22:25:49 — final run changes-then-approved. `(sleep 12; echo quit) | $FSM run ReportGeneration --library <work>/processes --answers <work>/paths/changes-then-approved.json --home <work>/.home/changes-then-approved` → logs/28-run-final-changes-then-approved.txt. Result: `run 50af35d2-5d01-461d-8593-b2058fecc210: ended (approved)`.
+- 22:26:02 — final run abandoned-at-final. `(sleep 12; echo quit) | $FSM run ReportGeneration --library <work>/processes --answers <work>/paths/abandoned-at-final.json --home <work>/.home/abandoned-at-final` → logs/30-run-final-abandoned-at-final.txt. Result: `run 116baf9e-619c-4ef1-9726-9b8ffefad4cb: ended (abandoned)`.
+- 22:26:30 — Inspected each final run (logs/23,25,27,29,31): all children completed where spawned (root.1–3; root.4 in the changes path).
+- 22:26:41 — Step 6: wrote RESULT.md (5 paths, expected = actual, attempts, 8 ambiguity decisions).
+
+## Totals
+
+- validate attempts: 6
+- run attempts: 14 (9 before the final rerun, 5 final)
+- wall time: 22:14:19 → 22:26:41 (12 min 22 s)
