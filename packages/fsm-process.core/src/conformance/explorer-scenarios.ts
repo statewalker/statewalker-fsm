@@ -81,6 +81,12 @@ export function greetingLibrary(): Record<string, string> {
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+/**
+ * Waits for a moment: a turn at first, then 5 ms. A wait counted in turns alone lasts what the
+ * runtime makes of them (about 50 ms in workerd for 2,000), shorter than the explorer's spacing
+ * of its refreshes (`refreshMs`, statewalker-fsm#250).
+ */
+const pause = (i: number) => (i < 20 ? tick() : new Promise((resolve) => setTimeout(resolve, 5)));
 
 type Session = {
   client: ClientStub;
@@ -119,7 +125,7 @@ async function open(host: ScenarioHost, explorer: Explorer, actor: Actor): Promi
       for (let i = 0; i < 2000; i++) {
         const model = client.model(surface) as Row;
         if (shown(surface) && ready(model)) return model;
-        await tick();
+        await pause(i);
       }
       throw new Error(`timed out waiting for ${what}: ${json(client.model(surface))}`);
     },
