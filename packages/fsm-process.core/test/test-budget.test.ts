@@ -18,10 +18,10 @@ function testCase(
   name: string,
   duration: number,
   state = "passed",
-  retried?: { first: number; then?: string },
+  retried?: { first: number; retryError?: string },
 ) {
   const errors = retried ? [overBudget(retried.first, 100) as Error] : [];
-  if (retried?.then) errors.push(new Error(retried.then));
+  if (retried?.retryError) errors.push(new Error(retried.retryError));
   const flaky = !!retried && state === "passed";
   return {
     type: "test",
@@ -123,7 +123,7 @@ describe("the test time budget", () => {
   it("says when a retry after an attempt over the limit failed on something else", () => {
     const out = run((r) =>
       r.onTestCaseResult(
-        testCase("reused", 300, "failed", { first: 150, then: 'run id "r1" is taken' }),
+        testCase("reused", 300, "failed", { first: 150, retryError: 'run id "r1" is taken' }),
       ),
     );
     expect(out.errors).toContain(

@@ -74,7 +74,7 @@ export class TestBudgetReporter implements Reporter {
     if (!diagnostic || (result.state !== "passed" && result.state !== "failed")) return;
     const found = { file: test.module.relativeModuleId, name: test.fullName, what: "test" };
     const overOnce = result.errors?.find((e) => e.message?.includes(overBudgetMessage));
-    const last = result.errors?.at(-1);
+    const last = result.errors?.[result.errors.length - 1];
     if (result.state === "failed") {
       // Over the limit, then its retry failed on something else: that retry did not start clean.
       if (overOnce && last && last !== overOnce && !last.message?.includes(overBudgetMessage)) {
