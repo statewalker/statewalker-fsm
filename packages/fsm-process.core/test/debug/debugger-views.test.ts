@@ -135,6 +135,8 @@ describe("debugger surfaces", () => {
     expect(c.model("toolbar").control?.status).toBe("paused");
     expect(c.model("held").held.map((h) => h.instance)).toEqual(["root"]);
     expect(c.model("history").entries.length).toBeGreaterThan(0);
+    // The timeline is read after the other panels (statewalker-fsm#246).
+    await until(() => c.model("timeline").timeline !== null, "the timeline");
     expect(c.model("timeline").timeline.visits.map((v) => v.state)).toContain("Prep");
     expect(c.model("tree").tree).toMatchObject({ instance: "root", process: "Steps" });
     expect(Object.keys(c.model("chart").charts)).toHaveLength(1);
@@ -256,6 +258,33 @@ describe("debugger surfaces", () => {
     expect(await c.act("held", "release", { instance: "root" })).toMatchObject({
       accepted: false,
     });
+    c.close();
+  });
+
+  it("show the history while the timeline is still read, then the timeline (statewalker-fsm#246)", async () => {
+    // The timeline folds the visits open at the window's start: on a first open of a run of
+    // 1,000,000 entries, 3.6 s that the history and the other panels waited for.
+    const { api } = await setup();
+    await api.start(alice, { process: "Steps", runId: "r1" });
+    await until(async () => (await api.run(alice, "r1")).status === "completed", "the end");
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const views = createDebuggerViews({
+      ...api,
+      timeline: async (...args: Parameters<typeof api.timeline>) => {
+        await gate;
+        return api.timeline(...args);
+      },
+    });
+    const c = await connect(views, { run: "r1" });
+    expect(c.model("history").entries.length).toBeGreaterThan(0);
+    expect(c.model("tree").tree).toMatchObject({ instance: "root" });
+    expect(c.model("timeline").timeline).toBeNull();
+    open();
+    await until(() => (c.model("timeline").timeline?.visits.length ?? 0) > 0, "the timeline");
+    expect(c.problems).toEqual([]);
     c.close();
   });
 
