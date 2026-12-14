@@ -68,7 +68,8 @@ commands:
 
 options:
   --home <dir>    the host's folder: runs, bundles and leases (default: ./.fsm-process)
-  --idle <ms>     start, answer: how long a run must stay quiet to count as waiting (500)
+  --idle <ms>     start, answer, run: how long a run must stay quiet to count as waiting (500;
+                  run: at most 200, once its stdin ended)
   --lease <ms>    build, start, answer, run: the ttl of the run leases this host takes, so how
                   long a run stays locked after the CLI is killed (30000)
   --agent <a>     start, answer, run: who plays agent states: claude, codex (their CLIs, by
@@ -266,7 +267,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
       }
       case "run": {
         const script = values.answers ? await readAnswerScript(io.cwd, values.answers) : undefined;
-        return await serve(newHost, args[0], { ...values, script }, io);
+        return await serve(newHost, args[0], { ...values, script, idle }, io);
       }
       default:
         throw new UsageError(`unknown command "${command}"`);
@@ -417,6 +418,8 @@ async function serve(
     stdio?: boolean;
     forms?: boolean;
     script?: AnswerScript;
+    /** `--idle`, in ms. */
+    idle: number;
   },
   io: CliIo,
 ): Promise<number> {
@@ -630,6 +633,8 @@ async function serve(
       lines.on("line", (line) => {
         pending = pending.then(() => handle(line));
       });
+      // How quiet a run must be, once stdin ended, to count as waiting (`--idle`, at most 200 ms).
+      const closeIdle = Math.min(values.idle, 200);
       lines.on("close", () => {
         pending
           .then(async () => {
@@ -639,7 +644,7 @@ async function serve(
             while (ahead.length && host.runs().some((run) => !hasEnded(run))) {
               await drive();
               if (!form) {
-                await Promise.all(host.runs().map((run) => run.settle({ idle: 200 })));
+                await Promise.all(host.runs().map((run) => run.settle({ idle: closeIdle })));
                 await drive();
                 if (!form) break;
               }
@@ -650,7 +655,7 @@ async function serve(
               say(`${n} line${n === 1 ? "" : "s"} no form took: ${ahead.splice(0).join(" | ")}\n`);
             }
           })
-          .then(() => Promise.all(host.runs().map((run) => run.settle({ idle: 200 }))))
+          .then(() => Promise.all(host.runs().map((run) => run.settle({ idle: closeIdle }))))
           .then(() => drive())
           .then(() => resolveQuit());
       });

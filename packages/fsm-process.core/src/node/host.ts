@@ -96,7 +96,8 @@ export type HostedRun = {
   readonly client: ClientStub;
   /**
    * Resolves `ended` once the run ended, or `waiting` once nothing happened in it for `idle` ms
-   * and a request is open (or for `10 × idle` ms without one: a timer, a long handler).
+   * and a request is open (or for `10 × idle` ms without one, while the run rests: a timer, a
+   * child; never while a job, such as an agent call, is at work).
    */
   settle(options?: { idle?: number }): Promise<"ended" | "waiting">;
   /** The run's open requests, the root's first. */
@@ -243,9 +244,13 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
         for (;;) {
           if (ended) return "ended";
           const quiet = Date.now() - (lastEvent.get(id) ?? 0);
-          // Quiet with a request open: it waits for an answer. Quiet much longer: for anything
-          // else (a timer, a long handler).
-          if (quiet >= idle && (openRequests().length > 0 || quiet >= idle * 10)) {
+          // Quiet with a request open: it waits for an answer. Quiet much longer, and resting: for
+          // anything else (a timer, a child). A job at work (an agent call, a long handler) is
+          // not a wait, however quiet it is (statewalker-fsm#301).
+          if (
+            quiet >= idle &&
+            (openRequests().length > 0 || (quiet >= idle * 10 && engine.rests(id)))
+          ) {
             return "waiting";
           }
           await tick();
