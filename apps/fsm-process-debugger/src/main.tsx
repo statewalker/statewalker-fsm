@@ -4,7 +4,6 @@
 // engine's debugger; the panels of the tabs layout each have their own connection to the one
 // Debug session, as panels in separate tabs or docks would.
 import {
-  ClientStub,
   connectDebugger,
   connectExplorer,
   type DebuggerTarget,
@@ -12,13 +11,14 @@ import {
   type DebuggerPanel as Panel,
   type RunListEntry,
 } from "@statewalker/fsm-process.core";
-import type { SurfaceMirror } from "@statewalker/fsm-process.view.react";
+import { ClientStub } from "@statewalker/fsm-process.core/views";
 import {
   DebuggerHostContext,
   DebuggerPanel,
   PANEL_TITLES,
   useDebuggerMirror,
 } from "@statewalker/fsm-process.view.react";
+import type { SurfaceMirror } from "@statewalker/fsm-process.view.react/views";
 import { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {

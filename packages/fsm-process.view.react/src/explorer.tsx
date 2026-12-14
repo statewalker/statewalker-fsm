@@ -1,8 +1,8 @@
 // The explorer: the library with its Start form, the runs, and one run, each a surface of the
 // engine's explorer connection rendered by the panels registered with the view renderer (src/view-renderer).
 
-import type { ClientStub } from "@statewalker/fsm-process.core";
 import { EXPLORER_SURFACES } from "@statewalker/fsm-process.core";
+import type { ClientStub } from "@statewalker/fsm-process.core/views";
 import { type ExplorerHost, ExplorerHostContext } from "./host.ts";
 import { explorerComponents } from "./panels.tsx";
 import {

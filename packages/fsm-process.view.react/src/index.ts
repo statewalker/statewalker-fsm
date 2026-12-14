@@ -35,17 +35,3 @@ export {
   RunView,
 } from "./panels.tsx";
 export { StateChart, type StateChartProps } from "./state-chart.tsx";
-// The React renderer of view-object surfaces (src/view-renderer, the local copy of
-// statewalker-shared's shared-views-react, statewalker/statewalker-fsm#200).
-export {
-  bindable,
-  type ComponentProps,
-  ComponentRegistry,
-  type ComponentSchema,
-  createRegistry,
-  type FileFunctions,
-  SurfaceMirror,
-  useSurfaceMirror,
-  ViewsSurface,
-  ViewsSurfaces,
-} from "./view-renderer/index.ts";

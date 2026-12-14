@@ -3,13 +3,13 @@
 // the view renderer; and DebuggerPanel, one panel placed anywhere (alone in a tab or a dock, or
 // beside the others in the app's layout).
 
-import type { ClientStub } from "@statewalker/fsm-process.core";
 import {
   CONTEXT_FIELD,
   DEBUGGER_FIELDS,
   DEBUGGER_PANELS,
   type DebuggerPanel as Panel,
 } from "@statewalker/fsm-process.core";
+import type { ClientStub } from "@statewalker/fsm-process.core/views";
 import { useState } from "react";
 import {
   bindable,

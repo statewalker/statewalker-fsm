@@ -16,6 +16,7 @@ restore at any stamp and resume, sub-processes and shared data, asking people (`
 |---|---|---|
 | `@statewalker/fsm-process.core` | the portable engine, its portable adapters and the browser's (OPFS run store, Web Locks run lock, MessagePort views) | every runtime, no `node:` imports |
 | `@statewalker/fsm-process.core/node` | `nodeBundler()` (native esbuild), `readLibrary(dir)`, `nodeRunStore(dir)` (Node FilesApi with `append`), `leaseRunLock(store)` (the clock is the main entry's `systemClock()`), `createNodeHost`, the CLI agent adapter (`cliAdapter`), the stdio and WebSocket connectors, the `fsm-process` CLI (`runCli`, bin `fsm-process`) | Node |
+| `@statewalker/fsm-process.core/views` | the view objects (`src/view-objects`): `ViewObject`, `defineViewType`, `ViewHub`, `serve`, `ClientStub`, `Port`, the A2UI profile's builders (`ui`, `bind`), outcome and action types and constants | every runtime, no `node:` imports |
 | `@statewalker/fsm-process.core/conformance` | `scenarios` (engine scenarios) and one port suite per port | every runtime; no test framework |
 
 A host runs the conformance suite with its own runner, passing its ports:
@@ -913,7 +914,8 @@ serveViews(self, views, me, { files: { openFile: history.openFile, uploadFile: e
 const run = await api.start(me, { process: "Expense" }); // takes the run's Web Lock
 
 // the page
-import { ClientStub, connectViews } from "@statewalker/fsm-process.core";
+import { connectViews } from "@statewalker/fsm-process.core";
+import { ClientStub } from "@statewalker/fsm-process.core/views";
 const worker = new Worker(new URL("./engine.worker.ts", import.meta.url), { type: "module" });
 const client = new ClientStub("page").connect(connectViews(worker, runId));
 ```
@@ -1294,9 +1296,11 @@ profile they are served through (`a2ui/`, its frames in `a2ui/profile.ts`), and 
 client over a port (`serve`, `ClientStub`, a frame's text in `wire/port.ts`). `BaseClass` and
 `Notifier` come with it (`base/`, from shared-baseclass). Left out, as nothing here used them: the
 continuous bindings (`bindSurfaceValue`, `ContinuousBinding`) and the hub's snapshots
-(`ViewHub.serialize` / `restore`). The main entry re-exports what renderers and apps use; the
-engine's modules import it through `view-objects/index.ts`. Changes are made here; statewalker-shared
-keeps its own copy.
+(`ViewHub.serialize` / `restore`). It is the `./views` entry, and only that entry: the main entry
+does not re-export it, and the engine's modules import it through `view-objects/index.ts`, so the
+folder can move to a package of its own (or back to statewalker-shared) by changing only the
+imports of that subpath (the human's decision on statewalker/statewalker-fsm#200). Changes are made
+here; statewalker-shared keeps its own copy.
 
 ## Sources in tests
 

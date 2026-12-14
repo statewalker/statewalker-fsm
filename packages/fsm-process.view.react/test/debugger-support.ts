@@ -3,7 +3,6 @@
 import {
   type Actor,
   buildLibrary,
-  ClientStub,
   createDebuggerViews,
   createEngine,
   createEngineApi,
@@ -17,6 +16,7 @@ import {
   webrunVcs,
 } from "@statewalker/fsm-process.core";
 import { nodeBundler } from "@statewalker/fsm-process.core/node";
+import { ClientStub } from "@statewalker/fsm-process.core/views";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 
 export const me: Actor = { kind: "person", id: "me" };

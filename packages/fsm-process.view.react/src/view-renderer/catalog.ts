@@ -4,7 +4,7 @@
 
 import { Catalog, type ComponentApi, type FunctionImplementation } from "@a2ui/web_core";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
-import { VIEWS_CATALOG_ID } from "@statewalker/fsm-process.core";
+import { VIEWS_CATALOG_ID } from "@statewalker/fsm-process.core/views";
 
 /** The basic-catalog components the renderer draws itself. */
 export const BASIC_COMPONENT_TYPES = [

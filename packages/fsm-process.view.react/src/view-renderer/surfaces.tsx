@@ -1,7 +1,7 @@
 // The React entry points: every surface a client stub shows, or one of them.
 
 import { NodeResolver, type SurfaceModel } from "@a2ui/web_core";
-import type { ClientStub } from "@statewalker/fsm-process.core";
+import type { ClientStub } from "@statewalker/fsm-process.core/views";
 import { useEffect, useState } from "react";
 import { createRegistry } from "./components.tsx";
 import type { FileFunctions } from "./files.ts";

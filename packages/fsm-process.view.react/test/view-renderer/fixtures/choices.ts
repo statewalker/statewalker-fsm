@@ -1,7 +1,7 @@
 // Test fixture: a survey with a ChoicePicker (one colour among options, a list of one string as
 // A2UI 1.0 holds it) and a CheckBox. `locked` makes both read-only for every subscriber.
 
-import { defineViewType, ui, ViewHub, ViewObject } from "@statewalker/fsm-process.core";
+import { defineViewType, ui, ViewHub, ViewObject } from "@statewalker/fsm-process.core/views";
 
 export class Survey extends ViewObject {
   override type = "Survey";

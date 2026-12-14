@@ -1,7 +1,7 @@
 // Test fixture: an object rendered with an app's own component (`Gauge`, bound to the `level`
 // field) and a component type no renderer knows (`Mystery`).
 
-import { bind, defineViewType, ui, ViewHub, ViewObject } from "@statewalker/fsm-process.core";
+import { bind, defineViewType, ui, ViewHub, ViewObject } from "@statewalker/fsm-process.core/views";
 
 export class Gauge extends ViewObject {
   override type = "Gauge";

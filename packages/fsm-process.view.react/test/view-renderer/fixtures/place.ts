@@ -2,7 +2,7 @@
 // (read-only for every subscriber), and Submit (checked against every field's schema) replaces the
 // form by a note.
 
-import { bind, defineViewType, ui, ViewHub, ViewObject } from "@statewalker/fsm-process.core";
+import { bind, defineViewType, ui, ViewHub, ViewObject } from "@statewalker/fsm-process.core/views";
 
 export class Place extends ViewObject {
   override type = "Place";

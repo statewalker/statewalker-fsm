@@ -6,7 +6,6 @@ import {
   EXPLORER_ACTIONS as A,
   type CancelInput,
   type ChooseInput,
-  ClientStub,
   EXPLORER_COMPONENTS,
   EXPLORER_FIELDS,
   type ExplorerModels,
@@ -14,6 +13,7 @@ import {
   type ProcessState,
   type ProjectedSurface,
 } from "@statewalker/fsm-process.core";
+import { ClientStub } from "@statewalker/fsm-process.core/views";
 import { useContext, useEffect, useState } from "react";
 import { ExplorerHostContext } from "./host.ts";
 import { StateChart } from "./state-chart.tsx";

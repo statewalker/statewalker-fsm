@@ -1,6 +1,7 @@
 // The explorer's page: the engine runs in a Worker; the page shows its explorer surfaces and
 // reaches each run's views over MessagePorts.
-import { ClientStub, connectExplorer, connectViews } from "@statewalker/fsm-process.core";
+import { connectExplorer, connectViews } from "@statewalker/fsm-process.core";
+import { ClientStub } from "@statewalker/fsm-process.core/views";
 import { Explorer, type ExplorerHost, transferFiles } from "@statewalker/fsm-process.view.react";
 import { createRoot } from "react-dom/client";
 

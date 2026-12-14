@@ -4,7 +4,7 @@
 // component renders a visible fallback.
 
 import type { Catalog, ComponentApi, ComponentNode, FunctionImplementation } from "@a2ui/web_core";
-import type { ClientStub, WriteOutcome } from "@statewalker/fsm-process.core";
+import type { ClientStub, WriteOutcome } from "@statewalker/fsm-process.core/views";
 import type { ComponentType } from "react";
 import { BASIC_COMPONENT_TYPES, type ComponentSchema, viewsCatalog } from "./catalog.ts";
 

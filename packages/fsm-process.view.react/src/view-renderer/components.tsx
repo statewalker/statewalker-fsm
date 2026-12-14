@@ -6,7 +6,7 @@ import {
   type ActionStatus,
   actionStatusPath,
   type JsonObject,
-} from "@statewalker/fsm-process.core";
+} from "@statewalker/fsm-process.core/views";
 import { createElement, Fragment, type ReactNode, useContext, useId } from "react";
 import { A2uiNode, childNodes, SurfaceCtx, useClientChanges, useOutcomes } from "./node.tsx";
 import { type ComponentMap, type ComponentProps, ComponentRegistry } from "./registry.ts";

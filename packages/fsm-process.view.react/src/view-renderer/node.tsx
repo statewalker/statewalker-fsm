@@ -12,7 +12,7 @@ import {
   type Signal,
   type WritableBinding,
 } from "@a2ui/web_core";
-import { type ClientStub, PROFILE_KEY } from "@statewalker/fsm-process.core";
+import { type ClientStub, PROFILE_KEY } from "@statewalker/fsm-process.core/views";
 import {
   createContext,
   type ReactNode,

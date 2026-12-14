@@ -29,7 +29,7 @@ contract (`EXPLORER_SURFACES`, `EXPLORER_COMPONENTS`, `EXPLORER_ACTIONS`, `Explo
 ## Usage
 
 ```tsx
-import { ClientStub } from "@statewalker/fsm-process.core";
+import { ClientStub } from "@statewalker/fsm-process.core/views";
 import { Explorer, transferFiles, type ExplorerHost } from "@statewalker/fsm-process.view.react";
 
 const client = new ClientStub("page").connect(connectExplorer(worker)); // serveExplorer in the Worker
@@ -61,8 +61,11 @@ an approval, an upload, a file preview, an action, and the graph view.
 surfaces on `@a2ui/web_core`, as plain elements with `sw-*` classes; `SurfaceMirror` keeps a
 client's surfaces with their file transfers and previews; `ComponentRegistry` / `createRegistry`
 and `bindable` add components. It renders the view objects of fsm-process.core
-(`src/view-objects`), whose names it imports from that package's main entry. Changes are made
-here; statewalker-shared keeps its own copy.
+(`@statewalker/fsm-process.core/views`). It is this package's `./views` entry
+(`@statewalker/fsm-process.view.react/views`), and only that entry: the main entry does not
+re-export it, so the folder can move to a package of its own by changing only the imports of that
+subpath (statewalker/statewalker-fsm#200). Changes are made here; statewalker-shared keeps its own
+copy.
 
 `@statewalker/fsm-process.core` is read, like the other workspace packages, through the `source`
 export condition by the tests (`vitest.workspace-sources.ts` at the repository root) and the type

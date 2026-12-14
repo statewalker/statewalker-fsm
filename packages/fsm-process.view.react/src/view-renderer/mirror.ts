@@ -26,7 +26,7 @@ import {
   type RunOutcome,
   type WriteOutcome,
   type WriteRefusal,
-} from "@statewalker/fsm-process.core";
+} from "@statewalker/fsm-process.core/views";
 import {
   browserPickFiles,
   type FileFunctions,

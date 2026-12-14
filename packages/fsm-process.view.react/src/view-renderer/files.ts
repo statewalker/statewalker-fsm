@@ -5,7 +5,7 @@
 // pick passes before anything is uploaded.
 
 import { Catalog, type DataContext, type FunctionImplementation } from "@a2ui/web_core";
-import type { JsonObject } from "@statewalker/fsm-process.core";
+import type { JsonObject } from "@statewalker/fsm-process.core/views";
 
 /** A file the host opened: its name, MIME type and bytes. */
 export interface OpenedFile {
