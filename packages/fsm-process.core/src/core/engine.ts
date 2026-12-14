@@ -3,6 +3,7 @@
 import { checkSchema, continuationId, continuesOn, type DataKey } from "../definitions/index.ts";
 import type { AgentBinding, AgentStates } from "./agent-states.ts";
 import { EventBus } from "./bus.ts";
+import { ChildrenSummaries, type ChildStatus } from "./children-summary.ts";
 import type { AnswerWrite, ChildEnd, SharedData, StateDataRecord } from "./context.ts";
 import { Earliest } from "./earliest.ts";
 import type { EngineEvents } from "./events.ts";
@@ -43,7 +44,6 @@ import {
   missingPorts,
   type Ports,
 } from "./ports.ts";
-import { type ChildStatus, ChildrenSummaries } from "./children-summary.ts";
 import { SPAWN_JOB, type SpawnInput, spawnExecutor } from "./spawn-jobs.ts";
 import type { Timer } from "./timers.ts";
 import { TouchedCount } from "./touched-count.ts";

@@ -7,7 +7,13 @@
 // starts afresh, and a child of an earlier visit (cancelled with it, ending late) no longer counts.
 
 /** A child's status as the summary counts it: waiting its turn, running, or how it ended. */
-export type ChildStatus = "waiting" | "running" | "completed" | "failed" | "cancelled" | "terminated";
+export type ChildStatus =
+  | "waiting"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "terminated";
 
 /** The children of a state's latest visit, by status; `total` is all of them. */
 export type ChildrenSummary = Readonly<{ total: number } & Record<ChildStatus, number>>;

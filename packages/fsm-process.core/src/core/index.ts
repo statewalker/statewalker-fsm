@@ -46,6 +46,11 @@ export { blockProblem, mediaTypeOf } from "./blocks.ts";
 export * from "./budget-records.ts";
 export * from "./budgets.ts";
 export * from "./bus.ts";
+export {
+  type ChildrenSummary,
+  type ChildStatus,
+  emptySummary,
+} from "./children-summary.ts";
 export type * from "./context.ts";
 export {
   CONTEXT_DATA,

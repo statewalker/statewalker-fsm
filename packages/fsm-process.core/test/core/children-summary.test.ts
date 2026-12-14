@@ -3,8 +3,8 @@
 // value however many children there are.
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
-import { countingLoader, newScaleWork } from "../../src/conformance/index.ts";
 import { setup, user } from "../../src/conformance/engine-scenarios.ts";
+import { countingLoader, newScaleWork } from "../../src/conformance/index.ts";
 import { fanLibrary } from "../../src/conformance/spawn-scenarios.ts";
 import { ChildrenSummaries, emptySummary } from "../../src/core/children-summary.ts";
 import { filesRunStore, importLoader } from "../../src/core/index.ts";
@@ -90,7 +90,11 @@ const summaryJoin = {
 describe("children:<state> in the engine", () => {
   it("is the summary of the visit's children: a join on it fires once every child completed", async () => {
     (globalThis as { __seen?: unknown[] }).__seen = [];
-    const s = await setup(host, { ...fanLibrary(), ...summaryJoin }, { limits: { concurrency: 2 } });
+    const s = await setup(
+      host,
+      { ...fanLibrary(), ...summaryJoin },
+      { limits: { concurrency: 2 } },
+    );
     const run = await s.engine.start({
       process: s.hashes.get("Fan") as string,
       actor: user,
@@ -118,9 +122,17 @@ describe("children:<state> in the engine", () => {
   it("is read in constant input per evaluation, however many children (a CI-sized count)", async () => {
     const inputsPerEvaluation = async (n: number) => {
       const work = newScaleWork();
-      const s = await setup(host, { ...fanLibrary(), ...summaryJoin }, {
-        loader: (bundles) => countingLoader(importLoader(async (hash) => bundles.get(hash)), work),
-      });
+      const s = await setup(
+        host,
+        { ...fanLibrary(), ...summaryJoin },
+        {
+          loader: (bundles) =>
+            countingLoader(
+              importLoader(async (hash) => bundles.get(hash)),
+              work,
+            ),
+        },
+      );
       const run = await s.engine.start({
         process: s.hashes.get("Fan") as string,
         actor: user,
@@ -134,6 +146,8 @@ describe("children:<state> in the engine", () => {
     const big = await inputsPerEvaluation(80);
     // Spread's evaluations get two values (the summary and the items); the children's get one.
     expect(big.inputs / big.evaluations).toBeLessThanOrEqual(2);
-    expect(big.inputs / big.evaluations).toBeLessThanOrEqual(small.inputs / small.evaluations + 0.5);
+    expect(big.inputs / big.evaluations).toBeLessThanOrEqual(
+      small.inputs / small.evaluations + 0.5,
+    );
   });
 });

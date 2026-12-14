@@ -398,7 +398,11 @@ export const Inbox = watchFolder("/inbox", { added: "received" });
 - The view reads only what `watch` declares (a read outside it throws, and the visit fails its
   `error` check): `var:<name>[.<path>]`, `file:/<path>` (text), `shared:/<path>` (content),
   `form:<id>` (the visit's request envelope, or `{ actions }` of a view), `child:<instance>`
-  (`{ instance, process, status, event? }`), the folder patterns `file:/<folder>/*` and
+  (`{ instance, process, status, event? }`), `children:<state>` (the children of the instance's
+  latest visit of `<state>` counted by status: `{ total, waiting, running, completed, failed,
+  cancelled, terminated }`, kept by the engine as they change; a join reads it in constant time,
+  however many children: `d.get("children:Spread").completed === d.get("var:width")`; the shape
+  is `core/children-summary.ts`'s), the folder patterns `file:/<folder>/*` and
   `shared:/<folder>/*` (`d.list(folder)`: names only), the kind patterns `var:*`, `form:*`,
   `child:*` (keys with values), and `clock` (`d.now()`, `d.reached(t)`). `state:enteredAt`,
   `state:visit` and `state:key` are always readable. Keys and their matching rule are
@@ -535,7 +539,8 @@ declares in `spawns`, once per key and request however often the handler runs, a
 job (pending until the child ends, then done with `{ instance, process, status, event }`). The
 child's id is recorded in the job before the child is created, so a crash between the two creates
 that child on resume, never a second one (its recovery is `probe`). A trigger observes the job as
-`job:<key>`, or the children as `child:*`. A run loads its pinned closure at start (and at resume),
+`job:<key>`, the children as `child:*`, or their counts by status as `children:<state>` (the join
+to prefer: it reads one value per evaluation, where `child:*` hands every child). A run loads its pinned closure at start (and at resume),
 walking `spawns` from the root's hash, and loads no other bundle. Parameters are checked against
 the child's manifest; they and the item become the child's initial variables (`ctx.item` too).
 Child instance paths are the parent's, a dot and a number: `root.1`, `root.1.2`. Limits:
