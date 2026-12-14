@@ -1,0 +1,11 @@
+The issue tracker is the folder named by `tracker` (`config.json`; `issues/<number>.json` with `kind` issue or pr, `title`, `author`, `created`, `state`, `labels`, `body`, `comments`, and `diff` for a PR). The codebase is the folder named by `repo` (`GLOSSARY.md`, `docs/adr/`, `.out-of-scope/*.md`, `src/`). Do not change either folder.
+
+1. Resolve `target` to its issue or PR. If no item has that number, fail: say so and stop.
+2. Read it all. Map its labels to canonical roles through `labels` (role → label string).
+3. Parse prior triage notes (comments holding `## Triage Notes`): which questions they asked, and whether the reporter (the author) answered after them. Do not plan to re-ask answered questions.
+4. Explore the codebase with the glossary's domain terms, respecting ADRs in the area. Redundancy: search `src/` for an existing implementation of the requested behaviour by domain concept, not only the request's words; report where you looked. Prior rejection: read `.out-of-scope/*.md` and name any entry that resembles this request.
+5. Recommend a category (`bug` or `enhancement`) and a state: `wontfix` with `wontfixReason` `alreadyImplemented` when it exists in the code, `rejected` when it resembles a rejected request; `needs-triage` when the reporter answered prior notes; `needs-info` when the report lacks what is needed to act; `ready-for-human` when it needs a human (an external PR to merge, a judgment call); else `ready-for-agent`. `grill` is true when the request leaves open decisions. `unusual` names a transition that looks unusual (an unlabeled item normally goes to needs-triage first).
+
+Write `context.md`: the item (title, kind, author, external or not for a PR, dates, labels), its body, a `## Codebase` section (where the redundancy search looked and what it found, the resembling `.out-of-scope/` entry or none, the prior notes and answers), and a `## Recommendation` section with the reasoning.
+
+Return `findings` as one JSON object: `{ "number", "kind", "title", "author", "body", "roles": { "category", "states": [<every state role it carries>] }, "alreadyImplemented": { "found", "where": [] }, "priorRejection"?, "priorNotes", "reporterAnswered", "recommendation": { "category", "state", "wontfixReason": "none"|"alreadyImplemented"|"rejected", "grill", "reasoning", "unusual"? } }`.
