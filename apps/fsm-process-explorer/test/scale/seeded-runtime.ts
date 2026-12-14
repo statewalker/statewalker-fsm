@@ -80,8 +80,10 @@ export async function startSeededRuntime(
 ): Promise<Runtime> {
   if (name === "node") {
     return startRuntime(name, app, {
-      // The system's cp: Node's fs.cp took 7 min for the 10,000 runs' files, cp -R seconds.
-      home: (home) => run("cp", ["-R", `${seed.dir}/.`, home]),
+      // The system's cp: Node's fs.cp took 7 min for the 10,000 runs' files, cp -R about 2.
+      home: async (home) => {
+        await run("cp", ["-R", `${seed.dir}/.`, home]);
+      },
     });
   }
   if (name === "workerd") {
