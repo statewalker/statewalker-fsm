@@ -141,7 +141,8 @@ describe("conformance suite on the Node adapters, run repositories checked by na
         }
         const checked = repositories.length;
         await Promise.all(
-          repositories.map(async ({ run, dir }) => {
+          repositories.map(async ({ run, dir: runDir }) => {
+            let dir = runDir;
             const [fsck, log] = await Promise.all([
               git(dir, "fsck", "--strict"),
               git(dir, "log", "--format=%s", "HEAD"),
@@ -150,8 +151,25 @@ describe("conformance suite on the Node adapters, run repositories checked by na
             expect(fsck.status, `${run}: git fsck`).toBe(0);
             // The git log is the run's commits, newest first; each names the last history entry it
             // covers, and the newest covers the whole history.
+            // PROTOTYPE (statewalker-root#780): a git-only store has no working folder; its run is
+            // HEAD's tree, extracted to read as one.
+            if (process.env.FSM_GIT_ONLY) {
+              // Nothing but the repository is on disk.
+              expect(await readdir(runDir), `${run}: only .git on disk`).toEqual([".git"]);
+              const head = await mkdtemp(join(tmpdir(), "fsm-head-"));
+              roots.push(head);
+              await new Promise<void>((resolve, reject) =>
+                execFile(
+                  "sh",
+                  ["-c", `git -C "${dir}" archive HEAD | tar -x -C "${head}"`],
+                  (error) => (error ? reject(error) : resolve()),
+                ),
+              );
+              dir = head;
+            }
             const subjects = log.stdout.trim().split("\n");
             const commitStamps = subjects.map((s) => s.split(" ")[0]);
+            if (process.env.FSM_DEBUG_LOG) console.log(run, subjects);
             const entries = await historyEntries(dir);
             const stamps = entries.map((e) => e.stamp);
             for (const stamp of commitStamps) expect(stamps, `${run}: ${stamp}`).toContain(stamp);

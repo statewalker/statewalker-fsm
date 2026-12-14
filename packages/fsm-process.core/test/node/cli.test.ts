@@ -47,6 +47,7 @@ function terminal(input: PassThrough, out: string[]) {
     }
     expect(out.join("").slice(seen)).toMatch(after);
     seen = out.join("").length;
+    if (process.env.DEBUG_CLI) console.log("SENT", line, "\nOUT>>", out.join(""));
     input.write(`${line}\n`);
   };
 }
@@ -150,6 +151,7 @@ describe("fsm-process CLI", { timeout: 20_000 }, () => {
     await type(/held: 1/, "step");
     await type(/paused \(step\)/, "continue");
     await type(/Run control: running/, 'answer ok {"decision":"approve"}');
+    if (process.env.DEBUG_CLI) setTimeout(() => console.log("LATE OUT>>", out.join("")), 8000);
     const result = await done;
     expect(result.err).toBe("");
     expect(result.code).toBe(0);

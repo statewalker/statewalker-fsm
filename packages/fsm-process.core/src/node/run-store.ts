@@ -27,13 +27,72 @@ import {
 } from "@statewalker/webrun-files";
 import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import type { RunStore } from "../core/index.ts";
+import { type DiskWork, gitOnlyRunStore } from "./git-only-store.ts";
+
+/** PROTOTYPE (statewalker-root#780): what reached the disk, across this process's run stores. */
+export const diskWork: DiskWork & { appends: number; bytesAppended: number } = {
+  writes: 0,
+  bytesWritten: 0,
+  reads: 0,
+  lists: 0,
+  appends: 0,
+  bytesAppended: 0,
+};
+
+/**
+ * The Node run store; with FSM_GIT_ONLY=close|append in the environment, the git-only prototype
+ * over it (node/git-only-store.ts): `close` closes a log chunk at every commit, `append` keeps it
+ * open (its blob rewritten at each commit).
+ */
+export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: string } {
+  const disk = diskRunStore(rootDir);
+  const mode = process.env.FSM_GIT_ONLY;
+  if (mode === "close" || mode === "append") {
+    return {
+      ...gitOnlyRunStore(disk, { closeChunks: mode === "close", diskWork }),
+      rootDir: disk.rootDir,
+    };
+  }
+  // Counted as the git-only store counts its disk work.
+  const files = new Proxy(disk.files, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target);
+      if (prop === "write") {
+        return async (path: string, content: Iterable<Uint8Array> | AsyncIterable<Uint8Array>) => {
+          const parts: Uint8Array[] = [];
+          for await (const part of content) parts.push(part);
+          diskWork.writes++;
+          for (const part of parts) diskWork.bytesWritten += part.length;
+          return (value as (p: string, c: Uint8Array[]) => Promise<void>)(path, parts);
+        };
+      }
+      if (prop === "createExclusive" || prop === "move" || prop === "copy") {
+        return (...args: unknown[]) => {
+          diskWork.writes++;
+          if (args[1] instanceof Uint8Array) diskWork.bytesWritten += args[1].length;
+          return (value as (...a: unknown[]) => unknown)(...args);
+        };
+      }
+      return value;
+    },
+  });
+  return {
+    ...disk,
+    files,
+    async append(path, bytes) {
+      diskWork.appends++;
+      diskWork.bytesAppended += bytes.length;
+      return disk.append?.(path, bytes);
+    },
+  };
+}
 
 /**
  * The run store of a Node host: run repositories in the folder `rootDir`, through the Node
  * FilesApi, with `append` on files kept open for appending (log chunks grow without being
  * rewritten, one call per entry).
  */
-export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: string } {
+function diskRunStore(rootDir: string): RunStore & { readonly rootDir: string } {
   const root = resolve(rootDir);
   const base = new NodeFilesApi({ rootDir: root });
   const onDisk = (path: string) => {

@@ -351,6 +351,17 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
   const runStore: RunStore = { ...store, files: index.files };
   const log = new HistoryLog(runStore, options);
   const logTimeout = options.logTimeout ?? DEFAULT_LOG_TIMEOUT;
+  // PROTOTYPE (statewalker-root#780): a git-only store (node/git-only-store.ts) has no working
+  // folder: every checkpoint is a run commit, which takes the store's overlay whole.
+  const gitOnly = (
+    store as {
+      gitOnly?: {
+        closeChunks: boolean;
+        begin(run: string): { paths: string[]; token: unknown };
+        committed(run: string, token: unknown): void;
+      };
+    }
+  ).gitOnly;
   const recordings = new Map<string, Recording>();
   let attached: Engine | undefined;
   /** The history's handlers at work, by run. */
@@ -518,16 +529,22 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     };
 
     /** A run commit: a checkpoint of the instances changed since the last commit, then git. */
-    const commit = (run: string, summary: string) => {
+    const commit = (run: string, summary: string, unlessClean = false) => {
       const state = recording(run);
       const next = state.queue.then(async () => {
         if (!options.vcs || !state.record) return;
+        // A git-only checkpoint with nothing new since the last commit commits nothing.
+        if (unlessClean && !state.changed.size && !state.dirty.size && state.commitId) return;
         state.repo ??= await openRepo(run);
         const stamp = state.lastStamp;
         await save(run, state, state.changed);
-        const paths = [...state.dirty];
+        const overlay = gitOnly?.begin(run);
+        if (process.env.DEBUG_COMMITS) process.stderr.write(`COMMIT ${run} ${summary}\n`);
+        const paths = [...new Set([...state.dirty, ...(overlay?.paths ?? [])])];
         state.dirty.clear();
-        for (const instance of state.changed) state.writers.get(instance)?.closeChunk();
+        if (gitOnly?.closeChunks ?? true) {
+          for (const instance of state.changed) state.writers.get(instance)?.closeChunk();
+        }
         state.changed.clear();
         state.lastCommit = clock.now();
         const id = await state.repo.commit({
@@ -535,6 +552,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           message: commitMessage(stamp, summary),
           time: clock.now(),
         });
+        if (overlay) gitOnly?.committed(run, overlay.token);
         state.commitId = id;
         state.waiting = waitsNow(run);
         await writeIndexEntry(runStore.files, indexEntryOf(state.record, id));
@@ -546,6 +564,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
 
     /** A working checkpoint of the instances changed since the last one, uncommitted. */
     const checkpoint = (run: string) => {
+      if (gitOnly) return commit(run, "checkpoint", true);
       const state = recording(run);
       const next = state.queue.then(async () => {
         if (!options.vcs || !state.record) return;
@@ -715,6 +734,12 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         await commit(run, `shown ${data.state}/${data.key}`);
         return;
       }
+      // PROTOTYPE: a git-only store keeps nothing uncommitted across a process's end: an ask (or
+      // its answer) is a commit, or a run waiting on it would lose it.
+      if (gitOnly && !process.env.FSM_NO_ASK_COMMIT) {
+        await commit(run, `${change} ${data.state}/${data.key}`, true);
+        return;
+      }
       // The run may start or stop waiting for someone: the run index follows (asks no longer
       // commit; the log holds the request until the next checkpoint).
       if (waitsNow(run) !== rec.waiting) await reindex(run);
@@ -737,7 +762,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       await record(run, { type: "step", ...rest });
       // Every leaf entry is a checkpoint; a run commit once the log timeout passed. Awaited: the
       // visits it entered start only once it is written.
-      if (clock.now() - recording(run).lastCommit >= logTimeout) {
+      if (gitOnly || clock.now() - recording(run).lastCommit >= logTimeout) {
         await commit(run, rest.step === 0 ? "entered" : `step ${rest.step}: ${rest.event}`);
       } else {
         await checkpoint(run);
