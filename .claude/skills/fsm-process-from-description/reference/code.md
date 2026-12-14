@@ -10,7 +10,8 @@ type Ctx = {
   previousReason?: string;
   files: { read(p: string): Promise<string | undefined>; write(p: string, c: string): Promise<void>; exists(p: string): Promise<boolean> };
   shared: { read(p: string): Promise<Shared | undefined>; write(p: string, c: string, o?: { version?: string }): Promise<string> };
-  form(id: string, overrides?: { message?: string; display?: { kind: "file"; path: string; label?: string } }): unknown;
+  form(id: string, overrides?: { message?: string; default?: Record<string, unknown>; display?: { kind: "file"; path: string; label?: string } }): unknown;
+  show(key: string, content: string): void;   // shown while the visit lasts
   spawn(key: string, r: { process: string; parameters?: Record<string, unknown> }): unknown;
 };
 ```
@@ -67,10 +68,13 @@ export const Page = observe({ watch: ["clock", "state:enteredAt", "var:ackWindow
 - A trigger reads only its `watch` keys (`form:<id>`, `var:<name>`, `file:/<path>`, `file:/<folder>/*`, `shared:/<path>`, `job:*`, `job:<key>`, `child:*`, `clock`, `state:visit`, `state:enteredAt`) and returns an event name, `{ event, assign, facts }`, or `undefined` while the fact does not hold. Return at most one event per evaluation.
 - `d.get` gives the value itself: a form's request, a variable, a file's text, a job.
 - A form answer is `status: "answered"` (its `answer.action` is `accept`) or `status: "declined"` (`answer.reason`).
-- Every string literal a trigger returns is read as an event (P2): keep other strings in constants.
+- Every string literal a trigger returns is read as an event (P2): keep other strings in constants. A trigger that returns an engine event (`failed`) declares it in its leaf's `events`.
+- A trigger or handler file exports only states (P3, P8). Keep event names in the exported triggers themselves: a helper's strings are checked as the export above it, or not at all.
 - Variables assigned with the event are written in the same step, and count for rule 1 only if their value changes. Declare each one as an output of the state (`"required": false` when not every event assigns it).
 
 ## Handlers (code and people's steps)
+
+`ctx.form(id, { default: ctx.variables.request })` opens a form pre-filled with earlier values (a request sent back to be edited); `message` carries the question.
 
 ```ts
 export function Request(ctx: Ctx) { ctx.form("details"); }
@@ -97,7 +101,8 @@ Handlers run on every visit and again after a reload: set values, never incremen
 - The stand-in (played by default, so runs are reproducible offline) writes the declared output files and returns the declared output variables. It decides its behaviour only from the inputs the real agent also gets, read as the real agent would read them: a request asking for a strict review, an alert with no readable text, a draft missing a part. Never declare a test setting as an agent state's input: the real agent reads it in its prompt.
 
 ```ts
-type Call = { prompt: string; files: { write(p: string, c: Iterable<Uint8Array>): Promise<void> } };
+type Call = { prompt: string; files: { read(p: string): AsyncIterable<Uint8Array>; write(p: string, c: Iterable<Uint8Array>): Promise<void> } };
+const text = async (chunks: AsyncIterable<Uint8Array>) => { let s = ""; const d = new TextDecoder(); for await (const c of chunks) s += d.decode(c, { stream: true }); return s; };
 const input = (prompt: string, name: string) => {
   const m = new RegExp("variable `" + name + "` = (.*?)(?: — |$)", "m").exec(prompt);
   return m ? JSON.parse(m[1]) : undefined;
@@ -114,3 +119,5 @@ export async function Review(call: Call) {
 - A stand-in that throws makes the state fail: the engine sends `failed`. Steer it to throw from its inputs, as the real agent would fail (an alert with no readable text, a missing file), so the path means the same with a real agent.
 - A re-visited agent state must produce different outputs (rule 1): base the second answer on the rejection reason or the round.
 - The prompt says what to write when an outside resource is missing or unreadable (a `failed` exit, or a named output), so a real agent ends the same way as the stand-in.
+- The prompt gives the exact shape of any text a later step copies verbatim (no headings of its own, one finding per line). Two prompts that split one subject (standards and spec) each say what belongs to the other and stays out.
+- After an agent fails, the next state gets no reason (`ctx.previousReason` is set only by a trigger's `facts.reason`): write a fixed message there.

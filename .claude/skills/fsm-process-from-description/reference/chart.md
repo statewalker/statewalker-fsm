@@ -35,7 +35,7 @@
 - A **leaf** must declare `events` (`{ name: "the fact" }`), each one fact.
 - Data per state: `inputs` and `outputs`, each `{ files: [{ path, required?, description? }], variables: [{ name, required?, description? }] }`. Paths are relative (`draft.md`). A leaf with a handler or a prompt declares at least one output (P4). An agent state keeps only its declared outputs. **Rule 1 of SKILL.md applies to every output**: mark `"required": false` what some exit or a later visit does not change.
 - Other keys: `asks` (people), `spawns` (`["Child"]`: processes the state may start), `agent` (`{ tools, model, timeout }`), timers `after` (`{ "30m": "late" }`), `at` (`{ "order.dueAt": "due" }`), leaf `timeout` (sends `timedOut`).
-- Engine events `failed`, `childFailed`, `timedOut`, `cancel` are declared by the build; route them with a transition (`["Write", "childFailed", ""]`).
+- Engine events `failed`, `childFailed`, `timedOut`, `cancel` are declared by the build; route them with a transition (`["Write", "childFailed", ""]`). A trigger that returns one itself (a bounded retry ending in `failed`) declares it in its leaf's `events` too (P2).
 
 ## asks
 

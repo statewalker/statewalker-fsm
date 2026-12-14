@@ -68,3 +68,71 @@ Changes in skill v3 (and v3.1):
 Process note: v3 was committed while three evaluators were rerunning `check.sh`. Bash read the half-rewritten script, and two of those runs died with syntax errors. The evaluators reran with a frozen copy. From now on the skill is changed only between iterations.
 
 Engine findings filed after iteration 2: statewalker/statewalker-fsm#309 (parameter defaults are not applied), #311 (a form cannot be pre-filled), #312 (a stand-in reading an undeclared input gets `undefined` silently); a validator warning proposed on #304.
+
+## Iteration 3 (skill v3.1, 2026-12-14)
+
+| Scenario | Total | C9 | Validate / check.sh runs | Wall time |
+| --- | --- | --- | --- | --- |
+| s1-purchase-request | 24 | n/a | 2 / 1 | 2 min |
+| s2-incident-runbook | 23 | pass | 3 / 2 | 6 min |
+| s3-triage-skill | 22 | pass | 3 / 2 | 14 min |
+| s4-code-review-skill | 22 | pass | 4 / 5 | 9 min |
+| s5-report-generation | 23 | pass | 2 / 5 | 15 min |
+| s6-to-tickets-skill (new) | 22 | pass | 3 / 3 | 7 min |
+
+- **Scores:** the five known scenarios total 114 of 120 (iteration 2: 109, iteration 1: 105). The unseen scenario s6 scored 22 on its first run.
+- **Real agents:** every real-agent check passed, the evaluators' own included. Real agents now reach the loops:
+  - in s3, a real comment missed the disclaimer and the bounded check sent it back;
+  - in s5, real reviewers sent sections back twice;
+  - in s6, a real second draft used the quiz feedback.
+- **Effort:** every session ran its own real-agent path (step 5b in v4), so `check.sh` runs rose slightly. Validate runs stayed at 2 to 4.
+- **Paths:** every path passed on both evaluator copies, with identical outputs.
+
+Points were lost on these findings:
+
+1. **Routes proved less than they seemed** (all six). `route.mjs` dropped a state's re-entry into itself, so an asked-until-given loop never showed. A route could not say a state was skipped or failed, or look inside a child. Many routes also passed on other paths with the same end: in s3, 11 `applied` paths shared one route.
+2. **Fakes of outside systems** (s3, s4, s6):
+   - Path files held absolute paths.
+   - A real agent wrote into the fake tracker.
+   - Stand-ins cannot read files, so s3 bundled a JSON mirror of its tracker.
+   - `check.sh` could not run a single path, so sessions built sub-folders for the real-agent run.
+3. **An agent that writes nothing hangs its state** when every output is optional (s5, engine issue #317).
+4. **Source sentences without a step** (s4, s6): ordering sentences ("work the frontier") were mapped out of scope. Notices that do not stop the work, and sources that are agent skills ("ask the user", files for the user's project), had no pattern.
+5. **Smaller gaps:**
+   - a form can be pre-filled through `ctx.form(id, { default })`, which the skill had not said;
+   - a trigger returning `failed` must declare it (P2);
+   - a stand-in can read the run's files;
+   - two prompts that split one subject must each exclude the other's material;
+   - real agents' text that a later step copies verbatim needs a stated shape.
+6. **Weak goals** (C5 in s5, s6): some event descriptions name two facts, and some outcomes are not checkable.
+
+Changes in skill v4:
+
+- `scripts/trace.mjs` replaces `route.mjs`.
+  - It counts every entry, self-loops included.
+  - Route items can be `"!State"`, `"State:event"` or `"root.1/State:event"` (a child).
+  - It also checks `visits`, `children`, `files` and `vars`.
+  - After all paths, `check.sh` prints `AMBIGUOUS` for a path whose checks also pass on a path that went another way.
+- `check.sh <work> [agent] [path…]`:
+  - `fixtures/` is copied fresh for every run, `fixtures/setup.sh` runs in the copy, and `$FIXTURES` is replaced in path files.
+  - `CHECK_LIMIT` sets the time limit (300 s scripted, 1200 s with a real agent), and `FSM_CLI` sets the CLI.
+  - A `NOT ENDED` line comes with the run's current state.
+- SKILL.md:
+  - step 5 requires no AMBIGUOUS line, and step 5b runs the real agent and reads what it wrote;
+  - rule 5 covers an unrouted `failed` in a child, and a `timeout` on agent states in loops (#317);
+  - step 1 maps ordering sentences to their step and says how to read an agent skill as a source.
+- testing.md is rewritten around the checks, the fakes and the real-agent step.
+- code.md:
+  - `ctx.form` defaults and `ctx.show`;
+  - files export only states;
+  - the stand-in's `files.read` with a `text()` helper;
+  - how prompts are shaped when a later step copies their text, and when two prompts split one subject;
+  - no failure reason after a failed agent.
+- patterns.md: a pre-filled form sent back for editing, a form for a person known only at run time (named in the message), notices, and reasons surviving composite exits.
+- chart.md: a trigger returning an engine event declares it.
+- The evaluator prompt runs a frozen copy of the scripts (`FSM_CLI`) and the real agent on one path. The session prompt pushes to a full ref name.
+
+Engine findings after iteration 3:
+- statewalker/statewalker-fsm#317: an agent call that writes no outputs hangs its state when every output is optional.
+- A comment on #306: P2 skips code above the first export, so a misspelled event validated; P3 reads `export` inside string literals.
+- #311 is closed: `ctx.form(id, { default })` already pre-fills a form.

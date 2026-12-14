@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
-# Validates, builds and runs every path of a work folder, one path at a time.
-#   check.sh <work> [<agent>]          agent: scripted (default), claude, codex
-# Each <work>/paths/<name>.json holds { "process": "<Root>", "expect": "<end event>", "route": ["<State>", …]?, "params": {…}?, "answers": [...] }.
-# "route" (optional): states the root must enter in this order, others may come between; the route taken is in the log.
-# Prints one line per path (PASS, FAIL or NOT ENDED) and exits 1 when any path does not pass.
-# Full outputs: <work>/logs/check/<name>.txt, the PASS/FAIL lines also in summary.txt; run homes: <work>/.home/<name> (fresh each time).
+# Validates, builds and runs the paths of a work folder, one path at a time.
+#   check.sh <work> [<agent>] [<path name>…]     agent: scripted (default), claude, codex; no names: every path
+# Each <work>/paths/<name>.json holds { "process", "expect", "params"?, "answers", and optional checks
+# "route", "visits", "children", "files" (see trace.mjs) }.
+# "$FIXTURES" anywhere in a path file is replaced by a fresh copy of <work>/fixtures made for that run
+# (after the copy, fixtures/setup.sh runs in it when present: build a git repository, a fake tracker).
+# Prints one line per path (PASS, FAIL or NOT ENDED); when every path ran, also AMBIGUOUS for a path whose
+# checks pass on another path with the same end. Exits 1 when any line is not PASS.
+# Outputs: <work>/logs/check/<name>.txt (with the route taken), summary.txt; run homes: <work>/.home/<name>.
+# CHECK_LIMIT: seconds a path may take (300 scripted, 1200 with a real agent); FSM_CLI: the CLI, when the script is copied.
 set -u
-work=$(cd "$1" && pwd); agent=${2:-scripted}
-cli="$(cd "$(dirname "$0")/../../../.." && pwd)/packages/fsm-process.core/scripts/cli.mjs"
+work=$(cd "$1" && pwd); agent=${2:-scripted}; shift; [ $# -gt 0 ] && shift
+here="$(cd "$(dirname "$0")" && pwd)"
+cli=${FSM_CLI:-"$(cd "$here/../../../.." && pwd)/packages/fsm-process.core/scripts/cli.mjs"}
 logs="$work/logs/check"; mkdir -p "$logs"; status=0
+limit=${CHECK_LIMIT:-$([ "$agent" = scripted ] && echo 300 || echo 1200)}   # seconds per path
 node "$cli" validate "$work/processes" > "$logs/validate.txt" 2>&1
 if ! grep -q "^valid:" "$logs/validate.txt" || grep -qE "^(error|warning)" "$logs/validate.txt"; then
   echo "VALIDATE FAILED (logs/check/validate.txt):"; grep -E "^(error|warning)" "$logs/validate.txt" | head -20; exit 1
@@ -18,18 +24,31 @@ node "$cli" build "$work/processes" --home "$work/.home/_build" > "$logs/build.t
   echo "BUILD FAILED (logs/check/build.txt)"; tail -5 "$logs/build.txt"; exit 1; }
 echo "validate: ok; build: ok"
 exec > >(tee "$logs/summary.txt")
-for file in "$work"/paths/*.json; do
+if [ $# -gt 0 ]; then files=(); for n in "$@"; do files+=("$work/paths/$n.json"); done
+else files=("$work"/paths/*.json); rm -f "$logs"/*.trace.json "$logs"/*.path.json; fi
+for file in "${files[@]}"; do
   name=$(basename "$file" .json)
-  read -r process expect < <(node -e 'const p=require(process.argv[1]);console.log(p.process,p.expect)' "$file")
-  params=$(node -e 'console.log(JSON.stringify(require(process.argv[1]).params ?? {}))' "$file")
-  home="$work/.home/$name"; out="$logs/$name.txt"; rm -rf "$home"; : > "$out"
-  ( for _ in $(seq 1 600); do grep -q "ended (" "$out" && break; sleep 0.5; done; echo quit ) \
-    | node "$cli" run "$process" --library "$work/processes" --answers "$file" --params "$params" --home "$home" --agent "$agent" > "$out" 2>&1
+  home="$work/.home/$name"; out="$logs/$name.txt"; path="$logs/$name.path.json"; rm -rf "$home"; mkdir -p "$home"; : > "$out"
+  if [ -d "$work/fixtures" ]; then
+    cp -r "$work/fixtures" "$home/fixtures"
+    [ -f "$home/fixtures/setup.sh" ] && (cd "$home/fixtures" && WORK="$work" sh setup.sh) >> "$out" 2>&1
+  fi
+  FIXTURES="$home/fixtures" node -e 'const fs=require("fs");const t=fs.readFileSync(process.argv[1],"utf8").split("$FIXTURES").join(process.env.FIXTURES);JSON.parse(t);fs.writeFileSync(process.argv[2],t)' "$file" "$path" \
+    || { echo "FAIL       $name (path file is not valid JSON)"; status=1; continue; }
+  read -r process expect < <(node -e 'const p=require(process.argv[1]);console.log(p.process,p.expect)' "$path")
+  params=$(node -e 'console.log(JSON.stringify(require(process.argv[1]).params ?? {}))' "$path")
+  ( for _ in $(seq 1 $((limit * 2))); do grep -q "ended (" "$out" && break; sleep 0.5; done; echo quit ) \
+    | node "$cli" run "$process" --library "$work/processes" --answers "$path" --params "$params" --home "$home" --agent "$agent" >> "$out" 2>&1
   got=$(grep -o "ended ([a-zA-Z]*)" "$out" | tail -1 | sed 's/ended (\(.*\))/\1/')
-  if [ -z "$got" ]; then echo "NOT ENDED  $name (expected $expect; see logs/check/$name.txt and inspect)"; status=1
-  elif [ "$got" != "$expect" ]; then echo "FAIL       $name (expected $expect, got $got)"; status=1
-  elif ! node "$(dirname "$0")/route.mjs" "$home" "$file" >> "$out" 2>&1; then
-    echo "FAIL       $name (route: $(grep '^missing' "$out" | tail -1))"; status=1
+  if [ -z "$got" ]; then
+    run=$(grep -o "run [0-9a-f-]\{36\}" "$out" | head -1 | cut -d" " -f2)
+    [ -n "$run" ] && node "$cli" inspect "$run" --home "$home" 2>/dev/null | grep -E "^(status|root|  )" | head -8 | sed "s/^/  /" >> "$out"
+    echo "NOT ENDED  $name (expected $expect; no end within ${limit}s: a wrong answer, a trigger that never fires, or a slow agent: CHECK_LIMIT; see the end of logs/check/$name.txt and inspect)"; status=1; continue; fi
+  node "$here/trace.mjs" record "$home" "$logs/$name.trace.json" >> "$out" 2>&1
+  if [ "$got" != "$expect" ]; then echo "FAIL       $name (expected $expect, got $got)"; status=1
+  elif ! node "$here/trace.mjs" check "$path" "$logs/$name.trace.json" >> "$out" 2>&1; then
+    echo "FAIL       $name ($(grep '^mismatch' "$out" | head -3 | sed 's/^mismatch: //' | paste -sd ';'))"; status=1
   else echo "PASS       $name ($got)"; fi
 done
+if [ ${#files[@]} -gt 1 ] && [ $# -eq 0 ]; then node "$here/trace.mjs" ambiguous "$logs" || status=1; fi
 exit $status
