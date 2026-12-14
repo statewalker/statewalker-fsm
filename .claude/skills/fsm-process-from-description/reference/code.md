@@ -94,7 +94,7 @@ Handlers run on every visit and again after a reload: set values, never incremen
 ## Agent states
 
 - `prompts/<State>.md`: only what the description, outcome, inputs and outputs do not already say, ending with what must exist when done. The engine prepends the state's description, outcome, inputs (``- variable `name` = <json>``), outputs and any rejection reason.
-- The stand-in (played by default, so runs are reproducible offline) writes the declared output files and returns the declared output variables; it decides its behaviour only from its inputs, so an answers file can steer it through a parameter or a form field meant for it (never a marker inside text a person reads):
+- The stand-in (played by default, so runs are reproducible offline) writes the declared output files and returns the declared output variables. It decides its behaviour only from the inputs the real agent also gets, read as the real agent would read them: a request asking for a strict review, an alert with no readable text, a draft missing a part. Never declare a test setting as an agent state's input: the real agent reads it in its prompt.
 
 ```ts
 type Call = { prompt: string; files: { write(p: string, c: Iterable<Uint8Array>): Promise<void> } };
@@ -104,7 +104,7 @@ const input = (prompt: string, name: string) => {
 };
 export async function Review(call: Call) {
   const rejected = /Your previous attempt was rejected/.test(call.prompt);
-  const strict = input(call.prompt, "reviewMode") === "strict";       // a parameter the answers file sets
+  const strict = /strict/i.test(input(call.prompt, "request")?.notes ?? ""); // what the requester asked for
   const verdict = strict && !rejected ? "fix" : "accept";
   await call.files.write("/review.md", [new TextEncoder().encode(`Verdict: ${verdict}\n`)]);
   return { outputs: { verdict }, summary: verdict };

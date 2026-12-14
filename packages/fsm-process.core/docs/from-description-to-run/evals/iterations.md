@@ -32,3 +32,39 @@ Changes in skill v2:
 - Evaluation: `check.sh` on copies; expectations of s1 (unchanged resubmission) and s4 (repository as input, more ends) sharpened.
 
 Engine findings filed after iteration 1: statewalker/statewalker-fsm#300 (examples' agents cannot write files), #301 (CLI quits on closed stdin while an agent works), #302 (dot folders read as processes), #303 (parallel CLI calls race), #304 (the required-outputs check), #305 (leading slash in paths), #306 (P2 false positives), #307 (agents use undeclared tools).
+
+## Iteration 2 (skill v2, 2026-12-14)
+
+| Scenario | Total | C9 | Validate / check.sh runs | Wall time |
+| --- | --- | --- | --- | --- |
+| s1-purchase-request | 23 | n/a | 2 / 1 | 2 min |
+| s2-incident-runbook | 21 | pass | 3 / 2 | 6 min |
+| s3-triage-skill | 21 | pass | 2 / 2 | 9 min |
+| s4-code-review-skill | 21 | pass | 2 / 2 | 6 min |
+| s5-report-generation | 23 | pass | 2 / 2 | 6.5 min |
+
+Total 109/120 (iteration 1: 105). Every path passed on both evaluator copies, with identical outputs. The real-agent run (C9) went from 2 of 4 to 4 of 4 passing. Validate runs went from 3 to 8 per session down to 2 or 3. Runs went from 8 to 50 per session down to 1 or 2 `check.sh` runs, and wall time roughly halved. Points were lost on these findings:
+
+1. **Declined forms** (s1): every form can be declined, and an unrouted decline leaves the run waiting.
+2. **Parameter defaults are not applied** (s2, s3, filed as #309): a deadline read from a parameter never fires when the run is started without it.
+3. **The join's failure branch is dead** (s4): `childFailed` reaches the parent leaf first.
+4. **Failing a stand-in was undocumented** (s2, s3, s4, s5): a stand-in that throws sends `failed`.
+5. **Ask until given** (s4): a person's step repeated until the answer is usable was not seen as a loop.
+6. **Endless loops on an agent's output** (s3): only loops a person drives may stay unbounded.
+7. **`check.sh` compared only the end event** (s2): a wrong route to the right end passed.
+8. **Test settings in agent inputs** (s5): the real agent read "test knob, ignore it", and the real run never reached the review loop.
+9. **Weak goals and descriptions** (s2, s3, s5, C5): some descriptions are statements rather than imperatives, and some outcomes are about counters rather than the work.
+
+Changes in skill v3 (and v3.1):
+
+- SKILL.md gets rule 5 (`childFailed` comes first; a stand-in throws), rule 6 (parameter fallbacks in code), and asks-until-given and declines counted as loops and ends. It also gets a Goals section format, a `route` on every path, and outside resources in `RESULT.md`.
+- `check.sh` checks an optional `route` through `scripts/route.mjs`, prints the route taken, and writes `logs/check/summary.txt`.
+- patterns.md: decline routing, ask until given, a request routed to one of several kinds of work, the join without a failure branch, stamps for agent loops, and bounded loops with no person in them. Parallel children now use neutral names.
+- code.md: the pass-through leaf, parameter fallbacks, what `d.get` returns, the form answer shape, triggers assigning only declared outputs, and stand-ins that fail by throwing and are steered only by real inputs.
+- testing.md: `route`, engine events as `expect`, one failure path per destination, decline paths, local fakes for outside systems, and a real-agent path that goes through the agent loop.
+- criteria.md C6: only loops with no person in them must be bounded.
+- The description doc (`../README.md`) gets "Rules only a run checks" and two checklist lines.
+
+Process note: v3 was committed while three evaluators were rerunning `check.sh`. Bash read the half-rewritten script, and two of those runs died with syntax errors. The evaluators reran with a frozen copy. From now on the skill is changed only between iterations.
+
+Engine finding filed after iteration 2: statewalker/statewalker-fsm#309 (parameter defaults are not applied).

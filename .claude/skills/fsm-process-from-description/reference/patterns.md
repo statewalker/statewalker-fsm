@@ -23,6 +23,7 @@ A transition back: `["Review", "reject", "Draft"]`. The rejecting trigger return
 - Every output of a state inside the loop is `"required": false` (rule 1), and each trigger fires only on what this visit produced: a form (per visit), or a stamp the work writes (`revision`, compared with the round the loop keeps).
 - An agent state in a loop: its trigger compares a stamp the agent returns (`draftedRound`) with the round the loop keeps; the prompt asks for it, and the stand-in echoes it.
 - Bound the loop when the source does (`at most twice`): count rounds in a variable the looping trigger assigns (`round: n + 1`), and route `limit` when it is reached; after the limit, stop offering the option the source forbids.
+- A loop with no person in it (a check on an agent's output sending the work back: "every comment must start with the disclaimer") is always bounded: its trigger reads `state:visit` and sends `failed` (or the source's own end) after three attempts. Only a loop a person drives may stay unbounded.
 - Test it with a path that repeats the loop with unchanged data.
 
 ## Agent work (write, analyse, classify, summarise)

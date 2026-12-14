@@ -4,7 +4,7 @@
 # Each <work>/paths/<name>.json holds { "process": "<Root>", "expect": "<end event>", "route": ["<State>", …]?, "params": {…}?, "answers": [...] }.
 # "route" (optional): states the root must enter in this order, others may come between; the route taken is in the log.
 # Prints one line per path (PASS, FAIL or NOT ENDED) and exits 1 when any path does not pass.
-# Full outputs: <work>/logs/check/<name>.txt; run homes: <work>/.home/<name> (fresh each time).
+# Full outputs: <work>/logs/check/<name>.txt, the PASS/FAIL lines also in summary.txt; run homes: <work>/.home/<name> (fresh each time).
 set -u
 work=$(cd "$1" && pwd); agent=${2:-scripted}
 cli="$(cd "$(dirname "$0")/../../../.." && pwd)/packages/fsm-process.core/scripts/cli.mjs"
@@ -17,6 +17,7 @@ rm -rf "$work/.home/_build"
 node "$cli" build "$work/processes" --home "$work/.home/_build" > "$logs/build.txt" 2>&1 || {
   echo "BUILD FAILED (logs/check/build.txt)"; tail -5 "$logs/build.txt"; exit 1; }
 echo "validate: ok; build: ok"
+exec > >(tee "$logs/summary.txt")
 for file in "$work"/paths/*.json; do
   name=$(basename "$file" .json)
   read -r process expect < <(node -e 'const p=require(process.argv[1]);console.log(p.process,p.expect)' "$file")
