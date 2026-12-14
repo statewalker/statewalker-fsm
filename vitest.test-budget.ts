@@ -5,16 +5,30 @@ import type { Reporter, TestCase, TestModule, TestSuite, Vitest } from "vitest/n
 // about 2 seconds each. Big numbers run only behind an explicit command (`pnpm test:scale`, the
 // `VITE_BENCH` benches), whose configs do not merge this one.
 // The one place this decision lives: each package's Vitest config merges `testBudget` with
-// `mergeConfig`, and a run fails when a test, or a suite's own setup, goes over the limit.
+// `mergeConfig`, and a run fails when a test, or a suite's own setup, goes over the limit. On
+// GitHub Actions a test over the budget, within the limit, is annotated as a warning.
 
 /** The budget of one test, in ms. */
 export const testBudgetMs = 2_000;
-/** The tolerance over the budget for a slow or busy runner: a test fails above budget × (1 + tolerance). */
-export const testBudgetTolerance = 0.25;
+/**
+ * The tolerance over the budget for a slow or busy runner: a test fails above budget × (1 +
+ * tolerance). One measurement on a busy GitHub runner varies a lot: a test of 0.5 s locally once
+ * took 2.9 s there, its siblings not.
+ */
+export const testBudgetTolerance = 0.5;
 /** The limit a test fails above, in ms. */
 export const testBudgetLimitMs = testBudgetMs * (1 + testBudgetTolerance);
 
 type Over = { file: string; name: string; what: string; ms: number };
+
+export type TestBudgetOptions = {
+  /** The budget, in ms (`testBudgetMs`). */
+  budgetMs?: number;
+  /** The limit a test fails above, in ms (`testBudgetLimitMs`). */
+  limitMs?: number;
+  /** Annotate a test over the budget as a GitHub Actions warning; default: on GitHub Actions. */
+  annotate?: boolean;
+};
 
 /**
  * Fails the run (exit code 1) when a test, with its beforeEach/afterEach hooks, or the
@@ -24,8 +38,16 @@ type Over = { file: string; name: string; what: string; ms: number };
 export class TestBudgetReporter implements Reporter {
   private vitest?: Vitest;
   private over: Over[] = [];
+  private near: Over[] = [];
+  private readonly budgetMs: number;
+  private readonly limitMs: number;
+  private readonly annotate: boolean;
 
-  constructor(private readonly limitMs = testBudgetLimitMs) {}
+  constructor(options: TestBudgetOptions = {}) {
+    this.budgetMs = options.budgetMs ?? testBudgetMs;
+    this.limitMs = options.limitMs ?? testBudgetLimitMs;
+    this.annotate = options.annotate ?? process.env.GITHUB_ACTIONS === "true";
+  }
 
   onInit(vitest: Vitest) {
     this.vitest = vitest;
@@ -33,6 +55,7 @@ export class TestBudgetReporter implements Reporter {
 
   onTestRunStart() {
     this.over = [];
+    this.near = [];
   }
 
   onTestCaseResult(test: TestCase) {
@@ -56,13 +79,21 @@ export class TestBudgetReporter implements Reporter {
   }
 
   onTestRunEnd(_modules: ReadonlyArray<TestModule>, _errors: unknown, reason: string) {
-    if (reason === "interrupted" || this.over.length === 0) return;
+    if (reason === "interrupted") return;
+    if (this.annotate) {
+      for (const o of this.near) {
+        this.log(
+          `::warning file=${o.file}::${o.name} [${o.what}]: ${Math.round(o.ms)} ms, over the ${this.budgetMs} ms budget`,
+        );
+      }
+    }
+    if (this.over.length === 0) return;
     const lines = this.over
       .sort((a, b) => b.ms - a.ms)
       .map((o) => `  ${o.file} > ${o.name} [${o.what}]: ${Math.round(o.ms)} ms`);
     const message = [
       "",
-      `Over the test time budget: ${testBudgetMs} ms, failing above ${this.limitMs} ms (statewalker/statewalker-root#775).`,
+      `Over the test time budget: ${this.budgetMs} ms, failing above ${this.limitMs} ms (statewalker/statewalker-root#775).`,
       "Shrink the sizes, waits or timers (not the timeouts), or move the test to an explicit command:",
       ...lines,
       "",
@@ -84,7 +115,14 @@ export class TestBudgetReporter implements Reporter {
   }
 
   private check(module: TestModule, name: string, what: string, ms: number) {
-    if (ms > this.limitMs) this.over.push({ file: module.relativeModuleId, name, what, ms });
+    const found = { file: module.relativeModuleId, name, what, ms };
+    if (ms > this.limitMs) this.over.push(found);
+    else if (ms > this.budgetMs) this.near.push(found);
+  }
+
+  private log(line: string) {
+    if (this.vitest) this.vitest.logger.log(line);
+    else console.log(line);
   }
 }
 
