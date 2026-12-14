@@ -25,6 +25,7 @@ import {
   fileReference,
   INSTANCES,
   type InstanceSnapshot,
+  instanceOfFolder,
   instancesFolder,
   jobPath,
   keptCleanups,
@@ -754,12 +755,18 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
 
   /** The instances of a run: those committed at `commit`, and those only logged since. */
   async function instancesAt(run: string, repo: RunRepositoryReader, commit: string) {
-    const committed = new Set(await repo.list(commit, INSTANCES));
+    const committed = new Set<string>();
+    for (const name of await repo.list(commit, INSTANCES)) {
+      const id = await instanceOfFolder(name, (p) => repo.read(commit, p));
+      if (id) committed.add(id);
+    }
     const all = new Set(committed);
     const folder = instancesFolder(run);
     if (await runStore.files.exists(folder)) {
       for await (const f of runStore.files.list(folder)) {
-        if (f.kind === "directory") all.add(f.name);
+        if (f.kind !== "directory") continue;
+        const id = await instanceOfFolder(f.name, (p) => runStore.files.read(runFilePath(run, p)));
+        if (id) all.add(id);
       }
     }
     return { committed, all: [...all].sort() };
@@ -873,7 +880,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     /** Writes logged after the checkpoint come first; the run folder has the rest. */
     const bytesOf = async (path: string) => {
       const parsed = parseRunPath(path);
-      const key = parsed?.kind === "data" ? `${parsed.instance}/${parsed.path}` : undefined;
+      const key = parsed?.kind === "data" ? path : undefined;
       const sharedKey = parsed?.kind === "shared" ? parsed.path : undefined;
       const logged =
         key !== undefined && overlay.has(key)
@@ -980,7 +987,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     /** Writes logged after the commit (text inline) come before what is committed. */
     const loggedAt = (path: string): string | null | undefined => {
       const parsed = parseRunPath(path);
-      const key = parsed?.kind === "data" ? `${parsed.instance}/${parsed.path}` : undefined;
+      const key = parsed?.kind === "data" ? path : undefined;
       const shared = parsed?.kind === "shared" ? parsed.path : undefined;
       if (key !== undefined && overlay.has(key)) return overlay.get(key);
       if (shared !== undefined && sharedOverlay.has(shared)) return sharedOverlay.get(shared);
@@ -992,7 +999,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       commit: from,
       instances,
       async read(instance, path) {
-        const key = `${instance}/${path}`;
+        const key = dataPath(instance, path);
         if (overlay.has(key)) return overlay.get(key) ?? undefined;
         const bytes = await repo.read(from, dataPath(instance, path));
         return bytes ? decoder.decode(bytes) : undefined;
@@ -1093,7 +1100,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     switch (entry.type) {
       case "write":
         // Shared files are folded across instances, in the run's order (see restore).
-        if (!entry.shared) files.set(`${entry.instance}/${entry.path}`, entry.content);
+        if (!entry.shared) files.set(dataPath(entry.instance, entry.path), entry.content);
         applyVariableChanges(snapshot.variables, entry.variables);
         break;
       case "edit":
@@ -1381,7 +1388,11 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     const folder = instancesFolder(run);
     const out: string[] = [];
     if (!(await runStore.files.exists(folder))) return out;
-    for await (const f of runStore.files.list(folder)) if (f.kind === "directory") out.push(f.name);
+    for await (const f of runStore.files.list(folder)) {
+      if (f.kind !== "directory") continue;
+      const id = await instanceOfFolder(f.name, (p) => runStore.files.read(runFilePath(run, p)));
+      if (id) out.push(id);
+    }
     return out.sort(compareInstances);
   }
 

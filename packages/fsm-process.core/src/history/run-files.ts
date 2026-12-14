@@ -4,6 +4,8 @@
 // When they are written, and what the working copies mean, is checkpoint.ts's.
 import {
   blobPath,
+  encodeInstanceId,
+  instanceIdPath,
   parseRunPath,
   RUN_INDEX,
   RUN_RECORD,
@@ -110,6 +112,14 @@ export async function writeSnapshot(
       await files.write(runFilePath(run, path), [bytes]);
     }
     paths.push(path);
+  }
+  // A hashed instance folder names its instance in every commit that holds it (core/layout.ts).
+  const idPath = instanceIdPath(snapshot.instance);
+  if (idPath) {
+    if (!(await files.exists(runFilePath(run, idPath)))) {
+      await files.write(runFilePath(run, idPath), [encodeInstanceId(snapshot.instance)]);
+    }
+    paths.push(idPath);
   }
   await files.write(runFilePath(run, snapshotPath(snapshot.instance)), [encodeRecordFile(record)]);
   paths.push(snapshotPath(snapshot.instance));

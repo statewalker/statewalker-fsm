@@ -20,6 +20,7 @@ import {
   type EngineEvents,
   type InstanceMigration,
   type InstanceSnapshot,
+  instanceOfFolder,
   instancesFolder,
   isInstancePath,
   isRunId,
@@ -630,8 +631,11 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     const folder = instancesFolder(run);
     if (!(await files.exists(folder))) return [];
     const out: string[] = [];
-    for await (const entry of files.list(folder))
-      if (entry.kind === "directory") out.push(entry.name);
+    for await (const entry of files.list(folder)) {
+      if (entry.kind !== "directory") continue;
+      const id = await instanceOfFolder(entry.name, (p) => files.read(runFilePath(run, p)));
+      if (id) out.push(id);
+    }
     return out;
   }
 
