@@ -72,6 +72,27 @@ describe("observe triggers", () => {
     expect((globalThis as any).__evals).toBe(2);
   });
 
+  it("are evaluated once for the changes made in one turn, and see the last of them (statewalker-fsm#272)", async () => {
+    const counter = `(globalThis as any).__evals = ((globalThis as any).__evals ?? 0) + 1`;
+    const files = waitLibrary(
+      trigger(
+        `{ watch: ["file:/in.txt"], observe: (d: any) => { ${counter}; return d.get("file:/in.txt") === "20" ? "done" : undefined; } }`,
+      ),
+    );
+    const { engine, hash, runStore } = await engineFor(files);
+    (globalThis as any).__evals = 0;
+    const run = await engine.start({ process: hash, actor: user, runId: "r1" });
+    await until(() => (globalThis as any).__evals === 1);
+    const notified: Promise<void>[] = [];
+    for (let i = 1; i <= 20; i++) {
+      await runStore.files.write(`${dataFolder("r1", "root")}/in.txt`, [enc.encode(String(i))]);
+      notified.push(run.notify(["file:/in.txt"]));
+    }
+    await Promise.all(notified);
+    expect(await run.finished).toEqual({ status: "completed", event: "done" });
+    expect((globalThis as any).__evals).toBe(2);
+  });
+
   it("see writes from outside the engine when notified", async () => {
     const files = waitLibrary(
       trigger(

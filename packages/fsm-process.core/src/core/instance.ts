@@ -64,6 +64,7 @@ import type { Gate, PendingProposal } from "./gate.ts";
 import { checkJobKey, type JobRecord, type JobRequest } from "./job-records.ts";
 import { type JobExecutor, Jobs, type JobView } from "./jobs.ts";
 import { dataFolder, jobStagingFolder } from "./layout.ts";
+import { nextTurn } from "./next-turn.ts";
 import {
   type OutputDigests,
   type OutputsBaseline,
@@ -333,6 +334,8 @@ type Visit = {
   proposed?: string;
   /** What its trigger's evaluations keep from one to the next (triggers.ts). */
   snapshot?: TriggerSnapshot;
+  /** Its evaluation of changed data, queued and not started: later changes are read by it. */
+  queued?: Promise<void>;
 };
 
 /** The key of a visit's agent calls. */
@@ -1672,7 +1675,9 @@ export class Instance {
       visit.snapshot?.changed(keys);
       const trigger = visit.trigger;
       if (!trigger || !visit.active || visit.committed) continue;
-      if (trigger.watch.some((w) => keys.some((k) => affects(k, w)))) void this.evaluate(visit);
+      if (trigger.watch.some((w) => keys.some((k) => affects(k, w)))) {
+        void this.evaluate(visit, true);
+      }
     }
     this.options.onTimers?.();
   }
@@ -1743,10 +1748,21 @@ export class Instance {
     );
   }
 
-  /** Evaluates the visit's trigger (one at a time); its proposal goes to the gate. */
-  private evaluate(visit: Visit): Promise<void> {
+  /**
+   * Evaluates the visit's trigger (one at a time); its proposal goes to the gate. An evaluation
+   * of changed data (`changed`) starts on the next turn of the event loop and reads every change
+   * made until then: one evaluation for a burst of changes, not one each (statewalker-fsm#272).
+   * A join over thousands of children reads them all on each evaluation; it is not evaluated on
+   * each child's change.
+   */
+  private evaluate(visit: Visit, changed = false): Promise<void> {
+    if (changed && visit.queued) return visit.queued;
     this.pendingEvaluations++;
     const next = this.evaluating.then(async () => {
+      if (changed) {
+        await nextTurn();
+        visit.queued = undefined;
+      }
       const trigger = visit.trigger;
       if (!trigger || !visit.ready || this.ended || !visit.active || visit.committed) return;
       let result: Awaited<ReturnType<LoadedTrigger["evaluate"]>>;
@@ -1782,6 +1798,7 @@ export class Instance {
       }
     });
     this.evaluating = done.catch(() => {});
+    if (changed) visit.queued = done;
     return done;
   }
 

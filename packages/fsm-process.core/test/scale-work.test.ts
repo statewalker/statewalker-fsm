@@ -3,6 +3,7 @@
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import {
+  countingLoader,
   countingRunStore,
   newScaleWork,
   overWorkBudget,
@@ -12,6 +13,7 @@ import {
 import {
   filesRunStore,
   importLoader,
+  type LoadedProcess,
   type RunStore,
   SCALE_WORK_BUDGETS,
 } from "../src/core/index.ts";
@@ -125,6 +127,33 @@ describe("the scale scenario's work", () => {
     expect(loads).toBeGreaterThan(0);
     expect(measures.work.handlerCalls).toBeGreaterThan(0);
   }, 60_000);
+});
+
+describe("countingLoader", () => {
+  it("counts the values and listing entries each evaluation is handed, every time (statewalker-fsm#272)", async () => {
+    const work = newScaleWork();
+    const trigger = {
+      watch: ["child:*", "var:width"],
+      kind: "observe" as const,
+      evaluate: async () => ({ wakes: [] }),
+    };
+    const process = {
+      bundle: {},
+      module: { handlers: {}, triggers: { Join: trigger } },
+    } as unknown as LoadedProcess;
+    const loaded = await countingLoader({ load: async () => process }, work).load("h");
+    const input = {
+      now: 0,
+      state: {},
+      values: { "var:width": 3, "child:a": { status: "running" }, "child:b": null },
+      lists: { "child:*": [{ name: "a" }, { name: "b" }, { name: "c" }] },
+    };
+    await loaded.module.triggers.Join.evaluate(input);
+    await loaded.module.triggers.Join.evaluate(input);
+    // Handed twice: 3 values and 3 entries each time, read afresh or not.
+    expect(work.triggerEvaluations).toBe(2);
+    expect(work.triggerInputs).toBe(12);
+  });
 });
 
 describe("overWorkBudget", () => {

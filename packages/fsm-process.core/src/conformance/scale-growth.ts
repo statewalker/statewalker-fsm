@@ -48,4 +48,5 @@ export const sweepWork: Record<string, (work: ScaleWork) => number> = {
   "bytes read": (w) => w.bytesRead,
   "process code calls": (w) => w.handlerCalls + w.triggerEvaluations,
   "trigger values read": (w) => w.triggerValues,
+  "trigger inputs handed": (w) => w.triggerInputs,
 };
