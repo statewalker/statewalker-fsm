@@ -357,3 +357,47 @@ describe("a page costs what it holds, not the log's length (statewalker-fsm#248)
     expect(await collect(history.entriesBefore("r1", "root"))).toEqual([...again].reverse());
   });
 });
+
+describe("a chunk this log starts is kept through a listing that misses it (statewalker-fsm#258)", () => {
+  it("reads an instance that ended in a chunk whose first write a reader raced", async () => {
+    const files = new MemFilesApi();
+    const store = filesRunStore(files);
+    // Writes take a while, as on Node: a reader lists the folder before the chunk is there.
+    const slow = {
+      ...store,
+      files: new Proxy(files, {
+        get(target, prop, receiver) {
+          if (prop === "write") {
+            return async (path: string, content: never) => {
+              await new Promise((r) => setTimeout(r, 20));
+              return target.write(path, content);
+            };
+          }
+          const value = Reflect.get(target, prop, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+    };
+    const history = createHistory(slow);
+    const stamp = createStamper(manualClock(Date.UTC(2026, 0, 1)));
+    expect(await collect(history.entries("r1", "root"))).toEqual([]);
+    const writer = history.writer("r1", "root");
+    const [a, b] = steps(stamp, 2);
+    const pending = writer.append(a);
+    await new Promise((r) => setTimeout(r, 1));
+    await collect(history.entries("r1", "root"));
+    await pending;
+    await writer.append(b);
+    const end = {
+      stamp: stamp(),
+      type: "end",
+      instance: "root",
+      status: "completed",
+      event: "done",
+    } as HistoryEntry;
+    await writer.append(end);
+    expect(await collect(history.entries("r1", "root"))).toEqual([a, b, end]);
+    expect(await collect(history.entriesBefore("r1", "root"))).toEqual([end, b, a]);
+    expect((await history.page("r1")).entries).toEqual([a, b, end]);
+  });
+});

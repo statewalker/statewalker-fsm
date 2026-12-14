@@ -124,6 +124,11 @@ const CHUNK_LISTS = 10_000;
  */
 class ChunkLists {
   private readonly lists = new Map<string, { names: string[]; ended: boolean }>();
+  /**
+   * The chunks this log's writers started, by instance: a listing may run before a chunk's first
+   * write lands, and must not drop it.
+   */
+  private readonly started = new Map<string, Set<string>>();
 
   constructor(private readonly store: RunStore) {}
 
@@ -145,27 +150,38 @@ class ChunkLists {
     const key = `${run}/${instance}`;
     const kept = this.lists.get(key);
     if (kept && !fresh) return this.keep(key, kept);
-    const names = await chunkNames(this.store, logFolder(run, instance));
+    const listed = await chunkNames(this.store, logFolder(run, instance));
+    const ours = this.started.get(key);
+    const names = ours ? [...new Set([...listed, ...ours])].sort() : listed;
     return this.keep(key, { names, ended: false });
   }
 
   /** A writer started the chunk `name`. */
   added(run: string, instance: string, name: string) {
-    const kept = this.lists.get(`${run}/${instance}`);
+    const key = `${run}/${instance}`;
+    const ours = this.started.get(key) ?? new Set();
+    ours.add(name);
+    this.started.set(key, ours);
+    const kept = this.lists.get(key);
     if (!kept || kept.names.includes(name)) return;
     kept.names.push(name);
     kept.names.sort();
   }
 
   /** The instance's log holds its `end` entry: it writes no more chunks. */
-  ended(run: string, instance: string) {
-    const kept = this.lists.get(`${run}/${instance}`);
+  ended(run: string, instance: string, written = false) {
+    const key = `${run}/${instance}`;
+    // Every chunk the writer started is stored now: a listing finds them.
+    if (written) this.started.delete(key);
+    const kept = this.lists.get(key);
     if (kept) kept.ended = true;
   }
 
   /** Forgets every list of a run (its folder was removed). */
   forget(run: string) {
-    for (const key of this.lists.keys()) if (key.startsWith(`${run}/`)) this.lists.delete(key);
+    for (const map of [this.lists, this.started]) {
+      for (const key of map.keys()) if (key.startsWith(`${run}/`)) map.delete(key);
+    }
   }
 }
 
@@ -231,7 +247,7 @@ export class HistoryLog {
         // A FilesApi has no append: the chunk is rewritten whole, so readers see each entry at once.
         await this.store.files.write(chunk.path, [encoder.encode(chunk.text)]);
       }
-      if (entry.type === "end") this.chunks.ended(run, instance);
+      if (entry.type === "end") this.chunks.ended(run, instance, true);
       this.notifier.notify(key);
     };
     return {
@@ -263,13 +279,16 @@ export class HistoryLog {
       let ended = false;
       let list = await this.chunks.get(run, instance);
       let fresh = false;
-      /** The last chunk read through. */
+      /**
+       * The last chunk read. Read again after a listing: it may have grown before a newer chunk
+       * started (the entries given already are skipped by their stamps).
+       */
       let done: string | undefined;
       let more = true;
       while (more) {
         more = false;
         const after = done;
-        const names = after === undefined ? list.names : list.names.filter((n) => n > after);
+        const names = after === undefined ? list.names : list.names.filter((n) => n >= after);
         // Skip chunks that end at or before `last`: those whose successor starts at or before it.
         let first = 0;
         if (last !== undefined) {
