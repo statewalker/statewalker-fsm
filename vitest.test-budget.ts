@@ -1,39 +1,45 @@
+import { fileURLToPath } from "node:url";
 import type { ViteUserConfig } from "vitest/config";
 import type { Reporter, TestCase, TestModule, TestSuite, Vitest } from "vitest/node";
+import {
+  overBudgetMessage,
+  testBudgetLimitMs,
+  testBudgetMs,
+  testBudgetRetry,
+} from "./vitest.test-budget.check.ts";
 
 // The wall-time budget of every test in CI (the human's rule, statewalker/statewalker-root#775):
 // about 2 seconds each. Big numbers run only behind an explicit command (`pnpm test:scale`, the
 // `VITE_BENCH` benches), whose configs do not merge this one.
 // The one place this decision lives: each package's Vitest config merges `testBudget` with
-// `mergeConfig`, and a run fails when a test, or a suite's own setup, goes over the limit. On
-// GitHub Actions a test over the budget, within the limit, is annotated as a warning.
+// `mergeConfig`. A test over the limit on its run and on its one retry fails (the setup file
+// measures each attempt, hooks included: statewalker/statewalker-fsm#238); a run fails when a
+// suite's own setup goes over the limit. On GitHub Actions a test over the budget, or over the
+// limit on its run only, is annotated as a warning. The numbers: vitest.test-budget.check.ts.
 
-/** The budget of one test, in ms. */
-export const testBudgetMs = 2_000;
-/**
- * The tolerance over the budget for a slow or busy runner: a test fails above budget × (1 +
- * tolerance). One measurement on a busy GitHub runner varies a lot: a test of 0.5 s locally once
- * took 2.9 s there, its siblings not.
- */
-export const testBudgetTolerance = 0.5;
-/** The limit a test fails above, in ms. */
-export const testBudgetLimitMs = testBudgetMs * (1 + testBudgetTolerance);
+export {
+  overBudget,
+  testBudgetLimitMs,
+  testBudgetMs,
+  testBudgetTolerance,
+} from "./vitest.test-budget.check.ts";
 
-type Over = { file: string; name: string; what: string; ms: number };
+type Over = { file: string; name: string; what: string; ms: number; note?: string };
 
 export type TestBudgetOptions = {
   /** The budget, in ms (`testBudgetMs`). */
   budgetMs?: number;
-  /** The limit a test fails above, in ms (`testBudgetLimitMs`). */
+  /** The limit a test or a suite's setup fails above, in ms (`testBudgetLimitMs`). */
   limitMs?: number;
   /** Annotate a test over the budget as a GitHub Actions warning; default: on GitHub Actions. */
   annotate?: boolean;
 };
 
 /**
- * Fails the run (exit code 1) when a test, with its beforeEach/afterEach hooks, or the
- * beforeAll/afterAll hooks of a suite or a file, take longer than `testBudgetLimitMs`. The
- * durations are the runner's own (in the worker, or in the browser), so they hold for every pool.
+ * Fails the run (exit code 1) when the beforeAll/afterAll hooks of a suite or a file take longer
+ * than `testBudgetLimitMs`, and annotates the tests over the budget. A test over the limit fails
+ * on its own, on its run and its retry (vitest.test-budget.setup.ts). The durations are the
+ * runner's own (in the worker, or in the browser), so they hold for every pool.
  */
 export class TestBudgetReporter implements Reporter {
   private vitest?: Vitest;
@@ -58,10 +64,26 @@ export class TestBudgetReporter implements Reporter {
     this.near = [];
   }
 
+  // A test over the limit fails on its own (vitest.test-budget.setup.ts); passed after a retry,
+  // its duration is both attempts': its first attempt's time is in that attempt's error.
   onTestCaseResult(test: TestCase) {
     const diagnostic = test.diagnostic();
-    if (!diagnostic || test.result().state === "skipped") return;
-    this.check(test.module, test.fullName, "test", diagnostic.duration);
+    const result = test.result();
+    if (!diagnostic || result.state !== "passed") return;
+    const found = { file: test.module.relativeModuleId, name: test.fullName, what: "test" };
+    const overOnce = diagnostic.flaky
+      ? result.errors?.find((e) => e.message?.includes(overBudgetMessage))
+      : undefined;
+    if (overOnce) {
+      const ms = Number.parseInt(overOnce.message, 10);
+      this.near.push({
+        ...found,
+        ms,
+        note: `over the ${this.limitMs} ms limit, within it on its retry`,
+      });
+    } else if (diagnostic.duration > this.budgetMs) {
+      this.near.push({ ...found, ms: diagnostic.duration });
+    }
   }
 
   // A suite's or a file's duration less its children's is its own beforeAll/afterAll time.
@@ -83,7 +105,7 @@ export class TestBudgetReporter implements Reporter {
     if (this.annotate) {
       for (const o of this.near) {
         this.log(
-          `::warning file=${o.file}::${o.name} [${o.what}]: ${Math.round(o.ms)} ms, over the ${this.budgetMs} ms budget`,
+          `::warning file=${o.file}::${o.name} [${o.what}]: ${Math.round(o.ms)} ms, ${o.note ?? `over the ${this.budgetMs} ms budget`}`,
         );
       }
     }
@@ -138,7 +160,14 @@ function suiteDuration(suite: TestSuite) {
   );
 }
 
-/** Merged into a package's Vitest config: the default reporter, and the budget check. */
+/**
+ * Merged into a package's Vitest config: the default reporter and the budget's, the setup file
+ * measuring each attempt of a test, and the one retry of an attempt over the limit.
+ */
 export const testBudget: ViteUserConfig = {
-  test: { reporters: ["default", new TestBudgetReporter()] },
+  test: {
+    reporters: ["default", new TestBudgetReporter()],
+    setupFiles: [fileURLToPath(new URL("./vitest.test-budget.setup.ts", import.meta.url))],
+    retry: testBudgetRetry,
+  },
 };
