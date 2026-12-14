@@ -13,8 +13,14 @@ const manifest: FormatManifest = JSON.parse(readFileSync(`${root}modules.json`, 
 const readme = readFileSync(`${root}README.md`, "utf8");
 
 const fixture: FormatManifest = {
-  formats: [{ format: "record", owners: ["src/a/owner.ts"], literals: ["record\\.json"] }],
-  jsonParse: { "src/a/owner.ts": "the record" },
+  formats: [
+    {
+      format: "record",
+      owners: ["src/a/owner.ts"],
+      literals: ["record\\.json"],
+      json: "the record",
+    },
+  ],
 };
 
 describe("format owners", () => {
@@ -48,7 +54,7 @@ describe("format owners", () => {
         );
       }
     }
-    for (const file of Object.keys(manifest.jsonParse)) {
+    for (const file of Object.keys(manifest.jsonExempt ?? {})) {
       expect(
         sources[file] ?? Object.keys(sources).find((s) => s.startsWith(file)),
         file,
@@ -96,7 +102,6 @@ describe("format owners", () => {
           code: ["\\$\\{[^}]*\\bid\\b[^}]*\\}\\."],
         },
       ],
-      jsonParse: {},
     };
     // biome-ignore lint/suspicious/noTemplateCurlyInString: source text of a fixture
     const build = "const child = `${parent.id}.${n}`;";
@@ -105,6 +110,75 @@ describe("format owners", () => {
       "src/b/user.ts": `// ${build}\n${build}`,
     });
     expect(issues.map((i) => [i.file, i.line, i.kind])).toEqual([["src/b/user.ts", 2, "code"]]);
+  });
+
+  it("lets only the owners of a JSON format, and the exempt files, call JSON.parse", () => {
+    const rule: FormatManifest = {
+      formats: [
+        { format: "record", owners: ["src/a/owner.ts"], literals: [], json: "the record" },
+        { format: "names", owners: ["src/c/names.ts"], literals: [] },
+      ],
+      jsonExempt: { "src/d/cli.ts": "command-line arguments" },
+    };
+    const parse = "const v = JSON.parse(text);";
+    const issues = checkFormats(rule, {
+      "src/a/owner.ts": parse,
+      "src/c/names.ts": parse,
+      "src/d/cli.ts": parse,
+    });
+    expect(issues.map((i) => [i.file, i.kind])).toEqual([["src/c/names.ts", "json-parse"]]);
+  });
+
+  it("fails on JSON.stringify written to storage or the wire outside the JSON owners", () => {
+    const writes = [
+      "await writeFile(path, JSON.stringify(lease));",
+      "return new Response(JSON.stringify(value), { status });",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: source text of a fixture
+      "const bytes = encoder.encode(`${JSON.stringify(value, null, 2)}\\n`);",
+      "export const encodeThing = (thing: Thing) => JSON.stringify(thing);",
+      "export function encodeOther(o: Other) {\n  return JSON.stringify({ format: 1, o });\n}",
+      "const text = JSON.stringify(message);\nlog(text);\nsocket.send(text);",
+      "transport.postMessage(JSON.stringify(frame));",
+      'await fetch(url, { method: "POST", body: JSON.stringify(body) });',
+    ];
+    const benign = [
+      "if (JSON.stringify(a) === JSON.stringify(b)) return;",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: source text of a fixture
+      "throw new RangeError(`${JSON.stringify(x)} is not a stamp`);",
+      "const key = JSON.stringify([surfaceId, event]);",
+      "const shown = JSON.stringify(value);\nreturn <code>{shown}</code>;",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: source text of a fixture
+      "const source = `const RULES = ${JSON.stringify(RULES)};`;",
+    ];
+    const issues = checkFormats(fixture, {
+      "src/a/owner.ts": writes.join("\n"),
+      "src/b/writes.ts": writes.join("\n"),
+      "src/b/benign.ts": benign.join("\n"),
+    });
+    expect(issues.map((i) => [i.file, i.line, i.kind])).toEqual([
+      ["src/b/writes.ts", 1, "json-write"],
+      ["src/b/writes.ts", 2, "json-write"],
+      ["src/b/writes.ts", 3, "json-write"],
+      ["src/b/writes.ts", 4, "json-write"],
+      ["src/b/writes.ts", 6, "json-write"],
+      ["src/b/writes.ts", 8, "json-write"],
+      ["src/b/writes.ts", 11, "json-write"],
+      ["src/b/writes.ts", 12, "json-write"],
+    ]);
+  });
+
+  it("fails on a .json() read of a request or a response outside the JSON owners", () => {
+    const reads = [
+      "const body = await request.json();",
+      'const names = (await (await ok(await call("/index"))).json()) as string[];',
+      "const q = await request.json().catch(() => ({}));",
+    ].join("\n");
+    const issues = checkFormats(fixture, { "src/a/owner.ts": reads, "src/b/user.ts": reads });
+    expect(issues.map((i) => [i.file, i.line, i.kind])).toEqual([
+      ["src/b/user.ts", 1, "json-read"],
+      ["src/b/user.ts", 2, "json-read"],
+      ["src/b/user.ts", 3, "json-read"],
+    ]);
   });
 
   it("fails on JSON.parse outside the listed files, with its line", () => {
