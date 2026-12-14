@@ -116,6 +116,12 @@ const message = (error: unknown) => String((error as Error)?.message ?? error);
 
 export class Jobs {
   private readonly records = new Map<string, JobRecord>();
+  /**
+   * The keys of the jobs by kind and recorded handle (statewalker-fsm#272): a child finds its
+   * spawn job without walking every job of its parent. An entry may outlive its handle (the job
+   * started again, or was superseded); a lookup checks it against the record.
+   */
+  private readonly handleIndex = new Map<string, Map<unknown, string>>();
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly controllers = new Map<JobRecord, AbortController>();
   private readonly store: JobStore;
@@ -137,7 +143,10 @@ export class Jobs {
    */
   static async load(options: JobsOptions): Promise<Jobs> {
     const jobs = new Jobs(options);
-    for (const r of await jobs.store.list()) jobs.records.set(r.key, r);
+    for (const r of await jobs.store.list()) {
+      jobs.records.set(r.key, r);
+      jobs.indexHandle(r);
+    }
     for (const r of [...jobs.records.values()]) {
       if (r.status === "started") await jobs.recover(r);
       // A deferred outcome may have come while no host was loaded: look again.
@@ -165,6 +174,7 @@ export class Jobs {
     if (current) this.abort(current, "superseded");
     const record = newJobRecord(key, request, by, this.options, current);
     this.records.set(key, record);
+    this.indexHandle(record);
     this.launch(record);
     return view(record);
   }
@@ -229,17 +239,22 @@ export class Jobs {
 
   /** The key and generation of the job of `kind` whose recorded handle is `handle`. */
   byHandle(kind: string, handle: unknown): { key: string; digest: string } | undefined {
-    for (const r of this.records.values()) {
-      if (r.kind === kind && r.handle === handle) return { key: r.key, digest: r.digest };
-    }
-    return undefined;
+    const key = this.handleIndex.get(kind)?.get(handle);
+    const r = key === undefined ? undefined : this.records.get(key);
+    return r && r.kind === kind && r.handle === handle
+      ? { key: r.key, digest: r.digest }
+      : undefined;
   }
 
-  /** The recorded handles of the jobs of `kind`. */
-  handles(kind: string): unknown[] {
-    return [...this.records.values()]
-      .filter((r) => r.kind === kind && r.handle !== undefined)
-      .map((r) => r.handle);
+  /** Indexes the record's handle, if it has one (`byHandle`). */
+  private indexHandle(r: JobRecord) {
+    if (r.handle === undefined) return;
+    let handles = this.handleIndex.get(r.kind);
+    if (!handles) {
+      handles = new Map();
+      this.handleIndex.set(r.kind, handles);
+    }
+    handles.set(r.handle, r.key);
   }
 
   /** A copy of the stored record (for views, executors and tests). */
@@ -412,6 +427,7 @@ export class Jobs {
           if (signal.aborted || this.abandoned) throw new Error("the job was stopped");
           if (ended(r)) return; // its outcome came first (a fast runner): it stays recorded
           r.handle = structuredClone(handle);
+          this.indexHandle(r);
           r.status = "running";
           await this.write(r);
         },

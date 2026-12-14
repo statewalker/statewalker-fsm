@@ -1073,14 +1073,14 @@ export function createEngine(options: EngineOptions): Engine {
 
     /** A new child id of `parent`: never one created, nor one its spawn jobs recorded. */
     function allocate(parent: Member): string {
-      const taken = new Set(parent.instance.jobs?.handles(SPAWN_JOB) ?? []);
+      const jobs = parent.instance.jobs;
       // The width its process declares for its children's segments (core/layout.ts).
       const width = parent.process.bundle.manifest.childIdWidth;
       for (;;) {
         const number = (childCounts.get(parent.id) ?? 0) + 1;
         childCounts.set(parent.id, number);
         const id = childInstancePath(parent.id, number, width);
-        if (!members.has(id) && !taken.has(id)) return id;
+        if (!members.has(id) && !jobs?.byHandle(SPAWN_JOB, id)) return id;
       }
     }
 
