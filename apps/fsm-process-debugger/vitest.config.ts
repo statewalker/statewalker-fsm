@@ -1,10 +1,11 @@
 import { defineConfig, mergeConfig } from "vitest/config";
+import { testBudget } from "../../vitest.test-budget.ts";
 import { workspaceSources } from "../../vitest.workspace-sources.ts";
 
 // End-to-end tests: the built app in Chromium (Playwright), its engine on each runtime
 // (test/runtimes.ts). The engine's Node side is read from its sources, as every package's tests do.
 export default mergeConfig(
-  workspaceSources,
+  mergeConfig(workspaceSources, testBudget),
   defineConfig({
     test: {
       include: ["test/**/*.test.ts"],

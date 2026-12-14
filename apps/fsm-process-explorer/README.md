@@ -31,7 +31,6 @@ pnpm dev --library ../../packages/fsm-process.core/examples/processes
                     # the same with fsm-process.core's example processes as its library
 pnpm build          # minified build into dist/
 pnpm test:e2e       # builds into a temporary folder and drives it in Chromium (Playwright)
-pnpm test:examples  # the same with fsm-process.core's example processes, each run to its end
 ```
 
 `build.mjs` bundles with esbuild, reading every workspace package from its
@@ -58,9 +57,7 @@ sandboxed preview of a file the run shows, an approval); a decline with a reason
 with the active state; a run terminated; runs kept across a reload; a run left running by a restart of its engine resumed and its
 request answered; a run another tab holds skipped, then resumed once that tab is gone.
 
-`test/examples.test.ts` (`pnpm test:examples`, run explicitly, not in CI: each example takes 2 to
-3 s, past CI's per-test budget of about 2 s, mostly the explorer's run start and end on OPFS, about
-0.8 s each): the app built with fsm-process.core's example processes
+`test/examples.test.ts` (in `pnpm test:e2e`): the app built with fsm-process.core's example processes
 (statewalker-root#769); each example is started from the library and answered request by request
 in the Requests panel from its scripted answers, until the run ends. The Worker's engine plays
 agent states with the processes' scripted stand-ins (`scriptedAdapter`): no agent CLI runs in a

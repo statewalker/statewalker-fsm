@@ -32,8 +32,9 @@ panels). Not published.
 
 Samples: `Hello` (a question, answered in the debugger as in the explorer), `Steps` (nested
 states, each moving on at once), `Trio` (spawns 3 `Item`s: sub-processes
-in the run tree) and `Batch` (spawns 120 `Item`s: the run tree at scale, its items grouped per
-spawning state, and a grouped timeline).
+in the run tree), `Crowd` (spawns 24 `Item`s: its items grouped per spawning state, and a grouped
+timeline) and `Batch` (spawns 120 `Item`s: the run tree at scale, a page of a group at a time;
+its test runs only with `pnpm test:e2e:full`).
 
 ## Run it
 
