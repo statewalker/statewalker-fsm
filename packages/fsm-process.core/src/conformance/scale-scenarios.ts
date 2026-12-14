@@ -9,6 +9,7 @@
 // test does, at scale 1). Its counts are multiplied by the host's `scale`.
 import {
   importLoader,
+  REPLAY_SCALE_SIZE,
   ROOT_INSTANCE,
   SCALE_ANSWERS_WORK_BUDGETS,
   SCALE_BUDGETS,
@@ -38,15 +39,22 @@ const WRITES_PER_VISIT = 20;
 export type ScaleSize = { children: number; waiting: number; entries: number };
 
 export function scaleSize(scale = 1): ScaleSize {
-  // The floors keep the checks meaningful at the smallest size, the replay-everything mode at
-  // CI_SCALE (a tenth of it), which reloads the run at every checkpoint: small enough for the
-  // CI test budget there (statewalker-root#775).
+  // The floors keep the checks meaningful at the smallest size (statewalker-root#775); the
+  // replay-everything mode has its own, smaller size (`scaleSizeOf`).
   const of = (n: number, min: number) => Math.max(min, Math.round(n * scale));
   return {
     children: of(SCALE_BUDGETS.children, 5),
     waiting: of(SCALE_BUDGETS.waiting, 2),
     entries: of(SCALE_BUDGETS.entries, 100),
   };
+}
+
+/**
+ * The scenario's size on a host: at its scale, or, in the replay-everything mode, the replay
+ * size (`REPLAY_SCALE_SIZE`).
+ */
+export function scaleSizeOf(host: Pick<ScenarioHost, "scale" | "replay">): ScaleSize {
+  return host.replay ? { ...REPLAY_SCALE_SIZE } : scaleSize(host.scale ?? 1);
 }
 
 /**
@@ -235,8 +243,7 @@ export async function runScale(
   host: ScenarioHost,
   options: { budgets?: ScaleBudgets } = {},
 ): Promise<ScaleMeasures> {
-  // The replay-everything mode reloads the run twice at every checkpoint: a tenth of the size.
-  const size = scaleSize((host.scale ?? 1) * (host.replay ? 0.1 : 1));
+  const size = scaleSizeOf(host);
   const work = newScaleWork();
   const cpu = host.cpuTime;
   const cpuBegin = cpu?.();

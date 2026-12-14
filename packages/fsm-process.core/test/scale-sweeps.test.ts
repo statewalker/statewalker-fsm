@@ -184,6 +184,15 @@ describe("the limits found per runtime (statewalker-root#773)", () => {
     }
   });
 
+  it("cover every dimension with a target in the browser, all targets met", () => {
+    const browser = SCALE_LIMITS.browser?.browser;
+    for (const dimension of ["width", "tree", "depth", "length", "runs"] as const) {
+      const limit = browser?.limits[dimension];
+      expect(limit, dimension).toBeDefined();
+      expect(limit?.gap, dimension).toBeUndefined();
+    }
+  });
+
   it("cover every dimension with a target on workerd, for both Durable Objects", () => {
     const workerd = SCALE_LIMITS.workerd ?? {};
     expect(Object.keys(workerd).sort()).toEqual(["EngineObject", "RunObject"]);

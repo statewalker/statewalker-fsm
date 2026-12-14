@@ -138,6 +138,15 @@ export const CI_TEST_WALL_MS = 2_000;
  */
 export const CI_SCALE = 0.01;
 
+/**
+ * The scale scenario's size in the replay-everything mode, which reloads the run twice at every
+ * checkpoint: the smallest that still spawns, joins, evicts and reloads a waiting child, and
+ * loops twice before it continues: 5 children, so the timeline groups them (it shows up to 5
+ * tracks), and 50 entries, two visits of the root's loop (statewalker-root#773). Below `CI_SCALE`'s floors (5 children, 2 waiting, 100 entries),
+ * which took 2.1-2.3 s locally and 3.3 s on CI in workerd's replay mode.
+ */
+export const REPLAY_SCALE_SIZE = { children: 5, waiting: 1, entries: 50 } as const;
+
 /** The work of the scale scenario at `CI_SCALE` on the Node run store, measured as `MEASURED_WORK`. */
 const MEASURED_CI_WORK = {
   writes: 1_212,
@@ -402,6 +411,24 @@ export type HostScaleLimits = {
  * Measured, not guaranteed: re-run the sweep after a change that moves them, and update them here.
  */
 export const SCALE_LIMITS: Partial<Record<ScaleRuntime, Record<string, HostScaleLimits>>> = {
+  browser: {
+    // A dedicated Worker on OPFS in headless Chromium. The browser enforces no CPU limit: a point
+    // fails on the sweep's own time limit per point (1,200 s) or a crash.
+    browser: {
+      measured:
+        "statewalker-fsm 9ba10ba (after statewalker-root#775's OPFS handle cache), headless Chromium (Playwright), 4-core container, 2026-12-14",
+      limits: {
+        width: { workable: 3_000, failsAt: 10_000, why: "over 1,200 s (statewalker-fsm#217)" },
+        tree: { workable: 1_110, failsAt: 11_110, why: "over 1,200 s" },
+        depth: { workable: 1_000 },
+        length: { workable: 100_000, failsAt: 300_000, why: "over 1,200 s (434 s at 100,000)" },
+        runs: { workable: 1_000 },
+        waiting: { workable: 1_000 },
+        files: { workable: 10_000 },
+        data: { workable: 16_777_216 },
+      },
+    },
+  },
   workerd: {
     // A tenant's runs in one Durable Object.
     EngineObject: {
