@@ -77,7 +77,8 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
     await expect(region("Timeline").locator("[data-visit][data-state='Prep']")).toBeAttached();
   });
 
-  it("drives Run control at the live edge, moves the cursor behind it, and goes live again", async () => {
+  /** Starts Steps paused, steps once at the live edge, and moves the cursor back to the first step. */
+  async function behindTheEdge() {
     await start("Steps", true);
     await button("Step into").click();
     await expect(region("Data")).toContainText("Steps / Main / Inner / A");
@@ -89,12 +90,21 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
       .click();
     await expect(toolbar()).toContainText("behind the live edge");
     await expect(region("Data")).toContainText("Steps / Main / Prep");
+  }
+
+  // Two tests, each from a run of its own (within the CI test budget).
+  it("drives Run control at the live edge, and moves the cursor behind it", async () => {
+    await behindTheEdge();
     // behind the edge a step moves the cursor only
     await button("Step into").click();
     await expect(region("Data")).toContainText("Inner / A");
     await expect(toolbar()).toContainText("behind the live edge");
     await button("Back").click();
     await expect(region("Data")).toContainText("Main / Prep");
+  });
+
+  it("goes live again from behind the edge, and runs the run to its end", async () => {
+    await behindTheEdge();
     // Continue goes live; Continue again runs the run to its end
     await button("Continue").click();
     await expect(toolbar()).toContainText("live, paused");
@@ -187,7 +197,12 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
     await expect(button("Pause")).toBeDisabled();
     await expect(region("Breakpoints").getByRole("button", { name: "Add" })).toBeDisabled();
     await expect(region("Held events").getByRole("button", { name: "Force" })).toBeDisabled();
-    // the commands still move the cursor
+  });
+
+  // Apart from the reload above, each from a run of its own (within the CI test budget).
+  it("moves the cursor of a finished run with the commands", async () => {
+    await start("Steps", false);
+    await expect(toolbar()).toContainText("finished: read-only");
     await button("Back").click();
     await expect(toolbar()).toContainText("finished: read-only, at");
   });
