@@ -23,10 +23,11 @@ packages/
   fsm            (no deps)  <---------+
   fsm-charts     (no deps)  <------+  |
   fsm-viewer     ------------------+--+   depends on fsm-charts and fsm
-  fsm-validator  (no deps)  <---------  fsm-process.core
+  fsm-validator  (no deps)  <---------  fsm-process.core  <---  fsm-process.view.react
+                                        (and fsm)               (and fsm-charts, fsm-viewer)
 ```
 
-The first four are public. Their site, with the examples running in the page, is
+All six are public. The site of the first four, with the examples running in the page, is
 [fsm.statewalker.com](https://fsm.statewalker.com) (`site/`, see [`site/README.md`](site/README.md)). Package sources live in `packages/*/src`, tests in
 `packages/*/test`. Each package builds with tsdown to `dist/` and publishes both `dist/`
 and `src/`.
