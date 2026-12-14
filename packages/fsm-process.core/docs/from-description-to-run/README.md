@@ -132,6 +132,20 @@ From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler(
 
 The engine events `failed`, `childFailed`, `timedOut` and `cancel` are declared on the root by the build, so routing them needs no declaration of your own.
 
+### Rules only a run checks
+
+These pass `validate` and fail at run time. Each was found by running converted processes (`evals/iterations.md`); the engine issues filed for them are listed there.
+
+1. **Required outputs change on every visit.** When a leaf ends, each declared output not marked `"required": false` must hold a different value than at entry; assigning an equal value counts as unchanged. Mark `"required": false` the outputs of states visited again (loops, retries) and the outputs some exit does not write; an agent must still return every required output.
+2. **Paths are relative.** The chart, `ctx.files`, `ctx.shared` and form `display` take `draft.md`, never `/draft.md`; only trigger watch keys carry the slash (`file:/draft.md`).
+3. **An agent works in an empty folder** holding only the instance's files. A repository or any other outside resource is a start parameter the prompt names, and the tools the work needs (`Write` for file outputs, `Read`, `Bash`) are listed in `agent.tools`.
+4. **A child gives its parent only how it ended** (`child:<instance>`, `job:<key>`: status and end event). Its results come back through the run's shared data: `ctx.shared.write(path, text, { version })` in the child, `ctx.shared.read(path)` in the parent.
+5. **A failed child sends `childFailed` to its parent leaf before any join sees it**, and fails the parent when unrouted. A failed agent, or a scripted stand-in that throws, sends `failed`.
+6. **Parameter defaults are not applied.** A parameter not given is `undefined`; the code reading it holds the source's value as its fallback.
+7. **Every form can be declined.** Route the decline even when the source says nothing about it; an unrouted decline leaves the run waiting.
+
+The skill `.claude/skills/fsm-process-from-description` (statewalker-fsm) carries this whole method for an agent, with a script that runs every path of a converted process and checks its end and route; `evals/` holds the scenarios and evaluations it was tested with.
+
 ## 3. Define and check the goal of each state
 
 A state's goal is its `description` (what the state does) plus its `outcome` (what is true when it ends). There is no separate `goal` key. Both fields sit on the root and on every state; the engine shows them in handlers (`ctx.state.description`, `ctx.state.outcome`) and puts them first in every agent prompt.
@@ -426,7 +440,8 @@ Work through it once per process; each line points at the section that explains 
 - [ ] Agent states have a prompt, exact outputs and the least tool set (5, 6)
 - [ ] Forms open from handlers; triggers read `form:<id>` (7)
 - [ ] `fsm-process build` succeeds; bundles are published (8)
-- [ ] A scripted run reaches the end: `fsm-process run <Name> --answers <file>` (9)
+- [ ] The rules only a run checks hold: outputs change, relative paths, agent tools and parameters, results through shared data, `failed`/`childFailed`/declines routed, parameter fallbacks in code (2)
+- [ ] A scripted run reaches every end, by the expected route: one answers file per end and per loop (9)
 - [ ] A real run is started, stopped and continued in the explorer or debugger (9)
 
 **Worked example: Expense** (`packages/fsm-process.core/examples/processes/Expense/` in statewalker-fsm).
