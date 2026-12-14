@@ -3,7 +3,7 @@
 // back-to-back reloads of every panel, each reading every instance's last page, slowed the run
 // they watched (24 children on OPFS: about half of its time).
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { alice, apiSetup, grantsPolicy, until } from "../../src/conformance/api-scenarios.ts";
 import { chartLibrary } from "../../src/conformance/control-scenarios.ts";
 import { filesRunStore } from "../../src/core/index.ts";
@@ -194,7 +194,30 @@ describe("the explorer while a run moves", () => {
 });
 
 describe("closing the explorer", () => {
+  // Deterministic (statewalker-fsm#285): the explorer's timers and clock are fake, the reads wait
+  // on a gate the test opens, and only the explorer's own timers are counted (work the tests above
+  // leave running can set timers at any moment), so the order is the test's, not the machine's.
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
   it("leaves no refresh scheduled, even with an engine event during its reads", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    /** The delays of the timers the explorer sets once it is closing. */
+    const scheduled: number[] = [];
+    let closing = false;
+    const fake = globalThis.setTimeout;
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+      fn: () => void,
+      ms?: number,
+      ...args: unknown[]
+    ) => {
+      if (closing && /[\\/]src[\\/]explorer[\\/]/.test(new Error().stack ?? "")) {
+        scheduled.push(ms ?? 0);
+      }
+      return fake(fn, ms, ...args);
+    }) as typeof setTimeout);
     const handlers: Array<() => void> = [];
     const engine = {
       bus: {
@@ -205,13 +228,17 @@ describe("closing the explorer", () => {
       },
     };
     let reads = 0;
-    // Every read of the actor's API takes 30 ms and finds nothing.
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    // Every read of the actor's API waits until the gate opens, then finds nothing.
     const slow = new Proxy(
       {},
       {
         get: () => async () => {
           reads++;
-          await new Promise((r) => setTimeout(r, 30));
+          await gate;
           return [];
         },
       },
@@ -219,27 +246,24 @@ describe("closing the explorer", () => {
     const api = { as: () => slow } as unknown as EngineApi;
     const explorer = createExplorer({ api, engine: engine as never, refreshMs: 20 });
     const { port1, port2 } = new MessageChannel();
-    explorer.connect(alice, port1);
-    for (const h of handlers) h();
-    await new Promise((r) => setTimeout(r, 5));
-    // During the reads: one more refresh is due once they end.
-    for (const h of handlers) h();
-    // Timers set from the close on, by their delay (a refresh's is `refreshMs` or less).
-    const scheduled: number[] = [];
-    const original = globalThis.setTimeout;
-    globalThis.setTimeout = ((fn: () => void, ms?: number) => {
-      scheduled.push(ms ?? 0);
-      return original(fn, ms);
-    }) as typeof setTimeout;
     try {
-      await explorer.close();
-      await new Promise((r) => original(r, 100));
+      explorer.connect(alice, port1);
+      // An engine event: its refresh is due at once, and starts while the first reads wait.
+      for (const h of handlers) h();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads).toBeGreaterThan(0);
+      // During the reads: one more refresh is due once they end.
+      for (const h of handlers) h();
+      closing = true;
+      const closed = explorer.close();
+      // The reads end after the close: no refresh is scheduled, then or later.
+      open();
+      await closed;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(scheduled).toEqual([]);
     } finally {
-      globalThis.setTimeout = original;
+      port1.close();
+      port2.close();
     }
-    expect(scheduled.filter((ms) => ms <= 20)).toEqual([]);
-    expect(reads).toBeGreaterThan(0);
-    port1.close();
-    port2.close();
   });
 });
