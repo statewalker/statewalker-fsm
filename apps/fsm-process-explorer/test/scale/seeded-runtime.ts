@@ -79,6 +79,13 @@ export async function startSeededRuntime(
   app: string,
   seed: Seed,
   context: BrowserContext,
+  options: {
+    /**
+     * Browser: waits for the browser to settle after seeding (settle.ts). The full-size scale
+     * runs ask for it; CI-size tests, whose seed is small, do not (#264).
+     */
+    settle?: boolean;
+  } = {},
 ): Promise<Runtime> {
   if (name === "node") {
     return startRuntime(name, app, {
@@ -115,6 +122,7 @@ export async function startSeededRuntime(
   } finally {
     await page.close();
   }
+  if (!options.settle) return runtime;
   // The first page after the seed page closes is slow to open: not the app's time (#264).
   const opened = await settle(async () => {
     const begin = performance.now();
