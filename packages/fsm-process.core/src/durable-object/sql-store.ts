@@ -82,6 +82,9 @@ const toBytes = (value: unknown): Uint8Array =>
       ? new Uint8Array(value)
       : new TextEncoder().encode(String(value ?? ""));
 
+/** The next file id of each storage, shared by the stores opened on it. */
+const FID_COUNTERS = new WeakMap<object, { next: number }>();
+
 /**
  * The run store of a Durable Object, on its SQLite storage (`ctx.storage`): a FilesApi with
  * `append`. One store per object: opening one sweeps content no file points at, which would cut a
@@ -104,16 +107,23 @@ export function sqlRunStore(
   const entry = (path: string): Entry | undefined =>
     rows<Entry>("SELECT path, fid, size, mtime FROM fs_entries WHERE path = ?", path)[0];
 
-  // File ids come from memory (one store per object), read once here; `next_fid` is written in
-  // the transaction that points a path at a new id (`claimFids`), so a store opened later starts
-  // past every id a file holds. An id taken by a write that never finished is not reused: its
-  // content is swept when a store opens (statewalker-fsm#226: a transaction per id was a third
-  // of a write's work).
-  let fidCounter = rows<{ value: number }>("SELECT value FROM fs_meta WHERE key = 'next_fid'")[0]
+  // File ids come from memory, read once per storage: every store opened on it shares one
+  // counter, which starts past the stored `next_fid` (a host may load a new object over the same
+  // storage while the old one still writes). `next_fid` is written in the transaction that points
+  // a path at a new id (`claimFids`), so a store opened later starts past every id a file holds.
+  // An id taken by a write that never finished is not reused: its content is swept when a store
+  // opens (statewalker-fsm#226: a transaction per id was a third of a write's work).
+  const stored = rows<{ value: number }>("SELECT value FROM fs_meta WHERE key = 'next_fid'")[0]
     .value;
-  const takeFid = (): number => fidCounter++;
+  let fids = FID_COUNTERS.get(storage);
+  if (!fids) {
+    fids = { next: stored };
+    FID_COUNTERS.set(storage, fids);
+  } else fids.next = Math.max(fids.next, stored);
+  const counter = fids;
+  const takeFid = (): number => counter.next++;
   const claimFids = () =>
-    sql.exec("UPDATE fs_meta SET value = max(value, ?) WHERE key = 'next_fid'", fidCounter);
+    sql.exec("UPDATE fs_meta SET value = max(value, ?) WHERE key = 'next_fid'", counter.next);
 
   /** Creates `path`'s missing ancestors as directories; fails on a file in the way. */
   const ensureDirs = (path: string, now: number, self = false) => {

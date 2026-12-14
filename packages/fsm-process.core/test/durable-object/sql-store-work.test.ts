@@ -81,4 +81,19 @@ describe("the SQL run store's work per write", () => {
     expect(await read(store.files.read("/a"))).toBe("old");
     expect(await read(store.files.read("/b"))).toBe("b");
   });
+
+  it("gives two live stores on one storage different file ids", async () => {
+    // A host may load a new object over the same storage while the old one still writes.
+    const storage = nodeSqlStorage();
+    const x = sqlRunStore(storage);
+    const y = sqlRunStore(storage);
+    await x.files.write("/a", text("AAA"));
+    await y.files.write("/b", text("BBB"));
+    await y.append("/log", new TextEncoder().encode("L"));
+    await x.files.write("/c", text("CCC"));
+    expect(await read(x.files.read("/a"))).toBe("AAA");
+    expect(await read(y.files.read("/b"))).toBe("BBB");
+    expect(await read(y.files.read("/log"))).toBe("L");
+    expect(await read(y.files.read("/c"))).toBe("CCC");
+  });
 });
