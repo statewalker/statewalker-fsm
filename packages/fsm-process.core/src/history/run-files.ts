@@ -155,6 +155,42 @@ export const writeIndexEntry = (files: RunFiles, entry: RunIndexEntry) =>
 export const readIndexEntry = (files: RunFiles, run: string): Promise<RunIndexEntry | undefined> =>
   readRecordFile(files, runIndexPath(run), decodeIndexEntry, 20);
 
+/**
+ * The entries of the run index as its folder lists them: each run, and its file's version when the
+ * store's list gives one (`<size>:<last modified>`), which changes when the entry is rewritten.
+ */
+export async function listIndexFiles(
+  files: RunFiles,
+): Promise<Array<{ run: string; version?: string }>> {
+  const out: Array<{ run: string; version?: string }> = [];
+  if (!(await files.exists(RUN_INDEX))) return out;
+  for await (const file of files.list(RUN_INDEX) as AsyncIterable<{
+    kind: string;
+    name: string;
+    size?: number;
+    lastModified?: number;
+  }>) {
+    const run = file.kind === "file" ? runOfIndexFile(file.name) : undefined;
+    if (run === undefined) continue;
+    const known = file.size !== undefined || file.lastModified !== undefined;
+    out.push(known ? { run, version: `${file.size}:${file.lastModified}` } : { run });
+  }
+  return out;
+}
+
+/** What a store path is to the run index: one run's entry, the index itself (or above it), or neither. */
+export function indexPathOf(path: string): { run: string } | "index" | undefined {
+  const prefix = `${RUN_INDEX}/`;
+  if (path.startsWith(prefix)) {
+    const run = runOfIndexFile(path.slice(prefix.length));
+    return run === undefined ? undefined : { run };
+  }
+  const folder = path.replace(/\/$/, "");
+  return folder === RUN_INDEX || RUN_INDEX.startsWith(`${folder}/`) || folder === ""
+    ? "index"
+    : undefined;
+}
+
 /** The runs of the run index, by id (their entries' file names). */
 export async function listIndexedRuns(files: RunFiles): Promise<string[]> {
   const runs: string[] = [];
