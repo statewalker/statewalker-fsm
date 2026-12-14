@@ -854,7 +854,9 @@ its cursor, picked state and watches alike) or a process definition (its chart, 
 or not). Every panel carries `context` (mode, run, session, cursor, picked state), so a panel
 placed alone follows the picked state. At the live edge the toolbar's commands drive Run control;
 behind it, and in a finished run, they move the cursor (`debug/cursor-commands.ts`) and fire
-nothing; Run control's acts on a finished run are refused. Over a Worker:
+nothing; Run control's acts on a finished run are refused. Cancel and Terminate end a live run;
+Restart from here names the alternative it creates in the toolbar's `started`, as Start does, so
+the page opens it. Over a Worker:
 `serveDebugger`/`connectDebugger`, whose `close()` ends the connection on the engine's side too.
 
 **Debugger changes** need `run.change` and are recorded with their actor: a forced event is a
@@ -878,7 +880,7 @@ a publish, `close()` waits for reads in flight.
 | `library` | `/processes`: `{ name, hash, hashes, version, description }` per process the actor may start (component `ProcessLibrary`) | `choose { process }`: opens its Start form |
 | `start` | `/process` (`name`, `hash`, `version`, `description`), `/draft/<parameter>`: an input per parameter, as request forms show them (TextField, ChoicePicker for an enum, CheckBox for a boolean, a JSON TextField for objects and arrays) | `start` (a submit): starts a run with the parameters typed, and opens it |
 | `runs` | `/runs`: `RunInfo` plus `requests` (the open ones: `instance`, `state`, `visit`, `key`, `kind`, `message`, `surface`) per run the actor may read, newest first (component `RunList`) | `open { run }` |
-| `run` | `/run` (`RunInfo`), `/instances` (`instance`, `process`, `hash`, `status`, `path`, `parent?`), `/requests`, `/charts` (each process's chart by hash) (component `RunView`) | `cancel` |
+| `run` | `/run` (`RunInfo`), `/instances` (`instance`, `process`, `hash`, `status`, `path`, `parent?`), `/requests`, `/charts` (each process's chart by hash) (component `RunView`) | `cancel`, `terminate` |
 
 The contract (surface ids, components, actions and their inputs, the data models' types,
 `draftPath`) has one definition, `explorer/contract.ts` (`EXPLORER_SURFACES`, `EXPLORER_COMPONENTS`,
