@@ -1,0 +1,733 @@
+{
+  "key": "ToTickets",
+  "description": "Break a plan, spec or issue into tracer-bullet tickets with blocking edges and publish them to the configured tracker.",
+  "outcome": "The approved tickets are published to the configured tracker, each with its blocking edges, or the run says why not.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "CheckSetup"
+    ],
+    [
+      "CheckSetup",
+      "configured",
+      "Understand"
+    ],
+    [
+      "CheckSetup",
+      "notConfigured",
+      ""
+    ],
+    [
+      "Understand",
+      "understood",
+      "Breakdown"
+    ],
+    [
+      "Understand",
+      "cancelled",
+      ""
+    ],
+    [
+      "Understand",
+      "failed",
+      ""
+    ],
+    [
+      "Breakdown",
+      "approved",
+      "Publish"
+    ],
+    [
+      "Breakdown",
+      "cancelled",
+      ""
+    ],
+    [
+      "Breakdown",
+      "failed",
+      ""
+    ],
+    [
+      "Breakdown",
+      "edgesBroken",
+      ""
+    ],
+    [
+      "Publish",
+      "published",
+      ""
+    ],
+    [
+      "Publish",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "CheckSetup",
+      "description": "Check that a tracker and its triage label vocabulary were configured.",
+      "outcome": "A tracker is configured, or setupMessage tells the user to run /setup-matt-pocock-skills.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "tracker",
+            "description": "The configured tracker kind.",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "configured": "A tracker is configured.",
+        "notConfigured": "No tracker is configured; the user is told to run /setup-matt-pocock-skills."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "setupMessage",
+            "description": "What to tell the user when no tracker is configured.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Understand",
+      "description": "Learn the work to slice and, when a codebase is given, its vocabulary.",
+      "outcome": "context.md holds the work to slice, and notes.md the codebase's vocabulary when a repository was given.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "ContextRoute"
+        ],
+        [
+          "ContextRoute",
+          "given",
+          "Gather"
+        ],
+        [
+          "ContextRoute",
+          "missing",
+          "AskPlan"
+        ],
+        [
+          "AskPlan",
+          "pasted",
+          "Gather"
+        ],
+        [
+          "AskPlan",
+          "unusable",
+          "AskPlan"
+        ],
+        [
+          "AskPlan",
+          "cancelled",
+          ""
+        ],
+        [
+          "Gather",
+          "gathered",
+          "ExploreRoute"
+        ],
+        [
+          "Gather",
+          "failed",
+          ""
+        ],
+        [
+          "ExploreRoute",
+          "explore",
+          "Explore"
+        ],
+        [
+          "ExploreRoute",
+          "skip",
+          "Understood"
+        ],
+        [
+          "Explore",
+          "explored",
+          "Understood"
+        ],
+        [
+          "Explore",
+          "failed",
+          "Understood"
+        ],
+        [
+          "Understood",
+          "understood",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "ContextRoute",
+          "description": "See whether the conversation gave a plan or a reference.",
+          "outcome": "The plan or reference is known to be given or missing.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "plan",
+                "description": "The plan text.",
+                "required": false
+              },
+              {
+                "name": "reference",
+                "description": "A spec path, issue number or URL.",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "given": "A plan or a reference was given.",
+            "missing": "Neither a plan nor a reference was given."
+          }
+        },
+        {
+          "key": "AskPlan",
+          "description": "Ask the user for the plan, spec or reference to break into tickets.",
+          "outcome": "plan holds a usable plan, or the user declined.",
+          "events": {
+            "pasted": "The user gave a usable plan.",
+            "unusable": "The answer is too short to slice; asked again.",
+            "cancelled": "The user declined to give a plan."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "plan",
+                "description": "The plan text the user gave.",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "plan": {
+              "kind": "questions",
+              "message": "Which plan, spec or issue should be broken into tickets? Paste it, or give a spec path / issue reference.",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "title": "Plan, spec, or reference"
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "Gather",
+          "description": "Read the plan and, when a reference is given, fetch it with its full body and comments.",
+          "outcome": "context.md holds everything the tickets will be cut from, and feature names the work.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "plan",
+                "description": "The plan text.",
+                "required": false
+              },
+              {
+                "name": "reference",
+                "description": "A spec path, issue number or URL to fetch.",
+                "required": false
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Bash",
+              "Write"
+            ]
+          },
+          "events": {
+            "gathered": "context.md and feature are written."
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "context.md",
+                "description": "The work to slice: the plan, the referenced spec or issue body and its comments."
+              }
+            ],
+            "variables": [
+              {
+                "name": "feature",
+                "description": "A short name for the work, in kebab-case."
+              },
+              {
+                "name": "parentIssue",
+                "description": "The source issue's identifier when the reference is an issue.",
+                "required": false
+              }
+            ]
+          }
+        },
+        {
+          "key": "ExploreRoute",
+          "description": "See whether a codebase was given to explore.",
+          "outcome": "Exploring is chosen when repo is given, skipped otherwise.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "repo",
+                "description": "A local path to the codebase.",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "explore": "A codebase is given.",
+            "skip": "No codebase is given."
+          }
+        },
+        {
+          "key": "Explore",
+          "description": "Explore the codebase for its current state, domain glossary, ADRs and prefactoring opportunities.",
+          "outcome": "notes.md lists the glossary terms, the ADRs in the touched area and the prefactors worth doing first.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "repo",
+                "description": "A local path to the codebase."
+              }
+            ],
+            "files": [
+              {
+                "path": "context.md",
+                "description": "The work to slice."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Bash",
+              "Write"
+            ]
+          },
+          "events": {
+            "explored": "notes.md is written."
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "notes.md",
+                "description": "Glossary, ADRs and prefactoring opportunities."
+              }
+            ]
+          }
+        },
+        {
+          "key": "Understood",
+          "description": "Leave with the work understood.",
+          "outcome": "The work to slice is understood.",
+          "events": {
+            "understood": "The work is understood."
+          }
+        }
+      ]
+    },
+    {
+      "key": "Breakdown",
+      "description": "Draft tracer-bullet tickets with blocking edges and iterate with the user until approved.",
+      "outcome": "The user approved a numbered list of tickets whose blockers all come earlier.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "Draft"
+        ],
+        [
+          "Draft",
+          "drafted",
+          "CheckEdges"
+        ],
+        [
+          "Draft",
+          "failed",
+          ""
+        ],
+        [
+          "CheckEdges",
+          "valid",
+          "Quiz"
+        ],
+        [
+          "CheckEdges",
+          "invalid",
+          "Draft"
+        ],
+        [
+          "CheckEdges",
+          "edgesBroken",
+          ""
+        ],
+        [
+          "Quiz",
+          "approved",
+          ""
+        ],
+        [
+          "Quiz",
+          "revise",
+          "Draft"
+        ],
+        [
+          "Quiz",
+          "cancelled",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "Draft",
+          "description": "Break the work into tracer-bullet vertical slices, each with its blocking edges; sequence wide refactors as expand–contract.",
+          "outcome": "breakdown.md lists the numbered tickets and tickets holds them, blockers first, stamped with draftedRound.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "round",
+                "description": "The draft round (1 when absent).",
+                "required": false
+              },
+              {
+                "name": "feedback",
+                "description": "What the user asked to change.",
+                "required": false
+              }
+            ],
+            "files": [
+              {
+                "path": "context.md",
+                "description": "The work to slice."
+              },
+              {
+                "path": "notes.md",
+                "description": "The codebase's glossary, ADRs and prefactors.",
+                "required": false
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write"
+            ]
+          },
+          "events": {
+            "drafted": "breakdown.md and tickets for this round are written."
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "breakdown.md",
+                "description": "The numbered list: title, blocked by, what it delivers.",
+                "required": false
+              }
+            ],
+            "variables": [
+              {
+                "name": "tickets",
+                "description": "The tickets: [{ n, title, slug, blockedBy: [n], delivers, criteria: [text] }], numbered from 1 in dependency order.",
+                "required": false
+              },
+              {
+                "name": "featureSlug",
+                "description": "The feature's slug for the local folder.",
+                "required": false
+              },
+              {
+                "name": "draftedRound",
+                "description": "The round this draft answers.",
+                "required": false
+              }
+            ]
+          }
+        },
+        {
+          "key": "CheckEdges",
+          "description": "Check that every blocker names an existing, earlier ticket.",
+          "outcome": "The edges are valid, or the draft is sent back with the broken edge, at most three drafts.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "tickets",
+                "description": "The drafted tickets."
+              },
+              {
+                "name": "edgeFixes",
+                "description": "How many drafts were sent back for their edges.",
+                "required": false
+              },
+              {
+                "name": "round",
+                "description": "The draft round.",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "valid": "Every blocker exists and comes earlier.",
+            "invalid": "A blocker is missing or comes later; the draft is sent back.",
+            "edgesBroken": "Three drafts in a row had broken edges."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "edgeFixes",
+                "description": "Drafts sent back for their edges.",
+                "required": false
+              },
+              {
+                "name": "round",
+                "description": "The next draft round.",
+                "required": false
+              }
+            ]
+          }
+        },
+        {
+          "key": "Quiz",
+          "description": "Show the numbered breakdown and ask about granularity, blocking edges and merges or splits.",
+          "outcome": "The user approved the breakdown, or asked for a revision with feedback, or declined.",
+          "inputs": {
+            "files": [
+              {
+                "path": "breakdown.md",
+                "description": "The numbered breakdown."
+              }
+            ],
+            "variables": [
+              {
+                "name": "round",
+                "description": "The draft round.",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "approved": "The user approved the breakdown.",
+            "revise": "The user asked for changes, given in feedback.",
+            "cancelled": "The user declined."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "approval",
+                "description": "The user's decision on the breakdown.",
+                "required": false
+              },
+              {
+                "name": "feedback",
+                "description": "What to change.",
+                "required": false
+              },
+              {
+                "name": "round",
+                "description": "The next draft round.",
+                "required": false
+              },
+              {
+                "name": "edgeFixes",
+                "description": "Reset for the next draft.",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "breakdown": {
+              "kind": "questions",
+              "message": "Does the granularity feel right (too coarse / too fine)? Are the blocking edges correct? Should any tickets be merged or split?",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "approve",
+                      "revise"
+                    ],
+                    "title": "Decision"
+                  },
+                  "feedback": {
+                    "type": "string",
+                    "title": "What to change (granularity, edges, merges, splits)"
+                  }
+                },
+                "required": [
+                  "decision"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "key": "Publish",
+      "description": "Publish the approved tickets to the configured tracker in dependency order.",
+      "outcome": "Every approved ticket exists on the configured tracker, in dependency order.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "PublishRoute"
+        ],
+        [
+          "PublishRoute",
+          "local",
+          "WriteFiles"
+        ],
+        [
+          "PublishRoute",
+          "remote",
+          "FileIssues"
+        ],
+        [
+          "WriteFiles",
+          "written",
+          "Published"
+        ],
+        [
+          "FileIssues",
+          "filed",
+          "Published"
+        ],
+        [
+          "FileIssues",
+          "failed",
+          ""
+        ],
+        [
+          "Published",
+          "published",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "PublishRoute",
+          "description": "Pick the publishing shape from the configured tracker.",
+          "outcome": "Local files or a real tracker is chosen.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "tracker",
+                "description": "The configured tracker kind."
+              }
+            ]
+          },
+          "events": {
+            "local": "The tracker is local files.",
+            "remote": "The tracker is a real issue tracker."
+          }
+        },
+        {
+          "key": "WriteFiles",
+          "description": "Write one file per ticket under .scratch/<feature-slug>/issues/<NN>-<slug>.md from the local template.",
+          "outcome": "issueFiles lists one file per ticket, numbered from 01, blockers first.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "tickets",
+                "description": "The approved tickets."
+              },
+              {
+                "name": "featureSlug",
+                "description": "The feature's slug."
+              }
+            ]
+          },
+          "events": {
+            "written": "One file per ticket is written."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "issueFiles",
+                "description": "The ticket files written."
+              }
+            ]
+          }
+        },
+        {
+          "key": "FileIssues",
+          "description": "File one issue per ticket on the tracker, blockers first, with native blocking links, sub-issues of the source issue and the triage label.",
+          "outcome": "published.md lists every ticket with its issue identifier, and issueIds maps ticket numbers to identifiers.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "tickets",
+                "description": "The approved tickets."
+              },
+              {
+                "name": "tracker",
+                "description": "The tracker kind."
+              },
+              {
+                "name": "trackerProject",
+                "description": "The tracker project.",
+                "required": false
+              },
+              {
+                "name": "label",
+                "description": "The triage label (ready-for-agent when absent).",
+                "required": false
+              },
+              {
+                "name": "parentIssue",
+                "description": "The source issue, when there is one.",
+                "required": false
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Write"
+            ]
+          },
+          "events": {
+            "filed": "Every ticket is filed."
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "published.md",
+                "description": "Ticket number, issue identifier and blockers, one per line."
+              }
+            ],
+            "variables": [
+              {
+                "name": "issueIds",
+                "description": "Ticket number → issue identifier."
+              }
+            ]
+          }
+        },
+        {
+          "key": "Published",
+          "description": "Leave with the tickets published.",
+          "outcome": "The tickets are published.",
+          "events": {
+            "published": "The tickets are published."
+          }
+        }
+      ]
+    }
+  ]
+}
