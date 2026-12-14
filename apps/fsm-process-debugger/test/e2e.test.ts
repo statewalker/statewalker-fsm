@@ -57,12 +57,12 @@ const soon = {
 
 /** Opens a process definition and starts it, paused or not; resolves once the run is open. */
 async function start(process: string, paused: boolean) {
-  await expect(page.getByRole("option", { name: `${process} (definition)` })).toBeAttached();
+  await soon.count(page.getByRole("option", { name: `${process} (definition)` }), 1);
   await targetSelect().selectOption({ label: `${process} (definition)` });
-  await expect(toolbar()).toContainText("no run yet");
+  await soon.text(toolbar(), /no run yet/);
   await button(paused ? "Start paused" : "Start").click();
-  await expect(page).toHaveURL(/#run=/);
-  await expect(toolbar()).toContainText(/live|finished/);
+  await expect.poll(() => page.url(), { intervals: [50] }).toMatch(/#run=/);
+  await soon.text(toolbar(), /live|finished/);
 }
 
 describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
