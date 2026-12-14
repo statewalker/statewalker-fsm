@@ -178,6 +178,33 @@ describe("history.settled", () => {
     expect(heads[0]).toBe(entries[entries.length - 1].stamp);
   });
 
+  it("commits a write that lands once the history dropped the run's recording (statewalker-fsm#291)", async () => {
+    const { engine, history, hashOf, runStore } = await setup();
+    const run = await engine.start({ process: hashOf("Late"), actor: user, runId: "r1" });
+    await run.finished;
+    await history.settled("r1");
+    // The recording is dropped a turn after the last end: the write lands later still.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await engine.bus.emit("data.written", {
+      run: "r1",
+      instance: "root",
+      path: "late.txt",
+      content: "late",
+    });
+    await history.settled("r1");
+    const entries = await allEntries(history, ["root"]);
+    const last = entries[entries.length - 1];
+    const repo = await webrunVcs().open(runStore.files, runFolder("r1"));
+    const heads: string[] = [];
+    for await (const c of repo.log()) heads.push(c.message.split(" ")[0]);
+    expect(last.type).toBe("write");
+    // Stamped after the run's last entry, and committed: the head covers it.
+    expect(last.stamp > entries[entries.length - 2].stamp).toBe(true);
+    expect(heads[0]).toBe(last.stamp);
+    // The run stays ended.
+    expect((await history.record("r1"))?.status).toBe("completed");
+  });
+
   it("resolves while the run waits for an answer, its last checkpoint written", async () => {
     const { engine, history, hashOf, runStore } = await setup();
     await engine.start({ process: hashOf("Asker"), actor: user, runId: "r1" });
