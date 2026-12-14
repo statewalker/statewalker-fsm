@@ -161,6 +161,8 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
   const loader = library.loader;
 
   const history = createHistory(runStore, {
+    // The run index is read at start: a first explorer connection finds it read (#231).
+    runIndex: { warm: true },
     vcs: webrunVcs({ reflog: false }),
     ...(options.logTimeout !== undefined ? { logTimeout: options.logTimeout } : {}),
   });

@@ -369,6 +369,69 @@ export const explorerScenarios: Scenario[] = [
     },
   },
   {
+    name: "explorer: runs are listed newest first a page at a time; more adds the next page",
+    replay: true,
+    async run(host) {
+      const policy = grantsPolicy({ alice: ["*"], bob: ["process.start"] });
+      const { api, bundles, engine, clock } = await apiSetup(host, greetingLibrary(), policy);
+      await api.publish(alice, bundles);
+      const explorer = createExplorer({ api, engine, runsPage: 2 });
+      const start = async (runId: string) => {
+        clock.advance(1000);
+        await api.start(alice, {
+          process: "Greeting",
+          runId,
+          parameters: { name: runId, times: 1 },
+        });
+      };
+      for (const runId of ["p1", "p2", "p3", "p4", "p5"]) await start(runId);
+      const a = await open(host, explorer, alice);
+      const b = await open(host, explorer, bob);
+      const ids = (m: Row) => rows(m, "runs").map((r) => r.run);
+      try {
+        // `page` is written before `runs`: wait on both, never on one alone.
+        const first = await a.until(
+          "runs",
+          (m) => m.page?.total === 5 && rows(m, "runs").length === 2,
+          "the first page",
+        );
+        check(
+          json(ids(first)) === json(["p5", "p4"]) && typeof first.page.next === "string",
+          `the newest page: ${json(first)}`,
+        );
+        check((await a.run("runs", "more", { cursor: first.page.next })).accepted, "more");
+        const second = await a.until("runs", (m) => rows(m, "runs").length === 4, "a page more");
+        check(json(ids(second)) === json(["p5", "p4", "p3", "p2"]), `two pages: ${json(second)}`);
+        check((await a.run("runs", "more", { cursor: second.page.next })).accepted, "more");
+        const all = await a.until("runs", (m) => rows(m, "runs").length === 5, "every run");
+        check(all.page.total === 5 && all.page.next === undefined, `the end: ${json(all.page)}`);
+        // A new run comes in at the top; the rows already added stay.
+        await start("p6");
+        const grown = await a.until(
+          "runs",
+          (m) => m.page?.total === 6 && rows(m, "runs")[0]?.run === "p6",
+          "the new run",
+        );
+        check(
+          json(ids(grown)) === json(["p6", "p5", "p4", "p3", "p2", "p1"]),
+          `the new run on top, the rest kept: ${json(ids(grown))}`,
+        );
+        const refused = await a.run("runs", "more", { cursor: 7 });
+        check(!refused.accepted, `a cursor must be a string: ${json(refused)}`);
+        const none = await b.model("runs");
+        check(
+          rows(none, "runs").length === 0 && none.page?.total === 0,
+          `bob reads none: ${json(none)}`,
+        );
+        check(!a.problems.length && !b.problems.length, json([a.problems, b.problems]));
+      } finally {
+        a.close();
+        b.close();
+        await explorer.close();
+      }
+    },
+  },
+  {
     name: "explorer: one run shows its instances, active states, open requests and charts",
     replay: true,
     async run(host) {

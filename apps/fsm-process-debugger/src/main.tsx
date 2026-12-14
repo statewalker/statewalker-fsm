@@ -6,10 +6,14 @@
 import {
   connectEngine,
   type DebuggerTarget,
+  EXPLORER_ACTIONS,
+  EXPLORER_SURFACES,
   type LibraryProcess,
   locateEngine,
+  type MoreInput,
   type DebuggerPanel as Panel,
   type RunListEntry,
+  type RunsPage,
 } from "@statewalker/fsm-process.core";
 import { ClientStub } from "@statewalker/fsm-process.core/views";
 import {
@@ -50,6 +54,9 @@ function useClient(client: ClientStub) {
   return n;
 }
 
+/** The option that lists the next page of runs (the explorer's `more`). */
+const MORE = "__more__";
+
 function TargetSelect({
   value,
   onChange,
@@ -58,14 +65,28 @@ function TargetSelect({
   onChange(t: DebuggerTarget | undefined): void;
 }) {
   useClient(explorer);
-  const runs = ((explorer.model("runs") as { runs?: RunListEntry[] }).runs ?? []) as RunListEntry[];
+  const model = explorer.model(EXPLORER_SURFACES.runs) as {
+    runs?: RunListEntry[];
+    page?: RunsPage;
+  };
+  const runs = model.runs ?? [];
+  const next = model.page?.next;
+  // A target run older than the rows listed (from the URL) stays selectable.
+  const target = value && "run" in value ? value.run : undefined;
+  const missing = target !== undefined && !runs.some((r) => r.run === target) ? target : undefined;
   const processes = ((explorer.model("library") as { processes?: LibraryProcess[] }).processes ??
     []) as LibraryProcess[];
   return (
     <select
       aria-label="Target"
       value={targetValue(value)}
-      onChange={(e) => onChange(targetOf(e.target.value))}
+      onChange={(e) => {
+        if (e.target.value !== MORE) return onChange(targetOf(e.target.value));
+        if (next) {
+          const context = { cursor: next } satisfies MoreInput;
+          void explorer.run(EXPLORER_SURFACES.runs, { name: EXPLORER_ACTIONS.more, context });
+        }
+      }}
     >
       <option value="">Pick a run or a process…</option>
       <optgroup label="Runs">
@@ -74,6 +95,14 @@ function TargetSelect({
             {r.process} {r.run} ({r.status})
           </option>
         ))}
+        {missing !== undefined ? (
+          <option value={targetValue({ run: missing })}>{missing}</option>
+        ) : null}
+        {next ? (
+          <option value={MORE}>
+            More runs… ({runs.length} of {model.page?.total})
+          </option>
+        ) : null}
       </optgroup>
       <optgroup label="Process definitions">
         {processes.map((p) => (

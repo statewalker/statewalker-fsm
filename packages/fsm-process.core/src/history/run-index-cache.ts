@@ -18,6 +18,11 @@ export type RunIndexCacheOptions = {
    * A rewrite by another writer that keeps the file's size within the same millisecond is missed.
    */
   revalidate?: boolean;
+  /**
+   * Reads the index as soon as the cache is made, so the first ask (a host's first explorer
+   * connection) finds it read. For a host that owns its store; off by default.
+   */
+  warm?: boolean;
 };
 
 export type RunIndexCache = {
@@ -122,13 +127,15 @@ export function runIndexCache(files: RunFiles, options: RunIndexCacheOptions = {
       .map((e) => structuredClone(e));
   }
 
+  const entries = () => {
+    const next = queue.then(ask);
+    queue = next.catch(() => {});
+    return next;
+  };
+  if (options.warm) void entries().catch(() => {});
   return {
     files: tracked,
-    entries() {
-      const next = queue.then(ask);
-      queue = next.catch(() => {});
-      return next;
-    },
+    entries,
     changed(run) {
       stale.add(run);
     },
