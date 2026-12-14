@@ -21,46 +21,62 @@ export type PageQuery = {
 
 type Head = { entry: HistoryEntry; rest: AsyncIterator<HistoryEntry> };
 
-/** A min-heap of instance heads by the stamp of their next entry. */
-class Heads {
-  private readonly items: Head[] = [];
+/** A binary heap of items by a stamp: the first in `before`'s order on top. */
+class Heap<T> {
+  private readonly items: T[] = [];
+
+  constructor(
+    private readonly stampOf: (item: T) => string,
+    private readonly before: (a: string, b: string) => boolean,
+  ) {}
 
   get size() {
     return this.items.length;
   }
 
-  push(head: Head) {
+  private first(a: T, b: T) {
+    return this.before(this.stampOf(a), this.stampOf(b));
+  }
+
+  push(item: T) {
     const items = this.items;
-    items.push(head);
+    items.push(item);
     let i = items.length - 1;
     while (i > 0) {
       const up = (i - 1) >> 1;
-      if (items[up].entry.stamp <= items[i].entry.stamp) break;
+      if (!this.first(items[i], items[up])) break;
       [items[up], items[i]] = [items[i], items[up]];
       i = up;
     }
   }
 
-  pop(): Head | undefined {
+  pop(): T | undefined {
     const items = this.items;
     const top = items[0];
     const last = items.pop();
-    if (items.length && last) {
+    if (items.length && last !== undefined) {
       items[0] = last;
       let i = 0;
       for (;;) {
         const [l, r] = [2 * i + 1, 2 * i + 2];
-        let min = i;
-        if (l < items.length && items[l].entry.stamp < items[min].entry.stamp) min = l;
-        if (r < items.length && items[r].entry.stamp < items[min].entry.stamp) min = r;
-        if (min === i) break;
-        [items[min], items[i]] = [items[i], items[min]];
-        i = min;
+        let top = i;
+        if (l < items.length && this.first(items[l], items[top])) top = l;
+        if (r < items.length && this.first(items[r], items[top])) top = r;
+        if (top === i) break;
+        [items[top], items[i]] = [items[i], items[top]];
+        i = top;
       }
     }
     return top;
   }
 }
+
+/** A min-heap of instance heads by the stamp of their next entry. */
+const ascending = () =>
+  new Heap<Head>(
+    (h) => h.entry.stamp,
+    (a, b) => a < b,
+  );
 
 /**
  * A page of the entries `read` gives for each of `instances` after `since`, merged by stamp.
@@ -73,7 +89,7 @@ export async function readPage(
 ): Promise<HistoryPage> {
   const limit = query.limit ?? Number.POSITIVE_INFINITY;
   if (limit <= 0) return { entries: [] };
-  const heads = new Heads();
+  const heads = ascending();
   const next = async (rest: AsyncIterator<HistoryEntry>) => {
     const step = await rest.next();
     if (!step.done) heads.push({ entry: step.value, rest });
@@ -94,4 +110,64 @@ export async function readPage(
     await next(head.rest);
   }
   return { entries };
+}
+
+export type LastPageQuery = {
+  /** At most this many entries (all when absent). */
+  limit?: number;
+  /**
+   * The stamp of the last entry of instances known not to write more (ended ones): such an
+   * instance is read only once the page reaches back to it.
+   */
+  last?: ReadonlyMap<string, string>;
+};
+
+/** A backwards head: an instance's newest entry not taken yet, or only a bound on it (not read). */
+type BackHead =
+  | { stamp: string; entry: HistoryEntry; rest: AsyncIterator<HistoryEntry> }
+  | { stamp: string; instance: string; entry?: undefined };
+
+/**
+ * The last page of the entries `readBack` gives for each of `instances`, merged by stamp and
+ * given oldest first. `readBack(instance)` reads one instance's entries newest first. An instance
+ * with a known last stamp (`last`) is read only when the page reaches back to that stamp.
+ */
+export async function readLastPage(
+  instances: string[],
+  readBack: (instance: string) => AsyncIterable<HistoryEntry>,
+  query: LastPageQuery = {},
+): Promise<HistoryPage> {
+  const limit = query.limit ?? Number.POSITIVE_INFINITY;
+  if (limit <= 0) return { entries: [] };
+  const heads = new Heap<BackHead>(
+    (h) => h.stamp,
+    (a, b) => a > b,
+  );
+  const next = async (rest: AsyncIterator<HistoryEntry>) => {
+    const step = await rest.next();
+    if (!step.done) heads.push({ stamp: step.value.stamp, entry: step.value, rest });
+  };
+  const open = (instance: string) => next(readBack(instance)[Symbol.asyncIterator]());
+  const unknown: string[] = [];
+  for (const instance of instances) {
+    const known = query.last?.get(instance);
+    if (known === undefined) unknown.push(instance);
+    else heads.push({ stamp: known, instance });
+  }
+  await Promise.all(unknown.map(open));
+  const newest: HistoryEntry[] = [];
+  try {
+    while (heads.size && newest.length < limit) {
+      const head = heads.pop() as BackHead;
+      if (head.entry === undefined) {
+        await open(head.instance);
+        continue;
+      }
+      newest.push(head.entry);
+      await next(head.rest);
+    }
+  } finally {
+    for (let h = heads.pop(); h; h = heads.pop()) if (h.entry) await h.rest.return?.();
+  }
+  return { entries: newest.reverse() };
 }

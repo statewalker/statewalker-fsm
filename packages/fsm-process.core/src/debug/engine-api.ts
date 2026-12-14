@@ -65,9 +65,11 @@ import {
   type DebugSessionView,
   focusedProcess,
   type SessionChanges,
+  type SessionWindow,
   sessionReader,
 } from "./sessions.ts";
-import { type HistoryPage, timelineOf, windowOf } from "./timeline.ts";
+import { type HistoryPage, type TimelineVisit, windowTimeline } from "./timeline.ts";
+import { createVisitIndex } from "./visit-index.ts";
 
 /** A run as the engine API shows it. */
 export type RunInfo = {
@@ -437,6 +439,9 @@ function bindActor(api: EngineApi, actor: Actor): ActorApi {
 
 const decoder = new TextDecoder();
 
+/** Instances whose open visits a timeline reads at once. */
+const OPEN_VISITS_AT_ONCE = 32;
+
 /** A run the API does not know. */
 export class UnknownRunError extends Error {
   readonly run: string;
@@ -644,18 +649,49 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     return entries.sort((a, b) => (a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : 0));
   }
 
-  /** A session's run's entries, of the instances in its focus. */
-  async function focusedEntries(session: { run: string; focus?: string }) {
+  /** Each instance's open visits before a stamp, and its process (statewalker-fsm#235). */
+  const visitIndex = createVisitIndex(history);
+
+  /** The instances of a session's run in its focus; undefined: every instance. */
+  async function focusedInstances(session: { run: string; focus?: string }) {
     const { run, focus } = session;
+    if (focus === undefined) return undefined;
     const all = await instancesOf(run);
-    if (focus === undefined) return mergedEntries(run, all);
     const name = focusedProcess(focus);
-    if (name === undefined) return mergedEntries(run, all.includes(focus) ? [focus] : []);
-    const entries = await mergedEntries(run, all);
-    const of = new Set(
-      entries.filter((e) => e.type === "start" && e.process === name).map((e) => e.instance),
-    );
-    return entries.filter((e) => of.has(e.instance));
+    if (name === undefined) return all.includes(focus) ? [focus] : [];
+    const of: string[] = [];
+    for (const instance of all) {
+      if ((await visitIndex.processOf(run, instance)) === name) of.push(instance);
+    }
+    return of;
+  }
+
+  /**
+   * The entries of a session's window, in its focus: a page after its stamp, or, following the
+   * run, the last page read backwards. Never more of the history than the page.
+   */
+  async function sessionWindow(
+    session: { run: string; focus?: string; window: SessionWindow },
+    instances: string[] | undefined,
+  ): Promise<HistoryPage> {
+    const { run, window } = session;
+    if (instances?.length === 0) return { entries: [] };
+    const scope = instances ? { instances } : {};
+    const limit = window.limit !== undefined ? { limit: window.limit } : {};
+    if ("follow" in window && window.follow) return history.lastPage(run, { ...scope, ...limit });
+    const since = "since" in window ? window.since : undefined;
+    return history.page(run, { ...scope, ...limit, ...(since !== undefined ? { since } : {}) });
+  }
+
+  /** Each instance's visits open before `stamp`, read a few instances at a time. */
+  async function openVisits(run: string, instances: string[], stamp: string) {
+    const open: TimelineVisit[] = [];
+    for (let i = 0; i < instances.length; i += OPEN_VISITS_AT_ONCE) {
+      const batch = instances.slice(i, i + OPEN_VISITS_AT_ONCE);
+      const each = await Promise.all(batch.map((x) => visitIndex.openBefore(run, x, stamp)));
+      for (const visits of each) open.push(...visits);
+    }
+    return open;
   }
 
   /**
@@ -986,12 +1022,20 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     },
     async historyWindow(actor, id) {
       const session = await sessionOf(actor, id);
-      return windowOf(await focusedEntries(session), session.window);
+      return sessionWindow(session, await focusedInstances(session));
     },
     async timeline(actor, id, options = {}) {
       const session = await sessionOf(actor, id);
-      const entries = await focusedEntries(session);
-      const timeline = timelineOf(entries, windowOf(entries, session.window));
+      const instances = await focusedInstances(session);
+      const page = await sessionWindow(session, instances);
+      const open = page.entries.length
+        ? await openVisits(
+            session.run,
+            instances ?? (await instancesOf(session.run)),
+            page.entries[0].stamp,
+          )
+        : [];
+      const timeline = windowTimeline(page, open);
       if (options.maxTracks === undefined) return { ...timeline, groups: [] };
       return groupTimeline(timeline, await api.instances(actor, session.run), {
         maxTracks: options.maxTracks,
