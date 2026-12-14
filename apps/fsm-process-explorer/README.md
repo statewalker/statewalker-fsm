@@ -5,7 +5,11 @@ schemas, see the runs with their status and open requests, and answer them in a 
 ([statewalker-root#667](https://github.com/statewalker/statewalker-root/issues/667)). Not
 published.
 
-- **The engine runs in a page Worker** (`src/engine.worker.ts`, the browser host of
+- **Its engine runs on any runtime.** The page finds it with `locateEngine` and reaches it through
+  one connection (`connectEngine`, the engine's `EngineConnection`): the page's own Worker when the
+  page is served alone, or a host that served the page with an `engine.json` beside it (a Node
+  host's `serveEngine`), over one WebSocket. `?engine=<ws URL>` points the page at another engine.
+- **In the browser setup the engine runs in a page Worker** (`src/engine.worker.ts`, the browser host of
   statewalker-root#665, `createBrowserEngineHost` of the engine): OPFS run store, page-lifetime clock, one Web Lock per run taken before a
   run starts or resumes and released when it ends, history and state views, the engine API and
   the explorer (`createExplorer`). The sample library (`processes/`) is built at build time into
@@ -22,8 +26,11 @@ published.
 
 ```sh
 pnpm dev            # builds into dist/ and serves it on http://localhost:5173
+pnpm dev --library ../../packages/fsm-process.core/examples/processes
+                    # the same with fsm-process.core's example processes as its library
 pnpm build          # minified build into dist/
 pnpm test:e2e       # builds into a temporary folder and drives it in Chromium (Playwright)
+pnpm test:examples  # the same with fsm-process.core's example processes, each run to its end
 ```
 
 `build.mjs` bundles with esbuild, reading every workspace package from its
@@ -34,6 +41,11 @@ Playwright's Chromium (`pnpm exec playwright install chromium`). CI runs them in
 
 ## Tests
 
+The end-to-end suite runs once per runtime of `test/runtimes.ts` (`FSM_RUNTIMES=browser,node`,
+both by default): the page's Worker on OPFS behind a static server, and a Node host
+(`createNodeHost`, fresh home per test) behind `serveEngine`. Tests of OPFS itself and of Web
+Locks between tabs run in the browser only. The debugger's suite uses the same runtimes.
+
 `test/units.test.ts`: the buffered source and the library file.
 
 
@@ -41,7 +53,15 @@ Playwright's Chromium (`pnpm exec playwright install chromium`). CI runs them in
 form (a required parameter refused, then an enum and a boolean); requests of every kind (questions
 with a choice, a files request refusing a type it does not accept and uploading one it does, a
 sandboxed preview of a file the run shows, an approval); a decline with a reason; the graph view
-with the active state; a run terminated; runs kept across a reload; a run left running by a reload resumed and its
+with the active state; a run terminated; runs kept across a reload; a run left running by a restart of its engine resumed and its
 request answered; a run another tab holds skipped, then resumed once that tab is gone.
+
+`test/examples.test.ts` (`pnpm test:examples`, run explicitly, not in CI: each example takes 2 to
+3 s, past CI's per-test budget of about 2 s, mostly the explorer's run start and end on OPFS, about
+0.8 s each): the app built with fsm-process.core's example processes
+(statewalker-root#769); each example is started from the library and answered request by request
+in the Requests panel from its scripted answers, until the run ends. The Worker's engine plays
+agent states with the processes' scripted stand-ins (`scriptedAdapter`): no agent CLI runs in a
+browser.
 
 The sample processes' code imports only `import type` from the engine, as process code must.

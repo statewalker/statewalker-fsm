@@ -218,6 +218,34 @@ export const explorerScenarios: Scenario[] = [
     },
   },
   {
+    name: "explorer: choosing the process already on the Start form keeps what was typed",
+    replay: false, // starts no run
+    async run(host) {
+      const { api, bundles, engine } = await apiSetup(host, greetingLibrary());
+      await api.publish(alice, bundles);
+      const explorer = createExplorer({ api, engine });
+      const a = await open(host, explorer, alice);
+      try {
+        await a.until("library", (m) => rows(m, "processes").length > 0, "the library");
+        check((await a.run("library", "choose", { process: "Greeting" })).accepted, "choose");
+        await a.model("start");
+        const w = await a.client.write("start", "/draft/name", "Ada");
+        check(w.accepted, `write: ${json(w)}`);
+        const version = a.client.version("start");
+        // A second click on the same process (after a refused submit, say) while the person types
+        check((await a.run("library", "choose", { process: "Greeting" })).accepted, "again");
+        for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 0));
+        const draft = (a.client.model("start") as { draft?: Record<string, unknown> }).draft;
+        check(draft?.name === "Ada", `the draft is kept: ${json(a.client.model("start"))}`);
+        check(a.client.version("start") === version, "the form is not replaced");
+        check(!a.problems.length, `frames: ${a.problems.join("\n")}`);
+      } finally {
+        a.close();
+        await explorer.close();
+      }
+    },
+  },
+  {
     name: "explorer: a Start form from the parameter schema starts a run and opens it",
     replay: true,
     async run(host) {

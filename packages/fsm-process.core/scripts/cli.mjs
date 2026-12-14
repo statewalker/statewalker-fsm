@@ -17,12 +17,14 @@ const defaultOutfile = fileURLToPath(new URL("../tmp/cli/bin.mjs", import.meta.u
  * Bundles the CLI's sources into one ES module at `outfile` and returns its path. Workspace and
  * source-only packages are read from their sources (the `source` condition); esbuild stays an
  * import of this package's copy, since the CLI's builds load its native binary.
+ * `from` bundles another entry the same way (scripts/example.mjs: examples/run.ts).
  * @param {string} [outfile]
+ * @param {string} [from]
  * @returns {Promise<string>}
  */
-export async function bundleCli(outfile = defaultOutfile) {
+export async function bundleCli(outfile = defaultOutfile, from = entry) {
   await build({
-    entryPoints: [entry],
+    entryPoints: [from],
     outfile,
     bundle: true,
     format: "esm",

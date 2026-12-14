@@ -9,7 +9,7 @@ import { createHistory, type History, type HistoryEntry } from "../../../src/his
 import { cliAdapter } from "../../../src/node/cli-agent/adapter.ts";
 import { engineFor, library, user } from "../../helpers.ts";
 
-const FAKE = fileURLToPath(new URL("./fake-agent.mjs", import.meta.url));
+const FAKE = fileURLToPath(new URL("../../../scripts/fake-agent.mjs", import.meta.url));
 
 function draftLibrary(steps: unknown[]) {
   return library(

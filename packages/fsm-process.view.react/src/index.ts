@@ -22,6 +22,7 @@ export {
 } from "./debugger/index.tsx";
 export { Explorer, type ExplorerProps, explorerRegistry } from "./explorer.tsx";
 export {
+  connectionHost,
   type ExplorerHost,
   ExplorerHostContext,
   type RunConnection,

@@ -1,48 +1,45 @@
-// End-to-end: the built debugger in Chromium, its engine in a Worker on OPFS (a local engine, no
-// server). Each test has its own browser context, so its own OPFS.
+// End-to-end: the built debugger in Chromium, its engine on each runtime (the explorer's
+// test/runtimes.ts): the page's Worker on OPFS, or a Node host over a WebSocket. Each test has its
+// own browser context (its own OPFS) and its own engine.
 import { mkdtemp, rm } from "node:fs/promises";
-import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  RUNTIMES,
+  type Runtime,
+  startRuntime,
+} from "@statewalker/fsm-process-explorer/test/runtimes.ts";
 import { type Browser, expect as baseExpect, chromium, type Page } from "playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from "vitest";
 // @ts-expect-error: a plain ES module without declarations
-import { build, serve } from "../build.mjs";
+import { build } from "../build.mjs";
 
 // The first run of a context starts the engine cold (OPFS, the library's publish): room for it.
 const expect = baseExpect.configure({ timeout: 20_000 });
 
 let browser: Browser;
-let server: Server;
-let url: string;
 let outdir: string;
 let page: Page;
+let runtime: Runtime;
 
 beforeAll(async () => {
   outdir = await mkdtemp(join(tmpdir(), "fsm-debugger-"));
   await build({ outdir });
-  ({ server, url } = await serve(outdir));
   browser = await chromium.launch();
 });
 
 afterAll(async () => {
   await browser?.close();
-  server?.close();
   await rm(outdir, { recursive: true, force: true });
 });
 
 let errors: string[] = [];
-beforeEach(async () => {
-  page = await (await browser.newContext()).newPage();
-  errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(url);
-});
 afterEach(async (ctx) => {
   if (ctx.task.result?.state === "fail" && process.env.E2E_SHOTS) {
     await page.screenshot({ path: `${process.env.E2E_SHOTS}/${ctx.task.name.slice(0, 40)}.png` });
   }
   await page.context().close();
+  await runtime.close();
   if (errors.length) throw new Error(`page errors: ${errors.join("\n")}`);
 });
 
@@ -62,7 +59,15 @@ async function start(process: string, paused: boolean) {
   await expect(toolbar()).toContainText(/live|finished/);
 }
 
-describe("the debugger", () => {
+describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
+  beforeEach(async () => {
+    runtime = await startRuntime(name, outdir);
+    page = await (await browser.newContext()).newPage();
+    errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(runtime.url);
+  });
+
   it("opens a definition without a run, its chart and no history; Start paused opens the run paused", async () => {
     await start("Steps", true);
     await expect(toolbar()).toContainText("live, paused");
@@ -155,7 +160,21 @@ describe("the debugger", () => {
     await expect(toolbar()).toContainText("finished: read-only, at");
   });
 
-  it("shows a run at scale as a grouped run tree that expands a page at a time", async () => {
+  it("shows a run's sub-processes in the run tree, and the picked one's data", async () => {
+    await start("Trio", false);
+    const tree = region("Run tree");
+    await expect(tree).toContainText(/Item ×3: 3 done/);
+    await tree.getByRole("button", { name: "Expand" }).click();
+    await expect(tree.locator("[data-group] [data-instance]")).toHaveCount(3);
+    await tree.getByRole("button", { name: /^root\.1 / }).click();
+    await expect(region("Data")).toContainText("root.1 (Item)");
+  });
+
+  // Big numbers (120 items) run in the browser, and on every runtime only when asked
+  // (`FSM_E2E_SCALE=1`): CI keeps each test within its time budget.
+  const atScale = name === "browser" || process.env.FSM_E2E_SCALE ? it : it.skip;
+
+  atScale("shows a run at scale as a grouped run tree that expands a page at a time", async () => {
     await start("Batch", false);
     const tree = region("Run tree");
     await expect(tree).toContainText(/Item ×120: 120 done/, { timeout: 60_000 });
@@ -174,16 +193,16 @@ describe("the debugger", () => {
   });
 
   it("places each panel in a tab of its own, all following the picked state", async () => {
-    await start("Batch", false);
+    await start("Trio", false);
     await page.getByLabel("Layout").selectOption("tabs");
     await expect(page).toHaveURL(/layout=tabs/);
     await page.getByRole("tab", { name: "Run tree" }).click();
     const tree = region("Run tree");
-    await expect(tree).toContainText(/Item ×120/, { timeout: 60_000 });
+    await expect(tree).toContainText(/Item ×3/);
     await tree.getByRole("button", { name: "Expand" }).click();
-    await tree.getByRole("button", { name: /^root\.7 / }).click();
+    await tree.getByRole("button", { name: /^root\.2 / }).click();
     await page.getByRole("tab", { name: "Data", exact: true }).click();
-    await expect(region("Data")).toContainText("root.7 (Item)");
+    await expect(region("Data")).toContainText("root.2 (Item)");
     await page.getByRole("tab", { name: "State chart" }).click();
     await expect(region("State chart").locator("[data-process='Item']")).toBeVisible();
   });
