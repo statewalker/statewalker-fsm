@@ -11,12 +11,14 @@ import {
   chunkPath,
   chunkStamp,
   dataPath,
+  INSTANCE_NUMBERS,
   instanceIdPath,
   jobPath,
   jobStore,
   parseRunPath,
   RUN_RECORD,
   type RunFiles,
+  runFilePath,
   type RunStore,
   sharedPath,
   snapshotPath,
@@ -90,6 +92,8 @@ export async function uncommitted(
   instances: Iterable<string>,
 ): Promise<{ paths: Set<string>; changed: Set<string> }> {
   const paths = new Set<string>([RUN_RECORD]);
+  // The run's instance numbers, append-only: taken whole (core/instance-numbers.ts).
+  if (await store.files.exists(runFilePath(run, INSTANCE_NUMBERS))) paths.add(INSTANCE_NUMBERS);
   const changed = new Set<string>();
   for (const instance of instances) {
     let any = false;

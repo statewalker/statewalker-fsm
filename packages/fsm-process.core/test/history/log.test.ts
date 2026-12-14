@@ -41,9 +41,11 @@ describe("history log", () => {
     await writer.append(a);
     const chunk = `/runs/r1/instances/root/log/${a.stamp}.jsonl`;
     const read = () => readText(files, chunk);
-    expect(await read()).toBe(`${JSON.stringify(a)}\n`);
+    // The instance stored by its number (statewalker-fsm#243): the root's is 0.
+    const stored = (e: object) => JSON.stringify({ ...e, instance: 0 });
+    expect(await read()).toBe(`${stored(a)}\n`);
     await writer.append(b);
-    expect(await read()).toBe(`${JSON.stringify(a)}\n${JSON.stringify(b)}\n`);
+    expect(await read()).toBe(`${stored(a)}\n${stored(b)}\n`);
   });
 
   it("starts a new chunk at the entry limit and reads across chunks in order", async () => {

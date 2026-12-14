@@ -130,6 +130,12 @@ export const instancePath = (instance: string) => `${INSTANCES}/${instanceFolder
 /** The run record's path, relative to the run folder. */
 export const RUN_RECORD = "run.json";
 
+/**
+ * The run's instance numbers (core/instance-numbers.ts, statewalker-fsm#243): the short number
+ * each instance has inside the run's files, relative to the run folder. Append-only.
+ */
+export const INSTANCE_NUMBERS = "instance-numbers.txt";
+
 const SNAPSHOT = "snapshot.json";
 
 /** An instance's snapshot, relative to its run folder. */
@@ -247,6 +253,7 @@ export const runOfIndexFile = (name: string): string | undefined =>
 /** What a path relative to a run folder is. */
 export type RunPath =
   | { kind: "record" }
+  | { kind: "numbers" }
   | { kind: "instance-id"; folder: string }
   | { kind: "snapshot"; instance: string }
   | { kind: "blob"; instance: string; hash: string }
@@ -263,6 +270,7 @@ export type RunPath =
  */
 export function parseRunPath(path: string): RunPath | undefined {
   if (path === RUN_RECORD) return { kind: "record" };
+  if (path === INSTANCE_NUMBERS) return { kind: "numbers" };
   const [top, ...rest] = path.split("/");
   if (top === SHARED && rest.length) return { kind: "shared", path: rest.join("/") };
   if (top !== INSTANCES || rest.length < 2) return undefined;

@@ -150,6 +150,7 @@ export {
   type ProbeResult,
 } from "./jobs.ts";
 export { pointer, unpointer } from "./json-pointer.ts";
+export * from "./instance-numbers.ts";
 export * from "./layout.ts";
 export * from "./library.ts";
 export {

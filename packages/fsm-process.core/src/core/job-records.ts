@@ -7,9 +7,11 @@
 //
 // A record is written ahead: `started` before the effect begins, then its outcome. A record found
 // `started` (or `running`) on load was interrupted; its recovery policy decides (jobs.ts).
+import { instanceNumbers } from "./instance-numbers.ts";
 import { jobFileName, jobKeyOfFile, jobsFolder } from "./layout.ts";
 import type { RunFiles } from "./ports.ts";
 import { Sha256 } from "./sha256.ts";
+import { SPAWN_JOB } from "./spawn-jobs.ts";
 
 export const JOB_RECORD_VERSION = 1;
 
@@ -185,6 +187,34 @@ export type JobStore = {
   remove(key: string): Promise<boolean>;
 };
 
+/**
+ * A record as stored: a spawn's child (its handle, its outcome's `instance`) by its instance
+ * number (instance-numbers.ts, statewalker-fsm#243), not its path.
+ */
+async function storedRecord(files: RunFiles, run: string, record: JobRecord): Promise<JobRecord> {
+  if (record.kind !== SPAWN_JOB) return record;
+  const numbers = instanceNumbers(files, run);
+  const out = { ...record };
+  if (typeof record.handle === "string") out.handle = await numbers.numberOf(record.handle);
+  const outcome = record.outcome as { instance?: unknown } | undefined;
+  if (outcome && typeof outcome.instance === "string") {
+    out.outcome = { ...outcome, instance: await numbers.numberOf(outcome.instance) };
+  }
+  return out;
+}
+
+/** A stored record with its child's numbers back as paths (a record stored before: as it is). */
+async function readRecord(files: RunFiles, run: string, record: JobRecord): Promise<JobRecord> {
+  if (record.kind !== SPAWN_JOB) return record;
+  const numbers = instanceNumbers(files, run);
+  if (typeof record.handle === "number") record.handle = await numbers.instanceOf(record.handle);
+  const outcome = record.outcome as { instance?: unknown } | undefined;
+  if (outcome && typeof outcome.instance === "number") {
+    outcome.instance = await numbers.instanceOf(outcome.instance);
+  }
+  return record;
+}
+
 export function jobStore(files: RunFiles, run: string, instance: string): JobStore {
   const folder = jobsFolder(run, instance);
   const path = (key: string) => {
@@ -202,17 +232,20 @@ export function jobStore(files: RunFiles, run: string, instance: string): JobSto
     instance,
     async read(key) {
       const p = path(key);
-      return (await files.exists(p)) ? decodeJobRecord(await readText(p)) : undefined;
+      return (await files.exists(p))
+        ? readRecord(files, run, decodeJobRecord(await readText(p)))
+        : undefined;
     },
     async write(record) {
-      await files.write(path(record.key), [new TextEncoder().encode(encodeJobRecord(record))]);
+      const stored = await storedRecord(files, run, record);
+      await files.write(path(record.key), [new TextEncoder().encode(encodeJobRecord(stored))]);
     },
     async list() {
       if (!(await files.exists(folder))) return [];
       const out: JobRecord[] = [];
       for await (const entry of files.list(folder)) {
         if (entry.kind !== "file" || !jobKeyOfFile(entry.name)) continue;
-        out.push(decodeJobRecord(await readText(`${folder}/${entry.name}`)));
+        out.push(await readRecord(files, run, decodeJobRecord(await readText(`${folder}/${entry.name}`))));
       }
       return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     },

@@ -5,7 +5,9 @@
 import {
   blobPath,
   encodeInstanceId,
+  type InstanceNumbers,
   instanceIdPath,
+  instanceNumbers,
   parseRunPath,
   RUN_INDEX,
   RUN_RECORD,
@@ -27,7 +29,7 @@ export const commitStamp = (message: string) => message.split(/\s/, 1)[0];
 /** Whether a path relative to a run folder is one history writes itself (record, snapshot, log). */
 export const isHistoryPath = (path: string) => {
   const kind = parseRunPath(path)?.kind;
-  return kind === "record" || kind === "snapshot" || kind === "log";
+  return kind === "record" || kind === "snapshot" || kind === "log" || kind === "numbers";
 };
 
 const encoder = new TextEncoder();
@@ -104,7 +106,8 @@ export async function writeSnapshot(
   run: string,
   snapshot: SnapshotRecord,
 ): Promise<string[]> {
-  const { record, blobs } = externalize(snapshot);
+  const { record: full, blobs } = externalize(snapshot);
+  const record = await storedSnapshot(full, instanceNumbers(files, run));
   const paths: string[] = [];
   for (const [hash, bytes] of blobs) {
     const path = blobPath(snapshot.instance, hash);
@@ -127,17 +130,42 @@ export async function writeSnapshot(
 }
 
 /**
- * A stored snapshot with its large inline data back in place; `read` gives a file of the run
- * folder (a path relative to it) as the snapshot's source holds it: the folder, or a commit.
+ * A snapshot as stored: its instance and its parent by their numbers (core/instance-numbers.ts,
+ * statewalker-fsm#243), not their paths.
  */
-export const resolveSnapshot = (
+async function storedSnapshot(
+  snapshot: SnapshotRecord,
+  numbers: InstanceNumbers,
+): Promise<SnapshotRecord> {
+  const out = { ...snapshot } as Record<string, unknown>;
+  out.instance = await numbers.numberOf(snapshot.instance);
+  if (snapshot.parent) {
+    out.parent = { ...snapshot.parent, instance: await numbers.numberOf(snapshot.parent.instance) };
+  }
+  return out as unknown as SnapshotRecord;
+}
+
+/**
+ * A stored snapshot with its instance numbers back as paths (a snapshot stored before: as it is)
+ * and its large inline data back in place; `read` gives a file of the run folder (a path relative
+ * to it) as the snapshot's source holds it: the folder, or a commit. `numbers` are the run's
+ * (instance-numbers.ts): append-only, so the run folder's know every number a commit uses.
+ */
+export async function resolveSnapshot(
   stored: SnapshotRecord,
   read: (path: string) => Promise<Uint8Array | string | undefined>,
-): Promise<SnapshotRecord> =>
-  resolveRefs(stored, async (hash) => {
+  numbers: InstanceNumbers,
+): Promise<SnapshotRecord> {
+  const ref = stored as unknown as { instance: unknown; parent?: { instance: unknown } };
+  if (typeof ref.instance === "number") stored.instance = await numbers.instanceOf(ref.instance);
+  if (ref.parent && typeof ref.parent.instance === "number") {
+    ref.parent.instance = await numbers.instanceOf(ref.parent.instance);
+  }
+  return resolveRefs(stored, async (hash) => {
     const bytes = await read(blobPath(stored.instance, hash));
     return bytes === undefined || typeof bytes === "string" ? bytes : decoder.decode(bytes);
   });
+}
 
 /** An instance's snapshot as its run folder holds it; undefined when absent; throws when torn. */
 export async function readSnapshot(
@@ -151,7 +179,14 @@ export async function readSnapshot(
     decodeSnapshot,
     0,
   );
-  return stored && resolveSnapshot(stored, (path) => readText(files, runFilePath(run, path)));
+  return (
+    stored &&
+    resolveSnapshot(
+      stored,
+      (path) => readText(files, runFilePath(run, path)),
+      instanceNumbers(files, run),
+    )
+  );
 }
 
 /** Writes a run's entry in the run index. */

@@ -91,7 +91,8 @@ describe("the run repository", () => {
       decoder.decode(await repo.read(head, "instances/root/snapshot.json")),
     );
     expect(snapshot).toMatchObject({
-      instance: "root",
+      // Stored by its instance number (statewalker-fsm#243): the root's is 0.
+      instance: 0,
       status: "completed",
       visits: { P: 1, Work: 5 },
       variables: { count: 5 },

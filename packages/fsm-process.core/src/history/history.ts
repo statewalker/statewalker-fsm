@@ -25,6 +25,8 @@ import {
   fileReference,
   INSTANCES,
   type InstanceSnapshot,
+  INSTANCE_NUMBERS,
+  instanceNumbers,
   instanceOfFolder,
   instancesFolder,
   jobPath,
@@ -518,6 +520,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         state.repo ??= await openRepo(run);
         const stamp = state.lastStamp;
         await save(run, state, state.changed);
+        // The run's instance numbers, when it numbered one since (core/instance-numbers.ts).
+        if (instanceNumbers(runStore.files, run).takeChanged()) state.dirty.add(INSTANCE_NUMBERS);
         const paths = [...state.dirty];
         state.dirty.clear();
         for (const instance of state.changed) state.writers.get(instance)?.closeChunk();
@@ -862,7 +866,11 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       if (!snapshot && committed.has(instance)) {
         const bytes = await repo.read(head, snapshotPath(instance));
         if (bytes) {
-          snapshot = await resolveSnapshot(decodeSnapshot(bytes), (path) => repo.read(head, path));
+          snapshot = await resolveSnapshot(
+            decodeSnapshot(bytes),
+            (path) => repo.read(head, path),
+            instanceNumbers(runStore.files, run),
+          );
         }
       }
       // Shared writes count from the run record's stamp, which may be older than the snapshot's.
@@ -966,7 +974,11 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         const bytes = await repo.read(commit, snapshotPath(instance));
         if (bytes) {
           const at = commit;
-          snapshot = await resolveSnapshot(decodeSnapshot(bytes), (path) => repo.read(at, path));
+          snapshot = await resolveSnapshot(
+            decodeSnapshot(bytes),
+            (path) => repo.read(at, path),
+            instanceNumbers(runStore.files, run),
+          );
         }
       }
       for await (const entry of log.entries(run, instance, snapshot?.stamp)) {

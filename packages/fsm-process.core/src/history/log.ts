@@ -6,11 +6,15 @@ import {
   chunkName,
   chunkStamp,
   encodeInstanceId,
+  forgetInstanceNumbers,
+  type InstanceNumbers,
   instanceIdPath,
+  instanceNumbers,
   LOG_CHUNK_LIMITS,
   logFolder,
   type RunStore,
   runFilePath,
+  useRunStore,
 } from "../core/index.ts";
 import type { HistoryEntry } from "./entries.ts";
 
@@ -41,8 +45,30 @@ export type ReadOptions = {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/** One log line as its entry. */
+/** One log line as its entry, its instance references still as stored. */
 const parseLine = (line: string) => JSON.parse(line) as HistoryEntry;
+
+/**
+ * A stored entry of `instance`'s log as the entry: its own instance is the log's, a parent named
+ * by its number (core/instance-numbers.ts) by its path again. A line stored before numbers holds
+ * paths, read as they are.
+ */
+async function readEntry(entry: HistoryEntry, instance: string, numbers: InstanceNumbers) {
+  entry.instance = instance;
+  if (entry.type === "start" && entry.parent && typeof entry.parent.instance === "number") {
+    entry.parent.instance = await numbers.instanceOf(entry.parent.instance);
+  }
+  return entry;
+}
+
+/** An entry as stored: its instance, and a start's parent, by their numbers. */
+async function storedEntry(entry: HistoryEntry, own: number, numbers: InstanceNumbers) {
+  const out = { ...entry, instance: own } as unknown as Record<string, unknown>;
+  if (entry.type === "start" && entry.parent) {
+    out.parent = { ...entry.parent, instance: await numbers.numberOf(entry.parent.instance) };
+  }
+  return out;
+}
 
 /**
  * A chunk cut after `stamp`: its bytes as they are when every entry is at or before it, its
@@ -198,11 +224,13 @@ export class HistoryLog {
     this.chunkBytes = options.chunkBytes ?? LOG_CHUNK_LIMITS.bytes;
     this.chunkEntries = options.chunkEntries ?? LOG_CHUNK_LIMITS.entries;
     this.chunks = new ChunkLists(store);
+    useRunStore(store);
   }
 
   /** Forgets what the log keeps of a run whose folder was removed. */
   forget(run: string) {
     this.chunks.forget(run);
+    forgetInstanceNumbers(this.store.files, run);
   }
 
   /** A writer of an instance's log. Its first entry starts a new chunk. */
@@ -220,8 +248,11 @@ export class HistoryLog {
       queue = next.catch(() => {});
       return next;
     };
+    const numbers = instanceNumbers(this.store.files, run);
+    let own: number | undefined;
     const write = async (entry: HistoryEntry) => {
-      const line = `${JSON.stringify(entry)}\n`;
+      own ??= await numbers.numberOf(instance);
+      const line = `${JSON.stringify(await storedEntry(entry, own, numbers))}\n`;
       const size = encoder.encode(line).length;
       if (chunk && (chunk.entries >= this.chunkEntries || chunk.bytes + size > this.chunkBytes)) {
         chunk = undefined;
@@ -272,6 +303,7 @@ export class HistoryLog {
     options: ReadOptions = {},
   ): AsyncGenerator<HistoryEntry> {
     const key = `${run}/${instance}`;
+    const numbers = instanceNumbers(this.store.files, run);
     let last = since;
     for (;;) {
       if (options.signal?.aborted) return;
@@ -314,7 +346,7 @@ export class HistoryLog {
             if (entry.type === "end") ended = true;
             if (last !== undefined && entry.stamp <= last) continue;
             last = entry.stamp;
-            yield entry;
+            yield await readEntry(entry, instance, numbers);
           }
           done = name;
         }
@@ -341,6 +373,7 @@ export class HistoryLog {
     instance: string,
     before?: string,
   ): AsyncGenerator<HistoryEntry> {
+    const numbers = instanceNumbers(this.store.files, run);
     // The newest chunks of a log that may go on are known only by listing it.
     let list = await this.chunks.get(run, instance);
     let fresh = false;
@@ -369,7 +402,7 @@ export class HistoryLog {
         const entry = parseLine(lines[l]);
         if (before !== undefined && entry.stamp >= before) continue;
         before = entry.stamp;
-        yield entry;
+        yield await readEntry(entry, instance, numbers);
       }
     }
   }

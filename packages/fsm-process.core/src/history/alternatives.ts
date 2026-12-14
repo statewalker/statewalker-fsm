@@ -15,6 +15,7 @@ import {
   chunkFile,
   chunkPath,
   chunkStamp,
+  copyInstanceNumbers,
   dataPath,
   type Engine,
   type JobBranchPolicy,
@@ -157,6 +158,11 @@ export async function restartFrom(
       if (!same(await original.read(parent, path), out)) paths.push(path);
     }
   }
+
+  // 2b. The original's instance numbers, all of them (append-only: the chunks and the records
+  // copied name its instances by them, core/instance-numbers.ts).
+  const numbers = await copyInstanceNumbers(files, run, alt);
+  if (numbers) paths.push(numbers);
 
   // 3. The data and shared files written after the parent commit, as they were at the cursor.
   for (const instance of state.instances) {
