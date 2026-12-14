@@ -53,6 +53,30 @@ export {
   type ReplayEngines,
   replayEverything,
 } from "./replay.ts";
+export {
+  type Growth,
+  type GrowthPoint,
+  type GrowthStep,
+  growth,
+  LINEAR_EXPONENT,
+  sweepWork,
+} from "./scale-growth.ts";
+export {
+  runShape,
+  type ScaleHost,
+  type ShapeMeasures,
+  shapeLibrary,
+  shapeLimits,
+} from "./scale-harness.ts";
+export {
+  decodePointResult,
+  encodePointResult,
+  type PointFailure,
+  type PointResult,
+  type SweepPoint,
+  type SweepReport,
+  sweepReport,
+} from "./scale-report.ts";
 // The scale workload, for a host measuring it against the budgets (core/budgets.ts).
 export {
   overBudget,
