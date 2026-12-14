@@ -8,7 +8,7 @@ Scores are the evaluators' (criteria.md, C1–C8 out of 24; C9 the real-agent re
 | --- | --- | --- | --- | --- |
 | s1-purchase-request | 22 | n/a | 3 / 8 | 5 min |
 | s2-incident-runbook | 21 | pass | 8 / 24 | 12 min |
-| s3-triage-skill | (pending) | | 5 / 50 | 10 min |
+| s3-triage-skill | 20 | fail | 5 / 50 | 10 min |
 | s4-code-review-skill | 21 | fail | 4 / 11 | 13 min |
 | s5-report-generation | 21 | pass | 6 / 14 | 12 min |
 
