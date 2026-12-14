@@ -76,7 +76,13 @@ import type {
 import { HistoryLog, type LogOptions, type LogWriter, type ReadOptions } from "./log.ts";
 import { applyMigration } from "./migration.ts";
 import { clearOutputs, dropEndedOutputs, foldOutputs, outputsEntry } from "./outputs.ts";
-import { type HistoryPage, type PageQuery, readPage } from "./pages.ts";
+import {
+  type HistoryPage,
+  type LastPageQuery,
+  type PageQuery,
+  readLastPage,
+  readPage,
+} from "./pages.ts";
 import {
   checkLayout,
   LAYOUT_VERSION,
@@ -176,6 +182,13 @@ export type History = {
    * merged by stamp, up to `limit`. Reads only as far as the page needs.
    */
   page(run: string, query?: PageQuery): Promise<HistoryPage>;
+  /**
+   * The last page of the run's history: the last `limit` entries of its instances (or those
+   * asked), merged by stamp, oldest first. Reads backwards only as far as the page needs.
+   */
+  lastPage(run: string, query?: LastPageQuery & { instances?: string[] }): Promise<HistoryPage>;
+  /** One instance's entries before `before` (all when absent), newest first. */
+  entriesBefore(run: string, instance: string, before?: string): AsyncIterable<HistoryEntry>;
   /**
    * Archives a finished run off the run store into the archive store, as one bundle; its run
    * index entry stays, marked `archived`. Refused for a run that has not ended, or that has an
@@ -1426,6 +1439,31 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     );
   }
 
+  async function lastPage(
+    run: string,
+    query: LastPageQuery & { instances?: string[] } = {},
+  ): Promise<HistoryPage> {
+    let ended = endedAt.get(run);
+    if (!ended) {
+      ended = new Map();
+      endedAt.set(run, ended);
+    }
+    const known = ended;
+    const instances = query.instances ?? (await instanceFolders(run));
+    return readLastPage(
+      instances,
+      async function* (instance) {
+        let first = true;
+        for await (const entry of log.entriesBefore(run, instance)) {
+          if (first && entry.type === "end") known.set(instance, entry.stamp);
+          first = false;
+          yield entry;
+        }
+      },
+      { ...(query.limit !== undefined ? { limit: query.limit } : {}), last: known },
+    );
+  }
+
   const archiveContext = (): ArchiveContext => {
     if (!options.archive) throw new Error("this history has no archive store");
     return {
@@ -1470,6 +1508,8 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     archive: (run) => archiveRun(archiveContext(), run),
     reload: (run, reloadOptions) => reloadRun(archiveContext(), run, reloadOptions),
     page,
+    lastPage,
+    entriesBefore: (run, instance, before) => log.entriesBefore(run, instance, before),
     record: (run) => readRunRecord(runStore.files, run),
     alternative(alternative) {
       if (!attached) throw new Error("this history is not plugged into an engine");

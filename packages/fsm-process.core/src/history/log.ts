@@ -223,4 +223,29 @@ export class HistoryLog {
       await this.notifier.wait(key, version, options.signal);
     }
   }
+
+  /**
+   * The entries of one instance before `before` (all when absent), newest first: its chunks from
+   * the last one back, each read only once the reader reaches it.
+   */
+  async *entriesBefore(
+    run: string,
+    instance: string,
+    before?: string,
+  ): AsyncGenerator<HistoryEntry> {
+    const names = await chunkNames(this.store, logFolder(run, instance));
+    for (let i = names.length - 1; i >= 0; i--) {
+      // A chunk starting at or after `before` holds nothing before it.
+      if (before !== undefined && (chunkStamp(names[i]) as string) >= before) continue;
+      const text = await readText(this.store, chunkFile(run, instance, names[i]));
+      const complete = text.slice(0, text.lastIndexOf("\n") + 1);
+      const lines = complete.split("\n");
+      for (let l = lines.length - 1; l >= 0; l--) {
+        if (!lines[l]) continue;
+        const entry = parseLine(lines[l]);
+        if (before !== undefined && entry.stamp >= before) continue;
+        yield entry;
+      }
+    }
+  }
 }
