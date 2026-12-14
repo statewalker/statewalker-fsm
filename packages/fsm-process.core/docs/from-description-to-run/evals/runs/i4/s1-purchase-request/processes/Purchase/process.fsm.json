@@ -1,0 +1,158 @@
+{
+  "key": "Purchase",
+  "description": "Take a purchase request from the requester to an order.",
+  "outcome": "The request is ordered with an order number, or rejected, or cancelled.",
+  "transitions": [
+    ["", "*", "Request"],
+    ["Request", "submitted", "Approval"],
+    ["Request", "cancelled", ""],
+    ["Approval", "sendBack", "Request"],
+    ["Approval", "approved", "Order"],
+    ["Approval", "reject", ""],
+    ["Approval", "cancelled", ""],
+    ["Order", "ordered", ""],
+    ["Order", "cancelled", ""]
+  ],
+  "states": [
+    {
+      "key": "Request",
+      "description": "Describe what to buy, why, and how much it costs in euros (answer the manager's question when sent back).",
+      "outcome": "The request names an item, a reason and an amount in euros.",
+      "events": {
+        "submitted": "The requester submitted the request.",
+        "cancelled": "The requester declined to fill in the request."
+      },
+      "outputs": { "variables": [
+        { "name": "request", "description": "{ item, reason, amount } (amount in EUR).", "required": false }
+      ] },
+      "asks": {
+        "details": {
+          "kind": "questions",
+          "message": "What do you want to buy, why, and how much does it cost (EUR)?",
+          "addressee": { "kinds": ["person"], "roles": ["requester"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "item": { "type": "string", "title": "What to buy", "minLength": 1 },
+              "reason": { "type": "string", "title": "Why", "minLength": 1 },
+              "amount": { "type": "number", "title": "Cost (EUR)", "minimum": 0 }
+            },
+            "required": ["item", "reason", "amount"]
+          }
+        }
+      }
+    },
+    {
+      "key": "Approval",
+      "description": "Get every approval the amount needs.",
+      "outcome": "The request is approved by the manager (and by finance above 1000 EUR), rejected, sent back with a question, or cancelled.",
+      "transitions": [
+        ["", "*", "Manager"],
+        ["Manager", "approve", "Route"],
+        ["Manager", "unusable", "Manager"],
+        ["Manager", "reject", ""],
+        ["Manager", "sendBack", ""],
+        ["Manager", "cancelled", ""],
+        ["Route", "small", "Approved"],
+        ["Route", "large", "Finance"],
+        ["Finance", "approve", "Approved"],
+        ["Finance", "reject", ""],
+        ["Finance", "cancelled", ""],
+        ["Approved", "approved", ""]
+      ],
+      "states": [
+        {
+          "key": "Manager",
+          "description": "Review the request: approve it, reject it, or send it back with a question.",
+          "outcome": "The manager approved, rejected, or sent the request back with a question.",
+          "events": {
+            "approve": "The manager approved the request.",
+            "reject": "The manager rejected the request.",
+            "sendBack": "The manager sent the request back with a question.",
+            "unusable": "The manager chose to send back but gave no question.",
+            "cancelled": "The manager declined the review form."
+          },
+          "inputs": { "variables": [ { "name": "request", "description": "The request to review." } ] },
+          "outputs": { "variables": [
+            { "name": "managerDecision", "description": "approve, reject or sendBack.", "required": false },
+            { "name": "question", "description": "The manager's question when sent back.", "required": false }
+          ] },
+          "asks": {
+            "decide": {
+              "kind": "questions",
+              "message": "Approve, reject, or send the request back with a question.",
+              "addressee": { "kinds": ["person"], "roles": ["manager"] },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": { "type": "string", "title": "Decision", "enum": ["approve", "reject", "sendBack"] },
+                  "question": { "type": "string", "title": "Question for the requester (when sending back)" }
+                },
+                "required": ["decision"]
+              }
+            }
+          }
+        },
+        {
+          "key": "Route",
+          "description": "Decide whether finance must also approve: only when the amount is above 1000 EUR.",
+          "outcome": "The request is routed to finance (amount > 1000 EUR) or straight to approved.",
+          "events": {
+            "small": "The amount is 1000 EUR or less.",
+            "large": "The amount is above 1000 EUR."
+          },
+          "inputs": { "variables": [ { "name": "request", "description": "The request with its amount." } ] },
+          "outputs": { "variables": [ { "name": "route", "description": "manager or finance.", "required": false } ] }
+        },
+        {
+          "key": "Finance",
+          "description": "Approve or reject the request on behalf of the finance team.",
+          "outcome": "Finance approved or rejected the request.",
+          "events": {
+            "approve": "Finance approved the request.",
+            "reject": "Finance rejected the request.",
+            "cancelled": "Finance declined the approval form."
+          },
+          "inputs": { "variables": [ { "name": "request", "description": "The request to approve." } ] },
+          "outputs": { "variables": [ { "name": "financeDecision", "description": "approve or reject.", "required": false } ] },
+          "asks": {
+            "finance": {
+              "kind": "approval",
+              "message": "Finance: approve or reject this purchase above 1000 EUR.",
+              "addressee": { "kinds": ["person"], "roles": ["finance"] }
+            }
+          }
+        },
+        {
+          "key": "Approved",
+          "description": "Pass the approved request on.",
+          "outcome": "Every approval the amount needs is given.",
+          "events": { "approved": "The request has every approval it needs." }
+        }
+      ]
+    },
+    {
+      "key": "Order",
+      "description": "Order the approved request and record the order number.",
+      "outcome": "The order number of the purchase is recorded.",
+      "events": {
+        "ordered": "The orderer recorded the order number.",
+        "cancelled": "The orderer declined to order."
+      },
+      "inputs": { "variables": [ { "name": "request", "description": "The approved request." } ] },
+      "outputs": { "variables": [ { "name": "orderNumber", "description": "The order number.", "required": false } ] },
+      "asks": {
+        "order": {
+          "kind": "questions",
+          "message": "Order the item and record the order number.",
+          "addressee": { "kinds": ["person"], "roles": ["orderer"] },
+          "schema": {
+            "type": "object",
+            "properties": { "orderNumber": { "type": "string", "title": "Order number", "minLength": 1 } },
+            "required": ["orderNumber"]
+          }
+        }
+      }
+    }
+  ]
+}
