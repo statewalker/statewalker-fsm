@@ -1,18 +1,13 @@
 // End-to-end: the built debugger in Chromium, its engine on each runtime (the explorer's
 // test/runtimes.ts): the page's Worker on OPFS, or a Node host over a WebSocket. Each test has its
 // own browser context (its own OPFS) and its own engine.
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   RUNTIMES,
   type Runtime,
   startRuntime,
 } from "@statewalker/fsm-process-explorer/test/runtimes.ts";
 import { type Browser, expect as baseExpect, chromium, type Page } from "playwright/test";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from "vitest";
-// @ts-expect-error: a plain ES module without declarations
-import { build } from "../build.mjs";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, inject, it } from "vitest";
 
 // The first run of a context starts the engine cold (OPFS, the library's publish): room for it.
 const expect = baseExpect.configure({ timeout: 20_000 });
@@ -23,14 +18,12 @@ let page: Page;
 let runtime: Runtime;
 
 beforeAll(async () => {
-  outdir = await mkdtemp(join(tmpdir(), "fsm-debugger-"));
-  await build({ outdir });
+  outdir = inject("builtApp");
   browser = await chromium.launch();
 });
 
 afterAll(async () => {
   await browser?.close();
-  await rm(outdir, { recursive: true, force: true });
 });
 
 let errors: string[] = [];
@@ -77,7 +70,8 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
     await expect(region("Timeline").locator("[data-visit][data-state='Prep']")).toBeAttached();
   });
 
-  it("drives Run control at the live edge, moves the cursor behind it, and goes live again", async () => {
+  /** Starts Steps paused, steps once at the live edge, and moves the cursor back to the first step. */
+  async function behindTheEdge() {
     await start("Steps", true);
     await button("Step into").click();
     await expect(region("Data")).toContainText("Steps / Main / Inner / A");
@@ -89,12 +83,21 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
       .click();
     await expect(toolbar()).toContainText("behind the live edge");
     await expect(region("Data")).toContainText("Steps / Main / Prep");
+  }
+
+  // Two tests, each from a run of its own (within the CI test budget).
+  it("drives Run control at the live edge, and moves the cursor behind it", async () => {
+    await behindTheEdge();
     // behind the edge a step moves the cursor only
     await button("Step into").click();
     await expect(region("Data")).toContainText("Inner / A");
     await expect(toolbar()).toContainText("behind the live edge");
     await button("Back").click();
     await expect(region("Data")).toContainText("Main / Prep");
+  });
+
+  it("goes live again from behind the edge, and runs the run to its end", async () => {
+    await behindTheEdge();
     // Continue goes live; Continue again runs the run to its end
     await button("Continue").click();
     await expect(toolbar()).toContainText("live, paused");
@@ -163,11 +166,15 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
     await expect(targetSelect().locator("option:checked")).toHaveText(/Steps .+\(/);
   });
 
-  it("cancels and terminates live runs", async () => {
+  // A test per command: each starts and ends a run of its own (within the CI test budget).
+  it("cancels a live run", async () => {
     await start("Steps", true);
     await button("Cancel").click();
     await expect(toolbar()).toContainText("finished: read-only");
     await expect(targetSelect().locator("option:checked")).toContainText("cancelled");
+  });
+
+  it("terminates a live run", async () => {
     await start("Steps", true);
     await button("Terminate").click();
     await expect(toolbar()).toContainText("finished: read-only");
@@ -183,7 +190,14 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
     await expect(button("Pause")).toBeDisabled();
     await expect(region("Breakpoints").getByRole("button", { name: "Add" })).toBeDisabled();
     await expect(region("Held events").getByRole("button", { name: "Force" })).toBeDisabled();
-    // the commands still move the cursor
+  });
+
+  // Apart from the test above, from a run of its own (within the CI test budget).
+  it("moves the cursor of a finished run with the commands, after a reload too", async () => {
+    await start("Steps", false);
+    await expect(toolbar()).toContainText("finished: read-only");
+    await page.reload();
+    await expect(toolbar()).toContainText("finished: read-only");
     await button("Back").click();
     await expect(toolbar()).toContainText("finished: read-only, at");
   });
@@ -198,9 +212,28 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
     await expect(region("Data")).toContainText("root.1 (Item)");
   });
 
-  // Big numbers (120 items) run in the browser, and on every runtime only when asked
-  // (`FSM_E2E_FULL=1`, `pnpm test:e2e:full`): CI keeps each test within its time budget.
-  const atScale = name === "browser" || process.env.FSM_E2E_FULL ? it : it.skip;
+  it("groups a run's many sub-processes in the run tree and the timeline", async () => {
+    // Crowd: 24 items, more tracks than the timeline shows (20).
+    await start("Crowd", false);
+    const tree = region("Run tree");
+    await expect(tree).toContainText(/Item ×24: 24 done/);
+    const group = tree.locator("[data-group]");
+    await group.getByRole("button", { name: "Expand" }).click();
+    await expect(tree.locator("[data-group] [data-instance]")).toHaveCount(24);
+    await group.getByRole("button", { name: "Collapse" }).first().click();
+    await expect(tree.locator("[data-group] [data-instance]")).toHaveCount(0);
+    // the timeline (a window of the last entries) sums the items' tracks up per group
+    await expect(region("Timeline").getByRole("list", { name: "Grouped tracks" })).toContainText(
+      /Item ×\d+ in Spread/,
+    );
+    await expect(region("Timeline").locator("[data-track^='root.']")).toHaveCount(0);
+  });
+
+  // Big numbers (120 items, 6 s in the browser) run only when asked (`FSM_E2E_FULL=1`,
+  // `pnpm test:e2e:full`): CI keeps each test within its time budget (statewalker-root#775);
+  // the test above groups a smaller run, and the paging itself is unit-tested in fsm-process.core
+  // (test/debug/run-tree.test.ts).
+  const atScale = process.env.FSM_E2E_FULL ? it : it.skip;
 
   atScale("shows a run at scale as a grouped run tree that expands a page at a time", async () => {
     await start("Batch", false);

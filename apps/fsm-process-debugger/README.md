@@ -34,8 +34,9 @@ panels). Not published.
 
 Samples: `Hello` (a question, answered in the debugger as in the explorer), `Steps` (nested
 states, each moving on at once), `Trio` (spawns 3 `Item`s: sub-processes
-in the run tree) and `Batch` (spawns 120 `Item`s: the run tree at scale, its items grouped per
-spawning state, and a grouped timeline).
+in the run tree), `Crowd` (spawns 24 `Item`s: its items grouped per spawning state, and a grouped
+timeline) and `Batch` (spawns 120 `Item`s: the run tree at scale, a page of a group at a time;
+its test runs only with `pnpm test:e2e:full`).
 
 ## Run it
 
@@ -59,11 +60,12 @@ host, the workerd host), each test in its own browser context: a run's request a
 started paused; Run control at the live edge, the cursor behind it (the event log, step, back),
 live again, to the end; a breakpoint, a watch and the console; Restart from here opening the
 alternative run; a run cancelled and another terminated; a finished run read-only after a
-reload; the grouped run tree at scale (120 items, a page of 100 members, the next page, the
-grouped timeline); each panel in a tab of its own following the picked state.
+reload; a run's many sub-processes grouped in the run tree and the timeline (`Crowd`, 24 items);
+the run tree at scale (`Batch`, 120 items, a page of 100 members and the next page; only with
+`pnpm test:e2e:full`); each panel in a tab of its own following the picked state.
 
 `test/examples.test.ts` (`pnpm test:examples`): fsm-process.core's example processes
 (statewalker-root#769) on every runtime, each opened as a definition, started with its parameters
 (the toolbar has an input per parameter of the definition's schema) and answered in the Requests
 panel from its scripted answers until the run ends (the explorer's `test/example-forms.ts`). CI runs
-them on Node and workerd; in the browser only explicitly, past CI's per-test budget.
+them on every runtime, each within the test time budget.
