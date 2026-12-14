@@ -29,7 +29,10 @@ function appendingStore(): RunStore {
   };
 }
 
-/** Files writes a.txt and b.txt (the same text) and c.txt (another), then done.txt. */
+/**
+ * Files writes a.txt and b.txt (the same text), c.txt (another) and the shared s.txt, then
+ * done.txt.
+ */
 function bigFiles() {
   return library(
     [{ key: "Files", events: { done: "Done." }, outputs: { files: [{ path: "done.txt" }] } }],
@@ -44,6 +47,7 @@ function bigFiles() {
         `  await ctx.files.write("a.txt", same);`,
         `  await ctx.files.write("b.txt", same);`,
         `  await ctx.files.write("c.txt", "y".repeat(${SIZE}));`,
+        `  await ctx.shared.write("s.txt", "z".repeat(${SIZE}));`,
         `  await ctx.files.write("done.txt", "3");`,
         `}`,
         ``,
@@ -87,7 +91,8 @@ describe("a run's files in extents", () => {
     const sizes = objects.map(([, bytes]) => bytes);
     const sameBytes = 2 * (SIZE >> 1) + 1;
     expect(sizes.filter((n) => n === sameBytes)).toHaveLength(1);
-    expect(sizes.filter((n) => n === SIZE)).toHaveLength(1);
+    // c.txt and s.txt: one object each.
+    expect(sizes.filter((n) => n === SIZE)).toHaveLength(2);
   });
 
   it("are read back, from the log and the commit, holding a few extents", async () => {
@@ -101,6 +106,7 @@ describe("a run's files in extents", () => {
       { path: "a.txt", size: (SIZE >> 1) + 1 },
       { path: "b.txt", size: (SIZE >> 1) + 1 },
       { path: "c.txt", size: SIZE },
+      { path: "s.txt", size: SIZE },
       { path: "done.txt", size: 1 },
     ]);
     const opened = await history.openFile("r1", "run:root/data/c.txt", { actor: user });

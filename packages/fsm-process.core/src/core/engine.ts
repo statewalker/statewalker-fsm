@@ -5,6 +5,7 @@ import type { AgentBinding, AgentStates } from "./agent-states.ts";
 import { EventBus } from "./bus.ts";
 import type { AnswerWrite, ChildEnd, SharedData, StateDataRecord } from "./context.ts";
 import { Earliest } from "./earliest.ts";
+import { utf8Extents } from "./extents.ts";
 import type { EngineEvents } from "./events.ts";
 import type { DataAddress, DataOutcome, FormDraft, StateDataItem } from "./forms.ts";
 import { Gate, type GateInterceptor, type HeldProposal } from "./gate.ts";
@@ -398,7 +399,6 @@ export type Engine = {
   allowed(actor: Actor, act: Act, target: AccessTarget, detail?: string): Promise<boolean>;
 };
 
-const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 /**
@@ -696,7 +696,8 @@ export function createEngine(options: EngineOptions): Engine {
             const exists = await runStore.files.exists(target);
             const current = exists ? (versions.get(path) ?? "") : undefined;
             if (written.version !== current) throw new SharedWriteError(path);
-            await runStore.files.write(target, [encoder.encode(content)]);
+            // In extents: the text is the one whole copy (statewalker-fsm#227).
+            await runStore.files.write(target, utf8Extents(content));
             const event: EngineEvents["data.written"] = {
               run,
               instance,
