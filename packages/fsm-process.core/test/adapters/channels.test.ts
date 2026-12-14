@@ -11,6 +11,7 @@ import {
   jsonCodec,
   parseChannel,
   serveChannels,
+  serveViewsChannel,
 } from "../../src/adapters/wire/index.ts";
 
 const tick = () => new Promise((r) => setTimeout(r, 10));
@@ -47,12 +48,26 @@ describe("channel names", () => {
     expect(channelName({ type: "api" })).toBe("api");
   });
 
+  it("names the explorer's channel and a debugger's of a run or a process definition", () => {
+    expect(channelName({ type: "explorer" })).toBe("explorer");
+    expect(channelName({ type: "debugger", target: { run: "r1" } })).toBe("debugger:run:r1");
+    expect(channelName({ type: "debugger", target: { process: "Steps" } })).toBe(
+      "debugger:process:Steps",
+    );
+  });
+
   it("parses the names it gives, and nothing else", () => {
-    expect(parseChannel("a2ui:r1")).toEqual({ type: "a2ui", run: "r1" });
-    expect(parseChannel("api")).toEqual({ type: "api" });
-    for (const name of ["a2ui:", "apis", "other", "", 1, undefined, null]) {
-      expect(parseChannel(name)).toBeUndefined();
-    }
+    const routes: ChannelRoute[] = [
+      { type: "a2ui", run: "r1" },
+      { type: "api" },
+      { type: "explorer" },
+      { type: "debugger", target: { run: "r1" } },
+      { type: "debugger", target: { process: "Steps" } },
+    ];
+    for (const route of routes) expect(parseChannel(channelName(route))).toEqual(route);
+    const refused = ["a2ui:", "apis", "other", "", 1, undefined, null, "explorers"];
+    refused.push("debugger:", "debugger:run:", "debugger:process:", "debugger:other:x");
+    for (const name of refused) expect(parseChannel(name)).toBeUndefined();
   });
 });
 
@@ -140,5 +155,34 @@ describe("serveChannels", () => {
     port.postMessage("third");
     await tick();
     expect(received).toEqual(["first", "second", "third"]);
+  });
+});
+
+describe("a views channel", () => {
+  it("closed before the run's views connected, disconnects them once they have", async () => {
+    let connected!: () => void;
+    let disconnected = 0;
+    const views = {
+      connect: () =>
+        new Promise<() => void>((resolve) => {
+          connected = () =>
+            resolve(() => {
+              disconnected++;
+            });
+        }),
+      addressOf: () => undefined,
+    } as unknown as Parameters<typeof serveViewsChannel>[0];
+    const closed = new AbortController();
+    const channel = {
+      postMessage() {},
+      addEventListener() {},
+      removeEventListener() {},
+      closeSignal: closed.signal,
+    } as unknown as Channel;
+    serveViewsChannel(views, "r1", { kind: "person", id: "me" }, channel);
+    closed.abort();
+    connected();
+    await tick();
+    expect(disconnected).toBe(1);
   });
 });

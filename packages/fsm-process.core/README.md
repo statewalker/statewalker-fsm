@@ -14,7 +14,7 @@ and agent states (`agents`: the agent-adapter port, scripted stand-ins and answe
 | Entry | Holds | Runs on |
 |---|---|---|
 | `@statewalker/fsm-process.core` | the portable engine, its portable adapters and the browser's (OPFS run store, Web Locks run lock, MessagePort views) | every runtime, no `node:` imports |
-| `@statewalker/fsm-process.core/node` | `nodeBundler()` (native esbuild), `readLibrary(dir)`, `nodeRunStore(dir)` (Node FilesApi with `append`), `leaseRunLock(store)` (the clock is the main entry's `systemClock()`), `createNodeHost`, the CLI agent adapter (`cliAdapter`), the stdio and WebSocket connectors, the `fsm-process` CLI (`runCli`, bin `fsm-process`) | Node |
+| `@statewalker/fsm-process.core/node` | `nodeBundler()` (native esbuild), `readLibrary(dir)`, `nodeRunStore(dir)` (Node FilesApi with `append`), `leaseRunLock(store)` (the clock is the main entry's `systemClock()`), `createNodeHost`, the CLI agent adapter (`cliAdapter`), the stdio and WebSocket connectors, the engine server (`serveEngine`), the `fsm-process` CLI (`runCli`, bin `fsm-process`) | Node |
 | `@statewalker/fsm-process.core/views` | the view objects (`src/view-objects`): `ViewObject`, `defineViewType`, `ViewHub`, `serve`, `ClientStub`, `Port`, the A2UI profile's builders (`ui`, `bind`), outcome and action types and constants | every runtime, no `node:` imports |
 | `@statewalker/fsm-process.core/conformance` | `scenarios` (engine scenarios) and one port suite per port | every runtime; no test framework |
 
@@ -107,14 +107,44 @@ starts, every unfinished run whose lease is free (where due timers fire). A host
 
 A connector carries channels over one transport, through `@statewalker/webrun-rpc`'s port
 multiplexer: `stdioTransport(input, output)` (newline-delimited JSON; stdout carries frames only)
-and `webSocketTransport(socket)` (text messages; any `ws`-like socket). The host side
-`serveConnection(transport, { views, actor, api? })` connects each channel the peer opens by its
-name: `a2ui:<run>` is an A2UI profile connection to the run's state views as `actor`, `api` goes
-to the host's engine API handler (refused without one; `serveEngineApi`, below). The client side
-`connectChannels(transport).open(name)` gives a channel a `ClientStub` connects to. A refused or
-closed channel aborts its `closeSignal`; closing the transport closes every channel. A WebSocket
-server is the host's (for example `ws`'s `WebSocketServer`, calling `serveConnection` on each
-connection with the actor it authenticated).
+and `webSocketTransport(socket)` (text messages; any `ws`-like socket). Envelopes are JSON text;
+bytes in them (the file transfer streams' chunks) travel as `{"$bytes": "<base64>"}`. The host
+side `serveConnection(transport, { views, actor, api?, files?, explorer?, debugger? })` connects
+each channel the peer opens by its name, each refused unless the host gives what serves it:
+
+| Channel | Served |
+|---|---|
+| `a2ui:<run>` | an A2UI profile connection to the run's state views as `actor`, with the run's file transfers on it when `files` is given |
+| `api` | the host's engine API handler (`serveEngineApi`, below) |
+| `explorer` | the explorer's surfaces (`createExplorer`) |
+| `debugger:run:<run>`, `debugger:process:<name>` | a debugger of a run or a process definition (`createDebuggerViews`); closing the channel ends it |
+
+The client side `connectChannels(transport).open(name)` gives a channel a `ClientStub` connects
+to. A refused or closed channel aborts its `closeSignal`; closing the transport closes every
+channel. A WebSocket server is the host's (for example `ws`'s `WebSocketServer`, calling
+`serveConnection` on each connection with the actor it authenticated).
+
+**The Node engine server.** `serveEngine({ host, app?, port?, webSockets, actorOf?, debugger? })`
+serves an app's build (the explorer's or the debugger's) over a Node host: the app's files, the
+engine file, and on `/connect` a WebSocket per page carrying every channel above. The WebSocket
+server is the caller's (`new WebSocketServer({ noServer: true })` of `ws`): the engine depends on
+no WebSocket library. Every page is the host's actor unless `actorOf` authenticates it, so the
+server refuses a request naming a host it does not answer to (DNS rebinding) and a WebSocket from
+another site's page (its `Origin`): it answers to the address it listens on, `localhost` and
+`127.0.0.1` at its port, and the `hosts` a proxy in front of it forwards.
+
+## Apps and their engine
+
+Both apps reach their engine through one connection contract, `EngineConnection`
+(`adapters/wire/engine-connection.ts`): `explorer()`, `views(run)` (a run's A2UI views and its file
+transfers on one port) and `debugger(target)`, each a port given at once, whose `close()` also
+ends what it was opened for on the engine's side. `workerConnection(worker)` is the page's own
+Worker (`serveExplorer`, `serveViews`, `serveDebugger`); `webSocketConnection(url)` is a host over
+one WebSocket (the channels above; what a port posts before its channel opened is kept). Where the
+engine is, `locateEngine(page)` reads (`adapters/wire/engine-file.ts`, the file's one owner):
+`?engine=<ws URL>` on the page's address, else `engine.json` served beside the page
+(`{"format": 1, "connect": "connect"}`, resolved against the page as a WebSocket of its scheme),
+else the page's own Worker. `connectEngine(location, makeWorker)` gives the connection.
 
 ## The fsm-process CLI
 
@@ -199,7 +229,8 @@ their own and are not read.
 | Run lease file | `node/lease.ts` | `<run store>/locks/<run>.lease`: `leaseRunLock`, `readLease` |
 | Git worktree links | `adapters/vcs/worktree-link.ts` | an alternative's `.git` file and its admin folder in the original's `.git/worktrees/`: `readWorktreeLink`, `writeWorktreeLink` |
 | Alternative branches | `history/alternatives.ts` | `alternatives/<alt>`: `alternativeBranch` |
-| Connection channels | `adapters/wire/channels.ts` | `a2ui:<run>`, `api`: `channelName`, `parseChannel`, `channelMeta`, `channelNameOf`; webrun-rpc's mux envelopes as JSON text: `encodeEnvelope`/`decodeEnvelope`, `openEnvelope`, `messageEnvelope`, `openedChannelOf`, `closedChannelOf`, `jsonCodec` |
+| Engine file (where a page finds its engine) | `adapters/wire/engine-file.ts` | `engine.json` beside a page, `{format: 1, connect}`, and `?engine=`: `ENGINE_FILE`, `encodeEngineFile`, `readEngineFile`, `locateEngine` |
+| Connection channels | `adapters/wire/channels.ts` | `a2ui:<run>`, `api`, `explorer`, `debugger:run:<run>`, `debugger:process:<name>`: `channelName`, `parseChannel`, `channelMeta`, `channelNameOf`; webrun-rpc's mux envelopes as JSON text, bytes as `{"$bytes": base64}`: `encodeEnvelope`/`decodeEnvelope`, `openEnvelope`, `messageEnvelope`, `openedChannelOf`, `closedChannelOf`, `jsonCodec` |
 | A2UI frames the engine reads or writes itself (a client's hello, a surface created or deleted) | `hitl/a2ui-frames.ts` | `decodeFrame`, `helloOf`/`encodeHello`, `surfaceChangeOf`, `withHelloClient` |
 | Hibernating WebSocket attachments | `durable-object/attachment.ts` | `{ v: 1, actor, channels: [{ id, ch, clientId?, shown? }] }`: `newAttachment`, `encodeAttachment`/`decodeAttachment`, `writeAttachment`/`readAttachment`, `ATTACHMENT_VERSION` |
 | Debug focus | `debug/sessions.ts` | an instance path or `process:<name>`: `processFocus`, `focusedProcess` |
