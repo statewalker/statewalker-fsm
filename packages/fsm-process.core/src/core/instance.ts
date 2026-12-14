@@ -59,7 +59,7 @@ import {
   type TransitionRecord,
 } from "./exit-records.ts";
 import { attemptContext, exitContext, runCleanup } from "./exits.ts";
-import { utf8Extents } from "./extents.ts";
+import { utf8Extents, utf8Text } from "./extents.ts";
 import { answerOf, type FormChangeKind } from "./forms.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
 import { checkJobKey, type JobRecord, type JobRequest } from "./job-records.ts";
@@ -369,10 +369,7 @@ function instanceFiles(
       const target = full(path);
       if (!(await files.exists(target))) return undefined;
       // A decoder per read: a streaming decoder shared by reads that interleave mixes their bytes.
-      const decoder = new TextDecoder();
-      let text = "";
-      for await (const bytes of files.read(target)) text += decoder.decode(bytes, { stream: true });
-      return text + decoder.decode();
+      return utf8Text(files.read(target));
     },
     async write(path, content) {
       // In extents: the text is the one whole copy (statewalker-fsm#227).

@@ -9,6 +9,7 @@ import {
   type RunStore,
   runFilePath,
   runFolder,
+  utf8Text,
 } from "../core/index.ts";
 import type { HistoryEntry } from "../history/index.ts";
 import { readEntries, setup, user } from "./engine-scenarios.ts";
@@ -157,14 +158,10 @@ export function fanLibrary(
   };
 }
 
-const decoder = new TextDecoder();
-
 async function readStore(host: Awaited<ReturnType<typeof setup>>, path: string) {
   const files = host.runStore.files;
   if (!(await files.exists(path))) return undefined;
-  let text = "";
-  for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
-  return text + decoder.decode();
+  return utf8Text(files.read(path));
 }
 
 async function startFan(

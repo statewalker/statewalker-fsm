@@ -16,6 +16,8 @@ import {
   runIndexPath,
   runOfIndexFile,
   snapshotPath,
+  utf8Decode,
+  utf8Text,
 } from "../core/index.ts";
 import {
   LAYOUT_VERSION,
@@ -38,7 +40,6 @@ export const isHistoryPath = (path: string) => {
 };
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 /** A record file's bytes: indented JSON, one trailing newline. */
 const encodeJson = (value: unknown) => encoder.encode(`${JSON.stringify(value, null, 2)}\n`);
@@ -61,7 +62,7 @@ export const encodeRecordFile = (
       : encodeJson(value.record);
 
 const decode = <T>(bytes: Uint8Array | string): T =>
-  JSON.parse(typeof bytes === "string" ? bytes : decoder.decode(bytes)) as T;
+  JSON.parse(typeof bytes === "string" ? bytes : utf8Decode(bytes)) as T;
 
 export const decodeRunRecord = (bytes: Uint8Array | string) => decode<RunRecord>(bytes);
 
@@ -111,9 +112,7 @@ export function indexEntryOf(record: RunRecord, commit: string): RunIndexEntry {
 
 async function readText(files: RunFiles, path: string): Promise<string | undefined> {
   if (!(await files.exists(path))) return undefined;
-  let text = "";
-  for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
-  return text + decoder.decode();
+  return utf8Text(files.read(path));
 }
 
 /**
@@ -197,7 +196,7 @@ export const resolveSnapshot = (
 ): Promise<SnapshotRecord> =>
   resolveRefs(stored, async (hash) => {
     const bytes = await read(blobPath(stored.instance, hash));
-    return bytes === undefined || typeof bytes === "string" ? bytes : decoder.decode(bytes);
+    return bytes === undefined || typeof bytes === "string" ? bytes : utf8Decode(bytes);
   });
 
 /** An instance's snapshot as its run folder holds it; undefined when absent; throws when torn. */

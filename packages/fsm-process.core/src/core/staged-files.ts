@@ -2,6 +2,7 @@
 // call) sees the instance's files through an overlay. Its writes and removals go to a staging
 // folder of its job, never to the files themselves; they are applied with the job's outcome, so a
 // crash mid-call leaves no partial files. Paths outside `base` pass through unchanged.
+import { utf8Text } from "./extents.ts";
 import type { RunFiles } from "./ports.ts";
 
 export type StagedChange = { path: string; content: string | null };
@@ -15,12 +16,8 @@ export type StagedFiles = {
   discard(): Promise<void>;
 };
 
-const decoder = new TextDecoder();
-
 async function readText(files: RunFiles, path: string): Promise<string> {
-  let text = "";
-  for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
-  return text + decoder.decode();
+  return utf8Text(files.read(path));
 }
 
 export function stagedFiles(store: RunFiles, base: string, staging: string): StagedFiles {

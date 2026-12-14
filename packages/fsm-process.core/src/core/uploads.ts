@@ -5,6 +5,7 @@
 // own at once.
 
 import type { InputRequest } from "./context.ts";
+import { utf8Text } from "./extents.ts";
 import type { DataAddress } from "./forms.ts";
 import { runFilePath } from "./layout.ts";
 import type { Actor, RunFiles } from "./ports.ts";
@@ -87,15 +88,13 @@ export const UPLOADS = "/uploads";
 type Stored = StagedUpload & { run: string; address: DataAddress; actor: Actor; at: number };
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 const fail = (code: TransferRefusal, message: string) => new FileTransferError(code, message);
 
 async function readJson<T>(files: RunFiles, path: string): Promise<T | undefined> {
   if (!(await files.exists(path))) return undefined;
-  let text = "";
-  for await (const b of files.read(path)) text += decoder.decode(b, { stream: true });
+  const text = await utf8Text(files.read(path));
   try {
-    return JSON.parse(text + decoder.decode()) as T;
+    return JSON.parse(text) as T;
   } catch {
     return undefined;
   }

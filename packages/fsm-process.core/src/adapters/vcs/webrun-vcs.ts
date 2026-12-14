@@ -22,6 +22,7 @@ import {
   type RunRepository,
   type RunRepositoryReader,
   type RunVcs,
+  utf8Decode,
 } from "../../history/index.ts";
 import { readBundle, writeBundle } from "./bundle.ts";
 import { DEFAULT_BRANCH } from "./default-branch.ts";
@@ -108,7 +109,6 @@ export function scopedFiles(files: RunFiles, dir: string): GitFiles {
 }
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 async function* once(bytes: Uint8Array) {
   yield bytes;
@@ -307,7 +307,7 @@ async function repository(
 
   async function readText(commit: string, path: string) {
     const bytes = await blobAt(commit, path);
-    return bytes ? decoder.decode(bytes) : undefined;
+    return bytes ? utf8Decode(bytes) : undefined;
   }
 
   /** The LFS pointer a blob holds, when its path is marked filter=lfs at that commit. */

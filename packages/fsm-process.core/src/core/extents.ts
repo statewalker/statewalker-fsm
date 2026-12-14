@@ -53,6 +53,24 @@ export function utf8Length(text: string): number {
   return bytes;
 }
 
+// Text decoding has this one definition (statewalker-fsm#273): every read decodes with a
+// TextDecoder of its own, made for that read. A decoder shared by two reads in flight completes a
+// character cut between two chunks of one with the bytes of the other. No other module makes a
+// TextDecoder (test/core/no-shared-decoder.test.ts).
+
+/** The text of whole UTF-8 `bytes`: no character is held over from or to another call. */
+export const utf8Decode = (bytes?: Uint8Array): string => new TextDecoder().decode(bytes);
+
+/** The whole text of a UTF-8 stream (one read), decoded with a decoder of its own. */
+export async function utf8Text(
+  content: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+): Promise<string> {
+  const decoder = new TextDecoder();
+  let text = "";
+  for await (const bytes of content) text += decoder.decode(bytes, { stream: true });
+  return text + decoder.decode();
+}
+
 /**
  * The lines of a UTF-8 stream, without their newlines; a last line with no newline (torn: its
  * writer has not finished it) is left out. Only the line being read is held.
