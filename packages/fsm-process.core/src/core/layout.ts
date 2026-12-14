@@ -12,8 +12,15 @@
 //     shared/                          the run's shared data
 //   /index/runs/<run>.json             the run index: one small file per run
 //
+// An instance folder is named by its instance path while that is at most INSTANCE_FOLDER_LIMIT
+// characters (`instances/root.2.1/`). A longer path (deeply nested instances) would pass the file
+// name limit of the stores (255 bytes), so its folder is named by its hash instead
+// (`instances/~<40 hex>/`) and holds `instance.id`: the instance path, so a listing names it.
+//
 // Every path of this layout is built and parsed here, and nowhere else (see the README's format
 // owners): core places instance files, history writes everything else.
+
+import { Sha256 } from "./sha256.ts";
 
 /**
  * Instance paths: `root`, then a child's is its parent's, a dot, and its number among the
@@ -51,8 +58,74 @@ export const INSTANCES = "instances";
 /** The folder of a run's instances. */
 export const instancesFolder = (run: string) => `${runFolder(run)}/${INSTANCES}`;
 
+/** The longest instance path an instance folder is named by; longer ones are hashed. */
+export const INSTANCE_FOLDER_LIMIT = 254;
+
+/** The prefix of a hashed instance folder's name (never in an instance path). */
+const HASHED = "~";
+const HASHED_FOLDER = /^~[0-9a-f]{40}$/;
+
+/** The file of a hashed instance folder holding its instance path (plain text). */
+export const INSTANCE_ID = "instance.id";
+
+const folderNames = new Map<string, string>();
+const encoder = new TextEncoder();
+
+/** The name of an instance's folder: its path, or `~` and its hash when it is too long. */
+export function instanceFolderName(instance: string): string {
+  if (instance.length <= INSTANCE_FOLDER_LIMIT) return instance;
+  let name = folderNames.get(instance);
+  if (name === undefined) {
+    name = HASHED + new Sha256().update(encoder.encode(instance)).hex().slice(0, 40);
+    if (folderNames.size > 10_000) folderNames.clear();
+    folderNames.set(instance, name);
+  }
+  return name;
+}
+
+/** Whether an instance folder's name is a hash (its instance path is in its `instance.id`). */
+export const isHashedFolder = (name: string) => HASHED_FOLDER.test(name);
+
+/**
+ * The `instance.id` file of an instance's folder, relative to its run folder; undefined when its
+ * folder is named by its path (no such file).
+ */
+export const instanceIdPath = (instance: string): string | undefined =>
+  instance.length <= INSTANCE_FOLDER_LIMIT ? undefined : `${instancePath(instance)}/${INSTANCE_ID}`;
+
+/** The contents of an `instance.id` file. */
+export const encodeInstanceId = (instance: string) => encoder.encode(`${instance}\n`);
+
+/**
+ * The instance of a folder of `instances/`, by its name; undefined when it is none. A hashed
+ * folder's instance is read from its `instance.id` with `read` (a path relative to the run folder).
+ */
+export async function instanceOfFolder(
+  name: string,
+  read: (path: string) => Promise<Uint8Array | string | undefined> | AsyncIterable<Uint8Array>,
+): Promise<string | undefined> {
+  if (isInstancePath(name)) return name;
+  if (!isHashedFolder(name)) return undefined;
+  let text = "";
+  try {
+    const got = read(`${INSTANCES}/${name}/${INSTANCE_ID}`);
+    if (Symbol.asyncIterator in got) {
+      const decoder = new TextDecoder();
+      for await (const part of got) text += decoder.decode(part, { stream: true });
+    } else {
+      const bytes = await got;
+      if (bytes === undefined) return undefined;
+      text = typeof bytes === "string" ? bytes : new TextDecoder().decode(bytes);
+    }
+  } catch {
+    return undefined;
+  }
+  const id = text.trim();
+  return isInstancePath(id) && instanceFolderName(id) === name ? id : undefined;
+}
+
 /** An instance's folder, relative to its run folder. */
-export const instancePath = (instance: string) => `${INSTANCES}/${instance}`;
+export const instancePath = (instance: string) => `${INSTANCES}/${instanceFolderName(instance)}`;
 
 /** The run record's path, relative to the run folder. */
 export const RUN_RECORD = "run.json";
@@ -174,6 +247,7 @@ export const runOfIndexFile = (name: string): string | undefined =>
 /** What a path relative to a run folder is. */
 export type RunPath =
   | { kind: "record" }
+  | { kind: "instance-id"; folder: string }
   | { kind: "snapshot"; instance: string }
   | { kind: "blob"; instance: string; hash: string }
   | { kind: "log"; instance: string; name: string }
@@ -182,13 +256,19 @@ export type RunPath =
   | { kind: "job"; instance: string; key: string }
   | { kind: "shared"; path: string };
 
-/** What a path relative to a run folder is; undefined when it is none of the layout's files. */
+/**
+ * What a path relative to a run folder is; undefined when it is none of the layout's files. The
+ * `instance` of a hashed folder is its folder's name (`~<hash>`): the instance path is in its
+ * `instance.id`, and building a path from that name gives the same folder.
+ */
 export function parseRunPath(path: string): RunPath | undefined {
   if (path === RUN_RECORD) return { kind: "record" };
   const [top, ...rest] = path.split("/");
   if (top === SHARED && rest.length) return { kind: "shared", path: rest.join("/") };
   if (top !== INSTANCES || rest.length < 2) return undefined;
   const [instance, area, ...file] = rest;
+  if (area === INSTANCE_ID && !file.length && isHashedFolder(instance))
+    return { kind: "instance-id", folder: instance };
   if (area === SNAPSHOT && !file.length) return { kind: "snapshot", instance };
   if (!file.length) return undefined;
   if (area === LOG && file.length === 1) return { kind: "log", instance, name: file[0] };
