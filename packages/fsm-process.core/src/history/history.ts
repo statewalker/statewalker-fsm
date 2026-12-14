@@ -112,6 +112,7 @@ import {
   readRunRecord,
   resolveSnapshot,
   writeIndexEntry,
+  writeRunRecord,
 } from "./run-files.ts";
 import { type RunIndexCacheOptions, runIndexCache } from "./run-index-cache.ts";
 import {
@@ -512,22 +513,6 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         state.writers.set(entry.instance, writer);
       }
       const stamped = { stamp: state.stamp(), ...entry } as HistoryEntry;
-      // An instance's end, and anything it logs after: its line in the next commit's summary.
-      if (entry.type === "end") state.endedStatus.set(entry.instance, entry.status);
-      // Its visits, for the next commit's checkpoints (visit-checkpoints.ts).
-      if (!state.visitsUnknown.has(entry.instance)) {
-        state.visits.add(stamped);
-        state.visitsChanged.add(entry.instance);
-        state.lastOf.set(entry.instance, stamped.stamp);
-      }
-      const endedAs = state.endedStatus.get(entry.instance);
-      if (endedAs) {
-        state.ended.set(entry.instance, {
-          instance: entry.instance,
-          stamp: stamped.stamp,
-          status: endedAs,
-        });
-      }
       const live = stamped.type === "start" ? undefined : liveSnapshot(run, entry.instance);
       if (stamped.type === "start") {
         state.variables.set(entry.instance, structuredClone(stamped.variables));
@@ -560,6 +545,26 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         }
       }
       await writer.append(stamped);
+      // Its visits, for the next commit's checkpoints (visit-checkpoints.ts), once in its log.
+      if (!state.visitsUnknown.has(entry.instance)) {
+        state.visits.add(stamped);
+        state.visitsChanged.add(entry.instance);
+        state.lastOf.set(entry.instance, stamped.stamp);
+      }
+      // An instance's end, and anything it logs after: its line in the next commit's summary,
+      // once the entry is in its log.
+      if (entry.type === "end") state.endedStatus.set(entry.instance, entry.status);
+      const endedAs = state.endedStatus.get(entry.instance);
+      if (endedAs) {
+        const known = state.ended.get(entry.instance);
+        if (!known || known.stamp < stamped.stamp) {
+          state.ended.set(entry.instance, {
+            instance: entry.instance,
+            stamp: stamped.stamp,
+            status: endedAs,
+          });
+        }
+      }
       state.lastStamp = stamped.stamp;
       state.changed.add(entry.instance);
       state.unsaved.add(entry.instance);
@@ -598,20 +603,26 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         await save(run, state, state.changed);
         const paths = [...state.dirty];
         state.dirty.clear();
-        if (state.ended.size) {
-          const ended = [...state.ended.values()];
-          state.ended.clear();
+        // Only what the commit holds: an end stamped after it (while it was saved) waits for the next.
+        const ended = [...state.ended.values()].filter((e) => e.stamp <= stamp);
+        for (const e of ended) state.ended.delete(e.instance);
+        if (ended.length) {
           paths.push(await writeEndedInstances(runStore.files, run, stamp, ended));
         }
-        // The open visits of the instances that logged since and still run (#246).
+        // The open visits of the instances that logged since and still run (#246); one that
+        // logged after the commit's stamp (while it was saved) waits for the next.
         const visits = [...state.visitsChanged]
           .filter((instance) => !state.endedStatus.has(instance))
           .map((instance) => ({
             instance,
             stamp: state.lastOf.get(instance) as string,
             open: state.visits.openIn(instance),
-          }));
-        state.visitsChanged.clear();
+          }))
+          .filter((line) => line.stamp <= stamp);
+        for (const line of visits) state.visitsChanged.delete(line.instance);
+        for (const instance of state.visitsChanged) {
+          if (state.endedStatus.has(instance)) state.visitsChanged.delete(instance);
+        }
         if (visits.length) {
           paths.push(await writeVisitCheckpoints(runStore.files, run, stamp, visits));
         }
@@ -981,7 +992,9 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       if (!snapshot && committed.has(instance)) {
         const bytes = await repo.read(head, snapshotPath(instance));
         if (bytes) {
-          snapshot = await resolveSnapshot(decodeSnapshot(bytes), (path) => repo.read(head, path));
+          snapshot = await resolveSnapshot(decodeSnapshot(bytes, instance), (path) =>
+            repo.read(head, path),
+          );
         }
       }
       // Shared writes count from the run record's stamp, which may be older than the snapshot's.
@@ -1107,7 +1120,9 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           const bytes = await repo.read(commit, snapshotPath(instance));
           if (bytes) {
             const at = commit;
-            snapshot = await resolveSnapshot(decodeSnapshot(bytes), (path) => repo.read(at, path));
+            snapshot = await resolveSnapshot(decodeSnapshot(bytes, instance), (path) =>
+              repo.read(at, path),
+            );
           }
         }
         since = snapshot?.stamp;
@@ -1469,6 +1484,12 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     const state = await restore(run);
     if (state.run.status !== "running") {
       throw new Error(`run ${run} has ended (${state.run.status}): it cannot be resumed`);
+    }
+    // A run of an older layout moves to this one before anything of this layout is written to it
+    // (log lines, job records): from then on an engine of the older layout refuses it.
+    if (state.run.layout !== LAYOUT_VERSION) {
+      await writeRunRecord(runStore.files, run, state.run);
+      state.run.layout = LAYOUT_VERSION;
     }
     const recording = newRecording(attached.ports.clock, state);
     // What was written after the head commit (checkpoints, log, files) is in the run folder only:

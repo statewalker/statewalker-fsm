@@ -31,6 +31,17 @@ describe("the ended-instances summary", () => {
     );
   });
 
+  it("never takes a line stamped after the commit that holds it (merge gate on #284)", async () => {
+    // An instance that ends while a commit is being saved: an alternative branched between the
+    // two checks the commit's files out, and the line would end there an instance still running.
+    const files = new MemFilesApi();
+    await writeEndedInstances(files, "r1", "s0005", [
+      { instance: "root.1", stamp: "s0004", status: "completed" },
+      { instance: "root.2", stamp: "s0007", status: "completed" },
+    ]);
+    expect([...(await readEndedInstances(files, "r1")).keys()]).toEqual(["root.1"]);
+  });
+
   it("is written by the run's commits and teaches a whole-run restore each ended instance's last entry", async () => {
     const files = new MemFilesApi();
     const store: RunStore = filesRunStore(files);

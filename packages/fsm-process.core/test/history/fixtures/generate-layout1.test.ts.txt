@@ -1,0 +1,48 @@
+// Writes `layout1-run.json`: run it as a test from a copy of the package at the commit before
+// statewalker-fsm#243 (layout 1), with this file renamed to `.test.ts` and `layout1-library.ts`
+// beside it. It records the run's files, stopped while Fan holds, and what that engine read of
+// them: the history page, the restored state, the instances' job records.
+import { writeFile } from "node:fs/promises";
+import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { expect, it } from "vitest";
+import { setup, user } from "../../../src/conformance/engine-scenarios.ts";
+import { filesRunStore, jobStore } from "../../../src/core/index.ts";
+import { nodeBundler } from "../../../src/node/index.ts";
+import { HOLD_ITEMS, HOLD_RUN, holdLibrary } from "./layout1-library.ts";
+
+const tick = () => new Promise((r) => setTimeout(r, 5));
+
+it("writes the layout 1 fixture", async () => {
+  const files = new MemFilesApi();
+  const host = { bundler: nodeBundler(), runStore: () => filesRunStore(files) };
+  const s = await setup(host, holdLibrary());
+  const run = await s.engine.start({
+    process: s.hashes.get("Fan") as string,
+    actor: user,
+    runId: HOLD_RUN,
+    parameters: { items: HOLD_ITEMS },
+  });
+  for (let i = 0; i < 400 && run.activePath().join("/") !== "Fan/Hold"; i++) await tick();
+  expect(run.activePath()).toEqual(["Fan", "Hold"]);
+  await s.history.settled(HOLD_RUN);
+  const snapshot = run.snapshot().map((x) => [x.instance, x.status, x.machine.path.join("/")]);
+  // Read back by a fresh engine, as the new one will.
+  const fresh = s.another();
+  const page = await fresh.history.page(HOLD_RUN);
+  const restored = await fresh.history.restore(HOLD_RUN);
+  const jobs: Record<string, unknown> = {};
+  for (const [instance] of snapshot) {
+    jobs[instance as string] = await jobStore(s.runStore.files, HOLD_RUN, instance as string).list();
+  }
+  const out: Record<string, string> = {};
+  for await (const entry of files.list("/", { recursive: true })) {
+    if (entry.kind !== "file") continue;
+    const chunks: Uint8Array[] = [];
+    for await (const c of files.read(entry.path)) chunks.push(c);
+    out[entry.path] = Buffer.concat(chunks).toString("base64");
+  }
+  await writeFile(
+    new URL("./layout1-run.json", import.meta.url),
+    `${JSON.stringify({ files: out, expected: { snapshot, page, restored, jobs } })}\n`,
+  );
+});

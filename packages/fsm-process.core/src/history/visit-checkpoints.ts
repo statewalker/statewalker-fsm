@@ -79,13 +79,16 @@ export async function readVisitCheckpoints(
     if (info.kind === "file" && visitCheckpointsStamp(info.name)) names.push(info.name);
   }
   const texts = await mapAtOnce(names, (name) => readText(files, `${folder}/${name}`));
-  for (const text of texts) {
+  for (const [i, text] of texts.entries()) {
+    // A line stamped after its commit (logged while the commit was saved) is not the commit's: a
+    // checkout of it (an alternative) does not hold the entries it folded.
+    const committed = visitCheckpointsStamp(names[i]) as string;
     const lines = text.split("\n").filter(Boolean);
     // Another format, or a file cut short: nothing is taken from it.
     if (parsed<{ format?: string }>(lines[0])?.format !== FORMAT) continue;
     for (const line of lines.slice(1)) {
       const stored = parsed<StoredLine>(line);
-      if (!stored) continue;
+      if (!stored || stored.stamp > committed) continue;
       const open = stored.open.map(
         (v): TimelineVisit => ({ instance: stored.instance, ...v, start: stampTime(v.from) }),
       );

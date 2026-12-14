@@ -5,7 +5,9 @@
 import {
   blobPath,
   encodeInstanceId,
+  type InstanceSnapshot,
   instanceIdPath,
+  parentInstance,
   parseRunPath,
   RUN_INDEX,
   RUN_RECORD,
@@ -15,7 +17,12 @@ import {
   runOfIndexFile,
   snapshotPath,
 } from "../core/index.ts";
-import type { RunIndexEntry, RunRecord, SnapshotRecord } from "./records.ts";
+import {
+  LAYOUT_VERSION,
+  type RunIndexEntry,
+  type RunRecord,
+  type SnapshotRecord,
+} from "./records.ts";
 import { externalize, resolveRefs } from "./snapshot-blobs.ts";
 
 /** A run commit's message: its stamp (the last entry it covers), then what it is. */
@@ -34,14 +41,66 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 /** A record file's bytes: indented JSON, one trailing newline. */
-export const encodeRecordFile = (value: RunRecord | SnapshotRecord | RunIndexEntry) =>
-  encoder.encode(`${JSON.stringify(value, null, 2)}\n`);
+const encodeJson = (value: unknown) => encoder.encode(`${JSON.stringify(value, null, 2)}\n`);
+
+/**
+ * A record file's bytes: a snapshot's with its ids as its folder stores them (`storedInstance`),
+ * a run record's stamped with the layout this version writes (anything written after it is that
+ * layout's, so a run of an older layout moves to it at its first write).
+ */
+export const encodeRecordFile = (
+  value:
+    | ({ kind: "snapshot" } & { record: SnapshotRecord })
+    | ({ kind: "run" } & { record: RunRecord })
+    | ({ kind: "index" } & { record: RunIndexEntry }),
+) =>
+  value.kind === "snapshot"
+    ? encodeJson(storedInstance(value.record))
+    : value.kind === "run"
+      ? encodeJson({ ...value.record, layout: LAYOUT_VERSION })
+      : encodeJson(value.record);
 
 const decode = <T>(bytes: Uint8Array | string): T =>
   JSON.parse(typeof bytes === "string" ? bytes : decoder.decode(bytes)) as T;
 
 export const decodeRunRecord = (bytes: Uint8Array | string) => decode<RunRecord>(bytes);
-export const decodeSnapshot = (bytes: Uint8Array | string) => decode<SnapshotRecord>(bytes);
+
+/**
+ * An instance as its own folder stores it (layout 2, statewalker-fsm#243): without its instance
+ * path, which is its folder's, and its parent without its, which is its own path's prefix. A
+ * snapshot whose ids do not follow from its folder keeps them.
+ */
+export function storedInstance<T extends InstanceSnapshot>(snapshot: T): Omit<T, "instance"> {
+  const { instance: _instance, ...rest } = snapshot;
+  const parent = snapshot.parent;
+  if (parent && parent.instance === parentInstance(snapshot.instance)) {
+    const { instance: _parent, ...others } = parent;
+    return { ...rest, parent: others } as Omit<T, "instance">;
+  }
+  return rest;
+}
+
+/**
+ * An instance stored in `instance`'s folder with its ids rebuilt: `instance`, and its parent's
+ * (the prefix). A layout 1 record holds them already, and is read as it is.
+ */
+export function restoredInstance<T extends InstanceSnapshot>(
+  stored: Omit<T, "instance"> & { instance?: string },
+  instance: string,
+): T {
+  const id = stored.instance ?? instance;
+  const out = { instance: id, ...stored } as T;
+  const parent = out.parent as (Partial<NonNullable<T["parent"]>> & object) | undefined;
+  if (parent && parent.instance === undefined) {
+    const of = parentInstance(id);
+    if (of !== undefined) out.parent = { instance: of, ...parent } as T["parent"];
+  }
+  return out;
+}
+
+/** A stored `snapshot.json` of `instance`'s folder, its ids rebuilt (layout 1 and 2). */
+export const decodeSnapshot = (bytes: Uint8Array | string, instance: string) =>
+  restoredInstance<SnapshotRecord>(decode(bytes), instance);
 export const decodeIndexEntry = (bytes: Uint8Array | string) => decode<RunIndexEntry>(bytes);
 
 /** The index entry of a run record at a run commit. */
@@ -81,7 +140,7 @@ async function readRecordFile<T>(
 
 /** Writes a run's record into its run folder. */
 export const writeRunRecord = (files: RunFiles, run: string, record: RunRecord) =>
-  files.write(runFilePath(run, RUN_RECORD), [encodeRecordFile(record)]);
+  files.write(runFilePath(run, RUN_RECORD), [encodeRecordFile({ kind: "run", record })]);
 
 /**
  * A run's record as its folder holds it (its last checkpoint's); undefined when absent. A torn
@@ -121,7 +180,9 @@ export async function writeSnapshot(
     }
     paths.push(idPath);
   }
-  await files.write(runFilePath(run, snapshotPath(snapshot.instance)), [encodeRecordFile(record)]);
+  await files.write(runFilePath(run, snapshotPath(snapshot.instance)), [
+    encodeRecordFile({ kind: "snapshot", record }),
+  ]);
   paths.push(snapshotPath(snapshot.instance));
   return paths;
 }
@@ -148,7 +209,7 @@ export async function readSnapshot(
   const stored = await readRecordFile(
     files,
     runFilePath(run, snapshotPath(instance)),
-    decodeSnapshot,
+    (text) => decodeSnapshot(text, instance),
     0,
   );
   return stored && resolveSnapshot(stored, (path) => readText(files, runFilePath(run, path)));
@@ -156,7 +217,7 @@ export async function readSnapshot(
 
 /** Writes a run's entry in the run index. */
 export const writeIndexEntry = (files: RunFiles, entry: RunIndexEntry) =>
-  files.write(runIndexPath(entry.run), [encodeRecordFile(entry)]);
+  files.write(runIndexPath(entry.run), [encodeRecordFile({ kind: "index", record: entry })]);
 
 /**
  * A run's entry in the run index; undefined when absent. A torn read (another writer rewriting it)

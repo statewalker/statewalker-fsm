@@ -80,6 +80,15 @@ describe("visit checkpoints", () => {
     );
   });
 
+  it("never take a line stamped after the commit that holds it (merge gate on #284)", async () => {
+    const files = new MemFilesApi();
+    await writeVisitCheckpoints(files, "r1", "20260101T000000000Z-000005", [
+      { instance: "root", stamp: "20260101T000000000Z-000004", open: [] },
+      { instance: "root.1", stamp: "20260101T000000000Z-000007", open: [] },
+    ]);
+    expect([...(await readVisitCheckpoints(files, "r1")).keys()]).toEqual(["root"]);
+  });
+
   it("let a first timeline fold from the last commit before its window", async () => {
     const files = new MemFilesApi();
     const store: RunStore = filesRunStore(files);
