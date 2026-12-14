@@ -188,6 +188,64 @@ describe("format owners", () => {
     expect(issues).toEqual([expect.objectContaining({ kind: "json-parse", line: 5 })]);
   });
 
+  it("scans JSX in .tsx: attributes, text and expressions, with their lines", () => {
+    const source = [
+      "const id = <T,>(x: T) => x;",
+      "function F<T extends object>(p: T) {",
+      "  const [v] = useState<string>('init');",
+      "  return (",
+      "    <div title=\"record.json\" data-x={a < b ? 'lt' : `ge`}>",
+      "      <b>bold</b> don't stop",
+      "      {/* a comment, not a 'literal' */}",
+      "      <>",
+      "        frag record.json",
+      "        <br />",
+      "      </>",
+      "      {list.map((i) => <i key={i}>{i / 2}</i>)}",
+      "    </div>",
+      "  );",
+      "}",
+      "const after = 'after'; // it's a comment",
+      "const r = x / 2 + JSON.parse(s);",
+    ].join("\n");
+    const { literals, code, bare } = scanLiterals(source, { jsx: true });
+    expect(literals.map((l) => `${l.line}:${l.text}`)).toEqual([
+      "3:init",
+      "5:record.json",
+      "5:lt",
+      "5:ge",
+      "6:bold",
+      "6:don't stop",
+      "9:frag record.json",
+      "16:after",
+    ]);
+    const lines = source.split("\n").length;
+    expect(code.split("\n")).toHaveLength(lines);
+    expect(bare.split("\n")).toHaveLength(lines);
+    expect(code.split("\n")[16]).toMatch(/JSON\.parse/);
+    expect(bare).not.toMatch(/comment/);
+    expect(code).not.toMatch(/record\.json/);
+  });
+
+  it("fails on a literal in a .tsx file's JSX, on its line, and skips a #! line", () => {
+    const issues = checkFormats(fixture, {
+      "src/b/view.tsx": [
+        "export const V = () => (",
+        "  <p>",
+        '    <b>saved</b> to <a href="record.json">the record</a>',
+        "  </p>",
+        ");",
+        "const later = 'record.json';",
+      ].join("\n"),
+      "src/b/bin.ts": "#!/usr/bin/env node\nconst p = 'record.json';",
+    });
+    expect(issues.map((i) => [i.file, i.line, i.kind])).toEqual([
+      ["src/b/view.tsx", 3, "literal"],
+      ["src/b/view.tsx", 6, "literal"],
+      ["src/b/bin.ts", 2, "literal"],
+    ]);
+  });
+
   it("scans strings, template parts, nested templates and regular expressions, not comments", () => {
     const { literals } = scanLiterals(
       [
