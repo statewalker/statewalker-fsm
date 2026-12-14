@@ -5,6 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { testAttempt } from "../../../../vitest.test-budget.attempt.ts";
 import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
 import { buildLibrary, type ProcessBundle } from "../../src/index.ts";
 import { type Connection, connectChannels, nodeBundler } from "../../src/node/index.ts";
@@ -25,6 +26,12 @@ beforeAll(async () => {
   await workerd.call("/directory/publish", { bundles: built.bundles satisfies ProcessBundle[] });
 });
 afterAll(() => workerd?.dispose());
+
+/**
+ * A run id of a test on the file's shared workerd, the test's own on each attempt: a test the time
+ * budget retries starts its runs again instead of finding them taken (statewalker/statewalker-fsm#252).
+ */
+const runId = (name: string) => (testAttempt() === 0 ? name : `${name}-${testAttempt()}`);
 
 const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
@@ -244,11 +251,15 @@ async function evictMidWait(run: string, w: Workerd = workerd) {
 
 describe("run object in workerd", () => {
   it("starts a published process in the run's own object, listed in the run directory", async () => {
-    const started = await workerd.call<{ run: string }>("/runs/s1/start", { process: "Expense" });
-    expect(started.run).toBe("s1");
-    expect(await until(async () => (await statusOf("s1")) === "running")).toBe(true);
-    expect((await listed("running")).some((e) => e.run === "s1")).toBe(true);
-    const status = await workerd.call<{ status: string; process: string }>("/runs/s1/status");
+    const started = await workerd.call<{ run: string }>(`/runs/${runId("s1")}/start`, {
+      process: "Expense",
+    });
+    expect(started.run).toBe(runId("s1"));
+    expect(await until(async () => (await statusOf(runId("s1"))) === "running")).toBe(true);
+    expect((await listed("running")).some((e) => e.run === runId("s1"))).toBe(true);
+    const status = await workerd.call<{ status: string; process: string }>(
+      `/runs/${runId("s1")}/status`,
+    );
     expect(status).toMatchObject({ status: "running", process: "Expense" });
   });
 
@@ -261,13 +272,13 @@ describe("run object in workerd", () => {
 
   it("of two starts at once, one starts the run and the other is refused", async () => {
     const both = await Promise.allSettled([
-      workerd.call("/runs/c1/start", { process: "Expense" }),
-      workerd.call("/runs/c1/start", { process: "Expense" }),
+      workerd.call(`/runs/${runId("c1")}/start`, { process: "Expense" }),
+      workerd.call(`/runs/${runId("c1")}/start`, { process: "Expense" }),
     ]);
     expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     const refused = both.find((r) => r.status === "rejected") as PromiseRejectedResult;
     expect(String(refused.reason)).toMatch(/409/);
-    const status = await workerd.call<{ status: string }>("/runs/c1/status");
+    const status = await workerd.call<{ status: string }>(`/runs/${runId("c1")}/status`);
     expect(status.status).toBe("running");
   });
 
@@ -285,25 +296,27 @@ describe("run object in workerd", () => {
   });
 
   it("refuses to start a run that is already there", async () => {
-    await workerd.call("/runs/s2/start", { process: "Expense" });
-    await expect(workerd.call("/runs/s2/start", { process: "Expense" })).rejects.toThrow(/409/);
+    await workerd.call(`/runs/${runId("s2")}/start`, { process: "Expense" });
+    await expect(
+      workerd.call(`/runs/${runId("s2")}/start`, { process: "Expense" }),
+    ).rejects.toThrow(/409/);
   });
 
   it("an A2UI client over a WebSocket answers the run's requests", async () => {
-    await workerd.call("/runs/h1/start", { process: "Expense" });
-    const connection = await connect("h1");
+    await workerd.call(`/runs/${runId("h1")}/start`, { process: "Expense" });
+    const connection = await connect(runId("h1"));
     // The engine may still change a request's surface after it appears (its status fields, its
     // filled display): a write against the version seen before is refused `stale`, and a client
     // writes again once it has the newer version (answerForm).
-    await answerForm(connection, "h1", "details", { title: "Taxi", amount: 12 });
-    await answerForm(connection, "h1", "ok", { decision: "approve" });
-    expect(await until(async () => (await statusOf("h1")) === "completed")).toBe(true);
+    await answerForm(connection, runId("h1"), "details", { title: "Taxi", amount: 12 });
+    await answerForm(connection, runId("h1"), "ok", { decision: "approve" });
+    expect(await until(async () => (await statusOf(runId("h1"))) === "completed")).toBe(true);
     await connection.close();
   });
 
   it("hands the api channel to the host's engine API, and refuses unknown channels", async () => {
-    await workerd.call("/runs/a1/start", { process: "Expense" });
-    const connection = await connect("a1");
+    await workerd.call(`/runs/${runId("a1")}/start`, { process: "Expense" });
+    const connection = await connect(runId("a1"));
     const api = await connection.open("api");
     const replies: unknown[] = [];
     api.addEventListener("message", (e) => replies.push(e.data));
@@ -318,14 +331,14 @@ describe("run object in workerd", () => {
   });
 
   it("keeps serving a client across hibernation: changes reach it, and its messages are served", async () => {
-    await workerd.call("/runs/z1/start", { process: "Doze" });
-    const connection = await connect("z1");
+    await workerd.call(`/runs/${runId("z1")}/start`, { process: "Doze" });
+    const connection = await connect(runId("z1"));
     const client = new ClientStub("tester");
-    client.connect(await connection.open("a2ui:z1"));
+    client.connect(await connection.open(`a2ui:${runId("z1")}`));
     expect(await until(() => client.surfaceIds().some((id) => id.endsWith("/note")))).toBe(true);
 
     // Idle (only a timer pending), the object is evicted; the socket stays open.
-    await evictMidWait("z1");
+    await evictMidWait(runId("z1"));
 
     // A message wakes it: the connection is taken over (a channel opened after the wake works).
     const api = await connection.open("api");
@@ -336,57 +349,71 @@ describe("run object in workerd", () => {
     expect(replies).toEqual([{ echo: "after", actor: "me" }]);
 
     // Evicted again, the alarm wakes it: the state exits, and its surface leaves the client.
-    await evictMidWait("z1");
-    expect(await until(async () => (await statusOf("z1")) === "completed", 10_000)).toBe(true);
+    await evictMidWait(runId("z1"));
+    expect(await until(async () => (await statusOf(runId("z1"))) === "completed", 10_000)).toBe(
+      true,
+    );
     expect(await until(() => !client.surfaceIds().some((id) => id.endsWith("/note")))).toBe(true);
     await connection.close();
   });
 
   it("a new object over the same state takes the run over (CellB's hibernation, statewalker-fsm#114)", async () => {
-    await workerd.call("/runs/k1/start", { process: "Doze" });
-    expect(await until(async () => (await statusOf("k1")) === "running")).toBe(true);
-    const status = await workerd.call<{ status: string }>("/runs/k1/rehydrate");
+    await workerd.call(`/runs/${runId("k1")}/start`, { process: "Doze" });
+    expect(await until(async () => (await statusOf(runId("k1"))) === "running")).toBe(true);
+    const status = await workerd.call<{ status: string }>(`/runs/${runId("k1")}/rehydrate`);
     expect(status.status).toBe("running");
-    expect(await until(async () => (await statusOf("k1")) === "completed", 10_000)).toBe(true);
+    expect(await until(async () => (await statusOf(runId("k1"))) === "completed", 10_000)).toBe(
+      true,
+    );
   });
 
   it("a job runs in a runner object: the run's object is evicted while it is pending, and the outcome is recorded once", async () => {
-    await workerd.call("/runs/j1/start", { process: "Draft" });
+    await workerd.call(`/runs/${runId("j1")}/start`, { process: "Draft" });
     expect(await until(async () => workerd.slow.calls === 1)).toBe(true);
     // Nothing of the run's object waits for the job: it is evicted, and created again by the
     // next request, which finds the run still waiting for its job.
-    await evictMidWait("j1");
-    expect((await workerd.call<{ status: string }>("/runs/j1/status")).status).toBe("running");
+    await evictMidWait(runId("j1"));
+    expect((await workerd.call<{ status: string }>(`/runs/${runId("j1")}/status`)).status).toBe(
+      "running",
+    );
     workerd.slow.release("the draft");
-    expect(await until(async () => (await statusOf("j1")) === "completed", 10_000)).toBe(true);
+    expect(await until(async () => (await statusOf(runId("j1"))) === "completed", 10_000)).toBe(
+      true,
+    );
     expect(workerd.slow.calls).toBe(1);
   });
 
   it("a timer wakes an evicted run through the object's alarm", async () => {
-    await workerd.call("/runs/t1/start", { process: "Nap" });
-    await evictMidWait("t1");
-    expect(await until(async () => (await statusOf("t1")) === "completed", 10_000)).toBe(true);
+    await workerd.call(`/runs/${runId("t1")}/start`, { process: "Nap" });
+    await evictMidWait(runId("t1"));
+    expect(await until(async () => (await statusOf(runId("t1"))) === "completed", 10_000)).toBe(
+      true,
+    );
   });
 
   it("a run waiting for a person is evicted, and goes on with the answer", async () => {
-    await workerd.call("/runs/f1/start", { process: "Expense" });
-    const connection = await connect("f1");
+    await workerd.call(`/runs/${runId("f1")}/start`, { process: "Expense" });
+    const connection = await connect(runId("f1"));
     const client = new ClientStub("tester");
-    client.connect(await connection.open("a2ui:f1"));
+    client.connect(await connection.open(`a2ui:${runId("f1")}`));
     expect(await until(() => client.surfaceIds().some((id) => id.endsWith("/details")))).toBe(true);
-    await evictMidWait("f1");
-    await answerForm(connection, "f1", "details", { title: "Taxi", amount: 12 });
-    await evictMidWait("f1");
-    await answerForm(connection, "f1", "ok", { decision: "approve" });
-    expect(await until(async () => (await statusOf("f1")) === "completed", 10_000)).toBe(true);
+    await evictMidWait(runId("f1"));
+    await answerForm(connection, runId("f1"), "details", { title: "Taxi", amount: 12 });
+    await evictMidWait(runId("f1"));
+    await answerForm(connection, runId("f1"), "ok", { decision: "approve" });
+    expect(await until(async () => (await statusOf(runId("f1"))) === "completed", 10_000)).toBe(
+      true,
+    );
     await connection.close();
   });
 
   it("a run waiting for a child is evicted, and ends once the child has", async () => {
-    await workerd.call("/runs/b1/start", { process: "Boss" });
-    expect(await until(async () => (await statusOf("b1")) === "running")).toBe(true);
-    await evictMidWait("b1");
-    expect(await until(async () => (await statusOf("b1")) === "completed", 10_000)).toBe(true);
+    await workerd.call(`/runs/${runId("b1")}/start`, { process: "Boss" });
+    expect(await until(async () => (await statusOf(runId("b1"))) === "running")).toBe(true);
+    await evictMidWait(runId("b1"));
+    expect(await until(async () => (await statusOf(runId("b1"))) === "completed", 10_000)).toBe(
+      true,
+    );
   });
 });
 

@@ -6,6 +6,7 @@ import { build } from "esbuild";
 import { Miniflare } from "miniflare";
 import { inject } from "vitest";
 import { WebSocket } from "ws";
+import { testAttempt } from "../../../../vitest.test-budget.attempt.ts";
 import { nodeBundler, type Transport, webSocketTransport } from "../../src/node/index.ts";
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
@@ -134,7 +135,7 @@ export async function startWorkerd(
     async call<T>(path: string, body?: unknown) {
       const response = await mf.dispatchFetch(`http://workerd${path}`, {
         method: "POST",
-        body: JSON.stringify(body ?? {}),
+        body: JSON.stringify(withAttempt(path, body ?? {})),
         headers: { "content-type": "application/json" },
       });
       const text = await response.text();
@@ -143,6 +144,15 @@ export async function startWorkerd(
     },
     dispose: () => mf.dispose(),
   };
+}
+
+/** The endpoints running a test in a Durable Object named after it (worker.ts). */
+const PER_TEST = new Set(["/port", "/scenario"]);
+
+/** A per-test call carries the test's attempt: a retry runs in an object of its own, on clean
+ * storage (statewalker/statewalker-fsm#252). */
+function withAttempt(path: string, body: unknown): unknown {
+  return PER_TEST.has(path) ? { ...(body as object), attempt: testAttempt() } : body;
 }
 
 /** What the test worker answers for a test it ran: passed, or the error it threw. */

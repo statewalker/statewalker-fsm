@@ -3,6 +3,7 @@
 // the reporter fails a run whose suite's own setup goes over the limit, and annotates the rest.
 import { afterEach, describe, expect, it } from "vitest";
 import type { TestCase, TestModule, TestSuite, Vitest } from "vitest/node";
+import { testAttempt } from "../../../vitest.test-budget.attempt.ts";
 import {
   overBudget,
   TestBudgetReporter,
@@ -13,13 +14,20 @@ import {
 
 const module = { relativeModuleId: "test/a.test.ts" } as unknown as TestModule;
 
-function testCase(name: string, duration: number, state = "passed", retried?: { first: number }) {
+function testCase(
+  name: string,
+  duration: number,
+  state = "passed",
+  retried?: { first: number; retryError?: string },
+) {
   const errors = retried ? [overBudget(retried.first, 100) as Error] : [];
+  if (retried?.retryError) errors.push(new Error(retried.retryError));
+  const flaky = !!retried && state === "passed";
   return {
     type: "test",
     module,
     fullName: name,
-    diagnostic: () => ({ duration, flaky: !!retried, retryCount: retried ? 1 : 0 }),
+    diagnostic: () => ({ duration, flaky, retryCount: retried ? 1 : 0 }),
     result: () => ({ state, errors }),
   } as unknown as TestCase;
 }
@@ -112,6 +120,19 @@ describe("the test time budget", () => {
     expect(process.exitCode).toBe(exitCode);
   });
 
+  it("says when a retry after an attempt over the limit failed on something else", () => {
+    const out = run((r) =>
+      r.onTestCaseResult(
+        testCase("reused", 300, "failed", { first: 150, retryError: 'run id "r1" is taken' }),
+      ),
+    );
+    expect(out.errors).toContain(
+      'test/a.test.ts > reused [test]: 150 ms over the 100 ms limit, then its retry failed: run id "r1" is taken',
+    );
+    expect(out.errors).toContain("testAttempt");
+    expect(process.exitCode).toBe(1);
+  });
+
   it("annotates a test over the limit on its run and within it on its retry", () => {
     const out = run(
       (r) => r.onTestCaseResult(testCase("slow once", 180, "passed", { first: 150 })),
@@ -137,5 +158,13 @@ describe("the test time budget", () => {
     expect(out.errors).toContain("slow setup [beforeAll/afterAll]: 210 ms");
     expect(out.errors).toContain("(the file's own hooks) [beforeAll/afterAll]: 250 ms");
     expect(process.exitCode).toBe(1);
+  });
+
+  it("numbers each attempt of a test, so state named after it can be the attempt's own", {
+    retry: 1,
+  }, () => {
+    // The first attempt stands for one over the time limit: the test runs again.
+    if (testAttempt() === 0) throw new Error("the first attempt fails: the test runs again");
+    expect(testAttempt()).toBe(1);
   });
 });
