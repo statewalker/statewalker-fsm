@@ -230,7 +230,10 @@ describe("validateLibrary", () => {
 
     it("flags a ctx.files call's literal path, naming the file, its line and the path", () => {
       const issues = p5(
-        handler(`  await ctx.files.write("draft.md", "x");`, `  await ctx.files.read("/draft.md");`),
+        handler(
+          `  await ctx.files.write("draft.md", "x");`,
+          `  await ctx.files.read("/draft.md");`,
+        ),
       );
       expect(issues.map((i) => [i.path, i.message])).toEqual([
         [

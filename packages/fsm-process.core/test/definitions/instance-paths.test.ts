@@ -14,7 +14,9 @@ describe("instancePathProblem", () => {
     expect(instancePathProblem("/draft.md")).toBe('starts with "/": write "draft.md"');
     expect(instancePathProblem("")).toBe("is empty");
     expect(instancePathProblem("a\\b")).toBe('has a "\\"');
-    expect(instancePathProblem("../x")).toBe('has a ".." segment: it leaves the instance\'s folder');
+    expect(instancePathProblem("../x")).toBe(
+      'has a ".." segment: it leaves the instance\'s folder',
+    );
     expect(instancePathProblem("a//b")).toBe("has an empty segment");
     expect(instancePathProblem("./a")).toBe('has a "." segment');
   });
