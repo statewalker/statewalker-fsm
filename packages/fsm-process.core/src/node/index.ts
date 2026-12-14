@@ -39,6 +39,12 @@ export {
   webSocketTransport,
 } from "./connectors.ts";
 export {
+  type EngineServer,
+  type EngineServerOptions,
+  serveEngine,
+  type WebSocketServerLike,
+} from "./engine-server.ts";
+export {
   createNodeHost,
   type HostedRun,
   type NodeHost,

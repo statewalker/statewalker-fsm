@@ -5,6 +5,8 @@
 
 export * from "./channels.ts";
 export * from "./engine-api.ts";
+export * from "./engine-connection.ts";
+export * from "./engine-file.ts";
 export {
   type FileService,
   fileTransfersClient,

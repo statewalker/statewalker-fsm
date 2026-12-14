@@ -7,7 +7,9 @@ of panels, each projecting one engine object through a catalog component of
 with tokens, the history list, and the data, watches, breakpoints, held events and query console
 panels). Not published.
 
-- **The engine runs in a page Worker** (`src/engine.worker.ts`), as the explorer's does: OPFS run
+- **Its engine runs on any runtime**, found and reached as the explorer's is (`locateEngine`,
+  `connectEngine`): the explorer's surfaces list the targets, `debugger(target)` opens a debugger.
+- **In the browser setup the engine runs in a page Worker** (`src/engine.worker.ts`), as the explorer's does: OPFS run
   store, page-lifetime clock, one Web Lock per run, the sample library (`processes/`) published at
   start, runs left running resumed. It serves the explorer's surfaces (the page lists their runs
   and processes as targets) and the debugger's (`serveDebugger`, one connection per target).
@@ -26,8 +28,9 @@ panels). Not published.
   in the engine: `createBrowserEngineHost` (statewalker/statewalker-fsm#172). The address's hash (`#run=…` or `#process=…`, `&layout=tabs`)
   is read and written only by `src/targets.ts`.
 
-Samples: `Steps` (nested states, each moving on at once) and `Batch` (spawns 120 `Item`s: the run
-tree at scale, its items grouped per spawning state, and a grouped timeline).
+Samples: `Steps` (nested states, each moving on at once), `Trio` (spawns 3 `Item`s: sub-processes
+in the run tree) and `Batch` (spawns 120 `Item`s: the run tree at scale, its items grouped per
+spawning state, and a grouped timeline).
 
 ## Run it
 
@@ -35,6 +38,7 @@ tree at scale, its items grouped per spawning state, and a grouped timeline).
 pnpm dev            # builds into dist/ and serves it on http://localhost:5174
 pnpm build          # minified build into dist/
 pnpm test:e2e       # builds into a temporary folder and drives it in Chromium (Playwright)
+pnpm test:e2e:scale # also the 120-item run tree on every runtime (the browser runs it always)
 ```
 
 As for the explorer, fsm-viewer's workspace dependencies come from their `dist`
@@ -43,7 +47,8 @@ Playwright's Chromium. CI runs them in `.github/workflows/debugger-e2e.yml`.
 
 ## Tests
 
-`test/e2e.test.ts`, each test in its own browser context: a definition opened without a run and
+`test/e2e.test.ts`, on each runtime of the explorer's `test/runtimes.ts` (the page's Worker, a Node
+host), each test in its own browser context: a definition opened without a run and
 started paused; Run control at the live edge, the cursor behind it (the event log, step, back),
 live again, to the end; a breakpoint, a watch and the console; Restart from here opening the
 alternative run; a run cancelled and another terminated; a finished run read-only after a
