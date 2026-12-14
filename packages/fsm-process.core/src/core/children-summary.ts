@@ -40,9 +40,13 @@ type Counted = { visit: number; summary: ChildrenSummary; statuses: Map<string, 
 export class ChildrenSummaries {
   private readonly byState = new Map<string, Counted>();
 
-  /** The summary `children:<state>` reads in `instance`: frozen, a new object after each change. */
-  of(instance: string, state: string): ChildrenSummary {
-    return this.byState.get(stateKey(instance, state))?.summary ?? emptySummary();
+  /**
+   * The summary `children:<state>` reads in `instance`, for its visit `visit` of the state (its
+   * latest): frozen, a new object after each change; empty until that visit spawns a child.
+   */
+  of(instance: string, state: string, visit: number): ChildrenSummary {
+    const counted = this.byState.get(stateKey(instance, state));
+    return counted && counted.visit === visit ? counted.summary : emptySummary();
   }
 
   /** Counts `child` (spawned by `by`) at `status`: a new child, or one whose status changed. */

@@ -862,7 +862,7 @@ export function createEngine(options: EngineOptions): Engine {
         },
         child: (instance) => childData(id, instance),
         children: () => childIds.get(id) ?? [],
-        childrenOf: (state) => summaries.of(id, state),
+        childrenOf: (state, visit) => summaries.of(id, state, visit),
         listShared: async (folder) => {
           // The same check as every shared read and write: inside the run's shared folder.
           const relative = folder.replace(/^\/+|\/+$/g, "");

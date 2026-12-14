@@ -287,7 +287,7 @@ export type InstanceOptions = {
    * The summary of the children of its latest visit of `state` (`children:<state>`), frozen, the
    * same object until one of them changes (core/children-summary.ts; statewalker-fsm#280).
    */
-  childrenOf?(state: string): unknown;
+  childrenOf?(state: string, visit: number): unknown;
   /** The entries of a folder of the run's shared data (`shared:/<folder>/*`). */
   listShared?(folder: string): Promise<ListEntry[]>;
   /** Called (awaited) when it receives a cancel, before it handles it. */
@@ -1914,7 +1914,8 @@ export class Instance {
           case "child":
             return this.options.child?.(path);
           case "children":
-            return this.options.childrenOf?.(path);
+            // The instance's latest visit of the state: a loop back into it starts afresh.
+            return this.options.childrenOf?.(path, this.counts.get(path) ?? 0);
           case "job":
             return structuredClone(this.jobTable?.get(path));
           default:
