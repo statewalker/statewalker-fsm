@@ -151,12 +151,19 @@ export async function startCellb(options: {
       });
     });
   const port = (JSON.parse(await nextLine("start")) as { port: number }).port;
+  // One restart at a time: each waits for its own answer line, never for an earlier one's.
+  let restarts: Promise<void> = Promise.resolve();
   return {
     port,
-    async restart() {
-      const restarted = nextLine("restart");
-      child.stdin?.write("restart\n");
-      await restarted;
+    restart() {
+      restarts = restarts
+        .catch(() => {})
+        .then(async () => {
+          const restarted = nextLine("restart");
+          child.stdin?.write("restart\n");
+          await restarted;
+        });
+      return restarts;
     },
     async close() {
       if (child.exitCode !== null) return;
