@@ -575,7 +575,9 @@ export function createExplorer(options: ExplorerOptions): Explorer {
   let again = false;
   let last = Number.NEGATIVE_INFINITY;
   /** Refreshes every connection `wait` ms from now, or once the reads in flight end. */
+  let closed = false;
   const schedule = (wait: number) => {
+    if (closed) return;
     if (reading) {
       again = true;
       return;
@@ -622,6 +624,7 @@ export function createExplorer(options: ExplorerOptions): Explorer {
     },
     refresh: refreshAll,
     async close() {
+      closed = true;
       for (const off of offs) off();
       clearTimeout(scheduled);
       for (const { stop } of [...connections]) stop();

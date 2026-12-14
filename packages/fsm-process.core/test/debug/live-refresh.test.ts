@@ -169,22 +169,77 @@ describe("the explorer while a run moves", () => {
       () => JSON.stringify(client.model("library") ?? {}).includes("Crowd"),
       "the library",
     );
+    await s.api.start(alice, { process: "Crowd", runId: "r1", paused: true });
+    await until(() => JSON.stringify(client.model("runs") ?? {}).includes('"r1"'), "r1 listed");
+    const opened = await client.run("runs", { name: "open", context: { run: "r1" } });
+    expect(opened.accepted).toBe(true);
     reads = 0;
     const begin = performance.now();
-    await s.api.start(alice, { process: "Crowd", runId: "r1" });
+    await s.api.continue(alice, "r1");
     const done = async () =>
       (await s.api.as(alice).instances("r1")).filter((i) => i.status === "completed").length;
     await until(async () => (await done()) === 24, "24 items done");
     const ms = performance.now() - begin;
     expect(reads).toBeLessThanOrEqual(Math.ceil(ms / refreshMs) + 2);
-    await until(
-      () => JSON.stringify(client.model("runs") ?? {}).includes('"r1"'),
-      "the run listed",
-    );
+    // The run shown ends as the engine left it: the refresh after the last change was not lost.
+    const shown = () =>
+      (JSON.stringify(client.model("run") ?? {}).match(/"status":"completed"/g) ?? []).length;
+    await until(() => shown() === 24, "the run's 24 items shown done");
     stop();
     client.close();
     port1.close();
     port2.close();
     await explorer.close();
+  });
+});
+
+describe("closing the explorer", () => {
+  it("leaves no refresh scheduled, even with an engine event during its reads", async () => {
+    const handlers: Array<() => void> = [];
+    const engine = {
+      bus: {
+        on: (_name: string, handler: () => void) => {
+          handlers.push(handler);
+          return () => {};
+        },
+      },
+    };
+    let reads = 0;
+    // Every read of the actor's API takes 30 ms and finds nothing.
+    const slow = new Proxy(
+      {},
+      {
+        get: () => async () => {
+          reads++;
+          await new Promise((r) => setTimeout(r, 30));
+          return [];
+        },
+      },
+    );
+    const api = { as: () => slow } as unknown as EngineApi;
+    const explorer = createExplorer({ api, engine: engine as never, refreshMs: 20 });
+    const { port1, port2 } = new MessageChannel();
+    explorer.connect(alice, port1);
+    for (const h of handlers) h();
+    await new Promise((r) => setTimeout(r, 5));
+    // During the reads: one more refresh is due once they end.
+    for (const h of handlers) h();
+    // Timers set from the close on, by their delay (a refresh's is `refreshMs` or less).
+    const scheduled: number[] = [];
+    const original = globalThis.setTimeout;
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+      scheduled.push(ms ?? 0);
+      return original(fn, ms);
+    }) as typeof setTimeout;
+    try {
+      await explorer.close();
+      await new Promise((r) => original(r, 100));
+    } finally {
+      globalThis.setTimeout = original;
+    }
+    expect(scheduled.filter((ms) => ms <= 20)).toEqual([]);
+    expect(reads).toBeGreaterThan(0);
+    port1.close();
+    port2.close();
   });
 });
