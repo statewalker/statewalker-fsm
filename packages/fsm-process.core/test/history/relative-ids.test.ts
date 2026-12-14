@@ -48,13 +48,13 @@ describe("ids relative to the instance folder (statewalker-fsm#243)", () => {
       parent: { instance: parent, state: "S", visit: 1 },
       stamp: "s1",
     } as SnapshotRecord;
-    const bytes = encodeRecordFile(snap);
+    const bytes = encodeRecordFile({ kind: "snapshot", record: snap });
     expect(new TextDecoder().decode(bytes)).not.toContain("root");
     expect(decodeSnapshot(bytes, deep)).toEqual(snap);
     expect(decodeSnapshot(JSON.stringify(snap), deep)).toEqual(snap);
   });
 
-  it("a spawn's job record stores its child by number (version 2), and reads version 1", () => {
+  it("a spawn's job record stores its child by segment (version 2), and reads version 1", () => {
     const record = {
       version: 2,
       key: "c0",
@@ -70,7 +70,7 @@ describe("ids relative to the instance folder (statewalker-fsm#243)", () => {
     } as JobRecord;
     const text = encodeJobRecord(record, parent);
     expect(text).not.toContain("root");
-    expect(JSON.parse(text).child).toBe(3);
+    expect(JSON.parse(text).child).toBe("3");
     expect(decodeJobRecord(text, parent)).toEqual(record);
     expect(decodeJobRecord(JSON.stringify({ ...record, version: 1 }), parent)).toEqual(record);
   });

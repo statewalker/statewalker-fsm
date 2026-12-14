@@ -52,7 +52,13 @@ export {
   type EngineEvent,
 } from "./engine-events.ts";
 export { canonicalJson, sha256Hex } from "./hash.ts";
-export { BUNDLE_FORMAT, KNOWN_BUNDLE_FORMATS, manifestProblems } from "./manifest.ts";
+export {
+  BUNDLE_FORMAT,
+  isChildIdWidth,
+  KNOWN_BUNDLE_FORMATS,
+  MAX_CHILD_ID_WIDTH,
+  manifestProblems,
+} from "./manifest.ts";
 export {
   type BundledMigrationStep,
   chartKeysOf,

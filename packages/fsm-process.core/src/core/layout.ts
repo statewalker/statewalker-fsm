@@ -20,12 +20,14 @@
 // Every path of this layout is built and parsed here, and nowhere else (see the README's format
 // owners): core places instance files, history writes everything else.
 
+import { isChildIdWidth } from "../definitions/index.ts";
 import { Sha256 } from "./sha256.ts";
 
 /**
- * Instance paths: `root`, then a child's is its parent's, a dot, and its number among the
- * parent's children (`root.2`, `root.2.1`). Ordered as they were spawned (`root.2` before
- * `root.10`).
+ * Instance paths: `root`, then a child's is its parent's, a dot, and its segment: its number among
+ * the parent's children, zero-padded to the width its parent's process declares (`root.2.1`,
+ * `root.0002.0001`; see `childSegment`). Ordered as they were spawned (`root.2` before `root.10`),
+ * whatever the widths.
  */
 export function compareInstances(a: string, b: string): number {
   const x = a.split(".");
@@ -34,7 +36,7 @@ export function compareInstances(a: string, b: string): number {
     if (x[i] === y[i]) continue;
     const [m, n] = [Number(x[i]), Number(y[i])];
     if (Number.isNaN(m) || Number.isNaN(n)) return x[i] < y[i] ? -1 : 1;
-    return m - n;
+    return m - n || (x[i] < y[i] ? -1 : 1);
   }
   return x.length - y.length;
 }
@@ -95,7 +97,7 @@ export const instanceIdPath = (instance: string): string | undefined =>
 
 /**
  * The contents of an `instance.id` file (layout 2, statewalker-fsm#243): its parent's folder name
- * and its own child number (`root.1.…/3`, `~<hash>/3`), so the file stays O(1) however deep the
+ * and its own segment (`root.1.…/3`, `~<hash>/0003`), so the file stays O(1) however deep the
  * instance is. Layout 1 held the whole instance path; `instanceOfFolder` reads both.
  */
 export const encodeInstanceId = (instance: string) => {
@@ -103,7 +105,7 @@ export const encodeInstanceId = (instance: string) => {
   return encoder.encode(
     parent === undefined
       ? `${instance}\n`
-      : `${instanceFolderName(parent)}/${childNumber(instance)}\n`,
+      : `${instanceFolderName(parent)}/${segmentOf(instance)}\n`,
   );
 };
 
@@ -138,12 +140,10 @@ export async function instanceOfFolder(
   let id: string | undefined = stored;
   const slash = stored.lastIndexOf("/");
   if (slash > 0) {
-    // Layout 2: the parent's folder name and the child number; the parent read the same way.
-    const n = stored.slice(slash + 1);
+    // Layout 2: the parent's folder name and the segment; the parent read the same way.
     const folder = stored.slice(0, slash);
-    if (!/^[1-9][0-9]*$/.test(n)) return undefined;
     const parent = folderInstances.get(folder) ?? (await instanceOfFolder(folder, read));
-    id = parent === undefined ? undefined : childInstancePath(parent, Number(n));
+    id = parent === undefined ? undefined : childOfSegment(parent, stored.slice(slash + 1));
   }
   if (id === undefined || !isInstancePath(id) || instanceFolderName(id) !== name) return undefined;
   if (folderInstances.size > 10_000) folderInstances.clear();
@@ -316,14 +316,40 @@ export function parseRunPath(path: string): RunPath | undefined {
 export const isRunId = (run: string): boolean =>
   typeof run === "string" && /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/.test(run) && run.length <= 128;
 
-/** An instance path: `root`, then `.<n>` per level (`root.2.1`). */
-export const INSTANCE_PATH = /^root(\.[1-9][0-9]*)*$/;
+/**
+ * A segment of an instance path: a child's number, from 1, with any leading zeros (never all
+ * zeros). Each level's segments are padded to the width its parent's process declares.
+ */
+const SEGMENT_SOURCE = "0*[1-9][0-9]*";
+const SEGMENT = new RegExp(`^${SEGMENT_SOURCE}$`);
+
+/** An instance path: `root`, then `.<segment>` per level (`root.2.1`, `root.0002.01`). */
+export const INSTANCE_PATH = new RegExp(`^root(\\.${SEGMENT_SOURCE})*$`);
 
 /** The root instance's path. */
 export const ROOT_INSTANCE = "root";
 
-/** The path of `parent`'s child number `n` (from 1, in spawn order). */
-export const childInstancePath = (parent: string, n: number) => `${parent}.${n}`;
+/**
+ * The width of a child's segment when its parent's process declares none (`childIdWidth` in its
+ * `process.json`): 1, the bare number (`root.2.10`).
+ */
+export const DEFAULT_CHILD_ID_WIDTH = 1;
+
+/**
+ * The segment of child number `n` (from 1, in spawn order): `n` zero-padded to `width`, so a
+ * parent's children sort in creation order as plain strings. A number wider than `width` is
+ * written whole (width 2: `99`, then `100`): the ids stay unique and `compareInstances` keeps
+ * their order, but plain string order no longer does past the width.
+ */
+export function childSegment(n: number, width: number = DEFAULT_CHILD_ID_WIDTH): string {
+  if (!Number.isSafeInteger(n) || n < 1) throw new RangeError(`child number ${n} is not one`);
+  if (!isChildIdWidth(width)) throw new RangeError(`child id width ${width} is not one`);
+  return String(n).padStart(width, "0");
+}
+
+/** The path of `parent`'s child number `n`, its segment `width` wide (see `childSegment`). */
+export const childInstancePath = (parent: string, n: number, width?: number) =>
+  `${parent}.${childSegment(n, width)}`;
 
 /** The parent of an instance path; undefined for the root. */
 export const parentInstance = (instance: string): string | undefined => {
@@ -331,20 +357,31 @@ export const parentInstance = (instance: string): string | undefined => {
   return dot < 0 ? undefined : instance.slice(0, dot);
 };
 
-/** An instance's own number among its parent's children (its last segment); 0 for the root. */
-export const childNumber = (instance: string): number => {
-  const dot = instance.lastIndexOf(".");
-  return dot < 0 ? 0 : Number(instance.slice(dot + 1));
-};
+/** An instance's own segment: its last (`root` for the root). */
+export const segmentOf = (instance: string): string =>
+  instance.slice(instance.lastIndexOf(".") + 1);
+
+/** An instance's own number among its parent's children (its segment's); 0 for the root. */
+export const childNumber = (instance: string): number =>
+  instance.includes(".") ? Number(segmentOf(instance)) : 0;
 
 /**
- * The child number of `child` when it is a child of `parent` (so a record of the parent can store
- * just that number); undefined otherwise.
+ * The segment of `child` when it is a child of `parent` (so a record of the parent can store just
+ * that); undefined otherwise.
  */
-export const childNumberOf = (parent: string, child: unknown): number | undefined =>
+export const childSegmentOf = (parent: string, child: unknown): string | undefined =>
   typeof child === "string" && isInstancePath(child) && parentInstance(child) === parent
-    ? childNumber(child)
+    ? segmentOf(child)
     : undefined;
+
+/**
+ * The path of `parent`'s child whose segment is stored as `segment` (a string, or the number of a
+ * width 1 segment); undefined when it is none.
+ */
+export const childOfSegment = (parent: string, segment: unknown): string | undefined => {
+  const text = typeof segment === "number" ? String(segment) : segment;
+  return typeof text === "string" && SEGMENT.test(text) ? `${parent}.${text}` : undefined;
+};
 
 /** How deep an instance is: 1 for the root. */
 export const instanceDepth = (instance: string) => instance.split(".").length;
