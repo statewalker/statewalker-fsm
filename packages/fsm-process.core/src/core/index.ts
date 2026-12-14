@@ -218,3 +218,4 @@ export {
   type UploadInfo,
   type UploadOptions,
 } from "./uploads.ts";
+export * from "./compressed-store.ts";

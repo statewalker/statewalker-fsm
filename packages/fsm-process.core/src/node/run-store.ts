@@ -12,7 +12,7 @@ import {
 import { mkdir, open, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { NodeFilesApi } from "@statewalker/webrun-files-node";
-import type { RunStore } from "../core/index.ts";
+import { compressedByChoice, type RunStore } from "../core/index.ts";
 
 /**
  * The run store of a Node host: run repositories in the folder `rootDir`, through the Node
@@ -171,7 +171,7 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
       };
     },
   });
-  return {
+  return compressedByChoice({
     rootDir: root,
     files,
     async append(path, bytes) {
@@ -182,5 +182,5 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
         written += writeSync(fd, bytes, written, bytes.length - written);
       }
     },
-  };
+  });
 }

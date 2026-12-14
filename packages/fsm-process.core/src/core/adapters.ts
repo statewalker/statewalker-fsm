@@ -1,5 +1,6 @@
 // The portable adapters of the required ports: they run on every runtime.
 
+import { compressedRunStore } from "./compressed-store.ts";
 import { bundleFiles, loadBundle, type ProcessBundle } from "../definitions/index.ts";
 import type {
   AccessPolicy,
@@ -150,5 +151,15 @@ export function importLoader(source: BundleSource): ProcessLoader {
 
 /** The run store over any FilesApi: Node's, OPFS, or the in-memory one in tests. */
 export function filesRunStore(files: RunFiles): RunStore {
-  return { files };
+  return compressedByChoice({ files });
+}
+
+/**
+ * Prototype only (statewalker-fsm#243 option c): with FSM_COMPRESS=1 in the environment, the
+ * store compresses its engine formats (compressed-store.ts), so the suite runs through it.
+ */
+export function compressedByChoice<S extends RunStore>(store: S): S {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process
+    ?.env;
+  return env?.FSM_COMPRESS === "1" ? (compressedRunStore(store) as S) : store;
 }
