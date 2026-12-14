@@ -61,6 +61,11 @@ export function cellbProject({ app, main }: CellbProjectOptions) {
 /** A project on CellB in its own process. */
 export type CellbProcess = {
   readonly port: number;
+  /**
+   * Closes the project and loads it again from its data, in the same process (a new process
+   * costs about 200 ms more): the runtime and every object start again, as in a restart.
+   */
+  restart(): Promise<void>;
   /** Closes the project and ends its process. */
   close(): Promise<void>;
 };
@@ -78,7 +83,7 @@ const nodeFlags = () =>
 /** Runs the host script's `command` with `options` in a Node process of its own. */
 const hostProcess = (command: "build" | "serve", options: object): ChildProcess =>
   spawn(process.execPath, [...nodeFlags(), HOST, command, JSON.stringify(options)], {
-    stdio: ["ignore", "pipe", "inherit"],
+    stdio: ["pipe", "pipe", "inherit"],
   });
 
 /** The built projects of this test process, by app and host script: each is built once. */
@@ -128,20 +133,38 @@ export async function startCellb(options: {
 }): Promise<CellbProcess> {
   const child = hostProcess("serve", { ...options, closeGraceMs: CLOSE_GRACE_MS });
   const exited = once(child, "exit");
-  const port = await new Promise<number>((done, fail) => {
-    const timer = setTimeout(() => fail(new Error("cellb: the host did not start")), PROCESS_MS);
-    const lines = createInterface({ input: child.stdout as NodeJS.ReadableStream });
-    lines.once("line", (line) => {
-      clearTimeout(timer);
-      done((JSON.parse(line) as { port: number }).port);
+  // The host's lines on its standard output, in order: `{"port":N}`, then one per restart.
+  const lines = createInterface({ input: child.stdout as NodeJS.ReadableStream });
+  const nextLine = (what: string) =>
+    new Promise<string>((done, fail) => {
+      const timer = setTimeout(
+        () => fail(new Error(`cellb: the host did not ${what}`)),
+        PROCESS_MS,
+      );
+      lines.once("line", (line) => {
+        clearTimeout(timer);
+        done(line);
+      });
+      void exited.then(([code]) => {
+        clearTimeout(timer);
+        fail(new Error(`cellb: the host ended with ${code} before it could ${what}`));
+      });
     });
-    void exited.then(([code]) => {
-      clearTimeout(timer);
-      fail(new Error(`cellb: the host ended with ${code} before it listened`));
-    });
-  });
+  const port = (JSON.parse(await nextLine("start")) as { port: number }).port;
+  // One restart at a time: each waits for its own answer line, never for an earlier one's.
+  let restarts: Promise<void> = Promise.resolve();
   return {
     port,
+    restart() {
+      restarts = restarts
+        .catch(() => {})
+        .then(async () => {
+          const restarted = nextLine("restart");
+          child.stdin?.write("restart\n");
+          await restarted;
+        });
+      return restarts;
+    },
     async close() {
       if (child.exitCode !== null) return;
       child.kill("SIGTERM");

@@ -1493,7 +1493,10 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       return undefined;
     }
     // A start that carried files over but never committed: none of it is history yet.
-    if (await runStore.files.exists(runFolder(next))) await runStore.files.remove(runFolder(next));
+    if (await runStore.files.exists(runFolder(next))) {
+      await runStore.files.remove(runFolder(next));
+      log.forget(next);
+    }
     const end = await restore(run);
     const root = end.instances.find((i) => i.instance === ROOT_INSTANCE);
     return engine.start({
@@ -1509,7 +1512,11 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
   const history: History = {
     extension,
     continuation,
-    archive: (run) => archiveRun(archiveContext(), run),
+    archive: async (run) => {
+      const archived = await archiveRun(archiveContext(), run);
+      log.forget(run);
+      return archived;
+    },
     reload: (run, reloadOptions) => reloadRun(archiveContext(), run, reloadOptions),
     page,
     lastPage,
