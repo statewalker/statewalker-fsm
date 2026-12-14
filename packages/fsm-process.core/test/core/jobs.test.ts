@@ -118,7 +118,10 @@ describe("job records", () => {
     const effect = held(() => "sent");
     effect.open();
     const changes: string[] = [];
-    const jobs = await table(refusing, { notify: effect.executor() }, changes);
+    // What the executor set aside for the job (a spawn's reservation) is given back.
+    const dropped: string[] = [];
+    const executor = effect.executor({ dropped: (r) => dropped.push(r.key) });
+    const jobs = await table(refusing, { notify: executor }, changes);
     jobs.job("notify", notify(), by);
     await jobs.idle();
     expect(jobs.get("notify")).toMatchObject({ status: "failed", error: /ENAMETOOLONG/ });
@@ -126,6 +129,7 @@ describe("job records", () => {
     expect(changes).toEqual(["notify"]);
     // The effect never began: its write-ahead record was refused.
     expect(effect.calls).toEqual([]);
+    expect(dropped).toEqual(["notify"]);
   });
 
   it("identify a job by its key and the digest of its input, whatever the key order", () => {

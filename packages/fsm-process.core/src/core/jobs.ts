@@ -391,6 +391,8 @@ export class Jobs {
       await this.write(r);
     } catch (error) {
       startedUp();
+      // Its executor never runs: what it set aside for the job (a spawn's reservation) goes.
+      executor.dropped?.(structuredClone(r));
       if (signal.aborted || this.abandoned) return;
       await this.complete(r.key, r.digest, { error: message(error) });
       return;
