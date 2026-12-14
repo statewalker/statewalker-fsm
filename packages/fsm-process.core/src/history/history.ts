@@ -1507,7 +1507,10 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     alternative(alternative) {
       if (!attached) throw new Error("this history is not plugged into an engine");
       if (!options.vcs) throw new Error("this history has no vcs: runs are not committed");
-      return restartFrom(history, attached, options.vcs, alternative);
+      // Written on the engine's own store: the run index cache is told of the new entry.
+      return restartFrom(history, attached, options.vcs, alternative).finally(() =>
+        index.changed(alternative.alt),
+      );
     },
     migrate(plan, migrateOptions) {
       if (!attached) throw new Error("this history is not plugged into an engine");

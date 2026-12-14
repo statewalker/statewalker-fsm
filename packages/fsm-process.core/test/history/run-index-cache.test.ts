@@ -95,6 +95,52 @@ describe("the run index cache", () => {
   });
 });
 
+describe("the run index cache, at the merge gate's findings (#249)", () => {
+  it("reads again the entries an ask failed to read", async () => {
+    const { files } = counting();
+    const cache = runIndexCache(files);
+    await writeIndexEntry(files, entry("a"));
+    expect(await cache.entries()).toHaveLength(1);
+    await writeIndexEntry(files, entry("b"));
+    const read = files.read.bind(files);
+    let fail = true;
+    files.read = ((p: string, o?: { start?: number; length?: number }) => {
+      if (fail && p.endsWith("/b.json")) {
+        fail = false;
+        throw new Error("the store failed once");
+      }
+      return read(p, o);
+    }) as typeof files.read;
+    await expect(cache.entries()).rejects.toThrow("failed once");
+    expect((await cache.entries()).map((e) => e.run)).toEqual(["a", "b"]);
+  });
+
+  it("reads again, on each ask, the entries of a store whose list gives no version", async () => {
+    const { files } = counting();
+    // A mounted index (a Durable Object's directory): its list gives names only.
+    const list = files.list.bind(files);
+    files.list = async function* (p: string, o?: object) {
+      for await (const f of list(p, o as never)) yield { name: f.name, path: f.path, kind: f.kind };
+    } as unknown as typeof files.list;
+    const cache = runIndexCache(files);
+    await writeIndexEntry(files, entry("a"));
+    expect((await cache.entries())[0].status).toBe("running");
+    // Another writer, around the cache.
+    await writeIndexEntry(files, entry("a", "completed"));
+    expect((await cache.entries())[0].status).toBe("completed");
+  });
+
+  it("forgets what it read of a run when told its entry changed elsewhere", async () => {
+    const { files } = counting();
+    const cache = runIndexCache(files, { revalidate: false });
+    await writeIndexEntry(files, entry("a"));
+    expect(await cache.entries()).toHaveLength(1);
+    await writeIndexEntry(files, entry("alt"));
+    cache.changed("alt");
+    expect((await cache.entries()).map((e) => e.run)).toEqual(["a", "alt"]);
+  });
+});
+
 describe("the history's runs", () => {
   it("are read from the store once, then follow the runs this history writes", async () => {
     const { files, counts } = counting();

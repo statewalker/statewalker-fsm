@@ -2,8 +2,9 @@
 // every ask (the explorer asks on every engine move): now they are read whole on the first ask,
 // then only an entry that changed is read again. An entry changed when this history rewrote or
 // removed it: every write of the history goes through `files` below (commits, reindexing when a
-// run starts or stops waiting, archive and reload, alternatives, migration), which the bus would
-// not tell (reindexing, archive and migration emit no event). With `revalidate`, one list of the
+// run starts or stops waiting, archive and reload, migration), which the bus would not tell
+// (reindexing, archive and migration emit no event); an alternative, written on the engine's
+// store, is told with `changed`. With `revalidate`, one list of the
 // index also finds the entries another writer of the same store added, changed (its file's size
 // or time) or removed. The index's files are read and listed through run-files.ts only.
 import type { RunFiles } from "../core/index.ts";
@@ -24,6 +25,8 @@ export type RunIndexCache = {
   readonly files: RunFiles;
   /** Copies of the run index's entries, by run id. */
   entries(): Promise<RunIndexEntry[]>;
+  /** A run's entry changed through other files than `files` (read again at the next ask). */
+  changed(run: string): void;
 };
 
 export function runIndexCache(files: RunFiles, options: RunIndexCacheOptions = {}): RunIndexCache {
@@ -92,19 +95,27 @@ export function runIndexCache(files: RunFiles, options: RunIndexCacheOptions = {
         }
       }
       for (const [run, version] of listed) {
-        // Read when new, or when its file changed (a store whose list gives no version is trusted
-        // for the entries it read already).
-        const known = versions.has(run);
-        if (!known || (version !== undefined && version !== versions.get(run))) stale.add(run);
+        // Read when new, when its file changed, or always on a store whose list gives no version
+        // (a mounted index: other writers' changes could not be seen otherwise).
+        if (!versions.has(run) || version === undefined || version !== versions.get(run)) {
+          stale.add(run);
+        }
         versions.set(run, version);
       }
     }
     const runs = [...stale];
     stale.clear();
-    for (const run of runs) {
-      const entry = await readIndexEntry(files, run);
-      if (entry) entries.set(run, entry);
-      else entries.delete(run);
+    for (let i = 0; i < runs.length; i++) {
+      let entry: RunIndexEntry | undefined;
+      try {
+        entry = await readIndexEntry(files, runs[i]);
+      } catch (error) {
+        // Not read: the next ask reads them again.
+        for (const run of runs.slice(i)) stale.add(run);
+        throw error;
+      }
+      if (entry) entries.set(runs[i], entry);
+      else entries.delete(runs[i]);
     }
     return [...entries.values()]
       .sort((a, b) => (a.run < b.run ? -1 : a.run > b.run ? 1 : 0))
@@ -117,6 +128,9 @@ export function runIndexCache(files: RunFiles, options: RunIndexCacheOptions = {
       const next = queue.then(ask);
       queue = next.catch(() => {});
       return next;
+    },
+    changed(run) {
+      stale.add(run);
     },
   };
 }
