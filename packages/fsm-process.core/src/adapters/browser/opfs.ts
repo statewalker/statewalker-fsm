@@ -267,7 +267,8 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
         return placeByRewrite(path, bytes);
       }
     } finally {
-      handles.forget(path);
+      // The path's own file handle only: a scan of the whole cache per new file grew with it.
+      handles.forgetFile(path);
     }
   }
 
