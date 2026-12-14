@@ -39,6 +39,8 @@ type Track = {
   ended?: string;
   /** Its process, from its `start` entry; null once known to have none. */
   process?: string | null;
+  /** The questions on it, one at a time: two folds of one track never interleave. */
+  busy: Promise<unknown>;
 };
 
 const DEFAULT_EVERY = 1_000;
@@ -61,7 +63,12 @@ export function createVisitIndex(
     while (runs.size > keep) runs.delete(runs.keys().next().value as string);
     let track = tracks.get(instance);
     if (!track) {
-      track = { checkpoints: [], fold: new VisitFold([], false), since: 0 };
+      track = {
+        checkpoints: [],
+        fold: new VisitFold([], false),
+        since: 0,
+        busy: Promise.resolve(),
+      };
       tracks.set(instance, track);
     }
     return track;
@@ -118,29 +125,44 @@ export function createVisitIndex(
     return fold.open();
   }
 
+  /** Runs `work` on `track` once the questions before it on the track are answered. */
+  function serial<T>(track: Track, work: () => Promise<T>): Promise<T> {
+    const next = track.busy.then(work);
+    track.busy = next.catch(() => {});
+    return next;
+  }
+
   return {
-    async openBefore(run, instance, stamp) {
+    openBefore(run, instance, stamp) {
       const track = trackOf(run, instance);
-      if (track.ended !== undefined && track.ended < stamp) return [];
-      if (track.folded === undefined || track.folded < stamp) {
-        await foldOn(run, instance, track, stamp);
-        if (track.ended !== undefined && track.ended < stamp) return [];
-        return track.fold.open();
-      }
-      return fromCheckpoint(run, instance, track, stamp);
+      return serial(track, () => openOn(run, instance, track, stamp));
     },
-    async processOf(run, instance) {
+    processOf(run, instance) {
       const track = trackOf(run, instance);
-      if (track.process === undefined) {
-        for await (const entry of history.entries(run, instance)) {
-          track.process = entry.type === "start" ? entry.process : null;
-          break;
-        }
-      }
-      return track.process ?? undefined;
+      return serial(track, () => processOn(run, instance, track));
     },
     drop(run) {
       runs.delete(run);
     },
   };
+
+  async function openOn(run: string, instance: string, track: Track, stamp: string) {
+    if (track.ended !== undefined && track.ended < stamp) return [];
+    if (track.folded === undefined || track.folded < stamp) {
+      await foldOn(run, instance, track, stamp);
+      if (track.ended !== undefined && track.ended < stamp) return [];
+      return track.fold.open();
+    }
+    return fromCheckpoint(run, instance, track, stamp);
+  }
+
+  async function processOn(run: string, instance: string, track: Track) {
+    if (track.process === undefined) {
+      for await (const entry of history.entries(run, instance)) {
+        track.process = entry.type === "start" ? entry.process : null;
+        break;
+      }
+    }
+    return track.process ?? undefined;
+  }
 }

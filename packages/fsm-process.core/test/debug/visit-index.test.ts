@@ -163,3 +163,35 @@ describe("the visit index", () => {
     expect(await index.openBefore("r1", "root", at(5))).toEqual(openByFolding(entries, at(5)));
   });
 });
+
+describe("the visit index asked twice at once", () => {
+  it("folds each instance once: concurrent questions give what folding every entry gives", async () => {
+    const { history, stamp } = setup(5);
+    const entries = entriesOf(stamp, 60);
+    await write(history, entries);
+    // Readers that yield at different paces, so two folds of one instance interleave.
+    let reader = 0;
+    const slow = {
+      async *entries(run: string, instance: string, since?: string) {
+        const pace = reader++ % 2 === 0 ? 0 : 2;
+        for await (const e of history.entries(run, instance, since)) {
+          await new Promise((r) => setTimeout(r, pace));
+          yield e;
+        }
+      },
+    };
+    const index = createVisitIndex(slow, { every: 3 });
+    const end = "9999";
+    const [a, b] = await Promise.all([
+      index.openBefore("r1", "root", end),
+      index.openBefore("r1", "root", entries[40].stamp),
+    ]);
+    expect(a).toEqual(openByFolding(entries, end));
+    expect(b).toEqual(openByFolding(entries, entries[40].stamp));
+    for (const e of entries) {
+      expect(await index.openBefore("r1", "root", e.stamp)).toEqual(
+        openByFolding(entries, e.stamp),
+      );
+    }
+  });
+});
