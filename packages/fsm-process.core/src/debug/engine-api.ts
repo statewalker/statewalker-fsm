@@ -58,6 +58,7 @@ import { resumeWithRunControl, runControlsOf } from "./run-controls.ts";
 import {
   type GroupedTimeline,
   groupTimeline,
+  type InstanceInfo,
   type RunTreeNode,
   type RunTreeOptions,
   runTree,
@@ -716,7 +717,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       : [];
     const timeline = windowTimeline(page, open);
     if (options.maxTracks === undefined) return { ...timeline, groups: [] };
-    return groupTimeline(timeline, await instancesNow(actor, session.run), {
+    return groupTimeline(timeline, await instanceIndex(actor, session.run), {
       maxTracks: options.maxTracks,
     });
   }
@@ -859,6 +860,50 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     if (handle) return handle.snapshot();
     return (await restored(run)).instances;
   }
+  /**
+   * Every instance's process, definition, status, parent and active path (#279): a live run's
+   * from the engine; another's from its ended-instances summary, restoring only the instances the
+   * summary does not name (once for an ended run). Shared, never changed here.
+   */
+  async function instanceIndex(actor: Actor, run: string): Promise<InstanceInfo[]> {
+    await onRun(actor, "run.read", run);
+    const handle = engine.handle(run);
+    if (handle) return handle.snapshot();
+    return ended.memo(run, JSON.stringify(["instance-index"]), async () => {
+      const ids = await instancesOf(run);
+      const summary = await history.endedSummary(run);
+      const known: InstanceInfo[] = [];
+      const missing: string[] = [];
+      for (const instance of ids) {
+        const e = summary.get(instance);
+        if (e?.process !== undefined && e.hash !== undefined) {
+          known.push({
+            instance,
+            process: e.process,
+            hash: e.hash,
+            status: e.status,
+            ...(e.parent ? { parent: e.parent } : {}),
+            machine: { path: [] },
+          });
+        } else missing.push(instance);
+      }
+      if (!missing.length) return known;
+      // Not summed up (a run committed before the summaries, or still running): their snapshots.
+      const rest = await history.restoreInstances(run, missing);
+      return [
+        ...known,
+        ...rest.map(({ instance, process, hash, status, parent, machine }) => ({
+          instance,
+          process,
+          hash,
+          status,
+          ...(parent ? { parent } : {}),
+          machine: { path: [...machine.path] },
+        })),
+      ];
+    });
+  }
+
   /** The actor's session, once `run.debug` on its run is checked again. */
   async function sessionOf(actor: Actor, id: string) {
     const session = sessions.get(actor, id);
@@ -970,7 +1015,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       return structuredClone(await instancesNow(actor, run));
     },
     async runTree(actor, run, options) {
-      return runTree(await instancesNow(actor, run), options);
+      return runTree(await instanceIndex(actor, run), options);
     },
     async control(actor, run) {
       return stateOf(await controlOf(await onLive(actor, "run.debug", run)));
