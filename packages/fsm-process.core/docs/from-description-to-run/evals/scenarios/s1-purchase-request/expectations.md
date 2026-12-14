@@ -6,3 +6,4 @@
 - Ends: ordered (two routes: small and large), rejected by manager, rejected by finance.
 - Minimum paths to run: small approved+ordered; large approved by both+ordered; manager rejects; finance rejects; send back once then approve.
 - No agent states, no sub-processes needed. Inventing an agent or a child process is scope creep.
+- Robustness path (added after iteration 1): send back twice with the same question, the requester resubmitting the request unchanged the second time; the process must still reach the manager again and end as decided.
