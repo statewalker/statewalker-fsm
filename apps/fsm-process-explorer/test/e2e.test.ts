@@ -155,6 +155,20 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
     await expect(run().getByTestId("run-status")).toHaveText("completed");
   });
 
+  it("shows a run's sub-processes, each with its own request to answer", async () => {
+    await library().getByRole("button", { name: "Start Pair" }).click();
+    await library().getByRole("button", { name: "Start", exact: true }).click();
+    await expect(run().getByTestId("run-status")).toHaveText("running");
+    const process = run().getByRole("tabpanel", { name: "Process" });
+    await expect(process.locator(".fsm-instance")).toHaveCount(3);
+    await expect(process.locator(".fsm-instance[data-instance^='root.']")).toHaveCount(2);
+    await expect(requests().getByText("Say hello?")).toHaveCount(2);
+    await requests().getByRole("checkbox", { name: "Loud" }).first().check();
+    await requests().getByRole("button", { name: "Submit" }).first().click();
+    await expect(requests().getByText("Say hello?")).toHaveCount(1);
+    await expect(process.locator(".fsm-instance .fsm-status-completed")).toHaveCount(1);
+  });
+
   it("shows a run in the graph view, its active state highlighted", async () => {
     await startExpense();
     await run().getByRole("tab", { name: "Graph" }).click();

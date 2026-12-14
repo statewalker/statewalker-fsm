@@ -13,13 +13,16 @@ import {
 } from "@statewalker/fsm-process.core";
 import { ClientStub } from "@statewalker/fsm-process.core/views";
 import {
+  connectionHost,
   DebuggerHostContext,
   DebuggerPanel,
+  ExplorerHostContext,
   PANEL_TITLES,
+  RunRequests,
   useDebuggerMirror,
 } from "@statewalker/fsm-process.view.react";
 import type { SurfaceMirror } from "@statewalker/fsm-process.view.react/views";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   type Layout,
@@ -35,6 +38,8 @@ const engine = connectEngine(
   await locateEngine(location.href),
   () => new Worker(new URL("./engine.worker.js", import.meta.url), { type: "module" }),
 );
+/** Each run's views, to answer its requests from the debugger. */
+const runs = connectionHost(engine);
 const explorer = new ClientStub("targets");
 explorer.connect(engine.explorer());
 
@@ -104,7 +109,7 @@ function useConnection(target: DebuggerTarget): ClientStub | undefined {
 
 /** F's layout: the timeline on top; the run tree with the state chart, or the history, below
  * left; the data, watches, breakpoints, held events and console below right. */
-function FLayout({ mirror }: { mirror: SurfaceMirror }) {
+function FLayout({ mirror, requests }: { mirror: SurfaceMirror; requests: ReactNode }) {
   const [tab, setTab] = useState<"states" | "log">("states");
   const panel = (name: Panel) => <DebuggerPanel mirror={mirror} panel={name} />;
   return (
@@ -140,6 +145,7 @@ function FLayout({ mirror }: { mirror: SurfaceMirror }) {
           )}
         </div>
         <div className="f-right">
+          {requests}
           {panel("data")}
           {panel("watches")}
           {panel("breakpoints")}
@@ -148,6 +154,18 @@ function FLayout({ mirror }: { mirror: SurfaceMirror }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** The open requests of the live run shown, answerable here as in the explorer. */
+function Requests({ client }: { client: ClientStub }) {
+  const context = (client.model("toolbar") as { context?: { run?: string; live?: boolean } })
+    .context;
+  if (!context?.run || context.live !== true) return null;
+  return (
+    <ExplorerHostContext.Provider value={runs}>
+      <RunRequests run={context.run} live requests={[]} />
+    </ExplorerHostContext.Provider>
   );
 }
 
@@ -238,7 +256,7 @@ function DebuggerBody({
           <DebuggerPanel mirror={mirror} panel="toolbar" />
         </div>
         {layout === "f" ? (
-          <FLayout mirror={mirror} />
+          <FLayout mirror={mirror} requests={<Requests client={client} />} />
         ) : "run" in target && !session ? null : (
           <TabsLayout target={target} session={session} />
         )}
