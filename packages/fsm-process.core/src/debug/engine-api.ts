@@ -827,7 +827,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
   const restarting = new Set<string>();
 
   /** What is computed of ended runs, once (statewalker-fsm#236). */
-  const ended = createEndedRuns(files);
+  const ended = createEndedRuns(files, { live: (run) => engine.handle(run) !== undefined });
   const restored = restoredRuns(history, ended);
   const sessions = new DebugSessions(sessionReader(engine, restored), debug);
 

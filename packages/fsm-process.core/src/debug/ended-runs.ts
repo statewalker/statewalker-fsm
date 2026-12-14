@@ -10,12 +10,17 @@ import { type History, readIndexEntry } from "../history/index.ts";
 export type EndedRunsOptions = {
   /** Results kept, the ones asked for last (32). */
   keep?: number;
+  /**
+   * Whether an engine still advances the run: its children may outlive its root, which the run
+   * index then already shows ended. Such a run is computed every time.
+   */
+  live?: (run: string) => boolean;
 };
 
 export type EndedRuns = {
   /**
    * `compute()` for an ended run in the run store, once per `key` and the run's last commit;
-   * every time for a run that is running (or archived, or unknown).
+   * every time for a run that is running or still live (or archived, or unknown).
    */
   memo<T>(run: string, key: string, compute: () => Promise<T>): Promise<T>;
   /** Forgets what was kept of a run. */
@@ -26,12 +31,13 @@ const DEFAULT_KEEP = 32;
 
 export function createEndedRuns(files: RunFiles, options: EndedRunsOptions = {}): EndedRuns {
   const keep = options.keep ?? DEFAULT_KEEP;
+  const live = options.live ?? (() => false);
   /** By run, key and last commit; the last used last. */
   const kept = new Map<string, { run: string; value: Promise<unknown> }>();
   return {
     async memo<T>(run: string, key: string, compute: () => Promise<T>): Promise<T> {
       const entry = await readIndexEntry(files, run);
-      if (!entry || entry.status === "running" || entry.archived) return compute();
+      if (!entry || entry.status === "running" || entry.archived || live(run)) return compute();
       const id = JSON.stringify([run, key, entry.commit]);
       let hit = kept.get(id);
       if (hit) kept.delete(id);
