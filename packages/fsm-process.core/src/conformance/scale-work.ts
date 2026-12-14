@@ -31,6 +31,12 @@ export type ScaleWork = {
    * that re-reads every child on each evaluation makes it grow with the square of the children.
    */
   triggerValues: number;
+  /**
+   * Values and listing entries handed to the triggers' evaluations, counted on every evaluation
+   * (statewalker-fsm#272): what their code may scan. A join over `child:*` evaluated on every
+   * child's change is handed every child each time: it grows with the square of the children.
+   */
+  triggerInputs: number;
 };
 
 export function newScaleWork(): ScaleWork {
@@ -47,6 +53,7 @@ export function newScaleWork(): ScaleWork {
     handlerCalls: 0,
     triggerEvaluations: 0,
     triggerValues: 0,
+    triggerInputs: 0,
   };
 }
 
@@ -64,6 +71,7 @@ const LABELS: Record<keyof ScaleWork, string> = {
   handlerCalls: "handler calls",
   triggerEvaluations: "trigger evaluations",
   triggerValues: "trigger values read",
+  triggerInputs: "trigger inputs handed",
 };
 
 /** The work counts over their budgets, each named with its count and its budget. */
@@ -169,6 +177,8 @@ export function countingLoader(loader: ProcessLoader, work: ScaleWork): ProcessL
         evaluate: (input) => {
           work.triggerEvaluations++;
           countValues(input.values);
+          work.triggerInputs += Object.keys(input.values).length;
+          for (const entries of Object.values(input.lists)) work.triggerInputs += entries.length;
           return trigger.evaluate(input);
         },
       };

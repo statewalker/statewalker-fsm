@@ -157,6 +157,27 @@ describe("history.settled", () => {
     expect(head).toBe(entries[entries.length - 1].stamp);
   });
 
+  it("commits a write that lands once the root ended: no later run commit would take it (statewalker-fsm#272)", async () => {
+    const { engine, history, hashOf, runStore } = await setup();
+    // `Late` alone: no child ends after the root's end to commit what lands after it.
+    const run = await engine.start({ process: hashOf("Late"), actor: user, runId: "r1" });
+    await run.finished;
+    // A handler's write in flight when its visit was cancelled lands after the run's end.
+    await engine.bus.emit("data.written", {
+      run: "r1",
+      instance: "root",
+      path: "late.txt",
+      content: "late",
+    });
+    await history.settled("r1");
+    const entries = await allEntries(history, ["root"]);
+    const repo = await webrunVcs().open(runStore.files, runFolder("r1"));
+    const heads: string[] = [];
+    for await (const c of repo.log()) heads.push(c.message.split(" ")[0]);
+    expect(entries[entries.length - 1].type).toBe("write");
+    expect(heads[0]).toBe(entries[entries.length - 1].stamp);
+  });
+
   it("resolves while the run waits for an answer, its last checkpoint written", async () => {
     const { engine, history, hashOf, runStore } = await setup();
     await engine.start({ process: hashOf("Asker"), actor: user, runId: "r1" });
