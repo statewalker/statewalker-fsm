@@ -1,7 +1,10 @@
 // The port suites of the conformance entry, run against the Node adapters of the `./node` entry.
+
+import { writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import { afterEach, describe, expect, it } from "vitest";
 import { runLockSuite, runStoreSuite } from "../../src/conformance/index.ts";
 import { abandonLease, leaseRunLock, nodeRunStore } from "../../src/node/index.ts";
@@ -92,6 +95,105 @@ describe("run store port: nodeRunStore", () => {
     expect((await readFile(join(dir, "d/big"))).length).toBe(80_000);
     expect(await readFile(join(dir, "d/small"), "utf8")).toBe("abc");
     expect((await readdir(join(dir, "d"))).sort()).toEqual(["big", "other", "small"]);
+  });
+
+  it("lists a folder as the Node FilesApi does: kinds, sizes, times, temporaries hidden", async () => {
+    const dir = await tempDir();
+    const store = nodeRunStore(dir);
+    const bytes = (text: string) => [new TextEncoder().encode(text)];
+    await store.files.write("/index/runs/b.json", bytes("bb"));
+    await store.files.write("/index/runs/a.json", bytes("a"));
+    await store.files.write("/index/runs/sub/c.json", bytes("ccc"));
+    await writeFile(join(dir, "index/runs/.webrun-tmp-0123456789abcdef"), "x");
+    const base = new NodeFilesApi({ rootDir: dir });
+    for (const options of [undefined, { recursive: true }]) {
+      const listed = async (files: typeof base | typeof store.files) => {
+        const out: unknown[] = [];
+        for await (const e of files.list("/index", options)) out.push(e);
+        return out;
+      };
+      expect(await listed(store.files)).toEqual(await listed(base));
+    }
+    const none: unknown[] = [];
+    for await (const e of store.files.list("/missing")) none.push(e);
+    expect(none).toEqual([]);
+  });
+
+  it("lists thousands of entries without a thread-pool round trip each (statewalker-fsm#256)", async () => {
+    // The explorer lists the run index on every ask: 10,000 entries took 300-450 ms, stat by stat.
+    const dir = await tempDir();
+    const folder = join(dir, "index/runs");
+    await mkdir(folder, { recursive: true });
+    for (let i = 0; i < 3_000; i++) writeFileSync(join(folder, `r${i}.json`), "{}");
+    // Turns of the event loop while listing: one per entry when each is stated asynchronously.
+    const turns = async (files: { list(path: string): AsyncIterable<unknown> }) => {
+      let count = 0;
+      let listing = true;
+      const tick = () => {
+        count++;
+        if (listing) setImmediate(tick);
+      };
+      setImmediate(tick);
+      let n = 0;
+      for await (const _ of files.list("/index/runs")) n++;
+      listing = false;
+      expect(n).toBe(3_000);
+      return count;
+    };
+    expect(await turns(new NodeFilesApi({ rootDir: dir }))).toBeGreaterThan(1_000);
+    expect(await turns(nodeRunStore(dir).files)).toBeLessThan(30);
+  });
+
+  it("reads as the Node FilesApi does: ranges, missing files, folders, large files", async () => {
+    const dir = await tempDir();
+    const store = nodeRunStore(dir);
+    const base = new NodeFilesApi({ rootDir: dir });
+    await store.files.write("/a/small.json", [new TextEncoder().encode("0123456789")]);
+    await store.files.write("/a/large.bin", [new Uint8Array(200_000).map((_, i) => i % 251)]);
+    const bytes = async (
+      files: typeof base | typeof store.files,
+      path: string,
+      options?: object,
+    ) => {
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of files.read(path, options)) chunks.push(chunk);
+      return Buffer.concat(chunks);
+    };
+    for (const path of ["/a/small.json", "/a/large.bin", "/a/missing", "/a", "/../escape"]) {
+      for (const options of [
+        undefined,
+        { start: 3 },
+        { start: 2, length: 5 },
+        { start: 400_000 },
+      ]) {
+        expect(await bytes(store.files, path, options).catch(() => "threw")).toEqual(
+          await bytes(base, path, options).catch(() => "threw"),
+        );
+      }
+      expect(await store.files.exists(path).catch(() => "threw")).toEqual(
+        await base.exists(path).catch(() => "threw"),
+      );
+    }
+  });
+
+  it("reads small files without a thread-pool round trip each (statewalker-fsm#256)", async () => {
+    // The run index's first read: 10,000 small entries took 3.7 s, read by read.
+    const dir = await tempDir();
+    const store = nodeRunStore(dir);
+    for (let i = 0; i < 300; i++) writeFileSync(join(dir, `r${i}.json`), "{}");
+    let count = 0;
+    let reading = true;
+    const tick = () => {
+      count++;
+      if (reading) setImmediate(tick);
+    };
+    setImmediate(tick);
+    for (let i = 0; i < 300; i++) {
+      expect(await store.files.exists(`/r${i}.json`)).toBe(true);
+      for await (const chunk of store.files.read(`/r${i}.json`)) expect(chunk.length).toBe(2);
+    }
+    reading = false;
+    expect(count).toBeLessThan(30);
   });
 
   it("refuses paths that leave its folder", async () => {

@@ -1,16 +1,30 @@
 // The run store of a Node host.
 import { randomBytes } from "node:crypto";
 import {
+  accessSync,
   closeSync,
+  type Dirent,
+  fstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
+  readSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
   writeSync,
 } from "node:fs";
 import { mkdir, open, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
+import {
+  type FileInfo,
+  joinPath,
+  type ListOptions,
+  listInPathOrder,
+  normalizePath,
+  type ReadOptions,
+} from "@statewalker/webrun-files";
 import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import type { RunStore } from "../core/index.ts";
 
@@ -148,6 +162,92 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
     if (appending.size > MAX_OPEN) void close(appending.keys().next().value as string);
     return fd;
   };
+  /** Temporaries of writes in flight, as NodeFilesApi names and hides them. */
+  const TMP_NAME = /^\.webrun-tmp-[0-9a-f]{16}$/;
+  /** Entries stated between two turns of the event loop while a folder is listed. */
+  const STAT_BATCH = 1_000;
+  /**
+   * A folder's direct entries as NodeFilesApi lists them, with synchronous stats: microseconds
+   * each, against a thread-pool round trip per entry (the run index's 10,000 entries: 300-450 ms,
+   * statewalker-fsm#256). A turn of the event loop between batches keeps the host responsive.
+   */
+  const readChildren = async (dir: string): Promise<FileInfo[]> => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(onDisk(dir), { withFileTypes: true });
+    } catch {
+      return [];
+    }
+    const infos: FileInfo[] = [];
+    for (let i = 0; i < entries.length; i++) {
+      if (i && i % STAT_BATCH === 0) await new Promise((r) => setImmediate(r));
+      const entry = entries[i];
+      if (entry.isFile() && TMP_NAME.test(entry.name)) continue;
+      const path = joinPath(dir, entry.name);
+      const stat = statSync(onDisk(path), { throwIfNoEntry: false });
+      if (!stat) continue;
+      infos.push(
+        entry.isDirectory()
+          ? { name: entry.name, path, kind: "directory" }
+          : { name: entry.name, path, kind: "file", size: stat.size, lastModified: stat.mtimeMs },
+      );
+    }
+    return infos;
+  };
+  const list = (path: string, options?: ListOptions) =>
+    listInPathOrder(normalizePath(path), readChildren, options);
+  /**
+   * A file's bytes as NodeFilesApi reads them; a small one (a record, an index entry) with
+   * synchronous calls on one descriptor: the run index's first read of 10,000 entries took 3.7 s
+   * read by read, 0.1 s so (statewalker-fsm#256). A larger one is NodeFilesApi's, chunk by chunk.
+   */
+  async function* read(path: string, options?: ReadOptions): AsyncGenerator<Uint8Array> {
+    // A path outside the store throws, as NodeFilesApi's does; a missing file reads nothing.
+    const full = onDisk(normalizePath(path));
+    let fd: number;
+    try {
+      fd = openSync(full, "r");
+    } catch {
+      return;
+    }
+    let bytes: Uint8Array | undefined;
+    try {
+      const stat = fstatSync(fd);
+      if (!stat.isFile()) return;
+      if (stat.size <= SMALL) {
+        const start = options?.start ?? 0;
+        const end = Math.min(
+          options?.length !== undefined ? start + options.length : stat.size,
+          stat.size,
+        );
+        if (start >= end) return;
+        bytes = new Uint8Array(end - start);
+        let done = 0;
+        while (done < bytes.length) {
+          const n = readSync(fd, bytes, done, bytes.length - done, start + done);
+          if (n === 0) break;
+          done += n;
+        }
+        bytes = bytes.subarray(0, done);
+      }
+    } finally {
+      closeSync(fd);
+    }
+    if (bytes) {
+      if (bytes.length) yield bytes;
+      return;
+    }
+    yield* base.read(path, options);
+  }
+  const exists = async (path: string) => {
+    const full = onDisk(normalizePath(path));
+    try {
+      accessSync(full);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   // The Node FilesApi with that write; what changes a path closes its appending handles first.
   const touching = new Set(["remove", "move", "copy"]);
   const files = new Proxy(base, {
@@ -162,6 +262,9 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
           return write(path, content);
         };
       }
+      if (property === "list") return list;
+      if (property === "read") return read;
+      if (property === "exists") return exists;
       const value = Reflect.get(target, property, target);
       if (typeof value !== "function") return value;
       if (!touching.has(property as string)) return value.bind(target);
