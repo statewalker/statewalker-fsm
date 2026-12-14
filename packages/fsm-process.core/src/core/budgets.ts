@@ -190,6 +190,14 @@ export type StepBudget = {
 };
 
 /**
+ * The least wall time a worker of an isolating loader has to load a bundle: start the worker, run
+ * the shim and the module's top-level code. A call's budget bounds process code; starting a cold
+ * worker on a busy machine is the runtime's, so loading is bounded by the larger of this and the
+ * calls' wall budget (statewalker/statewalker-fsm#211).
+ */
+export const LOAD_WALL_FLOOR_MS = 10_000;
+
+/**
  * The step budget of an isolating loader given none. A handler makes its data so and returns, a
  * trigger is a pure observation: both take milliseconds. Long work is a recorded job.
  */
