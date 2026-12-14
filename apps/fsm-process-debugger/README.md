@@ -18,6 +18,8 @@ panels). Not published.
   or the event log, below left; data, watches, breakpoints, held events and the console below
   right. "A panel per tab" places each panel in a tab of its own, over its own connection to the
   one Debug session, as a workbench's tabs or docks would; every panel follows the picked state.
+- **Requests**: a live run's open requests show in the F layout's right column, answerable as in
+  the explorer (view.react's `RunRequests` over the connection's `views(run)`).
 - **Commands**: at the live edge they drive Run control; behind it, and in a finished run
   (read-only), they move the cursor. A definition opens without a run and starts paused or not.
 - **Reused, not copied**, from `apps/fsm-process-explorer`: the library file's codec
@@ -27,7 +29,8 @@ panels). Not published.
   in the engine: `createBrowserEngineHost` (statewalker/statewalker-fsm#172). The address's hash (`#run=…` or `#process=…`, `&layout=tabs`)
   is read and written only by `src/targets.ts`.
 
-Samples: `Steps` (nested states, each moving on at once), `Trio` (spawns 3 `Item`s: sub-processes
+Samples: `Hello` (a question, answered in the debugger as in the explorer), `Steps` (nested
+states, each moving on at once), `Trio` (spawns 3 `Item`s: sub-processes
 in the run tree) and `Batch` (spawns 120 `Item`s: the run tree at scale, its items grouped per
 spawning state, and a grouped timeline).
 
@@ -47,7 +50,7 @@ Playwright's Chromium. CI runs them in `.github/workflows/debugger-e2e.yml`.
 ## Tests
 
 `test/e2e.test.ts`, on each runtime of the explorer's `test/runtimes.ts` (the page's Worker, a Node
-host, the workerd host), each test in its own browser context: a definition opened without a run and
+host, the workerd host), each test in its own browser context: a run's request answered; a definition opened without a run and
 started paused; Run control at the live edge, the cursor behind it (the event log, step, back),
 live again, to the end; a breakpoint, a watch and the console; a finished run read-only after a
 reload; the grouped run tree at scale (120 items, a page of 100 members, the next page, the

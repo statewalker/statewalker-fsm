@@ -120,6 +120,15 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
     await expect(query).toContainText("root: 4");
   });
 
+  it("answers a run's request from the debugger, and the run goes on", async () => {
+    await start("Hello", false);
+    const requests = page.getByRole("region", { name: "Requests" });
+    await expect(requests).toContainText("Say hello?");
+    await requests.getByRole("checkbox", { name: "Loud" }).check();
+    await requests.getByRole("button", { name: "Submit" }).click();
+    await expect(toolbar()).toContainText("finished: read-only");
+  });
+
   it("opens finished runs read-only, after a reload too", async () => {
     await start("Steps", false);
     await expect(toolbar()).toContainText("finished: read-only");
