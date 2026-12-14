@@ -641,6 +641,13 @@ export function createEngine(options: EngineOptions): Engine {
     const members = new Map<string, Member>();
     const groups = new Map<string, Group>();
     const childCounts = new Map<string, number>();
+    /** The children of each instance, in spawn order: what `child:*` lists. */
+    const childIds = new Map<string, string[]>();
+    /** Each child's `child:` value, and what it was built from. */
+    const childMemos = new WeakMap<
+      Member,
+      { status: Member["status"]; end?: InstanceEnd; frozen?: InstanceSnapshot; value: object }
+    >();
     const groupKey = (instance: string, ref: VisitRef) => `${instance}|${ref.state}|${ref.visit}`;
     const limit = (name: keyof EngineLimits, process: LoadedProcess) =>
       Math.min(limits[name], process.bundle.manifest.limits?.[name] ?? Number.POSITIVE_INFINITY);
@@ -749,6 +756,11 @@ export function createEngine(options: EngineOptions): Engine {
       });
       member.instance = newInstance(member, variables, item);
       members.set(id, member);
+      if (parent) {
+        const siblings = childIds.get(parent.instance);
+        if (siblings) siblings.push(id);
+        else childIds.set(parent.instance, [id]);
+      }
       return member;
     };
 
@@ -814,8 +826,7 @@ export function createEngine(options: EngineOptions): Engine {
             .catch(() => {});
         },
         child: (instance) => childData(id, instance),
-        children: () =>
-          [...members.values()].filter((m) => m.parent?.instance === id).map((m) => m.id),
+        children: () => childIds.get(id) ?? [],
         listShared: async (folder) => {
           // The same check as every shared read and write: inside the run's shared folder.
           const relative = folder.replace(/^\/+|\/+$/g, "");
@@ -854,15 +865,27 @@ export function createEngine(options: EngineOptions): Engine {
       });
     };
 
-    /** A child as `child:<instance>` reads it in its parent: running, or how it ended. */
+    /**
+     * A child as `child:<instance>` reads it in its parent: running, or how it ended. Frozen, and
+     * built once per change of the child (what it is built from), so a join over `child:*` reads
+     * only the children that changed (statewalker-fsm#217).
+     */
     const childData = (parent: string, instance: string) => {
       const m = members.get(instance);
       if (!m || m.parent?.instance !== parent) return undefined;
+      const memo = childMemos.get(m);
+      if (memo && memo.status === m.status && memo.end === m.end && memo.frozen === m.frozen) {
+        return memo.value;
+      }
       const process = m.process.bundle.manifest.name;
       const end = m.end ?? (m.frozen && { status: m.frozen.status, event: m.frozen.machine.event });
-      return end && m.status === "ended"
-        ? { instance, process, status: end.status, ...(end.event ? { event: end.event } : {}) }
-        : { instance, process, status: m.status };
+      const value = Object.freeze(
+        end && m.status === "ended"
+          ? { instance, process, status: end.status, ...(end.event ? { event: end.event } : {}) }
+          : { instance, process, status: m.status },
+      );
+      childMemos.set(m, { status: m.status, end: m.end, frozen: m.frozen, value });
+      return value;
     };
     /** A child's data changed: its parent's triggers watching it are evaluated. */
     const childChanged = (m: Member) => {
