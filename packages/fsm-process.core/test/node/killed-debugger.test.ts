@@ -9,7 +9,7 @@ import { stepsLibrary } from "../../src/conformance/control-scenarios.ts";
 import { buildLibrary, type RunControlState, singleUserPolicy } from "../../src/index.ts";
 import { createNodeHost, nodeBundler } from "../../src/node/index.ts";
 import { bundleHost } from "./fixtures/bundle-host.ts";
-import { killedLeaseTtl, pastKilledLease } from "./fixtures/killed-lease.ts";
+import { pastKilledLease } from "./fixtures/killed-lease.ts";
 
 const me = { kind: "person" as const, id: "me" };
 const dirs: string[] = [];
@@ -62,7 +62,8 @@ describe("a debugged run whose host was killed", { timeout: 60_000 }, () => {
       home,
       actor: me,
       policy: singleUserPolicy(me),
-      lease: { ttl: killedLeaseTtl },
+      // Its own lease is a normal one: it finishes the run, on a runner that may be busy.
+      lease: { ttl: 1_000 },
     });
     try {
       const api = next.api.as(me);

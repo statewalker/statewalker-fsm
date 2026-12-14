@@ -81,11 +81,10 @@ async function everyRestore(history: History, run: string) {
 }
 
 describe("archive", () => {
-  it("archives a finished run as one bundle, and reloads it to the same history", async () => {
+  it("archives a finished run as one bundle, which native git reads", async () => {
     const dir = await mkdtemp(join(tmpdir(), "fsm-archive-"));
     dirs.push(dir);
     const s = await finishedRun(() => nodeRunStore(dir));
-    const before = await everyRestore(s.history, "r1");
     const archived = await s.history.archive("r1");
     expect(archived.path).toBe(archivePath("r1"));
     expect(await s.runStore.files.exists(runFolder("r1"))).toBe(false);
@@ -104,7 +103,15 @@ describe("archive", () => {
     expect(clone.status, clone.stderr?.toString()).toBe(0);
     const fsck = spawnSync("git", ["fsck", "--strict"], { cwd: join(dir, "clone"), env });
     expect(fsck.status, fsck.stderr?.toString()).toBe(0);
+  });
 
+  // Apart from the archive's own checks: each test within the CI test budget (statewalker-root#775).
+  it("reloads an archived run to the same history", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "fsm-archive-"));
+    dirs.push(dir);
+    const s = await finishedRun(() => nodeRunStore(dir));
+    const before = await everyRestore(s.history, "r1");
+    await s.history.archive("r1");
     await s.history.reload("r1");
     const [reloaded] = await s.history.runs();
     expect(reloaded.archived).toBeUndefined();

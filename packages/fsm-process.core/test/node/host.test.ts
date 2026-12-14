@@ -27,11 +27,13 @@ async function home() {
   return dir;
 }
 
-// The ttl of the hosts' run leases: short, so a test waiting one out stays short; a renewal lands
-// every ttl / 3, leaving ttl / 4 for a late timer on a busy runner.
-const leaseTtl = 600;
+// The ttl of the hosts' run leases: long enough that a host on a busy runner keeps them (a renewal
+// lands every ttl / 3, and must before ttl / 4 of expiry). The one test waiting a lease out gives
+// its host a short one of its own (`shortLease`).
+const leaseTtl = 1_000;
+const shortLease = 400;
 
-async function host(dir: string, options: { resumeRuns?: boolean } = {}) {
+async function host(dir: string, options: { resumeRuns?: boolean; lease?: { ttl: number } } = {}) {
   const h = await createNodeHost({
     home: dir,
     actor: me,
@@ -43,10 +45,10 @@ async function host(dir: string, options: { resumeRuns?: boolean } = {}) {
   return h;
 }
 
-async function published(dir: string) {
+async function published(dir: string, options: Parameters<typeof host>[1] = {}) {
   const built = await buildLibrary(expenseLibrary(), { bundler: nodeBundler() });
   expect(built.valid).toBe(true);
-  const h = await host(dir);
+  const h = await host(dir, options);
   await h.publish(built.bundles);
   return { h, built };
 }
@@ -194,7 +196,7 @@ describe("createNodeHost", { timeout: 20_000 }, () => {
     await done.answer("details", accept({ title: "Bus", amount: 2 }));
     await done.settle({ idle: 100 });
     await done.answer("ok", accept({ decision: "approve" }));
-    await done.settle({ idle: 100 });
+    expect(await done.settle({ idle: 100 })).toBe("ended");
     await h.close();
     const next = await host(dir, { resumeRuns: true });
     expect(
@@ -207,12 +209,12 @@ describe("createNodeHost", { timeout: 20_000 }, () => {
 
   it("holds a run's gate once its lease is lost: a run is never advanced by two hosts", async () => {
     const dir = await home();
-    const { h } = await published(dir);
+    const { h } = await published(dir, { lease: { ttl: shortLease } });
     const run = await h.start("Expense", { runId: "r1" });
     await run.settle({ idle: 100 });
     run.lease.onLost(() => {});
     await h.abandon("r1");
-    await new Promise((resolve) => setTimeout(resolve, leaseTtl * 1.5));
+    await new Promise((resolve) => setTimeout(resolve, shortLease * 1.5));
     const other = await host(dir);
     await other.open("r1");
     expect(run.lease.held).toBe(false);

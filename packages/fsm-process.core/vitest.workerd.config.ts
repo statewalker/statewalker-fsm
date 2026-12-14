@@ -1,4 +1,5 @@
 import { defineConfig, mergeConfig } from "vitest/config";
+import { testBudget } from "../../vitest.test-budget.ts";
 import { workspaceSources } from "../../vitest.workspace-sources.ts";
 
 // The workerd runtime's tests (`pnpm test:workerd`): Vitest in Node starts the test worker
@@ -6,10 +7,12 @@ import { workspaceSources } from "../../vitest.workspace-sources.ts";
 // suites of the durable-object entry and every engine scenario there. Tests list them from the
 // conformance entry, read in Node; workspace packages come from source (workspaceSources).
 export default mergeConfig(
-  workspaceSources,
+  mergeConfig(workspaceSources, testBudget),
   defineConfig({
     test: {
       include: ["test/workerd/**/*.workerd.test.ts"],
+      // The test worker, bundled once for the run.
+      globalSetup: ["test/workerd/global-setup.ts"],
       testTimeout: 60_000,
       hookTimeout: 60_000,
     },

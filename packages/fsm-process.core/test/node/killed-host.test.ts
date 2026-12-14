@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildLibrary, dataFolder, singleUserPolicy } from "../../src/index.ts";
 import { createNodeHost, nodeBundler } from "../../src/node/index.ts";
 import { bundleHost } from "./fixtures/bundle-host.ts";
-import { killedLeaseTtl, pastKilledLease } from "./fixtures/killed-lease.ts";
+import { pastKilledLease } from "./fixtures/killed-lease.ts";
 
 const me = { kind: "person" as const, id: "me" };
 const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
@@ -92,7 +92,8 @@ describe("a run whose host was killed", { timeout: 60_000 }, () => {
       home,
       actor: me,
       policy: singleUserPolicy(me),
-      lease: { ttl: killedLeaseTtl },
+      // Its own lease is a normal one: it finishes the run, on a runner that may be busy.
+      lease: { ttl: 1_000 },
     });
     try {
       const run = await next.open("m1");
