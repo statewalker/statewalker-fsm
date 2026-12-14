@@ -60,7 +60,7 @@ async function measured(
   const app = await seededApp(built, seed);
   const context = await browser.newContext();
   const loadBegin = performance.now();
-  const runtime = await startSeededRuntime(name, app, seed, context);
+  const runtime = await startSeededRuntime(name, app, seed, context, { settle: true });
   console.log(`loaded into ${name}: ${Math.round(performance.now() - loadBegin)} ms`);
   try {
     console.log((await steps(await context.newPage(), runtime.url)).map(reportRow).join("\n"));
