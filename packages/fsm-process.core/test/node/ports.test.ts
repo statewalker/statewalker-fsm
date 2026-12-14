@@ -144,6 +144,18 @@ describe("run store port: nodeRunStore", () => {
     expect(await turns(nodeRunStore(dir).files)).toBeLessThan(30);
   });
 
+  it("states a listed file only when its size or time is read (statewalker-fsm#247)", async () => {
+    // A log's chunks are listed for their names: 11,110 instances' logs stated each chunk.
+    const dir = await tempDir();
+    const store = nodeRunStore(dir);
+    await store.files.write("/log/a.jsonl", [new TextEncoder().encode("{}\n")]);
+    const listed: Array<{ name: string; size?: number }> = [];
+    for await (const info of store.files.list("/log")) listed.push(info);
+    await rm(join(dir, "log/a.jsonl"));
+    expect(listed.map((i) => i.name)).toEqual(["a.jsonl"]);
+    expect(listed[0].size).toBeUndefined();
+  });
+
   it("reads as the Node FilesApi does: ranges, missing files, folders, large files", async () => {
     const dir = await tempDir();
     const store = nodeRunStore(dir);

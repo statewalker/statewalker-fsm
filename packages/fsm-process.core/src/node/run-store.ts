@@ -169,8 +169,26 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
   /**
    * A folder's direct entries as NodeFilesApi lists them, with synchronous stats: microseconds
    * each, against a thread-pool round trip per entry (the run index's 10,000 entries: 300-450 ms,
-   * statewalker-fsm#256). A turn of the event loop between batches keeps the host responsive.
+   * statewalker-fsm#256), and a file's only when its size or time is read. A turn of the event
+   * loop between batches keeps the host responsive.
    */
+  /**
+   * A listed file whose size and time are stated when first read: a caller that needs names only
+   * (a log's chunks, statewalker-fsm#247) states nothing. A file removed before then has neither.
+   */
+  const lazyFile = (name: string, path: string): FileInfo => {
+    let stat: ReturnType<typeof statSync> | null | undefined = null;
+    const stated = () => {
+      if (stat === null) stat = statSync(onDisk(path), { throwIfNoEntry: false });
+      return stat;
+    };
+    const info = { name, path, kind: "file" } as FileInfo;
+    Object.defineProperties(info, {
+      size: { enumerable: true, get: () => stated()?.size },
+      lastModified: { enumerable: true, get: () => stated()?.mtimeMs },
+    });
+    return info;
+  };
   const readChildren = async (dir: string): Promise<FileInfo[]> => {
     let entries: Dirent[];
     try {
@@ -182,15 +200,22 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
     for (let i = 0; i < entries.length; i++) {
       if (i && i % STAT_BATCH === 0) await new Promise((r) => setImmediate(r));
       const entry = entries[i];
-      if (entry.isFile() && TMP_NAME.test(entry.name)) continue;
       const path = joinPath(dir, entry.name);
-      const stat = statSync(onDisk(path), { throwIfNoEntry: false });
-      if (!stat) continue;
-      infos.push(
-        entry.isDirectory()
-          ? { name: entry.name, path, kind: "directory" }
-          : { name: entry.name, path, kind: "file", size: stat.size, lastModified: stat.mtimeMs },
-      );
+      if (entry.isDirectory()) {
+        infos.push({ name: entry.name, path, kind: "directory" });
+      } else if (entry.isFile()) {
+        if (TMP_NAME.test(entry.name)) continue;
+        infos.push(lazyFile(entry.name, path));
+      } else {
+        // A link (or anything else): followed now, as NodeFilesApi does.
+        const stat = statSync(onDisk(path), { throwIfNoEntry: false });
+        if (!stat) continue;
+        infos.push(
+          stat.isDirectory()
+            ? { name: entry.name, path, kind: "directory" }
+            : { name: entry.name, path, kind: "file", size: stat.size, lastModified: stat.mtimeMs },
+        );
+      }
     }
     return infos;
   };
