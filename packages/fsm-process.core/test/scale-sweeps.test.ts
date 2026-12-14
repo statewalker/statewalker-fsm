@@ -6,6 +6,7 @@ import {
   CI_SCALE_OPERATION_SWEEPS,
   CI_SCALE_SWEEPS,
   RUNTIME_SCALE_SWEEPS,
+  SCALE_LIMITS,
   SCALE_OPERATION_SWEEPS,
   SCALE_SWEEPS,
   SCALE_TARGETS,
@@ -157,5 +158,37 @@ describe("the sweeps per runtime (statewalker-root#773)", () => {
     expect(browser.depth.target).toBe(SCALE_TARGETS.browser.depth);
     expect(browser.tree.points.map((p) => p.depth)).toEqual([2, 3, 4]);
     expect(scaleSweepsTo(SCALE_TARGETS.workerd)).toEqual(RUNTIME_SCALE_SWEEPS.workerd);
+  });
+});
+
+describe("the limits found per runtime (statewalker-root#773)", () => {
+  const issue = /^statewalker\/[\w.-]+#\d+$/;
+
+  it("meet each target, or name the ticket of the gap", () => {
+    for (const [runtime, hosts] of Object.entries(SCALE_LIMITS)) {
+      const sweeps = RUNTIME_SCALE_SWEEPS[runtime as ScaleRuntime];
+      for (const [host, found] of Object.entries(hosts ?? {})) {
+        expect(found.measured, `${runtime} ${host}`).toMatch(/\S/);
+        for (const [dimension, limit] of Object.entries(found.limits)) {
+          const target = sweeps[dimension as keyof typeof sweeps].target;
+          const where = `${runtime} ${host} ${dimension}`;
+          if (limit.gap !== undefined) expect(limit.gap, where).toMatch(issue);
+          if (target !== undefined && limit.workable < target) {
+            expect(limit.gap, `${where}: ${limit.workable} < ${target}`).toMatch(issue);
+          }
+          if (limit.failsAt !== undefined) {
+            expect(limit.failsAt, where).toBeGreaterThan(limit.workable);
+          }
+        }
+      }
+    }
+  });
+
+  it("cover every dimension with a target on workerd, for both Durable Objects", () => {
+    const workerd = SCALE_LIMITS.workerd ?? {};
+    expect(Object.keys(workerd).sort()).toEqual(["EngineObject", "RunObject"]);
+    for (const dimension of ["width", "tree", "depth", "length", "runs"] as const) {
+      expect(workerd.EngineObject?.limits[dimension], dimension).toBeDefined();
+    }
   });
 });
