@@ -3,7 +3,6 @@
 // ({ start: library }), and it answers { run } then { ended: { run, status } }. Asked { ping },
 // it answers { ready: true } once esbuild-wasm is initialized.
 import * as esbuild from "esbuild-wasm";
-import wasmURL from "esbuild-wasm/esbuild.wasm?url";
 import {
   buildLibrary,
   createEngine,
@@ -20,9 +19,10 @@ import {
   webLocksRunLock,
   webrunVcs,
 } from "../../src/index.ts";
+import { esbuildReady } from "./esbuild-ready.ts";
 
 const user = { kind: "person" as const, id: "me" };
-const ready = esbuild.initialize({ wasmURL, worker: false });
+const ready = esbuildReady();
 
 self.onmessage = async (event: MessageEvent) => {
   const { start, dir, ping } = event.data as {
