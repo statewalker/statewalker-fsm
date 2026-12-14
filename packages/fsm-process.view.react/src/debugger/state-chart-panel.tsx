@@ -2,7 +2,11 @@
 // pick; the definition's without a run), drawn by fsm-viewer with the picked instance's active
 // path selected, and a token for each instance of that process at each state it stands in.
 // Clicking a state picks it.
-import { DEBUGGER_ACTIONS, type DebuggerInstance } from "@statewalker/fsm-process.core";
+import {
+  DEBUGGER_ACTIONS,
+  type DebuggerInstance,
+  ROOT_INSTANCE,
+} from "@statewalker/fsm-process.core";
 import type { FsmStateChartsConfig } from "@statewalker/fsm-viewer";
 import { StateChart } from "../state-chart.tsx";
 import type { ComponentProps } from "../view-renderer/index.ts";
@@ -14,7 +18,7 @@ export function StateChartPanel(p: ComponentProps) {
   const { context, instances, charts } = usePanelModel(p, "chart");
   const all = listOf<DebuggerInstance>(instances);
   const byHash = (charts ?? {}) as Record<string, FsmStateChartsConfig>;
-  const pickedId = context.picked?.instance ?? "root";
+  const pickedId = context.picked?.instance ?? ROOT_INSTANCE;
   const picked = all.find((i) => i.instance === pickedId) ?? all[0];
   const hash = picked?.hash ?? Object.keys(byHash)[0];
   const chart = hash ? byHash[hash] : undefined;
