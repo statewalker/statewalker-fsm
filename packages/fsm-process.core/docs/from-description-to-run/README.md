@@ -140,7 +140,7 @@ These pass `validate` and fail at run time. Each was found by running converted 
 2. **Paths are relative.** The chart, `ctx.files`, `ctx.shared` and form `display` take `draft.md`, never `/draft.md`; only trigger watch keys carry the slash (`file:/draft.md`).
 3. **An agent works in an empty folder** holding only the instance's files. A repository or any other outside resource is a start parameter the prompt names, and the tools the work needs (`Write` for file outputs, `Read`, `Bash`) are listed in `agent.tools`.
 4. **A child gives its parent only how it ended** (`child:<instance>`, `job:<key>`: status and end event). Its results come back through the run's shared data: `ctx.shared.write(path, text, { version })` in the child, `ctx.shared.read(path)` in the parent.
-5. **A failed child sends `childFailed` to its parent leaf before any join sees it**, and fails the parent when unrouted. A failed agent, or a scripted stand-in that throws, sends `failed`.
+5. **A failed child sends `childFailed` to its parent leaf before any join sees it**, and fails the parent when unrouted. A failed agent, or a scripted stand-in that throws, sends `failed`; an agent that writes nothing when every output is optional sends nothing (statewalker/statewalker-fsm#317), so an agent state in a loop gets a `timeout` and routes `timedOut`.
 6. **Parameter defaults are not applied.** A parameter not given is `undefined`; the code reading it holds the source's value as its fallback.
 7. **Every form can be declined.** Route the decline even when the source says nothing about it; an unrouted decline leaves the run waiting.
 
@@ -441,7 +441,8 @@ Work through it once per process; each line points at the section that explains 
 - [ ] Forms open from handlers; triggers read `form:<id>` (7)
 - [ ] `fsm-process build` succeeds; bundles are published (8)
 - [ ] The rules only a run checks hold: outputs change, relative paths, agent tools and parameters, results through shared data, `failed`/`childFailed`/declines routed, parameter fallbacks in code (2)
-- [ ] A scripted run reaches every end, by the expected route: one answers file per end and per loop (9)
+- [ ] A scripted run reaches every end, by a route no other path's run also matches: one answers file per end, loop and declined form (9)
+- [ ] One path runs with a real agent, and what it wrote meets the outcomes (9)
 - [ ] A real run is started, stopped and continued in the explorer or debugger (9)
 
 **Worked example: Expense** (`packages/fsm-process.core/examples/processes/Expense/` in statewalker-fsm).
