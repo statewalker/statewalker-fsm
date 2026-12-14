@@ -388,8 +388,8 @@ class Connection {
    * The `runs` surface: the newest runs, a page of them or down to where `more` reached (rows a
    * `more` added stay while newer runs come in on top), and where they stand in every run.
    */
-  private async readRuns() {
-    const all = (await this.api.runs()).sort(newestFirst);
+  private async readRuns(read?: RunInfo[]) {
+    const all = read ?? (await this.api.runs()).sort(newestFirst);
     let shown = Math.min(all.length, this.runsPage);
     const floor = this.floor;
     if (floor !== undefined) {
@@ -417,7 +417,8 @@ class Connection {
       const floor = cursorOf(all[Math.min(after + this.runsPage, all.length) - 1]);
       if (this.floor === undefined || floor < this.floor) this.floor = floor;
     }
-    await this.readRuns();
+    // The runs just read: the run index is asked once per `more`.
+    await this.readRuns(all);
     return undefined;
   }
 
