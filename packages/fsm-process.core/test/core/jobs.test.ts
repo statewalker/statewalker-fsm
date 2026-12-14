@@ -265,6 +265,72 @@ describe("a job table", () => {
   });
 });
 
+describe("a job table's handles (statewalker-fsm#272)", () => {
+  /** Counts the records the table walks: a lookup by handle should walk none. */
+  function countWalks(jobs: Jobs) {
+    const records = (jobs as unknown as { records: Map<string, unknown> }).records;
+    const walked = { count: 0 };
+    const values = records.values.bind(records);
+    records.values = () => {
+      const it = values();
+      return {
+        [Symbol.iterator]() {
+          return this;
+        },
+        next() {
+          const step = it.next();
+          if (!step.done) walked.count++;
+          return step;
+        },
+      } as MapIterator<unknown>;
+    };
+    return walked;
+  }
+
+  it("finds a job by its handle without walking the table, and not once the handle is gone", async () => {
+    const started = {
+      handsOver: true,
+      run: async (record: JobRecord, ctx: { started(handle: unknown): Promise<void> }) => {
+        await ctx.started(`child-${record.key}`);
+        return DEFERRED;
+      },
+    };
+    const jobs = await table(memFiles(), { spawn: started });
+    const n = 200;
+    for (let i = 0; i < n; i++) jobs.job(`k${i}`, { kind: "spawn", input: { i } }, by);
+    await jobs.idle();
+    const walked = countWalks(jobs);
+    for (let i = 0; i < n; i++) {
+      expect(jobs.byHandle("spawn", `child-k${i}`)?.key).toBe(`k${i}`);
+    }
+    expect(jobs.byHandle("spawn", "child-none")).toBeUndefined();
+    expect(jobs.byHandle("notify", "child-k0")).toBeUndefined();
+    expect(walked.count).toBe(0);
+    // Superseded by another request: its handle is gone with it.
+    jobs.job("k0", { kind: "spawn", input: { i: "other" } }, by);
+    expect(jobs.byHandle("spawn", "child-k0")).toBeUndefined();
+    await jobs.idle();
+    expect(jobs.byHandle("spawn", "child-k0")?.key).toBe("k0");
+  });
+
+  it("finds the handles recorded before a reload", async () => {
+    const files = memFiles();
+    const started = {
+      handsOver: true,
+      run: async (record: JobRecord, ctx: { started(handle: unknown): Promise<void> }) => {
+        await ctx.started(`child-${record.key}`);
+        return DEFERRED;
+      },
+      probe: async () => ({ happened: true, pending: true }) as const,
+    };
+    const first = await table(files, { spawn: started });
+    first.job("a", { kind: "spawn", input: {} }, by);
+    await first.idle();
+    const second = await table(files, { spawn: started });
+    expect(second.byHandle("spawn", "child-a")?.key).toBe("a");
+  });
+});
+
 describe("recovery after a crash between start and outcome", () => {
   /** Starts a job and drops the table without its outcome, as a host that died would. */
   async function crashed(request: JobRequest, executor?: JobExecutor) {
