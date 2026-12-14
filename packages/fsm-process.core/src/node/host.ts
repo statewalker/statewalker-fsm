@@ -261,7 +261,9 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
           const open = openRequests().map((r) => r.surface);
           throw new Error(`no open request "${request}" in run ${id}; open: ${open.join(", ")}`);
         }
-        for (let i = 0; i < 400 && !client.surfaceIds().includes(found.surface); i++) await tick();
+        // A write needs the surface's version as its base (a submit without one is refused
+        // stale): wait until the client has it, not only the surface.
+        for (let i = 0; i < 400 && client.version(found.surface) === undefined; i++) await tick();
         const outcome = await client.write(found.surface, REQUEST_PATHS.answer, write);
         if (outcome.accepted) {
           // Accepted by the hub; recorded once the engine closed the request.

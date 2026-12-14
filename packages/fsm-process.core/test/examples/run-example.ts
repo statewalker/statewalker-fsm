@@ -79,7 +79,8 @@ export async function runExample(
         await tick();
         continue;
       }
-      while (!client.surfaceIds().includes(next.request.surface)) await tick();
+      // A write needs the surface's version as its base: wait until the client has it.
+      while (client.version(next.request.surface) === undefined) await tick();
       const outcome = await client.write(next.request.surface, REQUEST_PATHS.answer, next.write);
       if (!outcome.accepted) {
         throw new Error(`${spec.name}: answers[${next.step}] refused: ${JSON.stringify(outcome)}`);
