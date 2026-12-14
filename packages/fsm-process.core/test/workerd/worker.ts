@@ -522,9 +522,18 @@ export default {
       );
     }
     if (url.pathname === "/port" || url.pathname === "/scenario") {
-      // One object per suite and test: a scenario run again in the replay mode gets fresh storage.
-      const { suite, test } = JSON.parse(body) as { suite: string; test: string };
-      const stub = env.HARNESS.get(env.HARNESS.idFromName(`${suite}:${test}`));
+      // One object per suite, test and attempt: a scenario run again in the replay mode, or a test
+      // retried for its time (statewalker/statewalker-fsm#252), gets fresh storage.
+      const {
+        suite,
+        test,
+        attempt = 0,
+      } = JSON.parse(body) as {
+        suite: string;
+        test: string;
+        attempt?: number;
+      };
+      const stub = env.HARNESS.get(env.HARNESS.idFromName(`${suite}:${test}:${attempt}`));
       return stub.fetch(new Request("http://harness/", { method: "POST", body }));
     }
     return new Response("not found", { status: 404 });

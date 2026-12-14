@@ -45,6 +45,7 @@ export class TestBudgetReporter implements Reporter {
   private vitest?: Vitest;
   private over: Over[] = [];
   private near: Over[] = [];
+  private retryFailed: Over[] = [];
   private readonly budgetMs: number;
   private readonly limitMs: number;
   private readonly annotate: boolean;
@@ -62,6 +63,7 @@ export class TestBudgetReporter implements Reporter {
   onTestRunStart() {
     this.over = [];
     this.near = [];
+    this.retryFailed = [];
   }
 
   // A test over the limit fails on its own (vitest.test-budget.setup.ts); passed after a retry,
@@ -69,12 +71,19 @@ export class TestBudgetReporter implements Reporter {
   onTestCaseResult(test: TestCase) {
     const diagnostic = test.diagnostic();
     const result = test.result();
-    if (!diagnostic || result.state !== "passed") return;
+    if (!diagnostic || (result.state !== "passed" && result.state !== "failed")) return;
     const found = { file: test.module.relativeModuleId, name: test.fullName, what: "test" };
-    const overOnce = diagnostic.flaky
-      ? result.errors?.find((e) => e.message?.includes(overBudgetMessage))
-      : undefined;
-    if (overOnce) {
+    const overOnce = result.errors?.find((e) => e.message?.includes(overBudgetMessage));
+    const last = result.errors?.at(-1);
+    if (result.state === "failed") {
+      // Over the limit, then its retry failed on something else: that retry did not start clean.
+      if (overOnce && last && last !== overOnce && !last.message?.includes(overBudgetMessage)) {
+        const ms = Number.parseInt(overOnce.message, 10);
+        this.retryFailed.push({ ...found, ms, note: last.message });
+      }
+      return;
+    }
+    if (overOnce && diagnostic.flaky) {
       const ms = Number.parseInt(overOnce.message, 10);
       this.near.push({
         ...found,
@@ -108,6 +117,20 @@ export class TestBudgetReporter implements Reporter {
           `::warning file=${o.file}::${o.name} [${o.what}]: ${Math.round(o.ms)} ms, ${o.note ?? `over the ${this.budgetMs} ms budget`}`,
         );
       }
+    }
+    if (this.retryFailed.length) {
+      const message = [
+        "",
+        "Over the test time limit on its run, then its retry failed on something else: a retry must start from a clean state (name per-test state with its attempt: vitest.test-budget.attempt.ts, testAttempt):",
+        ...this.retryFailed.map(
+          (o) =>
+            `  ${o.file} > ${o.name} [${o.what}]: ${Math.round(o.ms)} ms over the ${this.limitMs} ms limit, then its retry failed: ${o.note}`,
+        ),
+        "",
+      ].join("\n");
+      if (this.vitest) this.vitest.logger.error(message);
+      else console.error(message);
+      process.exitCode = 1;
     }
     if (this.over.length === 0) return;
     const lines = this.over
