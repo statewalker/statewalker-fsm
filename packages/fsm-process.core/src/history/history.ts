@@ -62,7 +62,7 @@ import {
   reloadRun,
 } from "./archive.ts";
 import { mapAtOnce } from "./at-once.ts";
-import { readCheckpoint, uncommitted, writeCheckpoint } from "./checkpoint.ts";
+import { readCheckpoint, uncommitted, writeCheckpoint, writtenCopy } from "./checkpoint.ts";
 import { type EndedInstance, readEndedInstances, writeEndedInstances } from "./ended-instances.ts";
 import type {
   AgentEntry,
@@ -244,7 +244,11 @@ export type History = {
   continuation(run: string): Promise<RunHandle | undefined>;
   /** The runs of the run index matching `query`. */
   runs(query?: RunQuery): Promise<RunIndexEntry[]>;
-  /** A run's `run.json` as its last checkpoint wrote it; undefined when there is no such run. */
+  /**
+   * A run's `run.json` as last written; undefined when there is no such run. Every field is the
+   * last checkpoint's but its `stamp`, which may be older (statewalker-fsm#265): `restore(run)`
+   * gives the run's last stamp.
+   */
   record(run: string): Promise<RunRecord | undefined>;
   /**
    * Restart from here: writes a new run `alt`, owned by `owner`, continuing `run` from the stamp
@@ -336,6 +340,8 @@ type Recording = {
   /** Each instance's trigger records as its last entry left them (their JSON). */
   triggers: Map<string, string>;
   record?: RunRecord;
+  /** The record run.json holds, as this history last wrote it (checkpoint.ts, #265). */
+  written?: RunRecord;
   repo?: RunRepository;
   /** Paths (relative to the run folder) written since the last commit. */
   dirty: Set<string>;
@@ -485,10 +491,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       });
     }
     /** Whether the live run waits for an answer (its state data, without a whole snapshot). */
-    const waitsNow = (run: string) =>
-      (engine.data(run)?.list() ?? []).some(
-        ({ record }) => record.type === "request" && record.request.status === "open",
-      );
+    const waitsNow = (run: string) => engine.data(run)?.hasOpenRequest() ?? false;
     const liveSnapshot = (run: string, instance: string) => engine.instance(run, instance);
 
     const recording = (run: string): Recording => {
@@ -587,7 +590,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       }
       state.unsaved.clear();
       record.stamp = stamp;
-      const written = await writeCheckpoint(runStore.files, run, record, changed);
+      const written = await writeCheckpoint(runStore.files, run, record, changed, state.written);
+      if (written.includes(RUN_RECORD)) state.written = writtenCopy(record);
       for (const path of written) state.dirty.add(path);
     };
 
@@ -845,7 +849,15 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     });
     on("instance.cancel", async ({ run, ...rest }) => {
       await record(run, { type: "cancel", ...rest });
-      await commit(run, `${rest.instance} cancel`);
+      // A run commit for the root's cancel, and for a child's once the root ended. A child's while
+      // the root runs is a checkpoint (stored: a stopped run goes on with it on resume), committed
+      // with the next run commit: a commit per cancelled child rewrote the run's instances tree
+      // once per child (statewalker-fsm#271, as ends did in statewalker-root#664).
+      if (rest.instance === ROOT_INSTANCE || recording(run).record?.status !== "running") {
+        await commit(run, `${rest.instance} cancel`);
+      } else {
+        await checkpoint(run);
+      }
     });
     on("run.terminated", async ({ run, ...rest }) => {
       await record(run, { type: "terminate", instance: ROOT_INSTANCE, ...rest });
@@ -961,6 +973,14 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     return ends;
   };
 
+  /** The stamp of a run commit: the last entry it covers, from its message. */
+  async function commitStampOf(repo: RunRepositoryReader, commit: string): Promise<string> {
+    for await (const c of repo.log(commit)) return commitStamp(c.message);
+    return "";
+  }
+
+  const maxStamp = (a: string, b: string) => (a > b ? a : b);
+
   /**
    * The run at its last entry from its working checkpoint (checkpoint.ts): each instance's working
    * snapshot (else its head commit's, else its `start` entry) with the log after it folded in.
@@ -981,6 +1001,10 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       if (known === undefined || known < e.stamp) ends.set(instance, e.stamp);
     }
     const record = saved.record;
+    // The record's shared versions hold every shared write up to its stamp and up to the head
+    // commit's (a commit writes run.json whenever they changed): the log is read back from there.
+    // run.json is written only when it changes beyond its stamp (#265), so its stamp may lag.
+    const sharedFrom = maxStamp(record.stamp, await commitStampOf(repo, head));
     const instances: SnapshotRecord[] = [];
     const writes: WriteEntry[] = [];
     const overlay = new Map<string, string | null>();
@@ -997,15 +1021,15 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           );
         }
       }
-      // Shared writes count from the run record's stamp, which may be older than the snapshot's.
+      // Shared writes count from `sharedFrom`, which may be older than the snapshot's stamp.
       let since = snapshot?.stamp;
-      if (since !== undefined && since > record.stamp) since = record.stamp;
+      if (since !== undefined && since > sharedFrom) since = sharedFrom;
       let lastType: string | undefined;
       let lastStamp: string | undefined;
       for await (const entry of log.entries(run, instance, since)) {
         lastType = entry.type;
         lastStamp = entry.stamp;
-        if (entry.type === "write" && entry.shared && entry.stamp > record.stamp) {
+        if (entry.type === "write" && entry.shared && entry.stamp > sharedFrom) {
           writes.push(entry);
         }
         if (snapshot && entry.stamp <= snapshot.stamp) continue;
@@ -1019,7 +1043,11 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         fold(snapshot, entry, overlay);
         if (entry.stamp > last) last = entry.stamp;
       }
-      if (snapshot) instances.push(snapshot);
+      if (snapshot) {
+        instances.push(snapshot);
+        // run.json may be older than the snapshots (written only when it changes, #265).
+        if (snapshot.stamp > last) last = snapshot.stamp;
+      }
       // Its log read to the end: an `end` there is its last entry (#247).
       if (lastType === "end" && lastStamp !== undefined) endsOf(run).set(instance, lastStamp);
     });
@@ -1165,7 +1193,11 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       }
       for (const [path, content] of files) overlay.set(path, content);
       writes.push(...shared);
-      if (snapshot) instances.push(snapshot);
+      if (snapshot) {
+        instances.push(snapshot);
+        // run.json may be older than the snapshots (written only when it changes, #265).
+        if (snapshot.stamp > last) last = snapshot.stamp;
+      }
       if (actEnd) break;
     }
     if (actEnd) return restore(run, actEnd);
@@ -1496,8 +1528,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     // the next run commit takes it, as the history that wrote it would have.
     recording.commitId = state.commit;
     const repo = await readRepo(run);
-    const headBytes = await repo?.read(state.commit, RUN_RECORD);
-    const headStamp = headBytes ? decodeRunRecord(headBytes).stamp : "";
+    // The head commit's stamp is its message's (its run.json's may be older, #265).
+    const headStamp = repo ? await commitStampOf(repo, state.commit) : "";
     if (state.stamp > headStamp) {
       const instances = state.instances.map((s) => s.instance);
       const { paths, changed } = await uncommitted(runStore, log, run, headStamp, instances);

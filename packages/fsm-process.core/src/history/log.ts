@@ -6,6 +6,7 @@ import {
   chunkName,
   chunkStamp,
   encodeInstanceId,
+  FILE_EXTENT,
   type InstanceSnapshot,
   instanceIdPath,
   LOG_CHUNK_LIMITS,
@@ -13,6 +14,10 @@ import {
   parentInstance,
   type RunStore,
   runFilePath,
+  textPieces,
+  utf8Extents,
+  utf8Length,
+  utf8Lines,
 } from "../core/index.ts";
 import type { HistoryEntry } from "./entries.ts";
 import { restoredInstance, storedInstance } from "./run-files.ts";
@@ -47,13 +52,61 @@ const decoder = new TextDecoder();
 /** One log line as its entry, as stored (only its stamp and type are read). */
 const parseLine = (line: string) => JSON.parse(line) as HistoryEntry;
 
+/** Stands for a long `content` while the rest of its entry is encoded (unique per process). */
+const HOLE = `\u0000content:${Math.random().toString(36).slice(2)}\u0000`;
+
+/** The UTF-8 bytes of text pieces, in extents. */
+function* extentsOf(pieces: Iterable<string>): Generator<Uint8Array> {
+  for (const piece of pieces) yield* utf8Extents(piece);
+}
+
+/**
+ * An entry's line (its JSON and a newline) as text pieces, and its UTF-8 size (statewalker-fsm#227):
+ * the bytes `JSON.stringify(entry)` gives, but a long `content` (a written file's text) is
+ * encoded piece by piece, never as one more whole copy of it.
+ */
+function linePieces(entry: Record<string, unknown>): {
+  pieces: () => Iterable<string>;
+  bytes: number;
+} {
+  const content = (entry as { content?: unknown }).content;
+  if (typeof content !== "string" || content.length <= FILE_EXTENT) {
+    const line = `${JSON.stringify(entry)}\n`;
+    return { pieces: () => [line], bytes: utf8Length(line) };
+  }
+  const json = JSON.stringify({ ...entry, content: HOLE });
+  const hole = json.indexOf(`"content":${JSON.stringify(HOLE)}`) + '"content":'.length;
+  const head = `${json.slice(0, hole)}"`;
+  const tail = `"${json.slice(hole + JSON.stringify(HOLE).length)}\n`;
+  // A piece's escapes are those of the whole string: no piece cuts a surrogate pair.
+  const escaped = function* () {
+    for (const piece of textPieces(content, FILE_EXTENT >> 2))
+      yield JSON.stringify(piece).slice(1, -1);
+  };
+  let bytes = utf8Length(head) + utf8Length(tail);
+  for (const piece of escaped()) bytes += utf8Length(piece);
+  return {
+    pieces: function* () {
+      yield head;
+      yield* escaped();
+      yield tail;
+    },
+    bytes,
+  };
+}
+
 /**
  * An entry of `instance`'s log as its line stores it (layout 2, statewalker-fsm#243): without its
  * `instance` (the log's folder names it), a `start`'s parent without its (the path's prefix), and
  * a `migrate`'s snapshot without either. Ids that do not follow from the folder are kept.
  */
 export function encodeEntry(entry: HistoryEntry, instance: string): string {
-  if (entry.instance !== instance) return `${JSON.stringify(entry)}\n`;
+  return `${JSON.stringify(storedEntry(entry, instance))}\n`;
+}
+
+/** An entry as `instance`'s log stores it: its ids relative to the instance (layout 2). */
+function storedEntry(entry: HistoryEntry, instance: string): Record<string, unknown> {
+  if (entry.instance !== instance) return entry;
   const { instance: _instance, ...rest } = entry;
   const out: Record<string, unknown> = rest;
   if (
@@ -67,7 +120,7 @@ export function encodeEntry(entry: HistoryEntry, instance: string): string {
   if (entry.type === "migrate" && entry.snapshot.instance === instance) {
     out.snapshot = storedInstance(entry.snapshot);
   }
-  return `${JSON.stringify(out)}\n`;
+  return out;
 }
 
 /** A line of `instance`'s log as its entry, its ids rebuilt (layout 1 lines hold them). */
@@ -140,10 +193,28 @@ class Notifier {
   }
 }
 
-async function readText(store: RunStore, path: string): Promise<string> {
-  let text = "";
-  for await (const bytes of store.files.read(path)) text += decoder.decode(bytes, { stream: true });
-  return text + decoder.decode();
+/**
+ * The complete lines of a chunk, read in extents (a torn last line is left out); `any` resolves
+ * once the chunk is known to hold bytes or not.
+ */
+function chunkLines(
+  store: RunStore,
+  path: string,
+): AsyncIterable<string> & { any: Promise<boolean> } {
+  const content = store.files.read(path)[Symbol.asyncIterator]();
+  const first = content.next();
+  const any = first.then((r) => !r.done && r.value.length > 0);
+  const replay: AsyncIterable<Uint8Array> = {
+    async *[Symbol.asyncIterator]() {
+      try {
+        for (let next = await first; !next.done; next = await content.next()) yield next.value;
+      } finally {
+        // A reader that stops early closes the store's read (a Node file handle, say).
+        await content.return?.();
+      }
+    },
+  };
+  return Object.assign(utf8Lines(replay), { any });
 }
 
 /** The chunk names of an instance's log, in stamp order. */
@@ -253,7 +324,9 @@ export class HistoryLog {
   /** A writer of an instance's log. Its first entry starts a new chunk. */
   writer(run: string, instance: string): LogWriter {
     const key = `${run}/${instance}`;
-    let chunk: { path: string; text: string; bytes: number; entries: number } | undefined;
+    let chunk:
+      | { path: string; text: string; bytes: number; entries: number; full?: true }
+      | undefined;
     // Appends run one at a time: a store without `append` rewrites the whole chunk, and two
     // writes at once could land out of order and drop an entry.
     let queue: Promise<unknown> = Promise.resolve();
@@ -266,9 +339,15 @@ export class HistoryLog {
       return next;
     };
     const write = async (entry: HistoryEntry) => {
-      const line = encodeEntry(entry, instance);
-      const size = encoder.encode(line).length;
-      if (chunk && (chunk.entries >= this.chunkEntries || chunk.bytes + size > this.chunkBytes)) {
+      const line = linePieces(storedEntry(entry, instance));
+      const size = line.bytes;
+      if (
+        chunk &&
+        (chunk.full ||
+          chunk.entries >= this.chunkEntries ||
+          chunk.bytes + size > this.chunkBytes ||
+          size > FILE_EXTENT)
+      ) {
         chunk = undefined;
       }
       if (!named && idPath) {
@@ -283,14 +362,19 @@ export class HistoryLog {
         chunk = { path: chunkFile(run, instance, name), text: "", bytes: 0, entries: 0 };
         this.chunks.added(run, instance, name);
       }
-      if (!this.store.append) chunk.text += line;
       chunk.bytes += size;
       chunk.entries++;
-      if (this.store.append) {
-        await this.store.append(chunk.path, encoder.encode(line));
+      if (size > FILE_EXTENT) {
+        // A long line (a large file written) is a chunk of its own, written in extents, never
+        // held whole as bytes (statewalker-fsm#227): an append takes whole lines.
+        await this.store.files.write(chunk.path, extentsOf(line.pieces()));
+        chunk.full = true;
+      } else if (this.store.append) {
+        await this.store.append(chunk.path, encoder.encode([...line.pieces()].join("")));
       } else {
         // A FilesApi has no append: the chunk is rewritten whole, so readers see each entry at once.
-        await this.store.files.write(chunk.path, [encoder.encode(chunk.text)]);
+        chunk.text += [...line.pieces()].join("");
+        await this.store.files.write(chunk.path, utf8Extents(chunk.text));
       }
       if (entry.type === "end") this.chunks.ended(run, instance, true);
       this.notifier.notify(key);
@@ -342,8 +426,8 @@ export class HistoryLog {
             first++;
         }
         for (const name of names.slice(first)) {
-          const text = await readText(this.store, chunkFile(run, instance, name));
-          if (!text && !fresh) {
+          const lines = chunkLines(this.store, chunkFile(run, instance, name));
+          if (!(await lines.any) && !fresh) {
             // A chunk is never empty: the list kept is behind a removed run folder.
             list = await this.chunks.get(run, instance, true);
             fresh = true;
@@ -351,8 +435,7 @@ export class HistoryLog {
             break;
           }
           // An appended line becomes readable only with its newline: a torn last line is skipped.
-          const complete = text.slice(0, text.lastIndexOf("\n") + 1);
-          for (const line of complete.split("\n")) {
+          for await (const line of lines) {
             if (!line) continue;
             const entry = decodeEntry(line, instance);
             // An instance that has ended writes nothing more, even when its end entry is skipped.
@@ -397,8 +480,11 @@ export class HistoryLog {
     for (let i = names.length - 1; i >= 0; i--) {
       // A chunk starting at or after `before` holds nothing before it.
       if (before !== undefined && (chunkStamp(names[i]) as string) >= before) continue;
-      const text = await readText(this.store, chunkFile(run, instance, names[i]));
-      if (!text && !fresh) {
+      const lines: string[] = [];
+      for await (const line of chunkLines(this.store, chunkFile(run, instance, names[i]))) {
+        lines.push(line);
+      }
+      if (!lines.length && !fresh) {
         // A chunk is never empty: the list kept is behind a removed run folder. List it again,
         // and go on below the entries given already.
         list = await this.chunks.get(run, instance, true);
@@ -407,8 +493,6 @@ export class HistoryLog {
         i = names.length;
         continue;
       }
-      const complete = text.slice(0, text.lastIndexOf("\n") + 1);
-      const lines = complete.split("\n");
       for (let l = lines.length - 1; l >= 0; l--) {
         if (!lines[l]) continue;
         const entry = decodeEntry(lines[l], instance);

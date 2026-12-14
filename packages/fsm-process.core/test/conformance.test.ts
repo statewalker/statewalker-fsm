@@ -109,6 +109,21 @@ async function historyEntries(runDir: string): Promise<Array<{ stamp: string; ty
   return entries.sort((a, b) => (a.stamp < b.stamp ? -1 : 1));
 }
 
+/**
+ * The last stamp a run's working checkpoint covers: its run.json's and its snapshots', the latest
+ * (run.json is written only when it changes beyond its stamp, statewalker-fsm#265).
+ */
+async function checkpointStamp(runDir: string): Promise<string> {
+  let stamp = JSON.parse(await readFile(join(runDir, "run.json"), "utf8")).stamp as string;
+  const instances = join(runDir, "instances");
+  for (const instance of await readdir(instances)) {
+    const text = await readFile(join(instances, instance, "snapshot.json"), "utf8").catch(() => "");
+    const at = text ? (JSON.parse(text).stamp as string) : "";
+    if (at > stamp) stamp = at;
+  }
+  return stamp;
+}
+
 describe("conformance suite on the Node adapters, run repositories checked by native git", () => {
   const roots: string[] = [];
   afterEach(async () => {
@@ -159,19 +174,18 @@ describe("conformance suite on the Node adapters, run repositories checked by na
               [...new Set(commitStamps)].sort().reverse(),
             );
             // An ended run's head covers its history; a running one's last checkpoint (the working
-            // run.json) covers every leaf entry, and is never older than its head.
+            // run.json and snapshots) covers every leaf entry, and is never older than its head.
             const working = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
             if (working.status !== "running") {
               expect(commitStamps[0], `${run}: the head covers the history`).toBe(
                 stamps[stamps.length - 1],
               );
             } else {
-              expect(working.stamp >= commitStamps[0], `${run}: the checkpoint is newer`).toBe(
-                true,
-              );
+              const covered = await checkpointStamp(dir);
+              expect(covered >= commitStamps[0], `${run}: the checkpoint is newer`).toBe(true);
               const steps = entries.filter((e) => e.type === "step").map((e) => e.stamp);
               expect(
-                steps.filter((stamp) => stamp > working.stamp),
+                steps.filter((stamp) => stamp > covered),
                 `${run}: the last checkpoint covers every leaf entry`,
               ).toEqual([]);
             }

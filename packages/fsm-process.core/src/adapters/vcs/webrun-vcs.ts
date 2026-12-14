@@ -122,6 +122,32 @@ async function readAll(content: AsyncIterable<Uint8Array>): Promise<Uint8Array> 
     parts.push(part);
     size += part.length;
   }
+  return joinParts(parts, size);
+}
+
+/** A file's size when the store tells it (a FilesApi's `stats`), without reading it. */
+async function sizeOf(files: RunFiles, path: string): Promise<number | undefined> {
+  const stats = await (files as Partial<GitFiles>).stats?.(path);
+  return stats?.kind === "file" ? stats.size : undefined;
+}
+
+/** The bytes of `content` when it holds at most `limit`; undefined (read no further) otherwise. */
+async function readUpTo(
+  content: AsyncIterable<Uint8Array>,
+  limit: number,
+): Promise<Uint8Array | undefined> {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of content) {
+    size += part.length;
+    if (size > limit) return undefined;
+    parts.push(part);
+  }
+  return joinParts(parts, size);
+}
+
+function joinParts(parts: Uint8Array[], size: number): Uint8Array {
+  if (parts.length === 1) return parts[0];
   const out = new Uint8Array(size);
   let offset = 0;
   for (const part of parts) {
@@ -290,6 +316,19 @@ async function repository(
     folder: where.repoDir,
     head,
     async commit(options: CommitOptions) {
+      /**
+       * Stores the file at `full` as an LFS object, streamed twice (hashed, then put), unless the
+       * store holds it already. A file rewritten between the two reads is read again.
+       */
+      const storeObject = async (full: string, rel: string) => {
+        for (let attempt = 1; ; attempt++) {
+          const pointer = await createLfsPointer(files.read(full));
+          if ((await lfs.size(pointer.oid)) === pointer.size) return pointer;
+          const put = await lfs.put(files.read(full), pointer);
+          if (put.ok) return pointer;
+          if (attempt >= 3) throw new Error(`LFS object of ${rel}: ${put.reason}`);
+        }
+      };
       const branch = options.branch ?? DEFAULT;
       const parent = options.parent ?? (await head(branch));
       const changes: Changes = new Map();
@@ -298,13 +337,19 @@ async function repository(
       for (const path of options.paths) {
         const rel = trimSlashes(path);
         const full = `${base}/${rel}`;
-        let content = (await files.exists(full)) ? await readAll(files.read(full)) : null;
+        // A small file is read whole; a large one is never held: it streams (statewalker-fsm#227).
+        let content: Uint8Array | null | undefined = null;
+        if (await files.exists(full)) {
+          const size = await sizeOf(files, full);
+          content =
+            size !== undefined && size > LFS_THRESHOLD
+              ? undefined
+              : await readUpTo(files.read(full), LFS_THRESHOLD);
+        }
         const pattern = attributePattern(rel);
-        if (content && content.length > LFS_THRESHOLD) {
+        if (content === undefined) {
           // The content goes to .git/lfs/objects; the blob is its pointer.
-          const pointer = await createLfsPointer(content);
-          const put = await lfs.put(content, pointer);
-          if (!put.ok) throw new Error(`LFS object of ${rel}: ${put.reason}`);
+          const pointer = await storeObject(full, rel);
           content = encoder.encode(formatLfsPointer(pointer));
           if (!attributes.lfs.has(pattern)) {
             attributes.lfs.set(pattern, `${pattern} ${LFS_ATTRS}`);

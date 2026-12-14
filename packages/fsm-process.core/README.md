@@ -599,8 +599,11 @@ read, line by line and file by file, and a layout 1 run resumes as it is: its re
 
 **Checkpoints and commits** (statewalker-root#687, decisions 13 to 16). Every leaf entry (each
 `step`) is a **working checkpoint** (`history/checkpoint.ts`): the log append, then the working
-`snapshot.json` of each instance with entries since the last checkpoint, then `run.json`, in the
-run folder, uncommitted. The visits the step entered start once it is written. The log stays the
+`snapshot.json` of each instance with entries since the last checkpoint, then `run.json` when a
+field other than its `stamp` changed (its status, shared versions, pinned closure, …;
+statewalker-fsm#265: rewritten at every step with its `pinned` closure, it made write traffic grow
+as the square of a run's depth), in the run folder, uncommitted. Its `stamp` may then be older
+than the checkpoint's; readers fold in the log after the older of it and each snapshot's stamp. The visits the step entered start once it is written. The log stays the
 truth: a reader folds in the log after each snapshot's stamp, and a checkpoint that does not read
 (a torn write) is ignored. No fsync: a process crash loses nothing, a power loss can lose the last
 steps.
@@ -619,7 +622,7 @@ FilesApi has no append, so each reflog line rewrote the whole reflog.
 The **run index entry** follows the checkpoint: rewritten at each run commit and whenever the run
 starts or stops waiting for an answer (an open request), not at every step; its `stamp` is the
 last checkpoint's, its `commit` the last run commit. `history.record(run)` reads the working
-`run.json` (the last checkpoint). Measured per step at 1000 leaf entries (`test/checkpoint/`,
+`run.json` (the last checkpoint but for its `stamp`, which may be older; `restore` gives the last). Measured per step at 1000 leaf entries (`test/checkpoint/`,
 `BENCH=1`; a loop that writes files, and an expense run that asks at every leaf):
 
 | Runtime | Loop | Expense | Written per step |

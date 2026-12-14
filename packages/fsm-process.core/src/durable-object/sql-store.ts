@@ -232,34 +232,36 @@ export function sqlRunStore(
       if (path === "/") throw new Error("cannot write the root");
       const fid = tx(nextFid);
       let offset = 0;
-      let buffer: Uint8Array[] = [];
-      let buffered = 0;
-      const flush = (all: boolean) => {
-        if (!buffered) return;
-        const joined = new Uint8Array(buffered);
-        let at = 0;
-        for (const part of buffer) {
-          joined.set(part, at);
-          at += part.length;
-        }
-        let done = 0;
-        while (buffered - done >= extentSize || (all && done < buffered)) {
-          const piece = joined.subarray(done, Math.min(buffered, done + extentSize));
-          sql.exec("INSERT INTO fs_extents (fid, off, data) VALUES (?, ?, ?)", fid, offset, piece);
-          offset += piece.length;
-          done += piece.length;
-        }
-        buffer = done < buffered ? [joined.slice(done)] : [];
-        buffered -= done;
+      const insert = (piece: Uint8Array) => {
+        sql.exec("INSERT INTO fs_extents (fid, off, data) VALUES (?, ?, ?)", fid, offset, piece);
+        offset += piece.length;
       };
+      // Whole extents are bound as views of the chunks given; only an extent that spans chunks is
+      // gathered, into a buffer of one extent (statewalker-fsm#227): a chunk is never copied whole.
+      let carry: Uint8Array | undefined;
+      let carried = 0;
       try {
         for await (const chunk of content) {
-          if (!chunk.length) continue;
-          buffer.push(chunk.slice());
-          buffered += chunk.length;
-          if (buffered >= extentSize) flush(false);
+          let at = 0;
+          if (carried) {
+            const take = Math.min(extentSize - carried, chunk.length);
+            (carry as Uint8Array).set(chunk.subarray(0, take), carried);
+            carried += take;
+            at = take;
+            if (carried < extentSize) continue;
+            insert(carry as Uint8Array);
+            carried = 0;
+          }
+          for (; chunk.length - at >= extentSize; at += extentSize) {
+            insert(chunk.subarray(at, at + extentSize));
+          }
+          if (at < chunk.length) {
+            carry ??= new Uint8Array(extentSize);
+            carry.set(chunk.subarray(at), 0);
+            carried = chunk.length - at;
+          }
         }
-        flush(true);
+        if (carried) insert((carry as Uint8Array).subarray(0, carried));
         tx(() => {
           const now = Date.now();
           const old = entry(path);
