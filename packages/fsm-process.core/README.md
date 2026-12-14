@@ -185,7 +185,7 @@ their own and are not read.
 | Snapshot blobs (large inline data moved out of snapshots, named by their refs) | `history/snapshot-blobs.ts` | `externalize` (above `INLINE_DATA_LIMIT`, values of 4 KiB or more move out, the largest first, to `instances/<i>/blobs/<sha256>.json`; the snapshot's `refs` names them by JSON pointer), `resolveRefs`; read and written through `history/run-files.ts`'s `writeSnapshot`/`readSnapshot`/`resolveSnapshot` |
 | Run archives (a git bundle v2 with its LFS objects) | `adapters/vcs/bundle.ts` | `writeBundle`, `readBundle`, `parseBundle` (`RunVcs.bundle`/`unbundle`): `HEAD` and every `refs/heads/*`, LFS objects as extra blobs named `refs/lfs/<sha256>`, a delta-searched pack; the archive's lifecycle (index entry `archived`, removal, reload) is `history/archive.ts`'s, its path `core/layout.ts`'s `archivePath` |
 | Continuation chart key (the root's `continue` end events) and continuation ids | `definitions/continuation.ts` | the chart's root `"continue": ["<end event>"]`: `continuingEvents`, `continuesOn`, `continuationProblems` (rule C1), `continuationId` (`r` → `r.2` → `r.3`); the links `continuedFrom`/`continuedAs` are run record fields (`history/run-files.ts`) |
-| Scale budgets and size bounds | `core/budgets.ts` | `SCALE_BUDGETS` (the scale scenario's size and budgets), `LOG_CHUNK_LIMITS`, `INLINE_DATA_LIMIT` |
+| Scale budgets and size bounds | `core/budgets.ts` | `SCALE_BUDGETS` (the scale scenario's size and budgets, checked on demand by `pnpm test:scale`), `CI_SCALE` and `CI_TEST_WALL_MS` (the CI scale gate: every scale test in a pull request's CI fits about 2 s), `LOG_CHUNK_LIMITS`, `INLINE_DATA_LIMIT` |
 | Run checkpoint | `history/checkpoint.ts` | the working `run.json` and `snapshot.json`s of a run folder, the run at its last leaf entry: `writeCheckpoint` (snapshots, then `run.json`), `readCheckpoint` (a torn one is ignored), `uncommitted` (what the next run commit takes, rebuilt from the folder) |
 | Run commit message | `history/run-files.ts` | `commitMessage`, `commitStamp` |
 | Log chunks | `history/log.ts` | `HistoryLog`, `listChunks`, `cutChunk` |
@@ -954,7 +954,7 @@ const client = new ClientStub("page").connect(connectViews(worker, runId));
   next tick.
 - **Tests:** `pnpm test:browser` runs every engine scenario in headless Chromium (Vitest browser
   mode, Playwright): in the page on an in-memory store, and in a Worker on OPFS. The scale
-  scenarios run at a tenth of their size there (`ScenarioHost.scale`). It also runs the port
+  scenarios run at their CI size there (`CI_SCALE`, `ScenarioHost.scale`). It also runs the port
   suites of the browser adapters and an end-to-end page-Worker run. CI runs it on pull requests
   touching the engine (`.github/workflows/engine-browser.yml`). Locally it needs Playwright's
   Chromium (`pnpm exec playwright install chromium`).
@@ -1241,7 +1241,7 @@ export class FsmRun {
   the run over (statewalker-fsm#114).
 
 **Tests:** `pnpm test:workerd` runs the port suites of these adapters, a FilesApi contract and
-every engine scenario (scale 0.1, each in its own Durable Object, on the SQLite store, processes
+every engine scenario (scale `CI_SCALE`, each in its own Durable Object, on the SQLite store, processes
 through the Worker Loader) in workerd: Vitest in Node starts the test worker
 (`test/workerd/worker.ts`, bundled with esbuild) through Miniflare, with the build's bundler
 served from Node (esbuild cannot run in workerd). CI runs it on pull requests touching the engine

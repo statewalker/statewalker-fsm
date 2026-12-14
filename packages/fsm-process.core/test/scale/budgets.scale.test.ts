@@ -1,4 +1,5 @@
-// The scale scenario on Node, against the budgets of core/budgets.ts (statewalker-root#664): the
+// The scale scenario on Node, against the budgets of core/budgets.ts (statewalker-root#664), run
+// only on demand (`pnpm test:scale`), never in a pull request's CI (statewalker-root#771): the
 // Node run store on a temporary folder, at full size; the CPU and work budgets gated, the timing
 // ones as the best of 3 attempts; wall time reported as a warning (statewalker-fsm#195).
 import { appendFileSync } from "node:fs";
