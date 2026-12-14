@@ -1,5 +1,5 @@
 {
-  "$comment": "The module manifest: the engine's modules, which modules each may import (only through their index.ts) and its outside npm dependencies. test/module-graph.test.ts fails on any import this file does not list. Only modules with \"node\": true may import node:*. \"formats\" lists each stored format and protocol shape with its owner modules: test/formats.test.ts fails when a file outside the owners holds one of its literals, or when a file \"jsonParse\" does not list calls JSON.parse.",
+  "$comment": "The module manifest: the engine's modules, which modules each may import (only through their index.ts) and its outside npm dependencies. test/module-graph.test.ts fails on any import this file does not list. Only modules with \"node\": true may import node:*. \"formats\" lists each stored format and protocol shape with its owner modules: test/formats.test.ts fails when a file outside the owners holds one of its literals, or when a file that owns no JSON format (\"json\") and is not in \"jsonExempt\" calls JSON.parse, reads .json() or writes JSON.stringify's text.",
   "modules": {
     "view-objects": {
       "path": "src/view-objects",
@@ -163,7 +163,9 @@
       "exempt": {
         "src/explorer/explorer.ts": "its data-model paths (/runs, /instances) are the explorer surface's, not the run store's",
         "src/definitions/requests.ts": "its `root` is the A2UI root component's id a hand-written surface must have (definitions sits below hitl/surface-model.ts, which names it for the rest)",
-        "src/hitl/surface-model.ts": "it names the A2UI root component's id (SURFACE_ROOT), not an instance path"
+        "src/hitl/surface-model.ts": "it names the A2UI root component's id (SURFACE_ROOT), not an instance path",
+        "apps/fsm-process-debugger/src/main.tsx": "the page's root element id (`<div id=\"root\">`), not an instance path",
+        "apps/fsm-process-explorer/src/main.tsx": "the page's root element id (`<div id=\"root\">`), not an instance path"
       }
     },
     {
@@ -182,7 +184,8 @@
     {
       "format": "Job records",
       "owners": ["src/core/job-records.ts"],
-      "literals": []
+      "literals": [],
+      "json": "job records (instances/<instance>/jobs/<key>.json)"
     },
     {
       "format": "Agent call transcripts",
@@ -197,7 +200,8 @@
     {
       "format": "Job tasks and deliveries",
       "owners": ["src/durable-object/job-runner.ts"],
-      "literals": []
+      "literals": [],
+      "json": "job tasks and deliveries between a run object and its runner"
     },
     {
       "format": "Step budget records (the facts of a failed budget check, statewalker-fsm#115)",
@@ -222,7 +226,8 @@
     {
       "format": "Exit records (cleanups and transitions)",
       "owners": ["src/core/exit-records.ts"],
-      "literals": []
+      "literals": [],
+      "json": "a cleanup's params, copied as JSON"
     },
     {
       "format": "Built-in cleanup kinds",
@@ -232,12 +237,14 @@
     {
       "format": "Run records",
       "owners": ["src/history/run-files.ts"],
-      "literals": []
+      "literals": [],
+      "json": "run.json, snapshot.json and run index entries"
     },
     {
       "format": "Snapshot blobs (large inline data moved out of snapshots, named by their refs)",
       "owners": ["src/history/snapshot-blobs.ts"],
-      "literals": []
+      "literals": [],
+      "json": "the blobs (instances/<instance>/blobs/<sha256>.json)"
     },
     {
       "format": "Run archives (a git bundle v2 with its LFS objects)",
@@ -267,12 +274,16 @@
     {
       "format": "Log chunks",
       "owners": ["src/history/log.ts"],
-      "literals": []
+      "literals": [],
+      "json": "one history entry per line"
     },
     {
       "format": "Run URIs and file references",
       "owners": ["src/core/run-uri.ts"],
-      "literals": ["^run:"]
+      "literals": ["^run:"],
+      "exempt": {
+        "apps/fsm-process-debugger/src/targets.ts": "the debugger page's own select values (`run:<id>`, `process:<name>`), read and written only there, not run URIs or debug focuses"
+      }
     },
     {
       "format": "History stamps",
@@ -285,16 +296,18 @@
       "literals": ["^/bundles(/|$)", "/index/processes"],
       "exempt": {
         "src/durable-object/directory.ts": "its HTTP routes (/bundles/<hash>) are the run directory's protocol, not its storage"
-      }
+      },
+      "json": "the process library index and a bundle's manifest"
     },
     {
       "format": "Migration steps",
       "owners": ["src/definitions/migrations.ts", "src/definitions/source-layout.ts"],
-      "literals": ["^migrations/"]
+      "literals": ["^migrations/"],
+      "json": "migration steps (migrations/<from>-<to>.json)"
     },
     {
       "format": "Process source folder",
-      "owners": ["src/definitions/source-layout.ts"],
+      "owners": ["src/definitions/source-layout.ts", "src/definitions/validate.ts"],
       "literals": [
         "^process(\\.fsm)?\\.json$",
         "/process(\\.fsm)?\\.json$",
@@ -302,7 +315,8 @@
       ],
       "exempt": {
         "src/definitions/bundle.ts": "a bundle's stored files (BUNDLE_FILES, its own format) reuse the names"
-      }
+      },
+      "json": "process.json, process.fsm.json and surfaces/<state>.json of a process folder"
     },
     {
       "format": "Request surfaces",
@@ -323,7 +337,8 @@
     {
       "format": "Run lease file",
       "owners": ["src/node/lease.ts"],
-      "literals": ["(^|/)locks(/|$)", "\\.lease"]
+      "literals": ["(^|/)locks(/|$)", "\\.lease"],
+      "json": "run leases"
     },
     {
       "format": "Git worktree links",
@@ -342,7 +357,8 @@
       "code": [
         "\\{\\s*type:\\s*\"(open|message|close|credit|end|frame|ping|pong)\",\\s*id\\b",
         "\\benvelope\\??\\.type\\b"
-      ]
+      ],
+      "json": "webrun-rpc's mux envelopes"
     },
     {
       "format": "A2UI frames the engine reads or writes itself (a client's hello, a surface created or deleted)",
@@ -362,17 +378,22 @@
     {
       "format": "Debug focus",
       "owners": ["src/debug/sessions.ts"],
-      "literals": ["^process:($|\\S)"]
+      "literals": ["^process:($|\\S)"],
+      "exempt": {
+        "apps/fsm-process-debugger/src/targets.ts": "the debugger page's own select values (`run:<id>`, `process:<name>`), read and written only there, not run URIs or debug focuses"
+      }
     },
     {
       "format": "Debug state",
       "owners": ["src/debug/debug-store.ts"],
-      "literals": ["^/debug(/|$)", "control\\.json"]
+      "literals": ["^/debug(/|$)", "control\\.json"],
+      "json": "a run's stored Run control and Debug sessions"
     },
     {
       "format": "Upload staging",
       "owners": ["src/core/uploads.ts"],
-      "literals": ["^/uploads(/|$)"]
+      "literals": ["^/uploads(/|$)"],
+      "json": "its staging records (uploads/<run>/<id>.json)"
     },
     {
       "format": "Durable Object SQLite layout",
@@ -382,7 +403,8 @@
     {
       "format": "Agent CLI presets",
       "owners": ["src/node/cli-agent/presets.ts"],
-      "literals": ["^(claude|codex)$"]
+      "literals": ["^(claude|codex)$"],
+      "json": "the output lines of a CLI agent"
     },
     {
       "format": "Engine API calls",
@@ -400,33 +422,57 @@
       "literals": [],
       "code": [
         "\\bJSON\\s*\\.\\s*stringify\\(\\s*\\{\\s*(hello|version|createSurface|updateComponents|updateDataModel|deleteSurface)\\b"
-      ]
+      ],
+      "json": "a frame as the text a port carries"
+    },
+    {
+      "format": "Explorer library file (the sample library the explorer app publishes at start)",
+      "owners": ["apps/fsm-process-explorer/src/library-file.ts"],
+      "literals": ["^library\\.json$"],
+      "json": "library.json"
+    },
+    {
+      "format": "Process bundles",
+      "owners": ["src/definitions/bundle.ts"],
+      "literals": [],
+      "json": "a bundle's stored files (manifest, chart, surfaces)"
+    },
+    {
+      "format": "File transfer frames",
+      "owners": ["src/adapters/wire/file-transfers.ts"],
+      "literals": [],
+      "json": "a frame's header"
+    },
+    {
+      "format": "Agent CLI call contract (the MCP configuration, the outputs schema and the tools server's MCP messages)",
+      "owners": ["src/node/cli-agent/contract.ts", "src/node/cli-agent/mcp.ts"],
+      "literals": [],
+      "json": "the MCP configuration, the outputs schema and MCP messages"
+    },
+    {
+      "format": "Run directory HTTP API",
+      "owners": ["src/durable-object/directory.ts"],
+      "literals": [],
+      "json": "its requests' and responses' bodies"
+    },
+    {
+      "format": "Run object HTTP API",
+      "owners": ["src/durable-object/run-object.ts"],
+      "literals": [],
+      "json": "its requests' and responses' bodies"
     }
   ],
+  "formatPlaces": {
+    "packages/fsm-process.view.react/src": "the React renderers of the views, the explorer and the debugger",
+    "apps/*/src": "the explorer and debugger apps"
+  },
   "formatExempt": {
     "src/conformance/": "the conformance scenarios check the stored bytes on their own, not through the owners they test",
-    "src/view-objects/": "the view objects implement the A2UI profile itself (copied in by statewalker/statewalker-fsm#200, see the README's \"View objects\"): its frames are typed in a2ui/profile.ts and encoded in wire/port.ts; its data paths (`/data/...`, `root`, `~1`) are A2UI's, not the engine's formats"
+    "src/view-objects/": "the view objects implement the A2UI profile itself (copied in by statewalker/statewalker-fsm#200, see the README's \"View objects\"): its frames are typed in a2ui/profile.ts and encoded in wire/port.ts; its data paths (`/data/...`, `root`, `~1`) are A2UI's, not the engine's formats",
+    "packages/fsm-process.view.react/src/view-renderer/": "the A2UI renderer (copied in by statewalker/statewalker-fsm#201, see the view package's README): it implements the A2UI profile's client side, whose frames (`createSurface`, `deleteSurface`) and data paths (`~1`) are A2UI's, not the engine's formats"
   },
-  "jsonParse": {
-    "src/history/run-files.ts": "run.json, snapshot.json and run index entries",
-    "src/history/log.ts": "log chunk lines",
-    "src/core/job-records.ts": "job records (instances/<instance>/jobs/<key>.json)",
-    "src/core/uploads.ts": "its own staging records (uploads/<run>/<id>.json)",
-    "src/definitions/bundle.ts": "bundle files",
-    "src/definitions/validate.ts": "a process folder's sources",
-    "src/definitions/migrations.ts": "a process folder's migration steps (migrations/<from>-<to>.json)",
-    "src/node/lease.ts": "run leases",
-    "src/node/cli.ts": "JSON command-line arguments",
-    "src/explorer/explorer.ts": "JSON a person typed into a form",
-    "src/adapters/wire/channels.ts": "wire messages",
-    "src/adapters/wire/file-transfers.ts": "file transfer frame headers",
-    "src/durable-object/job-runner.ts": "job tasks and deliveries between a run object and its runner",
-    "src/node/cli-agent/mcp.ts": "MCP messages of the tools server",
-    "src/node/cli-agent/presets.ts": "the output lines of a CLI agent",
-    "src/core/library-layout.ts": "the process library index and a bundle's manifest",
-    "src/debug/debug-store.ts": "a run's stored Run control and Debug sessions",
-    "src/core/exit-records.ts": "a cleanup's params, copied as JSON",
-    "src/history/snapshot-blobs.ts": "the blobs of snapshots' large inline data (instances/<instance>/blobs/<sha256>.json)",
-    "src/view-objects/wire/port.ts": "the A2UI frames a port carries as text (sendFrame encodes them)"
+  "jsonExempt": {
+    "src/node/cli.ts": "JSON command-line arguments, and history entries printed for a person",
+    "src/explorer/explorer.ts": "JSON a person typed into a form"
   }
 }
