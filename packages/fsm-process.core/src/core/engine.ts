@@ -1,5 +1,6 @@
 // The engine: runs processes through the gate on the four required ports. A run is a root
 // instance and the child instances spawned from it, all committing through the run's one gate.
+
 import { checkSchema, continuationId, continuesOn, type DataKey } from "../definitions/index.ts";
 import type { AgentBinding, AgentStates } from "./agent-states.ts";
 import { EventBus } from "./bus.ts";
@@ -28,7 +29,6 @@ import {
   ROOT_INSTANCE,
   runFilePath,
   runFolder,
-  runIndexPath,
   sharedPath as sharedFilePath,
   sharedFolder,
 } from "./layout.ts";
@@ -41,6 +41,7 @@ import {
   missingPorts,
   type Ports,
 } from "./ports.ts";
+import { isIndexed } from "./run-index.ts";
 import { SPAWN_JOB, type SpawnInput, spawnExecutor } from "./spawn-jobs.ts";
 import type { Timer } from "./timers.ts";
 import { childKey, sharedKey } from "./triggers.ts";
@@ -1835,7 +1836,7 @@ export function createEngine(options: EngineOptions): Engine {
     if (
       live.has(run) ||
       (await runStore.files.exists(runFolder(run))) ||
-      (await runStore.files.exists(runIndexPath(run)))
+      (start.runId !== undefined && (await isIndexed(runStore.files, run, { relist: "throttled" })))
     ) {
       throw new RunIdError(run, "is taken by an existing run");
     }

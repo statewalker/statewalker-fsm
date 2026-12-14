@@ -2,8 +2,9 @@
 // `continue` starts a new linked run on the same pinned closure, from its final variables, root
 // data and shared data; `continuedFrom`/`continuedAs` link the runs both ways.
 
-import { runFolder, runIndexPath } from "../core/index.ts";
+import { runFolder } from "../core/index.ts";
 import { buildLibrary } from "../definitions/index.ts";
+import { removeIndexEntry } from "../history/index.ts";
 import { setup, user } from "./engine-scenarios.ts";
 import type { Scenario } from "./index.ts";
 import { check, json } from "./util.ts";
@@ -163,7 +164,7 @@ export const continuationScenarios: Scenario[] = [
       );
       // As if the engine stopped between the end commit of `k` and the start of `k.2`.
       await s.runStore.files.remove(runFolder("k.2"));
-      await s.runStore.files.remove(runIndexPath("k.2"));
+      await removeIndexEntry(s.runStore.files, "k.2");
       const other = s.another();
       const handle = await other.history.continuation("k");
       check(handle?.id === "k.2", `the pending continuation starts: ${handle?.id}`);

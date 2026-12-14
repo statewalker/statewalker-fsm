@@ -609,7 +609,8 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     // Ids name folders: one that could leave its folder never reaches the store.
     if (!isRunId(run)) throw new RangeError(`${JSON.stringify(run)} is not a run id`);
     const handle = engine.handle(run);
-    const entry = await readIndexEntry(files, run);
+    // A live run's entry is written by this host only: a miss is no reason to list the index.
+    const entry = await readIndexEntry(files, run, { relist: handle ? "never" : "throttled" });
     if (entry) return fromIndex(entry, handle);
     if (handle) {
       const root = handle.snapshot().find((s) => s.instance === ROOT_INSTANCE);

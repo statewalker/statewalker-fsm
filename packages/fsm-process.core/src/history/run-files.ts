@@ -4,13 +4,21 @@
 // When they are written, and what the working copies mean, is checkpoint.ts's.
 import {
   blobPath,
+  forgetIndexName,
+  type IndexFile,
+  type IndexLookup,
+  indexEntryName,
+  isIndexed,
+  listRunIndex,
+  noteIndexName,
+  parseIndexName,
   parseRunPath,
   RUN_INDEX,
   RUN_RECORD,
   type RunFiles,
   runFilePath,
-  runIndexPath,
-  runOfIndexFile,
+  runIndexFile,
+  runIndexName,
   snapshotPath,
 } from "../core/index.ts";
 import type { RunIndexEntry, RunRecord, SnapshotRecord } from "./records.ts";
@@ -144,45 +152,132 @@ export async function readSnapshot(
   return stored && resolveSnapshot(stored, (path) => readText(files, runFilePath(run, path)));
 }
 
-/** Writes a run's entry in the run index. */
-export const writeIndexEntry = (files: RunFiles, entry: RunIndexEntry) =>
-  files.write(runIndexPath(entry.run), [encodeRecordFile(entry)]);
+export { type IndexFile, type IndexLookup, RELIST_MS, RUN_FILES_ROOT } from "../core/index.ts";
+
+// ---------------------------------------------------------------------------------------------
+// The run index (statewalker-fsm#231). An entry is named `<startedAt>-<run>.json` (layout.ts), so
+// one list gives the runs in start order, and the newest page costs one list plus a read per
+// entry. Finding a run's entry by its id needs its name: each store keeps a map run → name, built
+// by the first list of the index, kept by this module's own writes and removals, and listed again
+// on a miss (a run another host added), at most once per `RELIST_MS` unless asked otherwise. A
+// run's start time never changes and entries are not removed in the normal course, so a name once
+// known stays right; a read that finds its file gone drops it. Names from before start times led
+// them (`<run>.json`) are renamed by the list that finds them (`migrateIndexName`).
+// ---------------------------------------------------------------------------------------------
 
 /**
- * A run's entry in the run index; undefined when absent. A torn read (another writer rewriting it)
- * is tried again.
+ * Renames a legacy entry (`<run>.json`) to its time-sortable name. Idempotent and safe to run on
+ * several hosts at once, or again after a crash: the new file is written only when absent (a
+ * newer write of it wins), then the old one is removed. The new name; undefined when the old file
+ * is gone (another host renamed it) or unreadable (left as it is).
  */
-export const readIndexEntry = (files: RunFiles, run: string): Promise<RunIndexEntry | undefined> =>
-  readRecordFile(files, runIndexPath(run), decodeIndexEntry, 20);
-
-/**
- * The entries of the run index as its folder lists them: each run, and its file's version when the
- * store's list gives one (`<size>:<last modified>`), which changes when the entry is rewritten.
- */
-export async function listIndexFiles(
+export async function migrateIndexName(
   files: RunFiles,
-): Promise<Array<{ run: string; version?: string }>> {
-  const out: Array<{ run: string; version?: string }> = [];
-  if (!(await files.exists(RUN_INDEX))) return out;
-  for await (const file of files.list(RUN_INDEX) as AsyncIterable<{
-    kind: string;
-    name: string;
-    size?: number;
-    lastModified?: number;
-  }>) {
-    const run = file.kind === "file" ? runOfIndexFile(file.name) : undefined;
-    if (run === undefined) continue;
-    const known = file.size !== undefined || file.lastModified !== undefined;
-    out.push(known ? { run, version: `${file.size}:${file.lastModified}` } : { run });
+  legacyName: string,
+): Promise<string | undefined> {
+  const oldPath = runIndexFile(legacyName);
+  const entry = await readRecordFile(files, oldPath, decodeIndexEntry, 3).catch(() => undefined);
+  if (!entry || typeof entry.startedAt !== "number" || !entry.run) return undefined;
+  const name = runIndexName(entry.run, entry.startedAt);
+  const path = runIndexFile(name);
+  if (!(await files.exists(path))) await files.write(path, [encodeRecordFile(entry)]);
+  await files.remove(oldPath);
+  return name;
+}
+
+const migrator = (files: RunFiles) => (legacyName: string) => migrateIndexName(files, legacyName);
+
+/** Writes a run's entry in the run index (its name from its id and start time). */
+export async function writeIndexEntry(files: RunFiles, entry: RunIndexEntry): Promise<void> {
+  const name = runIndexName(entry.run, entry.startedAt);
+  await files.write(runIndexFile(name), [encodeRecordFile(entry)]);
+  const before = noteIndexName(files, entry.run, name);
+  // A start time that changed, or a legacy name: the entry has one file only.
+  if (before !== undefined && before !== name) await files.remove(runIndexFile(before));
+}
+
+/** Removes a run's entry from the run index; whether there was one. */
+export async function removeIndexEntry(files: RunFiles, run: string): Promise<boolean> {
+  const name = await indexEntryName(files, run, { relist: "always" }, migrator(files));
+  if (name === undefined) return false;
+  forgetIndexName(files, run);
+  return files.remove(runIndexFile(name));
+}
+
+/**
+ * A run's entry in the run index; undefined when absent (see `IndexLookup` for a miss). A torn
+ * read (another writer rewriting it) is tried again.
+ */
+export async function readIndexEntry(
+  files: RunFiles,
+  run: string,
+  lookup: IndexLookup = {},
+): Promise<RunIndexEntry | undefined> {
+  const name = await indexEntryName(files, run, lookup, migrator(files));
+  if (name === undefined) return undefined;
+  const entry = await readRecordFile(files, runIndexFile(name), decodeIndexEntry, 20);
+  // An entry is its run's only when its content says so (a legacy id shaped like a new name).
+  if (entry) return entry.run === run ? entry : undefined;
+  // Its file is gone (removed elsewhere): forget the name, and look once more.
+  forgetIndexName(files, run, name);
+  const again = await indexEntryName(
+    files,
+    run,
+    { relist: lookup.relist ?? "throttled" },
+    migrator(files),
+  );
+  if (again === undefined || again === name) return undefined;
+  const found = await readRecordFile(files, runIndexFile(again), decodeIndexEntry, 20);
+  return found?.run === run ? found : undefined;
+}
+
+/** Whether the run index has an entry for the run (listed again on a miss: an id about to be taken). */
+export const hasIndexEntry = isIndexed;
+
+/**
+ * The entries of the run index as its folder lists them, oldest start first: each run, its file's
+ * name, its start time, and its file's version when the store's list gives one
+ * (`<size>:<last modified>`), which changes when the entry is rewritten. Renames legacy names.
+ */
+export const listIndexFiles = (
+  files: RunFiles,
+  options: { versions?: boolean } = {},
+): Promise<IndexFile[]> => listRunIndex(files, migrator(files), options);
+
+/** An index entry read by its file name; undefined when absent. */
+export const readIndexFile = (files: RunFiles, name: string) =>
+  readRecordFile(files, runIndexFile(name), decodeIndexEntry, 20);
+
+/**
+ * A page of the newest runs: one list of the index, then a read of each entry on the page only.
+ * `before` is the `next` of the page before (an entry's name); `total` counts every entry.
+ */
+export async function newestIndexEntries(
+  files: RunFiles,
+  limit: number,
+  before?: string,
+): Promise<{ entries: RunIndexEntry[]; total: number; next?: string }> {
+  const all = await listIndexFiles(files, { versions: false });
+  let end = all.length;
+  if (before !== undefined) {
+    end = 0;
+    while (end < all.length && all[end].name < before) end++;
   }
-  return out;
+  const page = all.slice(Math.max(0, end - limit), end).reverse();
+  const entries: RunIndexEntry[] = [];
+  for (const f of page) {
+    const entry = await readIndexFile(files, f.name);
+    if (entry) entries.push(entry);
+  }
+  const start = end - page.length;
+  return { entries, total: all.length, ...(start > 0 ? { next: page.at(-1)?.name } : {}) };
 }
 
 /** What a store path is to the run index: one run's entry, the index itself (or above it), or neither. */
 export function indexPathOf(path: string): { run: string } | "index" | undefined {
   const prefix = `${RUN_INDEX}/`;
   if (path.startsWith(prefix)) {
-    const run = runOfIndexFile(path.slice(prefix.length));
+    const run = parseIndexName(path.slice(prefix.length))?.run;
     return run === undefined ? undefined : { run };
   }
   const folder = path.replace(/\/$/, "");
@@ -191,13 +286,7 @@ export function indexPathOf(path: string): { run: string } | "index" | undefined
     : undefined;
 }
 
-/** The runs of the run index, by id (their entries' file names). */
+/** The runs of the run index, by id. */
 export async function listIndexedRuns(files: RunFiles): Promise<string[]> {
-  const runs: string[] = [];
-  if (!(await files.exists(RUN_INDEX))) return runs;
-  for await (const file of files.list(RUN_INDEX)) {
-    const run = file.kind === "file" ? runOfIndexFile(file.name) : undefined;
-    if (run !== undefined) runs.push(run);
-  }
-  return runs.sort();
+  return (await listIndexFiles(files)).map((f) => f.run).sort();
 }

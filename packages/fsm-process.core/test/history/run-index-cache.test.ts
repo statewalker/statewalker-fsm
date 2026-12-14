@@ -51,7 +51,7 @@ describe("the run index cache", () => {
       "c:running",
     ]);
     expect(counts.index).toBe(2);
-    await cache.files.remove(runIndexPath("a"));
+    await cache.files.remove(runIndexPath("a", 1));
     expect((await cache.entries()).map((e) => e.run)).toEqual(["b", "c"]);
   });
 
@@ -73,7 +73,7 @@ describe("the run index cache", () => {
     counts.index = 0;
     expect(await cache.entries()).toHaveLength(2);
     expect(counts.index).toBe(0);
-    await files.remove(runIndexPath("b"));
+    await files.remove(runIndexPath("b", 1));
     expect((await cache.entries()).map((e) => e.run)).toEqual(["a"]);
   });
 

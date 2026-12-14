@@ -10,7 +10,7 @@ import { requestAddressOf } from "../../src/hitl/surface-model.ts";
 
 describe("the run index's files", () => {
   it("a file of the run index, by its name, is the path its run's entry has", () => {
-    expect(runIndexFile("r1.json")).toBe(runIndexPath("r1"));
+    expect(runIndexFile("0000000000000005-r1.json")).toBe(runIndexPath("r1", 5));
     expect(runIndexFile("r1.json").startsWith(`${RUN_INDEX}/`)).toBe(true);
     expect(runOfIndexFile("r1.json")).toBe("r1");
   });

@@ -9,7 +9,7 @@ import {
   writeFileSync,
   writeSync,
 } from "node:fs";
-import { mkdir, open, rename, rm } from "node:fs/promises";
+import { mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import type { RunStore } from "../core/index.ts";
@@ -148,6 +148,25 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
     if (appending.size > MAX_OPEN) void close(appending.keys().next().value as string);
     return fd;
   };
+  async function* listNames(path: string) {
+    const folder = path.replace(/\/$/, "");
+    let entries: import("node:fs").Dirent[];
+    try {
+      entries = await readdir(onDisk(path), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    const names = entries
+      .filter((e) => !e.name.startsWith(".webrun-tmp-") && (e.isFile() || e.isDirectory()))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const e of names) {
+      yield {
+        name: e.name,
+        path: `${folder}/${e.name}`,
+        kind: e.isFile() ? ("file" as const) : ("directory" as const),
+      };
+    }
+  }
   // The Node FilesApi with that write; what changes a path closes its appending handles first.
   const touching = new Set(["remove", "move", "copy"]);
   const files = new Proxy(base, {
@@ -161,6 +180,13 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
           }
           return write(path, content);
         };
+      }
+      if (property === "list") {
+        // Names only when asked (statewalker-fsm#231): no stat per file, a tenth of the time.
+        return (path: string, options?: { recursive?: boolean; stats?: boolean }) =>
+          options?.stats === false && !options.recursive
+            ? listNames(path)
+            : target.list(path, options);
       }
       const value = Reflect.get(target, property, target);
       if (typeof value !== "function") return value;

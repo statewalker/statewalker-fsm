@@ -22,7 +22,7 @@ import {
   writeBundle,
 } from "../core/index.ts";
 import type { ProcessBundle } from "../definitions/index.ts";
-import { listIndexedRuns, type RunIndexEntry, readIndexEntry } from "../history/index.ts";
+import { listIndexFiles, type RunIndexEntry, readIndexFile } from "../history/index.ts";
 import { type SqlRunStore, sqlRunStore } from "./sql-store.ts";
 import type { DurableObjectStateLike } from "./types.ts";
 
@@ -166,8 +166,8 @@ export class RunDirectory {
   /** The run index entries, with `status` when given. */
   async runs(query: { status?: string } = {}): Promise<RunIndexEntry[]> {
     const out: RunIndexEntry[] = [];
-    for (const run of await listIndexedRuns(this.store.files)) {
-      const entry = await readIndexEntry(this.store.files, run);
+    for (const { name } of await listIndexFiles(this.store.files)) {
+      const entry = await readIndexFile(this.store.files, name);
       if (!entry || (query.status && entry.status !== query.status)) continue;
       out.push(entry);
     }

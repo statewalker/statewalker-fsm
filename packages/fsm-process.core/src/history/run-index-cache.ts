@@ -8,7 +8,13 @@
 // or time) or removed. The index's files are read and listed through run-files.ts only.
 import type { RunFiles } from "../core/index.ts";
 import type { RunIndexEntry } from "./records.ts";
-import { indexPathOf, listIndexFiles, readIndexEntry } from "./run-files.ts";
+import {
+  indexPathOf,
+  listIndexFiles,
+  RUN_FILES_ROOT,
+  readIndexEntry,
+  readIndexFile,
+} from "./run-files.ts";
 
 export type RunIndexCacheOptions = {
   /**
@@ -34,6 +40,8 @@ export function runIndexCache(files: RunFiles, options: RunIndexCacheOptions = {
   const versions = new Map<string, string | undefined>();
   /** Runs whose entries this history rewrote or removed since they were read. */
   const stale = new Set<string>();
+  /** The entry names the last list gave, for the runs still to read. */
+  const names = new Map<string, string>();
   /** Everything is read again: the index folder itself was removed. */
   let reset = false;
   /** Asks run one at a time: each finds the cache as the last one left it. */
@@ -67,6 +75,8 @@ export function runIndexCache(files: RunFiles, options: RunIndexCacheOptions = {
     get(target, key) {
       if (key === "write") return write;
       if (key === "remove") return remove;
+      // run-files.ts keeps its run → entry name map per underlying store.
+      if (key === RUN_FILES_ROOT) return Reflect.get(target, key, target) ?? target;
       const value = Reflect.get(target, key, target);
       return typeof value === "function" ? value.bind(target) : value;
     },
@@ -84,7 +94,10 @@ export function runIndexCache(files: RunFiles, options: RunIndexCacheOptions = {
     }
     if (first || revalidate) {
       const listed = new Map<string, string | undefined>();
-      for (const { run, version } of await listIndexFiles(files)) listed.set(run, version);
+      for (const { run, name, version } of await listIndexFiles(files)) {
+        listed.set(run, version);
+        names.set(run, name);
+      }
       for (const run of [...entries.keys()]) {
         if (!listed.has(run)) {
           entries.delete(run);
@@ -102,7 +115,12 @@ export function runIndexCache(files: RunFiles, options: RunIndexCacheOptions = {
     const runs = [...stale];
     stale.clear();
     for (const run of runs) {
-      const entry = await readIndexEntry(files, run);
+      // By the name the list gave; else (an own write, no list) by the module's map.
+      const name = names.get(run);
+      names.delete(run);
+      const entry = name
+        ? ((await readIndexFile(files, name)) ?? (await readIndexEntry(files, run)))
+        : await readIndexEntry(files, run, { relist: "never" });
       if (entry) entries.set(run, entry);
       else entries.delete(run);
     }

@@ -1474,7 +1474,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     const record = await readRunRecord(runStore.files, run);
     const next = record?.continuedAs;
     if (!record || !next || engine.handle(next)) return undefined;
-    const started = await readIndexEntry(runStore.files, next);
+    const started = await readIndexEntry(runStore.files, next, { relist: "always" });
     if (started) {
       if (started.continuedFrom !== run) {
         throw new Error(`run ${next} exists but does not continue ${run}`);

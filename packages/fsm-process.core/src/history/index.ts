@@ -17,4 +17,13 @@ export { HistoryLog, type LogOptions, type LogWriter, type ReadOptions } from ".
 export type { HistoryPage, LastPageQuery, PageQuery } from "./pages.ts";
 export * from "./records.ts";
 export type * from "./repository.ts";
-export { listIndexedRuns, readIndexEntry, readRunRecord } from "./run-files.ts";
+export {
+  hasIndexEntry,
+  listIndexedRuns,
+  listIndexFiles,
+  newestIndexEntries,
+  readIndexEntry,
+  readIndexFile,
+  readRunRecord,
+  removeIndexEntry,
+} from "./run-files.ts";

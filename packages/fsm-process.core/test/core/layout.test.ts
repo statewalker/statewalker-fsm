@@ -35,7 +35,7 @@ describe("run repository layout", () => {
       "instances/root/inputs/q1/x.png",
     );
     expect(sharedPath("s.json")).toBe("shared/s.json");
-    expect(runIndexPath("r1")).toBe("/index/runs/r1.json");
+    expect(runIndexPath("r1", 1765700000000)).toBe("/index/runs/0001765700000000-r1.json");
   });
 
   it("reads back chunk stamps and run index file names", () => {

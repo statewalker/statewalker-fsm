@@ -76,7 +76,11 @@ export type RunFiles = {
   write(path: string, content: Iterable<Uint8Array> | AsyncIterable<Uint8Array>): Promise<void>;
   list(
     path: string,
-    options?: { recursive?: boolean },
+    /**
+     * `stats: false`: names and kinds are enough (a store that stats each file to give its size
+     * and time may skip it: statewalker-fsm#231).
+     */
+    options?: { recursive?: boolean; stats?: boolean },
   ): AsyncIterable<{ name: string; path: string; kind: "file" | "directory" }>;
   exists(path: string): Promise<boolean>;
   remove(path: string): Promise<boolean>;

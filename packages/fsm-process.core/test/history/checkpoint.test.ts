@@ -288,7 +288,6 @@ describe("what follows the checkpoint", () => {
     const memory = filesRunStore(new MemFilesApi());
     const { store, writes } = counted(memory);
     const { engine, hash, history } = await setup({ runStore: store });
-    const index = "/index/runs/r1.json";
     const run = await engine.start({
       process: hash,
       actor: user,
@@ -298,7 +297,8 @@ describe("what follows the checkpoint", () => {
     await until(() => (engine.data("r1")?.list() ?? []).some((i) => i.record.type === "request"));
     await tick();
     // 20 leaf entries: the start's commit, then the run starts waiting.
-    expect(writes.get(index)).toBe(2);
+    const index = [...writes.keys()].find((p) => /^\/index\/runs\/\d{16}-r1\.json$/.test(p));
+    expect(index && writes.get(index)).toBe(2);
     const [entry] = await history.runs();
     const record = await history.record("r1");
     expect(entry.stamp).toBe(record?.stamp);
@@ -307,7 +307,7 @@ describe("what follows the checkpoint", () => {
     await run.finished;
     const [ended] = await history.runs();
     expect(ended).toMatchObject({ status: "completed" });
-    expect(writes.get(index)).toBeLessThanOrEqual(4);
+    expect(writes.get(index as string)).toBeLessThanOrEqual(4);
   });
 
   it("openFile without ?at=: a file checkpointed but not committed opens", async () => {

@@ -170,6 +170,7 @@ export {
   outputsBaseline,
 } from "./outputs.ts";
 export * from "./ports.ts";
+export * from "./run-index.ts";
 export * from "./run-uri.ts";
 export { Sha256 } from "./sha256.ts";
 export {

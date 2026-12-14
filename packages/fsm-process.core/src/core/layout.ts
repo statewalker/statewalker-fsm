@@ -161,15 +161,41 @@ export const archivePath = (run: string) => `${RUNS_ROOT}/${run}.bundle`;
 /** The folder of the run index. */
 export const RUN_INDEX = "/index/runs";
 
-/** A run's entry in the run index. */
-export const runIndexPath = (run: string) => `${RUN_INDEX}/${run}.json`;
+/** Digits of the start time that leads an index entry's name: every safe integer fits. */
+const STARTED_DIGITS = 16;
 
-/** A file of the run index, by its name (`<run>.json`), as a store mount reads and writes it. */
+/**
+ * A run's entry name in the run index: its start time, zero-padded so names sort by start time,
+ * then its id (`0001765700000000-<run>.json`). Read and written only through history/run-files.ts.
+ */
+export const runIndexName = (run: string, startedAt: number) =>
+  `${String(Math.max(0, Math.trunc(startedAt))).padStart(STARTED_DIGITS, "0")}-${run}.json`;
+
+/** A run's entry in the run index, by its id and start time. */
+export const runIndexPath = (run: string, startedAt: number) =>
+  `${RUN_INDEX}/${runIndexName(run, startedAt)}`;
+
+/** A file of the run index, by its name, as a store mount reads and writes it. */
 export const runIndexFile = (fileName: string) => `${RUN_INDEX}/${fileName}`;
 
+const INDEX_NAME = new RegExp(`^(\\d{${STARTED_DIGITS}})-(.+)\\.json$`);
+
+/**
+ * What a run index file's name holds: the run and its start time, or (`legacy`) the run alone, as
+ * names were before start times led them (`<run>.json`); undefined when it is not an entry.
+ */
+export const parseIndexName = (
+  name: string,
+): { run: string; startedAt: number } | { run: string; legacy: true } | undefined => {
+  const m = INDEX_NAME.exec(name);
+  if (m && isRunId(m[2])) return { run: m[2], startedAt: Number(m[1]) };
+  if (!name.endsWith(".json")) return undefined;
+  const run = name.slice(0, -".json".length);
+  return isRunId(run) ? { run, legacy: true } : undefined;
+};
+
 /** The run of a run index file, from its name; undefined when it is not an entry. */
-export const runOfIndexFile = (name: string): string | undefined =>
-  name.endsWith(".json") ? name.slice(0, -".json".length) : undefined;
+export const runOfIndexFile = (name: string): string | undefined => parseIndexName(name)?.run;
 
 /** What a path relative to a run folder is. */
 export type RunPath =
