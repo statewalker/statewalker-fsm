@@ -205,4 +205,57 @@ describe("opfsRunStore with another store over its root", () => {
       await a.close();
     }
   });
+
+  it("appends after the other removed the file, or its folder (merge gate #225)", async () => {
+    const { a, b } = await twoStores("append removed");
+    try {
+      await a.append?.("/r/log.jsonl", encode("1\n"));
+      await a.close();
+      expect(await b.files.remove("/r/log.jsonl")).toBe(true);
+      await a.append?.("/r/log.jsonl", encode("2\n"));
+      expect(await readText(a, "/r/log.jsonl")).toBe("2\n");
+      await a.close();
+      expect(await b.files.remove("/r")).toBe(true);
+      await a.append?.("/r/log.jsonl", encode("3\n"));
+      expect(await readText(a, "/r/log.jsonl")).toBe("3\n");
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  });
+
+  it("lists nothing in a folder the other removed (merge gate #225)", async () => {
+    const { a, b } = await twoStores("list removed");
+    try {
+      await a.files.write("/r/x/f.json", [encode("1")]);
+      const names = async () => {
+        const out: string[] = [];
+        for await (const info of a.files.list("/r/x")) out.push(info.name);
+        return out;
+      };
+      expect(await names()).toEqual(["f.json"]);
+      expect(await b.files.remove("/r")).toBe(true);
+      expect(await names()).toEqual([]);
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  });
+});
+
+describe("opfsRunStore writes", () => {
+  it("a write whose content fails part-way fails, and keeps the file's old content (merge gate #225)", async () => {
+    const store = await opfsRunStore({ root: await freshDir("page/write fails") });
+    try {
+      await store.files.write("/f.txt", [encode("OLD")]);
+      async function* content() {
+        yield encode("AAA");
+        throw new DOMException("gone", "NotFoundError");
+      }
+      await expect(store.files.write("/f.txt", content())).rejects.toThrow("gone");
+      expect(await readText(store, "/f.txt")).toBe("OLD");
+    } finally {
+      await store.close();
+    }
+  });
 });

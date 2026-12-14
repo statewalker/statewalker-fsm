@@ -92,10 +92,17 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
   /** Where a file holding `size` bytes ends its last whole line (0 when it holds none). */
   const lineEnd = (bytes: Uint8Array) => bytes.lastIndexOf(NEWLINE) + 1;
 
-  async function appendSync(path: string, file: FileHandle | undefined, bytes: Uint8Array) {
+  async function appendSync(path: string, bytes: Uint8Array) {
     let entry = open.get(path);
     if (!entry) {
-      const handle = (await file?.createSyncAccessHandle?.()) as SyncHandle;
+      // Opened again from a fresh lookup when another context removed the file or its folder.
+      const handle = await handles.retryRemoved(
+        path,
+        async () =>
+          (await (
+            (await handles.file(path, true)) as FileHandle
+          ).createSyncAccessHandle?.()) as SyncHandle,
+      );
       const size = handle.getSize();
       if (size > 0) {
         const tail = new Uint8Array(Math.min(size, 64 * 1024));
@@ -122,10 +129,14 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     entry.timer = setTimeout(() => void queued(path, async () => closeHandle(path)), idleClose);
   }
 
-  async function appendWritable(file: FileHandle, bytes: Uint8Array) {
-    const current = new Uint8Array(await (await file.getFile()).arrayBuffer());
+  async function appendWritable(path: string, bytes: Uint8Array) {
+    // Opened again from a fresh lookup when another context removed the file or its folder.
+    const { current, writable } = await handles.retryRemoved(path, async () => {
+      const file = (await handles.file(path, true)) as FileHandle;
+      const current = new Uint8Array(await (await file.getFile()).arrayBuffer());
+      return { current, writable: await file.createWritable({ keepExistingData: true }) };
+    });
     const keep = current.length && current[current.length - 1] !== NEWLINE ? lineEnd(current) : -1;
-    const writable = await file.createWritable({ keepExistingData: true });
     try {
       if (keep >= 0) await writable.truncate(keep);
       await writable.seek(keep >= 0 ? keep : current.length);
@@ -135,8 +146,11 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     }
   }
 
+  // Sync access handles: in a Worker, where the file handles have them.
   const syncAvailable =
-    typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope !== "undefined";
+    typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope !== "undefined" &&
+    typeof FileSystemFileHandle !== "undefined" &&
+    "createSyncAccessHandle" in FileSystemFileHandle.prototype;
 
   async function readWhole(path: string): Promise<Uint8Array | undefined> {
     for (let attempt = 1; ; attempt++) {
@@ -161,18 +175,20 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
    * file this write created (unless someone has written it since).
    */
   async function writeFile(path: string, content: Content, absent = false) {
-    let file = absent ? undefined : await handles.file(path, false);
-    const existed = file !== undefined;
-    file ??= (await handles.file(path, true)) as FileHandle;
-    let writable: FileSystemWritableFileStream | undefined;
+    // Only the opening is tried again after another context removed the path (a stale cached
+    // handle): nothing of `content` is consumed before it succeeds.
+    const { file, existed, writable } = await handles.retryRemoved(path, async () => {
+      const found = absent ? undefined : await handles.file(path, false);
+      const file = found ?? ((await handles.file(path, true)) as FileHandle);
+      return { file, existed: found !== undefined, writable: await file.createWritable() };
+    });
     let closing = false;
     try {
-      writable = await file.createWritable();
       for await (const chunk of content) await writable.write(chunk as Uint8Array<ArrayBuffer>);
       closing = true;
       await writable.close();
     } catch (error) {
-      if (writable && !closing) await writable.abort().catch(() => {});
+      if (!closing) await writable.abort().catch(() => {});
       if (!existed) {
         const size = await file
           .getFile()
@@ -190,6 +206,16 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
 
   /** A directory's direct entries, in handle order; none if it does not exist. */
   async function readChildren(dir: string): Promise<FileInfo[]> {
+    try {
+      return await handles.retryRemoved(dir, () => readChildrenOnce(dir));
+    } catch (error) {
+      // Gone after the cache was dropped and the path looked up again: nothing to list.
+      if ((error as DOMException)?.name === "NotFoundError") return [];
+      throw error;
+    }
+  }
+
+  async function readChildrenOnce(dir: string): Promise<FileInfo[]> {
     const handle = await handles.dir(dir, false);
     if (!handle) return [];
     const infos: FileInfo[] = [];
@@ -313,7 +339,7 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     if (path === "/") return false;
     const create = async () => {
       if (await handles.entry(path)) return false;
-      await handles.retryRemoved(path, () => writeFile(path, content, true));
+      await writeFile(path, content, true);
       return true;
     };
     const locks = globalThis.navigator?.locks;
@@ -350,7 +376,7 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
       if (p === "/") return Promise.reject(new Error(`"${path}" names no file`));
       return queued(p, async () => {
         closeHandle(p);
-        await handles.retryRemoved(p, () => writeFile(p, content));
+        await writeFile(p, content);
       });
     },
     list: (path, listOptions) => listInPathOrder(normalizePath(path), readChildren, listOptions),
@@ -397,10 +423,8 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
       const p = normalizePath(path);
       return queued(p, async () => {
         // An open handle needs no lookup: the file is ours while it is open.
-        if (open.has(p)) return appendSync(p, undefined, bytes);
-        const file = (await handles.retryRemoved(p, () => handles.file(p, true))) as FileHandle;
-        if (syncAvailable && file.createSyncAccessHandle) await appendSync(p, file, bytes);
-        else await appendWritable(file, bytes);
+        if (open.has(p) || syncAvailable) return appendSync(p, bytes);
+        await appendWritable(p, bytes);
       });
     },
     async close() {
