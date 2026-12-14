@@ -189,6 +189,21 @@ describe("the debugger's panels", () => {
     await waitFor(() => expect(panel("data").textContent).toMatch(/Spread/), opts);
   });
 
+  it("say when the watches show a page of the instances in focus (statewalker-fsm#279)", async () => {
+    env = await setup({ sessionInstances: 3 });
+    await env.api.start(me, { process: "Fan", runId: "r1" });
+    const api = env.api;
+    await until(async () => (await api.instances(me, "r1")).length === 6, "the leaves");
+    const c = await env.connect({ run: "r1" });
+    renderAlone([["watches", c]]);
+    const watches = await findPanel("watches");
+    fireEvent.change(await within(watches).findByLabelText("Expression", {}, opts), {
+      target: { value: "instance" },
+    });
+    fireEvent.click(within(watches).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(watches.textContent).toMatch(/first 3 of 6 instances/), opts);
+  });
+
   it("set breakpoints and watches, release held events, and query the console", async () => {
     const e = await pausedSteps();
     const c = await e.connect({ run: "r1" });

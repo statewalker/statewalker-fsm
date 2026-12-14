@@ -89,6 +89,9 @@ describe("the debugger's first open of an ended run with many instances", () => 
       expect(tree).toEqual(JSON.parse(JSON.stringify(runTree(all))));
       const chart = client.model("chart") as { instances: Array<{ instance: string }> };
       expect(chart.instances.map((i) => i.instance)).toEqual(["root"]);
+      // The watches panel is told it shows a page of the instances in focus.
+      const watches = client.model("watches") as { page?: { shown: number; total: number } };
+      expect(watches.page).toEqual({ shown: 3, total: 13 });
     } finally {
       stop();
       client.close();

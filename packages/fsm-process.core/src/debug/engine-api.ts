@@ -861,6 +861,10 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
   const restored = restoredRuns(history, ended);
   const sessions = new DebugSessions(
     sessionReader(engine, restored, {
+      serves: async (run) => {
+        const entry = await readIndexEntry(files, run);
+        return entry !== undefined && entry.status !== "running" && !entry.archived;
+      },
       index: (run) => indexOf(run),
       instances: (run, ids) =>
         ended.memo(run, JSON.stringify(["instances", ids]), async () => ({

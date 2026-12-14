@@ -1,5 +1,6 @@
 ---
 "@statewalker/fsm-process.core": minor
+"@statewalker/fsm-process.view.react": minor
 ---
 
 The debugger's first open of a run with many instances reads a page of snapshots, not every one
@@ -10,4 +11,6 @@ The debugger's first open of a run with many instances reads a page of snapshots
 instances (now the root, the picked one and those with an active path) come from an instance
 index (`instanceIndex`): an ended run's from its ended-instances summary, whose lines now name each
 instance's process, definition and parent. `history.restoreInstances` restores chosen instances at
-the run's end, and `history.endedSummary` reads the summary.
+the run's end, and `history.endedSummary` reads the summary. The watches
+panel's model gains `page: { shown, total }`, and the panel says when its watches cover a page of
+the instances in focus. A run stopped between commits keeps its whole restore for its latest view.

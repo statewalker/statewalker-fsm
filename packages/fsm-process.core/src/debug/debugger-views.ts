@@ -523,7 +523,10 @@ class Connection {
     this.model("data", {
       instance: picked ? { ...instanceOf(picked), variables: picked.variables } : null,
     });
-    this.model("watches", { watches: view.watches });
+    this.model("watches", {
+      watches: view.watches,
+      page: { shown: view.instances.length, total: view.total },
+    });
     this.model("breakpoints", { breakpoints: control?.breakpoints ?? [] });
     this.model("held", { held: control?.held ?? [] });
     this.model("console", { results: [...this.shared.results] });

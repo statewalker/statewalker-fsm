@@ -375,6 +375,11 @@ export class DebugSessions {
  */
 /** How a reader finds the latest state of a run no engine advances, without every snapshot. */
 export type LatestInstances = {
+  /**
+   * Whether the index serves this run's latest view: an ended run, whose last commit holds its
+   * last entry. A run stopped between commits is restored whole (its last entry is in its log).
+   */
+  serves(run: string): Promise<boolean>;
   /** Every instance's process and status (the instance index, #279). */
   index(run: string): Promise<InstanceInfo[]>;
   /** The chosen instances at the run's last entry, and that entry's stamp. */
@@ -398,7 +403,7 @@ export function sessionReader(
         const { chosen, total } = selectInstances(handle.snapshot(), selection);
         return { instances: chosen, total };
       }
-      if (latest) {
+      if (latest && (await latest.serves(run))) {
         const { chosen, total } = selectInstances(await latest.index(run), selection);
         const read = await latest.instances(
           run,

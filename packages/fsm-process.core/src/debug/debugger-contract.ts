@@ -111,7 +111,14 @@ export type DebuggerModels = {
     /** The picked instance (the root without a pick) at the cursor. */
     instance: (DebuggerInstance & { variables: Record<string, unknown> }) | null;
   };
-  watches: { watches: WatchView[] };
+  watches: {
+    watches: WatchView[];
+    /**
+     * The instances the watches are evaluated over (#279): how many the session's view shows (a
+     * page of those in focus) out of how many are in focus.
+     */
+    page: { shown: number; total: number } | null;
+  };
   breakpoints: { breakpoints: BreakpointState[] };
   held: { held: RunControlState["held"] };
   console: { results: ConsoleResult[] };
@@ -132,7 +139,7 @@ export const DEBUGGER_FIELDS = {
   tree: { tree: "object", expanded: "array" },
   chart: { instances: "array", charts: "object" },
   data: { instance: "object" },
-  watches: { watches: "array" },
+  watches: { watches: "array", page: "object" },
   breakpoints: { breakpoints: "array" },
   held: { held: "array" },
   console: { results: "array" },
