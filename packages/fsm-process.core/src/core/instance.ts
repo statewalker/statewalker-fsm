@@ -267,6 +267,8 @@ export type InstanceOptions = {
   ): Promise<void>;
   /** Called (awaited) when a record of the state data is removed (its visit ended). */
   onDataRemoved?(record: StateDataRecord): Promise<void>;
+  /** Called once the state data of a snapshot is put back (a resume), before anything runs. */
+  onDataRestored?(): void;
   /** Called after each evaluation of a leaf's trigger. */
   onEvaluated?(visit: VisitRef): void;
   /** Called when the instance's timers may have changed: the engine arms its alarm again. */
@@ -605,6 +607,7 @@ export class Instance {
     for (const [key, count] of Object.entries(state.visits)) this.counts.set(key, count);
     await this.loadJobs();
     this.data.restore(state.stateData ?? []);
+    this.options.onDataRestored?.();
     for (const record of readRecords(state.triggers)) this.records.set(record.state, record);
     this.cleanups.push(...readCleanups(state.cleanups));
     if (state.cancel) {
