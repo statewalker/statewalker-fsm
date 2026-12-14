@@ -139,12 +139,10 @@ describe("LFS pointers", () => {
           "main",
         );
         expect(add.status, add.stderr).toBe(0);
-        expect(await readFile(join(tree, "instances/root/inputs/r/scan one.pdf"))).toEqual(
-          Buffer.from(content),
-        );
+        // Compared as bytes: a deep toEqual of 1 MiB takes seconds.
+        const smudged = await readFile(join(tree, "instances/root/inputs/r/scan one.pdf"));
+        expect(smudged.equals(Buffer.from(content))).toBe(true);
       },
-      // Several native git and git-lfs processes: 2.3 to 4.9 s on CI runners, near the 5 s default.
-      30_000,
     );
   });
 });

@@ -1,6 +1,7 @@
 // The CLI agent adapter, driven by a fake agent program (scripts/fake-agent.mjs, no model): the port
 // suite, the prompt by stdin or by file, the `cmd:` template, the working directory, the tools
 // over MCP, and the child killed on abort.
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,7 +51,14 @@ const run = (adapter: ReturnType<typeof cliAdapter>, c: AgentCall, signal?: Abor
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
-    return true;
+  } catch {
+    return false;
+  }
+  // A process that exited but is not reaped yet (a zombie, its parent gone) is not running: on
+  // Linux, its state in /proc is Z. Elsewhere, signal 0 is all there is.
+  if (!existsSync("/proc/self/stat")) return true;
+  try {
+    return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1]?.[0] !== "Z";
   } catch {
     return false;
   }

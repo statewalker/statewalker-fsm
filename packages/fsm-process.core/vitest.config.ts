@@ -1,8 +1,9 @@
 import { defineConfig, mergeConfig } from "vitest/config";
+import { testBudget } from "../../vitest.test-budget.ts";
 import { workspaceSources } from "../../vitest.workspace-sources.ts";
 
 export default mergeConfig(
-  workspaceSources,
+  mergeConfig(workspaceSources, testBudget),
   defineConfig({
     test: {
       // test/browser runs in Chromium (vitest.browser.config.ts), test/workerd in workerd

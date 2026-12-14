@@ -1,8 +1,9 @@
 import { defaultExclude, defineConfig, mergeConfig } from "vitest/config";
+import { testBudget } from "../../vitest.test-budget.ts";
 import { workspaceSources } from "../../vitest.workspace-sources.ts";
 
 export default mergeConfig(
-  workspaceSources,
+  mergeConfig(workspaceSources, testBudget),
   defineConfig({
     test: {
       // `exclude` REPLACES vitest's defaults rather than extending them, so spreading
