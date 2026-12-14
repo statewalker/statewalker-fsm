@@ -7,9 +7,13 @@
 //                                   `wrangler.json` and `worker.js`) into `out`, then ends
 //   serve { entry, project, data, port, closeGraceMs }
 //                                   runs a built project over HTTP, WebSocket upgrades included,
-//                                   prints `{"port":N}` once it listens, and closes on SIGTERM
+//                                   prints `{"port":N}` once it listens, and closes on SIGTERM;
+//                                   a `restart` line on its standard input closes the project
+//                                   and loads it again from its data (its connections end, as
+//                                   in a workerd restart), then prints `{"restarted":true}`
 import { createServer } from "node:http";
 import { isAbsolute } from "node:path";
+import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { WebSocketServer } from "ws";
 
@@ -24,13 +28,21 @@ if (command === "build") {
 }
 if (command !== "serve") throw new Error(`cellb-host: unknown command ${command}`);
 
-const project = await loadProject(options.project, {
-  data: options.data,
-  closeGraceMs: options.closeGraceMs,
-});
-if (project.unsupported.length) {
-  process.stderr.write(`cellb: not supported: ${project.unsupported.join(", ")}\n`);
+/** Loads the project from its data: at start, and again on each restart. */
+async function load() {
+  const loaded = await loadProject(options.project, {
+    data: options.data,
+    closeGraceMs: options.closeGraceMs,
+  });
+  if (loaded.unsupported.length) {
+    process.stderr.write(`cellb: not supported: ${loaded.unsupported.join(", ")}\n`);
+  }
+  return loaded;
 }
+/** The running project; while it restarts, requests wait for the new one. */
+let running = load();
+await running;
+const project = { fetch: async (request) => (await running).fetch(request) };
 
 /** The request `req` asks for, as the Worker sees it. */
 function requestOf(req, body) {
@@ -113,10 +125,22 @@ server.on("upgrade", async (req, socket, head) => {
 await new Promise((resolve) => server.listen(options.port, "127.0.0.1", resolve));
 process.stdout.write(`${JSON.stringify({ port: server.address().port })}\n`);
 
+createInterface({ input: process.stdin }).on("line", async (line) => {
+  if (line.trim() !== "restart") return;
+  const previous = running;
+  running = (async () => {
+    for (const client of sockets.clients) client.terminate();
+    await (await previous).close();
+    return load();
+  })();
+  await running;
+  process.stdout.write(`${JSON.stringify({ restarted: true })}\n`);
+});
+
 process.once("SIGTERM", async () => {
   for (const client of sockets.clients) client.terminate();
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
-  await project.close();
+  await (await running).close();
   process.exit(0);
 });
