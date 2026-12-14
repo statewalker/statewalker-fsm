@@ -2,10 +2,12 @@
 // is the one file they live in: the scale scenario, the log and the snapshots read them from here.
 // A change to a number here needs a reason in its commit message.
 //
-// The budgets hold on Node in CI, on the Node run store (`nodeRunStore`, which appends to log
-// chunks in place). The browser and workerd run the scale scenario at a tenth of its size, for
-// correctness only, on stores without `append` (they rewrite a chunk per entry: statewalker-root
-// #652's note on #664); no budget is measured there.
+// The budgets hold on Node, on the Node run store (`nodeRunStore`, which appends to log chunks in
+// place), checked by the explicit command `pnpm test:scale`, never in a pull request's CI
+// (statewalker-root#771; the CI gate is below, "The CI scale gate"). Every CI host (Node, the
+// browser, workerd) runs the scale scenario at `CI_SCALE`, for correctness; the browser and
+// workerd stores have no `append` (they rewrite a chunk per entry: statewalker-root#652's note on
+// #664); no time is measured there.
 //
 // What the gate checks (statewalker-fsm#195): what does not depend on the runner's latency. The
 // work counts are the same on every runner; CPU time depends on the runner's CPU only (26-47 s
@@ -117,6 +119,59 @@ export const SCALE_WORK_BUDGETS: ScaleWorkBudgets = withHeadroom(MEASURED_WORK);
 
 /** The most work its answers phase may do: what it did, with headroom. */
 export const SCALE_ANSWERS_WORK_BUDGETS: ScaleWorkBudgets = withHeadroom(MEASURED_ANSWERS_WORK);
+
+// ---------------------------------------------------------------------------------------------
+// The CI scale gate (statewalker-root#771; the human's rule, 2026-12-14): big numbers run only
+// through the explicit commands (`pnpm test:scale`, `pnpm scale:sweep`), never in a pull
+// request's CI. There each test has about `CI_TEST_WALL_MS` of wall clock: the CI variants'
+// sizes are chosen to fit it (about half of it locally), and they check work counts and
+// correctness, not times.
+
+/** The wall-clock budget of one test in a pull request's CI. A sizing rule: reported, not gated. */
+export const CI_TEST_WALL_MS = 2_000;
+
+/**
+ * The fraction of the scale scenario's size every CI host runs it at (Node, Chromium, workerd):
+ * 10 children, 1,000 entries; 0.3-0.5 s alone locally, up to 1 s beside the other test files.
+ */
+export const CI_SCALE = 0.01;
+
+/** The work of the scale scenario at `CI_SCALE` on the Node run store, measured as `MEASURED_WORK`. */
+const MEASURED_CI_WORK = {
+  writes: 1_212,
+  appends: 1_108,
+  reads: 397,
+  lists: 118,
+  exists: 416,
+  removes: 4,
+  bytesWritten: 118_749,
+  bytesAppended: 135_201,
+  bytesRead: 1_773_522,
+  handlerCalls: 65,
+  triggerEvaluations: 89,
+} as const satisfies ScaleWorkBudgets;
+
+/** The work of its answers phase at `CI_SCALE`. */
+const MEASURED_CI_ANSWERS_WORK = {
+  writes: 13,
+  appends: 7,
+  reads: 0,
+  lists: 0,
+  exists: 2,
+  removes: 0,
+  bytesWritten: 6_403,
+  bytesAppended: 1_439,
+  bytesRead: 0,
+  handlerCalls: 2,
+  triggerEvaluations: 6,
+} as const satisfies ScaleWorkBudgets;
+
+/** The most work the scale scenario may do at `CI_SCALE`. */
+export const CI_SCALE_WORK_BUDGETS: ScaleWorkBudgets = withHeadroom(MEASURED_CI_WORK);
+
+/** The most work its answers phase may do at `CI_SCALE`. */
+export const CI_SCALE_ANSWERS_WORK_BUDGETS: ScaleWorkBudgets =
+  withHeadroom(MEASURED_CI_ANSWERS_WORK);
 
 // ---------------------------------------------------------------------------------------------
 // Step budgets (statewalker-fsm#115): what one call of process code (a handler, a trigger's
