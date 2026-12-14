@@ -901,6 +901,14 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     return ends;
   };
 
+  /** The stamp of a run commit: the last entry it covers, from its message. */
+  async function commitStampOf(repo: RunRepositoryReader, commit: string): Promise<string> {
+    for await (const c of repo.log(commit)) return commitStamp(c.message);
+    return "";
+  }
+
+  const maxStamp = (a: string, b: string) => (a > b ? a : b);
+
   /**
    * The run at its last entry from its working checkpoint (checkpoint.ts): each instance's working
    * snapshot (else its head commit's, else its `start` entry) with the log after it folded in.
@@ -915,6 +923,10 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     const saved = await readCheckpoint(runStore.files, run, all);
     if (!saved) return undefined;
     const record = saved.record;
+    // The record's shared versions hold every shared write up to its stamp and up to the head
+    // commit's (a commit writes run.json whenever they changed): the log is read back from there.
+    // run.json is written only when it changes beyond its stamp (#265), so its stamp may lag.
+    const sharedFrom = maxStamp(record.stamp, await commitStampOf(repo, head));
     const instances: SnapshotRecord[] = [];
     const writes: WriteEntry[] = [];
     const overlay = new Map<string, string | null>();
@@ -931,15 +943,15 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           );
         }
       }
-      // Shared writes count from the run record's stamp, which may be older than the snapshot's.
+      // Shared writes count from `sharedFrom`, which may be older than the snapshot's stamp.
       let since = snapshot?.stamp;
-      if (since !== undefined && since > record.stamp) since = record.stamp;
+      if (since !== undefined && since > sharedFrom) since = sharedFrom;
       let lastType: string | undefined;
       let lastStamp: string | undefined;
       for await (const entry of log.entries(run, instance, since)) {
         lastType = entry.type;
         lastStamp = entry.stamp;
-        if (entry.type === "write" && entry.shared && entry.stamp > record.stamp) {
+        if (entry.type === "write" && entry.shared && entry.stamp > sharedFrom) {
           writes.push(entry);
         }
         if (snapshot && entry.stamp <= snapshot.stamp) continue;
@@ -1438,8 +1450,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     // the next run commit takes it, as the history that wrote it would have.
     recording.commitId = state.commit;
     const repo = await readRepo(run);
-    const headBytes = await repo?.read(state.commit, RUN_RECORD);
-    const headStamp = headBytes ? decodeRunRecord(headBytes).stamp : "";
+    // The head commit's stamp is its message's (its run.json's may be older, #265).
+    const headStamp = repo ? await commitStampOf(repo, state.commit) : "";
     if (state.stamp > headStamp) {
       const instances = state.instances.map((s) => s.instance);
       const { paths, changed } = await uncommitted(runStore, log, run, headStamp, instances);

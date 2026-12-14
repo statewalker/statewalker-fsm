@@ -83,13 +83,31 @@ function counted(store: RunStore) {
   return { store: { ...store, files: wrapped } as RunStore, writes };
 }
 
+/** A run store that counts the bytes read. */
+function readCounted(store: RunStore) {
+  const read = { bytes: 0 };
+  const files = store.files;
+  const wrapped = Object.assign(Object.create(files), {
+    read: (path: string, options?: { start?: number; length?: number }) =>
+      (async function* () {
+        for await (const bytes of files.read(path, options)) {
+          read.bytes += bytes.length;
+          yield bytes;
+        }
+      })(),
+  }) as typeof files;
+  return { store: { ...store, files: wrapped } as RunStore, read };
+}
+
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 async function until(cond: () => boolean) {
   for (let i = 0; i < 2000 && !cond(); i++) await tick();
   if (!cond()) throw new Error("timed out");
 }
 
-async function setup(options: { logTimeout?: number; runStore?: RunStore } = {}) {
+async function setup(
+  options: { logTimeout?: number; commitEntries?: number; runStore?: RunStore } = {},
+) {
   const runStore = options.runStore ?? filesRunStore(new MemFilesApi());
   let history: History | undefined;
   const env = await engineFor(askLibrary(), {
@@ -330,5 +348,32 @@ describe("what follows the checkpoint", () => {
     expect(record).toMatchObject({ run: "r1", hash, pinned: [hash], status: "running" });
     expect(record?.stamp).toBe(commits[0]);
     expect((await history.restore("r1")).stamp).toBe(await lastStep(history));
+  });
+
+  it("restore and resume read the tail after the head commit, not the whole run (#265)", async () => {
+    // run.json lags behind (written only when it changes beyond its stamp): the head commit
+    // bounds what a restore reads back and what a resume takes into the next commit.
+    const measure = async (limit: number) => {
+      const { store, read } = readCounted(filesRunStore(new MemFilesApi()));
+      const { engine, hash, history, another } = await setup({
+        runStore: store,
+        logTimeout: 1e12,
+        commitEntries: 20,
+      });
+      await engine.start({ process: hash, actor: user, runId: "r1", parameters: { limit } });
+      await until(() => (engine.data("r1")?.list() ?? []).some((i) => i.record.type === "request"));
+      await history.settled("r1");
+      read.bytes = 0;
+      await history.restore("r1");
+      const restored = read.bytes;
+      const next = await another();
+      read.bytes = 0;
+      await next.history.resume("r1", { paused: true });
+      return { restored, resumed: read.bytes };
+    };
+    const [short, long] = [await measure(30), await measure(240)];
+    // 8 times the steps: about the same reads (they grew 8 times and more before).
+    expect(long.restored / short.restored).toBeLessThan(2.5);
+    expect(long.resumed / short.resumed).toBeLessThan(2.5);
   });
 });
