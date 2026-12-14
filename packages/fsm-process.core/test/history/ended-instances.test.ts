@@ -59,4 +59,26 @@ describe("the ended-instances summary", () => {
     expect(history.endedInstances("scale-0")).toEqual(last);
     expect(last.size).toBe(7);
   });
+
+  it("names each ended instance's process, definition and parent, as its start did (#279)", async () => {
+    const files = new MemFilesApi();
+    const store: RunStore = filesRunStore(files);
+    await prepareShape(
+      { bundler: nodeBundler(), runStore: () => store },
+      { runs: 1, width: 3, depth: 1, entries: 1 },
+    );
+    const history = createHistory(store, { vcs: webrunVcs({ reflog: false }) });
+    const restored = await history.restore("scale-0");
+    const summary = await readEndedInstances(files, "scale-0");
+    for (const s of restored.instances) {
+      expect(summary.get(s.instance)).toMatchObject({
+        instance: s.instance,
+        status: s.status,
+        process: s.process,
+        hash: s.hash,
+        ...(s.parent ? { parent: s.parent } : {}),
+      });
+    }
+    expect(summary.size).toBe(4);
+  });
 });

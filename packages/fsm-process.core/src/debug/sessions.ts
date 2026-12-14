@@ -5,11 +5,12 @@
 // changes it. Moving the cursor restores the run at it, read-only: nothing fires, nothing is
 // written (time travel only reads).
 import type { Actor, Engine, InstanceSnapshot } from "../core/index.ts";
-import { isInstancePath } from "../core/index.ts";
+import { compareInstances, isInstancePath } from "../core/index.ts";
 import { isStamp } from "../history/index.ts";
 import { type CelProgram, compileCel } from "./cel.ts";
 import type { DebugStore, StoredSession } from "./debug-store.ts";
 import type { RestoredRuns } from "./ended-runs.ts";
+import type { InstanceInfo } from "./run-tree.ts";
 
 const PROCESS_FOCUS = "process:";
 
@@ -57,8 +58,13 @@ export type DebugSessionView = {
   focus?: string;
   picked?: PickedState;
   window: SessionWindow;
-  /** The instances in focus (all without a focus), at the cursor. */
+  /**
+   * The instances in focus (all without a focus) at the cursor, a page of them (#279): the first
+   * `SESSION_INSTANCES` in instance order, and the picked one when it is in focus beyond them.
+   */
   instances: InstanceSnapshot[];
+  /** How many instances are in focus. */
+  total: number;
   /** Each watch evaluated in each instance in focus, at the cursor. */
   watches: WatchView[];
 };
@@ -71,6 +77,40 @@ export class UnknownSessionError extends Error {
     this.name = "UnknownSessionError";
     this.session = session;
   }
+}
+
+/** The instances in focus a session's view gives at most, the picked one aside (#279). */
+export const SESSION_INSTANCES = 100;
+
+/** What a session's view asks of the run: its focus, its picked instance, a page's size. */
+export type InstanceSelection = { focus?: string; picked?: string; limit: number };
+
+/** Whether an instance is in a focus (every instance without one). */
+export const inFocus = (
+  focus: string | undefined,
+  i: Pick<InstanceInfo, "instance" | "process">,
+) =>
+  focus === undefined
+    ? true
+    : focusedProcess(focus) !== undefined
+      ? i.process === focusedProcess(focus)
+      : i.instance === focus;
+
+/**
+ * The instances a view shows out of `all`: those in focus in instance order, the first `limit`
+ * of them and the picked one when it is in focus further on; and how many are in focus.
+ */
+export function selectInstances<T extends Pick<InstanceInfo, "instance" | "process">>(
+  all: T[],
+  selection: InstanceSelection,
+): { chosen: T[]; total: number } {
+  const focused = all
+    .filter((i) => inFocus(selection.focus, i))
+    .sort((a, b) => compareInstances(a.instance, b.instance));
+  const chosen = focused.slice(0, selection.limit);
+  const picked = focused.find((i) => i.instance === selection.picked);
+  if (picked && !chosen.includes(picked)) chosen.push(picked);
+  return { chosen, total: focused.length };
 }
 
 /** The window of a new session: following the run, its last 100 entries. */
@@ -119,11 +159,15 @@ export function celContextOf(snapshot: InstanceSnapshot): Record<string, unknown
   };
 }
 
-/** The run at a session's cursor (or now): its instances, and the stamp folded in. */
+/**
+ * The run at a session's cursor (or now): the instances a view shows (`selectInstances`), how
+ * many are in focus, and the stamp folded in.
+ */
 export type SessionReader = (
   run: string,
   cursor: string | undefined,
-) => Promise<{ instances: InstanceSnapshot[]; stamp?: string }>;
+  selection: InstanceSelection,
+) => Promise<{ instances: InstanceSnapshot[]; total: number; stamp?: string }>;
 
 /** Where sessions are kept beside their run, to come back at the next attach. */
 export type SessionStore = Pick<DebugStore, "readSessions" | "writeSession">;
@@ -152,6 +196,8 @@ export class DebugSessions {
   constructor(
     private readonly readAt: SessionReader,
     private readonly store?: SessionStore,
+    /** Instances in focus a view gives at most (`SESSION_INSTANCES`). */
+    private readonly limit: number = SESSION_INSTANCES,
   ) {}
 
   async attach(owner: Actor, run: string, changes: SessionChanges = {}): Promise<Session> {
@@ -290,15 +336,12 @@ export class DebugSessions {
 
   /** The session as its debugger sees it: the run at its cursor, its watches evaluated. */
   async view(session: Session): Promise<DebugSessionView> {
-    const at = await this.readAt(session.run, session.cursor);
-    const focus = session.focus;
-    const instances = at.instances.filter((i) =>
-      focus === undefined
-        ? true
-        : focusedProcess(focus) !== undefined
-          ? i.process === focusedProcess(focus)
-          : i.instance === focus,
-    );
+    const at = await this.readAt(session.run, session.cursor, {
+      ...(session.focus !== undefined ? { focus: session.focus } : {}),
+      ...(session.picked ? { picked: session.picked.instance } : {}),
+      limit: this.limit,
+    });
+    const instances = at.instances;
     const watches = session.watches.map(({ expression, program, error }) => ({
       expression,
       values: instances.map((i): WatchValue => {
@@ -320,6 +363,7 @@ export class DebugSessions {
       window: { ...session.window },
       // The reader's instances may be shared (an ended run's restore): the view has its own.
       instances: structuredClone(instances),
+      total: at.total,
       watches,
     };
   }
@@ -329,14 +373,49 @@ export class DebugSessions {
  * Reads a run at a cursor through its restores (ended-runs.ts); live runs without a cursor,
  * from the engine.
  */
-export function sessionReader(engine: Engine, restored: RestoredRuns): SessionReader {
-  return async (run, cursor) => {
+/** How a reader finds the latest state of a run no engine advances, without every snapshot. */
+export type LatestInstances = {
+  /**
+   * Whether the index serves this run's latest view: an ended run, whose last commit holds its
+   * last entry. A run stopped between commits is restored whole (its last entry is in its log).
+   */
+  serves(run: string): Promise<boolean>;
+  /** Every instance's process and status (the instance index, #279). */
+  index(run: string): Promise<InstanceInfo[]>;
+  /** The chosen instances at the run's last entry, and that entry's stamp. */
+  instances(run: string, ids: string[]): Promise<{ instances: InstanceSnapshot[]; stamp?: string }>;
+};
+
+/**
+ * Reads a run at a cursor through its restores (ended-runs.ts); live runs without a cursor, from
+ * the engine; another run without a cursor, through `latest` when given: only the instances the
+ * view shows are restored (#279).
+ */
+export function sessionReader(
+  engine: Engine,
+  restored: RestoredRuns,
+  latest?: LatestInstances,
+): SessionReader {
+  return async (run, cursor, selection) => {
     if (cursor === undefined) {
       const handle = engine.handle(run);
-      if (handle) return { instances: handle.snapshot() };
+      if (handle) {
+        const { chosen, total } = selectInstances(handle.snapshot(), selection);
+        return { instances: chosen, total };
+      }
+      if (latest && (await latest.serves(run))) {
+        const { chosen, total } = selectInstances(await latest.index(run), selection);
+        const read = await latest.instances(
+          run,
+          chosen.map((i) => i.instance),
+        );
+        return { ...read, total };
+      }
     }
     try {
-      return await restored(run, cursor);
+      const at = await restored(run, cursor);
+      const { chosen, total } = selectInstances(at.instances, selection);
+      return { instances: chosen, total, stamp: at.stamp };
     } catch (error) {
       // A cursor before the run's first commit.
       if (cursor !== undefined && /no commit at or before/.test((error as Error).message)) {
