@@ -12,6 +12,7 @@ import {
   type OpenInput,
   type ProcessState,
   type ProjectedSurface,
+  type TerminateInput,
 } from "@statewalker/fsm-process.core";
 import { ClientStub } from "@statewalker/fsm-process.core/views";
 import { useContext, useEffect, useState } from "react";
@@ -159,6 +160,16 @@ export function RunView(p: ComponentProps) {
             }
           >
             Cancel the run
+          </button>
+        ) : null}
+        {live ? (
+          <button
+            type="button"
+            onClick={() =>
+              void runAction(p, A.terminate, { run: String(run.run) } satisfies TerminateInput)
+            }
+          >
+            Terminate the run
           </button>
         ) : null}
       </header>

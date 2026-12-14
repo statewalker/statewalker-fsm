@@ -75,6 +75,12 @@ export function RunToolbar(p: ComponentProps) {
         <button type="button" onClick={() => void act(p, A.restart, {})}>
           Restart from here
         </button>
+        <button type="button" disabled={!live} onClick={() => void act(p, A.cancel)}>
+          Cancel
+        </button>
+        <button type="button" disabled={!live} onClick={() => void act(p, A.terminate)}>
+          Terminate
+        </button>
         <span className="fsm-mode" data-testid="debugger-mode">
           {mode}
         </span>
