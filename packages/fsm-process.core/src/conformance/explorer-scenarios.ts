@@ -438,8 +438,10 @@ export const explorerScenarios: Scenario[] = [
         );
         const terminated = await a.run("run", "terminate", { run: "g1" });
         check(terminated.accepted, `terminate: ${json(terminated)}`);
-        await a.until("run", (m) => (m.run as Row).status === "terminated", "the terminated run");
+        // The run's end first: a terminate's checkpoint takes the replay mode's reloads, longer
+        // than a surface's wait of a few thousand ticks on workerd.
         await until(async () => !(await api.run(alice, "g1")).live, "the run's end");
+        await a.until("run", (m) => (m.run as Row).status === "terminated", "the terminated run");
         check(!a.problems.length, `frames: ${a.problems.join("\n")}`);
       } finally {
         a.close();
