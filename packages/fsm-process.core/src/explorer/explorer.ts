@@ -416,6 +416,10 @@ class Connection {
     const process = (input as { process?: unknown } | null)?.process;
     if (typeof process !== "string") return { refusal: "invalid" as const, detail: "no process" };
     const definition = await this.api.definition(process);
+    // The process already on the form: kept as it is, with what the person typed into it (a
+    // second click on the same process, after a refused submit say, never wipes the drafts).
+    const shown = this.hub.get(EXPLORER_SURFACES.start) as StartForm | undefined;
+    if (shown?.definition?.hash === definition.hash) return undefined;
     const form = new StartForm(EXPLORER_SURFACES.start);
     form.definition = definition;
     const required = new Set(definition.parameters?.required ?? []);
