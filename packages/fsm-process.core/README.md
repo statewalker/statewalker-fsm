@@ -226,6 +226,7 @@ their own and are not read.
 | Process source folder | `definitions/source-layout.ts` (read and checked by `definitions/validate.ts`) | `process.json`, `process.fsm.json` and the definition folders of a library's process folder: `SOURCE_FILES`, `SOURCE_FOLDERS`, `folderOf`, `isDefinitionFile`, `isInCodeFolder`, `promptFile`/`promptOf`, `surfaceStateOf`, `sourcePath` |
 | Request surfaces | `hitl/surface-model.ts` | surface ids and the data-model paths of a request or view surface: `surfaceIdOf`/`parseSurfaceId`, `requestAddressOf`, `REQUEST_PATHS`, `BLOCKS_PATH`, `requestDraftPath`/`draftPropertyOf` |
 | JSON Pointer segments | `core/json-pointer.ts` | `pointer`/`unpointer` |
+| Scripted answer files | `hitl/answer-script.ts` | what `fsm-process --answers` and the examples' `examples/answers.json` hold, `{ "answers": [ { request, value } \| { request, decline } ] }`, each step used once, an open request taking the first unused step that names it (key, address or surface id): `decodeAnswerScript`, `encodeAnswerScript`, `answerScriptPlayer` |
 | Run lease file | `node/lease.ts` | `<run store>/locks/<run>.lease`: `leaseRunLock`, `readLease` |
 | Git worktree links | `adapters/vcs/worktree-link.ts` | an alternative's `.git` file and its admin folder in the original's `.git/worktrees/`: `readWorktreeLink`, `writeWorktreeLink` |
 | Alternative branches | `history/alternatives.ts` | `alternatives/<alt>`: `alternativeBranch` |
