@@ -1,0 +1,121 @@
+// The sweep's report (statewalker-root#771). One module for the two shapes the sweep command
+// reads and writes: the line a point's process prints with what it measured (`encodePointResult`,
+// `decodePointResult`), and the table per dimension posted on the ticket (`sweepReport`).
+import type { ScaleShape, ScaleSweep } from "../core/index.ts";
+import { type Growth, growth, sweepWork } from "./scale-growth.ts";
+import type { ShapeMeasures } from "./scale-harness.ts";
+
+/** Why a point gave no measures. */
+export type PointFailure = {
+  /** `error`: the scenario threw (a failed check, a limit); `oom`: the heap ran out; `timeout`:
+   * killed at the sweep's limit; `crash`: the process died otherwise. */
+  kind: "error" | "oom" | "timeout" | "crash";
+  message: string;
+};
+
+/** What a point's process reports: its measures, or why it has none. */
+export type PointResult = { measures: ShapeMeasures } | { failure: PointFailure };
+
+/** One point of a sweep, as the sweep command collected it. */
+export type SweepPoint = {
+  dimension: string;
+  size: number;
+  shape: ScaleShape;
+  /** The point's process, start to exit, as the sweep command saw it (ms). */
+  driverMs: number;
+  measures?: ShapeMeasures;
+  failure?: PointFailure;
+};
+
+const MARK = "SCALE-POINT ";
+
+/** The line a point's process prints, last, with its result. */
+export const encodePointResult = (result: PointResult): string =>
+  `${MARK}${JSON.stringify(result)}`;
+
+/** The result in a point's output, or undefined when it printed none (it died first). */
+export function decodePointResult(output: string): PointResult | undefined {
+  const line = output
+    .split("\n")
+    .reverse()
+    .find((l) => l.startsWith(MARK));
+  return line ? (JSON.parse(line.slice(MARK.length)) as PointResult) : undefined;
+}
+
+/** A dimension's table and what it says. */
+export type SweepReport = {
+  markdown: string;
+  /** How each cost grows with the size: CPU, peak memory, and the work counts. */
+  growth: Record<string, Growth>;
+  firstFailure?: SweepPoint;
+  /** Whether a point at or below the target failed. */
+  belowTarget: boolean;
+};
+
+const n = (value: number) => Math.round(value).toLocaleString("en-US");
+const s = (ms: number | undefined) => (ms === undefined ? "–" : (ms / 1000).toFixed(1));
+const mb = (bytes: number | undefined) =>
+  bytes === undefined ? "–" : (bytes / (1024 * 1024)).toFixed(0);
+
+const FAILURE = {
+  error: "fails",
+  oom: "out of memory",
+  timeout: "timed out",
+  crash: "crashed",
+} as const;
+
+function describe(g: Growth): string {
+  if (g.verdict === "unknown") return "too few points";
+  const steps = g.steps.map((st) => `${n(st.from)}→${n(st.to)}: ${st.exponent}`).join(", ");
+  return g.verdict === "linear"
+    ? `linear (exponents ${steps})`
+    : `**grows faster than linearly from ${n(g.bendsAt ?? 0)}** (exponents ${steps})`;
+}
+
+/** The table of a dimension's points, and how its costs grow (`growth`, scale-growth.ts). */
+export function sweepReport(
+  dimension: string,
+  sweep: ScaleSweep,
+  points: SweepPoint[],
+): SweepReport {
+  const sorted = [...points].sort((a, b) => a.size - b.size);
+  const rows = sorted.map((p) => {
+    const m = p.measures;
+    const size = `${n(p.size)}${sweep.target !== undefined && p.size === sweep.target ? " (target)" : ""}`;
+    if (!m) {
+      const f = p.failure;
+      return `| ${size} | | | ${s(p.driverMs)} | | | | | | | | ${f ? `${FAILURE[f.kind]}: ${f.message}` : "no result"} |`;
+    }
+    const calls = sweepWork["store calls"](m.work);
+    const stored = sweepWork["bytes stored"](m.work);
+    const gc = m.cpuMs !== undefined && m.cpuMs > 1.5 * m.wallMs ? " (CPU > wall: GC)" : "";
+    return `| ${size} | ${n(m.instances)} | ${n(m.entries)} | ${s(m.wallMs)} | ${s(m.cpuMs)} | ${mb(m.peakBytes)} | ${n(calls)} | ${mb(stored)} | ${n(m.reloadMs)} | ${n(m.firstPageMs)} | ${n(m.buildMs)} | ok${gc} |`;
+  });
+  const cost = (of: (m: ShapeMeasures) => number | undefined) =>
+    growth(sorted.map((p) => ({ size: p.size, cost: p.measures ? of(p.measures) : undefined })));
+  const grown: Record<string, Growth> = {
+    cpu: cost((m) => m.cpuMs),
+    wall: cost((m) => m.wallMs),
+    "peak memory": cost((m) => m.peakBytes),
+    ...Object.fromEntries(
+      Object.entries(sweepWork).map(([name, of]) => [name, cost((m) => of(m.work))]),
+    ),
+  };
+  const firstFailure = sorted.find((p) => !p.measures);
+  const belowTarget =
+    firstFailure !== undefined && sweep.target !== undefined && firstFailure.size <= sweep.target;
+  const markdown = [
+    `### ${dimension} (size: ${sweep.sizeOf}${sweep.target !== undefined ? `, target ${n(sweep.target)}` : ""})`,
+    "",
+    "| size | instances | entries | wall s | CPU s | peak MB | store calls | MB stored | reload ms | 1st page ms | build ms | result |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ...rows,
+    "",
+    ...Object.entries(grown).map(([name, g]) => `- ${name}: ${describe(g)}`),
+    firstFailure
+      ? `- fails first at ${n(firstFailure.size)}${belowTarget ? ", **below its target**" : ""}: ${firstFailure.failure ? `${FAILURE[firstFailure.failure.kind]}: ${firstFailure.failure.message}` : "no result"}`
+      : "- no point failed",
+    "",
+  ].join("\n");
+  return { markdown, growth: grown, ...(firstFailure ? { firstFailure } : {}), belowTarget };
+}
