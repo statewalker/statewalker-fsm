@@ -1328,7 +1328,7 @@ The names agents depend on (the server `fsm`, `submit_outputs`, the `FSM_*` vari
 placeholders, the MCP configuration's shape) have one definition, `src/node/cli-agent/contract.ts`
 (exported from the node entry); everything else imports them.
 
-Tests drive the adapter with a fake agent program (`test/node/cli-agent/fake-agent.mjs`) and the
+Tests drive the adapter with a fake agent program (`scripts/fake-agent.mjs`) and the
 presets' parsers with recorded line shapes; no test calls a model.
 
 ## View objects (`view-objects`)

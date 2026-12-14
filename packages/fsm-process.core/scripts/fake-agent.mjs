@@ -1,7 +1,14 @@
 #!/usr/bin/env node
-// A fake agent program for the CLI adapter's tests: no model. It reads its prompt from the file
-// given as its last argument, or from stdin, finds the line `FAKE <json>` in it and plays the
-// steps listed there, in order:
+// A fake agent program for the CLI adapter's tests and the examples' agent states: no model. It
+// reads its prompt from the file given as its last argument, or from stdin, and plays steps:
+// - by default, the steps of the prompt's line `FAKE <json>`;
+// - with FSM_FAKE_AGENT_SCRIPT=<file> (an example's `examples/agent.json`,
+//   `{"calls": [{"match": "<text>", "steps": [...]}]}`), the steps of the first call whose `match`
+//   the prompt contains (exit code 3 when none does). It then speaks the output format of the CLI
+//   it stands in for, so the presets' parsers read it: Claude Code's stream-json when called with
+//   `--output-format stream-json`, Codex's JSON lines when called as `exec --json`; `print` steps
+//   are the agent's messages, and a last line reports the end with its usage.
+// The steps, in order:
 //   {"print": "text"}                     a line on stdout
 //   {"stderr": "text"}                    a line on stderr
 //   {"json": {...}}                       a JSON line on stdout (for the presets' parsers)
@@ -21,8 +28,55 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 const fromFile = args.length && args[args.length - 1].startsWith("/");
 const prompt = fromFile ? readFileSync(args[args.length - 1], "utf8") : readFileSync(0, "utf8");
-const line = prompt.split("\n").find((l) => l.startsWith("FAKE "));
-const steps = line ? JSON.parse(line.slice(5)) : [];
+const scriptFile = process.env.FSM_FAKE_AGENT_SCRIPT;
+
+/** The steps to play: the matching call of the script file, or the prompt's FAKE line. */
+function stepsToPlay() {
+  if (!scriptFile) {
+    const line = prompt.split("\n").find((l) => l.startsWith("FAKE "));
+    return line ? JSON.parse(line.slice(5)) : [];
+  }
+  const { calls } = JSON.parse(readFileSync(scriptFile, "utf8"));
+  const call = calls.find((c) => prompt.includes(c.match));
+  if (!call) {
+    console.error(`no call of ${scriptFile} matches the prompt`);
+    process.exit(3);
+  }
+  return call.steps;
+}
+const steps = stepsToPlay();
+
+/** The CLI it speaks as (script mode only): claude, codex or plain text. */
+const speaks = !scriptFile
+  ? "text"
+  : args.includes("stream-json")
+    ? "claude"
+    : args[0] === "exec" && args.includes("--json")
+      ? "codex"
+      : "text";
+const USAGE = { input_tokens: 120, output_tokens: 40 };
+const say = (text) => {
+  if (speaks === "claude") {
+    console.log(
+      JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text }] } }),
+    );
+  } else if (speaks === "codex") {
+    console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text } }));
+  } else console.log(text);
+};
+const finish = () => {
+  if (speaks === "claude") {
+    console.log(
+      JSON.stringify({
+        type: "result",
+        subtype: "success",
+        result: "done",
+        usage: USAGE,
+        total_cost_usd: 0,
+      }),
+    );
+  } else if (speaks === "codex") console.log(JSON.stringify({ type: "turn.completed", usage: USAGE }));
+};
 
 let id = 0;
 async function rpc(method, params) {
@@ -41,14 +95,14 @@ async function rpc(method, params) {
 }
 
 for (const step of steps) {
-  if ("print" in step) console.log(step.print);
+  if ("print" in step) say(step.print);
   else if ("stderr" in step) console.error(step.stderr);
   else if ("json" in step) console.log(JSON.stringify(step.json));
   else if ("write" in step) writeFileSync(step.write, step.text);
   else if ("remove" in step) rmSync(step.remove);
   else if ("tool" in step) {
     const result = await rpc("tools/call", { name: step.tool, arguments: step.input ?? {} });
-    console.log(`tool ${step.tool}: ${result.content.map((c) => c.text).join("")}`);
+    say(`tool ${step.tool}: ${result.content.map((c) => c.text).join("")}`);
   } else if ("submit" in step) {
     await rpc("tools/call", { name: "submit_outputs", arguments: step.submit });
   } else if ("sleep" in step) {
@@ -67,3 +121,4 @@ for (const step of steps) {
     for (const name of step.echoEnv) console.log(`env ${name}=${process.env[name] ?? ""}`);
   } else if ("exit" in step) process.exit(step.exit);
 }
+finish();

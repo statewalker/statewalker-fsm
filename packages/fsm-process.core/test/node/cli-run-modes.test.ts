@@ -10,7 +10,7 @@ import { singleUserPolicy } from "../../src/core/index.ts";
 import { createNodeHost, runCli } from "../../src/node/index.ts";
 
 const sample = fileURLToPath(new URL("../../examples/processes/Expense", import.meta.url));
-const FAKE = fileURLToPath(new URL("./cli-agent/fake-agent.mjs", import.meta.url));
+const FAKE = fileURLToPath(new URL("../../scripts/fake-agent.mjs", import.meta.url));
 const dirs: string[] = [];
 afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true, maxRetries: 5 });
