@@ -11,6 +11,7 @@ import {
   jsonCodec,
   parseChannel,
   serveChannels,
+  serveViewsChannel,
 } from "../../src/adapters/wire/index.ts";
 
 const tick = () => new Promise((r) => setTimeout(r, 10));
@@ -154,5 +155,34 @@ describe("serveChannels", () => {
     port.postMessage("third");
     await tick();
     expect(received).toEqual(["first", "second", "third"]);
+  });
+});
+
+describe("a views channel", () => {
+  it("closed before the run's views connected, disconnects them once they have", async () => {
+    let connected!: () => void;
+    let disconnected = 0;
+    const views = {
+      connect: () =>
+        new Promise<() => void>((resolve) => {
+          connected = () =>
+            resolve(() => {
+              disconnected++;
+            });
+        }),
+      addressOf: () => undefined,
+    } as unknown as Parameters<typeof serveViewsChannel>[0];
+    const closed = new AbortController();
+    const channel = {
+      postMessage() {},
+      addEventListener() {},
+      removeEventListener() {},
+      closeSignal: closed.signal,
+    } as unknown as Channel;
+    serveViewsChannel(views, "r1", { kind: "person", id: "me" }, channel);
+    closed.abort();
+    connected();
+    await tick();
+    expect(disconnected).toBe(1);
   });
 });
