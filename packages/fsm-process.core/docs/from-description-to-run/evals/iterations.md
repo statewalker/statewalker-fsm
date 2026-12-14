@@ -30,3 +30,5 @@ Changes in skill v2:
 - chart.md: root parameters, a composite example (pass-through leaf), `enum`, lists, cancel, P2 and P5.
 - code.md: the context type with `visit` and versioned `shared`, trigger examples for each pattern, a round-aware join, a publishing child, stand-ins steered by inputs.
 - Evaluation: `check.sh` on copies; expectations of s1 (unchanged resubmission) and s4 (repository as input, more ends) sharpened.
+
+Engine findings filed after iteration 1: statewalker/statewalker-fsm#300 (examples' agents cannot write files), #301 (CLI quits on closed stdin while an agent works), #302 (dot folders read as processes), #303 (parallel CLI calls race), #304 (the required-outputs check), #305 (leading slash in paths), #306 (P2 false positives), #307 (agents use undeclared tools).
