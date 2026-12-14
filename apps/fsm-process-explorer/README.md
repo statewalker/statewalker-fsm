@@ -58,12 +58,13 @@ sandboxed preview of a file the run shows, an approval); a decline with a reason
 with the active state; a run terminated; runs kept across a reload; a run left running by a restart of its engine resumed and its
 request answered; a run another tab holds skipped, then resumed once that tab is gone.
 
-`test/examples.test.ts` (`pnpm test:examples`, run explicitly, not in CI: each example takes 2 to
-3 s, past CI's per-test budget of about 2 s, mostly the explorer's run start and end on OPFS, about
-0.8 s each): the app built with fsm-process.core's example processes
-(statewalker-root#769); each example is started from the library and answered request by request
-in the Requests panel from its scripted answers, until the run ends. The Worker's engine plays
-agent states with the processes' scripted stand-ins (`scriptedAdapter`): no agent CLI runs in a
-browser.
+`test/examples.test.ts` (`pnpm test:examples`): the app built with fsm-process.core's example
+processes (statewalker-root#769), on each runtime of `test/runtimes.ts`; each example is started
+from the library and answered request by request in the Requests panel from its scripted answers
+(`test/example-forms.ts`, shared with the debugger's), until the run ends. Every engine plays agent
+states with the processes' scripted stand-ins (`scriptedAdapter`; through the Worker Loader on
+workerd): no agent CLI runs. CI runs them on Node and workerd (`FSM_RUNTIMES=node,workerd`, each
+under a second); in the browser each takes 2 to 3 s (the run's start and end on OPFS), past CI's
+per-test budget, so there they run only explicitly.
 
 The sample processes' code imports only `import type` from the engine, as process code must.

@@ -42,7 +42,7 @@ import type {
   StateHandler,
 } from "./context.ts";
 import { CONTEXT_DATA, type ContextData, contextRuntimeSource } from "./context-runtime.ts";
-import type { ProcessModule } from "./ports.ts";
+import type { ProcessModule, RunFiles } from "./ports.ts";
 import { invalidTrigger, type LoadedTrigger } from "./triggers.ts";
 
 /** A trigger export as the shim describes it: its watches and kind, or nothing (not a trigger). */
@@ -58,6 +58,8 @@ export type Description = {
   cleanups?: string[];
   /** The migration steps with a `migrate` (statewalker-root#663), by step id. */
   migrations?: string[];
+  /** The states with a scripted stand-in (`scripted/`). */
+  scripted?: string[];
 };
 
 /** What changed in the variables: keys set (to their new value) and keys deleted. */
@@ -88,7 +90,85 @@ export type Entrypoint = {
     context: Omit<MigrateContext, "readFile">,
     host: { readFile(path: string): Promise<string | undefined> },
   ): Promise<MigrateResult>;
+  /**
+   * Plays the scripted stand-in of `state` in the worker over `call` (an agent call without its
+   * tools' functions and its files), reaching the tools and files through `host.call`, and each
+   * event it yields as `host.call("event", event)`, which answers once the engine took it: the
+   * events and the tool calls stay in order, as in the engine's own isolate. Every answer says
+   * whether the engine's call was aborted, which aborts the stand-in's signal.
+   */
+  standIn(state: string, call: unknown, host: unknown): Promise<unknown>;
 };
+
+/** What a scripted stand-in is given, as the agent adapter has it (agents' AgentCall). */
+type StandInCall = {
+  tools: Array<{
+    name: string;
+    description?: string;
+    inputSchema?: unknown;
+    run(input: Record<string, unknown>, options: { signal: AbortSignal }): Promise<unknown>;
+  }>;
+  files: RunFiles;
+  [field: string]: unknown;
+};
+
+/** A stand-in's call as it crosses to the worker: its tools by name and schema, no files. */
+function standInData({ tools, files: _files, ...rest }: StandInCall) {
+  return {
+    ...rest,
+    tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+  };
+}
+
+/**
+ * What a stand-in in the worker reaches back for: the call's tools and files in the engine, and
+ * `event`, each event it yields, answered once the engine took it (`take`).
+ */
+function standInHost(
+  call: StandInCall,
+  signal: AbortSignal,
+  take: (event: unknown) => Promise<void>,
+) {
+  const ops: Record<string, (...args: never[]) => Promise<unknown>> = {
+    event: (event: unknown) => take(event),
+    tool: async (name: string, input: Record<string, unknown>) => {
+      const tool = call.tools.find((t) => t.name === name);
+      if (!tool) throw new Error(`no tool ${name}`);
+      return tool.run(input, { signal });
+    },
+    "files.read": async (path: string, options?: { start?: number; length?: number }) => {
+      const chunks: Uint8Array[] = [];
+      for await (const chunk of call.files.read(path, options)) chunks.push(chunk);
+      const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+      let at = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, at);
+        at += chunk.length;
+      }
+      return bytes;
+    },
+    "files.write": (path: string, chunks: Uint8Array[]) => call.files.write(path, chunks),
+    "files.list": async (path: string, options?: { recursive?: boolean }) => {
+      const entries: unknown[] = [];
+      for await (const entry of call.files.list(path, options)) entries.push(entry);
+      return entries;
+    },
+    "files.exists": (path: string) => call.files.exists(path),
+    "files.remove": (path: string) => call.files.remove(path),
+  };
+  return {
+    async call(name: string, ...args: unknown[]) {
+      const op = ops[name];
+      try {
+        if (!op) throw new Error(`no call ${name}`);
+        const value = await op(...(args as never[]));
+        return { value, aborted: signal.aborted };
+      } catch (error) {
+        return { error: errorData(error), aborted: signal.aborted };
+      }
+    },
+  };
+}
 
 /** Applies a diff of the shim's variables to the engine's, in place. */
 export function applyDiff(variables: Record<string, unknown>, diff: VariablesDiff) {
@@ -226,8 +306,53 @@ export function moduleOf(entry: Entrypoint, description: Description): ProcessMo
     ),
     exits: Object.fromEntries((description.exits ?? []).map((k) => [k, exit(k)])),
     cleanups: Object.fromEntries((description.cleanups ?? []).map((k) => [k, cleanup(k)])),
-    // Scripted stand-ins are data for the agent adapter, run inside the loaded worker later.
-    scripted: {},
+    // Scripted stand-ins run inside the loaded worker; their events come back when they end.
+    scripted: Object.fromEntries(
+      (description.scripted ?? []).map((state) => [
+        state,
+        (call: StandInCall, options: { signal?: AbortSignal } = {}) =>
+          (async function* () {
+            const signal = options.signal ?? new AbortController().signal;
+            // Each event the worker sends waits here until it is taken: the stand-in goes on
+            // (its next tool call) only once the adapter has had the event before it.
+            const queue: Array<{ event: unknown; taken(): void }> = [];
+            let wake: (() => void) | undefined;
+            let ended = false;
+            let failure: { error: unknown } | undefined;
+            const take = (event: unknown) =>
+              new Promise<void>((taken) => {
+                queue.push({ event, taken });
+                wake?.();
+              });
+            const stop = () => {
+              ended = true;
+              wake?.();
+            };
+            entry
+              .standIn(state, standInData(call), standInHost(call, signal, take))
+              .then(stop, (error: unknown) => {
+                failure = { error };
+                stop();
+              });
+            for (;;) {
+              const next = queue.shift();
+              if (next) {
+                yield next.event;
+                next.taken();
+                continue;
+              }
+              if (ended) {
+                if (failure) throw failure.error;
+                return;
+              }
+              await new Promise<void>((resolve) => {
+                wake = resolve;
+              });
+              wake = undefined;
+            }
+          })(),
+      ]),
+    ),
     ...(description.migrations?.length
       ? {
           migrations: Object.fromEntries(
@@ -258,6 +383,7 @@ const handlers = mod.handlers ?? {};
 const exits = mod.exits ?? {};
 const cleanups = mod.cleanups ?? {};
 const migrations = mod.migrations ?? {};
+const scripted = mod.scripted ?? {};
 const functionsOf = (o) => Object.keys(o).filter((k) => typeof o[k] === "function");
 // The engine's evaluator of declared triggers, generated from its own source.
 ${triggerRuntimeSource()}
@@ -309,7 +435,45 @@ export default class extends WorkerEntrypoint {
       exits: functionsOf(exits),
       cleanups: functionsOf(cleanups),
       migrations: functionsOf(migrations),
+      scripted: functionsOf(scripted),
     };
+  }
+
+  async standIn(state, d, host) {
+    const fn = scripted[state];
+    if (typeof fn !== "function") throw new Error("no scripted stand-in " + state);
+    // The engine's abort reaches the stand-in with the answer of its next call back.
+    const aborting = new AbortController();
+    const call = (name, ...args) =>
+      host.call(name, ...args).then((r) => {
+        if (r.aborted && !aborting.signal.aborted) aborting.abort();
+        if (!r.error) return r.value;
+        const { name: errorName, message, ...props } = r.error;
+        throw Object.assign(new Error(message), { name: errorName }, props);
+      });
+    const given = {
+      ...d,
+      tools: d.tools.map((t) => ({ ...t, run: (input) => call("tool", t.name, input) })),
+      files: {
+        read: (p, o) => (async function* () { yield await call("files.read", p, o); })(),
+        write: async (p, content) => {
+          const chunks = [];
+          for await (const c of content) chunks.push(c);
+          await call("files.write", p, chunks);
+        },
+        list: (p, o) => (async function* () { for (const e of await call("files.list", p, o)) yield e; })(),
+        exists: (p) => call("files.exists", p),
+        remove: (p) => call("files.remove", p),
+      },
+    };
+    const out = fn(given, { signal: aborting.signal });
+    const iterable =
+      out && (typeof out[Symbol.asyncIterator] === "function" || typeof out[Symbol.iterator] === "function");
+    if (iterable) {
+      for await (const event of out) await call("event", event);
+    } else {
+      await call("event", { type: "result", ...(await out) });
+    }
   }
 
   async migrate(id, input, c, host) {

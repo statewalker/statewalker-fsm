@@ -7,7 +7,7 @@
 // Every panel works alone: each surface carries the debugger's `context` (what it is attached to,
 // whether the run is live, the cursor and the picked state), so a panel placed on its own, in a
 // tab or a dock of its own, follows the Debug session's picked state without its neighbours.
-import type { InstanceSnapshot } from "../core/index.ts";
+import type { InstanceSnapshot, JsonSchema } from "../core/index.ts";
 import type { HistoryEntry } from "../history/index.ts";
 import type { Breakpoint, BreakpointState } from "./breakpoints.ts";
 import type { RunControlState, StepKind } from "./run-control.ts";
@@ -87,6 +87,8 @@ export type DebuggerModels = {
     control: RunControlState | null;
     /** The run a Start (definition mode) or a Restart from here created, to open it. */
     started: string | null;
+    /** Definition mode: the JSON Schema of the process's parameters, which Start is given. */
+    parameters?: JsonSchema | null;
   };
   timeline: { timeline: GroupedTimeline };
   history: { entries: HistoryEntry[]; window: SessionWindow; next: string | null };
@@ -120,7 +122,7 @@ export type ConsoleResult = { expression: string; values?: WatchView["values"]; 
  * {@link DebuggerModels}: every field, and no other.
  */
 export const DEBUGGER_FIELDS = {
-  toolbar: { control: "object", started: "string" },
+  toolbar: { control: "object", started: "string", parameters: "object" },
   timeline: { timeline: "object" },
   history: { entries: "array", window: "object", next: "string" },
   tree: { tree: "object", expanded: "array" },

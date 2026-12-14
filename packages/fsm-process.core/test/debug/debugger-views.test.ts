@@ -395,6 +395,25 @@ describe("debugger surfaces", () => {
     c2.close();
   });
 
+  it("a definition names its parameters, and starts with the ones given", async () => {
+    const files = stepsLibrary();
+    const manifest = JSON.parse(files["Steps/process.json"]);
+    const parameters = {
+      type: "object",
+      properties: { who: { type: "string", title: "Who" } },
+      required: ["who"],
+    };
+    files["Steps/process.json"] = JSON.stringify({ ...manifest, parameters });
+    const { api, views } = await setup(files);
+    const c = await connect(views, { process: "Steps" });
+    expect(c.model("toolbar").parameters).toEqual(parameters);
+    const started = await c.act("toolbar", "start", { paused: true, parameters: { who: "Ada" } });
+    expect(started, JSON.stringify(started)).toMatchObject({ accepted: true });
+    await until(() => typeof c.model("toolbar").started === "string", "the run");
+    expect((await api.run(alice, c.model("toolbar").started as string)).live).toBe(true);
+    c.close();
+  });
+
   it("start a definition without pausing it", async () => {
     const { api, views } = await setup();
     const c = await connect(views, { process: "Steps" });
