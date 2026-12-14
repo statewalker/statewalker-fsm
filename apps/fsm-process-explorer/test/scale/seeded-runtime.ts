@@ -1,7 +1,8 @@
 // A runtime of the apps over a seed (statewalker-root#774): the built app with the seed's
 // bundles added to its library file, and the seed's run store files loaded into the runtime's own
 // store before the app is opened: copied into the Node host's home, written into OPFS by a page of
-// the app's origin, or posted to the workerd engine object (which then starts again over them).
+// the app's origin, or posted to the workerd or cellb engine object (which then starts again over
+// them).
 
 import { execFile } from "node:child_process";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -86,7 +87,7 @@ export async function startSeededRuntime(
       },
     });
   }
-  if (name === "workerd") {
+  if (name === "workerd" || name === "cellb") {
     const runtime = await startRuntime(name, app, { workerdHost: here("./seed-host.ts") });
     for await (const batch of batchesOf(seed)) {
       const response = await fetch(new URL(SEED_PATH, runtime.url), {
@@ -94,7 +95,7 @@ export async function startSeededRuntime(
         body: batch,
       });
       if (!response.ok)
-        throw new Error(`seeding workerd: ${response.status} ${await response.text()}`);
+        throw new Error(`seeding ${name}: ${response.status} ${await response.text()}`);
     }
     await runtime.restart();
     return runtime;

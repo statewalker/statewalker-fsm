@@ -10,7 +10,7 @@ import { type Browser, chromium } from "playwright";
 import { afterAll, beforeAll, describe, it } from "vitest";
 // @ts-expect-error: a plain ES module without declarations
 import { build } from "../../build.mjs";
-import { RUNTIMES } from "../runtimes.ts";
+import { RUNTIMES, scaleRuntimeOf } from "../runtimes.ts";
 import { explorerAtScale } from "./explorer-scenario.ts";
 import { reportRow } from "./measure.ts";
 import { seedShape } from "./seed.ts";
@@ -35,7 +35,7 @@ afterAll(async () => {
 
 describe.each(RUNTIMES)("the explorer at full scale, its engine on %s", (name) => {
   it("lists every run and is measured", async () => {
-    const sizes = APP_SCALE[name];
+    const sizes = APP_SCALE[scaleRuntimeOf(name)];
     const seed = await seedShape(sizes.runs, {
       progress: (runs) => console.log(`seeded ${runs} runs`),
     });
