@@ -21,6 +21,7 @@ import {
   EngineConfigError,
   type EngineEvents,
   jobStore,
+  utf8Text,
 } from "../core/index.ts";
 import type { AgentEntry, HistoryEntry } from "../history/index.ts";
 import type { StateViews } from "../hitl/index.ts";
@@ -130,12 +131,7 @@ async function start(
 async function readText(s: Setup, path: string): Promise<string | undefined> {
   const full = `${dataFolder("r1", "root")}/${path}`;
   if (!(await s.runStore.files.exists(full))) return undefined;
-  const decoder = new TextDecoder();
-  let text = "";
-  for await (const bytes of s.runStore.files.read(full)) {
-    text += decoder.decode(bytes, { stream: true });
-  }
-  return text + decoder.decode();
+  return utf8Text(s.runStore.files.read(full));
 }
 
 async function agentEntries(s: Setup): Promise<AgentEntry[]> {

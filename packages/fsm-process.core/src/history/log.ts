@@ -15,6 +15,7 @@ import {
   type RunStore,
   runFilePath,
   textPieces,
+  utf8Decode,
   utf8Extents,
   utf8Length,
   utf8Lines,
@@ -47,7 +48,6 @@ export type ReadOptions = {
 };
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 /** One log line as its entry, as stored (only its stamp and type are read). */
 const parseLine = (line: string) => JSON.parse(line) as HistoryEntry;
@@ -147,7 +147,7 @@ export function decodeEntry(line: string, instance: string): HistoryEntry {
  * entries up to it otherwise; undefined when none is. A torn last line is left out.
  */
 export function cutChunk(bytes: Uint8Array, stamp: string): Uint8Array | undefined {
-  const text = decoder.decode(bytes);
+  const text = utf8Decode(bytes);
   const complete = text.slice(0, text.lastIndexOf("\n") + 1);
   const lines = complete.split("\n").filter(Boolean);
   const kept = lines.filter((line) => parseLine(line).stamp <= stamp);

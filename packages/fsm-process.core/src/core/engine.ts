@@ -6,7 +6,7 @@ import { EventBus } from "./bus.ts";
 import type { AnswerWrite, ChildEnd, SharedData, StateDataRecord } from "./context.ts";
 import { Earliest } from "./earliest.ts";
 import type { EngineEvents } from "./events.ts";
-import { utf8Extents } from "./extents.ts";
+import { utf8Extents, utf8Text } from "./extents.ts";
 import type { DataAddress, DataOutcome, FormDraft, StateDataItem } from "./forms.ts";
 import { Gate, type GateInterceptor, type HeldProposal } from "./gate.ts";
 import {
@@ -405,8 +405,6 @@ export type Engine = {
   allowed(actor: Actor, act: Act, target: AccessTarget, detail?: string): Promise<boolean>;
 };
 
-const decoder = new TextDecoder();
-
 /**
  * A path inside the shared folder, normalized (`./a//b` is `a/b`), so that every alias of a file
  * shares its version. Absolute paths, `..` and backslashes are refused.
@@ -694,11 +692,8 @@ export function createEngine(options: EngineOptions): Engine {
           const target = full(path);
           return inTurn(async () => {
             if (!(await runStore.files.exists(target))) return undefined;
-            let content = "";
-            for await (const bytes of runStore.files.read(target)) {
-              content += decoder.decode(bytes, { stream: true });
-            }
-            return { content: content + decoder.decode(), version: versions.get(path) ?? "" };
+            const content = await utf8Text(runStore.files.read(target));
+            return { content, version: versions.get(path) ?? "" };
           });
         },
         write(given, content, written = {}) {

@@ -1,5 +1,5 @@
 // History scenarios: run repositories, restore at any stamp, and resume of a stopped run.
-import { type RunStore, runFolder } from "../core/index.ts";
+import { type RunStore, runFolder, utf8Text } from "../core/index.ts";
 import type { HistoryEntry } from "../history/index.ts";
 import { linearLibrary, readEntries, setup, user } from "./engine-scenarios.ts";
 import type { Scenario } from "./index.ts";
@@ -88,14 +88,11 @@ function overriding<T extends object>(target: T, overrides: Partial<T>): T {
 
 /** A store that refuses every write of "lost" to an instance's note.md (a full disk, say). */
 function refusingLost(store: RunStore): RunStore {
-  const decoder = new TextDecoder();
   const files = overriding(store.files, {
     async write(path, content) {
       const parts: Uint8Array[] = [];
       for await (const part of content) parts.push(part);
-      let text = "";
-      for (const part of parts) text += decoder.decode(part, { stream: true });
-      text += decoder.decode();
+      const text = await utf8Text(parts);
       if (path.endsWith("/note.md") && text === "lost") throw new Error(`refused: ${path}`);
       return store.files.write(path, parts);
     },

@@ -10,6 +10,7 @@ import type {
   RunLock,
   RunStore,
 } from "../core/index.ts";
+import { utf8Text } from "../core/index.ts";
 import { type Bundler, buildLibrary, type ProcessBundle } from "../definitions/index.ts";
 import { ConformanceError, check, json, oneLeafProcess } from "./util.ts";
 
@@ -122,10 +123,7 @@ export type RunStoreSubject = { runStore: RunStore };
 
 const text = new TextEncoder();
 async function readAll(store: RunStore, path: string): Promise<string> {
-  const decoder = new TextDecoder();
-  let out = "";
-  for await (const chunk of store.files.read(path)) out += decoder.decode(chunk, { stream: true });
-  return out + decoder.decode();
+  return utf8Text(store.files.read(path));
 }
 
 export const runStoreSuite: PortSuite<RunStoreSubject> = {

@@ -5,10 +5,9 @@
 //   <repo>/.git/worktrees/<name>/gitdir     the worktree's `.git` file, relative
 //   <repo>/.git/worktrees/<name>/locked     present: git's maintenance never prunes the link
 //   <dir>/.git                              a file: `gitdir: <the worktree folder, relative>`
-import type { RunFiles } from "../../history/index.ts";
+import { type RunFiles, utf8Text } from "../../history/index.ts";
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 const trimSlashes = (path: string) => path.replace(/^\/+|\/+$/g, "");
 
@@ -34,9 +33,7 @@ function relativePath(from: string, to: string): string {
 
 async function readText(files: RunFiles, path: string): Promise<string | undefined> {
   if (!(await files.exists(path))) return undefined;
-  let text = "";
-  for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
-  return text + decoder.decode();
+  return utf8Text(files.read(path));
 }
 
 /** The `.git` file's content naming the worktree folder. */

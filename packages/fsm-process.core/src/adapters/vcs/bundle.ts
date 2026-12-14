@@ -9,6 +9,7 @@ import { importPack, listObjects, writePack } from "@statewalker/vcs-core";
 import { createGitFilesBackend } from "@statewalker/vcs-store-files";
 import { createFilesLfsStore } from "@statewalker/vcs-transport-lfs";
 import type { RunFiles } from "../../history/index.ts";
+import { utf8Decode } from "../../history/index.ts";
 import { DEFAULT_BRANCH, DEFAULT_BRANCH_REF } from "./default-branch.ts";
 import { scopedFiles, webrunVcs } from "./webrun-vcs.ts";
 
@@ -18,7 +19,6 @@ const BRANCH_REF = "refs/heads/";
 const ATTRIBUTES = ".gitattributes";
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 async function readAll(content: AsyncIterable<Uint8Array> | Iterable<Uint8Array>) {
   const parts: Uint8Array[] = [];
@@ -124,7 +124,7 @@ export function parseBundle(bytes: Uint8Array): { refs: Map<string, string>; pac
   let end = 0;
   while (end + 1 < bytes.length && !(bytes[end] === 10 && bytes[end + 1] === 10)) end++;
   if (end + 1 >= bytes.length) throw new Error("not a git bundle: no end of header");
-  const [signature, ...lines] = decoder.decode(bytes.subarray(0, end)).split("\n");
+  const [signature, ...lines] = utf8Decode(bytes.subarray(0, end)).split("\n");
   if (signature !== SIGNATURE) throw new Error(`not a git bundle v2: ${signature}`);
   const refs = new Map<string, string>();
   for (const line of lines) {

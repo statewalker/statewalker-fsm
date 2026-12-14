@@ -9,6 +9,7 @@
 // restores; then the next turn is a fresh call given the earlier turns and the ask's answer.
 import type { AgentCallRecord, AgentStates, AgentVisit } from "./agent-states.ts";
 import { type AskClosed, encodeSlice, joinSlices, type PendingAsk } from "./agent-transcript.ts";
+import { utf8Text } from "./extents.ts";
 import type { JobRecord } from "./job-records.ts";
 import type { JobExecutor } from "./jobs.ts";
 import type { RunFiles } from "./ports.ts";
@@ -74,10 +75,7 @@ const encoder = new TextEncoder();
 
 async function textOf(files: RunFiles, path: string): Promise<string | undefined> {
   if (!(await files.exists(path))) return undefined;
-  const decoder = new TextDecoder();
-  let text = "";
-  for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
-  return text + decoder.decode();
+  return utf8Text(files.read(path));
 }
 
 /** Runs a visit's agent call through the hook, its writes staged in the job's folder. */
