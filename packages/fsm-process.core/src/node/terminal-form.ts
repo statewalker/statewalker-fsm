@@ -103,7 +103,7 @@ export function terminalForm(request: InputRequest): TerminalForm | { unsupporte
   for (const block of request.display ?? []) {
     if (block.kind === "markdown") lines.push(block.text);
     else if (block.kind === "citation") lines.push(`“${block.quote ?? ""}” ${block.title}`);
-    else if (block.kind === "file") lines.push(`file: ${block.label ?? block.path ?? block.uri}`);
+    else if (block.kind === "file") lines.push(`[${block.label ?? block.path ?? block.uri}]`);
   }
   lines.push(`(an empty line takes the default; ${DECLINE} <reason> declines)`);
 

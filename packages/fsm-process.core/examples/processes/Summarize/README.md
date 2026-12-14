@@ -42,7 +42,7 @@ Audience (1) engineers  2) managers, required): 2
 │ Working (claude)
 │ > Reading the source.
 ── Publish "Why the build broke"? (approval)
-file: The summary
+[The summary]
 Decision (1) approve  2) reject, required): 2
 Comment (text): Make it shorter
 …
