@@ -197,6 +197,8 @@ export type MigrationAgent = (request: {
 }) => Promise<AgentScript>;
 
 export type EngineApiOptions = {
+  /** Instances in focus a Debug session's view gives at most (`SESSION_INSTANCES`, #279). */
+  sessionInstances?: number;
   /** The host's migration agent, asked on a dry run with `agent` (statewalker-root#663). */
   migrationAgent?: MigrationAgent;
   engine: Engine;
@@ -254,6 +256,12 @@ export type EngineApi = {
    * summed up, the groups `expand` names expanded a page of members at a time.
    */
   runTree(actor: Actor, run: string, options?: RunTreeOptions): Promise<RunTreeNode>;
+  /**
+   * Every instance's process, definition, status, parent and active path (`run.read`), now or at
+   * the stamp `at` (#279): what the run tree and the chart's tokens need, without the instances'
+   * data. An ended run's comes from its ended-instances summary.
+   */
+  instanceIndex(actor: Actor, run: string, options?: { at?: string }): Promise<InstanceInfo[]>;
   /** A live run's Run control (`run.debug`). */
   control(actor: Actor, run: string): Promise<RunControlState>;
   /** Pauses a live run (`run.control`): proposals wait from now on. */
@@ -851,7 +859,25 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
   /** What is computed of ended runs, once (statewalker-fsm#236). */
   const ended = createEndedRuns(files, { live: (run) => engine.handle(run) !== undefined });
   const restored = restoredRuns(history, ended);
-  const sessions = new DebugSessions(sessionReader(engine, restored), debug);
+  const sessions = new DebugSessions(
+    sessionReader(engine, restored, {
+      index: (run) => indexOf(run),
+      instances: (run, ids) =>
+        ended.memo(run, JSON.stringify(["instances", ids]), async () => ({
+          instances: (await history.restoreInstances(run, ids)).map(
+            ({ stamp: _, ...i }) => i as InstanceSnapshot,
+          ),
+          // The run's last entry: its last checkpoint's.
+          ...(await stampOf(run)),
+        })),
+    }),
+    debug,
+    options.sessionInstances,
+  );
+  const stampOf = async (run: string) => {
+    const stamp = (await readIndexEntry(files, run))?.stamp;
+    return stamp !== undefined ? { stamp } : {};
+  };
 
   /** A run's instances, live or restored at its end: shared, never changed here. */
   async function instancesNow(actor: Actor, run: string): Promise<InstanceSnapshot[]> {
@@ -869,6 +895,10 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     await onRun(actor, "run.read", run);
     const handle = engine.handle(run);
     if (handle) return handle.snapshot();
+    return indexOf(run);
+  }
+  /** The instance index of a run no engine advances (no access check: the caller's). */
+  function indexOf(run: string): Promise<InstanceInfo[]> {
     return ended.memo(run, JSON.stringify(["instance-index"]), async () => {
       const ids = await instancesOf(run);
       const summary = await history.endedSummary(run);
@@ -1016,6 +1046,19 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     },
     async runTree(actor, run, options) {
       return runTree(await instanceIndex(actor, run), options);
+    },
+    async instanceIndex(actor, run, options = {}) {
+      if (options.at === undefined) return structuredClone(await instanceIndex(actor, run));
+      await onRun(actor, "run.read", run);
+      const at = await restored(run, options.at);
+      return at.instances.map(({ instance, process, hash, status, parent, machine }) => ({
+        instance,
+        process,
+        hash,
+        status,
+        ...(parent ? { parent: structuredClone(parent) } : {}),
+        machine: { path: [...machine.path] },
+      }));
     },
     async control(actor, run) {
       return stateOf(await controlOf(await onLive(actor, "run.debug", run)));

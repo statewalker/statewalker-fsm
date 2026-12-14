@@ -99,6 +99,10 @@ export type DebuggerModels = {
     expanded: string[];
   };
   chart: {
+    /**
+     * The instances the chart draws (#279): the root, the picked one and every instance with an
+     * active path (its token); not every instance of a run.
+     */
     instances: DebuggerInstance[];
     /** Each process's chart (`process.fsm.json`), by definition hash. */
     charts: Record<string, unknown>;

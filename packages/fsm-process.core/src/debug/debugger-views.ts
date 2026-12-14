@@ -50,7 +50,7 @@ import {
   type WindowInput,
 } from "./debugger-contract.ts";
 import type { EngineApi } from "./engine-api.ts";
-import { runTree } from "./run-tree.ts";
+import { type InstanceInfo, runTree } from "./run-tree.ts";
 import {
   celContextOf,
   type DebugSessionView,
@@ -126,7 +126,7 @@ const message = (error: unknown) =>
 const inputOf = <T>(input: Record<string, unknown>): Partial<T> =>
   (typeof input.value === "object" && input.value !== null ? input.value : {}) as Partial<T>;
 
-const instanceOf = (s: InstanceSnapshot): DebuggerInstance => ({
+const instanceOf = (s: InstanceInfo): DebuggerInstance => ({
   instance: s.instance,
   process: s.process,
   hash: s.hash,
@@ -324,10 +324,12 @@ class Connection {
     const pick = async ({ instance, state }: Partial<PickInput>) => {
       if (typeof instance !== "string") throw new RangeError("pick an instance");
       const view = await this.api.session(this.actor, this.sessionId());
-      // An instance out of the session's view (another's focus) is read from the run.
+      // An instance out of the session's view (another's focus, past its page) from the index.
       const snapshot =
         view.instances.find((i) => i.instance === instance) ??
-        (await this.api.instances(this.actor, this.needRun())).find((i) => i.instance === instance);
+        (await this.api.instanceIndex(this.actor, this.needRun())).find(
+          (i) => i.instance === instance,
+        );
       if (!snapshot) throw new RangeError(`no instance ${instance}`);
       // Its innermost active state; an ended instance's own (its process's root state).
       const path = snapshot.machine.path;
@@ -493,16 +495,26 @@ class Connection {
       [...this.shared.expanded].flatMap(([k, v]) => (v === undefined ? [] : [[k, v]])),
     );
     const treeOptions = { expand, after, limit: this.options.groupPage };
-    const tree =
-      behind && !view.focus
-        ? runTree(view.instances, treeOptions)
-        : await this.api.runTree(this.actor, run, treeOptions);
-    const instances = view.instances.map(instanceOf);
+    // Every instance's place, without its data (#279): the tree, and the chart's tokens.
+    const index = await this.api.instanceIndex(
+      this.actor,
+      run,
+      behind && view.cursor !== undefined ? { at: view.cursor } : {},
+    );
+    const tree = runTree(index, treeOptions);
+    const pickedInstance = view.picked?.instance ?? ROOT_INSTANCE;
+    // The chart draws the picked instance's process, a token per instance at its active state:
+    // the root, the picked one and those with an active path.
+    const instances = index
+      .filter(
+        (i) =>
+          i.instance === ROOT_INSTANCE || i.instance === pickedInstance || i.machine.path.length,
+      )
+      .map(instanceOf);
     const charts = await this.chartsOf(
       instances.map((i) => i.hash),
       run,
     );
-    const pickedInstance = view.picked?.instance ?? ROOT_INSTANCE;
     const picked = view.instances.find((i) => i.instance === pickedInstance);
     this.model("toolbar", { control, started: this.shared.started });
     this.model("history", { entries: page.entries, window: view.window, next: page.next ?? null });
