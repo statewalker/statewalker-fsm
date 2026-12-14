@@ -18,6 +18,8 @@ panels). Not published.
   or the event log, below left; data, watches, breakpoints, held events and the console below
   right. "A panel per tab" places each panel in a tab of its own, over its own connection to the
   one Debug session, as a workbench's tabs or docks would; every panel follows the picked state.
+- **Requests**: a live run's open requests show in the F layout's right column, answerable as in
+  the explorer (view.react's `RunRequests` over the connection's `views(run)`).
 - **Commands**: at the live edge they drive Run control; behind it, and in a finished run
   (read-only), they move the cursor. Restart from here opens the alternative run it creates; Cancel and
   Terminate end a live run. A definition opens without a run and starts paused or not.
@@ -28,7 +30,8 @@ panels). Not published.
   in the engine: `createBrowserEngineHost` (statewalker/statewalker-fsm#172). The address's hash (`#run=…` or `#process=…`, `&layout=tabs`)
   is read and written only by `src/targets.ts`.
 
-Samples: `Steps` (nested states, each moving on at once), `Trio` (spawns 3 `Item`s: sub-processes
+Samples: `Hello` (a question, answered in the debugger as in the explorer), `Steps` (nested
+states, each moving on at once), `Trio` (spawns 3 `Item`s: sub-processes
 in the run tree) and `Batch` (spawns 120 `Item`s: the run tree at scale, its items grouped per
 spawning state, and a grouped timeline).
 
@@ -38,7 +41,8 @@ spawning state, and a grouped timeline).
 pnpm dev            # builds into dist/ and serves it on http://localhost:5174
 pnpm build          # minified build into dist/
 pnpm test:e2e       # builds into a temporary folder and drives it in Chromium (Playwright)
-pnpm test:e2e:scale # also the 120-item run tree on every runtime (the browser runs it always)
+pnpm test:e2e:full  # also the tests over a CI test's time budget: the 120-item run tree on
+                    # every runtime, a restart of the browser's engine
 ```
 
 As for the explorer, fsm-viewer's workspace dependencies come from their `dist`
@@ -48,7 +52,7 @@ Playwright's Chromium. CI runs them in `.github/workflows/debugger-e2e.yml`.
 ## Tests
 
 `test/e2e.test.ts`, on each runtime of the explorer's `test/runtimes.ts` (the page's Worker, a Node
-host, the workerd host), each test in its own browser context: a definition opened without a run and
+host, the workerd host), each test in its own browser context: a run's request answered; a definition opened without a run and
 started paused; Run control at the live edge, the cursor behind it (the event log, step, back),
 live again, to the end; a breakpoint, a watch and the console; Restart from here opening the
 alternative run; a run cancelled and another terminated; a finished run read-only after a
