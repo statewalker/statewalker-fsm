@@ -1,8 +1,13 @@
 // The isolated loader's pool (statewalker-fsm#115): a worker left idle is terminated after
 // `idleMs`, and the next call starts another.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { oneLeafProcess } from "../../src/conformance/util.ts";
-import { type IsolateRuntime, isolatedLoader } from "../../src/core/index.ts";
+import {
+  type IsolateRuntime,
+  isolatedLoader,
+  LOAD_WALL_FLOOR_MS,
+  StepBudgetError,
+} from "../../src/core/index.ts";
 import { buildLibrary } from "../../src/definitions/index.ts";
 import { nodeBundler, workerThreadRuntime } from "../../src/node/index.ts";
 
@@ -92,5 +97,55 @@ describe("the isolated loader's pool", () => {
     const { module } = await loader.load(bundle.manifest.hash);
     expect((await module.triggers.Work.evaluate(input)).proposal).toBeDefined();
     await loader.close();
+  });
+
+  it("stops a load that never ends at the load floor, and terminates its worker", async () => {
+    const built = await buildLibrary(oneLeafProcess("P"), { bundler: nodeBundler() });
+    const bundle = built.bundles[0];
+    let terminated = 0;
+    let spawned!: () => void;
+    const started = new Promise<void>((resolve) => {
+      spawned = resolve;
+    });
+    // A module whose top-level code never ends: its `loaded` answer never comes.
+    const stuck: IsolateRuntime = {
+      ...workerThreadRuntime,
+      spawn() {
+        const worker = workerThreadRuntime.spawn();
+        queueMicrotask(spawned);
+        return {
+          ...worker,
+          onMessage(handler) {
+            worker.onMessage((message) => {
+              if ((message as { t?: string }).t !== "loaded") handler(message);
+            });
+          },
+          terminate() {
+            terminated++;
+            return worker.terminate();
+          },
+        };
+      },
+    };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const loader = isolatedLoader(stuck, { source: async () => bundle, budget: { wallMs: 200 } });
+      const loading = loader.load(bundle.manifest.hash);
+      const outcome = loading.then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      await started; // the load's timer is set once its worker is spawned
+      await vi.advanceTimersByTimeAsync(LOAD_WALL_FLOOR_MS - 1);
+      expect(terminated).toBe(0);
+      await vi.advanceTimersByTimeAsync(2);
+      const error = await outcome;
+      expect(error).toBeInstanceOf(StepBudgetError);
+      expect(error).toMatchObject({ resource: "wall", limitMs: LOAD_WALL_FLOOR_MS });
+      expect(terminated).toBe(1);
+      await loader.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
