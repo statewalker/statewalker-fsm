@@ -1,5 +1,5 @@
-// Every engine scenario in workerd (Miniflare), each in its own Durable Object, at a tenth of the
-// size of the scale scenarios: processes load through the Worker Loader.
+// Every engine scenario in workerd (Miniflare), each in its own Durable Object, the scale scenarios
+// at the CI size (`CI_SCALE`, core/budgets.ts): processes load through the Worker Loader.
 import { afterAll, beforeAll, describe, it } from "vitest";
 import { scenarios } from "../../src/conformance/index.ts";
 import { expectPassed, type Outcome, startWorkerd, type Workerd } from "./harness.ts";

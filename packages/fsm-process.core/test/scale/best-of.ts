@@ -4,8 +4,8 @@
 // fails. A regression is slow every time; noise rarely is. A failed check (a wrong result) and
 // more work than budgeted (the counts are the same on every runner, statewalker-fsm#195) are
 // never retried. The budgets themselves stay as they are.
-import { overBudget, overWorkBudget, type ScaleMeasures } from "../../src/conformance/index.ts";
-import { SCALE_BUDGETS, SCALE_WORK_BUDGETS } from "../../src/core/index.ts";
+import { overBudget, overScaleWork, type ScaleMeasures } from "../../src/conformance/index.ts";
+import { SCALE_BUDGETS } from "../../src/core/index.ts";
 
 export async function bestOf(
   attempts: number,
@@ -16,7 +16,7 @@ export async function bestOf(
   for (let i = 0; i < attempts; i++) {
     const measures = await run(i);
     all.push(measures);
-    const work = overWorkBudget(measures.work, SCALE_WORK_BUDGETS);
+    const work = overScaleWork(measures);
     if (work.length) throw new Error(`more work than budgeted: ${work.join(", ")}`);
     const over = overBudget(measures, SCALE_BUDGETS);
     if (!over.length) return { measures, attempts: all };

@@ -370,11 +370,29 @@ describe("debugger surfaces", () => {
     const restarted = await c.act("toolbar", "restart", { runId: "r2" });
     expect(restarted, JSON.stringify(restarted)).toMatchObject({ accepted: true });
     expect((await api.run(alice, "r2")).alternativeOf?.run).toBe("r1");
+    // the toolbar names the alternative, so the page opens it as it opens a started run
+    await until(() => c.model("toolbar").started === "r2", "the alternative named");
     // the window
     expect((await c.act("history", "window", { limit: 1 })).accepted).toBe(true);
     await until(() => c.model("history").entries.length === 1, "a window of one entry");
     expect(c.model("history").window).toEqual({ limit: 1 });
     c.close();
+  });
+
+  it("cancel and terminate a live run; refused on a finished one", async () => {
+    const { api, views } = await setup();
+    await api.start(alice, { process: "Steps", runId: "r1", paused: true });
+    await api.start(alice, { process: "Steps", runId: "r2", paused: true });
+    const c1 = await connect(views, { run: "r1" });
+    expect((await c1.act("toolbar", "cancel")).accepted).toBe(true);
+    await until(async () => (await api.run(alice, "r1")).status === "cancelled", "r1 cancelled");
+    await until(() => c1.model("toolbar").context.live === false, "r1 read-only");
+    expect(await c1.act("toolbar", "terminate")).toMatchObject({ accepted: false });
+    const c2 = await connect(views, { run: "r2" });
+    expect((await c2.act("toolbar", "terminate")).accepted).toBe(true);
+    await until(async () => (await api.run(alice, "r2")).status === "terminated", "r2 terminated");
+    c1.close();
+    c2.close();
   });
 
   it("start a definition without pausing it", async () => {

@@ -11,7 +11,13 @@ import {
   runStoreSuite,
   scenarios,
 } from "../../src/conformance/index.ts";
-import { dataFolder, type RunStore, runFolder, singleUserPolicy } from "../../src/core/index.ts";
+import {
+  CI_SCALE,
+  dataFolder,
+  type RunStore,
+  runFolder,
+  singleUserPolicy,
+} from "../../src/core/index.ts";
 import { debugStore } from "../../src/debug/index.ts";
 import type { Bundler, ProcessBundle } from "../../src/definitions/index.ts";
 import {
@@ -100,7 +106,7 @@ export class PortHarness {
     }
   }
 
-  /** Runs one engine scenario in this object, at a tenth of its size; with `replay`, in that mode. */
+  /** Runs one engine scenario in this object, the scale ones at `CI_SCALE`; with `replay`, in that mode. */
   async scenario(name: string, options: { replay?: boolean } = {}): Promise<void> {
     const scenario = scenarios.find((s) => s.name === name);
     if (!scenario) throw new Error(`no scenario "${name}"`);
@@ -124,7 +130,7 @@ export class PortHarness {
             source: async (hash) => bundles.get(hash),
             budget,
           }),
-        scale: 0.1,
+        scale: CI_SCALE,
       },
       options,
     );

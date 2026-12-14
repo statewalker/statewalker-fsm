@@ -84,6 +84,28 @@ describe("the scale scenario's work", () => {
     expect(second.work).toEqual(first.work);
   }, 60_000);
 
+  it("counts each phase's work apart: the answers phase ends when the root leaves Spread, its loop is in the loop phase", async () => {
+    const measures = await run();
+    const { size, phaseWork } = measures;
+    // Each visit of the root's Loop writes its 20 files: none of them while the parts are answered.
+    const rounds = phaseWork.loop.handlerCalls;
+    expect(rounds).toBeGreaterThan(1);
+    expect(phaseWork.loop.writes).toBeGreaterThanOrEqual(rounds * 20);
+    // Answering a part: its reload, its answer, its end; its own handler (a part queued behind the
+    // concurrency limit also starts here), no loop rounds.
+    expect(phaseWork.answers.handlerCalls).toBeLessThanOrEqual(2 * size.waiting);
+    expect(phaseWork.answers.writes).toBeLessThan(size.waiting * 20);
+    // The phases add up to the whole run's work.
+    for (const key of Object.keys(measures.work) as Array<keyof ScaleWork>) {
+      expect(
+        phaseWork.spread[key] +
+          phaseWork.reload[key] +
+          phaseWork.answers[key] +
+          phaseWork.loop[key],
+      ).toBeLessThanOrEqual(measures.work[key]);
+    }
+  }, 60_000);
+
   it("counts process code through the host's loader when it gives one", async () => {
     let loads = 0;
     const measures = await runScale({

@@ -194,6 +194,14 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
     }
   });
 
+  it("terminates a run", async () => {
+    await startExpense();
+    await run().getByRole("button", { name: "Terminate the run" }).click();
+    await expect(run().getByTestId("run-status")).toHaveText("terminated");
+    await expect(run().getByRole("button", { name: "Terminate the run" })).toHaveCount(0);
+    await expect(runs().locator("tr.fsm-run")).toContainText("terminated");
+  });
+
   it("keeps its runs across a reload", async () => {
     await startExpense();
     await run().getByRole("button", { name: "Cancel the run" }).click();

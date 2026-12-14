@@ -406,6 +406,51 @@ export const explorerScenarios: Scenario[] = [
     },
   },
   {
+    name: "explorer: terminates the run shown, refused to an actor without run.terminate",
+    replay: true,
+    async run(host) {
+      const policy = grantsPolicy({ alice: ["*"], bob: ["run.read"] });
+      const { api, bundles, engine } = await apiSetup(host, greetingLibrary(), policy);
+      await api.publish(alice, bundles);
+      const explorer = createExplorer({ api, engine });
+      const a = await open(host, explorer, alice);
+      const b = await open(host, explorer, bob);
+      try {
+        await api.start(alice, {
+          process: "Greeting",
+          runId: "g1",
+          parameters: { name: "Ada", times: 1 },
+        });
+        await a.until("runs", (m) => rows(m, "runs").length === 1, "the run listed");
+        check((await a.run("runs", "open", { run: "g1" })).accepted, "alice opens it");
+        check((await b.run("runs", "open", { run: "g1" })).accepted, "bob opens it");
+        await b.until("run", (m) => (m.run as Row | undefined)?.run === "g1", "bob's run view");
+        const refused = await b.run("run", "terminate", { run: "g1" });
+        check(
+          !refused.accepted && "detail" in refused && /may not run\.terminate/.test(refused.detail),
+          `bob may not terminate it: ${json(refused)}`,
+        );
+        check((await api.run(alice, "g1")).live, "the refused terminate left the run live");
+        const other = await a.run("run", "terminate", { run: "g2" });
+        check(
+          !other.accepted && "detail" in other && /run shown is g1/.test(other.detail),
+          `a terminate naming another run than the one shown is refused: ${json(other)}`,
+        );
+        const terminated = await a.run("run", "terminate", { run: "g1" });
+        check(terminated.accepted, `terminate: ${json(terminated)}`);
+        // The run's end first: a terminate's checkpoint takes the replay mode's reloads, longer
+        // than a surface's wait of a few thousand ticks on workerd.
+        await until(async () => !(await api.run(alice, "g1")).live, "the run's end");
+        await a.until("run", (m) => (m.run as Row).status === "terminated", "the terminated run");
+        check(!a.problems.length, `frames: ${a.problems.join("\n")}`);
+      } finally {
+        a.close();
+        b.close();
+        await explorer.close();
+      }
+    },
+  },
+  {
     name: "explorer: navigation actions carry no base, so the engine's refreshes never refuse them",
     replay: true,
     async run(host) {

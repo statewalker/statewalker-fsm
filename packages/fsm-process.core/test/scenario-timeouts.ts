@@ -16,6 +16,8 @@ export const REPLAY_TIMEOUT = 30_000;
  */
 export const SCENARIO_TIMEOUT = 30_000;
 
-/** The scale scenarios take seconds even at a tenth of their size. */
-export const timeoutOf = (scenario: Scenario): number =>
-  scenario.name.startsWith("scale:") ? 60_000 : SCENARIO_TIMEOUT;
+/**
+ * Every scenario, the scale ones too: CI runs them at `CI_SCALE` (core/budgets.ts), sized to its
+ * wall-clock budget per test (statewalker-root#771); the full size runs only on demand.
+ */
+export const timeoutOf = (_scenario: Scenario): number => SCENARIO_TIMEOUT;
