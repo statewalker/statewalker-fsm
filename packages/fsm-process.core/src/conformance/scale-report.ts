@@ -1,8 +1,16 @@
-// The sweep's report (statewalker-root#771, #772). One module for the shapes the sweep command
-// reads and writes: the arguments of a point's process (`encodePointArgs`, `decodePointArgs`), the
-// line it prints with what it measured (`encodePointResult`, `decodePointResult`), and the tables posted on the ticket: per dimension (`sweepReport`) and per
-// group of operations (`operationsReport`).
-import type { ScaleOperation, ScaleOperationSweep, ScaleShape, ScaleSweep } from "../core/index.ts";
+// The sweep's report (statewalker-root#771, #772, #773). One module for the shapes the sweep
+// command reads and writes: the arguments of a point's process (`encodePointArgs`,
+// `decodePointArgs`), the line it prints with what it measured (`encodePointResult`,
+// `decodePointResult`), whether a point is workable on its runtime (`overLimits`), and the
+// tables posted on the ticket: per dimension (`sweepReport`) and per group of operations
+// (`operationsReport`).
+import type {
+  RuntimeLimits,
+  ScaleOperation,
+  ScaleOperationSweep,
+  ScaleShape,
+  ScaleSweep,
+} from "../core/index.ts";
 import { type Growth, growth, sweepWork } from "./scale-growth.ts";
 import type { ShapeMeasures } from "./scale-harness.ts";
 import type { OperationMeasure, OperationsMeasures } from "./scale-operations.ts";
@@ -10,8 +18,9 @@ import type { OperationMeasure, OperationsMeasures } from "./scale-operations.ts
 /** Why a point gave no measures. */
 export type PointFailure = {
   /** `error`: the scenario threw (a failed check, a limit); `oom`: the heap ran out; `timeout`:
-   * killed at the sweep's limit; `crash`: the process died otherwise. */
-  kind: "error" | "oom" | "timeout" | "crash";
+   * killed at the sweep's limit; `crash`: the process died otherwise; `limit`: it completed, over
+   * a limit its runtime enforces in production but not where it was measured (`RuntimeLimits`). */
+  kind: "error" | "oom" | "timeout" | "crash" | "limit";
   message: string;
 };
 
@@ -35,21 +44,20 @@ export type SweepPoint = {
 };
 
 /** What a point's process runs: a shape of the harness, and the operations on it when given. */
-export type PointArgs = { shape: Partial<ScaleShape>; operations?: readonly ScaleOperation[] };
+export type PointArgs = {
+  shape: Partial<ScaleShape>;
+  operations?: readonly ScaleOperation[];
+  /** Which of its runtime's hosts runs the point, where it has several (workerd: `engine`, `run`). */
+  host?: string;
+};
 
-/** The arguments the sweep command passes a point's process. */
-export const encodePointArgs = ({ shape, operations }: PointArgs): string[] => [
-  JSON.stringify(shape),
-  ...(operations ? [JSON.stringify(operations)] : []),
-];
+/** The arguments the sweep command passes a point's process: one JSON argument. */
+export const encodePointArgs = (args: PointArgs): string[] => [JSON.stringify(args)];
 
 /** The point's arguments from its process's arguments (after the script). */
 export function decodePointArgs(args: readonly string[]): PointArgs {
-  const [shape, operations] = args;
-  return {
-    shape: JSON.parse(shape ?? "{}") as Partial<ScaleShape>,
-    ...(operations ? { operations: JSON.parse(operations) as ScaleOperation[] } : {}),
-  };
+  const decoded = JSON.parse(args[0] ?? "{}") as Partial<PointArgs>;
+  return { ...decoded, shape: decoded.shape ?? {} };
 }
 
 const MARK = "SCALE-POINT ";
@@ -65,6 +73,28 @@ export function decodePointResult(output: string): PointResult | undefined {
     .reverse()
     .find((l) => l.startsWith(MARK));
   return line ? (JSON.parse(line.slice(MARK.length)) as PointResult) : undefined;
+}
+
+/** Why a point that completed is not workable on its runtime: a limit it went over, if any. */
+export function overLimits(
+  measures: ShapeMeasures,
+  limits: RuntimeLimits,
+): PointFailure | undefined {
+  const { cpuMs, peakBytes } = measures;
+  if (limits.cpuMs !== undefined && cpuMs !== undefined && cpuMs > limits.cpuMs) {
+    return { kind: "limit", message: `CPU ${s(cpuMs)} s over the limit of ${s(limits.cpuMs)} s` };
+  }
+  if (
+    limits.memoryBytes !== undefined &&
+    peakBytes !== undefined &&
+    peakBytes > limits.memoryBytes
+  ) {
+    return {
+      kind: "limit",
+      message: `peak memory ${mb(peakBytes)} MB over the limit of ${mb(limits.memoryBytes)} MB`,
+    };
+  }
+  return undefined;
 }
 
 /** A dimension's table and what it says. */
@@ -83,6 +113,7 @@ const mb = (bytes: number | undefined) =>
   bytes === undefined ? "–" : (bytes / (1024 * 1024)).toFixed(0);
 
 const FAILURE = {
+  limit: "over its limit",
   error: "fails",
   oom: "out of memory",
   timeout: "timed out",
@@ -114,7 +145,7 @@ export function sweepReport(
     const calls = sweepWork["store calls"](m.work);
     const stored = sweepWork["bytes stored"](m.work);
     const gc = m.cpuMs !== undefined && m.cpuMs > 1.5 * m.wallMs ? " (CPU > wall: GC)" : "";
-    return `| ${size} | ${n(m.instances)} | ${n(m.entries)} | ${s(m.wallMs)} | ${s(m.cpuMs)} | ${mb(m.peakBytes)} | ${n(calls)} | ${mb(stored)} | ${n(m.reloadMs)} | ${n(m.firstPageMs)} | ${n(m.buildMs)} | ok${gc} |`;
+    return `| ${size} | ${n(m.instances)} | ${n(m.entries)} | ${s(m.wallMs)} | ${s(m.cpuMs)} | ${mb(m.peakBytes)} | ${n(calls)} | ${mb(stored)} | ${n(m.reloadMs)} | ${n(m.firstPageMs)} | ${n(m.buildMs)} | ${p.failure ? `${FAILURE[p.failure.kind]}: ${p.failure.message}` : `ok${gc}`} |`;
   });
   const cost = (of: (m: ShapeMeasures) => number | undefined) =>
     growth(sorted.map((p) => ({ size: p.size, cost: p.measures ? of(p.measures) : undefined })));
@@ -126,7 +157,8 @@ export function sweepReport(
       Object.entries(sweepWork).map(([name, of]) => [name, cost((m) => of(m.work))]),
     ),
   };
-  const firstFailure = sorted.find((p) => !p.measures);
+  // A point over its runtime's limits completed: its costs still tell how they grow.
+  const firstFailure = sorted.find((p) => !p.measures || p.failure);
   const belowTarget =
     firstFailure !== undefined && sweep.target !== undefined && firstFailure.size <= sweep.target;
   const markdown = [

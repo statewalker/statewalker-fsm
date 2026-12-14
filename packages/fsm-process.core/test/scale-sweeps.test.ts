@@ -5,10 +5,13 @@ import {
   BASE_SHAPE,
   CI_SCALE_OPERATION_SWEEPS,
   CI_SCALE_SWEEPS,
+  RUNTIME_SCALE_SWEEPS,
   SCALE_OPERATION_SWEEPS,
   SCALE_SWEEPS,
   SCALE_TARGETS,
+  type ScaleRuntime,
   type ScaleShape,
+  scaleSweepsTo,
   sizeOf,
   subProcessesOf,
 } from "../src/core/index.ts";
@@ -108,5 +111,51 @@ describe("the operation sweeps (statewalker-root#772)", () => {
         expect(s.entries * s.runs, name).toBeLessThanOrEqual(2_000);
       }
     }
+  });
+});
+
+describe("the sweeps per runtime (statewalker-root#773)", () => {
+  const runtimes = Object.keys(SCALE_TARGETS) as ScaleRuntime[];
+
+  it("are the Node sweeps on Node, unchanged", () => {
+    expect(RUNTIME_SCALE_SWEEPS.node).toBe(SCALE_SWEEPS);
+    expect(SCALE_SWEEPS.width.points.map((p) => p.width)).toEqual([
+      1_000, 3_000, 10_000, 30_000, 100_000,
+    ]);
+    expect(SCALE_SWEEPS.depth.points.map((p) => p.depth)).toEqual([10, 30, 100, 300, 1_000]);
+    expect(SCALE_SWEEPS.tree.points.map((p) => p.depth)).toEqual([2, 3, 4, 5]);
+    expect(SCALE_SWEEPS.length.points.map((p) => p.entries)).toEqual([
+      100_000, 300_000, 1_000_000, 3_000_000, 10_000_000,
+    ]);
+    expect(SCALE_SWEEPS.runs.points.map((p) => p.runs)).toEqual([10, 100, 1_000, 3_000, 10_000]);
+    expect(SCALE_SWEEPS.waiting.points.map((p) => p.waiting)).toEqual([100, 1_000, 10_000]);
+    expect(SCALE_SWEEPS.files.points.map((p) => p.files)).toEqual([1_000, 10_000, 100_000]);
+  });
+
+  it("go 10x past each runtime's own targets, and no further than the next step", () => {
+    for (const runtime of runtimes) {
+      const sweeps = RUNTIME_SCALE_SWEEPS[runtime];
+      expect(Object.keys(sweeps).sort(), runtime).toEqual(Object.keys(SCALE_SWEEPS).sort());
+      for (const [name, sweep] of Object.entries(sweeps)) {
+        const target = sweep.target;
+        if (target === undefined) continue;
+        const sizes = sweep.points.map((p) => sizeOf(shape(p), sweep.sizeOf));
+        // A point at the target (a tree's levels reach it within 12%).
+        const at = sizes.filter((size) => size >= target && size <= target * 1.12);
+        expect(at, `${runtime} ${name}: ${sizes}`).toHaveLength(1);
+        expect(Math.max(...sizes), `${runtime} ${name}`).toBeGreaterThanOrEqual(target * 10);
+        expect(Math.max(...sizes), `${runtime} ${name}`).toBeLessThan(target * 100);
+      }
+    }
+  });
+
+  it("take each runtime's targets", () => {
+    const browser = RUNTIME_SCALE_SWEEPS.browser;
+    expect(browser.width.target).toBe(SCALE_TARGETS.browser.subProcesses);
+    expect(browser.length.target).toBe(SCALE_TARGETS.browser.entries);
+    expect(browser.runs.target).toBe(SCALE_TARGETS.browser.runs);
+    expect(browser.depth.target).toBe(SCALE_TARGETS.browser.depth);
+    expect(browser.tree.points.map((p) => p.depth)).toEqual([2, 3, 4]);
+    expect(scaleSweepsTo(SCALE_TARGETS.workerd)).toEqual(RUNTIME_SCALE_SWEEPS.workerd);
   });
 });

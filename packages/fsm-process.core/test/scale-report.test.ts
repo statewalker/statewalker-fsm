@@ -10,6 +10,7 @@ import {
   type OperationMeasure,
   type OperationsMeasures,
   operationsReport,
+  overLimits,
   type ShapeMeasures,
   type SweepPoint,
   sweepReport,
@@ -157,5 +158,77 @@ describe("the point's arguments", () => {
       ...ops,
       operations: ["page", "restore"],
     });
+  });
+
+  it("round-trip the host a point runs on, where a runtime has several (statewalker-root#773)", () => {
+    const args = { shape: { width: 4, depth: 1 }, host: "run" };
+    expect(decodePointArgs(encodePointArgs(args))).toEqual(args);
+  });
+});
+
+describe("a point over its runtime's limits (statewalker-root#773)", () => {
+  const limits = { cpuMs: 30_000, memoryBytes: 128 * 1024 * 1024 };
+
+  it("is workable within them", () => {
+    expect(overLimits(measures(10, 29_000), limits)).toBeUndefined();
+  });
+
+  it("fails on the CPU time of its request", () => {
+    expect(overLimits(measures(10, 31_000), limits)).toEqual({
+      kind: "limit",
+      message: "CPU 31.0 s over the limit of 30.0 s",
+    });
+  });
+
+  it("fails on its peak memory", () => {
+    // measures(w) peaks at w MiB.
+    expect(overLimits(measures(200, 1_000), limits)).toEqual({
+      kind: "limit",
+      message: "peak memory 200 MB over the limit of 128 MB",
+    });
+  });
+
+  it("is workable where the runtime has no limit or the measure is missing", () => {
+    expect(overLimits(measures(200, 99_000), {})).toBeUndefined();
+    const { cpuMs: _cpu, peakBytes: _peak, ...unmeasured } = measures(200, 99_000);
+    expect(overLimits(unmeasured, limits)).toBeUndefined();
+  });
+
+  it("is reported as over its limit in the table", () => {
+    const sweep: ScaleSweep = { sizeOf: "width", points: [] };
+    const failure = overLimits(measures(200, 1_000), limits);
+    const report = sweepReport("width", sweep, [
+      {
+        dimension: "width",
+        size: 200,
+        shape: BASE_SHAPE,
+        driverMs: 1,
+        ...(failure ? { failure } : {}),
+      },
+    ]);
+    expect(report.markdown).toContain("over its limit: peak memory 200 MB");
+  });
+
+  it("keeps the measures of a point over its limit, and fails the sweep there", () => {
+    const sweep: ScaleSweep = { sizeOf: "width", target: 100, points: [] };
+    const ok = measures(10, 1_000);
+    const over = measures(200, 1_000);
+    const failure = overLimits(over, limits);
+    const report = sweepReport("width", sweep, [
+      { dimension: "width", size: 10, shape: ok.shape, driverMs: 1, measures: ok },
+      {
+        dimension: "width",
+        size: 200,
+        shape: over.shape,
+        driverMs: 1,
+        measures: over,
+        ...(failure ? { failure } : {}),
+      },
+    ]);
+    const row = report.markdown.split("\n").find((line) => line.startsWith("| 200 |"));
+    expect(row).toContain("| 201 |");
+    expect(row).toContain("over its limit: peak memory 200 MB");
+    expect(report.firstFailure?.size).toBe(200);
+    expect(report.belowTarget).toBe(false);
   });
 });
