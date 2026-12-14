@@ -1,8 +1,7 @@
 // A browser host, as an app would write it: the engine in a page Worker on OPFS, the page-lifetime
 // clock, views served to the page over MessageChannels. The test page asks it to start a process
-// ({ start: library }), and it answers { run } then { ended: { run, status } }. Asked { ping },
-// it answers { ready: true } once esbuild-wasm is initialized.
-import * as esbuild from "esbuild-wasm";
+// ({ start: true }) of the library it was given first ({ prepare: library }, answered
+// { ready: true } once built), and it answers { run } then { ended: { run, status } }.
 import {
   buildLibrary,
   createEngine,
@@ -22,22 +21,21 @@ import {
 import { esbuildReady } from "./esbuild-ready.ts";
 
 const user = { kind: "person" as const, id: "me" };
-const ready = esbuildReady();
+
+let built: Awaited<ReturnType<typeof buildLibrary>> | undefined;
 
 self.onmessage = async (event: MessageEvent) => {
-  const { start, dir, ping } = event.data as {
-    start?: Record<string, string>;
+  const { prepare, start, dir } = event.data as {
+    prepare?: Record<string, string>;
+    start?: boolean;
     dir?: string;
-    ping?: boolean;
   };
-  if (ping) {
-    await ready;
+  if (prepare) {
+    built = await buildLibrary(prepare, { bundler: esbuildBundler(await esbuildReady()) });
+    if (!built.valid) throw new Error(JSON.stringify(built.issues));
     self.postMessage({ ready: true });
   }
-  if (!start) return;
-  await ready;
-  const built = await buildLibrary(start, { bundler: esbuildBundler(esbuild) });
-  if (!built.valid) throw new Error(JSON.stringify(built.issues));
+  if (!start || !built) return;
   const bundles = new Map<string, ProcessBundle>(built.bundles.map((b) => [b.manifest.hash, b]));
   let root = await navigator.storage.getDirectory();
   if (dir) {

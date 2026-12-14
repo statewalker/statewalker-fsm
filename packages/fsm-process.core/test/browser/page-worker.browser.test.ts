@@ -29,13 +29,13 @@ async function surface(client: ClientStub, key: string) {
   throw new Error(`no surface ${key}: ${JSON.stringify(client.surfaceIds())}`);
 }
 
-// The Worker starts before the test (its modules load, esbuild-wasm initializes): the test times
-// the engine, not the Worker's start.
+// The Worker starts, and builds the library, before the test: the test times the engine in the
+// Worker and the page answering it, not the Worker's start or the bundler.
 let worker: Worker;
 beforeAll(async () => {
   worker = new Worker(new URL("./engine-worker.ts", import.meta.url), { type: "module" });
   const ready = next(worker, (d) => d.ready as boolean | undefined);
-  worker.postMessage({ ping: true });
+  worker.postMessage({ prepare: expenseLibrary() });
   await ready;
 });
 afterAll(() => worker.terminate());
@@ -44,7 +44,7 @@ it("the engine in a page Worker runs a process whose requests the page answers o
   const started = next(worker, (d) => d.run as string | undefined);
   const locked = next(worker, (d) => d.locked as boolean | undefined);
   const ended = next(worker, (d) => d.ended as { run: string; status: string } | undefined);
-  worker.postMessage({ start: expenseLibrary(), dir: "page-worker" });
+  worker.postMessage({ start: true, dir: "page-worker" });
   const run = await started;
   expect(await locked, "the run's Web Lock is held while the Worker advances it").toBe(true);
   const lock = webLocksRunLock();
