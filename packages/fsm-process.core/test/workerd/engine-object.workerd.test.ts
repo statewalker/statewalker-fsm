@@ -10,6 +10,7 @@ import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
 import { buildLibrary, connectEngineApi, type ProcessBundle } from "../../src/index.ts";
 import { type Connection, connectChannels, nodeBundler } from "../../src/node/index.ts";
 import { ClientStub } from "../../src/view-objects/index.ts";
+import { answerForm } from "./answer-form.ts";
 import { startWorkerd, type Workerd, webSocketTo } from "./harness.ts";
 
 let bundles: ProcessBundle[];
@@ -33,23 +34,6 @@ const until = async (ready: () => boolean | Promise<boolean>, ms = 5_000) => {
 /** A connection to tenant `tenant`'s engine object. */
 async function connect(tenant: string, w: Workerd = workerd): Promise<Connection> {
   return connectChannels(await webSocketTo(w, `/engine/${tenant}/connect`));
-}
-
-async function answerForm(connection: Connection, run: string, id: string, value: unknown) {
-  const client = new ClientStub("tester");
-  client.connect(await connection.open(`a2ui:${run}`));
-  expect(await until(() => client.surfaceIds().some((s) => s.endsWith(`/${id}`)), 10_000)).toBe(
-    true,
-  );
-  const surface = client.surfaceIds().find((s) => s.endsWith(`/${id}`)) as string;
-  let outcome = await client.write(surface, "/answer", { action: "accept", value });
-  for (let i = 0; i < 5 && !outcome.accepted && outcome.refusal === "stale"; i++) {
-    const seen = client.version(surface);
-    await until(() => client.version(surface) !== seen);
-    outcome = await client.write(surface, "/answer", { action: "accept", value });
-  }
-  expect(JSON.stringify(outcome)).toContain('"accepted":true');
-  client.close();
 }
 
 const runsOf = (client: ClientStub) =>

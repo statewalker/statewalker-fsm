@@ -9,6 +9,7 @@ import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
 import { buildLibrary, type ProcessBundle } from "../../src/index.ts";
 import { type Connection, connectChannels, nodeBundler } from "../../src/node/index.ts";
 import { ClientStub } from "../../src/view-objects/index.ts";
+import { answerForm } from "./answer-form.ts";
 import { startWorkerd, type Workerd, webSocketTo } from "./harness.ts";
 
 let workerd: Workerd;
@@ -239,23 +240,6 @@ async function evictMidWait(run: string, w: Workerd = workerd) {
   expect(Date.now() - began).toBeLessThan(EVICTS_WITHIN);
   const index = await w.call<IndexEntry[]>("/directory/runs", {});
   expect(index.find((e) => e.run === run)?.status).toBe("running");
-}
-
-/** Answers a run's open form `id` over A2UI, retrying a write refused as stale. */
-async function answerForm(connection: Connection, run: string, id: string, value: unknown) {
-  const client = new ClientStub("tester");
-  client.connect(await connection.open(`a2ui:${run}`));
-  expect(await until(() => client.surfaceIds().some((s) => s.endsWith(`/${id}`)), 10_000)).toBe(
-    true,
-  );
-  const surface = client.surfaceIds().find((s) => s.endsWith(`/${id}`)) as string;
-  let outcome = await client.write(surface, "/answer", { action: "accept", value });
-  for (let i = 0; i < 5 && !outcome.accepted && outcome.refusal === "stale"; i++) {
-    const seen = client.version(surface);
-    await until(() => client.version(surface) !== seen);
-    outcome = await client.write(surface, "/answer", { action: "accept", value });
-  }
-  expect(JSON.stringify(outcome)).toContain('"accepted":true');
 }
 
 describe("run object in workerd", () => {
