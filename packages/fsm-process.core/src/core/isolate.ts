@@ -92,10 +92,12 @@ export type Entrypoint = {
   ): Promise<MigrateResult>;
   /**
    * Plays the scripted stand-in of `state` in the worker over `call` (an agent call without its
-   * tools' functions and its files), reaching the tools and files through `host.call`; resolves
-   * the events it yielded (its result last).
+   * tools' functions and its files), reaching the tools and files through `host.call`, and each
+   * event it yields as `host.call("event", event)`, which answers once the engine took it: the
+   * events and the tool calls stay in order, as in the engine's own isolate. Every answer says
+   * whether the engine's call was aborted, which aborts the stand-in's signal.
    */
-  standIn(state: string, call: unknown, host: unknown): Promise<{ events: unknown[] }>;
+  standIn(state: string, call: unknown, host: unknown): Promise<unknown>;
 };
 
 /** What a scripted stand-in is given, as the agent adapter has it (agents' AgentCall). */
@@ -118,9 +120,17 @@ function standInData({ tools, files: _files, ...rest }: StandInCall) {
   };
 }
 
-/** What a stand-in in the worker reaches back for: the call's tools and files, in the engine. */
-function standInHost(call: StandInCall, signal: AbortSignal) {
+/**
+ * What a stand-in in the worker reaches back for: the call's tools and files in the engine, and
+ * `event`, each event it yields, answered once the engine took it (`take`).
+ */
+function standInHost(
+  call: StandInCall,
+  signal: AbortSignal,
+  take: (event: unknown) => Promise<void>,
+) {
   const ops: Record<string, (...args: never[]) => Promise<unknown>> = {
+    event: (event: unknown) => take(event),
     tool: async (name: string, input: Record<string, unknown>) => {
       const tool = call.tools.find((t) => t.name === name);
       if (!tool) throw new Error(`no tool ${name}`);
@@ -151,9 +161,10 @@ function standInHost(call: StandInCall, signal: AbortSignal) {
       const op = ops[name];
       try {
         if (!op) throw new Error(`no call ${name}`);
-        return { value: await op(...(args as never[])) };
+        const value = await op(...(args as never[]));
+        return { value, aborted: signal.aborted };
       } catch (error) {
-        return { error: errorData(error) };
+        return { error: errorData(error), aborted: signal.aborted };
       }
     },
   };
@@ -302,12 +313,43 @@ export function moduleOf(entry: Entrypoint, description: Description): ProcessMo
         (call: StandInCall, options: { signal?: AbortSignal } = {}) =>
           (async function* () {
             const signal = options.signal ?? new AbortController().signal;
-            const { events } = await entry.standIn(
-              state,
-              standInData(call),
-              standInHost(call, signal),
-            );
-            yield* events;
+            // Each event the worker sends waits here until it is taken: the stand-in goes on
+            // (its next tool call) only once the adapter has had the event before it.
+            const queue: Array<{ event: unknown; taken(): void }> = [];
+            let wake: (() => void) | undefined;
+            let ended = false;
+            let failure: { error: unknown } | undefined;
+            const take = (event: unknown) =>
+              new Promise<void>((taken) => {
+                queue.push({ event, taken });
+                wake?.();
+              });
+            const stop = () => {
+              ended = true;
+              wake?.();
+            };
+            entry
+              .standIn(state, standInData(call), standInHost(call, signal, take))
+              .then(stop, (error: unknown) => {
+                failure = { error };
+                stop();
+              });
+            for (;;) {
+              const next = queue.shift();
+              if (next) {
+                yield next.event;
+                next.taken();
+                continue;
+              }
+              if (ended) {
+                if (failure) throw failure.error;
+                return;
+              }
+              await new Promise<void>((resolve) => {
+                wake = resolve;
+              });
+              wake = undefined;
+            }
           })(),
       ]),
     ),
@@ -400,8 +442,11 @@ export default class extends WorkerEntrypoint {
   async standIn(state, d, host) {
     const fn = scripted[state];
     if (typeof fn !== "function") throw new Error("no scripted stand-in " + state);
+    // The engine's abort reaches the stand-in with the answer of its next call back.
+    const aborting = new AbortController();
     const call = (name, ...args) =>
       host.call(name, ...args).then((r) => {
+        if (r.aborted && !aborting.signal.aborted) aborting.abort();
         if (!r.error) return r.value;
         const { name: errorName, message, ...props } = r.error;
         throw Object.assign(new Error(message), { name: errorName }, props);
@@ -421,14 +466,14 @@ export default class extends WorkerEntrypoint {
         remove: (p) => call("files.remove", p),
       },
     };
-    const out = fn(given, { signal: new AbortController().signal });
-    const events = [];
-    if (out && typeof out[Symbol.asyncIterator] === "function") {
-      for await (const event of out) events.push(event);
+    const out = fn(given, { signal: aborting.signal });
+    const iterable =
+      out && (typeof out[Symbol.asyncIterator] === "function" || typeof out[Symbol.iterator] === "function");
+    if (iterable) {
+      for await (const event of out) await call("event", event);
     } else {
-      events.push({ type: "result", ...(await out) });
+      await call("event", { type: "result", ...(await out) });
     }
-    return { events };
   }
 
   async migrate(id, input, c, host) {

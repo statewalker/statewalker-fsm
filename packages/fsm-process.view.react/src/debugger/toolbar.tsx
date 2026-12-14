@@ -12,6 +12,12 @@ import {
   text,
   usePanelModel,
 } from "./common.tsx";
+import {
+  type ParameterSchema,
+  parameterInputs,
+  parametersOf,
+  type Typed,
+} from "./start-parameters.ts";
 
 const A = DEBUGGER_ACTIONS.toolbar;
 
@@ -98,23 +104,9 @@ export function RunToolbar(p: ComponentProps) {
   );
 }
 
-/** A process's parameters as its definition gives them: a JSON Schema of type object. */
-type ParameterSchema = {
-  properties?: Record<string, { type?: string; title?: string; enum?: unknown[] }>;
-  required?: string[];
-};
-
-/** A parameter's value from what was typed: by its schema's type; undefined when left empty. */
-function parameterValue(type: string | undefined, typed: string | boolean | undefined): unknown {
-  if (type === "boolean") return typed === true;
-  if (typed === undefined || typed === "") return undefined;
-  if (type === "number" || type === "integer") return Number(typed);
-  return typed;
-}
-
 /**
- * Start for a definition: an input per parameter of its schema (a text field, a number field, a
- * checkbox, a choice), Start and Start paused once every required one is given.
+ * Start for a definition: an input per parameter of its schema (start-parameters.ts), Start and
+ * Start paused once every required one is given.
  */
 function StartDefinition({
   process,
@@ -125,42 +117,34 @@ function StartDefinition({
   schema: ParameterSchema | null | undefined;
   start(paused: boolean, values: Record<string, unknown>): void;
 }) {
-  const [typed, setTyped] = useState<Record<string, string | boolean>>({});
-  const properties = Object.entries(schema?.properties ?? {});
-  const required = new Set(schema?.required ?? []);
-  const values: Record<string, unknown> = {};
-  for (const [name, property] of properties) {
-    const value = parameterValue(property.type, typed[name]);
-    if (value !== undefined) values[name] = value;
-  }
-  const ready = [...required].every((name) => values[name] !== undefined);
+  const [typed, setTyped] = useState<Typed>({});
+  const { values, ready } = parametersOf(schema, typed);
   return (
     <div className="fsm-toolbar" role="toolbar" aria-label="Commands">
       <span className="fsm-mode">{process}: a definition, no run yet</span>
-      {properties.map(([name, property]) => {
-        const label = `${property.title ?? name}${required.has(name) ? "*" : ""}`;
-        const set = (value: string | boolean) => setTyped((t) => ({ ...t, [name]: value }));
-        if (property.type === "boolean") {
+      {parameterInputs(schema).map((input) => {
+        const set = (value: string | boolean) => setTyped((t) => ({ ...t, [input.name]: value }));
+        if (input.kind === "checkbox") {
           return (
-            <label key={name} className="fsm-parameter">
+            <label key={input.name} className="fsm-parameter">
               <input
                 type="checkbox"
-                checked={typed[name] === true}
+                checked={typed[input.name] === true}
                 onChange={(e) => set(e.target.checked)}
               />
-              {label}
+              {input.label}
             </label>
           );
         }
-        if (Array.isArray(property.enum)) {
+        if (input.kind === "choice") {
           return (
-            <label key={name} className="fsm-parameter">
-              {label}
-              <select value={String(typed[name] ?? "")} onChange={(e) => set(e.target.value)}>
+            <label key={input.name} className="fsm-parameter">
+              {input.label}
+              <select value={String(typed[input.name] ?? "")} onChange={(e) => set(e.target.value)}>
                 <option value="" />
-                {property.enum.map((v) => (
-                  <option key={String(v)} value={String(v)}>
-                    {String(v)}
+                {input.options.map((option, index) => (
+                  <option key={option} value={String(index)}>
+                    {option}
                   </option>
                 ))}
               </select>
@@ -168,11 +152,11 @@ function StartDefinition({
           );
         }
         return (
-          <label key={name} className="fsm-parameter">
-            {label}
+          <label key={input.name} className="fsm-parameter">
+            {input.label}
             <input
-              type={property.type === "number" || property.type === "integer" ? "number" : "text"}
-              value={String(typed[name] ?? "")}
+              type={input.kind === "number" ? "number" : "text"}
+              value={String(typed[input.name] ?? "")}
               onChange={(e) => set(e.target.value)}
             />
           </label>
