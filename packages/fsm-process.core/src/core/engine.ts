@@ -5,8 +5,8 @@ import type { AgentBinding, AgentStates } from "./agent-states.ts";
 import { EventBus } from "./bus.ts";
 import type { AnswerWrite, ChildEnd, SharedData, StateDataRecord } from "./context.ts";
 import { Earliest } from "./earliest.ts";
-import { utf8Extents } from "./extents.ts";
 import type { EngineEvents } from "./events.ts";
+import { utf8Extents } from "./extents.ts";
 import type { DataAddress, DataOutcome, FormDraft, StateDataItem } from "./forms.ts";
 import { Gate, type GateInterceptor, type HeldProposal } from "./gate.ts";
 import {
