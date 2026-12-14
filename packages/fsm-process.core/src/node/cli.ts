@@ -1,22 +1,40 @@
 // The `fsm-process` CLI: build, validate, start, answer, run and inspect processes on Node.
 // Every run lives in the home folder (`--home`, `.fsm-process` by default); `start` and `answer`
 // advance a run until it waits or ends, then stop; `run` is a local single-user host.
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
 import { parseArgs } from "node:util";
 import { serveEngineApi } from "../adapters/wire/index.ts";
-import { type Actor, type AnswerWrite, type InstanceEnd, singleUserPolicy } from "../core/index.ts";
+import { createAgents, scriptedAdapter } from "../agents/index.ts";
+import {
+  type Actor,
+  type AgentStates,
+  type AnswerWrite,
+  type InstanceEnd,
+  type ProcessLoader,
+  singleUserPolicy,
+} from "../core/index.ts";
 import type { RunControlState } from "../debug/index.ts";
 import { type BuildIssue, buildLibrary, validateLibrary } from "../definitions/index.ts";
 import type { HistoryEntry } from "../history/index.ts";
-import { requestAddressOf } from "../hitl/index.ts";
+import {
+  type AnswerScript,
+  AnswerScriptError,
+  answerScriptPlayer,
+  decodeAnswerScript,
+  requestAddressOf,
+} from "../hitl/index.ts";
 import { clientText, surfaceText } from "../view-objects/index.ts";
+import { cliAdapter } from "./cli-agent/adapter.ts";
+import { PRESETS, type PresetName } from "./cli-agent/presets.ts";
 import { serveConnection, stdioTransport, type Transport } from "./connectors.ts";
 import { createNodeHost, type HostedRun, type NodeHost, RunLockedError } from "./host.ts";
 import { readLease } from "./lease.ts";
 import { nodeBundler, readLibrary } from "./library.ts";
 import { nodeRunStore } from "./run-store.ts";
+import { type TerminalForm, terminalForm } from "./terminal-form.ts";
 
 export type CliIo = {
   cwd: string;
@@ -39,8 +57,8 @@ commands:
   answer <run> <request> [--value <json>] [--set k=v]… | --decline <reason>
                                       answer an open request (its key, <instance>/<state>/<key>
                                       or its surface id), then advance until it waits or ends
-  run [process] [--library <dir>] [--run <id>] [--param k=v]… [--stdio]
-                                      a local single-user host: resumes the home's unfinished
+  run [process] [--library <dir>] [--run <id>] [--param k=v]… [--answers <file>] [--forms]
+      [--stdio]                       a local single-user host: resumes the home's unfinished
                                       runs, shows requests and Run control, and takes typed
                                       commands: answer <request> <json>, decline <request>
                                       <reason>, pause, continue, step, quit; with --stdio,
@@ -53,6 +71,14 @@ options:
   --idle <ms>     start, answer: how long a run must stay quiet to count as waiting (500)
   --lease <ms>    build, start, answer, run: the ttl of the run leases this host takes, so how
                   long a run stays locked after the CLI is killed (30000)
+  --agent <a>     start, answer, run: who plays agent states: claude, codex (their CLIs, by
+                  preset), scripted (the processes' scripted/ stand-ins, the default) or a
+                  command template ("my-agent --model {model} {promptFile}"; the prompt goes on
+                  stdin unless it names {promptFile})
+  --answers <f>   run: answers open requests from a scripted answer file, in its order
+                  ({"answers": [{"request", "value"} | {"request", "decline"}]})
+  --forms         run: asks each open request field by field in the terminal (an empty line
+                  takes the default, :decline <reason> declines, :<command> runs a command)
 `;
 
 const options = {
@@ -69,6 +95,9 @@ const options = {
   at: { type: "string" },
   history: { type: "boolean" },
   stdio: { type: "boolean" },
+  agent: { type: "string" },
+  answers: { type: "string" },
+  forms: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
 
@@ -114,6 +143,36 @@ function positiveMs(text: string | undefined, what: string): number | undefined 
   return ms;
 }
 
+/** The agent states of the CLI's host: scripted stand-ins, and the agent `--agent` names. */
+export function cliAgents(agent: string | undefined): (loader: ProcessLoader) => AgentStates {
+  const name = agent ?? "scripted";
+  return (loader) => {
+    const scripted = scriptedAdapter({ loader });
+    if (name === "scripted") return createAgents({ adapters: { scripted }, default: "scripted" });
+    const adapter =
+      name in PRESETS
+        ? cliAdapter(name as PresetName)
+        : cliAdapter({ cmd: name, stdin: !name.includes("{promptFile}") });
+    const key = name in PRESETS ? name : "cli";
+    return createAgents({ adapters: { scripted, [key]: adapter }, default: key });
+  };
+}
+
+async function readAnswerScript(cwd: string, file: string): Promise<AnswerScript> {
+  let text: string;
+  try {
+    text = await readFile(resolve(cwd, file), "utf8");
+  } catch (error) {
+    throw new UsageError(`cannot read the answer script ${file}: ${(error as Error).message}`);
+  }
+  try {
+    return decodeAnswerScript(text);
+  } catch (error) {
+    if (error instanceof AnswerScriptError) throw new UsageError(`${file}: ${error.message}`);
+    throw error;
+  }
+}
+
 const issueLine = (i: BuildIssue) =>
   `${i.severity} ${i.rule} ${i.process ?? "-"}${i.path.length ? ` ${i.path.join("/")}` : ""}: ${i.message}`;
 
@@ -145,6 +204,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         actor,
         policy: singleUserPolicy(actor),
         resumeRuns,
+        agents: cliAgents(values.agent),
         ...(ttl !== undefined ? { lease: { ttl } } : {}),
       });
     switch (command) {
@@ -204,8 +264,10 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         if (!args[0]) throw new UsageError("inspect needs a run");
         return await inspect(home, args[0], values, io);
       }
-      case "run":
-        return await serve(newHost, args[0], values, io);
+      case "run": {
+        const script = values.answers ? await readAnswerScript(io.cwd, values.answers) : undefined;
+        return await serve(newHost, args[0], { ...values, script }, io);
+      }
       default:
         throw new UsageError(`unknown command "${command}"`);
     }
@@ -333,6 +395,16 @@ function controlLine(control: RunControlState): string {
   return `${control.status}${why}, held: ${control.held.length}`;
 }
 
+/** The typed commands of `run`. */
+const COMMANDS = ["answer", "decline", "pause", "continue", "step", "quit"];
+
+const endedRuns = new WeakSet<HostedRun>();
+const hasEnded = (run: HostedRun) => endedRuns.has(run);
+const watchEnd = (run: HostedRun) => {
+  const mark = () => endedRuns.add(run);
+  run.handle.finished.then(mark, mark);
+};
+
 /** `run`: a long-lived local host for one person. */
 async function serve(
   newHost: (resumeRuns?: boolean) => Promise<NodeHost>,
@@ -343,6 +415,8 @@ async function serve(
     param?: string[];
     params?: string;
     stdio?: boolean;
+    forms?: boolean;
+    script?: AnswerScript;
   },
   io: CliIo,
 ): Promise<number> {
@@ -368,7 +442,10 @@ async function serve(
     } else if (values.run) {
       target = await host.open(values.run);
     }
-    for (const run of host.runs()) say(`run ${run.id}: hosted\n`);
+    for (const run of host.runs()) {
+      watchEnd(run);
+      say(`run ${run.id}: hosted\n`);
+    }
 
     if (values.stdio) {
       if (!io.stdin || !io.stdoutStream) throw new Error("--stdio needs the process's stdio");
@@ -421,7 +498,86 @@ async function serve(
       });
       return rendering;
     };
-    const timer = setInterval(() => void render(), 50);
+
+    // The answers no person types: the script's, then (with --forms) one form at a time.
+    const player = values.script ? answerScriptPlayer(values.script) : undefined;
+    let form: { run: HostedRun; surface: string; form: TerminalForm } | undefined;
+    /** Lines typed while no form was open, kept for the next form (typed ahead). */
+    const ahead: string[] = [];
+    /** Requests no form can answer (files), told once. */
+    const told = new Set<string>();
+    const ask = () => {
+      const prompt = form?.form.prompt();
+      if (prompt) say(prompt);
+    };
+    const submit = async (write: AnswerWrite) => {
+      const current = form;
+      form = undefined;
+      if (!current) return;
+      say("\n");
+      const outcome = await current.run.answer(current.surface, write);
+      if (!outcome.accepted) {
+        say(`refused: ${outcome.refusal}${outcome.detail ? `: ${outcome.detail}` : ""}\n`);
+      }
+    };
+    /** Gives the line to the open form; resolves whether it took it. */
+    const toForm = async (line: string): Promise<boolean> => {
+      if (!form) return false;
+      const step = form.form.input(line);
+      if ("error" in step) {
+        say(`${step.error}\n`);
+        ask();
+      } else if ("done" in step) await submit(step.done);
+      else ask();
+      return true;
+    };
+    let driving: Promise<void> | undefined;
+    const driveOnce = async () => {
+      for (const run of host.runs()) {
+        for (
+          let next = player?.next(run.openRequests());
+          next;
+          next = player?.next(run.openRequests())
+        ) {
+          const r = next.request;
+          say(`answers[${next.step}] answers ${requestAddressOf(r.instance, r)}\n`);
+          const outcome = await run.answer(r.surface, next.write);
+          if (!outcome.accepted) {
+            say(`refused: ${outcome.refusal}${outcome.detail ? `: ${outcome.detail}` : ""}\n`);
+          }
+        }
+      }
+      if (!values.forms) return;
+      // A form whose request closed elsewhere (answered, withdrawn) is dropped.
+      if (form && !form.run.openRequests().some((r) => r.surface === form?.surface))
+        form = undefined;
+      if (form) return;
+      for (const run of host.runs()) {
+        for (const r of run.openRequests()) {
+          if (told.has(r.surface)) continue;
+          const made = terminalForm(r.request);
+          if ("unsupported" in made) {
+            told.add(r.surface);
+            say(`${requestAddressOf(r.instance, r)}: ${made.unsupported}\n`);
+            continue;
+          }
+          form = { run, surface: r.surface, form: made };
+          say(`${made.intro}\n`);
+          ask();
+          while (form && ahead.length) await toForm(ahead.shift() as string);
+          return;
+        }
+      }
+    };
+    const drive = () => {
+      driving ??= driveOnce().finally(() => {
+        driving = undefined;
+      });
+      return driving;
+    };
+    const timer = setInterval(() => {
+      void render().then(drive);
+    }, 50);
     closers.push(() => clearInterval(timer));
 
     const pick = () => target ?? host.runs()[0];
@@ -431,7 +587,19 @@ async function serve(
       closers.push(() => lines.close());
       // Commands run one after the other; the end of the input waits for them.
       let pending: Promise<unknown> = Promise.resolve();
-      const handle = async (line: string) => {
+      const handle = async (typed: string) => {
+        // With --forms, a line is the open form's (or the next form's), unless it is a command:
+        // `:<command>` always, a bare command word while no form is open.
+        let line = typed;
+        if (values.forms) {
+          const command = line.trim().startsWith(":") && !line.trim().startsWith(":decline");
+          if (command) line = line.trim().slice(1);
+          else if (await toForm(line)) return;
+          else if (!COMMANDS.includes(line.trim().split(/\s+/)[0])) {
+            ahead.push(line);
+            return;
+          }
+        }
         const [word, request, ...rest] = line.trim().split(/\s+/);
         const run = pick();
         try {
@@ -464,7 +632,26 @@ async function serve(
       });
       lines.on("close", () => {
         pending
+          .then(async () => {
+            // Lines typed ahead wait for their forms, as long as a form opens for them: once the
+            // runs are quiet and no form is open (they wait for a request no form takes, a
+            // timer, or nothing), the lines left are told, not waited for.
+            while (ahead.length && host.runs().some((run) => !hasEnded(run))) {
+              await drive();
+              if (!form) {
+                await Promise.all(host.runs().map((run) => run.settle({ idle: 200 })));
+                await drive();
+                if (!form) break;
+              }
+              await new Promise((r) => setTimeout(r, 20));
+            }
+            if (ahead.length) {
+              const n = ahead.length;
+              say(`${n} line${n === 1 ? "" : "s"} no form took: ${ahead.splice(0).join(" | ")}\n`);
+            }
+          })
           .then(() => Promise.all(host.runs().map((run) => run.settle({ idle: 200 }))))
+          .then(() => drive())
           .then(() => resolveQuit());
       });
     });
