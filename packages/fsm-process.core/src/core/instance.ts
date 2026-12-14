@@ -829,7 +829,7 @@ export class Instance {
         timers.push(triggerWakeTimer(visit.record, Math.min(...visit.wakes)));
       }
     }
-    timers.push(...requestTimers(this.data.list()));
+    timers.push(...requestTimers(this.data.live()));
     if (this.graceUntil !== undefined) {
       timers.push(graceTimer(this.options.process.bundle.chart.key, this.graceUntil));
     }

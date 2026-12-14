@@ -2,6 +2,7 @@
 // clock's one alarm; they are clock observations, recomputed from the visits and never stored in
 // the snapshot; a leaf's `timeout`; request deadlines.
 import { describe, expect, it, vi } from "vitest";
+import { Forms } from "../../src/core/forms.ts";
 import { type AccessPolicy, type ManualClock, manualClock } from "../../src/core/index.ts";
 import { Instance } from "../../src/core/instance.ts";
 import { engineFor, library, T0, until, user } from "../helpers.ts";
@@ -522,6 +523,8 @@ describe("the alarm, across many live runs (statewalker-fsm#224)", () => {
     }
     await until(() => clock.alarm === T0 + 1_000 + 30 * MIN);
     const spy = vi.spyOn(Instance.prototype, "nextFireAt");
+    // Its form records are read for their deadlines, not copied (statewalker-root#772).
+    const copies = vi.spyOn(Forms.prototype, "records");
     try {
       await runs[7].control.edit("root", { variables: { set: { other: 1 } } }, { actor: user });
       await new Promise((r) => setTimeout(r, 5));
@@ -529,8 +532,10 @@ describe("the alarm, across many live runs (statewalker-fsm#224)", () => {
       expect(spy.mock.calls.length).toBeGreaterThan(0);
       expect(spy.mock.calls.length).toBeLessThan(5);
       expect(clock.alarm).toBe(T0 + 1_000 + 30 * MIN);
+      expect(copies).not.toHaveBeenCalled();
     } finally {
       spy.mockRestore();
+      copies.mockRestore();
     }
     // The alarm follows the earliest timer as runs end.
     clock.advance(30 * MIN - 19_000);
