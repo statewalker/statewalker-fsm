@@ -10,7 +10,7 @@
 //                                 action `open` {run}
 //   run       /run /instances /requests /charts
 //                                 one run: its instances (active paths), open requests and the
-//                                 charts of its processes by hash; action `cancel`
+//                                 charts of its processes by hash; actions `cancel`, `terminate`
 //
 // Projection fields are written by the engine only (writer `engine`); a subscriber writes drafts.
 // The engine refreshes the projections whenever the engine moves, so `choose`, `open` and
@@ -300,7 +300,8 @@ class Connection {
     this.hub.publish(runs);
     this.handle("explorer.library", A.choose, ({ input }) => this.choose(input));
     this.handle("explorer.runs", A.open, ({ input }) => this.open(input));
-    this.handle("explorer.run", A.cancel, ({ input }) => this.cancel(input));
+    this.handle("explorer.run", A.cancel, ({ input }) => this.end("cancel", input));
+    this.handle("explorer.run", A.terminate, ({ input }) => this.end("terminate", input));
   }
 
   private handle(type: string, action: string, run: ActionHandler) {
@@ -459,15 +460,20 @@ class Connection {
     if (!this.hub.get(EXPLORER_SURFACES.run)) {
       const view = projection("run");
       view.defineAction(A.cancel, "Cancel the run");
+      view.defineAction(A.terminate, "Terminate the run");
       this.hub.publish(view);
     }
     await this.readRun(run);
     return undefined;
   }
 
-  /** `cancel {run}`: cancels the run shown, which it names (`run.cancel`; it carries no base, so
-   * the run must be the one the person saw), without waiting for its end. */
-  private async cancel(input: JsonObject) {
+  /**
+   * `cancel {run}` and `terminate {run}`: end the run shown, which the input names (`run.cancel`,
+   * `run.terminate`; neither carries a base, so naming the run keeps one opened meanwhile from
+   * being ended). A cancel resolves once the run ended, after its grace period: the act is checked
+   * first, so a refusal is the action's outcome (the API refuses it again, and audits it, once).
+   */
+  private async end(how: "cancel" | "terminate", input: JsonObject) {
     const named = (input as { run?: unknown } | null)?.run;
     const run = this.opened;
     if (!run) return { refusal: "invalid" as const, detail: "no run is open" };
@@ -479,14 +485,12 @@ class Connection {
     }
     const info = await this.api.run(run);
     if (!info.live) return { refusal: "invalid" as const, detail: `run ${run} is not live` };
-    // A cancel resolves once the run ended, after its grace period: its act is checked first, so
-    // a refusal is the action's outcome (the API refuses it again, and audits it, once).
     const target = { run, process: info.process };
-    if (!(await this.engine.ports.policy.can(this.actor, "run.cancel", target))) {
-      await this.api.cancel(run);
+    if (!(await this.engine.ports.policy.can(this.actor, `run.${how}`, target))) {
+      await this.api[how](run);
     }
-    const cancelled = this.api.cancel(run);
-    const after = cancelled.catch(() => {}).then(() => this.refresh());
+    const ended = this.api[how](run);
+    const after = ended.catch(() => {}).then(() => this.refresh());
     this.pending.add(after);
     void after.then(() => this.pending.delete(after));
     return undefined;
