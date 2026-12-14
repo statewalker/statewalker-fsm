@@ -1,45 +1,11 @@
 // The SQL run store writes a chunk it is given in extents without copying it whole
 // (statewalker-fsm#227): each extent it binds is a view of the caller's chunk or a buffer of at
 // most one extent. Run on Node's SQLite through the store's SqlStorageLike port.
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { type DurableObjectStorageLike, sqlRunStore } from "../../src/durable-object/index.ts";
+import { sqlRunStore } from "../../src/durable-object/index.ts";
+import { nodeSqlStorage } from "./node-sql-storage.ts";
 
 const EXTENT = 64 * 1024;
-
-/** A Durable Object storage on Node's SQLite; `bound` sees each extent the store inserts. */
-function nodeStorage(
-  bound: (data: Uint8Array) => void,
-): Pick<DurableObjectStorageLike, "sql" | "transactionSync"> {
-  const db = new DatabaseSync(":memory:");
-  let depth = 0;
-  return {
-    sql: {
-      exec(query: string, ...bindings: unknown[]): never {
-        if (query.startsWith("INSERT INTO fs_extents")) bound(bindings[2] as Uint8Array);
-        const out = db
-          .prepare(query)
-          .all(...(bindings as Array<string | number | null | Uint8Array>)) as Array<
-          Record<string, unknown>
-        >;
-        return Object.assign(out, { toArray: () => out, one: () => out[0] }) as never;
-      },
-    },
-    transactionSync<T>(fn: () => T): T {
-      if (depth++ === 0) db.exec("BEGIN");
-      try {
-        const result = fn();
-        if (depth === 1) db.exec("COMMIT");
-        return result;
-      } catch (error) {
-        if (depth === 1) db.exec("ROLLBACK");
-        throw error;
-      } finally {
-        depth--;
-      }
-    },
-  };
-}
 
 async function readAll(content: AsyncIterable<Uint8Array>) {
   const parts: Uint8Array[] = [];
@@ -58,8 +24,12 @@ describe("the SQL run store's writes", () => {
     const given = new Set<ArrayBufferLike>();
     const copies: number[] = [];
     const store = sqlRunStore(
-      nodeStorage((data) => {
-        if (!given.has(data.buffer)) copies.push(data.buffer.byteLength);
+      nodeSqlStorage({
+        seen: (query, bindings) => {
+          if (!query.startsWith("INSERT INTO fs_extents")) return;
+          const data = bindings[2] as Uint8Array;
+          if (!given.has(data.buffer)) copies.push(data.buffer.byteLength);
+        },
       }),
       { extentSize: EXTENT },
     );
