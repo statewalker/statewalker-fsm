@@ -11,7 +11,9 @@
 //     awaits the engine (its context's files, shared data) or a timer uses no CPU;
 //   - a call that exceeds either is stopped by terminating its worker, and rejects with a
 //     `StepBudgetError`; the pool starts another worker for the next call.
-// Loading a bundle in a worker runs its module's top-level code: under the same budget.
+// Loading a bundle in a worker (starting it, the shim and the module's top-level code) is bounded
+// by the larger of the calls' wall budget and LOAD_WALL_FLOOR_MS: a cold worker on a busy machine
+// is the runtime's time, not the process code's (statewalker/statewalker-fsm#211).
 //
 // The call protocol between the engine and a worker (messages, structured-cloned):
 //   engine → worker  { t: "load", shim, process }            the shim's text and the module's
@@ -23,7 +25,7 @@
 // An error crosses as data (`{ name, message, ...own properties }`) and is thrown again.
 import { bundleFiles, loadBundle, type ProcessBundle } from "../definitions/index.ts";
 import type { BundleSource } from "./adapters.ts";
-import { type StepBudget, StepBudgetError, stepBudgetOf } from "./budgets.ts";
+import { LOAD_WALL_FLOOR_MS, type StepBudget, StepBudgetError, stepBudgetOf } from "./budgets.ts";
 import {
   type Description,
   type Entrypoint,
@@ -167,14 +169,17 @@ class PooledWorker {
     this.worker.onError((error) => this.died(error));
   }
 
-  /** Loads the shim over the bundle's module, under the budget's wall time. */
+  /** Loads the shim over the bundle's module, within the budget's wall time or the load floor. */
   load(process: string): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      const timer = this.budget.wallMs
+      const wallMs = this.budget.wallMs
+        ? Math.max(this.budget.wallMs, LOAD_WALL_FLOOR_MS)
+        : undefined;
+      const timer = wallMs
         ? setTimeout(() => {
             this.kill();
-            reject(new StepBudgetError("wall", this.budget.wallMs as number));
-          }, this.budget.wallMs)
+            reject(new StepBudgetError("wall", wallMs));
+          }, wallMs)
         : undefined;
       this.loading = (error) => {
         clearTimeout(timer);
