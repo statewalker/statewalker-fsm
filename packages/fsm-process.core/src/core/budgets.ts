@@ -372,6 +372,87 @@ export const RUNTIME_LIMITS: Record<ScaleRuntime, RuntimeLimits> = {
   },
 };
 
+/** A dimension's limit, as a sweep found it. */
+export type ScaleLimit = {
+  /** The largest size of the sweep that was workable: it completed within its runtime's limits. */
+  workable: number;
+  /** The first size that was not, when the sweep reached one. */
+  failsAt?: number;
+  /** What failed there. */
+  why?: string;
+  /** The ticket of a target this limit misses. */
+  gap?: string;
+};
+
+/** The limits a host's sweep found, and what it was measured on. */
+export type HostScaleLimits = {
+  /** The build and the machine of the measure. */
+  measured: string;
+  limits: Partial<Record<ScaleDimension, ScaleLimit>>;
+};
+
+/**
+ * The documented limits per runtime (statewalker-root#773; the tables are on the ticket), by the
+ * host the sweep ran them on (`pnpm scale:sweep --runtime=…`). Sizes are the sweep's
+ * (`sizeOf`): sub-processes, levels, history entries, runs, waiting leaves, files, file bytes.
+ * Measured, not guaranteed: re-run the sweep after a change that moves them, and update them here.
+ */
+export const SCALE_LIMITS: Partial<Record<ScaleRuntime, Record<string, HostScaleLimits>>> = {
+  workerd: {
+    // A tenant's runs in one Durable Object.
+    EngineObject: {
+      measured:
+        "statewalker-fsm 6304be8, local workerd 1.20260730 (Miniflare), 4-core container, 2026-12-14",
+      limits: {
+        width: { workable: 1_000, failsAt: 3_000, why: "86 s CPU (statewalker-fsm#217)" },
+        tree: { workable: 1_110, failsAt: 11_110, why: "over 900 s" },
+        depth: { workable: 1_000 },
+        length: {
+          workable: 30_000,
+          failsAt: 100_000,
+          why: "68 s CPU",
+          gap: "statewalker/statewalker-fsm#226",
+        },
+        runs: { workable: 300, failsAt: 1_000, why: "80 s CPU (statewalker-fsm#224)" },
+        waiting: { workable: 100, failsAt: 1_000, why: "48 s CPU" },
+        files: { workable: 10_000 },
+        data: {
+          workable: 1_048_576,
+          failsAt: 16_777_216,
+          why: "964 MB heap (statewalker-fsm#227)",
+        },
+      },
+    },
+    // One run per Durable Object, its run index in the directory object: no runs dimension.
+    RunObject: {
+      measured:
+        "statewalker-fsm 6304be8, local workerd 1.20260730 (Miniflare), 4-core container, 2026-12-14",
+      limits: {
+        width: { workable: 1_000, failsAt: 3_000, why: "90 s CPU (statewalker-fsm#217)" },
+        tree: {
+          workable: 1_110,
+          failsAt: 11_110,
+          why: "workerd's 10,000 active timeouts per isolate (statewalker-fsm#224)",
+        },
+        depth: { workable: 300, failsAt: 1_000, why: "30.7 s CPU" },
+        length: {
+          workable: 30_000,
+          failsAt: 100_000,
+          why: "82 s CPU",
+          gap: "statewalker/statewalker-fsm#226",
+        },
+        waiting: { workable: 100, failsAt: 1_000, why: "54 s CPU" },
+        files: { workable: 10_000 },
+        data: {
+          workable: 1_048_576,
+          failsAt: 16_777_216,
+          why: "964 MB heap (statewalker-fsm#227)",
+        },
+      },
+    },
+  },
+};
+
 /** The Node sweeps of `pnpm scale:sweep`: 10x past each target. */
 export const SCALE_SWEEPS: Record<ScaleDimension, ScaleSweep> = RUNTIME_SCALE_SWEEPS.node;
 
