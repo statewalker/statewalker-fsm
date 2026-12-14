@@ -1,6 +1,7 @@
 // The git layer of a run repository, as history needs it. A run folder of the run store is a git
 // repository; `adapters/vcs` implements this on webrun-vcs. Paths are relative to the run folder.
 import type { RunFiles } from "../core/index.ts";
+import type { ContentRef } from "./write-refs.ts";
 
 export type { RunFiles };
 
@@ -44,12 +45,22 @@ export type RunRepositoryReader = {
   list(commit: string, path: string): Promise<string[]>;
   /** The tree id of a folder at a commit, if there is one. */
   treeId(commit: string, path: string): Promise<string | undefined>;
+  /**
+   * A range of the run's object of a content reference (a large write's, write-refs.ts),
+   * streamed; undefined when the repository holds no such object.
+   */
+  openObject(ref: ContentRef, range?: ByteRange): Promise<OpenedBlob | undefined>;
 };
 
 /** A run repository opened for recording: a reader that also commits. */
 export type RunRepository = RunRepositoryReader & {
   /** Commits `paths` on top of the parent's tree, rewriting only the trees on their way. */
   commit(options: CommitOptions): Promise<string>;
+  /**
+   * Stores the run folder's file at `path` as the run's object of its content (streamed, never
+   * held whole; nothing is written when the object is there already), and gives its reference.
+   */
+  storeObject(path: string): Promise<ContentRef>;
 };
 
 /**

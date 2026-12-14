@@ -12,22 +12,26 @@ import {
   LFS_POINTER_MAX_SIZE,
   parseLfsPointer,
 } from "@statewalker/vcs-transport-lfs";
-import type {
-  ByteRange,
-  CommitOptions,
-  OpenedBlob,
-  RunCommitInfo,
-  RunFiles,
-  RunRepository,
-  RunRepositoryReader,
-  RunVcs,
+import {
+  type ByteRange,
+  type CommitOptions,
+  type OpenedBlob,
+  REF_THRESHOLD,
+  type RunCommitInfo,
+  type RunFiles,
+  type RunRepository,
+  type RunRepositoryReader,
+  type RunVcs,
 } from "../../history/index.ts";
 import { readBundle, writeBundle } from "./bundle.ts";
 import { DEFAULT_BRANCH } from "./default-branch.ts";
 import { readWorktreeLink, writeWorktreeLink } from "./worktree-link.ts";
 
-/** Files above this size (1 MiB) are committed as Git LFS pointers. */
-export const LFS_THRESHOLD = 1024 * 1024;
+/**
+ * Files above this size (1 MiB) are committed as Git LFS pointers: the size above which a write
+ * refers to its content (history's REF_THRESHOLD), so that a write's object is the commit's.
+ */
+export const LFS_THRESHOLD = REF_THRESHOLD;
 const ATTRIBUTES = ".gitattributes";
 const LFS_ATTRS = "filter=lfs diff=lfs merge=lfs -text";
 
@@ -247,7 +251,11 @@ async function read(
 ): Promise<RunRepositoryReader | undefined> {
   const where = await locate(files, dir);
   if (!where.exists) return undefined;
-  const { commit: _commit, ...reader } = await repository(vcs, files, dir, where, false);
+  const {
+    commit: _commit,
+    storeObject: _store,
+    ...reader
+  } = await repository(vcs, files, dir, where, false);
   return reader;
 }
 
@@ -311,24 +319,42 @@ async function repository(
     return marked.has(attributePattern(trimSlashes(path))) ? pointer : undefined;
   }
 
+  /**
+   * Stores the file at `full` as an LFS object, streamed twice (hashed, then put), unless the
+   * store holds it already. A file rewritten between the two reads is read again.
+   */
+  const storeObject = async (full: string, rel: string) => {
+    for (let attempt = 1; ; attempt++) {
+      const pointer = await createLfsPointer(files.read(full));
+      if ((await lfs.size(pointer.oid)) === pointer.size) return pointer;
+      const put = await lfs.put(files.read(full), pointer);
+      if (put.ok) return pointer;
+      if (attempt >= 3) throw new Error(`LFS object of ${rel}: ${put.reason}`);
+    }
+  };
+
   return {
     branch: DEFAULT,
     folder: where.repoDir,
     head,
-    async commit(options: CommitOptions) {
-      /**
-       * Stores the file at `full` as an LFS object, streamed twice (hashed, then put), unless the
-       * store holds it already. A file rewritten between the two reads is read again.
-       */
-      const storeObject = async (full: string, rel: string) => {
-        for (let attempt = 1; ; attempt++) {
-          const pointer = await createLfsPointer(files.read(full));
-          if ((await lfs.size(pointer.oid)) === pointer.size) return pointer;
-          const put = await lfs.put(files.read(full), pointer);
-          if (put.ok) return pointer;
-          if (attempt >= 3) throw new Error(`LFS object of ${rel}: ${put.reason}`);
-        }
+    async storeObject(path) {
+      const rel = trimSlashes(path);
+      const pointer = await storeObject(`${base}/${rel}`, rel);
+      return { ref: pointer.oid, size: pointer.size };
+    },
+    async openObject(ref, range: ByteRange = {}) {
+      const size = await lfs.size(ref.ref);
+      if (size === undefined) return undefined;
+      const start = Math.max(0, range.start ?? 0);
+      const length = range.length ?? size - start;
+      return {
+        size,
+        sha256: ref.ref,
+        content:
+          start >= size || length <= 0 ? empty() : lfs.read(ref.ref, { offset: start, length }),
       };
+    },
+    async commit(options: CommitOptions) {
       const branch = options.branch ?? DEFAULT;
       const parent = options.parent ?? (await head(branch));
       const changes: Changes = new Map();
