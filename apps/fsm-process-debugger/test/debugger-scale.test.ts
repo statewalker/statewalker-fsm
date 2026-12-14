@@ -2,9 +2,6 @@
 // built by the scale harness, on each runtime; checks what each panel shows and that each measure
 // is taken. One runtime and page per run, shared by its suite's tests: opening, then the
 // interactions. The full sizes run only explicitly: `pnpm test:scale` (test/scale/debugger.scale.ts).
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { CI_APP_SCALE } from "@statewalker/fsm-process.core";
 import { RUNTIMES, type Runtime } from "@statewalker/fsm-process-explorer/test/runtimes.ts";
 import type { AppMeasure } from "@statewalker/fsm-process-explorer/test/scale/measure.ts";
@@ -15,9 +12,7 @@ import {
   startSeededRuntime,
 } from "@statewalker/fsm-process-explorer/test/scale/seeded-runtime.ts";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-// @ts-expect-error: a plain ES module without declarations
-import { build } from "../build.mjs";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   expandDebuggerTree,
   openDebuggerHistory,
@@ -45,15 +40,13 @@ function seedOf(kind: Kind) {
 }
 
 beforeAll(async () => {
-  built = await mkdtemp(join(tmpdir(), "fsm-debugger-scale-"));
-  await build({ outdir: built });
+  built = inject("builtApp");
   browser = await chromium.launch();
 });
 
 afterAll(async () => {
   await browser?.close();
   for (const made of seeds.values()) await removeSeededApp((await made).app);
-  await rm(built, { recursive: true, force: true });
 });
 
 /** A seeded runtime and a page for one suite, opened in its beforeAll. */

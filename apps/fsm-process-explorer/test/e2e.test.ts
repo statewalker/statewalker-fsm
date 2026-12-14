@@ -2,13 +2,8 @@
 // page's Worker on OPFS, or a Node host over a WebSocket. Each test has its own browser context
 // (its own OPFS) and its own engine.
 
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { type Browser, expect as baseExpect, chromium, type Page } from "playwright/test";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from "vitest";
-// @ts-expect-error: a plain ES module without declarations
-import { build } from "../build.mjs";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, inject, it } from "vitest";
 import { RUNTIMES, type Runtime, startRuntime } from "./runtimes.ts";
 
 // The first run of a context starts the engine cold (OPFS, the library's publish): room for it.
@@ -20,14 +15,12 @@ let page: Page;
 let runtime: Runtime;
 
 beforeAll(async () => {
-  outdir = await mkdtemp(join(tmpdir(), "fsm-explorer-"));
-  await build({ outdir });
+  outdir = inject("builtApp");
   browser = await chromium.launch();
 });
 
 afterAll(async () => {
   await browser?.close();
-  await rm(outdir, { recursive: true, force: true });
 });
 
 let errors: string[] = [];

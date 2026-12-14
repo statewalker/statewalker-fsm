@@ -2,14 +2,10 @@
 // of the explorer's test/runtimes.ts (statewalker-root#768): each example's definition is opened,
 // started with its parameters, and its requests answered in the debugger's Requests panel from its
 // scripted answers, until the run ends. Its agent states play their scripted stand-ins.
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { ProcessBundle } from "@statewalker/fsm-process.core";
 import {
   answerAll,
   EXAMPLES,
-  EXAMPLES_LIBRARY,
   type ExampleSpec,
   exampleBundles,
   parameterTitle,
@@ -20,9 +16,7 @@ import {
   startRuntime,
 } from "@statewalker/fsm-process-explorer/test/runtimes.ts";
 import { type Browser, expect as baseExpect, chromium, type Page } from "playwright/test";
-import { afterAll, beforeAll, describe, it } from "vitest";
-// @ts-expect-error: a plain ES module without declarations
-import { build } from "../build.mjs";
+import { afterAll, beforeAll, describe, inject, it } from "vitest";
 
 const expect = baseExpect.configure({ timeout: 20_000 });
 
@@ -34,14 +28,12 @@ const errors: string[] = [];
 
 beforeAll(async () => {
   bundles = await exampleBundles();
-  outdir = await mkdtemp(join(tmpdir(), "fsm-debugger-examples-"));
-  await build({ outdir, library: EXAMPLES_LIBRARY });
+  outdir = inject("builtApp");
   browser = await chromium.launch();
 });
 
 afterAll(async () => {
   await browser?.close();
-  await rm(outdir, { recursive: true, force: true });
 });
 
 const toolbar = () => page.getByRole("region", { name: "Run control", exact: true });
