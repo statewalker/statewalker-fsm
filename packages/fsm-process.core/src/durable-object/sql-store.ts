@@ -104,13 +104,27 @@ export function sqlRunStore(
   const entry = (path: string): Entry | undefined =>
     rows<Entry>("SELECT path, fid, size, mtime FROM fs_entries WHERE path = ?", path)[0];
 
-  const nextFid = (): number =>
-    rows<{ value: number }>(
-      "UPDATE fs_meta SET value = value + 1 WHERE key = 'next_fid' RETURNING value",
-    )[0].value - 1;
+  // File ids come from memory (one store per object), read once here; `next_fid` is written in
+  // the transaction that points a path at a new id (`claimFids`), so a store opened later starts
+  // past every id a file holds. An id taken by a write that never finished is not reused: its
+  // content is swept when a store opens (statewalker-fsm#226: a transaction per id was a third
+  // of a write's work).
+  let fidCounter = rows<{ value: number }>("SELECT value FROM fs_meta WHERE key = 'next_fid'")[0]
+    .value;
+  const takeFid = (): number => fidCounter++;
+  const claimFids = () =>
+    sql.exec("UPDATE fs_meta SET value = max(value, ?) WHERE key = 'next_fid'", fidCounter);
 
   /** Creates `path`'s missing ancestors as directories; fails on a file in the way. */
   const ensureDirs = (path: string, now: number, self = false) => {
+    // Every folder's ancestors exist: when the closest one does, there is nothing to create.
+    const closest = self ? path : parentOf(path);
+    if (closest === "/") return;
+    const found = entry(closest);
+    if (found) {
+      if (found.fid !== null) throw new Error(`"${closest}" is a file, not a directory`);
+      return;
+    }
     const parts = path.split("/").filter(Boolean);
     const upto = self ? parts.length : parts.length - 1;
     let dir = "";
@@ -230,7 +244,7 @@ export function sqlRunStore(
     async write(rawPath, content) {
       const path = normalizePath(rawPath);
       if (path === "/") throw new Error("cannot write the root");
-      const fid = tx(nextFid);
+      const fid = takeFid();
       let offset = 0;
       const insert = (piece: Uint8Array) => {
         sql.exec("INSERT INTO fs_extents (fid, off, data) VALUES (?, ?, ?)", fid, offset, piece);
@@ -266,7 +280,9 @@ export function sqlRunStore(
           const now = Date.now();
           const old = entry(path);
           if (old && old.fid === null) throw new Error(`"${path}" is a directory`);
-          ensureDirs(path, now);
+          // A file's folders exist.
+          if (!old) ensureDirs(path, now);
+          claimFids();
           if (old) {
             if (old.fid !== null) sql.exec("DELETE FROM fs_extents WHERE fid = ?", old.fid);
             sql.exec(
@@ -414,7 +430,8 @@ export function sqlRunStore(
             continue;
           }
           if (there) drop(path);
-          const fid = nextFid();
+          const fid = takeFid();
+          claimFids();
           sql.exec(
             "INSERT INTO fs_extents (fid, off, data) SELECT ?, off, data FROM fs_extents WHERE fid = ?",
             fid,
@@ -444,7 +461,8 @@ export function sqlRunStore(
         if (e && e.fid === null) throw new Error(`"${path}" is a directory`);
         if (!e) {
           ensureDirs(path, now);
-          const fid = nextFid();
+          const fid = takeFid();
+          claimFids();
           sql.exec(
             "INSERT INTO fs_entries (path, parent, fid, size, mtime) VALUES (?, ?, ?, 0, ?)",
             path,
