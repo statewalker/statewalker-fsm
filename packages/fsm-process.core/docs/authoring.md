@@ -8,6 +8,9 @@ states **again**. So all process code is **idempotent**: running it again, over 
 changes nothing. The conformance suite's replay-everything mode checks it (the package README,
 "The replay-everything mode").
 
+The whole path from a written process to a running one (chart, validation, code, forms, build,
+launch) is in [from-description-to-run](from-description-to-run/README.md).
+
 ## What idempotent means for each kind of code
 
 | Code | Runs | Idempotent means |

@@ -488,7 +488,6 @@ class Connection {
       picked: view.picked,
     });
     const page = await this.api.historyWindow(this.actor, id);
-    const timeline = await this.api.timeline(this.actor, id, { maxTracks: this.options.maxTracks });
     const expand = [...this.shared.expanded.keys()];
     const after = Object.fromEntries(
       [...this.shared.expanded].flatMap(([k, v]) => (v === undefined ? [] : [[k, v]])),
@@ -506,7 +505,6 @@ class Connection {
     const pickedInstance = view.picked?.instance ?? ROOT_INSTANCE;
     const picked = view.instances.find((i) => i.instance === pickedInstance);
     this.model("toolbar", { control, started: this.shared.started });
-    this.model("timeline", { timeline });
     this.model("history", { entries: page.entries, window: view.window, next: page.next ?? null });
     this.model("tree", { tree, expanded: expand });
     this.model("chart", { instances, charts });
@@ -517,6 +515,40 @@ class Connection {
     this.model("breakpoints", { breakpoints: control?.breakpoints ?? [] });
     this.model("held", { held: control?.held ?? [] });
     this.model("console", { results: [...this.shared.results] });
+    // The timeline last, apart: folding the visits open at the window's start can take seconds on
+    // a run's first open (statewalker-fsm#246), and the other panels do not wait for it.
+    this.readTimeline(id);
+  }
+
+  private timelineRunning = false;
+  private timelineDirty = false;
+
+  /**
+   * Reads the session's timeline and writes it; asked while a read runs, reads once more after it.
+   * Each read's timeline is written, in order: a run that keeps moving never starves it.
+   */
+  private readTimeline(id: string) {
+    if (this.timelineRunning) {
+      this.timelineDirty = true;
+      return;
+    }
+    this.timelineRunning = true;
+    void (async () => {
+      do {
+        this.timelineDirty = false;
+        try {
+          const options = { maxTracks: this.options.maxTracks };
+          const timeline = await this.api.timeline(this.actor, id, options);
+          if (!this.closed) this.model("timeline", { timeline });
+        } catch (error) {
+          if (!this.closed) {
+            this.problem = message(error);
+            this.writeContext({});
+          }
+        }
+      } while (this.timelineDirty && !this.closed);
+      this.timelineRunning = false;
+    })();
   }
 
   private async loadDefinition(process: string) {

@@ -43,7 +43,9 @@ describe("snapshot blobs", () => {
     const s = snapshot({ a: 1, text: big(10_000) });
     const { record, blobs } = externalize(s);
     expect(blobs.size).toBe(0);
-    expect(encodeRecordFile(record)).toEqual(encodeRecordFile(s));
+    expect(encodeRecordFile({ kind: "snapshot", record })).toEqual(
+      encodeRecordFile({ kind: "snapshot", record: s }),
+    );
     expect("refs" in record).toBe(false);
   });
 

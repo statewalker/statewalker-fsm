@@ -6,13 +6,16 @@ import {
   chunkName,
   chunkStamp,
   encodeInstanceId,
+  type InstanceSnapshot,
   instanceIdPath,
   LOG_CHUNK_LIMITS,
   logFolder,
+  parentInstance,
   type RunStore,
   runFilePath,
 } from "../core/index.ts";
 import type { HistoryEntry } from "./entries.ts";
+import { restoredInstance, storedInstance } from "./run-files.ts";
 
 export type LogOptions = {
   /** A chunk closes once it holds this many bytes (default 1 MiB). */
@@ -41,8 +44,50 @@ export type ReadOptions = {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/** One log line as its entry. */
+/** One log line as its entry, as stored (only its stamp and type are read). */
 const parseLine = (line: string) => JSON.parse(line) as HistoryEntry;
+
+/**
+ * An entry of `instance`'s log as its line stores it (layout 2, statewalker-fsm#243): without its
+ * `instance` (the log's folder names it), a `start`'s parent without its (the path's prefix), and
+ * a `migrate`'s snapshot without either. Ids that do not follow from the folder are kept.
+ */
+export function encodeEntry(entry: HistoryEntry, instance: string): string {
+  if (entry.instance !== instance) return `${JSON.stringify(entry)}\n`;
+  const { instance: _instance, ...rest } = entry;
+  const out: Record<string, unknown> = rest;
+  if (
+    entry.type === "start" &&
+    entry.parent &&
+    entry.parent.instance === parentInstance(instance)
+  ) {
+    const { instance: _parent, ...parent } = entry.parent;
+    out.parent = parent;
+  }
+  if (entry.type === "migrate" && entry.snapshot.instance === instance) {
+    out.snapshot = storedInstance(entry.snapshot);
+  }
+  return `${JSON.stringify(out)}\n`;
+}
+
+/** A line of `instance`'s log as its entry, its ids rebuilt (layout 1 lines hold them). */
+export function decodeEntry(line: string, instance: string): HistoryEntry {
+  const stored = JSON.parse(line) as Record<string, unknown>;
+  if (stored.instance !== undefined) return stored as HistoryEntry;
+  const { stamp, type, ...rest } = stored;
+  const entry = { stamp, type, instance, ...rest } as HistoryEntry;
+  if (entry.type === "start" && entry.parent) {
+    const parent = entry.parent as Partial<typeof entry.parent>;
+    const of = parentInstance(instance);
+    if (parent.instance === undefined && of !== undefined) {
+      entry.parent = { instance: of, ...parent } as typeof entry.parent;
+    }
+  }
+  if (entry.type === "migrate") {
+    entry.snapshot = restoredInstance<InstanceSnapshot>(entry.snapshot, instance);
+  }
+  return entry;
+}
 
 /**
  * A chunk cut after `stamp`: its bytes as they are when every entry is at or before it, its
@@ -221,7 +266,7 @@ export class HistoryLog {
       return next;
     };
     const write = async (entry: HistoryEntry) => {
-      const line = `${JSON.stringify(entry)}\n`;
+      const line = encodeEntry(entry, instance);
       const size = encoder.encode(line).length;
       if (chunk && (chunk.entries >= this.chunkEntries || chunk.bytes + size > this.chunkBytes)) {
         chunk = undefined;
@@ -309,7 +354,7 @@ export class HistoryLog {
           const complete = text.slice(0, text.lastIndexOf("\n") + 1);
           for (const line of complete.split("\n")) {
             if (!line) continue;
-            const entry = parseLine(line);
+            const entry = decodeEntry(line, instance);
             // An instance that has ended writes nothing more, even when its end entry is skipped.
             if (entry.type === "end") ended = true;
             if (last !== undefined && entry.stamp <= last) continue;
@@ -366,7 +411,7 @@ export class HistoryLog {
       const lines = complete.split("\n");
       for (let l = lines.length - 1; l >= 0; l--) {
         if (!lines[l]) continue;
-        const entry = parseLine(lines[l]);
+        const entry = decodeEntry(lines[l], instance);
         if (before !== undefined && entry.stamp >= before) continue;
         before = entry.stamp;
         yield entry;

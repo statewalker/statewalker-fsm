@@ -54,6 +54,12 @@ export type ProcessManifest = {
   parameters?: JsonSchema;
   bundleFormat?: number;
   limits?: ProcessLimits;
+  /**
+   * The width of its children's id segments (statewalker-fsm#243): each child's number,
+   * zero-padded (`4`: `root.0001`, `root.0002`, …), so its children's ids and folders sort in
+   * creation order. 1 (the default) writes the bare number. See core/layout.ts, `childSegment`.
+   */
+  childIdWidth?: number;
 };
 
 /** The subset of JSON Schema the engine checks. */

@@ -9,6 +9,9 @@ of statewalker-fsm's `GLOSSARY.md` (on the `protos` branch). What it holds: the 
 (`hitl` and `views`: state data served as view objects through the A2UI profile, `view-objects`),
 and agent states (`agents`: the agent-adapter port, scripted stand-ins and answerer agents).
 
+From a written process (documents, checklists, agent skills) to a running one, step by step:
+[docs/from-description-to-run](docs/from-description-to-run/README.md).
+
 ## Entries
 
 | Entry | Holds | Runs on |
@@ -256,7 +259,7 @@ A library holds one folder per process, `<Name>/`:
 
 | File | What it is |
 |---|---|
-| `process.json` | the manifest: `name` (the folder's), integer `version`, `description`, `parameters` (a JSON Schema of `type: "object"`), optional `bundleFormat` and lower `limits` (`spawnsPerState`, `instancesPerRun`, `concurrency`, `exitTimeout`) |
+| `process.json` | the manifest: `name` (the folder's), integer `version`, `description`, `parameters` (a JSON Schema of `type: "object"`), optional `bundleFormat`, lower `limits` (`spawnsPerState`, `instancesPerRun`, `concurrency`, `exitTimeout`) and `childIdWidth` (1–9, default 1: its children's id segments zero-padded to that width, `root.0001`, so they sort in creation order; a number past the width is written whole, `root.99` then `root.100`, statewalker-fsm#243) |
 | `process.fsm.json` | the chart: states with `transitions`, `states`, `events`, `inputs`, `outputs`, `spawns`, `asks`, `after`, `at`, `timeout` |
 | `triggers/*.ts` | one trigger per leaf, a declaration (`observe`, `subscribe`) exported under the state's name |
 | `handlers/<layer>/*.ts` | state handlers by layer, exports named after states |
@@ -570,17 +573,23 @@ a deadline has `actor: "deadline"`. `end` statuses: `completed`, `failed`, `canc
 `terminated`. A `cancel` or `terminate` entry makes a run commit. `entries(run, instance, since?, { follow, signal })` reads across chunks, continues right
 after `since`, and follows a live instance until its `end` entry.
 
-**Run repository** (layout 1, `core/layout.ts`):
+**Run repository** (layout 2, `core/layout.ts`; statewalker-fsm#243). Files store no id their
+folder already gives: log lines have no `instance` (and a `start`'s `parent` none), snapshots have
+no `instance` (and their `parent` none), a spawn's job record (version 2) stores its child's
+segment as `child`, and a hashed folder's `instance.id` holds its parent's folder name and its own
+segment. The owners' decoders rebuild the full ids. Layout 1 stored them whole; its files still
+read, line by line and file by file, and a layout 1 run resumes as it is: its resume moves
+`run.json` to layout 2 before anything else is written (an engine of layout 1 refuses it from then on).
 
 ```
 /runs/<run>/                    a git repository, written only through webrun-vcs
   run.json                      { layout, run, process, hash, pinned, owner, status, startedAt, endedAt?, stamp, shared? }
-  instances/<instance>/         `root` for the root instance, `root.1` for its first child; an
+  instances/<instance>/         `root` for the root instance, `root.1` (`root.0001` with `childIdWidth`) for its first child; an
                                 instance path over 254 characters (nested past about 126 levels)
                                 names its folder `~<40 hex of its SHA-256>` instead
-    instance.id                 only in such a hashed folder: the instance path (statewalker-fsm#216)
+    instance.id                 only in such a hashed folder: `<parent's folder name>/<segment>` (layout 1: the instance path; statewalker-fsm#216)
     log/<first stamp>.jsonl
-    snapshot.json               { instance, process, hash, stamp, step, status, machine: { path, event? }, visits, variables, parent?, item?, stateData?, triggers?, cancel?, outputs? }
+    snapshot.json               { process, hash, stamp, step, status, machine: { path, event? }, visits, variables, parent?, item?, stateData?, triggers?, cancel?, outputs? }
                                 (working copy: the last checkpoint; committed copy: the last run commit)
     data/…                      the instance's own files
   shared/…                      the run's shared data; run.json's `shared` holds each file's version

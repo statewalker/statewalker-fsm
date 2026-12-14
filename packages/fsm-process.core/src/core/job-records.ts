@@ -7,11 +7,17 @@
 //
 // A record is written ahead: `started` before the effect begins, then its outcome. A record found
 // `started` (or `running`) on load was interrupted; its recovery policy decides (jobs.ts).
-import { jobFileName, jobKeyOfFile, jobsFolder } from "./layout.ts";
+import { childOfSegment, childSegmentOf, jobFileName, jobKeyOfFile, jobsFolder } from "./layout.ts";
 import type { RunFiles } from "./ports.ts";
 import { Sha256 } from "./sha256.ts";
 
-export const JOB_RECORD_VERSION = 1;
+/**
+ * Version 2 (statewalker-fsm#243): a record whose handle is a child of its instance (a spawn's)
+ * stores only the child's segment, `child` (`"3"`, `"0003"`), and its outcome's `instance` when it is that child;
+ * both are rebuilt from the instance whose folder holds the record. Version 1 stored them whole,
+ * and is still read.
+ */
+export const JOB_RECORD_VERSION = 2;
 
 /**
  * What happens to a job found started with no outcome (the host died mid-call):
@@ -43,9 +49,10 @@ export type JobStatus = "started" | "running" | "done" | "failed" | "interrupted
 
 export type JobAttempt = { startedAt: number; endedAt?: number; error?: string };
 
-/** One job, as stored (version 1). */
+/** One job, as the engine holds it (stored as version 2, see `encodeJobRecord`). */
 export type JobRecord = {
-  version: 1;
+  /** Always stored as `JOB_RECORD_VERSION`; a record built by hand may say 1. */
+  version: 1 | 2;
   key: string;
   kind: string;
   input: Record<string, unknown>;
@@ -120,13 +127,18 @@ export function jobDigest(request: Pick<JobRequest, "kind" | "input">): string {
   return `sha256:${new Sha256().update(new TextEncoder().encode(text)).hex()}`;
 }
 
-/** Decodes a stored record; throws on an unknown version or a malformed one. */
-export function decodeJobRecord(text: string): JobRecord {
-  const value = JSON.parse(text) as Partial<JobRecord> | null;
-  if (value?.version !== JOB_RECORD_VERSION) {
+/**
+ * Decodes a stored record of `instance`'s folder; throws on an unknown version or a malformed one.
+ * A version 1 record is read as it is; a version 2 record's `child` is rebuilt into its handle.
+ */
+export function decodeJobRecord(text: string, instance?: string): JobRecord {
+  const value = JSON.parse(text) as (Partial<JobRecord> & { child?: unknown }) | null;
+  const version = value?.version as number | undefined;
+  if (version !== 1 && version !== JOB_RECORD_VERSION) {
     throw new Error(`job record version ${String(value?.version)} is not supported`);
   }
   if (
+    !value ||
     typeof value.key !== "string" ||
     typeof value.kind !== "string" ||
     typeof value.digest !== "string" ||
@@ -135,11 +147,38 @@ export function decodeJobRecord(text: string): JobRecord {
   ) {
     throw new Error("malformed job record");
   }
-  return value as JobRecord;
+  const { child, ...rest } = value;
+  const record = { ...rest, version: JOB_RECORD_VERSION } as JobRecord;
+  if (child !== undefined) {
+    if (instance === undefined) throw new Error("a version 2 job record is read with its instance");
+    const handle = childOfSegment(instance, child);
+    if (handle === undefined) throw new Error("malformed job record");
+    record.handle = handle;
+    const outcome = record.outcome as Record<string, unknown> | undefined;
+    if (outcome && typeof outcome === "object" && outcome.instance === undefined) {
+      record.outcome = { instance: handle, ...outcome };
+    }
+  }
+  return record;
 }
 
-export function encodeJobRecord(record: JobRecord): string {
-  return `${JSON.stringify(record, null, 2)}\n`;
+/** A record of `instance`'s folder as stored: a child handle by its segment (version 2). */
+export function encodeJobRecord(record: JobRecord, instance?: string): string {
+  const child = instance === undefined ? undefined : childSegmentOf(instance, record.handle);
+  if (child === undefined) {
+    return `${JSON.stringify({ ...record, version: JOB_RECORD_VERSION }, null, 2)}\n`;
+  }
+  const { handle, outcome, ...rest } = record;
+  let stored: unknown = outcome;
+  if (
+    outcome &&
+    typeof outcome === "object" &&
+    (outcome as { instance?: unknown }).instance === handle
+  ) {
+    const { instance: _instance, ...others } = outcome as Record<string, unknown>;
+    stored = others;
+  }
+  return `${JSON.stringify({ ...rest, version: JOB_RECORD_VERSION, child, ...(outcome !== undefined ? { outcome: stored } : {}) }, null, 2)}\n`;
 }
 
 /** A new record for a request, not stored yet. */
@@ -202,17 +241,19 @@ export function jobStore(files: RunFiles, run: string, instance: string): JobSto
     instance,
     async read(key) {
       const p = path(key);
-      return (await files.exists(p)) ? decodeJobRecord(await readText(p)) : undefined;
+      return (await files.exists(p)) ? decodeJobRecord(await readText(p), instance) : undefined;
     },
     async write(record) {
-      await files.write(path(record.key), [new TextEncoder().encode(encodeJobRecord(record))]);
+      await files.write(path(record.key), [
+        new TextEncoder().encode(encodeJobRecord(record, instance)),
+      ]);
     },
     async list() {
       if (!(await files.exists(folder))) return [];
       const out: JobRecord[] = [];
       for await (const entry of files.list(folder)) {
         if (entry.kind !== "file" || !jobKeyOfFile(entry.name)) continue;
-        out.push(decodeJobRecord(await readText(`${folder}/${entry.name}`)));
+        out.push(decodeJobRecord(await readText(`${folder}/${entry.name}`), instance));
       }
       return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     },
