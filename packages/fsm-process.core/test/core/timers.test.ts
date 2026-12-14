@@ -538,3 +538,55 @@ describe("the alarm, across many live runs (statewalker-fsm#224)", () => {
     await until(() => clock.alarm === T0 + 2_000 + 30 * MIN);
   });
 });
+
+describe("the alarm after a run is released (statewalker-fsm#224)", () => {
+  it("is not armed again by a late handler of the released run", async () => {
+    const files = library(
+      [
+        {
+          key: "Wait",
+          outputs: { variables: [{ name: "x" }] },
+          events: { late: "Too late." },
+          after: { "30m": "late" },
+        },
+      ],
+      [
+        ["", "*", "Wait"],
+        ["Wait", "late", ""],
+      ],
+      {
+        "handlers/actions/wait.ts": [
+          `export async function Wait(ctx: any) {`,
+          `  await (globalThis as any).__releasedGate;`,
+          `  ctx.variables.x = 1;`,
+          `}`,
+          ``,
+        ].join("\n"),
+        "triggers/wait.ts": `export const Wait = { watch: [], observe: () => undefined };\n`,
+      },
+    );
+    let open: () => void = () => {};
+    (globalThis as any).__releasedGate = new Promise<void>((r) => {
+      open = r;
+    });
+    const { engine, hash, clock } = await engineFor(files);
+    let sets = 0;
+    const setAlarm = clock.setAlarm.bind(clock);
+    clock.setAlarm = (at) => {
+      // Bounded: a loop re-arming the alarm is the failure, not a hang.
+      if (++sets <= 100) setAlarm(at);
+    };
+    await engine.start({ process: hash, actor: user, runId: "a" });
+    await until(() => clock.alarm === T0 + 30 * MIN);
+    expect(engine.release("a")).toBe(true);
+    // Its handler goes on after the release, and changes its data.
+    open();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(clock.alarm).toBeUndefined();
+    sets = 0;
+    clock.advance(31 * MIN);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sets).toBeLessThan(3);
+    expect(clock.alarm).toBeUndefined();
+  });
+});

@@ -546,6 +546,9 @@ export function createEngine(options: EngineOptions): Engine {
   let firePending = false;
   /** Marks a member's timers (or a run's, without one) changed, without arming the alarm. */
   const timersChanged = (run: RunTimers, member?: Member) => {
+    // A run let go of (ended, released) has no timers: a late change of one of its instances (a
+    // handler still running) must not bring it back into the alarm.
+    if (!timerRuns.has(run)) return;
     run.changed(member);
     runAlarms.changed(run);
   };
