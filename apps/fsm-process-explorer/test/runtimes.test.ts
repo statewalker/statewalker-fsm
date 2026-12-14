@@ -3,8 +3,8 @@
 // #778).
 import { describe, expect, it } from "vitest";
 import { cellbProject } from "./cellb.ts";
-import { siteFile, sparePool } from "./cellb-browser.ts";
 import { SITE, TAB_FILES, tabPath } from "./cellb-browser/site.ts";
+import { siteFile, sparePool } from "./cellb-browser.ts";
 import { scaleRuntimeOf, selectRuntimes } from "./runtimes.ts";
 
 describe("the runtimes of the apps' end-to-end tests", () => {
