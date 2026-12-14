@@ -178,14 +178,17 @@ const answerOpen = async (engine: Engine) => {
 };
 
 describe("the working checkpoint", () => {
-  it("is written at every leaf entry, after the log, and is not committed", async () => {
+  it("is written at every leaf entry, after the log, and is not committed; run.json only when it changes", async () => {
     const { engine, hash, history, runStore, commits } = await setup();
     await heldAt(engine, hash, 2);
     const folder = runFolder("r1");
     const record = await readJson(runStore, `${folder}/run.json`);
     const snapshot = await readJson(runStore, `${folder}/instances/root/snapshot.json`);
     const step = await lastStep(history);
-    expect(record.stamp).toBe(step);
+    // run.json changed beyond its stamp only at the start (statewalker-fsm#265): it stays.
+    expect(record.stamp).toBe(commits[0]);
+    expect(record).toMatchObject({ status: "running", pinned: [hash] });
+    expect((await history.restore("r1")).stamp).toBe(step);
     expect(snapshot).toMatchObject({
       stamp: step,
       step: 3,
@@ -300,8 +303,8 @@ describe("what follows the checkpoint", () => {
     // 20 leaf entries: the start's commit, then the run starts waiting.
     expect(writes.get(index)).toBe(2);
     const [entry] = await history.runs();
-    const record = await history.record("r1");
-    expect(entry.stamp).toBe(record?.stamp);
+    // Its stamp is the last checkpoint's: the last leaf entry (the request follows it).
+    expect(entry.stamp).toBe(await lastStep(history));
     expect(entry).toMatchObject({ status: "running" });
     await answerOpen(engine);
     await run.finished;
@@ -320,9 +323,12 @@ describe("what follows the checkpoint", () => {
     expect(opened.reference).toMatchObject({ uri: "run:root/data/out.txt", size: 7 });
   });
 
-  it("history.record gives run.json as the last checkpoint wrote it", async () => {
-    const { engine, hash, history } = await setup();
+  it("history.record gives run.json as last written: current but for its stamp (#265)", async () => {
+    const { engine, hash, history, commits } = await setup();
     await heldAt(engine, hash, 2);
-    expect((await history.record("r1"))?.stamp).toBe(await lastStep(history));
+    const record = await history.record("r1");
+    expect(record).toMatchObject({ run: "r1", hash, pinned: [hash], status: "running" });
+    expect(record?.stamp).toBe(commits[0]);
+    expect((await history.restore("r1")).stamp).toBe(await lastStep(history));
   });
 });

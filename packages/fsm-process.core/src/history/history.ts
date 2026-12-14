@@ -62,7 +62,7 @@ import {
   reloadRun,
 } from "./archive.ts";
 import { mapAtOnce } from "./at-once.ts";
-import { readCheckpoint, uncommitted, writeCheckpoint } from "./checkpoint.ts";
+import { readCheckpoint, uncommitted, writeCheckpoint, writtenCopy } from "./checkpoint.ts";
 import type {
   AgentEntry,
   EditEntry,
@@ -232,7 +232,11 @@ export type History = {
   continuation(run: string): Promise<RunHandle | undefined>;
   /** The runs of the run index matching `query`. */
   runs(query?: RunQuery): Promise<RunIndexEntry[]>;
-  /** A run's `run.json` as its last checkpoint wrote it; undefined when there is no such run. */
+  /**
+   * A run's `run.json` as last written; undefined when there is no such run. Every field is the
+   * last checkpoint's but its `stamp`, which may be older (statewalker-fsm#265): `restore(run)`
+   * gives the run's last stamp.
+   */
   record(run: string): Promise<RunRecord | undefined>;
   /**
    * Restart from here: writes a new run `alt`, owned by `owner`, continuing `run` from the stamp
@@ -324,6 +328,8 @@ type Recording = {
   /** Each instance's trigger records as its last entry left them (their JSON). */
   triggers: Map<string, string>;
   record?: RunRecord;
+  /** The record run.json holds, as this history last wrote it (checkpoint.ts, #265). */
+  written?: RunRecord;
   repo?: RunRepository;
   /** Paths (relative to the run folder) written since the last commit. */
   dirty: Set<string>;
@@ -535,7 +541,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       }
       state.unsaved.clear();
       record.stamp = stamp;
-      const written = await writeCheckpoint(runStore.files, run, record, changed);
+      const written = await writeCheckpoint(runStore.files, run, record, changed, state.written);
+      if (written.includes(RUN_RECORD)) state.written = writtenCopy(record);
       for (const path of written) state.dirty.add(path);
     };
 
@@ -946,7 +953,11 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         fold(snapshot, entry, overlay);
         if (entry.stamp > last) last = entry.stamp;
       }
-      if (snapshot) instances.push(snapshot);
+      if (snapshot) {
+        instances.push(snapshot);
+        // run.json may be older than the snapshots (written only when it changes, #265).
+        if (snapshot.stamp > last) last = snapshot.stamp;
+      }
       // Its log read to the end: an `end` there is its last entry (#247).
       if (lastType === "end" && lastStamp !== undefined) endsOf(run).set(instance, lastStamp);
     });
@@ -1092,7 +1103,11 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       }
       for (const [path, content] of files) overlay.set(path, content);
       writes.push(...shared);
-      if (snapshot) instances.push(snapshot);
+      if (snapshot) {
+        instances.push(snapshot);
+        // run.json may be older than the snapshots (written only when it changes, #265).
+        if (snapshot.stamp > last) last = snapshot.stamp;
+      }
       if (actEnd) break;
     }
     if (actEnd) return restore(run, actEnd);
