@@ -64,7 +64,7 @@ Worked examples live in `packages/fsm-process.core/examples/processes/` of state
 
 ## 2. Apply the validation rules
 
-One command runs every rule: `fsm-process validate [library]` (default `./processes`). It runs the 25 chart rules of `@statewalker/fsm-validator` (reported as `fsm/<id>`) plus the 19 build rules of fsm-process.core. Errors make the process invalid; warnings, info and review findings do not, but each must be read.
+`fsm-process validate [library]` (default `./processes`) runs the 25 chart rules of `@statewalker/fsm-validator` (reported as `fsm/<id>`) plus 18 of the 19 build rules of fsm-process.core. The last one, B4 (the code bundles into one module), runs only when the library is built: `fsm-process build` or `buildLibrary`. Errors make the process invalid; warnings, info and review findings do not, but each must be read.
 
 From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler() })` returns `{ valid, issues, bundles }`; each issue is `{ rule, severity, message, path }`. The chart alone: `validate(config)` from `@statewalker/fsm-validator`. The validator has no CLI of its own.
 
@@ -73,7 +73,7 @@ From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler(
 1. Validate after the chart is drawn (step 1), before writing any code: the chart rules need no code.
 2. Fix every **error** first, then every **warning**.
 3. Read every **review** finding (M4, M8, M9) yourself or with an agent: they flag possible contradictions a rule cannot decide.
-4. Validate again after triggers, handlers and prompts are written: the build rules (P, H, T, B) check them.
+4. Validate again after triggers, handlers and prompts are written: the build rules (P, H, T, B) check them. Then build once (`fsm-process build`) to run B4, which `validate` does not.
 5. Keep the library at zero errors: `fsm-process build` refuses an invalid library.
 
 **Chart rules (`@statewalker/fsm-validator`).**
@@ -127,7 +127,7 @@ From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler(
 | B1 | spawned processes exist |
 | B2 | spawn parameters match the child's schema |
 | B3 | no spawn cycles |
-| B4 | the code bundles into one module |
+| B4 | the code bundles into one module (checked by `fsm-process build` only, not by `validate`) |
 | C1 | the root's `continue` events are valid |
 
 The engine events `failed`, `childFailed`, `timedOut` and `cancel` are declared on the root by the build, so routing them needs no declaration of your own.
@@ -364,10 +364,10 @@ The `hash` names the definition and the whole closure of its children, so a run 
 
    ```ts
    import { buildLibrary } from "@statewalker/fsm-process.core";
-       import { readLibrary, nodeBundler } from "@statewalker/fsm-process.core/node";
+   import { readLibrary, nodeBundler } from "@statewalker/fsm-process.core/node";
    const { valid, issues, bundles } = await buildLibrary(await readLibrary("processes"), { bundler: nodeBundler() });
    ```
-3. **Publish** the bundles to a host: `host.publish(bundles)` stores each under `bundles/<hash>/` and points `index/processes/<name>.json` at the newest version. The CLI's `start` and `run` build and publish for you.
+3. **Publish** the bundles to a host: `host.publish(bundles)` stores each under `bundles/<hash>/` and points `index/processes/<name>.json` at the newest version. On the command line, `fsm-process build` publishes the bundles into the home and `fsm-process run --library <dir>` builds and publishes first; `fsm-process start` runs only a process that is already published.
 4. **Change a process** by raising `version` in `process.json` and building again. Running runs stay on their old hash. To move one, add `migrations/<from>-<to>.json` (`{ "from": 1, "to": 2, "states": { "Fill": "Enter" } }`, with an optional `.ts` exporting `migrate`), then `api.dryRunMigration` and `api.migrate(actor, run, { to })`.
 
 **Limits** in `process.json` bound a run: `limits: { spawnsPerState, instancesPerRun, concurrency, exitTimeout }` (each a positive integer; `exitTimeout` in ms). Set them for processes that spawn many children.
@@ -381,7 +381,8 @@ The same bundle runs unchanged on four hosts: the command line, a Node server, a
 ```sh
 fsm-process run Expense --library processes --forms              # run to the end, forms in the terminal
 fsm-process run Expense --library processes --answers answers.json
-fsm-process start LeaveRequest --run r1 --param employee=ann    # start and leave running
+fsm-process build processes                                      # validate, build and publish into the home
+fsm-process start LeaveRequest --run r1 --param employee=ann    # start a published process and leave it running
 fsm-process answer r1 <request> --set <field>=<value>          # or --decline "reason"
 fsm-process inspect r1 --history                                 # state, open requests, history
 ```
