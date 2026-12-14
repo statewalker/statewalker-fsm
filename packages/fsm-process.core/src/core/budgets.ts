@@ -252,6 +252,15 @@ export function sizeOf(shape: ScaleShape, by: ScaleSizeOf): number {
 
 const node = SCALE_TARGETS.node;
 
+/** Files each visit of the harness's root `Loop` writes: one history entry each, plus the step's. */
+export const SHAPE_WRITES_PER_VISIT = 20;
+
+/** The entries of the first history page the harness reads (`firstPageMs`). */
+export const SHAPE_FIRST_PAGE = 100;
+
+/** Each sweep point's process, by default: killed past `timeoutS`, its heap capped at `heapMiB`. */
+export const SWEEP_POINT_LIMITS = { timeoutS: 1_800, heapMiB: 4_096 } as const;
+
 /** The Node sweeps of `pnpm scale:sweep`: 10x past each target. */
 export const SCALE_SWEEPS: Record<ScaleDimension, ScaleSweep> = {
   width: {

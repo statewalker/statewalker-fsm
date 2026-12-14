@@ -18,6 +18,8 @@ import {
   type EngineLimits,
   importLoader,
   type ScaleShape,
+  SHAPE_FIRST_PAGE,
+  SHAPE_WRITES_PER_VISIT,
   subProcessesOf,
 } from "../core/index.ts";
 import type { History } from "../history/index.ts";
@@ -58,11 +60,6 @@ export type ShapeMeasures = {
   /** The run store's and the process code's work, the same on every runner. */
   work: ScaleWork;
 };
-
-/** Files each visit of the root's `Loop` writes: one history entry each, plus the step's. */
-const WRITES_PER_VISIT = 20;
-/** Entries of the first history page read. */
-const FIRST_PAGE = 100;
 
 const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 const level = (i: number) => `L${i}`;
@@ -177,7 +174,7 @@ function rootFiles(depth: number): Record<string, string> {
       `  await ctx.files.write("files.txt", String(v.files ?? 0));`,
       `}`,
       `export async function Loop(ctx: any) {`,
-      `  for (let j = 0; j < ${WRITES_PER_VISIT}; j++) await ctx.files.write("f" + j + ".txt", String(ctx.visit));`,
+      `  for (let j = 0; j < ${SHAPE_WRITES_PER_VISIT}; j++) await ctx.files.write("f" + j + ".txt", String(ctx.visit));`,
       `}`,
       ``,
     ].join("\n"),
@@ -317,7 +314,7 @@ export async function runShape(
     throw new RangeError(`${shape.waiting} waiting leaves, but the tree has ${leaves}`);
   }
   const perRun = subProcessesOf(shape) + 1;
-  const rounds = Math.max(1, Math.ceil(shape.entries / (WRITES_PER_VISIT + 1)));
+  const rounds = Math.max(1, Math.ceil(shape.entries / (SHAPE_WRITES_PER_VISIT + 1)));
   const work = newScaleWork();
   const cpu = host.cpuTime;
   let peak = 0;
@@ -445,7 +442,7 @@ export async function runShape(
     // The first page of a run's history, read by an engine that never held it.
     const fresh = s.another();
     const pageBegin = performance.now();
-    const page = await fresh.history.page(runIds[0], { limit: FIRST_PAGE });
+    const page = await fresh.history.page(runIds[0], { limit: SHAPE_FIRST_PAGE });
     const firstPageMs = performance.now() - pageBegin;
     check(page.entries.length > 0, "the first page has entries");
 

@@ -6,7 +6,7 @@
 // dimension (scale-report.ts) and writes it, with every point's measures, to the output folder.
 //
 // Options: --ci (the CI sizes, `CI_SCALE_SWEEPS`, a quick check of the command itself),
-// --timeout=<s> per point (default 1800), --heap=<MiB> per point (default 4096),
+// --timeout=<s> and --heap=<MiB> per point (default `SWEEP_POINT_LIMITS`, core/budgets.ts),
 // --out=<dir> (default tmp/scale-sweep).
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -24,6 +24,7 @@ import {
   SCALE_SWEEPS,
   type ScaleDimension,
   type ScaleShape,
+  SWEEP_POINT_LIMITS,
   sizeOf,
 } from "../../../src/core/index.ts";
 
@@ -36,8 +37,8 @@ for (const name of named) {
   if (!(name in sweeps)) throw new Error(`no such dimension: ${name} (${Object.keys(sweeps)})`);
 }
 const dimensions = (named.length ? named : Object.keys(sweeps)) as ScaleDimension[];
-const timeoutMs = Number(option("timeout") ?? 1_800) * 1_000;
-const heapMiB = Number(option("heap") ?? 4_096);
+const timeoutMs = Number(option("timeout") ?? SWEEP_POINT_LIMITS.timeoutS) * 1_000;
+const heapMiB = Number(option("heap") ?? SWEEP_POINT_LIMITS.heapMiB);
 const out = option("out") ?? "tmp/scale-sweep";
 const here = fileURLToPath(new URL(".", import.meta.url));
 

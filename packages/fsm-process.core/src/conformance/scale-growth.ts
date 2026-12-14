@@ -1,3 +1,5 @@
+import type { ScaleWork } from "./scale-work.ts";
+
 // How a cost grows with a size, from a sweep's points (statewalker-root#771): the exponent k of
 // cost ∝ size^k between each pair of neighbouring sizes. Linear is k ≈ 1; a step above
 // `LINEAR_EXPONENT` is where the cost bends.
@@ -39,23 +41,8 @@ export function growth(points: GrowthPoint[]): Growth {
   return bend ? { verdict: "superlinear", steps, bendsAt: bend.to } : { verdict: "linear", steps };
 }
 
-/** The sum of a few counts of a run's work (scale-work.ts). */
-type WorkCounts = {
-  writes: number;
-  appends: number;
-  reads: number;
-  lists: number;
-  exists: number;
-  removes: number;
-  bytesWritten: number;
-  bytesAppended: number;
-  bytesRead: number;
-  handlerCalls: number;
-  triggerEvaluations: number;
-};
-
 /** The costs a sweep follows in a run's work, by name: each must grow no faster than linearly. */
-export const sweepWork: Record<string, (work: WorkCounts) => number> = {
+export const sweepWork: Record<string, (work: ScaleWork) => number> = {
   "store calls": (w) => w.writes + w.appends + w.reads + w.lists + w.exists + w.removes,
   "bytes stored": (w) => w.bytesWritten + w.bytesAppended,
   "bytes read": (w) => w.bytesRead,
