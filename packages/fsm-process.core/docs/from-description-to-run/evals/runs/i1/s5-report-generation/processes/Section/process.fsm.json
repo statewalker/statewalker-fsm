@@ -1,0 +1,287 @@
+{
+  "key": "Section",
+  "description": "Draft one section, have it reviewed, fix it at most twice, then keep it.",
+  "outcome": "The section's text and the reviewer's remaining notes are in the run's shared data under report/sections/<index>.md and report/notes/<index>.md.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "DraftSection"
+    ],
+    [
+      "DraftSection",
+      "drafted",
+      "ReviewSection"
+    ],
+    [
+      "ReviewSection",
+      "accepted",
+      "KeepSection"
+    ],
+    [
+      "ReviewSection",
+      "needsFixes",
+      "CountRounds"
+    ],
+    [
+      "CountRounds",
+      "revise",
+      "ReviseSection"
+    ],
+    [
+      "CountRounds",
+      "roundsExhausted",
+      "KeepSection"
+    ],
+    [
+      "ReviseSection",
+      "revised",
+      "ReviewSection"
+    ],
+    [
+      "KeepSection",
+      "kept",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "DraftSection",
+      "description": "Write the section under its heading, making each of its bullet points for the audience.",
+      "outcome": "section.md holds the section's text and revisions is 0.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "bullets",
+            "description": "The points to make, one per line."
+          },
+          {
+            "name": "audience",
+            "description": "Who the report is for."
+          },
+          {
+            "name": "title",
+            "description": "The report's title."
+          },
+          {
+            "name": "feedback",
+            "description": "The requester's comment on an earlier version, if any."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Write"
+        ]
+      },
+      "events": {
+        "drafted": "section.md exists and revisions is 0."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The section in Markdown, starting with its heading as '## <heading>'."
+          }
+        ],
+        "variables": [
+          {
+            "name": "revisions",
+            "description": "The number of revisions made so far: 0 for a first draft."
+          }
+        ]
+      }
+    },
+    {
+      "key": "ReviewSection",
+      "description": "Check the section against its bullet points and the audience; accept it or list what to fix.",
+      "outcome": "verdict is 'accept' or 'fix' for the current revision, and notes.md lists what to fix (or says nothing is left).",
+      "inputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "required": true,
+            "description": "The section to review."
+          }
+        ],
+        "variables": [
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "bullets",
+            "description": "The points the section must make."
+          },
+          {
+            "name": "audience",
+            "description": "Who the report is for."
+          },
+          {
+            "name": "revisions",
+            "description": "The revision being reviewed."
+          },
+          {
+            "name": "feedback",
+            "description": "The requester's comment when the section is reworked; empty otherwise."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ]
+      },
+      "events": {
+        "accepted": "The reviewer's verdict on the current revision is 'accept'.",
+        "needsFixes": "The reviewer's verdict on the current revision is 'fix'."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "notes.md",
+            "description": "What to fix, one item per line; 'No remaining notes.' when accepted.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "verdict",
+            "description": "'accept' or 'fix'.",
+            "required": false
+          },
+          {
+            "name": "reviewedRevision",
+            "description": "The value of revisions the verdict is about."
+          }
+        ]
+      }
+    },
+    {
+      "key": "CountRounds",
+      "description": "Count the rounds of fixes asked for; allow at most two.",
+      "outcome": "fixRound holds the number of this round of fixes; at most two rounds go to the writer.",
+      "events": {
+        "revise": "This is the first or second round of fixes.",
+        "roundsExhausted": "Two rounds of fixes are done and the reviewer still asks for fixes."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "fixRound",
+            "description": "Which round of fixes this is (1, 2, or 3 when exhausted)."
+          }
+        ]
+      }
+    },
+    {
+      "key": "ReviseSection",
+      "description": "Revise the section to fix every item in the reviewer's notes.",
+      "outcome": "section.md holds the revised section and revisions is one more than the revision reviewed.",
+      "inputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "required": true,
+            "description": "The section as reviewed."
+          },
+          {
+            "path": "notes.md",
+            "required": true,
+            "description": "What the reviewer asked to fix."
+          }
+        ],
+        "variables": [
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "bullets",
+            "description": "The points the section must make."
+          },
+          {
+            "name": "audience",
+            "description": "Who the report is for."
+          },
+          {
+            "name": "revisions",
+            "description": "The revision that was reviewed."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Edit"
+        ]
+      },
+      "events": {
+        "revised": "revisions is greater than the revision the reviewer last reviewed."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The revised section.",
+            "required": false
+          }
+        ],
+        "variables": [
+          {
+            "name": "revisions",
+            "description": "The previous revisions plus one."
+          }
+        ]
+      }
+    },
+    {
+      "key": "KeepSection",
+      "description": "Put the section and the reviewer's remaining notes into the run's shared data for the report.",
+      "outcome": "report/sections/<index>.md holds the section and report/notes/<index>.md the remaining notes (empty when accepted).",
+      "inputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "required": true,
+            "description": "The final section."
+          },
+          {
+            "path": "notes.md",
+            "description": "The reviewer's last notes."
+          }
+        ],
+        "variables": [
+          {
+            "name": "index",
+            "description": "The section's position."
+          },
+          {
+            "name": "verdict",
+            "description": "The last verdict."
+          }
+        ]
+      },
+      "events": {
+        "kept": "The section is in the shared data."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "keptPath",
+            "description": "The shared path the section was written to."
+          }
+        ]
+      }
+    }
+  ]
+}
