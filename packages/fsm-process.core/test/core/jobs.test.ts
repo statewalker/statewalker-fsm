@@ -106,6 +106,28 @@ describe("job records", () => {
     expect(() => decodeJobRecord('{"version":2}')).toThrow(/version 2/);
   });
 
+  it("fail, and report it, when their record cannot be stored (statewalker-fsm#216)", async () => {
+    const files = memFiles();
+    const refusing: RunFiles = {
+      read: (path, options) => files.read(path, options),
+      list: (path, options) => files.list(path, options),
+      exists: (path) => files.exists(path),
+      remove: (path) => files.remove(path),
+      write: (path) => Promise.reject(new Error(`ENAMETOOLONG: name too long, open '${path}'`)),
+    };
+    const effect = held(() => "sent");
+    effect.open();
+    const changes: string[] = [];
+    const jobs = await table(refusing, { notify: effect.executor() }, changes);
+    jobs.job("notify", notify(), by);
+    await jobs.idle();
+    expect(jobs.get("notify")).toMatchObject({ status: "failed", error: /ENAMETOOLONG/ });
+    expect(await jobs.whenEnded("notify")).toMatchObject({ status: "failed" });
+    expect(changes).toEqual(["notify"]);
+    // The effect never began: its write-ahead record was refused.
+    expect(effect.calls).toEqual([]);
+  });
+
   it("identify a job by its key and the digest of its input, whatever the key order", () => {
     const a = jobDigest({ kind: "k", input: { a: 1, b: [1, { c: 2, d: 3 }] } });
     const b = jobDigest({ kind: "k", input: { b: [1, { d: 3, c: 2 }], a: 1 } });
