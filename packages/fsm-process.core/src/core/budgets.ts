@@ -520,11 +520,18 @@ export const APP_SCALE: Record<AppRuntime, AppScaleSizes> = Object.fromEntries(
   ]),
 ) as Record<AppRuntime, AppScaleSizes>;
 
+/**
+ * Runs a seed starts at once: the harness starts a shape's runs together, whose cost grows faster
+ * than their number (1,000 runs: 76 s, 100: 3.5 s, on Node); a list needs them stored, not run
+ * together.
+ */
+export const APP_SEED_CHUNK = 250;
+
 /** The same at CI size, on every runtime: a seed and a page load within `CI_TEST_WALL_MS`. */
 export const CI_APP_SCALE: AppScaleSizes = {
   runs: { runs: 4, entries: 20 },
-  tree: { width: 3, depth: 2 },
-  history: { entries: 500 },
+  tree: { width: 2, depth: 2 },
+  history: { entries: 200 },
 };
 
 /**

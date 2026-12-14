@@ -7,6 +7,7 @@ import { access, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  APP_SEED_CHUNK,
   BASE_SHAPE,
   buildLibrary,
   type ProcessBundle,
@@ -46,7 +47,13 @@ const exists = (path: string) =>
  */
 export async function seedShape(
   given: Partial<ScaleShape>,
-  options: { cache?: string } = {},
+  options: {
+    cache?: string;
+    /** Runs started at once (`APP_SEED_CHUNK`). */
+    chunk?: number;
+    /** Called with the runs stored so far, after each chunk. */
+    progress?(runs: number): void;
+  } = {},
 ): Promise<Seed> {
   const begin = performance.now();
   const shape: ScaleShape = { ...BASE_SHAPE, ...given };
@@ -63,7 +70,13 @@ export async function seedShape(
     const building = `${folder}.building-${process.pid}`;
     await rm(building, { recursive: true, force: true });
     await mkdir(join(building, STORE), { recursive: true });
-    await prepareShape({ bundler, runStore: () => nodeRunStore(join(building, STORE)) }, shape);
+    const runStore = nodeRunStore(join(building, STORE));
+    const chunk = options.chunk ?? APP_SEED_CHUNK;
+    for (let firstRun = 0; firstRun < shape.runs; firstRun += chunk) {
+      const runs = Math.min(chunk, shape.runs - firstRun);
+      await prepareShape({ bundler, runStore: () => runStore }, { ...shape, runs }, { firstRun });
+      options.progress?.(firstRun + runs);
+    }
     await writeFile(join(building, DONE), "");
     await rm(folder, { recursive: true, force: true });
     await rename(building, folder);

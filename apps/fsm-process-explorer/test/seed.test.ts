@@ -35,4 +35,17 @@ describe("a seed of the harness's runs", () => {
     const other = await seedShape({ runs: 2, entries: 20 }, { cache });
     expect(other.dir).not.toBe(first.dir);
   });
+
+  it("starts its runs a chunk at a time: every run there once", async () => {
+    const done: number[] = [];
+    const seed = await seedShape(
+      { runs: 5, entries: 20 },
+      { cache, chunk: 2, progress: (runs) => done.push(runs) },
+    );
+    expect(done).toEqual([2, 4, 5]);
+    const runs = await createHistory(nodeRunStore(seed.dir)).runs();
+    expect(runs.map((r) => r.run).sort()).toEqual(
+      ["scale-0", "scale-1", "scale-2", "scale-3", "scale-4"].sort(),
+    );
+  });
 });

@@ -15,21 +15,27 @@ import { type Seed, seedShape } from "./scale/seed.ts";
 import { removeSeededApp, seededApp, startSeededRuntime } from "./scale/seeded-runtime.ts";
 
 let browser: Browser;
-let app: string;
-let seed: Seed;
 let built: string;
+let seeded: Promise<{ seed: Seed; app: string }> | undefined;
+
+/** The seed and its seeded app: made by the first suite that needs it (in its own hook). */
+function seedOnce() {
+  seeded ??= seedShape(CI_APP_SCALE.runs).then(async (seed) => ({
+    seed,
+    app: await seededApp(built, seed),
+  }));
+  return seeded;
+}
 
 beforeAll(async () => {
   built = await mkdtemp(join(tmpdir(), "fsm-explorer-scale-"));
   await build({ outdir: built });
-  seed = await seedShape(CI_APP_SCALE.runs);
-  app = await seededApp(built, seed);
   browser = await chromium.launch();
 });
 
 afterAll(async () => {
   await browser?.close();
-  await removeSeededApp(app);
+  if (seeded) await removeSeededApp((await seeded).app);
   await rm(built, { recursive: true, force: true });
 });
 
@@ -41,6 +47,12 @@ afterEach(async () => {
 });
 
 describe.each(RUNTIMES)("the explorer at CI scale, its engine on %s", (name) => {
+  let seed: Seed;
+  let app: string;
+  beforeAll(async () => {
+    ({ seed, app } = await seedOnce());
+  });
+
   it("lists every run the harness built, and measures it", async () => {
     context = await browser.newContext();
     runtime = await startSeededRuntime(name, app, seed, context);

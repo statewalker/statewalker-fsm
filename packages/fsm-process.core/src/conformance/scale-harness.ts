@@ -339,6 +339,11 @@ export type PrepareOptions = {
   archive?: ArchiveStore;
   /** Bundles the loader serves too (a later version of a process, built on its own). */
   bundles?: ProcessBundle[];
+  /**
+   * The number of the first run (`scale-<firstRun>` on; 0 by default): a store the host gives
+   * again fills with runs a chunk at a time (the apps' seeds, statewalker-root#774).
+   */
+  firstRun?: number;
 };
 
 /**
@@ -379,7 +384,8 @@ export async function prepareShape(
   const begin = performance.now();
   const cpuBegin = host.cpuTime?.();
 
-  const runIds = Array.from({ length: shape.runs }, (_, r) => `scale-${r}`);
+  const firstRun = options.firstRun ?? 0;
+  const runIds = Array.from({ length: shape.runs }, (_, r) => `scale-${firstRun + r}`);
   const parameters = {
     index: 0,
     width: shape.width,

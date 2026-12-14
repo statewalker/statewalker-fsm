@@ -36,7 +36,9 @@ afterAll(async () => {
 describe.each(RUNTIMES)("the explorer at full scale, its engine on %s", (name) => {
   it("lists every run and is measured", async () => {
     const sizes = APP_SCALE[name];
-    const seed = await seedShape(sizes.runs);
+    const seed = await seedShape(sizes.runs, {
+      progress: (runs) => console.log(`seeded ${runs} runs`),
+    });
     console.log(`seed of ${sizes.runs.runs} runs: ${Math.round(seed.ms)} ms`);
     const app = await seededApp(built, seed);
     const context = await browser.newContext();

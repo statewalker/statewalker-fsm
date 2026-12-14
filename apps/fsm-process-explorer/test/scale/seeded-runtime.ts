@@ -23,6 +23,23 @@ const SEED_SCRIPT = "__seed.js";
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
+let bundled: Promise<string> | undefined;
+
+/** The browser's seed page's script, bundled once. */
+function seedScript(): Promise<string> {
+  bundled ??= esbuild({
+    entryPoints: [here("./seed-page.ts")],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "browser",
+    target: "es2022",
+    conditions: ["source"],
+    logLevel: "error",
+  }).then((result) => result.outputFiles[0].text);
+  return bundled;
+}
+
 /**
  * A copy of the built app in `app` serving the seed: its library file holds the seed's bundles
  * too, and the browser's seed page sits beside it. Resolves the copy's folder.
@@ -34,16 +51,7 @@ export async function seededApp(app: string, seed: Seed): Promise<string> {
   const known = new Set(bundles.map((b) => b.manifest.hash));
   for (const b of seed.bundles) if (!known.has(b.manifest.hash)) bundles.push(b);
   await writeFile(join(dir, LIBRARY_FILE), encodeLibrary(bundles));
-  await esbuild({
-    entryPoints: [here("./seed-page.ts")],
-    bundle: true,
-    format: "esm",
-    platform: "browser",
-    target: "es2022",
-    outfile: join(dir, SEED_SCRIPT),
-    conditions: ["source"],
-    logLevel: "error",
-  });
+  await writeFile(join(dir, SEED_SCRIPT), await seedScript());
   await writeFile(
     join(dir, SEED_PAGE),
     `<!doctype html><meta charset="utf-8"><script type="module" src="${SEED_SCRIPT}"></script>`,
