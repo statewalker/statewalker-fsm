@@ -46,6 +46,14 @@ describe("the operations at CI size", () => {
             sweep.operations,
           );
           expect(Object.keys(m.operations).sort()).toEqual([...sweep.operations].sort());
+          const archived = m.operations.archive;
+          if (archived) {
+            // Archiving and reloading are told apart (statewalker-fsm#230): their parts add up.
+            const d = archived.details;
+            expect(d.archiveRead + d.reloadRead).toBe(sweepWork["bytes read"](archived.work));
+            expect(d.archiveStored + d.reloadStored).toBe(sweepWork["bytes stored"](archived.work));
+            expect(d.reloadStored).toBeGreaterThan(0);
+          }
           points.push({ size: sizeOf({ ...BASE_SHAPE, ...point }, sweep.sizeOf), m });
         }
         for (const operation of sweep.operations) {

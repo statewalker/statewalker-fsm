@@ -25,6 +25,7 @@ import { createEngineApi } from "../debug/index.ts";
 import { buildLibrary, type ProcessBundle } from "../definitions/index.ts";
 import type { ArchiveStore, History, HistoryEntry, RunState } from "../history/index.ts";
 import { user } from "./engine-scenarios.ts";
+import { sweepWork } from "./scale-growth.ts";
 import { type PreparedShape, prepareShape, type ScaleHost, shapeLibrary } from "./scale-harness.ts";
 import { newScaleWork, type ScaleWork } from "./scale-work.ts";
 import { check, json } from "./util.ts";
@@ -307,13 +308,29 @@ const OPERATIONS: Record<ScaleOperation, Step> = {
     const run = c.runIds[0];
     const history = c.live.history;
     const begin = performance.now();
+    const before = { ...c.work };
     const archived = await history.archive(run);
     const archiveMs = performance.now() - begin;
+    const archiving = workSince(before, c.work);
     const reloadBegin = performance.now();
+    const between = { ...c.work };
     await history.reload(run);
     const reloadMs = performance.now() - reloadBegin;
+    const reloading = workSince(between, c.work);
+    // The run store's bytes of each part (statewalker-fsm#230): a reload writes the run's working
+    // files back, uncompressed, besides its repository.
+    const read = sweepWork["bytes read"];
+    const stored = sweepWork["bytes stored"];
     return {
-      details: { archiveMs, reloadMs, bytes: archived.bytes },
+      details: {
+        archiveMs,
+        reloadMs,
+        bytes: archived.bytes,
+        archiveRead: read(archiving),
+        archiveStored: stored(archiving),
+        reloadRead: read(reloading),
+        reloadStored: stored(reloading),
+      },
       check: async () => {
         const record = await history.record(run);
         check(record?.status === "completed", `the reloaded run reads: ${json(record)}`);
