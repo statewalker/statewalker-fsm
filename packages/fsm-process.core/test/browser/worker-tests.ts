@@ -2,13 +2,13 @@
 // the browser (OPFS sync access handles exist only there). The page sends `{ suite, dir }` and gets
 // one `{ name, error? }` per test, then `{ done: true }`.
 import * as esbuild from "esbuild-wasm";
-import wasmURL from "esbuild-wasm/esbuild.wasm?url";
 import { opfsRunStore, webWorkerLoader } from "../../src/adapters/browser/index.ts";
 import { runStoreSuite, scenarios } from "../../src/conformance/index.ts";
 import { scaleScenarios } from "../../src/conformance/scale-scenarios.ts";
 import { CI_SCALE } from "../../src/core/index.ts";
 import { esbuildBundler } from "../../src/definitions/index.ts";
 import { bench } from "../checkpoint/bench.ts";
+import { esbuildReady } from "./esbuild-ready.ts";
 import { freshDir } from "./opfs-util.ts";
 
 export type WorkerTestRequest = {
@@ -22,8 +22,6 @@ export type WorkerTestRequest = {
 export type WorkerTestResult =
   | { name: string; error?: string; detail?: unknown }
   | { done: true; names: string[] };
-
-let esbuildReady: Promise<void> | undefined;
 
 async function tests(request: WorkerTestRequest) {
   if (request.suite === "run store") {
@@ -40,8 +38,7 @@ async function tests(request: WorkerTestRequest) {
     }));
   }
   if (request.suite === "torn lines") return tornLineTests(request.dir);
-  esbuildReady ??= esbuild.initialize({ wasmURL, worker: false });
-  await esbuildReady;
+  await esbuildReady();
   if (request.suite === "bench on OPFS") return benchTests(request.dir, request.steps ?? 100);
   // The scale scenario's process code awaits each of its ~1,200 file writes in turn, about 1 ms
   // apiece on OPFS: at a tenth of CI_SCALE here (its floors), within the CI test budget. Node and
