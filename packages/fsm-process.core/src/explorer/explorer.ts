@@ -67,6 +67,11 @@ export type ExplorerOptions = {
   engine: Engine;
   /** Runs the `runs` surface lists at first and adds per `more` ({@link RUNS_PAGE}). */
   runsPage?: number;
+  /**
+   * The engine's events refresh the surfaces at most once per this many milliseconds (100): reads
+   * back to back slowed the runs they showed (statewalker-fsm#250). `refresh()` is not delayed.
+   */
+  refreshMs?: number;
 };
 
 export type Explorer = {
@@ -573,16 +578,41 @@ export function createExplorer(options: ExplorerOptions): Explorer {
   const connections = new Set<{ connection: Connection; stop: () => void }>();
   /** Reads still in flight on stopped connections. */
   const closing = new Set<Promise<void>>();
-  let scheduled = false;
-  const refreshAll = () => {
-    if (scheduled) return;
-    scheduled = true;
-    setTimeout(() => {
-      scheduled = false;
-      for (const { connection } of connections) void connection.refresh();
-    }, 0);
+  const refreshMs = options.refreshMs ?? 100;
+  let scheduled: ReturnType<typeof setTimeout> | undefined;
+  let reading = false;
+  let again = false;
+  let last = Number.NEGATIVE_INFINITY;
+  /** Refreshes every connection `wait` ms from now, or once the reads in flight end. */
+  let closed = false;
+  const schedule = (wait: number) => {
+    if (closed) return;
+    if (reading) {
+      again = true;
+      return;
+    }
+    if (scheduled !== undefined) return;
+    scheduled = setTimeout(() => {
+      scheduled = undefined;
+      reading = true;
+      const reads = [...connections].map(({ connection }) => connection.refresh());
+      void Promise.allSettled(reads).then(() => {
+        reading = false;
+        last = performance.now();
+        if (again) {
+          again = false;
+          changed();
+        }
+      });
+    }, wait);
   };
-  const offs = REFRESHING.map((name) => options.engine.bus.on(name, () => refreshAll()));
+  /** Asked for (`refresh()`): every connection at once; each coalesces with a read it runs. */
+  const refreshAll = () => {
+    for (const { connection } of connections) void connection.refresh();
+  };
+  /** An engine event: the first at once, those after it together `refreshMs` after the reads end. */
+  const changed = () => schedule(Math.max(0, last + refreshMs - performance.now()));
+  const offs = REFRESHING.map((name) => options.engine.bus.on(name, () => changed()));
   return {
     connect(actor, port) {
       const connection = new Connection(options.api, options.engine, actor, options.runsPage);
@@ -603,7 +633,9 @@ export function createExplorer(options: ExplorerOptions): Explorer {
     },
     refresh: refreshAll,
     async close() {
+      closed = true;
       for (const off of offs) off();
+      clearTimeout(scheduled);
       for (const { stop } of [...connections]) stop();
       await Promise.all([...closing]);
     },
