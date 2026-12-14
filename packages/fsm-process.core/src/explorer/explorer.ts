@@ -571,18 +571,35 @@ export function createExplorer(options: ExplorerOptions): Explorer {
   const closing = new Set<Promise<void>>();
   const refreshMs = options.refreshMs ?? 100;
   let scheduled: ReturnType<typeof setTimeout> | undefined;
+  let reading = false;
+  let again = false;
   let last = Number.NEGATIVE_INFINITY;
-  /** Refreshes every connection, at once (a turn later) or `wait` ms from now. */
+  /** Refreshes every connection `wait` ms from now, or once the reads in flight end. */
   const schedule = (wait: number) => {
+    if (reading) {
+      again = true;
+      return;
+    }
     if (scheduled !== undefined) return;
     scheduled = setTimeout(() => {
       scheduled = undefined;
-      last = performance.now();
-      for (const { connection } of connections) void connection.refresh();
+      reading = true;
+      const reads = [...connections].map(({ connection }) => connection.refresh());
+      void Promise.allSettled(reads).then(() => {
+        reading = false;
+        last = performance.now();
+        if (again) {
+          again = false;
+          changed();
+        }
+      });
     }, wait);
   };
-  const refreshAll = () => schedule(0);
-  /** An engine event: the first at once, those after it together once `refreshMs` has passed. */
+  /** Asked for (`refresh()`): every connection at once; each coalesces with a read it runs. */
+  const refreshAll = () => {
+    for (const { connection } of connections) void connection.refresh();
+  };
+  /** An engine event: the first at once, those after it together `refreshMs` after the reads end. */
   const changed = () => schedule(Math.max(0, last + refreshMs - performance.now()));
   const offs = REFRESHING.map((name) => options.engine.bus.on(name, () => changed()));
   return {

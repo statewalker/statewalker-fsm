@@ -587,17 +587,31 @@ export function createDebuggerViews(
       shared.connections.add(connection);
       const abort = new AbortController();
       if ("run" in target) {
-        // A live run's changes refresh the connection, at most once per `liveRefreshMs`: the
-        // first change at once, those after it together once the interval has passed.
+        // A live run's changes refresh the connection, at most once per `liveRefreshMs` after
+        // the last reload ended: the first change at once, those after it together.
         let timer: ReturnType<typeof setTimeout> | undefined;
+        let reloading = false;
+        let again = false;
         let last = Number.NEGATIVE_INFINITY;
         const changed = () => {
-          if (timer !== undefined || abort.signal.aborted) return;
+          if (abort.signal.aborted) return;
+          if (reloading) {
+            again = true;
+            return;
+          }
+          if (timer !== undefined) return;
           const wait = Math.max(0, last + settings.liveRefreshMs - performance.now());
           timer = setTimeout(() => {
             timer = undefined;
-            last = performance.now();
-            void connection.refresh();
+            reloading = true;
+            void connection.refresh().finally(() => {
+              reloading = false;
+              last = performance.now();
+              if (again) {
+                again = false;
+                changed();
+              }
+            });
           }, wait);
         };
         abort.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });

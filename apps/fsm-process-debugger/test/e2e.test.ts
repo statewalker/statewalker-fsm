@@ -7,7 +7,7 @@ import {
   startRuntime,
 } from "@statewalker/fsm-process-explorer/test/runtimes.ts";
 import { connectBrowser } from "@statewalker/fsm-process-explorer/test/shared-browser.ts";
-import { type Browser, expect as baseExpect, type Page } from "playwright/test";
+import { type Browser, expect as baseExpect, type Locator, type Page } from "playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, inject, it } from "vitest";
 
 // The first run of a context starts the engine cold (OPFS, the library's publish): room for it.
@@ -42,6 +42,18 @@ const toolbar = () => region("Run control");
 const button = (name: string) => toolbar().getByRole("button", { name, exact: true });
 /** The header's pick of a run or a process (the breakpoints panel has a "Target" field too). */
 const targetSelect = () => page.getByRole("combobox", { name: "Target", exact: true });
+
+/**
+ * Waits until `locator`'s text matches, or it counts `count` elements, looking every 50 ms: an
+ * assertion's own polling backs off to a second, which a test of a run's progress paid in full
+ * (statewalker-fsm#250).
+ */
+const soon = {
+  text: (locator: Locator, text: RegExp) =>
+    expect.poll(async () => (await locator.textContent()) ?? "", { intervals: [50] }).toMatch(text),
+  count: (locator: Locator, count: number) =>
+    expect.poll(() => locator.count(), { intervals: [50] }).toBe(count),
+};
 
 /** Opens a process definition and starts it, paused or not; resolves once the run is open. */
 async function start(process: string, paused: boolean) {
@@ -217,14 +229,15 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
     // Crowd: 24 items, more tracks than the timeline shows (20).
     await start("Crowd", false);
     const tree = region("Run tree");
-    await expect(tree).toContainText(/Item ×24: 24 done/);
+    await soon.text(tree, /Item ×24: 24 done/);
     const group = tree.locator("[data-group]");
     await group.getByRole("button", { name: "Expand" }).click();
-    await expect(tree.locator("[data-group] [data-instance]")).toHaveCount(24);
+    await soon.count(tree.locator("[data-group] [data-instance]"), 24);
     await group.getByRole("button", { name: "Collapse" }).first().click();
-    await expect(tree.locator("[data-group] [data-instance]")).toHaveCount(0);
+    await soon.count(tree.locator("[data-group] [data-instance]"), 0);
     // the timeline (a window of the last entries) sums the items' tracks up per group
-    await expect(region("Timeline").getByRole("list", { name: "Grouped tracks" })).toContainText(
+    await soon.text(
+      region("Timeline").getByRole("list", { name: "Grouped tracks" }),
       /Item ×\d+ in Spread/,
     );
     await expect(region("Timeline").locator("[data-track^='root.']")).toHaveCount(0);

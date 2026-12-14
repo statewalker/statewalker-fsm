@@ -77,13 +77,23 @@ describe("a debugger on a live run", () => {
     );
     await s.api.publish(alice, s.bundles);
     let loads = 0;
+    /** When each reload's window read started and ended. */
+    const spans: Array<[number, number]> = [];
     const api = new Proxy(s.api, {
       get(target, prop, receiver) {
         const value = Reflect.get(target, prop, receiver);
         if (prop === "historyWindow") {
-          return (...args: unknown[]) => {
+          return async (...args: unknown[]) => {
             loads++;
-            return (value as (...a: unknown[]) => unknown).apply(target, args);
+            const span: [number, number] = [performance.now(), Number.POSITIVE_INFINITY];
+            spans.push(span);
+            try {
+              // A reload as slow as OPFS makes it.
+              await new Promise((r) => setTimeout(r, 60));
+              return await (value as (...a: unknown[]) => Promise<unknown>).apply(target, args);
+            } finally {
+              span[1] = performance.now();
+            }
           };
         }
         return typeof value === "function" ? value.bind(target) : value;
@@ -104,6 +114,12 @@ describe("a debugger on a live run", () => {
     const ms = performance.now() - begin;
     // Back to back, a reload follows each one that ended (dozens over the run).
     expect(loads).toBeLessThanOrEqual(Math.ceil(ms / liveRefreshMs) + 2);
+    // Spaced from the end of the reload before: a reload slower than the interval is not followed
+    // by the next one at once.
+    const live = spans.filter(([start]) => start >= begin);
+    for (let i = 1; i < live.length; i++) {
+      expect(live[i][0] - live[i - 1][1]).toBeGreaterThanOrEqual(liveRefreshMs - 10);
+    }
     stop();
     client.close();
     port1.close();
