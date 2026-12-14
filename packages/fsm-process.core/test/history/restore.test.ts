@@ -14,7 +14,12 @@ import {
   type RunStore,
   runFolder,
 } from "../../src/core/index.ts";
-import { createHistory, type History, type HistoryEntry } from "../../src/history/index.ts";
+import {
+  createHistory,
+  type History,
+  type HistoryEntry,
+  LAYOUT_VERSION,
+} from "../../src/history/index.ts";
 import { engineFor, library, T0, until, user } from "../helpers.ts";
 
 /**
@@ -250,6 +255,6 @@ describe("on Node, checked by native git", () => {
       [...commits].reverse(),
     );
     const runJson = JSON.parse(git("show", "main:run.json").stdout);
-    expect(runJson).toMatchObject({ layout: 2, run: "r1", status: "completed" });
+    expect(runJson).toMatchObject({ layout: LAYOUT_VERSION, run: "r1", status: "completed" });
   });
 });

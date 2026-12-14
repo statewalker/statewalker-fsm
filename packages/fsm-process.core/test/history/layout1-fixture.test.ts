@@ -11,6 +11,7 @@ import {
   runFilePath,
   snapshotPath,
 } from "../../src/core/index.ts";
+import { LAYOUT_VERSION } from "../../src/history/index.ts";
 import { nodeBundler } from "../../src/node/index.ts";
 import { HOLD_RUN, holdLibrary } from "./fixtures/layout1-library.ts";
 import fixture from "./fixtures/layout1-run.json" with { type: "json" };
@@ -56,11 +57,13 @@ describe("a layout 1 run (statewalker-fsm#243)", () => {
     }
   });
 
-  it("resumes and ends; what it writes from then on is layout 2", async () => {
+  it("resumes and ends; what it writes from then on is the current layout", async () => {
     const { files, s } = await load();
     const run = await s.history.resume(HOLD_RUN);
-    // Moved to layout 2 before anything of layout 2 is written: an engine of layout 1 refuses it.
-    expect(JSON.parse(await read(files, runFilePath(HOLD_RUN, RUN_RECORD))).layout).toBe(2);
+    // Moved to the current layout before anything of it is written: an older engine refuses it.
+    expect(JSON.parse(await read(files, runFilePath(HOLD_RUN, RUN_RECORD))).layout).toBe(
+      LAYOUT_VERSION,
+    );
     expect(run.snapshot().map((x) => [x.instance, x.status, x.machine.path.join("/")])).toEqual(
       fixture.expected.snapshot,
     );
@@ -69,7 +72,9 @@ describe("a layout 1 run (statewalker-fsm#243)", () => {
     for (let i = 0; i < 200 && run.snapshot()[0].status !== "completed"; i++) await tick();
     expect(run.snapshot()[0].status).toBe("completed");
     await s.history.settled(HOLD_RUN);
-    expect(JSON.parse(await read(files, runFilePath(HOLD_RUN, RUN_RECORD))).layout).toBe(2);
+    expect(JSON.parse(await read(files, runFilePath(HOLD_RUN, RUN_RECORD))).layout).toBe(
+      LAYOUT_VERSION,
+    );
     // The root's snapshot is written again, without its instance (its folder names it).
     expect(
       JSON.parse(await read(files, runFilePath(HOLD_RUN, snapshotPath("root")))),
