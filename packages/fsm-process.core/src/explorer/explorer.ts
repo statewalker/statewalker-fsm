@@ -25,7 +25,7 @@ import type {
   JsonSchema,
   RequestProperty,
 } from "../core/index.ts";
-import type { ActorApi, EngineApi, ProcessDefinition } from "../debug/index.ts";
+import type { ActorApi, EngineApi, ProcessDefinition, RunInfo } from "../debug/index.ts";
 import type { ProcessState } from "../definitions/index.ts";
 import { SURFACE_ROOT, surfaceIdOf } from "../hitl/index.ts";
 import {
@@ -54,8 +54,10 @@ import {
   type LibraryProcess,
   type OpenRequest,
   type ProjectedSurface,
+  RUNS_PAGE,
   type RunInstance,
   type RunListEntry,
+  type RunsPage,
   type StartProcess,
 } from "./contract.ts";
 
@@ -63,6 +65,8 @@ export type ExplorerOptions = {
   api: EngineApi;
   /** The engine whose events refresh the surfaces. */
   engine: Engine;
+  /** Runs the `runs` surface lists at first and adds per `more` ({@link RUNS_PAGE}). */
+  runsPage?: number;
 };
 
 export type Explorer = {
@@ -75,6 +79,13 @@ export type Explorer = {
   refresh(): void;
   /** Stops every connection; resolves once their reads in flight are done. */
   close(): Promise<void>;
+};
+
+/** A run's place in the runs list (newest first, then by id): the cursor `more` names. */
+const cursorOf = (r: RunInfo) => `${String(r.startedAt ?? 0).padStart(16, "0")}:${r.run}`;
+const newestFirst = (a: RunInfo, b: RunInfo) => {
+  const [x, y] = [cursorOf(a), cursorOf(b)];
+  return x < y ? 1 : x > y ? -1 : 0;
 };
 
 /** The writer id of the explorer's own writes. */
@@ -283,6 +294,8 @@ class Connection {
   private running?: Promise<void>;
   private dirty = false;
   private closed = false;
+  /** The cursor of the oldest run a `more` reached: rows down to it stay shown. */
+  private floor?: string;
   /** Work an action left running (a cancel waiting for the run's end). */
   private readonly pending = new Set<Promise<unknown>>();
 
@@ -290,16 +303,19 @@ class Connection {
     api: EngineApi,
     private readonly engine: Engine,
     readonly actor: Actor,
+    private readonly runsPage: number = RUNS_PAGE,
   ) {
     this.api = api.as(actor);
     const library = projection("library");
     library.defineAction(A.choose, "Choose");
     const runs = projection("runs");
     runs.defineAction(A.open, "Open");
+    runs.defineAction(A.more, "More");
     this.hub.publish(library);
     this.hub.publish(runs);
     this.handle("explorer.library", A.choose, ({ input }) => this.choose(input));
     this.handle("explorer.runs", A.open, ({ input }) => this.open(input));
+    this.handle("explorer.runs", A.more, ({ input }) => this.more(input));
     this.handle("explorer.run", A.cancel, ({ input }) => this.end("cancel", input));
     this.handle("explorer.run", A.terminate, ({ input }) => this.end("terminate", input));
   }
@@ -364,14 +380,45 @@ class Connection {
     }
     this.model("library", { processes });
 
+    await this.readRuns();
+    if (this.opened) await this.readRun(this.opened);
+  }
+
+  /**
+   * The `runs` surface: the newest runs, a page of them or down to where `more` reached (rows a
+   * `more` added stay while newer runs come in on top), and where they stand in every run.
+   */
+  private async readRuns() {
+    const all = (await this.api.runs()).sort(newestFirst);
+    let shown = Math.min(all.length, this.runsPage);
+    const floor = this.floor;
+    if (floor !== undefined) {
+      const below = all.findIndex((r) => cursorOf(r) < floor);
+      shown = Math.max(shown, below < 0 ? all.length : below);
+    }
     const runs: RunListEntry[] = [];
-    for (const info of await this.api.runs()) {
+    for (const info of all.slice(0, shown)) {
+      // Requests are read for the live runs shown only.
       const requests = info.live ? await this.requests(info.run) : [];
       runs.push({ ...info, requests });
     }
-    runs.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
-    this.model("runs", { runs });
-    if (this.opened) await this.readRun(this.opened);
+    const page: RunsPage = { total: all.length };
+    if (shown < all.length && shown > 0) page.next = cursorOf(all[shown - 1]);
+    this.model("runs", { runs, page });
+  }
+
+  /** `more {cursor}`: adds the page of runs after the cursor. */
+  private async more(input: JsonObject) {
+    const cursor = (input as { cursor?: unknown } | null)?.cursor;
+    if (typeof cursor !== "string") return { refusal: "invalid" as const, detail: "no cursor" };
+    const all = (await this.api.runs()).sort(newestFirst);
+    const after = all.findIndex((r) => cursorOf(r) < cursor);
+    if (after >= 0) {
+      const floor = cursorOf(all[Math.min(after + this.runsPage, all.length) - 1]);
+      if (this.floor === undefined || floor < this.floor) this.floor = floor;
+    }
+    await this.readRuns();
+    return undefined;
   }
 
   /** A live run's open requests. */
@@ -527,7 +574,7 @@ export function createExplorer(options: ExplorerOptions): Explorer {
   const offs = REFRESHING.map((name) => options.engine.bus.on(name, () => refreshAll()));
   return {
     connect(actor, port) {
-      const connection = new Connection(options.api, options.engine, actor);
+      const connection = new Connection(options.api, options.engine, actor, options.runsPage);
       const stopServing = serve(connection.hub, port);
       const entry = {
         connection,

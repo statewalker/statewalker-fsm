@@ -33,6 +33,8 @@ export const EXPLORER_ACTIONS = {
   start: "start",
   /** On `runs`, input {@link OpenInput}: shows one run. */
   open: "open",
+  /** On `runs`, input {@link MoreInput}: adds the next page of older runs below those shown. */
+  more: "more",
   /** On `run`, input {@link CancelInput}: cancels the run shown, which it names. */
   cancel: "cancel",
   /** On `run`, input {@link TerminateInput}: terminates the run shown, which it names. */
@@ -41,6 +43,11 @@ export const EXPLORER_ACTIONS = {
 
 export type ChooseInput = { process: string };
 export type OpenInput = { run: string };
+/** `more` names the cursor the `runs` surface gave (`page.next`): the page after it is added. */
+export type MoreInput = { cursor: string };
+
+/** How many runs the `runs` surface lists at first, and how many each `more` adds (default). */
+export const RUNS_PAGE = 100;
 /** A cancel names the run shown: without a base, a run opened meanwhile is never cancelled. */
 export type CancelInput = { run: string };
 /** A terminate names the run shown, as a cancel does. */
@@ -75,8 +82,14 @@ export type OpenRequest = {
   surface: string;
 };
 
-/** `runs` `/runs`: a run the actor may read, with its open requests. */
+/** `runs` `/runs`: a run the actor may read, with its open requests; newest first. */
 export type RunListEntry = RunInfo & { requests: OpenRequest[] };
+
+/**
+ * `runs` `/page`: where the rows shown stand in every run the actor may read. `next`, an opaque
+ * cursor, is there while older runs are not shown: `more { cursor: next }` adds a page of them.
+ */
+export type RunsPage = { total: number; next?: string };
 
 /** `run` `/instances`: an instance of the run shown. */
 export type RunInstance = {
@@ -95,7 +108,7 @@ export type RunInstance = {
 export type ExplorerModels = {
   library: { processes: LibraryProcess[] };
   start: { process: StartProcess; draft: Record<string, unknown> };
-  runs: { runs: RunListEntry[] };
+  runs: { runs: RunListEntry[]; page: RunsPage };
   run: {
     run: RunInfo;
     instances: RunInstance[];
@@ -115,7 +128,8 @@ export type ProjectedSurface = "library" | "runs" | "run";
  */
 export const EXPLORER_FIELDS = {
   library: { processes: "array" },
-  runs: { runs: "array" },
+  // `page` before `runs`: a renderer redraws on the array written after it.
+  runs: { page: "object", runs: "array" },
   run: { run: "object", instances: "array", requests: "array", charts: "object" },
 } as const satisfies {
   [S in ProjectedSurface]: { [K in keyof ExplorerModels[S]]: "array" | "object" };
