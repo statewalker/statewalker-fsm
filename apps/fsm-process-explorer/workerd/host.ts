@@ -5,7 +5,8 @@
 // start. One tenant, one person: a local, single-user host, as the page's Worker is.
 //
 // Bindings: ENGINE (Durable Object class FsmEngine, SQLite), LOADER (Worker Loader), ASSETS (the
-// app's build: Workers static assets, or any fetcher of its files).
+// app's build: Workers static assets, or any fetcher of its files), HOSTS (optional: the host
+// names a deployment answers to; a local host answers only to localhost, 127.0.0.1 and [::1]).
 import {
   type Actor,
   ENGINE_FILE,
@@ -26,6 +27,8 @@ type Env = {
   ENGINE: { idFromName(name: string): unknown; get(id: unknown): Fetcher };
   LOADER: WorkerLoaderLike;
   ASSETS: Fetcher;
+  /** The host names a deployment answers to, comma-separated; local names only when unset. */
+  HOSTS?: string;
 };
 
 /** The one person of a local host. */
@@ -68,11 +71,24 @@ export class FsmEngine {
   }
 }
 
-/** No `Origin` (not a browser page), or the host's own. */
-export function sameOrigin(request: Request): boolean {
+/** The host names a local host answers to (any port): its own machine's. */
+const LOCAL_NAMES = ["localhost", "127.0.0.1", "[::1]"];
+
+/**
+ * Whether `request` may open a connection: it names one of the host's names (`hosts`, the
+ * deployment's, or else the local ones: a page reaching the host under another name is a DNS
+ * rebinding), and comes from no page (no `Origin`: a program) or from a page of that same name.
+ */
+export function mayConnect(request: Request, hosts: string[] = LOCAL_NAMES): boolean {
+  const url = new URL(request.url);
+  if (!hosts.includes(url.hostname)) return false;
   const origin = request.headers.get("origin");
-  return origin === null || origin === new URL(request.url).origin;
+  return origin === null || origin === url.origin;
 }
+
+/** The names a deployment answers to (`HOSTS`, comma-separated); the local ones when unset. */
+const hostsOf = (env: Env) =>
+  env.HOSTS ? env.HOSTS.split(",").map((name) => name.trim()) : LOCAL_NAMES;
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -83,9 +99,9 @@ export default {
       });
     }
     if (path === `/${CONNECT}`) {
-      // Every connection is the host's one person: only the host's own pages (and programs that
-      // are no browser page, which send no Origin) may open one, never another site's page.
-      if (!sameOrigin(request)) return new Response("forbidden", { status: 403 });
+      // Every connection is the host's one person: only the host's own pages under its own names
+      // (and programs, which send no Origin) may open one, never another site's page.
+      if (!mayConnect(request, hostsOf(env))) return new Response("forbidden", { status: 403 });
       return env.ENGINE.get(env.ENGINE.idFromName(TENANT)).fetch(request);
     }
     return env.ASSETS.fetch(request);
