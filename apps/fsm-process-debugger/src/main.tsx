@@ -6,8 +6,11 @@
 import {
   connectEngine,
   type DebuggerTarget,
+  EXPLORER_ACTIONS,
+  EXPLORER_SURFACES,
   type LibraryProcess,
   locateEngine,
+  type MoreInput,
   type DebuggerPanel as Panel,
   type RunListEntry,
   type RunsPage,
@@ -62,7 +65,10 @@ function TargetSelect({
   onChange(t: DebuggerTarget | undefined): void;
 }) {
   useClient(explorer);
-  const model = explorer.model("runs") as { runs?: RunListEntry[]; page?: RunsPage };
+  const model = explorer.model(EXPLORER_SURFACES.runs) as {
+    runs?: RunListEntry[];
+    page?: RunsPage;
+  };
   const runs = model.runs ?? [];
   const next = model.page?.next;
   // A target run older than the rows listed (from the URL) stays selectable.
@@ -76,7 +82,10 @@ function TargetSelect({
       value={targetValue(value)}
       onChange={(e) => {
         if (e.target.value !== MORE) return onChange(targetOf(e.target.value));
-        if (next) void explorer.run("runs", { name: "more", context: { cursor: next } });
+        if (next) {
+          const context = { cursor: next } satisfies MoreInput;
+          void explorer.run(EXPLORER_SURFACES.runs, { name: EXPLORER_ACTIONS.more, context });
+        }
       }}
     >
       <option value="">Pick a run or a process…</option>
