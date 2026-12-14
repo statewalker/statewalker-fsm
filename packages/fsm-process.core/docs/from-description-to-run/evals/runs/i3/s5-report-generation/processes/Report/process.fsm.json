@@ -1,0 +1,266 @@
+{
+  "key": "Report",
+  "description": "Write a technical report on the requester's subject, for their audience, answering their questions.",
+  "outcome": "The report is approved and report.md holds it, or the requester abandoned it.",
+  "transitions": [
+    ["", "*", "Brief"],
+    ["Brief", "briefed", "Outline"],
+    ["Brief", "unusable", "Brief"],
+    ["Brief", "abandoned", ""],
+    ["Outline", "outlined", "Sections"],
+    ["Outline", "abandoned", ""],
+    ["Outline", "failed", ""],
+    ["Sections", "written", "Assemble"],
+    ["Sections", "childFailed", ""],
+    ["Assemble", "assembled", "Final"],
+    ["Assemble", "failed", ""],
+    ["Final", "approved", ""],
+    ["Final", "changes", "Sections"],
+    ["Final", "unusable", "Final"],
+    ["Final", "abandoned", ""]
+  ],
+  "states": [
+    {
+      "key": "Brief",
+      "description": "Ask the requester for the subject, the audience and up to eight questions.",
+      "outcome": "The brief names a subject, an audience and one to eight questions.",
+      "events": {
+        "briefed": "The requester gave a subject, an audience and one to eight questions.",
+        "unusable": "The requester gave no question or more than eight.",
+        "abandoned": "The requester declined the brief form."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "brief", "description": "{ subject, audience, questions: string[] }.", "required": false }
+        ]
+      },
+      "asks": {
+        "brief": {
+          "kind": "questions",
+          "message": "What should the report be about?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "subject": { "type": "string", "title": "Subject", "minLength": 1 },
+              "audience": { "type": "string", "title": "Audience", "minLength": 1 },
+              "questions": { "type": "string", "title": "Questions", "description": "Up to eight questions the report must answer, one per line.", "minLength": 1 }
+            },
+            "required": ["subject", "audience", "questions"]
+          }
+        }
+      }
+    },
+    {
+      "key": "Outline",
+      "description": "Agree an outline with the requester.",
+      "outcome": "The requester approved an outline with a title and one section per question.",
+      "transitions": [
+        ["", "*", "Propose"],
+        ["Propose", "proposed", "Approve"],
+        ["Propose", "failed", ""],
+        ["Approve", "approve", "Approved"],
+        ["Approve", "sendBack", "Propose"],
+        ["Approve", "abandoned", ""],
+        ["Approved", "outlined", ""]
+      ],
+      "states": [
+        {
+          "key": "Propose",
+          "description": "Propose an outline for the brief: a title and one section per question, each with a heading and two or three bullet points of what it will say. When the outline was sent back, revise it following the requester's comments.",
+          "outcome": "outline.md and the variable outline hold a title and one section per question with two or three bullets each, stamped with the current revision.",
+          "inputs": {
+            "variables": [
+              { "name": "brief", "description": "{ subject, audience, questions: string[] }." },
+              { "name": "outlineRevision", "description": "How many times the outline was sent back (absent: 0).", "required": false }
+            ]
+          },
+          "agent": { "tools": ["read_data", "Write"] },
+          "events": {
+            "proposed": "An outline stamped with the current revision is written."
+          },
+          "outputs": {
+            "files": [
+              { "path": "outline.md", "description": "The outline in Markdown, for the requester to read.", "required": false }
+            ],
+            "variables": [
+              { "name": "outline", "description": "{ title, sections: [{ heading, bullets: string[] }] }, one section per question, in question order.", "required": false },
+              { "name": "outlineStamp", "description": "The outlineRevision this outline answers (0 for the first).", "required": false }
+            ]
+          }
+        },
+        {
+          "key": "Approve",
+          "description": "Ask the requester to approve the outline or send it back with comments.",
+          "outcome": "The requester approved the outline, sent it back with comments, or cancelled.",
+          "inputs": {
+            "variables": [ { "name": "outline", "description": "The proposed outline." } ],
+            "files": [ { "path": "outline.md", "description": "The outline to read." } ]
+          },
+          "events": {
+            "approve": "The requester approved the outline.",
+            "sendBack": "The requester sent the outline back with comments.",
+            "abandoned": "The requester declined the outline form (cancelled)."
+          },
+          "outputs": {
+            "variables": [
+              { "name": "outlineDecision", "description": "The requester's decision and comments.", "required": false },
+              { "name": "outlineRevision", "description": "How many times the outline was sent back.", "required": false }
+            ]
+          },
+          "asks": {
+            "outline": {
+              "kind": "questions",
+              "message": "Approve the outline, or send it back with comments?",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": { "type": "string", "title": "Decision", "enum": ["approve", "sendBack"] },
+                  "comments": { "type": "string", "title": "Comments" }
+                },
+                "required": ["decision"]
+              }
+            }
+          }
+        },
+        {
+          "key": "Approved",
+          "description": "Leave the outline stage with the approved outline.",
+          "outcome": "The approved outline is the one the sections are written from.",
+          "events": { "outlined": "The outline is approved." }
+        }
+      ]
+    },
+    {
+      "key": "Sections",
+      "description": "Write the sections at the same time, each by its own writer and reviewer: every section the first time, only the named ones after a change request.",
+      "outcome": "Every section of this round is accepted and its text (and any remaining notes) is in the shared data.",
+      "inputs": {
+        "variables": [
+          { "name": "brief", "description": "The subject and audience." },
+          { "name": "outline", "description": "The approved outline." },
+          { "name": "redo", "description": "The slots (from 1) to rewrite after a change request; absent: all.", "required": false },
+          { "name": "changeRequest", "description": "The requester's comments for the rewritten sections.", "required": false }
+        ]
+      },
+      "spawns": ["Section"],
+      "events": {
+        "written": "Every section of this round is accepted."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "pending", "description": "The spawn keys of this round's sections.", "required": false }
+        ]
+      }
+    },
+    {
+      "key": "Assemble",
+      "description": "Assemble the report from the accepted sections.",
+      "outcome": "report.md holds the title, introduction, sections in outline order, conclusion and an appendix of remaining reviewer notes.",
+      "transitions": [
+        ["", "*", "Collect"],
+        ["Collect", "collected", "Frame"],
+        ["Frame", "framed", "Join"],
+        ["Frame", "failed", ""],
+        ["Join", "assembled", ""]
+      ],
+      "states": [
+        {
+          "key": "Collect",
+          "description": "Join the accepted sections in outline order, and list the remaining reviewer notes as an appendix.",
+          "outcome": "body.md holds every section under its heading in outline order; appendix.md lists the remaining notes per section.",
+          "inputs": {
+            "variables": [ { "name": "outline", "description": "The approved outline." } ]
+          },
+          "events": { "collected": "body.md and appendix.md are written for this visit." },
+          "outputs": {
+            "files": [
+              { "path": "body.md", "description": "The sections, in outline order.", "required": false },
+              { "path": "appendix.md", "description": "The remaining reviewer notes.", "required": false }
+            ],
+            "variables": [
+              { "name": "collectedVisit", "description": "The visit that wrote body.md.", "required": false }
+            ]
+          }
+        },
+        {
+          "key": "Frame",
+          "description": "Write an introduction and a conclusion for the report, from its sections, for its audience.",
+          "outcome": "intro.md and conclusion.md are written, stamped with the current report round.",
+          "inputs": {
+            "variables": [
+              { "name": "brief", "description": "The subject and audience." },
+              { "name": "outline", "description": "The title and sections." },
+              { "name": "reportRound", "description": "How many times the requester asked for changes (absent: 0).", "required": false }
+            ],
+            "files": [ { "path": "body.md", "description": "The sections." } ]
+          },
+          "agent": { "tools": ["read_data", "Read", "Write"] },
+          "events": { "framed": "The introduction and conclusion for the current round are written." },
+          "outputs": {
+            "files": [
+              { "path": "intro.md", "description": "The introduction.", "required": false },
+              { "path": "conclusion.md", "description": "The conclusion.", "required": false }
+            ],
+            "variables": [
+              { "name": "framedRound", "description": "The reportRound these answer (0 for the first).", "required": false }
+            ]
+          }
+        },
+        {
+          "key": "Join",
+          "description": "Write report.md: the title, the introduction, the sections, the conclusion and the appendix.",
+          "outcome": "report.md holds the whole report.",
+          "inputs": {
+            "variables": [ { "name": "outline", "description": "The title." } ],
+            "files": [
+              { "path": "intro.md" }, { "path": "body.md" }, { "path": "conclusion.md" }, { "path": "appendix.md" }
+            ]
+          },
+          "events": { "assembled": "report.md is written for this visit." },
+          "outputs": {
+            "files": [ { "path": "report.md", "description": "The report.", "required": false } ],
+            "variables": [ { "name": "joinedVisit", "description": "The visit that wrote report.md.", "required": false } ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "Final",
+      "description": "Ask the requester to approve the report or ask for changes to named sections.",
+      "outcome": "The requester approved the report, named sections to change, or cancelled.",
+      "inputs": {
+        "variables": [ { "name": "outline", "description": "The sections' headings." } ],
+        "files": [ { "path": "report.md", "description": "The report." } ]
+      },
+      "events": {
+        "approved": "The requester approved the report.",
+        "changes": "The requester asked for changes to sections of the outline.",
+        "unusable": "The requester asked for changes but named no section of the outline.",
+        "abandoned": "The requester declined the final form (cancelled)."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "finalDecision", "description": "The requester's decision.", "required": false },
+          { "name": "redo", "description": "The slots to rewrite.", "required": false },
+          { "name": "changeRequest", "description": "The requester's comments.", "required": false },
+          { "name": "reportRound", "description": "How many times the requester asked for changes.", "required": false }
+        ]
+      },
+      "asks": {
+        "final": {
+          "kind": "questions",
+          "message": "Approve the report, or ask for changes to named sections?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": { "type": "string", "title": "Decision", "enum": ["approve", "changes"] },
+              "sections": { "type": "string", "title": "Sections to change", "description": "Section numbers or headings, comma-separated." },
+              "comments": { "type": "string", "title": "What to change" }
+            },
+            "required": ["decision"]
+          }
+        }
+      }
+    }
+  ]
+}
