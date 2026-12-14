@@ -218,6 +218,60 @@ describe("validateLibrary", () => {
     }
   });
 
+  describe("P5: literal paths in process code stay in the instance's files (statewalker-fsm#305)", () => {
+    const handler = (...body: string[]) =>
+      withFile(
+        validLibrary(),
+        "Review/handlers/actions/draft.ts",
+        [`export async function Draft(ctx: any): Promise<void> {`, ...body, `}`, ``].join("\n"),
+      );
+    const p5 = (files: Files) =>
+      validateLibrary(files).issues.filter((i) => i.rule === "P5" && i.severity === "error");
+
+    it("flags a ctx.files call's literal path, naming the file, its line and the path", () => {
+      const issues = p5(
+        handler(`  await ctx.files.write("draft.md", "x");`, `  await ctx.files.read("/draft.md");`),
+      );
+      expect(issues.map((i) => [i.path, i.message])).toEqual([
+        [
+          ["Review/handlers/actions/draft.ts:3"],
+          'ctx.files path "/draft.md" starts with "/": write "draft.md"',
+        ],
+      ]);
+    });
+
+    it("flags a file display block's literal path", () => {
+      const issues = p5(
+        handler(
+          `  ctx.show("out", { kind: "file", path: "/draft.md", label: "Draft" });`,
+          `  ctx.form("ok", { display: [{ label: "Out", path: "../x.md", kind: "file" }] });`,
+        ),
+      );
+      expect(issues.map((i) => i.path[0])).toEqual([
+        "Review/handlers/actions/draft.ts:2",
+        "Review/handlers/actions/draft.ts:3",
+      ]);
+      expect(issues[1].message).toBe(
+        `display path "../x.md" has a ".." segment: it leaves the instance's folder`,
+      );
+    });
+
+    it("leaves paths it cannot read, and good ones, alone", () => {
+      const issues = p5(
+        handler(
+          `  const name = "x.md";`,
+          "  await ctx.files.read(name);",
+          "  await ctx.files.read(`${name}/a`);",
+          `  await ctx.files.write("data/" + name, "x");`,
+          `  ctx.show("out", { kind: "file", path: "/" + name });`,
+          `  await ctx.files.write("out/draft.md", "x");`,
+          `  ctx.show("out", { kind: "file", path: "draft.md" });`,
+        ),
+      );
+      expect(issues).toEqual([]);
+    });
+  });
+
   describe("P6: process code imports only its own files and the contract's types", () => {
     const withImport = (line: string) =>
       withFile(

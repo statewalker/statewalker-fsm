@@ -95,3 +95,40 @@ export function spawnedNames(text: string): string[] {
     (m) => m[1],
   );
 }
+
+/** A path written literally in process code where the instance's files take one. */
+export type LiteralPath = {
+  /** `ctx.files` (a `files.<method>(…)` call) or `display` (a file display block). */
+  where: "ctx.files" | "display";
+  path: string;
+  /** Its line, from 1. */
+  line: number;
+};
+
+/**
+ * The paths process code writes literally (a quoted string with no `${…}`) as the first argument of
+ * a `files.read|write|exists|remove|removeFolder` call, or as the `path` of an object literal of
+ * `kind: "file"` (a display block); paths made at run time are not seen.
+ */
+export function literalPaths(text: string): LiteralPath[] {
+  const out: LiteralPath[] = [];
+  // The literal is the whole value: followed by `,`, `)` or `}`, not by `+ …`.
+  const calls =
+    /\bfiles\.(?:read|write|exists|remove|removeFolder)\(\s*(["'`])((?:(?!\1)[^\\\n$])*)\1\s*[,)]/g;
+  for (const m of text.matchAll(calls)) {
+    out.push({ where: "ctx.files", path: m[2], line: lineAt(text, m.index ?? 0) });
+  }
+  for (const m of text.matchAll(/\{[^{}]*\}/g)) {
+    const object = m[0];
+    if (!/\bkind\s*:\s*(["'])file\1/.test(object)) continue;
+    const path = /\bpath\s*:\s*(["'`])((?:(?!\1)[^\\\n$])*)\1\s*[,}\n]/.exec(object);
+    if (path) {
+      out.push({
+        where: "display",
+        path: path[2],
+        line: lineAt(text, (m.index ?? 0) + path.index),
+      });
+    }
+  }
+  return out.sort((a, b) => a.line - b.line);
+}

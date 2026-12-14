@@ -18,6 +18,8 @@ export {
   type DataKey,
   type Emit,
   evaluateTrigger,
+  instancePathProblem,
+  notAnInstancePath,
   type ObserveTrigger,
   observe,
   type SubscribeTrigger,

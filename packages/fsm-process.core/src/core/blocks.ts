@@ -1,5 +1,6 @@
 // Display blocks: what state data shows. Checked when a state shows them; a file block's reference
 // is filled in by the engine from the file it names, when the block is published.
+import { instancePathProblem } from "../definitions/index.ts";
 import type { DisplayBlock, ShowContent } from "./context.ts";
 import { runFilePath } from "./layout.ts";
 import type { RunFiles } from "./ports.ts";
@@ -16,16 +17,18 @@ import {
 
 /** Why `block` is not a display block; undefined when it is. */
 export function blockProblem(block: unknown): string | undefined {
-  return blockProblemWith(block, parseRunUri);
+  return blockProblemWith(block, parseRunUri, instancePathProblem);
 }
 
 /**
  * The check, self-contained (generated into a Worker Loader isolate, context-runtime.ts): the
- * run-URI parser is given to it. Methods only, no named arrows (a build's keepNames wraps them).
+ * run-URI parser and the rule of a path in the instance's files (definitions/instance-paths.ts)
+ * are given to it. Methods only, no named arrows (a build's keepNames wraps them).
  */
 export function blockProblemWith(
   block: unknown,
   parse: (uri: string) => RunUri | undefined,
+  pathProblem: (path: string) => string | undefined,
 ): string | undefined {
   const is = {
     object(v: unknown): v is Record<string, unknown> {
@@ -33,15 +36,6 @@ export function blockProblemWith(
     },
     optionalString(v: unknown) {
       return v === undefined || typeof v === "string";
-    },
-    inner(path: unknown) {
-      return (
-        typeof path === "string" &&
-        !!path &&
-        !path.startsWith("/") &&
-        !path.includes("\\") &&
-        path.split("/").every((p) => p !== "" && p !== "." && p !== "..")
-      );
     },
   };
   if (!is.object(block)) return "a display block is an object with a kind";
@@ -71,9 +65,9 @@ export function blockProblemWith(
         return "a file block names its file by path or by uri, not both";
       }
       if (block.path !== undefined) {
-        return is.inner(block.path)
-          ? undefined
-          : "a file block's path stays in the instance's files";
+        if (typeof block.path !== "string") return "a file block's path is text";
+        const problem = pathProblem(block.path);
+        return problem ? `a file block's path ${JSON.stringify(block.path)} ${problem}` : undefined;
       }
       if (typeof block.uri === "string") {
         const uri = parse(block.uri);
