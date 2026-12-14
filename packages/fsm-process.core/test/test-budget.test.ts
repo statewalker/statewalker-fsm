@@ -1,6 +1,6 @@
 // The CI test time budget (statewalker/statewalker-root#775): the reporter every package's Vitest
 // config merges fails a run whose test, or whose suite's own setup, goes over the limit.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { TestCase, TestModule, TestSuite, Vitest } from "vitest/node";
 import {
   TestBudgetReporter,
