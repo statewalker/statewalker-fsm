@@ -11,7 +11,8 @@ import {
   seededApp,
   startSeededRuntime,
 } from "@statewalker/fsm-process-explorer/test/scale/seeded-runtime.ts";
-import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
+import { connectBrowser } from "@statewalker/fsm-process-explorer/test/shared-browser.ts";
+import type { Browser, BrowserContext, Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   expandDebuggerTree,
@@ -41,7 +42,7 @@ function seedOf(kind: Kind) {
 
 beforeAll(async () => {
   built = inject("builtApp");
-  browser = await chromium.launch();
+  browser = await connectBrowser(inject("browserEndpoint"));
 });
 
 afterAll(async () => {
