@@ -55,6 +55,29 @@ describe("the run index cache", () => {
     expect((await cache.entries()).map((e) => e.run)).toEqual(["b", "c"]);
   });
 
+  it("reads several entries at once (statewalker-fsm#256)", async () => {
+    // One by one, the first read of 1,000 entries in OPFS took 1.8 s.
+    const files = new MemFilesApi();
+    for (let i = 0; i < 100; i++) await writeIndexEntry(files, entry(`r${i}`));
+    let reading = 0;
+    let most = 0;
+    const read = files.read.bind(files);
+    files.read = ((p: string, o?: { start?: number; length?: number }) => {
+      if (!p.startsWith("/index/runs/")) return read(p, o);
+      return (async function* () {
+        most = Math.max(most, ++reading);
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          yield* read(p, o);
+        } finally {
+          reading--;
+        }
+      })();
+    }) as typeof files.read;
+    expect(await runIndexCache(files).entries()).toHaveLength(100);
+    expect(most).toBeGreaterThan(8);
+  });
+
   it("revalidating, finds the entries another writer added, changed or removed", async () => {
     const { files, counts } = counting();
     const cache = runIndexCache(files);

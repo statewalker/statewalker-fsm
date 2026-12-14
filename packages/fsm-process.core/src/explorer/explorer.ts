@@ -301,6 +301,8 @@ class Connection {
   private closed = false;
   /** The cursor of the oldest run a `more` reached: rows down to it stay shown. */
   private floor?: string;
+  /** Every run as the last read listed them, newest first: `more` finds its page in it. */
+  private listed?: RunInfo[];
   /** Work an action left running (a cancel waiting for the run's end). */
   private readonly pending = new Set<Promise<unknown>>();
 
@@ -395,6 +397,7 @@ class Connection {
    */
   private async readRuns() {
     const all = (await this.api.runs()).sort(newestFirst);
+    this.listed = all;
     let shown = Math.min(all.length, this.runsPage);
     const floor = this.floor;
     if (floor !== undefined) {
@@ -416,8 +419,14 @@ class Connection {
   private async more(input: JsonObject) {
     const cursor = (input as { cursor?: unknown } | null)?.cursor;
     if (typeof cursor !== "string") return { refusal: "invalid" as const, detail: "no cursor" };
-    const all = (await this.api.runs()).sort(newestFirst);
-    const after = all.findIndex((r) => cursorOf(r) < cursor);
+    // The list the last read saw: listing again revalidates the whole run index (#256), and the
+    // refresh below lists anyway. Listed afresh only when that list has nothing past the cursor.
+    let all = this.listed ?? [];
+    let after = all.findIndex((r) => cursorOf(r) < cursor);
+    if (after < 0) {
+      all = (await this.api.runs()).sort(newestFirst);
+      after = all.findIndex((r) => cursorOf(r) < cursor);
+    }
     if (after >= 0) {
       const floor = cursorOf(all[Math.min(after + this.runsPage, all.length) - 1]);
       if (this.floor === undefined || floor < this.floor) this.floor = floor;

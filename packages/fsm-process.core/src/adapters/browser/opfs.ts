@@ -27,6 +27,8 @@ type Content = Iterable<Uint8Array> | AsyncIterable<Uint8Array>;
 
 const NEWLINE = 10;
 const READ_ATTEMPTS = 5;
+/** Files of a folder whose sizes and times a list asks for at once. */
+const LIST_AT_ONCE = 64;
 
 /**
  * The Web Lock `createExclusive` takes, as `@statewalker/webrun-files-browser`'s BrowserFilesApi
@@ -218,20 +220,35 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
   async function readChildrenOnce(dir: string): Promise<FileInfo[]> {
     const handle = await handles.dir(dir, false);
     if (!handle) return [];
-    const infos: FileInfo[] = [];
-    for await (const [name, child] of handle.entries()) {
-      const path = joinPath(dir, name);
-      if (child.kind === "directory") {
-        infos.push({ kind: "directory", name, path });
-        continue;
-      }
-      // A file listed must have a size and a time; one removed since the directory read is skipped.
-      try {
-        const file = await (child as FileSystemFileHandle).getFile();
-        infos.push({ kind: "file", name, path, size: file.size, lastModified: file.lastModified });
-      } catch {}
+    const children: Array<[string, FileSystemHandle]> = [];
+    for await (const child of handle.entries()) children.push(child);
+    // Each file's size and time, `LIST_AT_ONCE` asked at once: one by one, a folder of 1,000 took
+    // 0.4 s (the run index, listed on every explorer ask: statewalker-fsm#256).
+    const infos: Array<FileInfo | undefined> = new Array(children.length);
+    for (let first = 0; first < children.length; first += LIST_AT_ONCE) {
+      await Promise.all(
+        children.slice(first, first + LIST_AT_ONCE).map(async ([name, child], i) => {
+          const path = joinPath(dir, name);
+          if (child.kind === "directory") {
+            infos[first + i] = { kind: "directory", name, path };
+            return;
+          }
+          // A file listed must have a size and a time; one removed since the directory read is
+          // skipped.
+          try {
+            const file = await (child as FileSystemFileHandle).getFile();
+            infos[first + i] = {
+              kind: "file",
+              name,
+              path,
+              size: file.size,
+              lastModified: file.lastModified,
+            };
+          } catch {}
+        }),
+      );
     }
-    return infos;
+    return infos.filter((info): info is FileInfo => info !== undefined);
   }
 
   async function stats(path: string): Promise<FileStats | undefined> {
