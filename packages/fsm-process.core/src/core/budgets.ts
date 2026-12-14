@@ -258,6 +258,9 @@ export const SHAPE_WRITES_PER_VISIT = 20;
 /** The entries of the first history page the harness reads (`firstPageMs`). */
 export const SHAPE_FIRST_PAGE = 100;
 
+/** The entries of each page when an operation reads a run's whole history (`page`, `restore`). */
+export const SHAPE_SCAN_PAGE = 10_000;
+
 /** Each sweep point's process, by default: killed past `timeoutS`, its heap capped at `heapMiB`. */
 export const SWEEP_POINT_LIMITS = { timeoutS: 1_800, heapMiB: 4_096 } as const;
 
@@ -320,6 +323,90 @@ export const CI_SCALE_SWEEPS: Record<ScaleDimension, ScaleSweep> = {
   data: {
     sizeOf: "fileBytes",
     points: [16, 64].map((kib) => ({ files: 4, fileBytes: kib * 1_024 })),
+  },
+};
+
+// ---------------------------------------------------------------------------------------------
+// The operations at scale (statewalker-root#772): what an operator does to the largest runs that
+// work, each on the harness's scenario (conformance/scale-operations.ts) prepared at a sweep
+// point and measured on its own. A group shares one prepared shape: its operations run on it in
+// order (a reload, then a cancel of the reloaded tree; a page, a restore, a restart, then the
+// archive that moves the run off the store). On demand only (`pnpm scale:sweep <group>`), 10x
+// past the targets; CI runs the small sweeps below.
+
+/** An operation the sweeps measure. */
+export type ScaleOperation =
+  | "reload"
+  | "cancel"
+  | "terminate"
+  | "page"
+  | "restore"
+  | "restart"
+  | "archive"
+  | "migrate";
+
+/** A group of operations measured on one prepared shape, in order. */
+export type ScaleOperationGroup = "reload" | "terminate" | "history" | "migrate";
+
+/** A group's sweep: its points, what sizes them, its Node target, and its operations in order. */
+export type ScaleOperationSweep = ScaleSweep & { operations: readonly ScaleOperation[] };
+
+/** A tree of `10^depth` leaves, every one waiting for an answer: a live tree of that size. */
+const waitingTree = (width: number, depth: number): Partial<ScaleShape> => ({
+  width,
+  depth,
+  waiting: width ** depth,
+});
+
+/** The Node sweeps of the operations: 10x past each target. */
+export const SCALE_OPERATION_SWEEPS: Record<ScaleOperationGroup, ScaleOperationSweep> = {
+  reload: {
+    operations: ["reload", "cancel"],
+    sizeOf: "subProcesses",
+    target: node.subProcesses,
+    points: [2, 3, 4, 5].map((depth) => waitingTree(10, depth)),
+  },
+  terminate: {
+    operations: ["terminate"],
+    sizeOf: "subProcesses",
+    target: node.subProcesses,
+    points: [2, 3, 4, 5].map((depth) => waitingTree(10, depth)),
+  },
+  history: {
+    operations: ["page", "restore", "archive", "restart"],
+    sizeOf: "entries",
+    target: node.entries,
+    points: [100_000, 300_000, 1_000_000, 3_000_000, 10_000_000].map((entries) => ({ entries })),
+  },
+  migrate: {
+    operations: ["migrate"],
+    sizeOf: "runs",
+    target: node.runs,
+    points: [10, 100, 1_000, 3_000, 10_000].map((runs) => ({ runs, ...waitingTree(1, 1) })),
+  },
+};
+
+/** The same groups at CI size (`CI_TEST_WALL_MS` each): two points apart, for correctness. */
+export const CI_SCALE_OPERATION_SWEEPS: Record<ScaleOperationGroup, ScaleOperationSweep> = {
+  reload: {
+    ...SCALE_OPERATION_SWEEPS.reload,
+    target: undefined,
+    points: [2, 3].map((d) => waitingTree(2, d)),
+  },
+  terminate: {
+    ...SCALE_OPERATION_SWEEPS.terminate,
+    target: undefined,
+    points: [2, 3].map((d) => waitingTree(2, d)),
+  },
+  history: {
+    ...SCALE_OPERATION_SWEEPS.history,
+    target: undefined,
+    points: [250, 1_000].map((entries) => ({ entries })),
+  },
+  migrate: {
+    ...SCALE_OPERATION_SWEEPS.migrate,
+    target: undefined,
+    points: [2, 8].map((runs) => ({ runs, ...waitingTree(1, 1) })),
   },
 };
 

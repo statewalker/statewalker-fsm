@@ -12,6 +12,8 @@
 // One library per depth (a build refuses a spawn cycle, rule B3, so each level is a process of
 // its own); width, waiting and files are run parameters, passed down: one build serves every
 // width. Chosen over a library per shape by a prototype (statewalker-root#771).
+
+import type { RunHandle } from "../core/index.ts";
 import {
   BASE_SHAPE,
   DEFAULT_LIMITS,
@@ -22,8 +24,9 @@ import {
   SHAPE_WRITES_PER_VISIT,
   subProcessesOf,
 } from "../core/index.ts";
-import type { History } from "../history/index.ts";
-import { setup, user } from "./engine-scenarios.ts";
+import type { ProcessBundle } from "../definitions/index.ts";
+import type { ArchiveStore, History } from "../history/index.ts";
+import { type Setup, setup, user } from "./engine-scenarios.ts";
 import type { ScenarioHost } from "./index.ts";
 import { countingLoader, countingRunStore, newScaleWork, type ScaleWork } from "./scale-work.ts";
 import { check, json } from "./util.ts";
@@ -122,17 +125,18 @@ const spreadState = (i: number) => ({
 });
 
 /** The root: spread (when the tree has levels), write the run's files, loop for the history. */
-function rootFiles(depth: number): Record<string, string> {
+function rootFiles(depth: number, version: number): Record<string, string> {
   return {
     "L0/process.json": file({
       name: "L0",
-      version: 1,
+      version,
       description: "The root of a scale run.",
       parameters: { type: "object", properties: PARAMETERS },
     }),
     "L0/process.fsm.json": file({
       key: "L0",
-      description: "Spread the tree, write the files, loop for the history.",
+      // A later version changes the chart: a new definition of the same process (`migrate`).
+      description: `Spread the tree, write the files, loop for the history.${version > 1 ? ` (version ${version})` : ""}`,
       outcome: "The tree completed, the files are written, the history is long.",
       transitions: [
         ...(depth > 0
@@ -265,9 +269,15 @@ function leafFiles(i: number): Record<string, string> {
   };
 }
 
-/** The harness's library for trees of `depth` levels below the root: `L0`..`L<depth>`. */
-export function shapeLibrary(depth: number): Record<string, string> {
-  const files: Record<string, string> = { ...rootFiles(depth) };
+/**
+ * The harness's library for trees of `depth` levels below the root: `L0`..`L<depth>`; the root
+ * at `version` (1 by default; a later one is a changed process to migrate to).
+ */
+export function shapeLibrary(
+  depth: number,
+  options: { version?: number } = {},
+): Record<string, string> {
+  const files: Record<string, string> = { ...rootFiles(depth, options.version ?? 1) };
   for (let i = 1; i < depth; i++) Object.assign(files, middleFiles(i));
   if (depth > 0) Object.assign(files, leafFiles(depth));
   return files;
@@ -299,6 +309,101 @@ const openRequests = (data: { list(): Array<{ instance: string; record: unknown 
       (record as { request: { status: string } }).request.status === "open",
   ) as Array<{ instance: string; record: { state: string; key: string } }>;
 
+/** A shape prepared on a host: its runs started and settled, the waiting leaves waiting. */
+export type PreparedShape = {
+  shape: ScaleShape;
+  setup: Setup;
+  runIds: string[];
+  handles: RunHandle[];
+  /** Instances per run, the root included. */
+  perRun: number;
+  /** The work since the build: the build's is not counted. */
+  work: ScaleWork;
+  /** Building the library (ms). */
+  buildMs: number;
+  /** Starting the runs until they settled (ms). */
+  startMs: number;
+  /** When the start began (`performance.now()`), and the CPU time then. */
+  begin: number;
+  cpuBegin?: number;
+};
+
+/** What a preparation adds to the harness's setup. */
+export type PrepareOptions = {
+  /** The archive store of the setup's histories (`history.archive`). */
+  archive?: ArchiveStore;
+  /** Bundles the loader serves too (a later version of a process, built on its own). */
+  bundles?: ProcessBundle[];
+};
+
+/**
+ * Builds the harness's library for `shape` (over `BASE_SHAPE`), starts its runs on one engine and
+ * waits until they settled: the waiting leaves wait, the other runs ran to their end. The work
+ * and the time from the start on are the scenario's; the build's are not.
+ */
+export async function prepareShape(
+  host: ScaleHost,
+  given: Partial<ScaleShape>,
+  options: PrepareOptions = {},
+): Promise<PreparedShape> {
+  const shape: ScaleShape = { ...BASE_SHAPE, ...given };
+  const leaves = shape.depth > 0 ? shape.width ** shape.depth : 0;
+  if (shape.waiting > leaves) {
+    throw new RangeError(`${shape.waiting} waiting leaves, but the tree has ${leaves}`);
+  }
+  const perRun = subProcessesOf(shape) + 1;
+  const rounds = Math.max(1, Math.ceil(shape.entries / (SHAPE_WRITES_PER_VISIT + 1)));
+  const work = newScaleWork();
+  const buildBegin = performance.now();
+  const extra = options.bundles ?? [];
+  const s = await setup(host, shapeLibrary(shape.depth), {
+    limits: shapeLimits(shape),
+    store: (store) => countingRunStore(store, work),
+    ...(options.archive ? { archive: options.archive } : {}),
+    loader: (built) => {
+      const bundles = new Map(built);
+      for (const b of extra) bundles.set(b.manifest.hash, b);
+      return countingLoader(
+        host.loader?.(bundles) ?? importLoader(async (hash) => bundles.get(hash)),
+        work,
+      );
+    },
+  });
+  const buildMs = performance.now() - buildBegin;
+  Object.assign(work, newScaleWork());
+  const begin = performance.now();
+  const cpuBegin = host.cpuTime?.();
+
+  const runIds = Array.from({ length: shape.runs }, (_, r) => `scale-${r}`);
+  const parameters = {
+    index: 0,
+    width: shape.width,
+    leaves,
+    waiting: shape.waiting,
+    files: shape.files,
+    fileBytes: shape.fileBytes,
+    rounds,
+  };
+  const process = s.hashes.get("L0") as string;
+  const handles = await Promise.all(
+    runIds.map((runId) => s.engine.start({ process, actor: user, parameters, runId })),
+  );
+  await Promise.all(runIds.map((run) => s.history.settled(run)));
+  const startMs = performance.now() - begin;
+  return {
+    shape,
+    setup: s,
+    runIds,
+    handles,
+    perRun,
+    work,
+    buildMs,
+    startMs,
+    begin,
+    ...(cpuBegin !== undefined ? { cpuBegin } : {}),
+  };
+}
+
 /**
  * Runs the harness's scenario at `shape` (over `BASE_SHAPE`) on the host; checks what it must
  * hold at any size (every run completes with every instance, the waiting leaves wait and are
@@ -308,14 +413,6 @@ export async function runShape(
   host: ScaleHost,
   given: Partial<ScaleShape>,
 ): Promise<ShapeMeasures> {
-  const shape: ScaleShape = { ...BASE_SHAPE, ...given };
-  const leaves = shape.depth > 0 ? shape.width ** shape.depth : 0;
-  if (shape.waiting > leaves) {
-    throw new RangeError(`${shape.waiting} waiting leaves, but the tree has ${leaves}`);
-  }
-  const perRun = subProcessesOf(shape) + 1;
-  const rounds = Math.max(1, Math.ceil(shape.entries / (SHAPE_WRITES_PER_VISIT + 1)));
-  const work = newScaleWork();
   const cpu = host.cpuTime;
   let peak = 0;
   const sample = host.memory
@@ -325,39 +422,10 @@ export async function runShape(
     : undefined;
   const sampler = sample ? setInterval(sample, 25) : undefined;
   try {
-    const buildBegin = performance.now();
-    const s = await setup(host, shapeLibrary(shape.depth), {
-      limits: shapeLimits(shape),
-      store: (store) => countingRunStore(store, work),
-      loader: (bundles) =>
-        countingLoader(
-          host.loader?.(bundles) ?? importLoader(async (hash) => bundles.get(hash)),
-          work,
-        ),
-    });
-    const buildMs = performance.now() - buildBegin;
-    // The work and the time from here on are the scenario's; the build's are not.
-    Object.assign(work, newScaleWork());
-    const begin = performance.now();
-    const cpuBegin = cpu?.();
     sample?.();
-
-    const runIds = Array.from({ length: shape.runs }, (_, r) => `scale-${r}`);
-    const parameters = {
-      index: 0,
-      width: shape.width,
-      leaves,
-      waiting: shape.waiting,
-      files: shape.files,
-      fileBytes: shape.fileBytes,
-      rounds,
-    };
-    const process = s.hashes.get("L0") as string;
-    const handles = await Promise.all(
-      runIds.map((runId) => s.engine.start({ process, actor: user, parameters, runId })),
-    );
-    await Promise.all(runIds.map((run) => s.history.settled(run)));
-    const startMs = performance.now() - begin;
+    const prepared = await prepareShape(host, given);
+    const { shape, setup: s, runIds, handles, perRun, work, buildMs, begin, cpuBegin } = prepared;
+    const startMs = prepared.startMs;
 
     // Every run waits on its waiting leaves; without any, it ran to its end.
     let open = 0;
