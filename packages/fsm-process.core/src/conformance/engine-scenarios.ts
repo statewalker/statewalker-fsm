@@ -20,7 +20,12 @@ import {
   type UploadCheck,
 } from "../core/index.ts";
 import { buildLibrary, type ProcessBundle } from "../definitions/index.ts";
-import { createHistory, type History, type HistoryEntry } from "../history/index.ts";
+import {
+  type ArchiveStore,
+  createHistory,
+  type History,
+  type HistoryEntry,
+} from "../history/index.ts";
 import { createStateViews, type StateViews } from "../hitl/index.ts";
 import { requestSurfaces } from "../views/index.ts";
 import type { Scenario, ScenarioHost } from "./index.ts";
@@ -68,6 +73,8 @@ export async function setup(
     store?: (store: RunStore) => RunStore;
     /** The loader over the built bundles, in place of the host's. */
     loader?: (bundles: Map<string, ProcessBundle>) => ProcessLoader;
+    /** The archive store of every history of the scenario (`history.archive`). */
+    archive?: ArchiveStore;
   } = {},
 ): Promise<Setup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
@@ -87,7 +94,10 @@ export async function setup(
     wrap: (loader: ProcessLoader) => ProcessLoader = (l) => l,
   ) => {
     const runStore = options.store?.(given) ?? given;
-    const history = createHistory(runStore, { vcs: webrunVcs({ reflog: false }) });
+    const history = createHistory(runStore, {
+      vcs: webrunVcs({ reflog: false }),
+      ...(options.archive ? { archive: options.archive } : {}),
+    });
     const views = options.views ? createStateViews({ surfaces: requestSurfaces }) : undefined;
     const engine = createEngine({
       runStore,

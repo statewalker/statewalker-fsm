@@ -62,6 +62,9 @@ export {
   sweepWork,
 } from "./scale-growth.ts";
 export {
+  type PreparedShape,
+  type PrepareOptions,
+  prepareShape,
   runShape,
   type ScaleHost,
   type ShapeMeasures,
@@ -69,8 +72,19 @@ export {
   shapeLimits,
 } from "./scale-harness.ts";
 export {
+  type OperationMeasure,
+  type OperationsHost,
+  type OperationsMeasures,
+  runOperations,
+} from "./scale-operations.ts";
+export {
+  decodePointArgs,
   decodePointResult,
+  encodePointArgs,
   encodePointResult,
+  type OperationsReport,
+  operationsReport,
+  type PointArgs,
   type PointFailure,
   type PointResult,
   type SweepPoint,

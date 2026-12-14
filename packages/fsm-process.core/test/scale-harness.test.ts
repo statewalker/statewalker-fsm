@@ -96,3 +96,14 @@ describe("runShape", () => {
     );
   });
 });
+
+describe("shapeLibrary's versions (statewalker-root#772)", () => {
+  it("changes the root's definition at a later version, and only the root's", async () => {
+    const v1 = shapeLibrary(2);
+    const v2 = shapeLibrary(2, { version: 2 });
+    expect(Object.keys(v2).sort()).toEqual(Object.keys(v1).sort());
+    const changed = Object.keys(v1).filter((path) => v1[path] !== v2[path]);
+    expect(changed.sort()).toEqual(["L0/process.fsm.json", "L0/process.json"]);
+    expect(v2["L0/process.json"]).toMatch(/"version": 2/);
+  });
+});
