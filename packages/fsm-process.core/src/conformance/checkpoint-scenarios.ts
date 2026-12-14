@@ -299,7 +299,9 @@ export const checkpointScenarios: Scenario[] = (["loop", "expense"] as const).ma
   name: `checkpoint: a ${workload} run reloaded at any leaf entry continues identically`,
   replay: true,
   async run(host) {
-    const leaves = Math.max(4, Math.round(10 * (host.scale ?? 1)));
+    // The replay-everything mode reloads each continuation at every checkpoint too: two starting
+    // leaf entries keep it within the CI test budget (statewalker-root#775).
+    const leaves = Math.max(host.replay ? 2 : 4, Math.round(10 * (host.scale ?? 1)));
     const { checked, mismatches } = await checkIdentical(host, workload, leaves);
     check(checked === leaves, `checked ${checked} leaf entries of ${leaves}`);
     check(mismatches.length === 0, mismatches.join("\n"));

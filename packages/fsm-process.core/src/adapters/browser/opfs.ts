@@ -1,5 +1,16 @@
-import { BrowserFilesApi } from "@statewalker/webrun-files-browser";
+import {
+  basename,
+  dirname,
+  type FileInfo,
+  type FileStats,
+  type FilesApi,
+  joinPath,
+  listInPathOrder,
+  normalizePath,
+  removeMovedSource,
+} from "@statewalker/webrun-files";
 import type { RunFiles, RunStore } from "../../core/index.ts";
+import { errorName, type FileHandle, handleCache } from "./opfs-handles.ts";
 
 export type OpfsRunStoreOptions = {
   /** The directory holding the runs; the origin's OPFS root when absent. */
@@ -9,24 +20,28 @@ export type OpfsRunStoreOptions = {
 };
 
 /** An OPFS run store; `close()` closes the files it keeps open for appends. */
-export type OpfsRunStore = RunStore & { close(): Promise<void> };
+export type OpfsRunStore = RunStore & { files: RunFiles & FilesApi; close(): Promise<void> };
 
-/** The part of a sync access handle the store uses (dedicated Workers only). */
-type SyncHandle = {
-  getSize(): number;
-  read(buffer: Uint8Array, options: { at: number }): number;
-  write(buffer: Uint8Array, options: { at: number }): number;
-  truncate(size: number): void;
-  flush(): void;
-  close(): void;
-};
-type FileHandle = FileSystemFileHandle & { createSyncAccessHandle?(): Promise<SyncHandle> };
+type SyncHandle = Awaited<ReturnType<NonNullable<FileHandle["createSyncAccessHandle"]>>>;
+type Content = Iterable<Uint8Array> | AsyncIterable<Uint8Array>;
 
 const NEWLINE = 10;
 const READ_ATTEMPTS = 5;
 
 /**
- * The browser's run store on the Origin Private File System (`@statewalker/webrun-files-browser`).
+ * The Web Lock `createExclusive` takes, as `@statewalker/webrun-files-browser`'s BrowserFilesApi
+ * (0.12) names and asks for it: `webrun-files:opfs:<the root's path in the OPFS><the file's
+ * path>`, exclusive, `ifAvailable` (a call finding it held returns false at once). Keeping both
+ * the same makes this store and a plain BrowserFilesApi on the same files exclude each other, in
+ * any tab or Worker of the origin. A root outside the OPFS gets a lock of this store's own.
+ */
+const lockName = (rootPath: string, path: string) => `webrun-files:opfs:${rootPath}${path}`;
+const LOCK_REQUEST: LockOptions = { mode: "exclusive", ifAvailable: true };
+
+/**
+ * The browser's run store on the Origin Private File System: the whole FilesApi the run
+ * repositories' git layer uses, over cached directory and file handles (opfs-handles.ts), with
+ * BrowserFilesApi's semantics (`@statewalker/webrun-files-browser`).
  *
  * `append` is for line-oriented logs. In a dedicated Worker (where the engine runs) it writes
  * in place through a sync access handle kept open while appends continue (under 1 ms an append),
@@ -34,12 +49,13 @@ const READ_ATTEMPTS = 5;
  * line: the first append after opening a file cuts it back to its last newline.
  *
  * `read` reads one whole version of a file: a rewrite committed during the read (writes replace
- * the file) makes it start again on the new version, never return a cut one.
+ * the file) makes it start again on the new version, never return a cut one. `write` commits
+ * through a writable stream's swap file: a failing source leaves the old file.
  */
 export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<OpfsRunStore> {
   const root = options.root ?? (await navigator.storage.getDirectory());
   const idleClose = options.idleClose ?? 2_000;
-  const api = new BrowserFilesApi({ rootHandle: root });
+  const handles = handleCache(root);
 
   /** Serializes the operations on one path: appends, and writes or removals of that file. */
   const queues = new Map<string, Promise<unknown>>();
@@ -53,7 +69,11 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     return next;
   };
 
-  const open = new Map<string, { handle: SyncHandle; timer?: ReturnType<typeof setTimeout> }>();
+  /** Open append handles; a sync access handle is exclusive, so `size` is ours to keep. */
+  const open = new Map<
+    string,
+    { handle: SyncHandle; size: number; timer?: ReturnType<typeof setTimeout> }
+  >();
   const closeHandle = (path: string) => {
     const entry = open.get(path);
     if (!entry) return;
@@ -61,29 +81,28 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     open.delete(path);
     entry.handle.close();
   };
-
-  const names = (path: string) => path.split("/").filter((p) => p && p !== ".");
-  async function fileHandle(path: string, create: boolean): Promise<FileHandle | undefined> {
-    const parts = names(path);
-    const name = parts.pop();
-    if (!name) throw new Error(`"${path}" names no file`);
-    let dir = root;
-    try {
-      for (const part of parts) dir = await dir.getDirectoryHandle(part, { create });
-      return (await dir.getFileHandle(name, { create })) as FileHandle;
-    } catch (error) {
-      if (!create && (error as DOMException)?.name === "NotFoundError") return undefined;
-      throw error;
+  /** Closes the append handles of `path` and of the files under it. */
+  const closeUnder = (path: string) => {
+    const dir = path === "/" ? "/" : `${path}/`;
+    for (const opened of [...open.keys()]) {
+      if (opened === path || opened.startsWith(dir)) closeHandle(opened);
     }
-  }
+  };
 
   /** Where a file holding `size` bytes ends its last whole line (0 when it holds none). */
   const lineEnd = (bytes: Uint8Array) => bytes.lastIndexOf(NEWLINE) + 1;
 
-  async function appendSync(path: string, file: FileHandle, bytes: Uint8Array) {
+  async function appendSync(path: string, bytes: Uint8Array) {
     let entry = open.get(path);
     if (!entry) {
-      const handle = (await file.createSyncAccessHandle?.()) as SyncHandle;
+      // Opened again from a fresh lookup when another context removed the file or its folder.
+      const handle = await handles.retryRemoved(
+        path,
+        async () =>
+          (await (
+            (await handles.file(path, true)) as FileHandle
+          ).createSyncAccessHandle?.()) as SyncHandle,
+      );
       const size = handle.getSize();
       if (size > 0) {
         const tail = new Uint8Array(Math.min(size, 64 * 1024));
@@ -96,23 +115,28 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
           handle.truncate(size - whole.length + lineEnd(whole));
         }
       }
-      entry = { handle };
+      entry = { handle, size: handle.getSize() };
       open.set(path, entry);
     }
     clearTimeout(entry.timer);
-    const at = entry.handle.getSize();
+    const at = entry.size;
     let written = 0;
     while (written < bytes.length) {
       written += entry.handle.write(bytes.subarray(written), { at: at + written });
     }
+    entry.size = at + written;
     entry.handle.flush();
     entry.timer = setTimeout(() => void queued(path, async () => closeHandle(path)), idleClose);
   }
 
-  async function appendWritable(file: FileHandle, bytes: Uint8Array) {
-    const current = new Uint8Array(await (await file.getFile()).arrayBuffer());
+  async function appendWritable(path: string, bytes: Uint8Array) {
+    // Opened again from a fresh lookup when another context removed the file or its folder.
+    const { current, writable } = await handles.retryRemoved(path, async () => {
+      const file = (await handles.file(path, true)) as FileHandle;
+      const current = new Uint8Array(await (await file.getFile()).arrayBuffer());
+      return { current, writable: await file.createWritable({ keepExistingData: true }) };
+    });
     const keep = current.length && current[current.length - 1] !== NEWLINE ? lineEnd(current) : -1;
-    const writable = await file.createWritable({ keepExistingData: true });
     try {
       if (keep >= 0) await writable.truncate(keep);
       await writable.seek(keep >= 0 ? keep : current.length);
@@ -122,18 +146,22 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     }
   }
 
+  // Sync access handles: in a Worker, where the file handles have them.
   const syncAvailable =
-    typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope !== "undefined";
+    typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope !== "undefined" &&
+    typeof FileSystemFileHandle !== "undefined" &&
+    "createSyncAccessHandle" in FileSystemFileHandle.prototype;
 
   async function readWhole(path: string): Promise<Uint8Array | undefined> {
     for (let attempt = 1; ; attempt++) {
-      const file = await fileHandle(path, false);
+      const file = await handles.file(path, false);
       if (!file) return undefined;
       try {
         return new Uint8Array(await (await file.getFile()).arrayBuffer());
       } catch (error) {
-        // The file was replaced by a write committed during the read: read the new version.
-        const name = (error as DOMException)?.name;
+        // The file was replaced by a write committed during the read, or removed: look again.
+        handles.forget(path);
+        const name = errorName(error);
         if (attempt >= READ_ATTEMPTS || (name !== "NotFoundError" && name !== "NotReadableError")) {
           throw error;
         }
@@ -141,67 +169,279 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     }
   }
 
-  /** Closes the append handles of `path` and of the files under it. */
-  const closeUnder = (path: string) => {
-    const dir = `${path.replace(/\/$/, "")}/`;
-    for (const opened of [...open.keys()]) {
-      if (opened === path || opened.startsWith(dir)) closeHandle(opened);
+  /**
+   * Writes `content` to the file at `path` through a writable stream: close() commits its swap
+   * file, abort() drops it. A source failing part way keeps the old file, and removes the empty
+   * file this write created (unless someone has written it since).
+   */
+  async function writeFile(path: string, content: Content, absent = false) {
+    // Only the opening is tried again after another context removed the path (a stale cached
+    // handle): nothing of `content` is consumed before it succeeds.
+    const { file, existed, writable } = await handles.retryRemoved(path, async () => {
+      const found = absent ? undefined : await handles.file(path, false);
+      const file = found ?? ((await handles.file(path, true)) as FileHandle);
+      return { file, existed: found !== undefined, writable: await file.createWritable() };
+    });
+    let closing = false;
+    try {
+      for await (const chunk of content) await writable.write(chunk as Uint8Array<ArrayBuffer>);
+      closing = true;
+      await writable.close();
+    } catch (error) {
+      if (!closing) await writable.abort().catch(() => {});
+      if (!existed) {
+        const size = await file
+          .getFile()
+          .then((f) => f.size)
+          .catch(() => -1);
+        if (size === 0) {
+          const parent = await handles.dir(dirname(path), false).catch(() => undefined);
+          await parent?.removeEntry(basename(path)).catch(() => {});
+          handles.forget(path);
+        }
+      }
+      throw error;
     }
-  };
+  }
+
+  /** A directory's direct entries, in handle order; none if it does not exist. */
+  async function readChildren(dir: string): Promise<FileInfo[]> {
+    try {
+      return await handles.retryRemoved(dir, () => readChildrenOnce(dir));
+    } catch (error) {
+      // Gone after the cache was dropped and the path looked up again: nothing to list.
+      if ((error as DOMException)?.name === "NotFoundError") return [];
+      throw error;
+    }
+  }
+
+  async function readChildrenOnce(dir: string): Promise<FileInfo[]> {
+    const handle = await handles.dir(dir, false);
+    if (!handle) return [];
+    const infos: FileInfo[] = [];
+    for await (const [name, child] of handle.entries()) {
+      const path = joinPath(dir, name);
+      if (child.kind === "directory") {
+        infos.push({ kind: "directory", name, path });
+        continue;
+      }
+      // A file listed must have a size and a time; one removed since the directory read is skipped.
+      try {
+        const file = await (child as FileSystemFileHandle).getFile();
+        infos.push({ kind: "file", name, path, size: file.size, lastModified: file.lastModified });
+      } catch {}
+    }
+    return infos;
+  }
+
+  async function stats(path: string): Promise<FileStats | undefined> {
+    const found = await handles.entry(path);
+    if (found?.kind !== "file") return found && { kind: "directory" };
+    try {
+      const file = found.file ?? (await found.handle.getFile());
+      return { kind: "file", size: file.size, lastModified: file.lastModified };
+    } catch {
+      return undefined;
+    }
+  }
+  const exists = async (path: string) => (await handles.entry(path)) !== undefined;
+
+  async function remove(path: string): Promise<boolean> {
+    if (path === "/") return false;
+    try {
+      const parent = await handles.dir(dirname(path), false);
+      if (!parent) return false;
+      await parent.removeEntry(basename(path), { recursive: true });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      handles.forget(path);
+    }
+  }
+
+  async function copy(source: string, target: string): Promise<boolean> {
+    const from = await handles.entry(source);
+    if (!from) return false;
+    if (from.kind === "file") {
+      const bytes = await readWhole(source);
+      if (!bytes) return false;
+      await handles.retryRemoved(target, () => writeFile(target, [bytes]));
+      return true;
+    }
+    await handles.retryRemoved(target, () => handles.dir(target, true));
+    for await (const entry of listInPathOrder(source, readChildren, { recursive: true })) {
+      if (entry.kind !== "file") continue;
+      const bytes = await readWhole(entry.path);
+      if (!bytes) continue;
+      const to = joinPath(target, entry.path.slice(source.length));
+      await handles.retryRemoved(to, () => writeFile(to, [bytes]));
+    }
+    return true;
+  }
+
+  /**
+   * BrowserFilesApi's move: the native `move()` (atomic in the OPFS), else copy-then-delete. An
+   * existing target is checked first, as POSIX `rename(2)` does: a file replaces a file and a
+   * directory an empty directory; anything else returns false and changes nothing.
+   */
+  async function move(source: string, target: string): Promise<boolean> {
+    const from = await handles.entry(source);
+    if (!from) return false;
+    if (source === target) return true;
+    if (source === "/" || target.startsWith(`${source}/`)) return false;
+    const to = await handles.entry(target);
+    if (to) {
+      if (to.kind !== from.kind) return false;
+      if (to.kind === "directory" && (await readChildren(target)).length > 0) return false;
+    }
+    const parent = await handles
+      .retryRemoved(target, () => handles.dir(dirname(target), true))
+      .catch(() => undefined);
+    if (!parent) return false;
+    const movable = from.handle as FileSystemHandle & {
+      move?(destination: FileSystemDirectoryHandle, name: string): Promise<void>;
+    };
+    if (typeof movable.move === "function") {
+      let failure: { error: unknown } | undefined;
+      try {
+        await movable.move(parent, basename(target));
+      } catch (error) {
+        failure = { error };
+      }
+      // The moved handle object now names the target: drop both paths' cached handles.
+      handles.forget(source);
+      handles.forget(target);
+      if (!failure) return true;
+      // The move may have happened before the error was raised.
+      if (!(await exists(source)) && (await exists(target))) return true;
+      if (!canFallBack(failure.error, to !== undefined)) throw failure.error;
+    }
+    if (!(await copy(source, target))) return false;
+    await removeMovedSource({ remove, exists }, source, target);
+    return true;
+  }
+
+  let rootPath: Promise<string | undefined> | undefined;
+  /** The Web Lock of `createExclusive` on `path` (see {@link lockName}). */
+  async function exclusiveLock(path: string) {
+    rootPath ??= navigator.storage
+      .getDirectory()
+      .then((opfs) => opfs.resolve(root))
+      .then((names) => names?.map((name) => `/${name}`).join(""))
+      .catch(() => undefined);
+    const inOpfs = await rootPath;
+    return inOpfs === undefined ? `opfs-run-store:${ownScope}:${path}` : lockName(inOpfs, path);
+  }
+  const ownScope = crypto.randomUUID();
+
+  async function createExclusive(path: string, content: Content): Promise<boolean> {
+    if (path === "/") return false;
+    const create = async () => {
+      if (await handles.entry(path)) return false;
+      await writeFile(path, content, true);
+      return true;
+    };
+    const locks = globalThis.navigator?.locks;
+    if (!locks) return withLocalLock(path, create);
+    return locks.request(await exclusiveLock(path), LOCK_REQUEST, (lock) =>
+      lock ? create() : false,
+    ) as Promise<boolean>;
+  }
+
+  /** Without Web Locks (some test environments): a lock of this store only. */
+  const localLocks = new Set<string>();
+  async function withLocalLock(path: string, task: () => Promise<boolean>) {
+    if (localLocks.has(path)) return false;
+    localLocks.add(path);
+    try {
+      return await task();
+    } finally {
+      localLocks.delete(path);
+    }
+  }
 
   // The whole FilesApi (the run repositories' git layer uses more than RunFiles names), with
   // reads of whole versions, and writes, removals and moves ordered after the path's appends.
-  const files: RunFiles & Omit<BrowserFilesApi, keyof RunFiles> = {
+  const files: RunFiles & FilesApi = {
     async *read(path, range) {
-      const bytes = await readWhole(path);
+      const bytes = await readWhole(normalizePath(path));
       if (!bytes) return;
       const start = Math.max(0, range?.start ?? 0);
       const end = range?.length === undefined ? bytes.length : start + range.length;
       if (start < Math.min(end, bytes.length)) yield bytes.subarray(start, end);
     },
-    write: (path, content) =>
-      queued(path, async () => {
-        closeHandle(path);
-        await api.write(path, content);
-      }),
-    list: (path, listOptions) => api.list(path, listOptions),
-    exists: (path) => api.exists(path),
-    stats: (path) => api.stats(path),
-    mkdir: (path) => api.mkdir(path),
-    createExclusive: (path, content) =>
-      queued(path, async () => {
-        closeHandle(path);
-        return api.createExclusive(path, content);
-      }),
-    remove: (path) =>
-      queued(path, async () => {
-        closeUnder(path);
-        return api.remove(path);
-      }),
-    move: (source, target) =>
-      queued(source, async () => {
-        closeUnder(source);
-        closeUnder(target);
-        return api.move(source, target);
-      }),
-    copy: (source, target) =>
-      queued(target, async () => {
-        closeUnder(target);
-        return api.copy(source, target);
-      }),
+    write(path, content) {
+      const p = normalizePath(path);
+      if (p === "/") return Promise.reject(new Error(`"${path}" names no file`));
+      return queued(p, async () => {
+        closeHandle(p);
+        await writeFile(p, content);
+      });
+    },
+    list: (path, listOptions) => listInPathOrder(normalizePath(path), readChildren, listOptions),
+    exists: (path) => exists(normalizePath(path)),
+    stats: (path) => stats(normalizePath(path)),
+    async mkdir(path) {
+      const p = normalizePath(path);
+      await handles.retryRemoved(p, () => handles.dir(p, true)).catch(() => {});
+    },
+    createExclusive(path, content) {
+      const p = normalizePath(path);
+      return queued(p, async () => {
+        closeHandle(p);
+        return createExclusive(p, content);
+      });
+    },
+    remove(path) {
+      const p = normalizePath(path);
+      return queued(p, async () => {
+        closeUnder(p);
+        return remove(p);
+      });
+    },
+    move(source, target) {
+      const [s, t] = [normalizePath(source), normalizePath(target)];
+      return queued(s, async () => {
+        closeUnder(s);
+        closeUnder(t);
+        return move(s, t);
+      });
+    },
+    copy(source, target) {
+      const [s, t] = [normalizePath(source), normalizePath(target)];
+      return queued(t, async () => {
+        closeUnder(t);
+        return copy(s, t);
+      });
+    },
   };
 
   return {
     files,
-    append: (path, bytes) =>
-      queued(path, async () => {
-        const file = (await fileHandle(path, true)) as FileHandle;
-        if (syncAvailable && file.createSyncAccessHandle) await appendSync(path, file, bytes);
-        else await appendWritable(file, bytes);
-      }),
+    append(path, bytes) {
+      const p = normalizePath(path);
+      return queued(p, async () => {
+        // An open handle needs no lookup: the file is ours while it is open.
+        if (open.has(p) || syncAvailable) return appendSync(p, bytes);
+        await appendWritable(p, bytes);
+      });
+    },
     async close() {
       await Promise.all([...queues.values()]);
       for (const path of [...open.keys()]) closeHandle(path);
     },
   };
+}
+
+/**
+ * Whether a native `move()` error means "not done this way", so copy-then-delete may try
+ * instead (as BrowserFilesApi decides): an unsupported move (`TypeError`, `NotSupportedError`),
+ * or an existing target this Chromium refuses to overwrite (`InvalidModificationError`).
+ */
+function canFallBack(error: unknown, targetExisted: boolean): boolean {
+  if (error instanceof TypeError) return true;
+  const name = errorName(error);
+  if (name === "NotSupportedError") return true;
+  return name === "InvalidModificationError" && targetExisted;
 }

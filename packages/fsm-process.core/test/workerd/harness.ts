@@ -4,6 +4,7 @@
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
+import { inject } from "vitest";
 import { WebSocket } from "ws";
 import { nodeBundler, type Transport, webSocketTransport } from "../../src/node/index.ts";
 
@@ -80,7 +81,8 @@ export async function startWorkerd(
     library?: unknown[];
   } = {},
 ): Promise<Workerd> {
-  bundled ??= bundleWorker();
+  // Bundled once for the run by global-setup.ts; bundled here when a run has no global setup.
+  bundled ??= Promise.resolve(inject("workerdBundle") ?? bundleWorker());
   // The SLOW service: a long effect (an agent call) that answers once the test releases it.
   const waiting: Array<(text: string) => void> = [];
   let slowCalls = 0;
