@@ -21,6 +21,7 @@ The skill `.claude/skills/fsm-process-from-description/` turns a written process
 | s4-code-review-skill | the root's `code-review` skill | two parallel agent reviews, an optional branch, aggregation |
 | s5-report-generation | a document workflow | fan-out of sections in parallel, nested draft/review loops in children, partial redo |
 | s6-to-tickets-skill | the root's `to-tickets` skill (unseen: added in iteration 3) | a loop a person drives, agent drafting, publishing in dependency order, a tracker branch, cycle detection |
+| s7-followup-skill | the root's `followup` skill (unseen: added in iteration 4) | parallel lanes per repository with sequential issues inside, a bounded review gate per pull request, per-lane human stops, releases, a collected handoff |
 
 ## Running an iteration
 
