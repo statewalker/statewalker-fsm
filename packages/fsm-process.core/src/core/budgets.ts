@@ -138,6 +138,15 @@ export const CI_TEST_WALL_MS = 2_000;
  */
 export const CI_SCALE = 0.01;
 
+/**
+ * The scale scenario's size in the replay-everything mode, which reloads the run twice at every
+ * checkpoint: the smallest that still spawns, joins, evicts and reloads a waiting child, and
+ * loops twice before it continues: 5 children, so the timeline groups them (it shows up to 5
+ * tracks), and 50 entries, two visits of the root's loop (statewalker-root#773). Below `CI_SCALE`'s floors (5 children, 2 waiting, 100 entries),
+ * which took 2.1-2.3 s locally and 3.3 s on CI in workerd's replay mode.
+ */
+export const REPLAY_SCALE_SIZE = { children: 5, waiting: 1, entries: 50 } as const;
+
 /** The work of the scale scenario at `CI_SCALE` on the Node run store, measured as `MEASURED_WORK`. */
 const MEASURED_CI_WORK = {
   writes: 1_212,
