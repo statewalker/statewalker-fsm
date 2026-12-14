@@ -12,7 +12,7 @@ import { engineFor, library, user } from "../helpers.ts";
 
 const MiB = 1024 * 1024;
 /** Above the LFS threshold (1 MiB): the commit puts these files in LFS objects. */
-const SIZE = 2 * MiB + 6;
+const SIZE = 1.25 * MiB + 6;
 /** The most bytes of a file the engine may hold at once in the buffers that cross the store. */
 const BOUND = 4 * FILE_EXTENT;
 
