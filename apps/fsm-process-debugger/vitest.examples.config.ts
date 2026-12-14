@@ -1,12 +1,12 @@
 import { defineConfig, mergeConfig } from "vitest/config";
+import { testBudget } from "../../vitest.test-budget.ts";
 import { workspaceSources } from "../../vitest.workspace-sources.ts";
 
 // `pnpm test:examples`: fsm-process.core's example processes run end to end in the debugger
-// (test/examples.test.ts), on each runtime of test/runtimes.ts. CI runs them on the Node and workerd
-// engines (FSM_RUNTIMES=node,workerd, each within its per-test budget); in the browser each
-// takes 2 to 3 s (the run's start and end on OPFS), so there they run only explicitly.
+// (test/examples.test.ts), on each runtime of test/runtimes.ts; CI runs them on every runtime,
+// each within the test time budget (vitest.test-budget.ts).
 export default mergeConfig(
-  workspaceSources,
+  mergeConfig(workspaceSources, testBudget),
   defineConfig({
     test: {
       include: ["test/examples.test.ts"],

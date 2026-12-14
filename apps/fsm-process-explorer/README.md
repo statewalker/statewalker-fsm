@@ -63,8 +63,6 @@ processes (statewalker-root#769), on each runtime of `test/runtimes.ts`; each ex
 from the library and answered request by request in the Requests panel from its scripted answers
 (`test/example-forms.ts`, shared with the debugger's), until the run ends. Every engine plays agent
 states with the processes' scripted stand-ins (`scriptedAdapter`; through the Worker Loader on
-workerd): no agent CLI runs. CI runs them on Node and workerd (`FSM_RUNTIMES=node,workerd`, each
-under a second); in the browser each takes 2 to 3 s (the run's start and end on OPFS), past CI's
-per-test budget, so there they run only explicitly.
+workerd): no agent CLI runs. CI runs them on every runtime, each within the test time budget.
 
 The sample processes' code imports only `import type` from the engine, as process code must.

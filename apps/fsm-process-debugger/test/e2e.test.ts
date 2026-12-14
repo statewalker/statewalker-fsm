@@ -163,11 +163,15 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
     await expect(targetSelect().locator("option:checked")).toHaveText(/Steps .+\(/);
   });
 
-  it("cancels and terminates live runs", async () => {
+  // A test per command: each starts and ends a run of its own (within the CI test budget).
+  it("cancels a live run", async () => {
     await start("Steps", true);
     await button("Cancel").click();
     await expect(toolbar()).toContainText("finished: read-only");
     await expect(targetSelect().locator("option:checked")).toContainText("cancelled");
+  });
+
+  it("terminates a live run", async () => {
     await start("Steps", true);
     await button("Terminate").click();
     await expect(toolbar()).toContainText("finished: read-only");
@@ -198,9 +202,28 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
     await expect(region("Data")).toContainText("root.1 (Item)");
   });
 
-  // Big numbers (120 items) run in the browser, and on every runtime only when asked
-  // (`FSM_E2E_FULL=1`, `pnpm test:e2e:full`): CI keeps each test within its time budget.
-  const atScale = name === "browser" || process.env.FSM_E2E_FULL ? it : it.skip;
+  it("groups a run's many sub-processes in the run tree and the timeline", async () => {
+    // Crowd: 24 items, more tracks than the timeline shows (20).
+    await start("Crowd", false);
+    const tree = region("Run tree");
+    await expect(tree).toContainText(/Item ×24: 24 done/);
+    const group = tree.locator("[data-group]");
+    await group.getByRole("button", { name: "Expand" }).click();
+    await expect(tree.locator("[data-group] [data-instance]")).toHaveCount(24);
+    await group.getByRole("button", { name: "Collapse" }).first().click();
+    await expect(tree.locator("[data-group] [data-instance]")).toHaveCount(0);
+    // the timeline (a window of the last entries) sums the items' tracks up per group
+    await expect(region("Timeline").getByRole("list", { name: "Grouped tracks" })).toContainText(
+      /Item ×\d+ in Spread/,
+    );
+    await expect(region("Timeline").locator("[data-track^='root.']")).toHaveCount(0);
+  });
+
+  // Big numbers (120 items, 6 s in the browser) run only when asked (`FSM_E2E_FULL=1`,
+  // `pnpm test:e2e:full`): CI keeps each test within its time budget (statewalker-root#775);
+  // the test above groups a smaller run, and the paging itself is unit-tested in fsm-process.core
+  // (test/debug/run-tree.test.ts).
+  const atScale = process.env.FSM_E2E_FULL ? it : it.skip;
 
   atScale("shows a run at scale as a grouped run tree that expands a page at a time", async () => {
     await start("Batch", false);
