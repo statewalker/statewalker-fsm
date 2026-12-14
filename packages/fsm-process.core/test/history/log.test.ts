@@ -263,3 +263,141 @@ describe("reading a log backwards (statewalker-fsm#235)", () => {
     expect(reads).toHaveLength(1);
   });
 });
+
+describe("a page costs what it holds, not the log's length (statewalker-fsm#248)", () => {
+  /** A history over a memory store that counts the names listed in log folders. */
+  function counting(options: { chunkEntries?: number } = {}) {
+    const files = new MemFilesApi();
+    const listed = { names: 0 };
+    const store = filesRunStore(files);
+    const counted = {
+      ...store,
+      files: new Proxy(files, {
+        get(target, prop, receiver) {
+          if (prop === "list") {
+            return async function* (path: string, opts?: unknown) {
+              for await (const entry of target.list(path, opts as never)) {
+                if (path.endsWith("/log")) listed.names++;
+                yield entry;
+              }
+            };
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      }),
+    };
+    const history = createHistory(counted, options);
+    const stamp = createStamper(manualClock(Date.UTC(2026, 0, 1)));
+    return { files, store: counted, history, stamp, listed };
+  }
+
+  const write = (
+    writer: { consume(e: AsyncIterable<HistoryEntry>): Promise<void> },
+    all: HistoryEntry[],
+  ) =>
+    writer.consume(
+      (async function* () {
+        yield* all;
+      })(),
+    );
+
+  it("reads a whole history page by page listing its chunks about once", async () => {
+    const { history, stamp, listed } = counting({ chunkEntries: 2 });
+    const all = steps(stamp, 200);
+    await write(history.writer("r1", "root"), all);
+    listed.names = 0;
+    const read: HistoryEntry[] = [];
+    let since: string | undefined;
+    for (;;) {
+      const page = await history.page("r1", { ...(since ? { since } : {}), limit: 5 });
+      read.push(...page.entries);
+      if (!page.next) break;
+      since = page.next;
+    }
+    expect(read).toEqual(all);
+    // 100 chunks, 40 pages: listing them on every page would name 4,000.
+    expect(listed.names).toBeLessThanOrEqual(3 * 100);
+  });
+
+  it("reads the last page of a long log without listing its chunks again", async () => {
+    const { history, stamp, listed } = counting({ chunkEntries: 2 });
+    const all = steps(stamp, 200);
+    await write(history.writer("r1", "root"), all);
+    await history.lastPage("r1", { limit: 3 });
+    listed.names = 0;
+    for (let i = 0; i < 10; i++) {
+      const page = await history.page("r1", { since: all[100 + i].stamp, limit: 3 });
+      expect(page.entries).toEqual(all.slice(101 + i, 104 + i));
+    }
+    expect(listed.names).toBe(0);
+  });
+
+  it("sees the chunks another history writes to the same store", async () => {
+    const { store, history, stamp } = counting({ chunkEntries: 2 });
+    const other = createHistory(store, { chunkEntries: 2 });
+    const all = steps(stamp, 9);
+    await write(other.writer("r1", "root"), all.slice(0, 3));
+    expect(await collect(history.entries("r1", "root"))).toEqual(all.slice(0, 3));
+    expect((await history.lastPage("r1", { limit: 2 })).entries).toEqual(all.slice(1, 3));
+    await write(other.writer("r1", "root"), all.slice(3));
+    expect(await collect(history.entries("r1", "root", all[1].stamp))).toEqual(all.slice(2));
+    expect(await collect(history.entriesBefore("r1", "root"))).toEqual([...all].reverse());
+    expect((await history.page("r1", { since: all[5].stamp })).entries).toEqual(all.slice(6));
+  });
+
+  it("reads a run folder removed and written again as it is now", async () => {
+    const { files, store, history, stamp } = counting({ chunkEntries: 2 });
+    const first = steps(stamp, 5);
+    await write(history.writer("r1", "root"), first);
+    expect(await collect(history.entries("r1", "root"))).toEqual(first);
+    await files.remove("/runs/r1");
+    const again = steps(stamp, 3);
+    await write(createHistory(store, { chunkEntries: 2 }).writer("r1", "root"), again);
+    expect(await collect(history.entries("r1", "root"))).toEqual(again);
+    expect(await collect(history.entriesBefore("r1", "root"))).toEqual([...again].reverse());
+  });
+});
+
+describe("a chunk this log starts is kept through a listing that misses it (statewalker-fsm#258)", () => {
+  it("reads an instance that ended in a chunk whose first write a reader raced", async () => {
+    const files = new MemFilesApi();
+    const store = filesRunStore(files);
+    // Writes take a while, as on Node: a reader lists the folder before the chunk is there.
+    const slow = {
+      ...store,
+      files: new Proxy(files, {
+        get(target, prop, receiver) {
+          if (prop === "write") {
+            return async (path: string, content: never) => {
+              await new Promise((r) => setTimeout(r, 20));
+              return target.write(path, content);
+            };
+          }
+          const value = Reflect.get(target, prop, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      }),
+    };
+    const history = createHistory(slow);
+    const stamp = createStamper(manualClock(Date.UTC(2026, 0, 1)));
+    expect(await collect(history.entries("r1", "root"))).toEqual([]);
+    const writer = history.writer("r1", "root");
+    const [a, b] = steps(stamp, 2);
+    const pending = writer.append(a);
+    await new Promise((r) => setTimeout(r, 1));
+    await collect(history.entries("r1", "root"));
+    await pending;
+    await writer.append(b);
+    const end = {
+      stamp: stamp(),
+      type: "end",
+      instance: "root",
+      status: "completed",
+      event: "done",
+    } as HistoryEntry;
+    await writer.append(end);
+    expect(await collect(history.entries("r1", "root"))).toEqual([a, b, end]);
+    expect(await collect(history.entriesBefore("r1", "root"))).toEqual([end, b, a]);
+    expect((await history.page("r1")).entries).toEqual([a, b, end]);
+  });
+});
