@@ -1,0 +1,81 @@
+{
+  "key": "Section",
+  "description": "Write one section of the report, reviewed against its bullets and the audience.",
+  "outcome": "The section text and any remaining reviewer notes are in the run's shared data.",
+  "transitions": [
+    ["", "*", "Draft"],
+    ["Draft", "drafted", "Review"],
+    ["Review", "accept", "Publish"],
+    ["Review", "fix", "Draft"],
+    ["Review", "limit", "Publish"],
+    ["Publish", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "Draft",
+      "description": "Write the section under its heading, saying what its bullets say, for the audience. When it was sent back, fix what the reviewer listed; when the requester asked for changes, rewrite the previous text following their request.",
+      "outcome": "draft.md holds the section, stamped with the current round.",
+      "inputs": {
+        "variables": [
+          { "name": "subject", "description": "The report's subject." },
+          { "name": "audience", "description": "Who the report is for." },
+          { "name": "heading", "description": "The section's heading." },
+          { "name": "bullets", "description": "What the section will say, one bullet per line." },
+          { "name": "request", "description": "The requester's change request, when the section is rewritten.", "required": false },
+          { "name": "previous", "description": "The section's previous text, when it is rewritten.", "required": false },
+          { "name": "round", "description": "How many rounds of fixes the reviewer asked for so far (absent: 0).", "required": false }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Write"] },
+      "events": { "drafted": "A draft for the current round is written." },
+      "outputs": {
+        "files": [ { "path": "draft.md", "description": "The section text, in Markdown, without its heading.", "required": false } ],
+        "variables": [ { "name": "draftedRound", "description": "The round this draft answers (0 for the first).", "required": false } ]
+      }
+    },
+    {
+      "key": "Review",
+      "description": "Check the draft against the section's bullets and the audience: accept it, or list what to fix.",
+      "outcome": "verdict is accept or fix, notes lists what to fix, stamped with the current round.",
+      "inputs": {
+        "variables": [
+          { "name": "audience", "description": "Who the report is for." },
+          { "name": "heading", "description": "The section's heading." },
+          { "name": "bullets", "description": "What the section must say, one bullet per line." },
+          { "name": "round", "description": "How many rounds of fixes were asked so far (absent: 0).", "required": false }
+        ],
+        "files": [ { "path": "draft.md", "description": "The draft to check." } ]
+      },
+      "agent": { "tools": ["read_data", "Read"] },
+      "events": {
+        "accept": "The reviewer accepted the draft.",
+        "fix": "The reviewer listed what to fix, and fewer than two rounds of fixes were asked.",
+        "limit": "The reviewer still lists fixes after two rounds: the section is accepted as it is, with the notes."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "verdict", "description": "accept or fix.", "required": false },
+          { "name": "notes", "description": "What to fix, one item per line (empty when accepted).", "required": false },
+          { "name": "reviewedRound", "description": "The round this review answers.", "required": false },
+          { "name": "remainingNotes", "description": "The notes kept beside a section accepted as it is.", "required": false }
+        ]
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Copy the section and the remaining notes to the run's shared data.",
+      "outcome": "sections/<slot>.md holds the text; notes/<slot>.md holds the remaining notes (empty when none).",
+      "inputs": {
+        "variables": [
+          { "name": "slot", "description": "The section's position." },
+          { "name": "remainingNotes", "description": "Notes kept when accepted as is.", "required": false }
+        ],
+        "files": [ { "path": "draft.md", "description": "The accepted text." } ]
+      },
+      "events": { "published": "The text and notes are in the shared data." },
+      "outputs": {
+        "variables": [ { "name": "published", "description": "Where the text was written, and the visit." } ]
+      }
+    }
+  ]
+}
