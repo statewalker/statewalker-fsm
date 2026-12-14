@@ -9,6 +9,8 @@
 // test does, at scale 1). Its counts are multiplied by the host's `scale`.
 import {
   importLoader,
+  ROOT_INSTANCE,
+  SCALE_ANSWERS_WORK_BUDGETS,
   SCALE_BUDGETS,
   SCALE_WORK_BUDGETS,
   type ScaleBudgets,
@@ -180,8 +182,17 @@ export type ScaleMeasures = {
   nextEntries: number;
   /** The run's history entries, across its instances. */
   entries: number;
-  /** Where the time went: spawning the children, answering the waiting ones, the root's loop. */
+  /**
+   * Where the time went: spawning the children, answering the waiting ones (from the first answer
+   * to the root's step out of `Spread`, once the last part ended), the root's loop.
+   */
   phasesMs: { spread: number; answers: number; loop: number };
+  /** The work of each phase (the reload's too): deterministic, unlike the times. */
+  phaseWork: Record<ScalePhase, ScaleWork>;
+  /** The answers phase per waiting part, wall clock (ms): a warning only. */
+  answerMs: number;
+  /** CPU time of the answers phase (ms), when the host measures it. */
+  answersCpuMs?: number;
   /** The instances the engine held while the children waited, and after the reload. */
   heldWaiting: number;
   heldReloaded: number;
@@ -191,6 +202,15 @@ export type ScaleMeasures = {
   /** The work it did, the same on every runner (scale-work.ts). */
   work: ScaleWork;
 };
+
+/** The phases of the scale scenario whose work is counted apart. */
+export type ScalePhase = "spread" | "reload" | "answers" | "loop";
+
+/** The work done between two copies of the counts. */
+const workSince = (before: ScaleWork, after: ScaleWork): ScaleWork =>
+  Object.fromEntries(
+    Object.entries(after).map(([key, value]) => [key, value - before[key as keyof ScaleWork]]),
+  ) as ScaleWork;
 
 /** Every entry of a run, counted through its run-wide pages. */
 async function countEntries(history: History, run: string, limit: number) {
@@ -239,6 +259,7 @@ export async function runScale(
   });
   await s.history.settled(run);
   const spreadMs = performance.now() - begin;
+  const spreadWork = { ...work };
 
   // Every part but the waiting ones completed; the waiting ones ask. Only the hot set is held.
   const asks = (s.engine.data(run)?.list() ?? []).filter(
@@ -285,12 +306,14 @@ export async function runScale(
   // Another engine reloads the run: the parts that ended are not loaded, the waiting ones are not
   // either until something reaches them.
   const other = s.another();
+  const reloadWorkStart = { ...work };
   const reloadStart = performance.now();
   const reloadCpuStart = cpu?.();
   const resumed = await other.history.resume(run);
   const reloadMs = performance.now() - reloadStart;
   const reloadCpuEnd = cpu?.();
   await other.history.settled(run);
+  const reloadWork = workSince(reloadWorkStart, work);
   const heldReloaded = other.engine.held(run).length;
   check(heldReloaded <= 1, `a reloaded run holds its root only: ${json(other.engine.held(run))}`);
   check(resumed.snapshot().length === size.children + 1, "every instance is listed after reload");
@@ -298,6 +321,16 @@ export async function runScale(
   // The answers reach the evicted parts: each is reloaded on demand, then ends.
   const data = other.engine.data(run);
   check(data, "the reloaded run's state data");
+  // The phase ends when the last part ended and the root stepped out of `Spread`: its loop, set
+  // off by that step, is the next phase's (statewalker-fsm#199).
+  let joined: { at: number; cpu?: number; work: ScaleWork } | undefined;
+  const offStep = other.engine.bus.on("step", (step) => {
+    if (step.run === run && step.instance === ROOT_INSTANCE && step.event === "joined") {
+      joined ??= { at: performance.now(), cpu: cpu?.(), work: { ...work } };
+    }
+  });
+  const answerWorkStart = { ...work };
+  const answerCpuStart = cpu?.();
   const answerStart = performance.now();
   let answered = 0;
   while (answered < size.waiting) {
@@ -316,7 +349,10 @@ export async function runScale(
     }
     await other.history.settled(run);
   }
-  const answersMs = performance.now() - answerStart;
+  offStep();
+  check(joined, "the root steps out of Spread once every part ended");
+  const answersMs = joined.at - answerStart;
+  const answersWork = workSince(answerWorkStart, joined.work);
   const end = await resumed.finished;
   check(end.status === "completed" && end.event === "more", `the run ends: ${json(end)}`);
   await other.history.settled(run);
@@ -334,7 +370,8 @@ export async function runScale(
       record.hash === (await other.history.record(run))?.hash,
     `the continuation ran on the same closure: ${json({ continued, record })}`,
   );
-  const loopMs = performance.now() - answerStart - answersMs;
+  const loopMs = performance.now() - joined.at;
+  const loopWork = workSince(joined.work, work);
 
   // The history holds the run's entries; a page from the middle reads fast.
   const pageLimit = Math.max(10, Math.round(SCALE_BUDGETS.nextEntries * (host.scale ?? 1)));
@@ -361,6 +398,11 @@ export async function runScale(
     nextEntries: next.entries.length,
     entries,
     phasesMs: { spread: spreadMs, answers: answersMs, loop: loopMs },
+    phaseWork: { spread: spreadWork, reload: reloadWork, answers: answersWork, loop: loopWork },
+    answerMs: answersMs / size.waiting,
+    ...(joined.cpu !== undefined && answerCpuStart !== undefined
+      ? { answersCpuMs: joined.cpu - answerCpuStart }
+      : {}),
     heldWaiting,
     heldReloaded,
     ...(cpu && cpuBegin !== undefined && reloadCpuStart !== undefined && reloadCpuEnd !== undefined
@@ -377,14 +419,31 @@ export async function runScale(
 }
 
 /**
+ * The work budgets a run exceeded: the whole scenario's, then its answers phase's (named
+ * `answers: …`). The same on every runner: never retried as noise.
+ */
+export function overScaleWork(
+  measures: ScaleMeasures,
+  workBudgets: ScaleWorkBudgets = SCALE_WORK_BUDGETS,
+  answersWorkBudgets: ScaleWorkBudgets = SCALE_ANSWERS_WORK_BUDGETS,
+): string[] {
+  return [
+    ...overWorkBudget(measures.work, workBudgets),
+    ...overWorkBudget(measures.phaseWork.answers, answersWorkBudgets).map((o) => `answers: ${o}`),
+  ];
+}
+
+/**
  * The budgets a run of the scale scenario exceeded, each named with its measure: what the gate
- * checks (core/budgets.ts): CPU time, reading the next page, and the work. A run whose CPU time
- * was not measured fails: the gate cannot pass unseen.
+ * checks (core/budgets.ts): CPU time (the whole run's, the reload's, the answers'), reading the
+ * next page, and the work. A run whose CPU time was not measured fails: the gate cannot pass
+ * unseen.
  */
 export function overBudget(
   measures: ScaleMeasures,
   budgets: ScaleBudgets,
   workBudgets: ScaleWorkBudgets = SCALE_WORK_BUDGETS,
+  answersWorkBudgets: ScaleWorkBudgets = SCALE_ANSWERS_WORK_BUDGETS,
 ): string[] {
   const over: string[] = [];
   if (measures.cpuMs === undefined) over.push("CPU time not measured");
@@ -392,10 +451,13 @@ export function overBudget(
   if (measures.reloadCpuMs !== undefined && measures.reloadCpuMs > budgets.reloadCpuMs) {
     over.push(`reload CPU ${measures.reloadCpuMs} ms`);
   }
+  if (measures.answersCpuMs !== undefined && measures.answersCpuMs > budgets.answersCpuMs) {
+    over.push(`answers CPU ${measures.answersCpuMs} ms`);
+  }
   if (measures.nextEntriesMs > budgets.nextEntriesMs) {
     over.push(`next entries ${measures.nextEntriesMs} ms`);
   }
-  over.push(...overWorkBudget(measures.work, workBudgets));
+  over.push(...overScaleWork(measures, workBudgets, answersWorkBudgets));
   return over;
 }
 
@@ -407,6 +469,7 @@ export function wallWarnings(measures: ScaleMeasures, budgets: ScaleBudgets): st
   const over: string[] = [];
   if (measures.totalMs > budgets.totalMs) over.push(`total ${measures.totalMs} ms`);
   if (measures.reloadMs > budgets.reloadMs) over.push(`reload ${measures.reloadMs} ms`);
+  if (measures.answerMs > budgets.answerMs) over.push(`answer ${measures.answerMs} ms`);
   return over;
 }
 

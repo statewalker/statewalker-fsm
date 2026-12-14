@@ -49,6 +49,14 @@ export const SCALE_BUDGETS = {
    * GitHub runners, where its wall time took up to 1.88 s of its 2 s.
    */
   reloadCpuMs: 3_000,
+  /**
+   * One answer to a waiting child, wall clock: the answers phase (from the first answer to the
+   * root's step out of `Spread`) per waiting child. A warning only. 11-14 ms locally
+   * (statewalker-fsm#199); the root's loop no longer counts in it.
+   */
+  answerMs: 50,
+  /** The CPU time of the answers phase: 1.07-1.26 s locally for the 100 answers. */
+  answersCpuMs: 3_000,
   /** Reading the next `nextEntries` history entries of the run from a stamp. */
   nextEntries: 1_000,
   nextEntriesMs: 200,
@@ -80,10 +88,35 @@ const MEASURED_WORK = {
 
 export type ScaleWorkBudgets = { readonly [K in keyof typeof MEASURED_WORK]: number };
 
+/**
+ * The work of the answers phase alone (statewalker-fsm#199), measured as `MEASURED_WORK`: an
+ * answer reloads its evicted child from the records the engine parked, without reading the store.
+ * The whole scenario's budgets would not see it grow: it is under 1% of the run's work.
+ */
+const MEASURED_ANSWERS_WORK = {
+  writes: 755,
+  appends: 469,
+  reads: 0,
+  lists: 0,
+  exists: 184,
+  removes: 0,
+  bytesWritten: 458_141,
+  bytesAppended: 111_893,
+  bytesRead: 0,
+  handlerCalls: 184,
+  triggerEvaluations: 552,
+} as const satisfies ScaleWorkBudgets;
+
+const withHeadroom = (measured: ScaleWorkBudgets): ScaleWorkBudgets =>
+  Object.fromEntries(
+    Object.entries(measured).map(([key, value]) => [key, Math.ceil(value * WORK_HEADROOM)]),
+  ) as unknown as ScaleWorkBudgets;
+
 /** The most work the scale scenario may do: what it did, with headroom. */
-export const SCALE_WORK_BUDGETS: ScaleWorkBudgets = Object.fromEntries(
-  Object.entries(MEASURED_WORK).map(([key, value]) => [key, Math.ceil(value * WORK_HEADROOM)]),
-) as unknown as ScaleWorkBudgets;
+export const SCALE_WORK_BUDGETS: ScaleWorkBudgets = withHeadroom(MEASURED_WORK);
+
+/** The most work its answers phase may do: what it did, with headroom. */
+export const SCALE_ANSWERS_WORK_BUDGETS: ScaleWorkBudgets = withHeadroom(MEASURED_ANSWERS_WORK);
 
 // ---------------------------------------------------------------------------------------------
 // Step budgets (statewalker-fsm#115): what one call of process code (a handler, a trigger's
