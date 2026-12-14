@@ -1,0 +1,247 @@
+// The engine object: one Durable Object hosting a whole engine, every run of a tenant (or a
+// user) in its own SQLite storage (statewalker/statewalker-root#768). It is what the explorer and
+// the debugger connect to on workerd: beside the run objects (one per run, `RunObject`), which
+// scale a run apart from the others, the engine object keeps every run of its tenant in one
+// engine, so sub-processes, Restart from here and the Start of a definition stay local to it.
+//
+// It serves, over hibernating WebSockets (`…/connect`), the channels of adapters/wire's
+// channels.ts: the explorer, a debugger per target, each run's views with its file transfers, and
+// the engine API. Its timers share the object's one alarm (`alarmClock`). At start it publishes
+// the host's bundles and resumes the runs left running (debug's `hostEngine`, as the browser's
+// page Worker does).
+//
+// A host declares its own Durable Object class and forwards the runtime's calls (this entry
+// imports nothing from Cloudflare):
+//
+//   export class FsmEngine {
+//     constructor(ctx, env) { this.engine = new EngineObject(ctx, { actor, policy,
+//       loader: env.LOADER, actorOf, bundles }); }
+//     fetch(request) { return this.engine.fetch(request); }
+//     alarm() { return this.engine.alarm(); }
+//     webSocketMessage(ws, message) { return this.engine.webSocketMessage(ws, message); }
+//     webSocketClose(ws) { return this.engine.webSocketClose(ws); }
+//     webSocketError(ws) { return this.engine.webSocketClose(ws); }
+//   }
+import { webrunVcs } from "../adapters/vcs/index.ts";
+import { type ChannelRoute, serveEngineApi, serveViewsChannel } from "../adapters/wire/index.ts";
+import {
+  type AccessPolicy,
+  type Actor,
+  createEngine,
+  type Engine,
+  type EngineLimits,
+  filesProcessLibrary,
+  type JobExecutor,
+  type ProcessBundle,
+  readBundleFiles,
+} from "../core/index.ts";
+import {
+  createDebuggerViews,
+  type DebuggerViews,
+  type DebuggerViewsOptions,
+  type EngineApi,
+  hostEngine,
+} from "../debug/index.ts";
+import { createExplorer, type Explorer } from "../explorer/index.ts";
+import { createHistory, type History } from "../history/index.ts";
+import { createStateViews, type StateViews } from "../hitl/index.ts";
+import { requestSurfaces } from "../views/index.ts";
+import { type AlarmClock, alarmClock } from "./clock.ts";
+import { durableObjectRunLock } from "./lock.ts";
+import type { WebSocketPairLike } from "./run-object.ts";
+import { type SqlRunStore, sqlRunStore } from "./sql-store.ts";
+import type { DurableObjectStateLike, HibernatableWebSocketLike } from "./types.ts";
+import { type Channel, type HibernatingConnections, hibernatingConnections } from "./websockets.ts";
+import { type WorkerLoaderLike, workerLoaderProcessLoader } from "./worker-loader.ts";
+
+export type EngineObjectOptions = {
+  /** The host's actor: the publisher of the bundles and the resumer of the runs. */
+  actor: Actor;
+  /** The access policy; there is no default. */
+  policy: AccessPolicy;
+  /** The Worker Loader binding the processes load through. */
+  loader: WorkerLoaderLike;
+  /**
+   * Who a request comes from, as the host authenticated it; undefined refuses it (401). The actor
+   * of a WebSocket is kept for its whole life (across hibernation).
+   */
+  actorOf(request: Request): Actor | undefined | Promise<Actor | undefined>;
+  /** Published at every start of the object, before the runs are resumed. */
+  bundles?(): Promise<ProcessBundle[]>;
+  /** The debugger's options (`maxTracks`, `groupPage`). */
+  debugger?: DebuggerViewsOptions;
+  limits?: EngineLimits;
+  /** The host's job executors, by kind (see RunObject's: a long job runs in a runner object). */
+  jobs?: Record<string, JobExecutor>;
+  /** The loaded workers' compatibility date. */
+  compatibilityDate?: string;
+  /** Makes a WebSocket pair; the runtime's `WebSocketPair` by default. */
+  webSocketPair?(): WebSocketPairLike;
+  /**
+   * How long the engine must be quiet (no engine event) before an event the object handled is
+   * done, in ms (default 50): the object stays in its event while the runs' writes settle.
+   */
+  quietFor?: number;
+};
+
+const text = (body: string, status: number) => new Response(body, { status });
+const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The engine object. Its `fetch` serves `GET …/connect` with `Upgrade: websocket`: a hibernating
+ * WebSocket carrying the channels `explorer`, `debugger:run:<run>`, `debugger:process:<name>`,
+ * `a2ui:<run>` and `api`, as the request's actor. Anything else is 404.
+ */
+export class EngineObject {
+  readonly ctx: DurableObjectStateLike;
+  readonly options: EngineObjectOptions;
+  readonly store: SqlRunStore;
+  readonly clock: AlarmClock;
+  readonly history: History;
+  readonly views: StateViews;
+  readonly engine: Engine;
+  readonly connections: HibernatingConnections;
+  /** Set once the object is ready to serve. */
+  api?: EngineApi;
+  private explorer?: Explorer;
+  private debuggers?: DebuggerViews;
+  private lastEvent = 0;
+  private readonly ready: Promise<void>;
+
+  constructor(ctx: DurableObjectStateLike, options: EngineObjectOptions) {
+    this.ctx = ctx;
+    this.options = options;
+    this.store = sqlRunStore(ctx.storage);
+    const files = this.store.files;
+    this.clock = alarmClock(ctx.storage);
+    this.history = createHistory(this.store, { vcs: webrunVcs({ reflog: false }) });
+    this.views = createStateViews({ surfaces: requestSurfaces });
+    const loader = workerLoaderProcessLoader({
+      loader: options.loader,
+      source: (hash) => readBundleFiles(files, hash),
+      ...(options.compatibilityDate ? { compatibilityDate: options.compatibilityDate } : {}),
+    });
+    this.engine = createEngine({
+      runStore: this.store,
+      clock: this.clock,
+      loader,
+      policy: options.policy,
+      extensions: [this.history.extension, this.views.extension],
+      ...(options.limits ? { limits: options.limits } : {}),
+      ...(options.jobs ? { jobs: options.jobs } : {}),
+    });
+    for (const event of [
+      "instance.started",
+      "step",
+      "instance.ended",
+      "data.written",
+      "run.committed",
+      "state.data",
+      "state.data.removed",
+      "log",
+    ] as const) {
+      this.engine.bus.on(event, () => {
+        this.lastEvent = Date.now();
+      });
+    }
+    this.connections = hibernatingConnections((channel, route, actor) =>
+      this.serveChannel(channel, route, actor as Actor),
+    );
+    // Before any event: publish, resume the runs left running (their due timers fire), and take
+    // over the WebSockets that outlived an earlier instance of the object.
+    this.ready = ctx.blockConcurrencyWhile(async () => {
+      const { api } = await hostEngine({
+        engine: this.engine,
+        history: this.history,
+        library: { ...filesProcessLibrary(files), loader },
+        // Keyed by this object, not its state: a new object over the same state takes over.
+        lock: durableObjectRunLock(this),
+        actor: options.actor,
+        ...(options.bundles ? { bundles: options.bundles() } : {}),
+      });
+      this.api = api;
+      this.explorer = createExplorer({ api, engine: this.engine });
+      this.debuggers = createDebuggerViews(api, options.debugger);
+      this.connections.resume(ctx.getWebSockets());
+    });
+  }
+
+  /** Resolves once the engine has been quiet for `quietFor` ms (at most 10 s). */
+  async quiet(): Promise<void> {
+    const quietFor = this.options.quietFor ?? 50;
+    const end = Date.now() + 10_000;
+    while (Date.now() < end && Date.now() - this.lastEvent < quietFor) await tick(quietFor / 2);
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    await this.ready;
+    const path = new URL(request.url).pathname;
+    if (!path.endsWith("/connect")) return text("not found", 404);
+    if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+      return text("expected a WebSocket upgrade", 426);
+    }
+    const actor = await this.options.actorOf(request);
+    if (!actor) return text("unauthorized", 401);
+    const pair = this.options.webSocketPair?.() ?? newWebSocketPair();
+    this.ctx.acceptWebSocket(pair[1]);
+    this.connections.accept(pair[1], actor);
+    return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit);
+  }
+
+  private serveChannel(channel: Channel, route: ChannelRoute, actor: Actor): boolean {
+    const { api, explorer, debuggers } = this;
+    if (!api || !explorer || !debuggers) return false;
+    switch (route.type) {
+      case "a2ui":
+        serveViewsChannel(this.views, route.run, actor, channel, {
+          files: { openFile: this.history.openFile, uploadFile: this.engine.uploadFile },
+        });
+        return true;
+      case "api":
+        serveEngineApi(channel, api, actor);
+        return true;
+      case "explorer": {
+        const stop = explorer.connect(actor, channel);
+        channel.closeSignal?.addEventListener("abort", stop);
+        return true;
+      }
+      case "debugger":
+        debuggers.connect(route.target, actor, channel).then(
+          (stop) => {
+            if (channel.closeSignal?.aborted) stop();
+            else channel.closeSignal?.addEventListener("abort", stop);
+          },
+          () => channel.close?.(),
+        );
+        return true;
+    }
+  }
+
+  /** The object's `alarm()`: a timer came due. */
+  async alarm(): Promise<void> {
+    await this.ready;
+    this.lastEvent = Date.now();
+    this.clock.fire();
+    await this.quiet();
+  }
+
+  /** The object's `webSocketMessage()`. */
+  async webSocketMessage(ws: HibernatableWebSocketLike, message: string | ArrayBuffer) {
+    await this.ready;
+    this.lastEvent = Date.now();
+    this.connections.message(ws, message);
+    await this.quiet();
+  }
+
+  /** The object's `webSocketClose()` and `webSocketError()`. */
+  async webSocketClose(ws: HibernatableWebSocketLike) {
+    await this.ready;
+    this.connections.closed(ws);
+  }
+}
+
+function newWebSocketPair(): WebSocketPairLike {
+  const Pair = (globalThis as { WebSocketPair?: new () => WebSocketPairLike }).WebSocketPair;
+  if (!Pair) throw new Error("no WebSocketPair in this runtime: pass options.webSocketPair");
+  return new Pair();
+}
