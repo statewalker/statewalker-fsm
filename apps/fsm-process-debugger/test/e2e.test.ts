@@ -133,7 +133,21 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
     await expect(toolbar()).toContainText("finished: read-only, at");
   });
 
-  it("shows a run at scale as a grouped run tree that expands a page at a time", async () => {
+  it("shows a run's sub-processes in the run tree, and the picked one's data", async () => {
+    await start("Trio", false);
+    const tree = region("Run tree");
+    await expect(tree).toContainText(/Item ×3: 3 done/);
+    await tree.getByRole("button", { name: "Expand" }).click();
+    await expect(tree.locator("[data-group] [data-instance]")).toHaveCount(3);
+    await tree.getByRole("button", { name: /^root\.1 / }).click();
+    await expect(region("Data")).toContainText("root.1 (Item)");
+  });
+
+  // Big numbers (120 items) run in the browser, and on every runtime only when asked
+  // (`FSM_E2E_SCALE=1`): CI keeps each test within its time budget.
+  const atScale = name === "browser" || process.env.FSM_E2E_SCALE ? it : it.skip;
+
+  atScale("shows a run at scale as a grouped run tree that expands a page at a time", async () => {
     await start("Batch", false);
     const tree = region("Run tree");
     await expect(tree).toContainText(/Item ×120: 120 done/, { timeout: 60_000 });
@@ -152,16 +166,16 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
   });
 
   it("places each panel in a tab of its own, all following the picked state", async () => {
-    await start("Batch", false);
+    await start("Trio", false);
     await page.getByLabel("Layout").selectOption("tabs");
     await expect(page).toHaveURL(/layout=tabs/);
     await page.getByRole("tab", { name: "Run tree" }).click();
     const tree = region("Run tree");
-    await expect(tree).toContainText(/Item ×120/, { timeout: 60_000 });
+    await expect(tree).toContainText(/Item ×3/);
     await tree.getByRole("button", { name: "Expand" }).click();
-    await tree.getByRole("button", { name: /^root\.7 / }).click();
+    await tree.getByRole("button", { name: /^root\.2 / }).click();
     await page.getByRole("tab", { name: "Data", exact: true }).click();
-    await expect(region("Data")).toContainText("root.7 (Item)");
+    await expect(region("Data")).toContainText("root.2 (Item)");
     await page.getByRole("tab", { name: "State chart" }).click();
     await expect(region("State chart").locator("[data-process='Item']")).toBeVisible();
   });

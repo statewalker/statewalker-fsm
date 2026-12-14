@@ -183,10 +183,15 @@ anything the manifest does not list. Only `src/node` may import `node:*` (also e
 
 Each stored format, and each file or protocol shape that had alternatives, is read and written
 through one owner module; every other file goes through it, never through its own paths, file
-names, regular expressions or `JSON.parse` of that file. `modules.json` lists each format's
-owners and literals, and the files that may call `JSON.parse`; `test/formats.test.ts` fails on a
-literal outside its owners and on any other `JSON.parse`. The conformance scenarios check the
-stored bytes on their own and are not read.
+names, regular expressions or ad-hoc JSON of that file. `modules.json` lists each format's owners
+and literals, and, for a JSON format (`json`), what JSON its owners encode and decode;
+`test/formats.test.ts` fails on a literal outside its owners, and on a `JSON.parse`, a request's or
+a response's `.json()`, or a `JSON.stringify` whose text goes to storage or the wire (a write, an
+encoder, a send, a `Response` or a request body, or pretty-printed) in a file that owns no JSON
+format. JSON that belongs to no format (`jsonExempt`: command-line arguments, what a person typed)
+is exempt by file, with why. The guard reads this package's sources and those `formatPlaces`
+names: the view package's and the apps'. The conformance scenarios check the stored bytes on
+their own and are not read.
 
 | Format | Owner | Functions |
 |---|---|---|
@@ -215,7 +220,7 @@ stored bytes on their own and are not read.
 | History stamps | `core/stamps.ts` | `createStamper`, `isStamp`, `stampTime` |
 | Process library layout | `core/library-layout.ts` | `/bundles/<hash>/…`, `/index/processes/<name>.json`: `writeBundle`, `readBundleFiles`, `readBundleName`, `isPublished`, `indexBundle`, `readLibraryEntry`, `listLibraryEntries`, `isDefinitionHash`, `isProcessName` |
 | Migration steps | `definitions/migrations.ts` (the folder: `definitions/source-layout.ts`) | `migrations/<from>-<to>.json` and `.ts` of a process folder, checked by rule M1 and kept in the bundle's manifest (`migrations`): `readMigrationSteps`, `stepsBetween`, `stepId`, `MigrationStep`, `Migrate` |
-| Process source folder | `definitions/source-layout.ts` | `process.json`, `process.fsm.json` and the definition folders of a library's process folder: `SOURCE_FILES`, `SOURCE_FOLDERS`, `folderOf`, `isDefinitionFile`, `isInCodeFolder`, `promptFile`/`promptOf`, `surfaceStateOf`, `sourcePath` |
+| Process source folder | `definitions/source-layout.ts` (read and checked by `definitions/validate.ts`) | `process.json`, `process.fsm.json` and the definition folders of a library's process folder: `SOURCE_FILES`, `SOURCE_FOLDERS`, `folderOf`, `isDefinitionFile`, `isInCodeFolder`, `promptFile`/`promptOf`, `surfaceStateOf`, `sourcePath` |
 | Request surfaces | `hitl/surface-model.ts` | surface ids and the data-model paths of a request or view surface: `surfaceIdOf`/`parseSurfaceId`, `requestAddressOf`, `REQUEST_PATHS`, `BLOCKS_PATH`, `requestDraftPath`/`draftPropertyOf` |
 | JSON Pointer segments | `core/json-pointer.ts` | `pointer`/`unpointer` |
 | Run lease file | `node/lease.ts` | `<run store>/locks/<run>.lease`: `leaseRunLock`, `readLease` |
@@ -233,6 +238,12 @@ stored bytes on their own and are not read.
 | Engine API calls | `adapters/wire/engine-api.ts` | the engine API's RPC names on the `api` channel (`fsm-process.api`, `fsm-process.api.watch`): `serveEngineApi`, `connectEngineApi` |
 | Run repository branch | `adapters/vcs/default-branch.ts` | the branch a run repository's history is on and a run archive's `HEAD` names: `DEFAULT_BRANCH`, `DEFAULT_BRANCH_REF` |
 | Statewalker A2UI profile (the view objects' frames, and a frame as the text a port carries) | `view-objects/a2ui/profile.ts`, `view-objects/wire/port.ts` | the frames a server and a client exchange (`ServerFrame`, `ClientFrame`, `Hello`, `ActionFrame`), the profile's data paths (`actionStatusPath`, `VERSION_PATH`), `VIEWS_CATALOG_ID`; a frame as the text a port carries, the one codec the engine's frames also use (`hitl/a2ui-frames.ts`): `frameText`, `parseFrameText`, `sendFrame`, `onFrames` |
+| Explorer library file (the sample library the explorer app publishes at start) | `apps/fsm-process-explorer/src/library-file.ts` (in the explorer app) | `library.json` beside the page, `{ format: 1, bundles }`: `LIBRARY_FILE`, `encodeLibrary`, `decodeLibrary`, `fetchLibrary` |
+| Process bundles | `definitions/bundle.ts` | a published bundle's stored files (`BUNDLE_FILES`: manifest, chart, module, surfaces): `bundleFiles`, `loadBundle`, `decodeBundleManifest`, `definitionHash` |
+| File transfer frames | `adapters/wire/file-transfers.ts` | a transfer stream's frames (a length-prefixed JSON header, then the bytes): `serveFileTransfers`, `fileTransfersClient` |
+| Agent CLI call contract (the MCP configuration, the outputs schema and the tools server's MCP messages) | `node/cli-agent/contract.ts`, `node/cli-agent/mcp.ts` | what a CLI agent call is handed (`encodeMcpConfig`, `encodeOutputsSchema`) and the MCP messages its tools server answers (`serveMcp`) |
+| Run directory HTTP API | `durable-object/directory.ts` | the run directory object's routes and their JSON bodies: `RunDirectory`, `runDirectoryClient` |
+| Run object HTTP API | `durable-object/run-object.ts` | a run object's routes and their JSON bodies: `RunObject` |
 
 ## The process format
 

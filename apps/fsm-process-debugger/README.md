@@ -27,8 +27,9 @@ panels). Not published.
   in the engine: `createBrowserEngineHost` (statewalker/statewalker-fsm#172). The address's hash (`#run=…` or `#process=…`, `&layout=tabs`)
   is read and written only by `src/targets.ts`.
 
-Samples: `Steps` (nested states, each moving on at once) and `Batch` (spawns 120 `Item`s: the run
-tree at scale, its items grouped per spawning state, and a grouped timeline).
+Samples: `Steps` (nested states, each moving on at once), `Trio` (spawns 3 `Item`s: sub-processes
+in the run tree) and `Batch` (spawns 120 `Item`s: the run tree at scale, its items grouped per
+spawning state, and a grouped timeline).
 
 ## Run it
 
@@ -36,6 +37,7 @@ tree at scale, its items grouped per spawning state, and a grouped timeline).
 pnpm dev            # builds into dist/ and serves it on http://localhost:5174
 pnpm build          # minified build into dist/
 pnpm test:e2e       # builds into a temporary folder and drives it in Chromium (Playwright)
+pnpm test:e2e:scale # also the 120-item run tree on every runtime (the browser runs it always)
 ```
 
 As for the explorer, fsm-viewer's workspace dependencies come from their `dist`
