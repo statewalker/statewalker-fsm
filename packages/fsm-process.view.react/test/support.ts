@@ -123,7 +123,7 @@ export function library(): Record<string, string> {
 }
 
 /** The engine, the explorer and a host, in process; `picked` is what the file picker returns. */
-export async function setup(picked: File[] = []) {
+export async function setup(picked: File[] = [], options: { runsPage?: number } = {}) {
   const built = await buildLibrary(library(), { bundler: nodeBundler() });
   if (!built.valid) throw new Error(JSON.stringify(built.issues));
   const runStore = filesRunStore(new MemFilesApi());
@@ -139,7 +139,7 @@ export async function setup(picked: File[] = []) {
   });
   const api = createEngineApi({ engine, history, library: processes });
   await api.publish(me, built.bundles);
-  const explorer = createExplorer({ api, engine });
+  const explorer = createExplorer({ api, engine, ...options });
 
   const { port1, port2 } = new MessageChannel();
   const stop = explorer.connect(me, port1);

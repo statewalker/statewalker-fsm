@@ -9,6 +9,7 @@ import {
   EXPLORER_COMPONENTS,
   EXPLORER_FIELDS,
   type ExplorerModels,
+  type MoreInput,
   type OpenInput,
   type ProcessState,
   type ProjectedSurface,
@@ -65,8 +66,36 @@ export function ProcessLibrary(p: ComponentProps) {
 
 /** The runs with their status and open requests; Open shows one (action `open`). */
 export function RunList(p: ComponentProps) {
-  const runs = listOf<Models["runs"]["runs"][number]>(modelOf(p, "runs").runs);
+  const model = modelOf(p, "runs");
+  const runs = listOf<Models["runs"]["runs"][number]>(model.runs);
   if (!runs.length) return <p className="fsm-empty">No runs yet.</p>;
+  return (
+    <>
+      <RunTable p={p} runs={runs} />
+      <RunsPageOf p={p} shown={runs.length} page={model.page} />
+    </>
+  );
+}
+
+/** How many runs are shown of all, and More for the next page (action `more`). */
+function RunsPageOf({ p, shown, page }: { p: ComponentProps; shown: number; page: unknown }) {
+  const { total, next } = (page ?? {}) as Partial<Models["runs"]["page"]>;
+  return (
+    <p className="fsm-runs-page">
+      {shown} of {typeof total === "number" ? total : shown} runs{" "}
+      {typeof next === "string" ? (
+        <button
+          type="button"
+          onClick={() => void runAction(p, A.more, { cursor: next } satisfies MoreInput)}
+        >
+          More
+        </button>
+      ) : null}
+    </p>
+  );
+}
+
+function RunTable({ p, runs }: { p: ComponentProps; runs: Models["runs"]["runs"] }) {
   return (
     <table className="fsm-runs">
       <thead>

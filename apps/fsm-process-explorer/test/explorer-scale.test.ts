@@ -47,7 +47,7 @@ describe.each(RUNTIMES)("the explorer at CI scale, its engine on %s", (name) => 
     ({ seed, app } = await seedOnce());
   });
 
-  it("lists every run the harness built, and measures it", async () => {
+  it("lists the runs the harness built a page at a time, and measures it", async () => {
     context = await browser.newContext();
     runtime = await startSeededRuntime(name, app, seed, context);
     const page = await context.newPage();
@@ -60,8 +60,8 @@ describe.each(RUNTIMES)("the explorer at CI scale, its engine on %s", (name) => 
     });
     expect(measures.map((m) => m.what)).toEqual([
       "first run row",
-      "every run listed",
-      "scroll to the last run",
+      "first page listed",
+      "scroll to the last run listed",
       "page heap, runs listed",
     ]);
     for (const m of measures) expect(m.value).toBeGreaterThan(0);
