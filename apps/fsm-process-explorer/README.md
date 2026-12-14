@@ -48,6 +48,16 @@ all by default): the page's Worker on OPFS behind a static server, a Node host
 (fresh storage per test). Tests of OPFS itself and of Web
 Locks between tabs run in the browser only. The debugger's suite uses the same runtimes.
 
+A fourth runtime, `cellb`, runs the same workerd host on [CellB](https://github.com/statewalker/cellb.dev)
+in a Node process of its own (`test/cellb.ts`). It exists only where CellB does: `FSM_CELLB` names the
+module of CellB's Node entry (a built `@statewalker/cellb/node`), or the package is installed.
+This repository's CI does not run it. cellb.dev's CI runs both apps' suites and the examples on it
+against this repository's `main`:
+
+```sh
+FSM_CELLB=../cellb.dev/packages/cellb/dist/node.js FSM_RUNTIMES=cellb pnpm test:e2e
+```
+
 `test/units.test.ts`: the buffered source and the library file.
 
 
