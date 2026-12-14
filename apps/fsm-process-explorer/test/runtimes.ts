@@ -44,6 +44,14 @@ export type Runtime = {
   close(): Promise<void>;
 };
 
+/** What a test may give a runtime before its engine starts (the scale tests' seeds). */
+export type RuntimeOptions = {
+  /** Node: fills the host's home (its run store) before the host first starts. */
+  home?(home: string): Promise<void>;
+  /** workerd: the host Worker's entry, in place of workerd/host.ts (exporting its `FsmEngine`). */
+  workerdHost?: string;
+};
+
 /** The one person of a local engine, as the apps' Workers have it. */
 const me = { kind: "person" as const, id: "me" };
 
@@ -61,8 +69,9 @@ async function browserRuntime(app: string): Promise<Runtime> {
 }
 
 /** The Node runtime: a host in its own home, the library of the app's build published. */
-async function nodeRuntime(app: string): Promise<Runtime> {
+async function nodeRuntime(app: string, options: RuntimeOptions = {}): Promise<Runtime> {
   const home = await mkdtemp(join(tmpdir(), "fsm-app-node-"));
+  await options.home?.(home);
   const bundles = decodeLibrary(await readFile(join(app, LIBRARY_FILE), "utf8"));
   let stop: (() => Promise<void>) | undefined;
   let port = 0;
@@ -136,12 +145,15 @@ function assetsOf(app: string) {
   };
 }
 
-let hostWorker: Promise<string> | undefined;
+const hostWorkers = new Map<string, Promise<string>>();
+const HOST = fileURLToPath(new URL("../workerd/host.ts", import.meta.url));
 
-/** The apps' workerd host as one ES module (the engine read from its sources). */
-function bundleHost(): Promise<string> {
-  hostWorker ??= esbuild({
-    entryPoints: [fileURLToPath(new URL("../workerd/host.ts", import.meta.url))],
+/** The apps' workerd host (or `entry`) as one ES module (the engine read from its sources). */
+function bundleHost(entry = HOST): Promise<string> {
+  const known = hostWorkers.get(entry);
+  if (known) return known;
+  const bundled = esbuild({
+    entryPoints: [entry],
     bundle: true,
     write: false,
     format: "esm",
@@ -152,13 +164,14 @@ function bundleHost(): Promise<string> {
     external: ["cloudflare:*"],
     logLevel: "silent",
   }).then((result) => result.outputFiles[0].text);
-  return hostWorker;
+  hostWorkers.set(entry, bundled);
+  return bundled;
 }
 
 /** The workerd runtime: the host Worker in Miniflare, its Durable Objects in their own folder. */
-async function workerdRuntime(app: string): Promise<Runtime> {
+async function workerdRuntime(app: string, options: RuntimeOptions = {}): Promise<Runtime> {
   const persist = await mkdtemp(join(tmpdir(), "fsm-app-workerd-"));
-  const script = await bundleHost();
+  const script = await bundleHost(options.workerdHost);
   let mf: Miniflare | undefined;
   let port = 0;
   let url = "";
@@ -196,8 +209,12 @@ async function workerdRuntime(app: string): Promise<Runtime> {
 }
 
 /** Starts `name`'s engine over the built app in `app`. */
-export function startRuntime(name: RuntimeName, app: string): Promise<Runtime> {
-  if (name === "node") return nodeRuntime(app);
-  if (name === "workerd") return workerdRuntime(app);
+export function startRuntime(
+  name: RuntimeName,
+  app: string,
+  options: RuntimeOptions = {},
+): Promise<Runtime> {
+  if (name === "node") return nodeRuntime(app, options);
+  if (name === "workerd") return workerdRuntime(app, options);
   return browserRuntime(app);
 }

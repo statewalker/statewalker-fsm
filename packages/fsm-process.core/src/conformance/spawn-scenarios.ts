@@ -3,9 +3,11 @@
 // and a run with children restores and resumes.
 import {
   type EngineLimits,
+  jobPath,
   jobStore,
   type RunFiles,
   type RunStore,
+  runFilePath,
   runFolder,
 } from "../core/index.ts";
 import type { HistoryEntry } from "../history/index.ts";
@@ -168,9 +170,15 @@ async function readStore(host: Awaited<ReturnType<typeof setup>>, path: string) 
 async function startFan(
   host: ScenarioHost,
   variables: Record<string, unknown>,
-  options: Parameters<typeof fanLibrary>[0] & { hostLimits?: EngineLimits } = {},
+  options: Parameters<typeof fanLibrary>[0] & {
+    hostLimits?: EngineLimits;
+    store?: (store: RunStore) => RunStore;
+  } = {},
 ) {
-  const s = await setup(host, fanLibrary(options), { limits: options.hostLimits });
+  const s = await setup(host, fanLibrary(options), {
+    limits: options.hostLimits,
+    ...(options.store ? { store: options.store } : {}),
+  });
   const started = await s.engine.start({
     process: s.hashes.get("Fan") as string,
     actor: user,
@@ -184,6 +192,43 @@ async function startFan(
     return end;
   });
   return { ...s, run: { ...started, finished } };
+}
+
+/**
+ * The run store with its writes under `prefix` failing the way a file system refuses a name past
+ * its limit (statewalker-fsm#216): every write, the job's failure record included.
+ */
+function refusingWrites(prefix: string) {
+  const refuse = (path: string) =>
+    Object.assign(new Error(`ENAMETOOLONG: name too long, open '${path}'`), {
+      code: "ENAMETOOLONG",
+    });
+  // A proxy: a store's files may carry more than RunFiles declares (`mkdir` for git).
+  const refusing = <T extends object>(target: T, names: string[]): T =>
+    new Proxy(target, {
+      get(t, name, receiver) {
+        const value = Reflect.get(t, name, receiver);
+        if (typeof value !== "function") return value;
+        if (!names.includes(name as string)) return value.bind(t);
+        return (path: string, ...rest: unknown[]) =>
+          path.startsWith(prefix) ? Promise.reject(refuse(path)) : value.call(t, path, ...rest);
+      },
+    });
+  return (store: RunStore): RunStore =>
+    refusing({ ...store, files: refusing(store.files, ["write", "mkdir"]) }, ["append"]);
+}
+
+/** Resolves with the promise, or fails the scenario after `ms`: a hang is a failure here. */
+async function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what}: still pending after ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The `failed` steps of an instance, with their facts. */
@@ -556,6 +601,23 @@ export const spawnScenarios: Scenario[] = [
       );
       const unknown = await startFan(host, { items: ["a"], child: "Fan" });
       check((await unknown.run.finished).status === "failed", "only declared children spawn");
+    },
+  },
+  {
+    name: "spawn: a spawn job the run store cannot write fails the spawning state with its error",
+    replay: false,
+    async run(host) {
+      // The job's own record cannot be written (its write-ahead, and its failure record too).
+      const job = runFilePath("r1", jobPath("root", "child-0"));
+      const refused = await startFan(host, { items: ["a"] }, { store: refusingWrites(job) });
+      const end = await within(refused.run.finished, 1500, "the run whose job write fails");
+      check(end.status === "failed", `the run fails: ${json(end)}`);
+      const [step] = await failures(refused.history, "root");
+      const facts = step?.facts as Record<string, unknown> | undefined;
+      check(
+        facts?.check === "spawn" && String(facts.message).includes("ENAMETOOLONG"),
+        `the spawning state fails with the store's error: ${json(step)}`,
+      );
     },
   },
   {

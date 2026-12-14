@@ -3,7 +3,6 @@
 // in a Requests region, as a person would, from the example's scripted answers.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   type AnswerWrite,
   answerScriptPlayer,
@@ -15,15 +14,12 @@ import {
 import { nodeBundler, readLibrary } from "@statewalker/fsm-process.core/node";
 import { expect as baseExpect, type Locator, type Page } from "playwright/test";
 import { exampleFile } from "../../../packages/fsm-process.core/examples/catalog.ts";
+import { EXAMPLES_LIBRARY } from "./examples-library.ts";
 
 export { EXAMPLES, type ExampleSpec } from "../../../packages/fsm-process.core/examples/catalog.ts";
+export { EXAMPLES_LIBRARY };
 
 const expect = baseExpect.configure({ timeout: 20_000 });
-
-/** The example processes' library folder. */
-export const EXAMPLES_LIBRARY = fileURLToPath(
-  new URL("../../../packages/fsm-process.core/examples/processes", import.meta.url),
-);
 
 /** The library as the engine builds it: what each process asks and starts with. */
 export async function exampleBundles(): Promise<ProcessBundle[]> {
