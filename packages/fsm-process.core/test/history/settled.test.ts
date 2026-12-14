@@ -186,10 +186,11 @@ describe("history.settled", () => {
       (i) => i.record.type === "request" && i.record.request.status === "open",
     );
     expect(open).toHaveLength(1);
-    // The checkpoint of its last leaf entry is written; the request after it is in the log.
+    // The checkpoint of its last leaf entry is written (the root's snapshot; run.json only when
+    // it changes beyond its stamp, #265); the request after it is in the log.
     const steps = (await allEntries(history, ["root"])).filter((e) => e.type === "step");
     let text = "";
-    for await (const b of runStore.files.read(`${runFolder("r1")}/run.json`)) {
+    for await (const b of runStore.files.read(`${runFolder("r1")}/instances/root/snapshot.json`)) {
       text += decoder.decode(b);
     }
     expect(JSON.parse(text).stamp).toBe(steps[steps.length - 1].stamp);

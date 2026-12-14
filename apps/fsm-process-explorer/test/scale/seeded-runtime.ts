@@ -17,6 +17,7 @@ import { decodeLibrary, encodeLibrary, LIBRARY_FILE } from "../../src/library-fi
 import { type Runtime, type RuntimeName, startRuntime } from "../runtimes.ts";
 import type { Seed } from "./seed.ts";
 import { SEED_PATH } from "./seed-route.ts";
+import { settle } from "./settle.ts";
 import { readBatches } from "./store-transfer.ts";
 
 /** The bytes of file content per batch sent to a page or an engine object. */
@@ -78,6 +79,13 @@ export async function startSeededRuntime(
   app: string,
   seed: Seed,
   context: BrowserContext,
+  options: {
+    /**
+     * Browser: waits for the browser to settle after seeding (settle.ts). The full-size scale
+     * runs ask for it; CI-size tests, whose seed is small, do not (#264).
+     */
+    settle?: boolean;
+  } = {},
 ): Promise<Runtime> {
   if (name === "node") {
     return startRuntime(name, app, {
@@ -114,6 +122,19 @@ export async function startSeededRuntime(
   } finally {
     await page.close();
   }
+  if (!options.settle) return runtime;
+  // The first page after the seed page closes is slow to open: not the app's time (#264).
+  const opened = await settle(async () => {
+    const begin = performance.now();
+    const probe = await context.newPage();
+    try {
+      await probe.goto(new URL(SEED_PAGE, runtime.url).href);
+    } finally {
+      await probe.close();
+    }
+    return performance.now() - begin;
+  });
+  if (!opened.settled) console.warn(`the browser did not settle after seeding: ${opened.probes}`);
   return runtime;
 }
 

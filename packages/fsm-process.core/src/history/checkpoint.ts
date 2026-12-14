@@ -1,6 +1,7 @@
 // A run's working checkpoint (statewalker-root#687, decisions 13 and 14), read and written only
 // here. At every leaf entry the history appends to the log, then writes the working
-// `snapshot.json` of each instance that changed, then `run.json`, in the run folder, uncommitted.
+// `snapshot.json` of each instance that changed, then `run.json` when it changed beyond its stamp
+// (statewalker-fsm#265), in the run folder, uncommitted.
 // Their shapes are layout 1's (records.ts, encoded by run-files.ts): only their meaning changes.
 // The working copies are the run at its last checkpoint; the committed copies, the run at its
 // last run commit. The log stays the truth: a reader folds in the log after each snapshot's stamp,
@@ -33,18 +34,51 @@ export type Checkpoint = { record: RunRecord; snapshots: Map<string, SnapshotRec
  * Writes a checkpoint: the snapshots given (the instances changed since the last one), then
  * `run.json`, last, so a reader never takes a run record newer than its snapshots. Resolves the
  * paths written, relative to the run folder (what the next run commit takes).
+ *
+ * `written` is the record the run folder holds (the last one written): when `record` differs from
+ * it only by its stamp, `run.json` is not written again (statewalker-fsm#265). Rewritten at every
+ * leaf entry with its `pinned` closure, it made the write traffic grow as the square of a run's
+ * depth. A run.json older than its snapshots reads the same: readers fold in the log after the
+ * older of its stamp and each snapshot's (history.ts), and every other field is current.
  */
 export async function writeCheckpoint(
   files: RunFiles,
   run: string,
   record: RunRecord,
   snapshots: SnapshotRecord[],
+  written?: RunRecord,
 ): Promise<string[]> {
   const paths: string[] = [];
   for (const snapshot of snapshots) paths.push(...(await writeSnapshot(files, run, snapshot)));
+  if (written && sameButStamp(record, written)) return paths;
   await writeRunRecord(files, run, record);
   paths.push(RUN_RECORD);
   return paths;
+}
+
+/** A copy of a record to compare the next one with (`writeCheckpoint`'s `written`). */
+export const writtenCopy = (record: RunRecord): RunRecord => structuredClone(record);
+
+/** Whether two run records are equal but for their stamps. */
+function sameButStamp(a: RunRecord, b: RunRecord): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  keys.delete("stamp");
+  for (const key of keys) {
+    if (!equal(a[key as keyof RunRecord], b[key as keyof RunRecord])) return false;
+  }
+  return true;
+}
+
+/** Equality of JSON values (what a record holds). */
+function equal(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  const keys = Object.keys(x).filter((k) => x[k] !== undefined);
+  if (keys.length !== Object.keys(y).filter((k) => y[k] !== undefined).length) return false;
+  return keys.every((k) => equal(x[k], y[k]));
 }
 
 /** A value read, or undefined when its file is torn (it does not decode). */
