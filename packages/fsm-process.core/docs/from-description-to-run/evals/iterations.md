@@ -67,4 +67,4 @@ Changes in skill v3 (and v3.1):
 
 Process note: v3 was committed while three evaluators were rerunning `check.sh`. Bash read the half-rewritten script, and two of those runs died with syntax errors. The evaluators reran with a frozen copy. From now on the skill is changed only between iterations.
 
-Engine finding filed after iteration 2: statewalker/statewalker-fsm#309 (parameter defaults are not applied).
+Engine findings filed after iteration 2: statewalker/statewalker-fsm#309 (parameter defaults are not applied), #311 (a form cannot be pre-filled), #312 (a stand-in reading an undeclared input gets `undefined` silently); a validator warning proposed on #304.
