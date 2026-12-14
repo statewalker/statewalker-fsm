@@ -1,3 +1,6 @@
+// End-to-end: the built debugger in Chromium, its engine on each runtime (the explorer's
+// test/runtimes.ts): the page's Worker on OPFS, or a Node host over a WebSocket. Each test has its
+// own browser context (its own OPFS) and its own engine.
 import {
   RUNTIMES,
   type Runtime,
@@ -189,9 +192,11 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
     await expect(region("Held events").getByRole("button", { name: "Force" })).toBeDisabled();
   });
 
-  // Apart from the reload above, each from a run of its own (within the CI test budget).
-  it("moves the cursor of a finished run with the commands", async () => {
+  // Apart from the test above, from a run of its own (within the CI test budget).
+  it("moves the cursor of a finished run with the commands, after a reload too", async () => {
     await start("Steps", false);
+    await expect(toolbar()).toContainText("finished: read-only");
+    await page.reload();
     await expect(toolbar()).toContainText("finished: read-only");
     await button("Back").click();
     await expect(toolbar()).toContainText("finished: read-only, at");

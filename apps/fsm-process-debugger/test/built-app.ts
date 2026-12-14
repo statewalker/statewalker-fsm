@@ -24,7 +24,12 @@ export function buildAppOnce(library?: string) {
     const outdir = await mkdtemp(join(tmpdir(), "fsm-process-debugger-"));
     const options = JSON.stringify({ outdir, ...(library ? { library } : {}) });
     const script = `const { build } = await import(${JSON.stringify(buildModule)}); await build(${options});`;
-    await promisify(execFile)(process.execPath, ["--input-type=module", "-e", script]);
+    await promisify(execFile)(process.execPath, ["--input-type=module", "-e", script]).catch(
+      async (error) => {
+        await rm(outdir, { recursive: true, force: true });
+        throw error;
+      },
+    );
     project.provide("builtApp", outdir);
     return () => rm(outdir, { recursive: true, force: true });
   };

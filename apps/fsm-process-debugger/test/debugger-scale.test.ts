@@ -1,3 +1,7 @@
+// The debugger at scale, CI size (statewalker-root#774): `CI_APP_SCALE`'s tree and long history,
+// built by the scale harness, on each runtime; checks what each panel shows and that each measure
+// is taken. One runtime and page per run, shared by its suite's tests: opening, then the
+// interactions. The full sizes run only explicitly: `pnpm test:scale` (test/scale/debugger.scale.ts).
 import { CI_APP_SCALE } from "@statewalker/fsm-process.core";
 import { RUNTIMES, type Runtime } from "@statewalker/fsm-process-explorer/test/runtimes.ts";
 import type { AppMeasure } from "@statewalker/fsm-process-explorer/test/scale/measure.ts";
