@@ -1,11 +1,20 @@
 // The cellb runtime's process (test/cellb.ts), where CellB is (statewalker/statewalker-root#777);
 // skipped elsewhere, as this repository's CI is.
+import { execFile } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
-import { buildCellbProject, type CellbProcess, cellbEntry, startCellb } from "./cellb.ts";
+import {
+  buildCellbProject,
+  type CellbProcess,
+  cellbEntry,
+  prepareServedCellb,
+  servedCellb,
+  startCellb,
+} from "./cellb.ts";
 
 const entry = cellbEntry();
 /** A host Worker binding what the apps' host binds: "host" to a request, a socket to an upgrade. */
@@ -57,5 +66,65 @@ describe.skipIf(!entry)("the cellb runtime's process", () => {
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(closed).toBe(false);
     socket.close();
+  });
+
+  it("serves from a process started ahead, each with its own data, removed on close", async () => {
+    const project = await buildCellbProject(entry as string, await folder(), HOST);
+    await prepareServedCellb(entry as string, project);
+    const first = await servedCellb(entry as string, project);
+    const second = await servedCellb(entry as string, project);
+    try {
+      expect(second.port).not.toBe(first.port);
+      expect(second.data).not.toBe(first.data);
+      for (const served of [first, second]) {
+        expect(await (await fetch(`http://127.0.0.1:${served.port}/`)).text()).toBe("host");
+      }
+    } finally {
+      await first.close();
+      await second.close();
+    }
+    expect(existsSync(first.data)).toBe(false);
+    expect(existsSync(second.data)).toBe(false);
+  });
+
+  it("ends the spare process and removes its data when the test process ends", async () => {
+    const project = await buildCellbProject(entry as string, await folder(), HOST);
+    // A test process of its own: takes a served project (a spare is then started for the next
+    // one), prints the spare's process id and data folder once it runs, then is killed, as
+    // Vitest ends its workers: no exit hook of its own runs.
+    const script = `
+      const { servedCellb, spareCellb } = await import(${JSON.stringify(new URL("./cellb.ts", import.meta.url).href)});
+      const served = await servedCellb(${JSON.stringify(entry)}, ${JSON.stringify(project)});
+      await served.close();
+      const spare = await spareCellb();
+      console.log(JSON.stringify({ pid: spare.pid, data: spare.data }));
+      process.kill(process.pid, "SIGKILL");`;
+    const stdout = await new Promise<string>((done) =>
+      execFile(
+        process.execPath,
+        ["--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", script],
+        (_error, out) => done(String(out)),
+      ),
+    );
+    const spare = JSON.parse(stdout.trim().split("\n").at(-1) as string) as {
+      pid: number;
+      data: string;
+    };
+    // Ended: gone, or a zombie its new parent has not reaped yet (Linux's /proc says which).
+    const alive = () => {
+      try {
+        process.kill(spare.pid, 0);
+      } catch {
+        return false;
+      }
+      try {
+        return !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${spare.pid}/stat`, "utf8"));
+      } catch {
+        return true;
+      }
+    };
+    for (let i = 0; i < 50 && alive(); i++) await new Promise((r) => setTimeout(r, 20));
+    expect(alive()).toBe(false);
+    expect(existsSync(spare.data)).toBe(false);
   });
 });
