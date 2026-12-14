@@ -72,7 +72,7 @@ import {
   unchangedOutputs,
 } from "./outputs.ts";
 import type { Actor, LoadedProcess, RunFiles } from "./ports.ts";
-import { type SpawnInput, spawnJob } from "./spawn-jobs.ts";
+import { SPAWN_JOB, type SpawnInput, spawnJob } from "./spawn-jobs.ts";
 import {
   byFireAt,
   deadlineRequest,
@@ -1552,7 +1552,10 @@ export class Instance {
         ...(this.options.agents ? { [AGENT_JOB]: this.agentExecutor() } : {}),
       },
       now: () => this.options.now(),
-      onChange: (key) => this.changed([jobKey(key)]),
+      onChange: (key) => {
+        this.spawnFailed(key);
+        this.changed([jobKey(key)]);
+      },
       onRecord: (record) => this.options.onJob?.(record),
     });
   }
@@ -1571,6 +1574,23 @@ export class Instance {
       return jobs.get(key) ?? { status: "cancelled" };
     }
     return jobs.job(key, request, { state: visit.info.key, visit: visit.number });
+  }
+
+  /**
+   * A spawn job that failed never gave a child (a child's end is its outcome): the store refused
+   * its record, or the child could not be created. Its spawning visit fails with the error, as a
+   * refused spawn does, instead of waiting for a child that never comes (statewalker-fsm#216).
+   */
+  private spawnFailed(key: string) {
+    const jobs = this.jobTable;
+    if (jobs?.get(key)?.status !== "failed") return;
+    const record = jobs.record(key);
+    if (record?.kind !== SPAWN_JOB) return;
+    for (const visit of this.visits.values()) {
+      if (visit.info.key === record.by.state && visit.number === record.by.visit) {
+        this.fail(visit, "spawn", `the spawn "${key}" failed: ${record.error ?? "unknown error"}`);
+      }
+    }
   }
 
   /**

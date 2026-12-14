@@ -276,8 +276,14 @@ export class Jobs {
       r.outcome = structuredClone(result.outcome);
     }
     this.controllers.delete(r);
-    await this.write(r);
-    this.changed(key);
+    try {
+      await this.write(r);
+    } finally {
+      // Told even when its record cannot be stored (statewalker-fsm#216): a store error must not
+      // leave the instance waiting for an outcome it already has. A reload recovers the job by
+      // its policy from what was stored.
+      this.changed(key);
+    }
     return true;
   }
 
@@ -379,8 +385,18 @@ export class Jobs {
       await this.complete(r.key, r.digest, { error: `no executor for job kind "${r.kind}"` });
       return;
     }
-    // Write-ahead: the record says `started` before the effect can happen.
-    await this.write(r);
+    // Write-ahead: the record says `started` before the effect can happen. A job whose record
+    // cannot be stored never starts: it fails with the store's error (statewalker-fsm#216).
+    try {
+      await this.write(r);
+    } catch (error) {
+      startedUp();
+      // Its executor never runs: what it set aside for the job (a spawn's reservation) goes.
+      executor.dropped?.(structuredClone(r));
+      if (signal.aborted || this.abandoned) return;
+      await this.complete(r.key, r.digest, { error: message(error) });
+      return;
+    }
     if (!executor.handsOver) startedUp();
     if (signal.aborted || this.abandoned) {
       executor.dropped?.(structuredClone(r));
