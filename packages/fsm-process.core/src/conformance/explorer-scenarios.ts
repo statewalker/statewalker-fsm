@@ -389,7 +389,12 @@ export const explorerScenarios: Scenario[] = [
       const b = await open(host, explorer, bob);
       const ids = (m: Row) => rows(m, "runs").map((r) => r.run);
       try {
-        const first = await a.until("runs", (m) => m.page?.total === 5, "the first page");
+        // `page` is written before `runs`: wait on both, never on one alone.
+        const first = await a.until(
+          "runs",
+          (m) => m.page?.total === 5 && rows(m, "runs").length === 2,
+          "the first page",
+        );
         check(
           json(ids(first)) === json(["p5", "p4"]) && typeof first.page.next === "string",
           `the newest page: ${json(first)}`,
@@ -402,7 +407,11 @@ export const explorerScenarios: Scenario[] = [
         check(all.page.total === 5 && all.page.next === undefined, `the end: ${json(all.page)}`);
         // A new run comes in at the top; the rows already added stay.
         await start("p6");
-        const grown = await a.until("runs", (m) => m.page?.total === 6, "the new run");
+        const grown = await a.until(
+          "runs",
+          (m) => m.page?.total === 6 && rows(m, "runs")[0]?.run === "p6",
+          "the new run",
+        );
         check(
           json(ids(grown)) === json(["p6", "p5", "p4", "p3", "p2", "p1"]),
           `the new run on top, the rest kept: ${json(ids(grown))}`,
