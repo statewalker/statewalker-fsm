@@ -1,8 +1,10 @@
-// The CI test time budget (statewalker/statewalker-root#775): the reporter every package's Vitest
-// config merges fails a run whose test, or whose suite's own setup, goes over the limit.
+// The CI test time budget (statewalker/statewalker-root#775): every package's Vitest config merges
+// it. A test over the limit on its run and on its one retry fails (statewalker/statewalker-fsm#238);
+// the reporter fails a run whose suite's own setup goes over the limit, and annotates the rest.
 import { afterEach, describe, expect, it } from "vitest";
 import type { TestCase, TestModule, TestSuite, Vitest } from "vitest/node";
 import {
+  overBudget,
   TestBudgetReporter,
   testBudget,
   testBudgetLimitMs,
@@ -11,13 +13,14 @@ import {
 
 const module = { relativeModuleId: "test/a.test.ts" } as unknown as TestModule;
 
-function testCase(name: string, duration: number, state = "passed") {
+function testCase(name: string, duration: number, state = "passed", retried?: { first: number }) {
+  const errors = retried ? [overBudget(retried.first, 100) as Error] : [];
   return {
     type: "test",
     module,
     fullName: name,
-    diagnostic: () => ({ duration }),
-    result: () => ({ state }),
+    diagnostic: () => ({ duration, flaky: !!retried, retryCount: retried ? 1 : 0 }),
+    result: () => ({ state, errors }),
   } as unknown as TestCase;
 }
 
@@ -77,10 +80,46 @@ describe("the test time budget", () => {
     expect(run((r) => r.onTestCaseResult(testCase("slowish", 70))).lines).toBe("");
   });
 
-  it("fails a run with a test over the limit, naming it", () => {
-    const out = run((r) => r.onTestCaseResult(testCase("slow one", 150)));
-    expect(out.errors).toContain("test/a.test.ts > slow one [test]: 150 ms");
-    expect(process.exitCode).toBe(1);
+  it("retries a test over the limit once, and only for that: a failed assertion is not noise", () => {
+    const retry = testBudget.test?.retry as { count: number; condition: RegExp };
+    expect(retry.count).toBe(1);
+    expect(retry.condition.test((overBudget(3_001) as Error).message)).toBe(true);
+    expect(retry.condition.test("expected 1 to be 2")).toBe(false);
+    expect(retry.condition.test("Test timed out in 60000ms.")).toBe(false);
+  });
+
+  it("measures each attempt of a test, its hooks included, in a setup file every config merges", () => {
+    const setupFiles = testBudget.test?.setupFiles as string[];
+    expect(setupFiles).toHaveLength(1);
+    expect(setupFiles[0]).toMatch(/vitest\.test-budget\.setup\.ts$/);
+  });
+
+  it("finds an attempt over the limit, and none within it", () => {
+    expect(overBudget(testBudgetLimitMs)).toBeUndefined();
+    expect(overBudget(150, 100)?.message).toContain("150 ms");
+    expect(overBudget(3_456)?.message).toMatch(/3456 ms.*over the CI test time budget/);
+  });
+
+  it("leaves the failing of a test over the limit to its retry, not to its total time", () => {
+    // Over the limit on its run and its retry: the test itself failed; the reporter adds nothing.
+    const failed = run((r) => r.onTestCaseResult(testCase("slow twice", 3_000, "failed")));
+    expect(failed.errors).toBe("");
+    // Over on its run, within on its retry: passed, its total time over the limit.
+    const passed = run((r) =>
+      r.onTestCaseResult(testCase("slow once", 180, "passed", { first: 150 })),
+    );
+    expect(passed.errors).toBe("");
+    expect(process.exitCode).toBe(exitCode);
+  });
+
+  it("annotates a test over the limit on its run and within it on its retry", () => {
+    const out = run(
+      (r) => r.onTestCaseResult(testCase("slow once", 180, "passed", { first: 150 })),
+      true,
+    );
+    expect(out.lines).toContain(
+      "::warning file=test/a.test.ts::slow once [test]: 150 ms, over the 100 ms limit, within it on its retry",
+    );
   });
 
   it("counts a suite's or a file's own beforeAll/afterAll time, not its tests'", () => {
