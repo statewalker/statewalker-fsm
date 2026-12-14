@@ -78,6 +78,22 @@ describe("a trigger snapshot", () => {
     expect(c.reads.get("child:root.1")).toBe(3);
   });
 
+  it("forgets the keys a kind that is not append-only no longer lists", async () => {
+    const vars: Record<string, unknown> = { a: 1, approved: true };
+    const data: TriggerData = {
+      read: (key) => vars[key.slice("var:".length)],
+      list: async () => Object.keys(vars).map((name) => ({ name })),
+      appendOnly: () => undefined,
+    };
+    const snapshot = new TriggerSnapshot();
+    const first = await triggerInput(["var:*"], data, base, snapshot);
+    expect(first.values).toEqual({ "var:a": 1, "var:approved": true });
+    delete vars.approved;
+    const second = await triggerInput(["var:*"], data, base, snapshot);
+    expect(second.values).toEqual({ "var:a": 1 });
+    expect("var:approved" in second.values).toBe(false);
+  });
+
   it("reads afresh a kind its data does not keep append-only", async () => {
     let reads = 0;
     const data: TriggerData = {

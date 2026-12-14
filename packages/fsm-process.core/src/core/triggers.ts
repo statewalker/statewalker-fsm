@@ -78,6 +78,14 @@ export class TriggerSnapshot {
   readonly values: TriggerInput["values"] = {};
   readonly lists: TriggerInput["lists"] = {};
   private readonly dirty = new Set<DataKey>();
+  /** The keys of each kind read afresh last time (not append-only): replaced on each read. */
+  private readonly fresh = new Map<string, DataKey[]>();
+
+  /** Forgets the keys of a kind read afresh, before it is read again: a key gone stays gone. */
+  replace(kind: string, keys: DataKey[]): void {
+    for (const key of this.fresh.get(kind) ?? []) delete this.values[key];
+    this.fresh.set(kind, keys);
+  }
 
   /** Tells the snapshot which keys' data changed: they are read again on the next evaluation. */
   changed(keys: readonly DataKey[]): void {
@@ -127,8 +135,9 @@ export async function triggerInput(
     if (snapshot && (await snapshot.refresh(kind as DataKind, data))) continue;
     const entries = await data.list(dataKey(kind as DataKind));
     lists[folderPattern(dataKey(kind as DataKind))] = entries;
-    for (const e of entries) {
-      const key = dataKey(kind as DataKind, e.name);
+    const keys = entries.map((e) => dataKey(kind as DataKind, e.name));
+    snapshot?.replace(kind, keys);
+    for (const key of keys) {
       const value = data.read(key);
       // Awaited only when it is read from a store: in-memory values cost no turn each.
       values[key] = value instanceof Promise ? await value : value;
