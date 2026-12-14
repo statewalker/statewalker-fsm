@@ -10,6 +10,7 @@ import {
   type RunFiles,
   runFilePath,
   stampTime,
+  utf8Text,
   VISIT_CHECKPOINTS,
   visitCheckpointsPath,
   visitCheckpointsStamp,
@@ -27,7 +28,6 @@ type StoredVisit = { state: string; visit: number; depth: number; from: string }
 type StoredLine = { instance: string; stamp: string; open: StoredVisit[] };
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 const parsed = <T>(line: string | undefined): T | undefined => {
   if (line === undefined) return undefined;
@@ -61,9 +61,7 @@ export async function writeVisitCheckpoints(
 }
 
 async function readText(files: RunFiles, path: string) {
-  let text = "";
-  for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
-  return text + decoder.decode();
+  return utf8Text(files.read(path));
 }
 
 /** Every instance's visit checkpoints, in stamp order; empty when the run has none. */

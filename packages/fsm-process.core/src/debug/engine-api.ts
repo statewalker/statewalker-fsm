@@ -41,6 +41,7 @@ import {
   runFilePath,
   runFolder,
   type StateDataItem,
+  utf8Text,
 } from "../core/index.ts";
 import {
   type AlternativeOf,
@@ -448,8 +449,6 @@ function bindActor(api: EngineApi, actor: Actor): ActorApi {
   return bound as ActorApi;
 }
 
-const decoder = new TextDecoder();
-
 /** Instances whose open visits a timeline reads at once. */
 const OPEN_VISITS_AT_ONCE = 32;
 
@@ -494,9 +493,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
 
   const readText = async (path: string): Promise<string | undefined> => {
     if (!(await files.exists(path))) return undefined;
-    let text = "";
-    for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
-    return text + decoder.decode();
+    return utf8Text(files.read(path));
   };
 
   /**

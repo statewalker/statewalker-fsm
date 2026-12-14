@@ -21,6 +21,7 @@
 // owners): core places instance files, history writes everything else.
 
 import { isChildIdWidth } from "../definitions/index.ts";
+import { utf8Decode, utf8Text } from "./extents.ts";
 import { Sha256 } from "./sha256.ts";
 
 /**
@@ -126,12 +127,11 @@ export async function instanceOfFolder(
   try {
     const got = read(`${INSTANCES}/${name}/${INSTANCE_ID}`);
     if (Symbol.asyncIterator in got) {
-      const decoder = new TextDecoder();
-      for await (const part of got) text += decoder.decode(part, { stream: true });
+      text = await utf8Text(got);
     } else {
       const bytes = await got;
       if (bytes === undefined) return undefined;
-      text = typeof bytes === "string" ? bytes : new TextDecoder().decode(bytes);
+      text = typeof bytes === "string" ? bytes : utf8Decode(bytes);
     }
   } catch {
     return undefined;

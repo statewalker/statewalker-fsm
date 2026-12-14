@@ -22,7 +22,7 @@ import type {
   ProcessLoader,
   RunStore,
 } from "../core/index.ts";
-import { dataFolder, instancesFolder, sharedFolder } from "../core/index.ts";
+import { dataFolder, instancesFolder, sharedFolder, utf8Text } from "../core/index.ts";
 import { type History, writeCheckpoint } from "../history/index.ts";
 import { ConformanceError, json } from "./util.ts";
 
@@ -277,10 +277,7 @@ async function checkpointNow(runStore: RunStore, engine: Engine, history: Histor
 }
 
 async function text(content: AsyncIterable<Uint8Array>): Promise<string> {
-  const decoder = new TextDecoder();
-  let out = "";
-  for await (const chunk of content) out += decoder.decode(chunk, { stream: true });
-  return out + decoder.decode();
+  return utf8Text(content);
 }
 
 /** Where two JSON texts first differ, with some context. */

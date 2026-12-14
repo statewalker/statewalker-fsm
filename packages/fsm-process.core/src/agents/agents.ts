@@ -18,6 +18,7 @@ import {
   sliceWriter,
   type TranscriptEntry,
   transcriptUsage,
+  utf8Text,
 } from "../core/index.ts";
 import type { AgentAdapter, AgentCall, AgentEvent, AgentOptions, AgentTool } from "./port.ts";
 import { buildPrompt, outputSchema } from "./prompt.ts";
@@ -42,7 +43,6 @@ export type AgentsOptions = {
 export const PROGRESS_KEY = "agent-progress";
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 /** A FilesApi view of `folder` in `store`: its paths are absolute inside the view. */
 export function scopedFiles(store: RunFiles, folder: string): RunFiles {
@@ -71,9 +71,7 @@ export function scopedFiles(store: RunFiles, folder: string): RunFiles {
 }
 
 async function readText(files: RunFiles, path: string): Promise<string> {
-  let text = "";
-  for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
-  return text + decoder.decode();
+  return utf8Text(files.read(path));
 }
 
 const relative = (path: string) =>

@@ -3,7 +3,7 @@
 // content is stored once as the run's object (the run repository's LFS object of that oid), which
 // the commit reuses. Whether a write refers, and what an entry's content is, are decided and read
 // only here.
-import { utf8Length } from "../core/index.ts";
+import { utf8Decode, utf8Length } from "../core/index.ts";
 import type { HistoryEntry, WriteEntry } from "./entries.ts";
 
 /** A file's content by reference: the SHA-256 of its bytes (lowercase hex) and their number. */
@@ -54,8 +54,6 @@ export const loggedContent = (entry: WriteEntry): LoggedContent =>
 /** Whether a write entry removed its file. */
 export const isRemoval = (entry: WriteEntry) => loggedContent(entry) === null;
 
-const decoder = new TextDecoder();
-
 /**
  * The bytes of what was logged for a file: `undefined` for a removal, the text encoded, or the
  * object's bytes, read through `open` (whole: a caller that reads a range uses `openLogged`).
@@ -83,7 +81,7 @@ export async function loggedText(
   open: (ref: ContentRef) => Promise<AsyncIterable<Uint8Array> | undefined>,
 ): Promise<string | null> {
   if (logged === null || !isRef(logged)) return logged;
-  return decoder.decode(await loggedBytes(logged, open));
+  return utf8Decode(await loggedBytes(logged, open));
 }
 
 /** A reference, when `logged` is one. */

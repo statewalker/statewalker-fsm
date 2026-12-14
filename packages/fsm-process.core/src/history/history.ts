@@ -52,6 +52,7 @@ import {
   type StateDataRecord,
   sharedPath,
   snapshotPath,
+  utf8Decode,
   utf8Extents,
 } from "../core/index.ts";
 import { type AlternativeOptions, restartFrom } from "./alternatives.ts";
@@ -314,7 +315,6 @@ export type History = {
 };
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 const DEFAULT_LOG_TIMEOUT = 60_000;
 /** Entries logged between two run commits at most, as well as the time (#245). */
 const DEFAULT_COMMIT_ENTRIES = 10_000;
@@ -1136,7 +1136,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     };
     const textOf = async (path: string) => {
       const bytes = await bytesOf(path);
-      return bytes ? decoder.decode(bytes) : undefined;
+      return bytes ? utf8Decode(bytes) : undefined;
     };
     return {
       run: record,
@@ -1339,7 +1339,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           return (await loggedText(overlay.get(key) ?? null, objectContent(repo))) ?? undefined;
         }
         const bytes = await repo.read(from, dataPath(instance, path));
-        return bytes ? decoder.decode(bytes) : undefined;
+        return bytes ? utf8Decode(bytes) : undefined;
       },
       shared,
       async readShared(path) {
@@ -1348,7 +1348,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           return (await loggedText(logged, objectContent(repo))) ?? undefined;
         }
         const bytes = await repo.read(from, sharedPath(path));
-        return bytes ? decoder.decode(bytes) : undefined;
+        return bytes ? utf8Decode(bytes) : undefined;
       },
       async readFile(path) {
         const logged = loggedAt(path);

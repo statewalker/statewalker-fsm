@@ -12,6 +12,7 @@ import {
   type InstanceSnapshot,
   type RunFiles,
   runFilePath,
+  utf8Text,
 } from "../core/index.ts";
 import { mapAtOnce } from "./at-once.ts";
 
@@ -32,7 +33,6 @@ export type EndedInstance = {
 const FORMAT = "ended-instances/1";
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 /** Writes the summary of the commit at `stamp`; resolves its path in the run folder. */
 export async function writeEndedInstances(
@@ -56,9 +56,7 @@ const formatOf = (line: string | undefined) => {
 };
 
 async function readText(files: RunFiles, path: string) {
-  let text = "";
-  for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
-  return text + decoder.decode();
+  return utf8Text(files.read(path));
 }
 
 /** Every instance the run's summaries name, its newest line; empty when there are none. */
