@@ -40,6 +40,8 @@ let server: Server;
 let url: string;
 let outdir: string;
 let files: Record<string, string>;
+let page: Page;
+const errors: string[] = [];
 
 beforeAll(async () => {
   files = await readLibrary(library);
@@ -47,9 +49,16 @@ beforeAll(async () => {
   await build({ outdir, library });
   ({ server, url } = await serve(outdir));
   browser = await chromium.launch();
+  // One page for every example (CI's per-test budget, about 2 s): the engine starts cold once,
+  // here, and each test starts its run from the library of the same page.
+  page = await (await browser.newContext()).newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(url);
+  await expect(page.getByRole("complementary", { name: "Library" })).toBeVisible();
 });
 
 afterAll(async () => {
+  await page?.context().close();
   await browser?.close();
   server?.close();
   await rm(outdir, { recursive: true, force: true });
@@ -119,11 +128,7 @@ async function start(page: Page, spec: ExampleSpec) {
 describe("the examples in the explorer", () => {
   for (const spec of EXAMPLES) {
     it(`${spec.name} (${spec.kind}) runs to its end, answered in the Requests panel`, async () => {
-      const page = await (await browser.newContext()).newPage();
-      const errors: string[] = [];
-      page.on("pageerror", (e) => errors.push(e.message));
-      try {
-        await page.goto(url);
+      {
         await start(page, spec);
         const run = page.getByRole("main", { name: "Run" });
         await expect(run.getByTestId("run-status")).toHaveText("running");
@@ -158,8 +163,6 @@ describe("the examples in the explorer", () => {
         }
         await expect(status).toHaveText(spec.ends.status);
         baseExpect(errors).toEqual([]);
-      } finally {
-        await page.context().close();
       }
     });
   }
