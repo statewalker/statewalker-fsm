@@ -10,6 +10,8 @@ export default mergeConfig(
   defineConfig({
     test: {
       include: ["test/examples.test.ts"],
+      // The app, built once for the run (test/built-app.ts).
+      globalSetup: ["test/global-setup-examples.ts"],
       testTimeout: 60_000,
       hookTimeout: 120_000,
     },

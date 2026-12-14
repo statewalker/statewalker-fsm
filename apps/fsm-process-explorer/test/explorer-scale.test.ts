@@ -1,14 +1,6 @@
-// The explorer at scale, CI size (statewalker-root#774): `CI_APP_SCALE`'s runs, built by the scale
-// harness, on each runtime; checks every run is listed and that each measure is taken. The full
-// sizes run only explicitly: `pnpm test:scale` (test/scale/explorer.scale.ts).
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { CI_APP_SCALE } from "@statewalker/fsm-process.core";
 import { type Browser, type BrowserContext, chromium } from "playwright";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-// @ts-expect-error: a plain ES module without declarations
-import { build } from "../build.mjs";
+import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vitest";
 import { RUNTIMES, type Runtime } from "./runtimes.ts";
 import { explorerAtScale } from "./scale/explorer-scenario.ts";
 import { type Seed, seedShape } from "./scale/seed.ts";
@@ -28,15 +20,13 @@ function seedOnce() {
 }
 
 beforeAll(async () => {
-  built = await mkdtemp(join(tmpdir(), "fsm-explorer-scale-"));
-  await build({ outdir: built });
+  built = inject("builtApp");
   browser = await chromium.launch();
 });
 
 afterAll(async () => {
   await browser?.close();
   if (seeded) await removeSeededApp((await seeded).app);
-  await rm(built, { recursive: true, force: true });
 });
 
 let context: BrowserContext | undefined;

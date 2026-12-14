@@ -1,0 +1,31 @@
+// The app, built once per test run by the Vitest config's globalSetup (global-setup.ts, or
+// global-setup-examples.ts with fsm-process.core's example processes), not once per test file: the
+// files read its folder with `inject("builtApp")`. The build runs in a Node process of its own:
+// build.mjs needs plain Node (Vitest's module runner has no import.meta.resolve).
+import { execFile } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import type { TestProject } from "vitest/node";
+
+declare module "vitest" {
+  export interface ProvidedContext {
+    /** The folder of the built app. */
+    builtApp: string;
+  }
+}
+
+const buildModule = new URL("../build.mjs", import.meta.url).href;
+
+/** A globalSetup building the app with `library` (its own processes when absent). */
+export function buildAppOnce(library?: string) {
+  return async (project: TestProject) => {
+    const outdir = await mkdtemp(join(tmpdir(), "fsm-process-debugger-"));
+    const options = JSON.stringify({ outdir, ...(library ? { library } : {}) });
+    const script = `const { build } = await import(${JSON.stringify(buildModule)}); await build(${options});`;
+    await promisify(execFile)(process.execPath, ["--input-type=module", "-e", script]);
+    project.provide("builtApp", outdir);
+    return () => rm(outdir, { recursive: true, force: true });
+  };
+}

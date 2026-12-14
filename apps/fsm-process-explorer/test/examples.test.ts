@@ -1,20 +1,9 @@
-// The example processes of fsm-process.core (statewalker-root#769) in the explorer, on each runtime
-// of test/runtimes.ts (statewalker-root#768): built with that library, each example is started
-// from the library and answered request by request in the run's Requests panel, as a person
-// would, from its scripted answers, until the run ends. Its agent states play their scripted
-// stand-ins in the engine, wherever it runs.
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { ProcessBundle } from "@statewalker/fsm-process.core";
 import { type Browser, expect as baseExpect, chromium, type Page } from "playwright/test";
-import { afterAll, beforeAll, describe, it } from "vitest";
-// @ts-expect-error: a plain ES module without declarations
-import { build } from "../build.mjs";
+import { afterAll, beforeAll, describe, inject, it } from "vitest";
 import {
   answerAll,
   EXAMPLES,
-  EXAMPLES_LIBRARY,
   type ExampleSpec,
   exampleBundles,
   parameterTitle,
@@ -31,14 +20,12 @@ const errors: string[] = [];
 
 beforeAll(async () => {
   bundles = await exampleBundles();
-  outdir = await mkdtemp(join(tmpdir(), "fsm-explorer-examples-"));
-  await build({ outdir, library: EXAMPLES_LIBRARY });
+  outdir = inject("builtApp");
   browser = await chromium.launch();
 });
 
 afterAll(async () => {
   await browser?.close();
-  await rm(outdir, { recursive: true, force: true });
 });
 
 /** Starts `spec` from the library, with its parameters filled in the Start form. */

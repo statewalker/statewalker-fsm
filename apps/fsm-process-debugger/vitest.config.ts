@@ -9,6 +9,8 @@ export default mergeConfig(
   defineConfig({
     test: {
       include: ["test/**/*.test.ts"],
+      // The app, built once for the run (test/built-app.ts).
+      globalSetup: ["test/global-setup.ts"],
       // The examples run explicitly: pnpm test:examples (vitest.examples.config.ts).
       exclude: ["test/examples.test.ts", "**/node_modules/**"],
       testTimeout: 60_000,
