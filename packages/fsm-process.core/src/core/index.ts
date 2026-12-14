@@ -201,6 +201,7 @@ export {
   localTriggers,
   sharedKey,
   type TriggerData,
+  TriggerSnapshot,
   triggerInput,
   varKey,
 } from "./triggers.ts";

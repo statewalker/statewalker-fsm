@@ -5,9 +5,12 @@ import {
   chunkFile,
   chunkName,
   chunkStamp,
+  encodeInstanceId,
+  instanceIdPath,
   LOG_CHUNK_LIMITS,
   logFolder,
   type RunStore,
+  runFilePath,
 } from "../core/index.ts";
 import type { HistoryEntry } from "./entries.ts";
 
@@ -128,6 +131,9 @@ export class HistoryLog {
     // Appends run one at a time: a store without `append` rewrites the whole chunk, and two
     // writes at once could land out of order and drop an entry.
     let queue: Promise<unknown> = Promise.resolve();
+    // A hashed instance folder names its instance before its first entry (core/layout.ts).
+    const idPath = instanceIdPath(instance);
+    let named = idPath === undefined;
     const append = (entry: HistoryEntry): Promise<void> => {
       const next = queue.then(() => write(entry));
       queue = next.catch(() => {});
@@ -138,6 +144,13 @@ export class HistoryLog {
       const size = encoder.encode(line).length;
       if (chunk && (chunk.entries >= this.chunkEntries || chunk.bytes + size > this.chunkBytes)) {
         chunk = undefined;
+      }
+      if (!named && idPath) {
+        const full = runFilePath(run, idPath);
+        if (!(await this.store.files.exists(full))) {
+          await this.store.files.write(full, [encodeInstanceId(instance)]);
+        }
+        named = true;
       }
       chunk ??= {
         path: chunkFile(run, instance, chunkName(entry.stamp)),
@@ -208,6 +221,31 @@ export class HistoryLog {
       }
       if (!options.follow || ended) return;
       await this.notifier.wait(key, version, options.signal);
+    }
+  }
+
+  /**
+   * The entries of one instance before `before` (all when absent), newest first: its chunks from
+   * the last one back, each read only once the reader reaches it.
+   */
+  async *entriesBefore(
+    run: string,
+    instance: string,
+    before?: string,
+  ): AsyncGenerator<HistoryEntry> {
+    const names = await chunkNames(this.store, logFolder(run, instance));
+    for (let i = names.length - 1; i >= 0; i--) {
+      // A chunk starting at or after `before` holds nothing before it.
+      if (before !== undefined && (chunkStamp(names[i]) as string) >= before) continue;
+      const text = await readText(this.store, chunkFile(run, instance, names[i]));
+      const complete = text.slice(0, text.lastIndexOf("\n") + 1);
+      const lines = complete.split("\n");
+      for (let l = lines.length - 1; l >= 0; l--) {
+        if (!lines[l]) continue;
+        const entry = parseLine(lines[l]);
+        if (before !== undefined && entry.stamp >= before) continue;
+        yield entry;
+      }
     }
   }
 }

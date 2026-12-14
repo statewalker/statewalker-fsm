@@ -6,7 +6,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { APP_SCALE, type ScaleShape, subProcessesOf } from "@statewalker/fsm-process.core";
-import { RUNTIMES, type RuntimeName } from "@statewalker/fsm-process-explorer/test/runtimes.ts";
+import {
+  RUNTIMES,
+  type RuntimeName,
+  scaleRuntimeOf,
+} from "@statewalker/fsm-process-explorer/test/runtimes.ts";
 import {
   type AppMeasure,
   reportRow,
@@ -68,7 +72,7 @@ async function measured(
 }
 
 describe.each(RUNTIMES)("the debugger at full scale, its engine on %s", (name) => {
-  const sizes = APP_SCALE[name];
+  const sizes = APP_SCALE[scaleRuntimeOf(name)];
 
   it("shows a run's tree and flame chart, and expands its children", async () => {
     const tree = sizes.tree as { width: number; depth: number };

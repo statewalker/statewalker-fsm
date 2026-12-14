@@ -4,6 +4,7 @@ import { checkSchema, continuationId, continuesOn, type DataKey } from "../defin
 import type { AgentBinding, AgentStates } from "./agent-states.ts";
 import { EventBus } from "./bus.ts";
 import type { AnswerWrite, ChildEnd, SharedData, StateDataRecord } from "./context.ts";
+import { Earliest } from "./earliest.ts";
 import type { EngineEvents } from "./events.ts";
 import type { DataAddress, DataOutcome, FormDraft, StateDataItem } from "./forms.ts";
 import { Gate, type GateInterceptor, type HeldProposal } from "./gate.ts";
@@ -446,10 +447,21 @@ type Member = {
 type Parked = { snapshot: InstanceSnapshot; records: StateDataRecord[] };
 
 /** A due timer of a run, and what firing it does. */
-type DueTimer = { instance: string; timer: Timer; fire(firedAt: number): void };
+type DueTimer = {
+  instance: string;
+  timer: Timer;
+  fire(firedAt: number): void;
+  /** Marks its instance's timers changed (it is firing). */
+  changed(): void;
+};
 
 /** What the engine's alarm asks of a live run: its earliest timer and its due ones. */
-type RunTimers = { next(): number | undefined; due(now: number): DueTimer[] };
+type RunTimers = {
+  next(): number | undefined;
+  due(now: number): DueTimer[];
+  /** A member's timers may have changed (every member's, without one): recomputed on `next`. */
+  changed(member?: Member): void;
+};
 
 /** The children of one spawning visit. */
 type Group = {
@@ -525,16 +537,25 @@ export function createEngine(options: EngineOptions): Engine {
     return ok;
   }
 
-  // The one alarm: armed for the earliest timer of every live run, through the clock port.
+  // The one alarm: armed for the earliest timer of every live run, through the clock port. Each
+  // run keeps its members' next times, and the engine its runs' (core/earliest.ts): a change
+  // recomputes the timers of the instance it is about only (statewalker-fsm#224).
   const timerRuns = new Set<RunTimers>();
+  const runAlarms = new Earliest<RunTimers>();
   let armed: number | undefined;
   let firePending = false;
-  const reschedule = () => {
-    let next: number | undefined;
-    for (const run of timerRuns) {
-      const at = run.next();
-      if (at !== undefined && (next === undefined || at < next)) next = at;
-    }
+  /** Marks a member's timers (or a run's, without one) changed, without arming the alarm. */
+  const timersChanged = (run: RunTimers, member?: Member) => {
+    // A run let go of (ended, released) has no timers: a late change of one of its instances (a
+    // handler still running) must not bring it back into the alarm.
+    if (!timerRuns.has(run)) return;
+    run.changed(member);
+    runAlarms.changed(run);
+  };
+  /** Arms the alarm for the earliest timer, after marking what changed (nothing: as it is). */
+  const reschedule = (run?: RunTimers, member?: Member) => {
+    if (run) timersChanged(run, member);
+    const next = runAlarms.at((r) => r.next());
     if (next === armed) return;
     armed = next;
     clock.setAlarm(next);
@@ -551,6 +572,7 @@ export function createEngine(options: EngineOptions): Engine {
         (a.timer.id < b.timer.id ? -1 : a.timer.id > b.timer.id ? 1 : 0),
     );
     for (const d of due) d.fire(now);
+    for (const d of due) d.changed();
     reschedule();
   };
   clock.onAlarm(() => {
@@ -619,6 +641,13 @@ export function createEngine(options: EngineOptions): Engine {
     const members = new Map<string, Member>();
     const groups = new Map<string, Group>();
     const childCounts = new Map<string, number>();
+    /** The children of each instance, in spawn order: what `child:*` lists. */
+    const childIds = new Map<string, string[]>();
+    /** Each child's `child:` value, and what it was built from. */
+    const childMemos = new WeakMap<
+      Member,
+      { status: Member["status"]; end?: InstanceEnd; frozen?: InstanceSnapshot; value: object }
+    >();
     const groupKey = (instance: string, ref: VisitRef) => `${instance}|${ref.state}|${ref.visit}`;
     const limit = (name: keyof EngineLimits, process: LoadedProcess) =>
       Math.min(limits[name], process.bundle.manifest.limits?.[name] ?? Number.POSITIVE_INFINITY);
@@ -727,6 +756,11 @@ export function createEngine(options: EngineOptions): Engine {
       });
       member.instance = newInstance(member, variables, item);
       members.set(id, member);
+      if (parent) {
+        const siblings = childIds.get(parent.instance);
+        if (siblings) siblings.push(id);
+        else childIds.set(parent.instance, [id]);
+      }
       return member;
     };
 
@@ -784,7 +818,7 @@ export function createEngine(options: EngineOptions): Engine {
             key: record.key,
           });
         },
-        onTimers: () => reschedule(),
+        onTimers: () => reschedule(timers, member),
         onEvaluated: (ref) => {
           sweep();
           void bus
@@ -792,8 +826,7 @@ export function createEngine(options: EngineOptions): Engine {
             .catch(() => {});
         },
         child: (instance) => childData(id, instance),
-        children: () =>
-          [...members.values()].filter((m) => m.parent?.instance === id).map((m) => m.id),
+        children: () => childIds.get(id) ?? [],
         listShared: async (folder) => {
           // The same check as every shared read and write: inside the run's shared folder.
           const relative = folder.replace(/^\/+|\/+$/g, "");
@@ -832,15 +865,27 @@ export function createEngine(options: EngineOptions): Engine {
       });
     };
 
-    /** A child as `child:<instance>` reads it in its parent: running, or how it ended. */
+    /**
+     * A child as `child:<instance>` reads it in its parent: running, or how it ended. Frozen, and
+     * built once per change of the child (what it is built from), so a join over `child:*` reads
+     * only the children that changed (statewalker-fsm#217).
+     */
     const childData = (parent: string, instance: string) => {
       const m = members.get(instance);
       if (!m || m.parent?.instance !== parent) return undefined;
+      const memo = childMemos.get(m);
+      if (memo && memo.status === m.status && memo.end === m.end && memo.frozen === m.frozen) {
+        return memo.value;
+      }
       const process = m.process.bundle.manifest.name;
       const end = m.end ?? (m.frozen && { status: m.frozen.status, event: m.frozen.machine.event });
-      return end && m.status === "ended"
-        ? { instance, process, status: end.status, ...(end.event ? { event: end.event } : {}) }
-        : { instance, process, status: m.status };
+      const value = Object.freeze(
+        end && m.status === "ended"
+          ? { instance, process, status: end.status, ...(end.event ? { event: end.event } : {}) }
+          : { instance, process, status: m.status },
+      );
+      childMemos.set(m, { status: m.status, end: m.end, frozen: m.frozen, value });
+      return value;
     };
     /** A child's data changed: its parent's triggers watching it are evaluated. */
     const childChanged = (m: Member) => {
@@ -872,6 +917,7 @@ export function createEngine(options: EngineOptions): Engine {
     const enterNow = (member: Member) =>
       gate.run(async () => {
         member.status = "running";
+        timersChanged(timers, member);
         childChanged(member);
         await member.instance.start((visits) =>
           bus.emit("step", {
@@ -1193,6 +1239,7 @@ export function createEngine(options: EngineOptions): Engine {
         await m.instance.resume(state);
       })().finally(() => {
         delete m.waking;
+        reschedule(timers, m);
       });
       return m.waking;
     };
@@ -1240,6 +1287,7 @@ export function createEngine(options: EngineOptions): Engine {
         records: structuredClone(m.instance.data.list()),
       };
       m.instance = undefined as unknown as Instance;
+      timersChanged(timers, m);
       return true;
     };
     /** Parks every member that may leave the hot set, once the run rests between commits. */
@@ -1272,6 +1320,7 @@ export function createEngine(options: EngineOptions): Engine {
           // An ended child keeps only its snapshot, as plain data: read on request.
           m.parked = { snapshot: snapshotOf(m), records: [] };
           m.instance = undefined as unknown as Instance;
+          timersChanged(timers, m);
         }
       }
     };
@@ -1467,15 +1516,15 @@ export function createEngine(options: EngineOptions): Engine {
       run: (address, ...rest) => pinned(address.instance, () => runDataOf.run(address, ...rest)),
     });
 
+    /** Each member's next fire time (none while it is not running in the hot set). */
+    const memberAlarms = new Earliest<Member>();
+    const timeOf = (m: Member) =>
+      m.status === "running" && !m.parked && !m.waking ? m.instance.nextFireAt() : undefined;
     const timers: RunTimers = {
-      next() {
-        let next: number | undefined;
-        for (const m of members.values()) {
-          if (m.status !== "running" || m.parked || m.waking) continue;
-          const at = m.instance.nextFireAt();
-          if (at !== undefined && (next === undefined || at < next)) next = at;
-        }
-        return next;
+      next: () => memberAlarms.at(timeOf),
+      changed(member) {
+        if (member) memberAlarms.changed(member);
+        else for (const m of members.values()) memberAlarms.changed(m);
       },
       due: (now) =>
         [...members.values()].flatMap((m) =>
@@ -1484,6 +1533,7 @@ export function createEngine(options: EngineOptions): Engine {
                 instance: m.id,
                 timer,
                 fire: (firedAt: number) => m.instance.fire(timer, firedAt),
+                changed: () => timersChanged(timers, m),
               }))
             : [],
         ),
@@ -1499,6 +1549,7 @@ export function createEngine(options: EngineOptions): Engine {
       uploaders.delete(run);
       releasers.delete(run);
       timerRuns.delete(timers);
+      runAlarms.delete(timers);
       reschedule();
     };
     releasers.set(run, forget);
@@ -1701,7 +1752,7 @@ export function createEngine(options: EngineOptions): Engine {
         void cancelTree(orphan).catch((e) => settle?.reject(e));
       }
       // Timers came back with the snapshots: overdue ones fire now, in fireAt order.
-      reschedule();
+      reschedule(timers);
       // A cancel not finished when the run stopped goes on: unhandled instances stop (from the
       // topmost of each cancelled tree); handled ones go on with their compensation.
       const stopping = (m: Member | undefined) =>

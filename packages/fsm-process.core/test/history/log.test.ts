@@ -211,3 +211,55 @@ describe("appends at once", () => {
     ]);
   });
 });
+
+describe("reading a log backwards (statewalker-fsm#235)", () => {
+  it("gives an instance's entries newest first, across chunks, before a stamp or all", async () => {
+    const { history, stamp } = setup({ chunkEntries: 3 });
+    const all = steps(stamp, 7);
+    await history.writer("r1", "root").consume(
+      (async function* () {
+        yield* all;
+      })(),
+    );
+    expect(await collect(history.entriesBefore("r1", "root"))).toEqual([...all].reverse());
+    expect(await collect(history.entriesBefore("r1", "root", all[4].stamp))).toEqual(
+      all.slice(0, 4).reverse(),
+    );
+    expect(await collect(history.entriesBefore("r1", "root", all[0].stamp))).toEqual([]);
+    expect(await collect(history.entriesBefore("r1", "nobody"))).toEqual([]);
+  });
+
+  it("reads only the chunks it reaches", async () => {
+    const files = new MemFilesApi();
+    const reads: string[] = [];
+    const store = filesRunStore(files);
+    const counted = {
+      ...store,
+      files: new Proxy(files, {
+        get(target, prop, receiver) {
+          if (prop === "read") {
+            return (path: string, options?: unknown) => {
+              reads.push(path);
+              return target.read(path, options as never);
+            };
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      }),
+    };
+    const history = createHistory(counted, { chunkEntries: 3 });
+    const stamp = createStamper(manualClock(Date.UTC(2026, 0, 1)));
+    await history.writer("r1", "root").consume(
+      (async function* () {
+        yield* steps(stamp, 9);
+      })(),
+    );
+    reads.length = 0;
+    const newest: HistoryEntry[] = [];
+    for await (const entry of history.entriesBefore("r1", "root")) {
+      newest.push(entry);
+      if (newest.length === 2) break;
+    }
+    expect(reads).toHaveLength(1);
+  });
+});

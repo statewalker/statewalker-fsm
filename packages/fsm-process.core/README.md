@@ -198,7 +198,7 @@ their own and are not read.
 
 | Format | Owner | Functions |
 |---|---|---|
-| Run repository layout | `core/layout.ts` | `RUNS_ROOT`, `runFolder`, `runFilePath`, `runRelativePath`, `parseRunPath`, `RUN_RECORD`, `snapshotPath`, `instancesFolder`, `logFolder`, `chunkName`, `chunkStamp`, `chunkPath`, `chunkFile`, `dataFile`, `inputsFile`, `instanceFilePath`, `dataPath`, `dataFolder`, `inputsFolder`, `jobsFolder`, `jobFileName`, `jobKeyOfFile`, `jobPath`, `sharedPath`, `sharedFolder`, `RUN_INDEX`, `runIndexPath`, `runIndexFile`, `runOfIndexFile`, `isRunId`, `isInstancePath`, `ROOT_INSTANCE`, `childInstancePath`, `instanceDepth`, `isWithinInstance`, `compareInstances` |
+| Run repository layout | `core/layout.ts` | `RUNS_ROOT`, `runFolder`, `runFilePath`, `runRelativePath`, `parseRunPath`, `RUN_RECORD`, `snapshotPath`, `instancesFolder`, `logFolder`, `chunkName`, `chunkStamp`, `chunkPath`, `chunkFile`, `dataFile`, `inputsFile`, `instanceFilePath`, `dataPath`, `dataFolder`, `inputsFolder`, `jobsFolder`, `jobFileName`, `jobKeyOfFile`, `jobPath`, `sharedPath`, `sharedFolder`, `RUN_INDEX`, `runIndexPath`, `runIndexFile`, `runOfIndexFile`, `isRunId`, `isInstancePath`, `INSTANCE_FOLDER_LIMIT`, `instanceFolderName`, `isHashedFolder`, `instanceIdPath`, `encodeInstanceId`, `instanceOfFolder` (an instance folder's name, hashed past the limit, and its `instance.id`), `ROOT_INSTANCE`, `childInstancePath`, `instanceDepth`, `isWithinInstance`, `compareInstances` |
 | Data keys | `definitions/data-keys.ts`, `definitions/trigger-api.ts` | what a trigger watches and reads (`var:`, `file:/`, `shared:/`, `form:`, `child:`, `state:`, `clock`, folder and kind patterns) and the one matching rule: `parseKey`, `kindOf`, `dataKey`, `folderPattern`, `isDataKey`, `isWatch`, `affects`, `covers`, `listCovered`, `KEY_RULES` |
 | Trigger declarations and the trigger helpers module | `definitions/trigger-api.ts` | `observe`, `subscribe`, `watchFolder`, `isTriggerDecl`, `evaluateTrigger`; `@statewalker/fsm-process.core/triggers` as the bundler serves it: `TRIGGERS_MODULE`, `triggersModuleSource`, `triggerRuntimeSource` |
 | Job records | `core/job-records.ts` | `instances/<instance>/jobs/<key>.json`, versioned and written ahead: `jobStore`, `encodeJobRecord`, `decodeJobRecord`, `newJobRecord`, `jobDigest`, `checkJobKey`, `recoveryOf` |
@@ -574,7 +574,10 @@ after `since`, and follows a live instance until its `end` entry.
 ```
 /runs/<run>/                    a git repository, written only through webrun-vcs
   run.json                      { layout, run, process, hash, pinned, owner, status, startedAt, endedAt?, stamp, shared? }
-  instances/<instance>/         `root` for the root instance, `root.1` for its first child
+  instances/<instance>/         `root` for the root instance, `root.1` for its first child; an
+                                instance path over 254 characters (nested past about 126 levels)
+                                names its folder `~<40 hex of its SHA-256>` instead
+    instance.id                 only in such a hashed folder: the instance path (statewalker-fsm#216)
     log/<first stamp>.jsonl
     snapshot.json               { instance, process, hash, stamp, step, status, machine: { path, event? }, visits, variables, parent?, item?, stateData?, triggers?, cancel?, outputs? }
                                 (working copy: the last checkpoint; committed copy: the last run commit)

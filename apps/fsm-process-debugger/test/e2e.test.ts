@@ -6,7 +6,8 @@ import {
   type Runtime,
   startRuntime,
 } from "@statewalker/fsm-process-explorer/test/runtimes.ts";
-import { type Browser, expect as baseExpect, chromium, type Page } from "playwright/test";
+import { connectBrowser } from "@statewalker/fsm-process-explorer/test/shared-browser.ts";
+import { type Browser, expect as baseExpect, type Page } from "playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, inject, it } from "vitest";
 
 // The first run of a context starts the engine cold (OPFS, the library's publish): room for it.
@@ -19,7 +20,7 @@ let runtime: Runtime;
 
 beforeAll(async () => {
   outdir = inject("builtApp");
-  browser = await chromium.launch();
+  browser = await connectBrowser(inject("browserEndpoint"));
 });
 
 afterAll(async () => {

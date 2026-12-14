@@ -100,6 +100,11 @@ export class VisitForms {
     return this.records.records();
   }
 
+  /** The live records, uncopied: to read only (Forms.live). */
+  live(): Iterable<Readonly<StateDataRecord>> {
+    return this.records.live();
+  }
+
   restore(records: unknown) {
     this.records.restore(records);
   }

@@ -25,6 +25,7 @@ import {
   fileReference,
   INSTANCES,
   type InstanceSnapshot,
+  instanceOfFolder,
   instancesFolder,
   jobPath,
   keptCleanups,
@@ -75,7 +76,13 @@ import type {
 import { HistoryLog, type LogOptions, type LogWriter, type ReadOptions } from "./log.ts";
 import { applyMigration } from "./migration.ts";
 import { clearOutputs, dropEndedOutputs, foldOutputs, outputsEntry } from "./outputs.ts";
-import { type HistoryPage, type PageQuery, readPage } from "./pages.ts";
+import {
+  type HistoryPage,
+  type LastPageQuery,
+  type PageQuery,
+  readLastPage,
+  readPage,
+} from "./pages.ts";
 import {
   checkLayout,
   LAYOUT_VERSION,
@@ -103,8 +110,11 @@ import {
   resolveSnapshot,
   writeIndexEntry,
 } from "./run-files.ts";
+import { type RunIndexCacheOptions, runIndexCache } from "./run-index-cache.ts";
 
 export type HistoryOptions = LogOptions & {
+  /** How the run index is kept in memory (run-index-cache.ts). */
+  runIndex?: RunIndexCacheOptions;
   /** The git layer of run repositories; without it, runs are logged but never committed. */
   vcs?: RunVcs;
   /**
@@ -175,6 +185,13 @@ export type History = {
    * merged by stamp, up to `limit`. Reads only as far as the page needs.
    */
   page(run: string, query?: PageQuery): Promise<HistoryPage>;
+  /**
+   * The last page of the run's history: the last `limit` entries of its instances (or those
+   * asked), merged by stamp, oldest first. Reads backwards only as far as the page needs.
+   */
+  lastPage(run: string, query?: LastPageQuery & { instances?: string[] }): Promise<HistoryPage>;
+  /** One instance's entries before `before` (all when absent), newest first. */
+  entriesBefore(run: string, instance: string, before?: string): AsyncIterable<HistoryEntry>;
   /**
    * Archives a finished run off the run store into the archive store, as one bundle; its run
    * index entry stays, marked `archived`. Refused for a run that has not ended, or that has an
@@ -321,7 +338,10 @@ const RUN_EVENTS = [
   "log",
 ] as const;
 
-export function createHistory(runStore: RunStore, options: HistoryOptions = {}): History {
+export function createHistory(store: RunStore, options: HistoryOptions = {}): History {
+  // Every write of this history goes through the index cache's files: it sees its own index writes.
+  const index = runIndexCache(store.files, options.runIndex);
+  const runStore: RunStore = { ...store, files: index.files };
   const log = new HistoryLog(runStore, options);
   const logTimeout = options.logTimeout ?? DEFAULT_LOG_TIMEOUT;
   const recordings = new Map<string, Recording>();
@@ -754,12 +774,18 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
 
   /** The instances of a run: those committed at `commit`, and those only logged since. */
   async function instancesAt(run: string, repo: RunRepositoryReader, commit: string) {
-    const committed = new Set(await repo.list(commit, INSTANCES));
+    const committed = new Set<string>();
+    for (const name of await repo.list(commit, INSTANCES)) {
+      const id = await instanceOfFolder(name, (p) => repo.read(commit, p));
+      if (id) committed.add(id);
+    }
     const all = new Set(committed);
     const folder = instancesFolder(run);
     if (await runStore.files.exists(folder)) {
       for await (const f of runStore.files.list(folder)) {
-        if (f.kind === "directory") all.add(f.name);
+        if (f.kind !== "directory") continue;
+        const id = await instanceOfFolder(f.name, (p) => runStore.files.read(runFilePath(run, p)));
+        if (id) all.add(id);
       }
     }
     return { committed, all: [...all].sort() };
@@ -873,7 +899,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     /** Writes logged after the checkpoint come first; the run folder has the rest. */
     const bytesOf = async (path: string) => {
       const parsed = parseRunPath(path);
-      const key = parsed?.kind === "data" ? `${parsed.instance}/${parsed.path}` : undefined;
+      const key = parsed?.kind === "data" ? path : undefined;
       const sharedKey = parsed?.kind === "shared" ? parsed.path : undefined;
       const logged =
         key !== undefined && overlay.has(key)
@@ -980,7 +1006,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     /** Writes logged after the commit (text inline) come before what is committed. */
     const loggedAt = (path: string): string | null | undefined => {
       const parsed = parseRunPath(path);
-      const key = parsed?.kind === "data" ? `${parsed.instance}/${parsed.path}` : undefined;
+      const key = parsed?.kind === "data" ? path : undefined;
       const shared = parsed?.kind === "shared" ? parsed.path : undefined;
       if (key !== undefined && overlay.has(key)) return overlay.get(key);
       if (shared !== undefined && sharedOverlay.has(shared)) return sharedOverlay.get(shared);
@@ -992,7 +1018,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
       commit: from,
       instances,
       async read(instance, path) {
-        const key = `${instance}/${path}`;
+        const key = dataPath(instance, path);
         if (overlay.has(key)) return overlay.get(key) ?? undefined;
         const bytes = await repo.read(from, dataPath(instance, path));
         return bytes ? decoder.decode(bytes) : undefined;
@@ -1093,7 +1119,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     switch (entry.type) {
       case "write":
         // Shared files are folded across instances, in the run's order (see restore).
-        if (!entry.shared) files.set(`${entry.instance}/${entry.path}`, entry.content);
+        if (!entry.shared) files.set(dataPath(entry.instance, entry.path), entry.content);
         applyVariableChanges(snapshot.variables, entry.variables);
         break;
       case "edit":
@@ -1364,9 +1390,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
 
   async function runs(query: RunQuery = {}): Promise<RunIndexEntry[]> {
     const found: RunIndexEntry[] = [];
-    for (const id of await listIndexedRuns(runStore.files)) {
-      const entry = await readIndexEntry(runStore.files, id);
-      if (!entry) continue;
+    for (const entry of await index.entries()) {
       if (query.status && entry.status !== query.status) continue;
       if (query.pinned && !entry.pinned.includes(query.pinned)) continue;
       const owner = query.owner;
@@ -1381,7 +1405,11 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     const folder = instancesFolder(run);
     const out: string[] = [];
     if (!(await runStore.files.exists(folder))) return out;
-    for await (const f of runStore.files.list(folder)) if (f.kind === "directory") out.push(f.name);
+    for await (const f of runStore.files.list(folder)) {
+      if (f.kind !== "directory") continue;
+      const id = await instanceOfFolder(f.name, (p) => runStore.files.read(runFilePath(run, p)));
+      if (id) out.push(id);
+    }
     return out.sort(compareInstances);
   }
 
@@ -1412,6 +1440,31 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
         }
       },
       query,
+    );
+  }
+
+  async function lastPage(
+    run: string,
+    query: LastPageQuery & { instances?: string[] } = {},
+  ): Promise<HistoryPage> {
+    let ended = endedAt.get(run);
+    if (!ended) {
+      ended = new Map();
+      endedAt.set(run, ended);
+    }
+    const known = ended;
+    const instances = query.instances ?? (await instanceFolders(run));
+    return readLastPage(
+      instances,
+      async function* (instance) {
+        let first = true;
+        for await (const entry of log.entriesBefore(run, instance)) {
+          if (first && entry.type === "end") known.set(instance, entry.stamp);
+          first = false;
+          yield entry;
+        }
+      },
+      { ...(query.limit !== undefined ? { limit: query.limit } : {}), last: known },
     );
   }
 
@@ -1459,11 +1512,16 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     archive: (run) => archiveRun(archiveContext(), run),
     reload: (run, reloadOptions) => reloadRun(archiveContext(), run, reloadOptions),
     page,
+    lastPage,
+    entriesBefore: (run, instance, before) => log.entriesBefore(run, instance, before),
     record: (run) => readRunRecord(runStore.files, run),
     alternative(alternative) {
       if (!attached) throw new Error("this history is not plugged into an engine");
       if (!options.vcs) throw new Error("this history has no vcs: runs are not committed");
-      return restartFrom(history, attached, options.vcs, alternative);
+      // Written on the engine's own store: the run index cache is told of the new entry.
+      return restartFrom(history, attached, options.vcs, alternative).finally(() =>
+        index.changed(alternative.alt),
+      );
     },
     migrate(plan, migrateOptions) {
       if (!attached) throw new Error("this history is not plugged into an engine");
