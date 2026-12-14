@@ -51,6 +51,7 @@ import {
   readIndexEntry,
 } from "../history/index.ts";
 import type { Breakpoint, BreakpointState } from "./breakpoints.ts";
+import { createEndedRuns, restoredRuns } from "./ended-runs.ts";
 import type { RunControlState, SharedRunControl, StepRequest } from "./run-control.ts";
 import { resumeWithRunControl, runControlsOf } from "./run-controls.ts";
 import {
@@ -683,6 +684,28 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     return history.page(run, { ...scope, ...limit, ...(since !== undefined ? { since } : {}) });
   }
 
+  /** The timeline of a session's window, in its focus, its tracks grouped past `maxTracks`. */
+  async function sessionTimeline(
+    actor: Actor,
+    session: { run: string; focus?: string; window: SessionWindow },
+    options: { maxTracks?: number },
+  ): Promise<GroupedTimeline> {
+    const instances = await focusedInstances(session);
+    const page = await sessionWindow(session, instances);
+    const open = page.entries.length
+      ? await openVisits(
+          session.run,
+          instances ?? (await instancesOf(session.run)),
+          page.entries[0].stamp,
+        )
+      : [];
+    const timeline = windowTimeline(page, open);
+    if (options.maxTracks === undefined) return { ...timeline, groups: [] };
+    return groupTimeline(timeline, await instancesNow(actor, session.run), {
+      maxTracks: options.maxTracks,
+    });
+  }
+
   /** Each instance's visits open before `stamp`, read a few instances at a time. */
   async function openVisits(run: string, instances: string[], stamp: string) {
     const open: TimelineVisit[] = [];
@@ -803,7 +826,18 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
   /** Alternatives being made, by id: a second restart with the same id is refused. */
   const restarting = new Set<string>();
 
-  const sessions = new DebugSessions(sessionReader(engine, history), debug);
+  /** What is computed of ended runs, once (statewalker-fsm#236). */
+  const ended = createEndedRuns(files, { live: (run) => engine.handle(run) !== undefined });
+  const restored = restoredRuns(history, ended);
+  const sessions = new DebugSessions(sessionReader(engine, restored), debug);
+
+  /** A run's instances, live or restored at its end: shared, never changed here. */
+  async function instancesNow(actor: Actor, run: string): Promise<InstanceSnapshot[]> {
+    await onRun(actor, "run.read", run);
+    const handle = engine.handle(run);
+    if (handle) return handle.snapshot();
+    return (await restored(run)).instances;
+  }
   /** The actor's session, once `run.debug` on its run is checked again. */
   async function sessionOf(actor: Actor, id: string) {
     const session = sessions.get(actor, id);
@@ -912,13 +946,10 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       });
     },
     async instances(actor, run) {
-      await onRun(actor, "run.read", run);
-      const handle = engine.handle(run);
-      if (handle) return handle.snapshot();
-      return (await history.restore(run)).instances.map(({ stamp: _, ...instance }) => instance);
+      return structuredClone(await instancesNow(actor, run));
     },
     async runTree(actor, run, options) {
-      return runTree(await api.instances(actor, run), options);
+      return runTree(await instancesNow(actor, run), options);
     },
     async control(actor, run) {
       return stateOf(await controlOf(await onLive(actor, "run.debug", run)));
@@ -1022,24 +1053,23 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     },
     async historyWindow(actor, id) {
       const session = await sessionOf(actor, id);
-      return sessionWindow(session, await focusedInstances(session));
+      const key = JSON.stringify(["window", session.focus ?? null, session.window]);
+      const page = await ended.memo(session.run, key, async () =>
+        sessionWindow(session, await focusedInstances(session)),
+      );
+      return structuredClone(page);
     },
     async timeline(actor, id, options = {}) {
       const session = await sessionOf(actor, id);
-      const instances = await focusedInstances(session);
-      const page = await sessionWindow(session, instances);
-      const open = page.entries.length
-        ? await openVisits(
-            session.run,
-            instances ?? (await instancesOf(session.run)),
-            page.entries[0].stamp,
-          )
-        : [];
-      const timeline = windowTimeline(page, open);
-      if (options.maxTracks === undefined) return { ...timeline, groups: [] };
-      return groupTimeline(timeline, await api.instances(actor, session.run), {
-        maxTracks: options.maxTracks,
-      });
+      const key = JSON.stringify([
+        "timeline",
+        session.focus ?? null,
+        session.window,
+        options.maxTracks ?? null,
+      ]);
+      return structuredClone(
+        await ended.memo(session.run, key, () => sessionTimeline(actor, session, options)),
+      );
     },
     async restartFrom(actor, run, { at, runId, agents = "recorded", jobs, paused }) {
       if (!isStamp(at)) throw new RangeError(`${JSON.stringify(at)} is not a stamp`);
