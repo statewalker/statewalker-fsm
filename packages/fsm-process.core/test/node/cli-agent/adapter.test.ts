@@ -1,4 +1,4 @@
-// The CLI agent adapter, driven by a fake agent program (./fake-agent.mjs, no model): the port
+// The CLI agent adapter, driven by a fake agent program (scripts/fake-agent.mjs, no model): the port
 // suite, the prompt by stdin or by file, the `cmd:` template, the working directory, the tools
 // over MCP, and the child killed on abort.
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -12,7 +12,7 @@ import { agentAdapterSuite } from "../../../src/conformance/index.ts";
 import type { RunFiles } from "../../../src/core/index.ts";
 import { cliAdapter, expandTemplate } from "../../../src/node/cli-agent/adapter.ts";
 
-const FAKE = fileURLToPath(new URL("./fake-agent.mjs", import.meta.url));
+const FAKE = fileURLToPath(new URL("../../../scripts/fake-agent.mjs", import.meta.url));
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 

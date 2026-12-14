@@ -2,6 +2,7 @@
 // port suite test inside the object (each test in its own object, named by the test), with the
 // object's storage as the adapters' storage.
 
+import { exampleOf } from "../../examples/catalog.ts";
 import {
   clockSuite,
   type PortSuite,
@@ -39,6 +40,7 @@ import {
 } from "../../src/durable-object/index.ts";
 import { bench } from "../checkpoint/bench.ts";
 import { type FullFiles, filesContract } from "../durable-object/files-contract.ts";
+import { runExample } from "../examples/run-example.ts";
 
 type Env = {
   HARNESS: DurableObjectNamespaceLike;
@@ -94,9 +96,16 @@ export class PortHarness {
   }
 
   async fetch(request: Request): Promise<Response> {
-    const { suite, test } = (await request.json()) as { suite: string; test: string };
+    const { suite, test, files } = (await request.json()) as {
+      suite: string;
+      test: string;
+      files?: Record<string, string>;
+    };
     try {
       if (suite === "bench") return Response.json({ ok: true, result: await this.bench(test) });
+      if (suite === "example") {
+        return Response.json({ ok: true, result: await this.example(test, files ?? {}) });
+      }
       if (suite === "scenario") await this.scenario(test);
       else if (suite === "replay") await this.scenario(test, { replay: true });
       else await this.run(suite, test);
@@ -104,6 +113,28 @@ export class PortHarness {
     } catch (error) {
       return Response.json({ ok: false, error: errorText(error) });
     }
+  }
+
+  /**
+   * Runs an example process of the library `files` (read by the Node test) to its end with its
+   * scripted answers, on this object's storage, its processes loaded through the Worker Loader.
+   */
+  async example(name: string, files: Record<string, string>) {
+    const store = sqlRunStore(this.state.storage);
+    const outcome = await runExample(
+      {
+        bundler: serviceBundler(this.env),
+        runStore: () => inFolder(store, "/example"),
+        loader: (bundles) =>
+          workerLoaderProcessLoader({
+            loader: this.env.LOADER,
+            source: async (hash) => bundles.get(hash),
+          }),
+      },
+      files,
+      exampleOf(name),
+    );
+    return { end: outcome.end, unused: outcome.unused, variables: outcome.variables };
   }
 
   /** Runs one engine scenario in this object, the scale ones at `CI_SCALE`; with `replay`, in that mode. */

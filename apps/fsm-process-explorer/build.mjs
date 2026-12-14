@@ -1,17 +1,22 @@
-// Builds the explorer into dist/ (or `--outdir`): the sample library's file (src/library-file.ts), the page
+// Builds the explorer into dist/ (or `--outdir`): the library's file (src/library-file.ts: the
+// sample library processes/, or `--library <dir>`, e.g. fsm-process.core's examples), the page
 // and the engine's Worker bundled by esbuild, every workspace package read
 // from its sources (the `source` export condition). `--serve [port]` then serves it on
 // localhost (OPFS and Web Locks need a secure context, which localhost is).
 import { cp, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { createServer } from "node:http";
-import { dirname, extname, join, normalize } from "node:path";
+import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as esbuild from "esbuild";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-/** Builds the app into `outdir`; resolves the directory. */
-export async function build({ outdir = join(here, "dist"), minify = false } = {}) {
+/** Builds the app into `outdir`, with the process library `library`; resolves the directory. */
+export async function build({
+  outdir = join(here, "dist"),
+  minify = false,
+  library = join(here, "processes"),
+} = {}) {
   await rm(outdir, { recursive: true, force: true });
   await mkdir(outdir, { recursive: true });
 
@@ -31,7 +36,7 @@ export async function build({ outdir = join(here, "dist"), minify = false } = {}
     logLevel: "error",
   });
   const { writeLibrary } = await import(`${pathToFileURL(tool).href}?${Date.now()}`);
-  await writeLibrary(join(here, "processes"), outdir);
+  await writeLibrary(library, outdir);
 
   // The page and the engine's Worker.
   await esbuild.build({
@@ -93,8 +98,10 @@ export function serve(dir, port = 0) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   const outIndex = args.indexOf("--outdir");
+  const libraryIndex = args.indexOf("--library");
   const outdir = await build({
     ...(outIndex >= 0 ? { outdir: args[outIndex + 1] } : {}),
+    ...(libraryIndex >= 0 ? { library: resolve(args[libraryIndex + 1]) } : {}),
     minify: args.includes("--minify"),
   });
   console.log(`built ${outdir}`);
