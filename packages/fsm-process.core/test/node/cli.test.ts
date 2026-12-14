@@ -23,9 +23,8 @@ async function workspace() {
   return dir;
 }
 
-/** Runs the CLI in `cwd`; resolves with its exit code and what it printed. */
-async function cli(cwd: string, args: string[], input?: PassThrough) {
-  const out: string[] = [];
+/** Runs the CLI in `cwd`; resolves with its exit code and what it printed (`out` as it prints). */
+async function cli(cwd: string, args: string[], input?: PassThrough, out: string[] = []) {
   const err: string[] = [];
   const code = await runCli(args, {
     cwd,
@@ -34,6 +33,22 @@ async function cli(cwd: string, args: string[], input?: PassThrough) {
     ...(input ? { stdin: input } : {}),
   });
   return { code, out: out.join(""), err: err.join("") };
+}
+
+/**
+ * Types commands into a `run` session: each line once the output printed since the line before
+ * matches `after`, so a test waits for the host, not for a fixed time.
+ */
+function terminal(input: PassThrough, out: string[]) {
+  let seen = 0;
+  return async (after: RegExp, line: string) => {
+    for (let i = 0; i < 2000 && !after.test(out.join("").slice(seen)); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(out.join("").slice(seen)).toMatch(after);
+    seen = out.join("").length;
+    input.write(`${line}\n`);
+  };
 }
 
 // Each test runs whole commands (a build, a host, a run): slow on a busy CI runner.
@@ -108,15 +123,13 @@ describe("fsm-process CLI", { timeout: 20_000 }, () => {
   it("run: a local single-user host shows requests and Run control, and takes answers typed in", async () => {
     const dir = await workspace();
     const input = new PassThrough();
-    const done = cli(dir, ["run", "Expense", "--library", "processes", "--run", "r1"], input);
-    const type = async (line: string) => {
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      input.write(`${line}\n`);
-    };
-    await type("pause");
-    await type("continue");
-    await type('answer details {"title":"Taxi","amount":12}');
-    await type('answer ok {"decision":"approve"}');
+    const out: string[] = [];
+    const done = cli(dir, ["run", "Expense", "--library", "processes", "--run", "r1"], input, out);
+    const type = terminal(input, out);
+    await type(/Describe the expense/, "pause");
+    await type(/Run control: paused/, "continue");
+    await type(/Run control: running/, 'answer details {"title":"Taxi","amount":12}');
+    await type(/Approve it\?/, 'answer ok {"decision":"approve"}');
     const result = await done;
     expect(result.err).toBe("");
     expect(result.code).toBe(0);
@@ -129,16 +142,14 @@ describe("fsm-process CLI", { timeout: 20_000 }, () => {
   it("run: pause, step and continue go through Run control (#119)", async () => {
     const dir = await workspace();
     const input = new PassThrough();
-    const done = cli(dir, ["run", "Expense", "--library", "processes", "--run", "r1"], input);
-    const type = async (line: string) => {
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      input.write(`${line}\n`);
-    };
-    await type("pause");
-    await type('answer details {"title":"Taxi","amount":12}');
-    await type("step");
-    await type("continue");
-    await type('answer ok {"decision":"approve"}');
+    const out: string[] = [];
+    const done = cli(dir, ["run", "Expense", "--library", "processes", "--run", "r1"], input, out);
+    const type = terminal(input, out);
+    await type(/Describe the expense/, "pause");
+    await type(/paused \(pause by user\)/, 'answer details {"title":"Taxi","amount":12}');
+    await type(/held: 1/, "step");
+    await type(/paused \(step\)/, "continue");
+    await type(/Run control: running/, 'answer ok {"decision":"approve"}');
     const result = await done;
     expect(result.err).toBe("");
     expect(result.code).toBe(0);

@@ -35,10 +35,11 @@ async function finishedRun(
   runStore: () => ReturnType<typeof nodeRunStore> | ReturnType<typeof filesRunStore>,
 ) {
   const files = fanLibrary();
-  // The first child writes a large file of its own: committed as an LFS pointer.
+  // The first child writes a large file of its own, one byte above the 1 MiB LFS threshold:
+  // committed as an LFS pointer.
   files["Child/handlers/main/work.ts"] = files["Child/handlers/main/work.ts"].replace(
     'await ctx.files.write("out.txt", String(ctx.item));',
-    'await ctx.files.write("out.txt", String(ctx.item));\n  if (ctx.item === "a") await ctx.files.write("big.txt", "b".repeat(1_500_000));',
+    'await ctx.files.write("out.txt", String(ctx.item));\n  if (ctx.item === "a") await ctx.files.write("big.txt", "b".repeat(1_048_577));',
   );
   const s = await setup({ bundler: nodeBundler(), runStore }, files);
   const archive = new MemFilesApi();

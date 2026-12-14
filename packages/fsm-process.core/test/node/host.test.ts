@@ -27,12 +27,16 @@ async function home() {
   return dir;
 }
 
+// The ttl of the hosts' run leases: short, so a test waiting one out stays short; a renewal lands
+// every ttl / 3, leaving ttl / 4 for a late timer on a busy runner.
+const leaseTtl = 600;
+
 async function host(dir: string, options: { resumeRuns?: boolean } = {}) {
   const h = await createNodeHost({
     home: dir,
     actor: me,
     policy: singleUserPolicy(me),
-    lease: { ttl: 1_000 },
+    lease: { ttl: leaseTtl },
     ...options,
   });
   hosts.push(h);
@@ -131,7 +135,10 @@ describe("createNodeHost", { timeout: 20_000 }, () => {
     const run = await next.open("r1", { paused: true });
     await run.settle({ idle: 100 });
     await run.answer("details", accept({ title: "Taxi", amount: 12 }));
-    await run.settle({ idle: 100 });
+    // The answer's proposal is held (settle would wait idle × 10 with no request open).
+    for (let i = 0; i < 200 && !(await next.api.control(me, "r1")).held.length; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
     // The answer's proposal waits: the next request does not open.
     expect(run.openRequests().map((r) => r.key)).toEqual([]);
     expect((await next.api.control(me, "r1")).status).toBe("paused");
@@ -205,7 +212,7 @@ describe("createNodeHost", { timeout: 20_000 }, () => {
     await run.settle({ idle: 100 });
     run.lease.onLost(() => {});
     await h.abandon("r1");
-    await new Promise((resolve) => setTimeout(resolve, 1_600));
+    await new Promise((resolve) => setTimeout(resolve, leaseTtl * 1.5));
     const other = await host(dir);
     await other.open("r1");
     expect(run.lease.held).toBe(false);

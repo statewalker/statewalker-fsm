@@ -4,14 +4,22 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stepsLibrary } from "../../src/conformance/control-scenarios.ts";
 import { buildLibrary, type RunControlState, singleUserPolicy } from "../../src/index.ts";
 import { createNodeHost, nodeBundler } from "../../src/node/index.ts";
 import { bundleHost } from "./fixtures/bundle-host.ts";
+import { killedLeaseTtl, pastKilledLease } from "./fixtures/killed-lease.ts";
 
 const me = { kind: "person" as const, id: "me" };
 const dirs: string[] = [];
+// The host script, bundled once for the file: the test times the host, not esbuild.
+let hostScript = "";
+beforeAll(async () => {
+  const scratch = await mkdtemp(join(tmpdir(), "fsm-killed-debug-bin-"));
+  dirs.push(scratch);
+  hostScript = await bundleHost(scratch, "debugger-host.ts");
+});
 afterAll(async () => {
   for (const dir of dirs) await rm(dir, { recursive: true, force: true, maxRetries: 5 });
 });
@@ -19,15 +27,14 @@ afterAll(async () => {
 describe("a debugged run whose host was killed", { timeout: 60_000 }, () => {
   it("comes back paused, with its breakpoints and Debug session, on another host", async () => {
     const home = await mkdtemp(join(tmpdir(), "fsm-killed-debug-"));
-    const scratch = await mkdtemp(join(tmpdir(), "fsm-killed-debug-bin-"));
-    dirs.push(home, scratch);
+    dirs.push(home);
     const built = await buildLibrary(stepsLibrary(), { bundler: nodeBundler() });
     expect(built.issues).toEqual([]);
     const publisher = await createNodeHost({ home, actor: me, policy: singleUserPolicy(me) });
     await publisher.publish(built.bundles);
     await publisher.close();
 
-    const child = spawn(process.execPath, [await bundleHost(scratch, "debugger-host.ts"), home], {
+    const child = spawn(process.execPath, [hostScript, home], {
       stdio: ["ignore", "pipe", "pipe"],
     });
     let err = "";
@@ -50,12 +57,12 @@ describe("a debugged run whose host was killed", { timeout: 60_000 }, () => {
     await exited;
 
     // Another host, once the killed host's lease expired.
-    await new Promise((r) => setTimeout(r, 1_200));
+    await pastKilledLease();
     const next = await createNodeHost({
       home,
       actor: me,
       policy: singleUserPolicy(me),
-      lease: { ttl: 1_000 },
+      lease: { ttl: killedLeaseTtl },
     });
     try {
       const api = next.api.as(me);

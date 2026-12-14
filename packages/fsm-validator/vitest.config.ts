@@ -1,7 +1,11 @@
-import { defineConfig } from "vitest/config";
+import { defineConfig, mergeConfig } from "vitest/config";
+import { testBudget } from "../../vitest.test-budget.ts";
 
-export default defineConfig({
-  test: {
-    exclude: ["**/tmp/*"],
-  },
-});
+export default mergeConfig(
+  testBudget,
+  defineConfig({
+    test: {
+      exclude: ["**/tmp/*"],
+    },
+  }),
+);

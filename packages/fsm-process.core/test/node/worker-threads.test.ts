@@ -4,7 +4,7 @@
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, it } from "vitest";
 import { scenarios } from "../../src/conformance/index.ts";
-import { filesRunStore } from "../../src/core/index.ts";
+import { CI_SCALE, filesRunStore } from "../../src/core/index.ts";
 import { nodeBundler, workerThreadLoader } from "../../src/node/index.ts";
 
 describe("engine scenarios with the worker-thread loader", () => {
@@ -19,9 +19,9 @@ describe("engine scenarios with the worker-thread loader", () => {
             workerThreadLoader({ source: async (hash) => bundles.get(hash), idleMs: 500 }),
           budgetLoader: (bundles, budget) =>
             workerThreadLoader({ source: async (hash) => bundles.get(hash), budget, idleMs: 500 }),
-          scale: 0.1,
+          scale: CI_SCALE,
         }),
-      scenario.name.startsWith("scale:") ? 60_000 : 30_000,
+      30_000,
     );
   }
 });

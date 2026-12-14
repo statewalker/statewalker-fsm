@@ -5,6 +5,7 @@ import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, it } from "vitest";
 import { scenarios } from "../../src/conformance/index.ts";
 import {
+  CI_SCALE,
   filesRunStore,
   importLoader,
   type ProcessLoader,
@@ -13,12 +14,14 @@ import {
 import type { ProcessBundle } from "../../src/definitions/index.ts";
 import { nodeBundler } from "../../src/node/index.ts";
 
+// A few ms are enough for a handler to end in a later task than the one that started it, as code in
+// another isolate does; the scale scenario runs hundreds of them one after another.
 const late = async <T>(call: () => T | Promise<T>): Promise<T> => {
-  await new Promise((r) => setTimeout(r, 30));
+  await new Promise((r) => setTimeout(r, 5));
   return call();
 };
 
-/** `importLoader`, its handlers and trigger evaluations each starting 30 ms late. */
+/** `importLoader`, its handlers and trigger evaluations each starting 5 ms late. */
 function slowLoader(bundles: Map<string, ProcessBundle>): ProcessLoader {
   const loader = importLoader(async (hash) => bundles.get(hash));
   return {
@@ -60,7 +63,7 @@ describe("slow handlers", () => {
         bundler: nodeBundler(),
         runStore: () => filesRunStore(new MemFilesApi()),
         loader: slowLoader,
-        scale: 0.01,
+        scale: CI_SCALE,
       });
     }, 60_000);
   }
