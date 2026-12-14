@@ -2,10 +2,13 @@
 // bundles added to its library file, and the seed's run store files loaded into the runtime's own
 // store before the app is opened: copied into the Node host's home, written into OPFS by a page of
 // the app's origin, or posted to the workerd engine object (which then starts again over them).
+
+import { execFile } from "node:child_process";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { nodeRunStore } from "@statewalker/fsm-process.core/node";
 import { build as esbuild } from "esbuild";
 import type { BrowserContext } from "playwright";
@@ -20,6 +23,8 @@ const BATCH_BYTES = 4 * 1024 * 1024;
 /** The browser's seed page and its script, beside the app. */
 const SEED_PAGE = "__seed.html";
 const SEED_SCRIPT = "__seed.js";
+
+const run = promisify(execFile);
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -75,7 +80,8 @@ export async function startSeededRuntime(
 ): Promise<Runtime> {
   if (name === "node") {
     return startRuntime(name, app, {
-      home: (home) => cp(seed.dir, home, { recursive: true }),
+      // The system's cp: Node's fs.cp took 7 min for the 10,000 runs' files, cp -R seconds.
+      home: (home) => run("cp", ["-R", `${seed.dir}/.`, home]),
     });
   }
   if (name === "workerd") {
