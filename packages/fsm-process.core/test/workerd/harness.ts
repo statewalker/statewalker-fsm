@@ -47,6 +47,7 @@ const CLASSES = {
   RUN: "FsmRun",
   DIRECTORY: "FsmDirectory",
   RUNNER: "FsmJobRunner",
+  ENGINE: "FsmEngine",
 } as const;
 
 let bundled: Promise<string> | undefined;
@@ -75,6 +76,8 @@ export async function startWorkerd(
     inject?: { run: string; path: string; content: string };
     /** A run whose stored Run control a debugger left paused, written before the run loads. */
     pause?: string;
+    /** The bundles each engine object publishes at start (`LIBRARY`). */
+    library?: unknown[];
   } = {},
 ): Promise<Workerd> {
   bundled ??= bundleWorker();
@@ -92,6 +95,8 @@ export async function startWorkerd(
     bindings: {
       ...(options.inject ? { INJECT_FILE: options.inject } : {}),
       ...(options.pause ? { PAUSE_RUN: options.pause } : {}),
+      // Bundles are plain JSON; Miniflare types a JSON binding narrower than `unknown[]`.
+      ...(options.library ? { LIBRARY: options.library as unknown as string } : {}),
     },
     name: "fsm-process",
     modules: [{ type: "ESModule", path: "worker.js", contents: await bundled }],
@@ -101,6 +106,7 @@ export async function startWorkerd(
       RUN: { className: "FsmRun", useSQLite: true },
       DIRECTORY: { className: "FsmDirectory", useSQLite: true },
       RUNNER: { className: "FsmJobRunner", useSQLite: true },
+      ENGINE: { className: "FsmEngine", useSQLite: true },
     },
     workerLoaders: { LOADER: {} },
     // esbuild cannot run in workerd: the worker's bundler calls the Node one.

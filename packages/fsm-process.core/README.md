@@ -1257,9 +1257,40 @@ export class FsmRun {
   state, so a runtime that creates a new object over the same state (CellB's hibernation) takes
   the run over (statewalker-fsm#114).
 
+### The engine object
+
+**`EngineObject`** is one Durable Object hosting a **whole engine**: every run of a tenant (or a
+user) in its own SQLite store, its timers on its one alarm, processes through the Worker Loader
+from the bundles it holds. It is what the explorer and the debugger connect to on workerd
+(statewalker/statewalker-root#768): with every run in one engine, sub-processes, Restart from here
+and the Start of a definition stay local. It gives up what the run objects give, a run scaled and
+isolated apart from the others: one object's thread, CPU and storage serve the whole tenant.
+
+```ts
+export class FsmEngine {
+  constructor(ctx, env) {
+    this.engine = new EngineObject(ctx, { actor, policy, loader: env.LOADER, actorOf, bundles });
+  }
+  fetch(request) { return this.engine.fetch(request); }
+  alarm() { return this.engine.alarm(); }
+  webSocketMessage(ws, message) { return this.engine.webSocketMessage(ws, message); }
+  webSocketClose(ws) { return this.engine.webSocketClose(ws); }
+  webSocketError(ws) { return this.engine.webSocketClose(ws); }
+}
+```
+
+Its `fetch` serves `…/connect` (a hibernating WebSocket, as `actorOf(request)`) with every channel
+of a connection: `explorer`, `debugger:run:<run>`, `debugger:process:<name>`, `a2ui:<run>` (with
+the run's file transfers) and `api`. Whenever it is created it publishes `bundles()` and resumes the
+runs left running (debug's `hostEngine`, the browser host's set-up too), then takes over the
+WebSockets that outlived its earlier instance. Each event ends once the engine has been quiet for
+`quietFor` ms, as the run object's do. The apps' workerd host
+(`apps/fsm-process-explorer/workerd/host.ts`) is such a class, the app's build and the engine file
+beside it.
+
 **Tests:** `pnpm test:workerd` runs the port suites of these adapters, a FilesApi contract and
 every engine scenario (scale 0.1, each in its own Durable Object, on the SQLite store, processes
-through the Worker Loader) in workerd: Vitest in Node starts the test worker
+through the Worker Loader), the run objects and the engine object in workerd: Vitest in Node starts the test worker
 (`test/workerd/worker.ts`, bundled with esbuild) through Miniflare, with the build's bundler
 served from Node (esbuild cannot run in workerd). CI runs it on pull requests touching the engine
 (`.github/workflows/engine-workerd.yml`).

@@ -45,7 +45,7 @@ Playwright's Chromium. CI runs them in `.github/workflows/debugger-e2e.yml`.
 ## Tests
 
 `test/e2e.test.ts`, on each runtime of the explorer's `test/runtimes.ts` (the page's Worker, a Node
-host), each test in its own browser context: a definition opened without a run and
+host, the workerd host), each test in its own browser context: a definition opened without a run and
 started paused; Run control at the live edge, the cursor behind it (the event log, step, back),
 live again, to the end; a breakpoint, a watch and the console; a finished run read-only after a
 reload; the grouped run tree at scale (120 items, a page of 100 members, the next page, the

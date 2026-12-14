@@ -10,6 +10,7 @@ export {
   type RunDirectoryClient,
   runDirectoryClient,
 } from "./directory.ts";
+export { EngineObject, type EngineObjectOptions } from "./engine-object.ts";
 export {
   decodeDelivery,
   decodeTask,

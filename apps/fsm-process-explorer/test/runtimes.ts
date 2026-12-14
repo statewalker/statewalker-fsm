@@ -4,23 +4,29 @@
 //   browser   the page's own Worker (OPFS, Web Locks): a static server, nothing else
 //   node      a Node host (`createNodeHost`) behind the Node engine server (`serveEngine`), which
 //             serves the app, the engine file and the engine's WebSocket; a fresh home per test
+//   workerd   the apps' workerd host (workerd/host.ts) in Miniflare: the app from its assets, the
+//             engine file, and the engine object (one Durable Object hosting the whole engine);
+//             fresh storage per test
 //
 // `FSM_RUNTIMES` (comma-separated) picks some; all by default. The debugger's tests use this too.
 
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { extname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { singleUserPolicy } from "@statewalker/fsm-process.core";
 import { createNodeHost, serveEngine } from "@statewalker/fsm-process.core/node";
+import { build as esbuild } from "esbuild";
+import { Miniflare, Response as MiniflareResponse } from "miniflare";
 import { WebSocketServer } from "ws";
 // @ts-expect-error: a plain ES module without declarations
 import { serve } from "../build.mjs";
 import { decodeLibrary, LIBRARY_FILE } from "../src/library-file.ts";
 
-export type RuntimeName = "browser" | "node";
+export type RuntimeName = "browser" | "node" | "workerd";
 
-const ALL: RuntimeName[] = ["browser", "node"];
+const ALL: RuntimeName[] = ["browser", "node", "workerd"];
 
 /** The runtimes to test: `FSM_RUNTIMES`, or all. */
 export const RUNTIMES: RuntimeName[] = process.env.FSM_RUNTIMES
@@ -102,7 +108,94 @@ async function nodeRuntime(app: string): Promise<Runtime> {
   };
 }
 
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".map": "application/json",
+};
+
+/** The app's files as the host Worker's ASSETS binding (Workers static assets, in Node). */
+function assetsOf(app: string) {
+  const root = resolve(app);
+  return async (request: { url: string }) => {
+    const path = decodeURIComponent(new URL(request.url).pathname);
+    const file = resolve(root, `.${path === "/" ? "/index.html" : path}`);
+    if (!file.startsWith(`${root}${sep}`)) return new MiniflareResponse("", { status: 404 });
+    try {
+      if (!(await stat(file)).isFile()) throw new Error("not a file");
+      return new MiniflareResponse(await readFile(file), {
+        headers: { "content-type": TYPES[extname(file)] ?? "application/octet-stream" },
+      });
+    } catch {
+      return new MiniflareResponse("", { status: 404 });
+    }
+  };
+}
+
+let hostWorker: Promise<string> | undefined;
+
+/** The apps' workerd host as one ES module (the engine read from its sources). */
+function bundleHost(): Promise<string> {
+  hostWorker ??= esbuild({
+    entryPoints: [fileURLToPath(new URL("../workerd/host.ts", import.meta.url))],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "neutral",
+    target: "es2022",
+    conditions: ["source", "worker", "browser"],
+    mainFields: ["module", "main"],
+    external: ["cloudflare:*"],
+    logLevel: "silent",
+  }).then((result) => result.outputFiles[0].text);
+  return hostWorker;
+}
+
+/** The workerd runtime: the host Worker in Miniflare, its Durable Objects in their own folder. */
+async function workerdRuntime(app: string): Promise<Runtime> {
+  const persist = await mkdtemp(join(tmpdir(), "fsm-app-workerd-"));
+  const script = await bundleHost();
+  let mf: Miniflare | undefined;
+  let port = 0;
+  let url = "";
+  const start = async () => {
+    const started = new Miniflare({
+      name: "fsm-process-apps",
+      modules: [{ type: "ESModule", path: "host.js", contents: script }],
+      compatibilityDate: "2025-09-01",
+      durableObjects: { ENGINE: { className: "FsmEngine", useSQLite: true } },
+      durableObjectsPersist: persist,
+      workerLoaders: { LOADER: {} },
+      serviceBindings: { ASSETS: assetsOf(app) },
+      port,
+    });
+    const ready = await started.ready;
+    mf = started;
+    port = Number(ready.port);
+    url = `http://localhost:${port}/`;
+  };
+  await start();
+  return {
+    name: "workerd",
+    get url() {
+      return url;
+    },
+    async restart() {
+      await mf?.dispose();
+      await start();
+    },
+    async close() {
+      await mf?.dispose();
+      await rm(persist, { recursive: true, force: true, maxRetries: 5 });
+    },
+  };
+}
+
 /** Starts `name`'s engine over the built app in `app`. */
 export function startRuntime(name: RuntimeName, app: string): Promise<Runtime> {
-  return name === "node" ? nodeRuntime(app) : browserRuntime(app);
+  if (name === "node") return nodeRuntime(app);
+  if (name === "workerd") return workerdRuntime(app);
+  return browserRuntime(app);
 }

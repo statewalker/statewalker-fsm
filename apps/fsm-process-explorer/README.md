@@ -8,7 +8,8 @@ published.
 - **Its engine runs on any runtime.** The page finds it with `locateEngine` and reaches it through
   one connection (`connectEngine`, the engine's `EngineConnection`): the page's own Worker when the
   page is served alone, or a host that served the page with an `engine.json` beside it (a Node
-  host's `serveEngine`), over one WebSocket. `?engine=<ws URL>` points the page at another engine.
+  host's `serveEngine`, or the workerd host `workerd/host.ts`: one Durable Object, the engine's
+  `EngineObject`, hosting the whole engine), over one WebSocket. `?engine=<ws URL>` points the page at another engine.
 - **In the browser setup the engine runs in a page Worker** (`src/engine.worker.ts`, the browser host of
   statewalker-root#665, `createBrowserEngineHost` of the engine): OPFS run store, page-lifetime clock, one Web Lock per run taken before a
   run starts or resumes and released when it ends, history and state views, the engine API and
@@ -38,9 +39,10 @@ Playwright's Chromium (`pnpm exec playwright install chromium`). CI runs them in
 
 ## Tests
 
-The end-to-end suite runs once per runtime of `test/runtimes.ts` (`FSM_RUNTIMES=browser,node`,
-both by default): the page's Worker on OPFS behind a static server, and a Node host
-(`createNodeHost`, fresh home per test) behind `serveEngine`. Tests of OPFS itself and of Web
+The end-to-end suite runs once per runtime of `test/runtimes.ts` (`FSM_RUNTIMES=browser,node,workerd`,
+all by default): the page's Worker on OPFS behind a static server, a Node host
+(`createNodeHost`, fresh home per test) behind `serveEngine`, and the workerd host in Miniflare
+(fresh storage per test). Tests of OPFS itself and of Web
 Locks between tabs run in the browser only. The debugger's suite uses the same runtimes.
 
 `test/units.test.ts`: the buffered source and the library file.

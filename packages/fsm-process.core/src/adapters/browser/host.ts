@@ -1,5 +1,6 @@
 // The browser engine host (statewalker/statewalker-fsm#172): what a page Worker runs to host the
-// engine, and the one owner of that set-up. OPFS holds the runs, the page-lifetime clock times
+// engine (its API, publish and resume are debug's `hostEngine`, shared with the Durable Object
+// hosting a whole engine). OPFS holds the runs, the page-lifetime clock times
 // them, and one Web Lock per run says which tab advances it. At start it publishes the library
 // and resumes the runs an earlier page load left running (`resumeRunning`); a run another tab
 // holds is left to it. An app adds what it serves on top: its extensions here, its ports after.
@@ -11,19 +12,12 @@ import {
   type Engine,
   type Extension,
   filesProcessLibrary,
-  type RunHandle,
   type RunLock,
-  RunLockedError,
   type RunStore,
   singleUserPolicy,
   systemClock,
 } from "../../core/index.ts";
-import {
-  createEngineApi,
-  type EngineApi,
-  type ResumedRuns,
-  resumeRunning,
-} from "../../debug/index.ts";
+import { type EngineApi, hostEngine, type ResumedRuns } from "../../debug/index.ts";
 import type { ProcessBundle } from "../../definitions/index.ts";
 import { createHistory, type History } from "../../history/index.ts";
 import { webrunVcs } from "../vcs/index.ts";
@@ -75,53 +69,13 @@ export async function createBrowserEngineHost(
     policy: options.policy ?? singleUserPolicy(actor),
     extensions: [history.extension, ...(options.extensions ?? [])],
   });
-  const locks = options.lock ?? webLocksRunLock();
-
-  /**
-   * One engine advances a run at a time: `body` starts or resumes the run once its lease is taken
-   * here, and the lease is released when the run ends, or at once when `body` fails. A run
-   * another tab holds is refused.
-   */
-  async function leased(run: string, body: () => Promise<RunHandle>): Promise<RunHandle> {
-    const lease = await locks.acquire(run);
-    if (!lease) throw new RunLockedError(run);
-    try {
-      const handle = await body();
-      const release = () => void lease.release();
-      handle.finished.then(release, release);
-      return handle;
-    } catch (error) {
-      await lease.release();
-      throw error;
-    }
-  }
-
-  const api = createEngineApi({
+  const { api, resumed } = await hostEngine({
     engine,
     history,
     library,
-    start: (starter, request) => {
-      const runId = request.runId ?? crypto.randomUUID();
-      return leased(runId, () =>
-        engine.start({
-          process: request.hash,
-          actor: starter,
-          runId,
-          ...(request.parameters ? { parameters: request.parameters } : {}),
-          ...(request.paused ? { paused: true } : {}),
-        }),
-      );
-    },
-    resume: (_actor, run, { paused, prepare }) =>
-      leased(run, async () => {
-        await prepare();
-        return history.resume(run, { paused: paused === true });
-      }),
+    lock: options.lock ?? webLocksRunLock(),
+    actor,
+    ...(options.bundles ? { bundles: options.bundles } : {}),
   });
-
-  const bundles = await options.bundles;
-  if (bundles?.length) await api.publish(actor, bundles);
-  const resumed = await resumeRunning(api, actor);
-  for (const { run, error } of resumed.failed) console.warn(`run ${run} was not resumed`, error);
   return { api, engine, history, resumed };
 }

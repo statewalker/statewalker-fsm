@@ -13,12 +13,13 @@ import {
 } from "../../src/conformance/index.ts";
 import { dataFolder, type RunStore, runFolder, singleUserPolicy } from "../../src/core/index.ts";
 import { debugStore } from "../../src/debug/index.ts";
-import type { Bundler } from "../../src/definitions/index.ts";
+import type { Bundler, ProcessBundle } from "../../src/definitions/index.ts";
 import {
   type AlarmClock,
   alarmClock,
   type DurableObjectStateLike,
   durableObjectRunLock,
+  EngineObject,
   encodeMessage,
   type HibernatableWebSocketLike,
   JobRunner,
@@ -46,6 +47,9 @@ type Env = {
   INJECT_FILE?: { run: string; path: string; content: string };
   /** A run whose Run control the run objects store as a debugger's pause before they load it. */
   PAUSE_RUN?: string;
+  ENGINE: DurableObjectNamespaceLike;
+  /** The bundles each engine object publishes at start. */
+  LIBRARY?: ProcessBundle[];
 };
 type DurableObjectNamespaceLike = {
   idFromName(name: string): unknown;
@@ -380,6 +384,35 @@ export class FsmRun {
   }
 }
 
+/** A tenant's engine object: the test host's class, forwarding to EngineObject. */
+export class FsmEngine {
+  readonly engine: EngineObject;
+  constructor(ctx: DurableObjectStateLike, env: Env) {
+    this.engine = new EngineObject(ctx, {
+      actor: me,
+      policy: singleUserPolicy(me),
+      loader: env.LOADER,
+      actorOf: (request) => ({ kind: "person", id: request.headers.get("x-actor") ?? "me" }),
+      bundles: async () => env.LIBRARY ?? [],
+    });
+  }
+  fetch(request: Request) {
+    return this.engine.fetch(request);
+  }
+  alarm() {
+    return this.engine.alarm();
+  }
+  webSocketMessage(ws: HibernatableWebSocketLike, message: string | ArrayBuffer) {
+    return this.engine.webSocketMessage(ws, message);
+  }
+  webSocketClose(ws: HibernatableWebSocketLike) {
+    return this.engine.webSocketClose(ws);
+  }
+  webSocketError(ws: HibernatableWebSocketLike) {
+    return this.engine.webSocketClose(ws);
+  }
+}
+
 /** The runner of `slow` jobs: it calls SLOW and posts the text back to the run's object. */
 export class FsmJobRunner {
   private readonly runner: JobRunner;
@@ -412,6 +445,11 @@ export class FsmJobRunner {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const tenant = url.pathname.match(/^\/engine\/([^/]+)\//);
+    if (tenant) {
+      // A tenant's engine object, the request as it came (a WebSocket upgrade).
+      return env.ENGINE.get(env.ENGINE.idFromName(decodeURIComponent(tenant[1]))).fetch(request);
+    }
     const body = await request.text();
     if (url.pathname.startsWith("/bare-directory/")) {
       // The directory object called with its own paths, no host prefix.
