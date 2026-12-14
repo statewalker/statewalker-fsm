@@ -259,3 +259,66 @@ describe("opfsRunStore writes", () => {
     }
   });
 });
+
+describe("opfsRunStore's list", () => {
+  it("asks for its files' sizes several at once (statewalker-fsm#256)", async () => {
+    // One by one, the run index of 1,000 entries took 0.4 s to list.
+    let asking = 0;
+    let most = 0;
+    /** A directory handle whose files count the `getFile` calls in flight. */
+    const counted = (dir: FileSystemDirectoryHandle): FileSystemDirectoryHandle =>
+      new Proxy(dir, {
+        get(target, key) {
+          if (key === "getDirectoryHandle") {
+            return async (name: string, options?: FileSystemGetDirectoryOptions) =>
+              counted(await target.getDirectoryHandle(name, options));
+          }
+          if (key === "entries") {
+            return async function* () {
+              for await (const [name, child] of target.entries()) {
+                if (child.kind === "directory") {
+                  yield [name, counted(child as FileSystemDirectoryHandle)];
+                  continue;
+                }
+                const file = child as FileSystemFileHandle;
+                yield [
+                  name,
+                  new Proxy(file, {
+                    get(t, k) {
+                      if (k !== "getFile") {
+                        const v = Reflect.get(t, k, t);
+                        return typeof v === "function" ? v.bind(t) : v;
+                      }
+                      return async () => {
+                        most = Math.max(most, ++asking);
+                        try {
+                          return await t.getFile();
+                        } finally {
+                          asking--;
+                        }
+                      };
+                    },
+                  }),
+                ];
+              }
+            };
+          }
+          const value = Reflect.get(target, key, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    const root = await freshDir("page/list-at-once");
+    const plain = await opfsRunStore({ root });
+    for (let i = 0; i < 40; i++) await plain.files.write(`/index/runs/r${i}.json`, [encode("{}")]);
+    await plain.close();
+    const store = await opfsRunStore({ root: counted(root) });
+    try {
+      const names: string[] = [];
+      for await (const info of store.files.list("/index/runs")) names.push(info.name);
+      expect(names).toHaveLength(40);
+      expect(most).toBeGreaterThan(8);
+    } finally {
+      await store.close();
+    }
+  });
+});
