@@ -67,4 +67,30 @@ describe("the isolated loader's pool", () => {
     expect(counts.terminated).toBeGreaterThanOrEqual(3);
     await loader.close();
   }, 20_000);
+
+  it("loads a bundle in a worker slow to start, whatever the calls' wall budget", async () => {
+    const built = await buildLibrary(oneLeafProcess("P"), { bundler: nodeBundler() });
+    const bundle = built.bundles[0];
+    // A cold worker on a busy machine: its `loaded` answer comes 400 ms late.
+    const slow: IsolateRuntime = {
+      ...workerThreadRuntime,
+      spawn() {
+        const worker = workerThreadRuntime.spawn();
+        return {
+          ...worker,
+          onMessage(handler) {
+            worker.onMessage((message) => {
+              if ((message as { t?: string }).t === "loaded")
+                setTimeout(() => handler(message), 400);
+              else handler(message);
+            });
+          },
+        };
+      },
+    };
+    const loader = isolatedLoader(slow, { source: async () => bundle, budget: { wallMs: 200 } });
+    const { module } = await loader.load(bundle.manifest.hash);
+    expect((await module.triggers.Work.evaluate(input)).proposal).toBeDefined();
+    await loader.close();
+  });
 });

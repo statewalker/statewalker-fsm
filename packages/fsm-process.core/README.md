@@ -626,7 +626,9 @@ states what it enforces in `loader.budget`. The worker loaders keep a pool of wo
 each running one call at a time, so a worker's CPU time during a call is that call's own. Time a
 call spends awaiting the engine (its context's files, its shared data) or a timer costs no CPU. A
 call that exceeds its budget is stopped (its worker is terminated) and rejects with a
-`StepBudgetError`:
+`StepBudgetError`. Loading a bundle in a new worker (starting it, its module's top-level code) is
+bounded by the larger of the calls' wall budget and `LOAD_WALL_FLOOR_MS` (10 s): a cold worker on a
+busy machine is the runtime's time, not the process code's. A call:
 
 - a handler or a trigger: its visit fails the `budget` step check. The `failed` step's facts are
   `{ check: "budget", message, budget: { call, state, resource, limitMs } }` (`readBudgetRecord`),
