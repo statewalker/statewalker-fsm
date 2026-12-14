@@ -252,7 +252,10 @@ describe("run files", () => {
     const writes = [];
     for await (const e of history.entries("r1", "root"))
       if (e.type === "write" && e.path === "doc.md") writes.push(e);
-    expect(writes.map((w) => w.content)).toEqual(["v1", "v2"]);
+    expect(await Promise.all(writes.map((w) => history.writeContent("r1", w)))).toEqual([
+      "v1",
+      "v2",
+    ]);
     const first = await history.openFile("r1", `run:root/data/doc.md?at=${writes[0].stamp}`, {
       actor: user,
     });
