@@ -165,4 +165,30 @@ describe("createBrowserEngineHost", () => {
     expect(state.run.status).toBe("completed");
     expect(state.instances[0].variables).toMatchObject({ title: "Cats" });
   });
+
+  it("reads the run index while its library is still coming (statewalker-fsm#256)", async () => {
+    // The page's first explorer ask then finds the index read: 1,000 runs in OPFS took 0.5 s.
+    const files = new MemFilesApi();
+    const store = filesRunStore(files);
+    await store.files.write("/index/runs/r1.json", [new TextEncoder().encode("{}")]);
+    let indexRead = false;
+    const read = files.read.bind(files);
+    files.read = ((p: string, o?: { start?: number; length?: number }) => {
+      if (p.startsWith("/index/runs/")) indexRead = true;
+      return read(p, o);
+    }) as typeof files.read;
+    let arrive!: (bundles: ProcessBundle[]) => void;
+    const bundles = new Promise<ProcessBundle[]>((resolve) => {
+      arrive = resolve;
+    });
+    const starting = createBrowserEngineHost({
+      actor: user,
+      bundles,
+      runStore: store,
+      lock: originLocks().lock(),
+    });
+    await until(() => indexRead);
+    arrive([]);
+    await starting;
+  });
 });

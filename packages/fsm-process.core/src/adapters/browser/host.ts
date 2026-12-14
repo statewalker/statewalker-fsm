@@ -69,7 +69,12 @@ export async function createBrowserEngineHost(
   const runStore = options.runStore ?? (await opfsRunStore());
   const library = filesProcessLibrary(runStore.files);
   // No reflog: OPFS has no append, so each ref update would rewrite the whole reflog.
-  const history = createHistory(runStore, { vcs: webrunVcs({ reflog: false }) });
+  const history = createHistory(runStore, {
+    vcs: webrunVcs({ reflog: false }),
+    // The run index is read at start, while the library comes: the page's first explorer ask
+    // finds it read (statewalker-fsm#256). Other tabs may write it: it stays revalidated.
+    runIndex: { warm: true },
+  });
   const engine = createEngine({
     runStore,
     clock: options.clock ?? systemClock(),

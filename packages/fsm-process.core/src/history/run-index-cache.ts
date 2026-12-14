@@ -11,6 +11,9 @@ import type { RunFiles } from "../core/index.ts";
 import type { RunIndexEntry } from "./records.ts";
 import { indexPathOf, listIndexFiles, readIndexEntry } from "./run-files.ts";
 
+/** Index entries read at once. */
+const READ_AT_ONCE = 32;
+
 export type RunIndexCacheOptions = {
   /**
    * Lists the index on each ask to find the entries another writer changed (one list; unchanged
@@ -110,17 +113,23 @@ export function runIndexCache(files: RunFiles, options: RunIndexCacheOptions = {
     }
     const runs = [...stale];
     stale.clear();
-    for (let i = 0; i < runs.length; i++) {
-      let entry: RunIndexEntry | undefined;
+    // `READ_AT_ONCE` entries read at once: one by one, the first read of 1,000 entries in OPFS
+    // took 1.8 s, 0.3 s so (statewalker-fsm#256).
+    for (let first = 0; first < runs.length; first += READ_AT_ONCE) {
+      const batch = runs.slice(first, first + READ_AT_ONCE);
+      let read: Array<RunIndexEntry | undefined>;
       try {
-        entry = await readIndexEntry(files, runs[i]);
+        read = await Promise.all(batch.map((run) => readIndexEntry(files, run)));
       } catch (error) {
         // Not read: the next ask reads them again.
-        for (const run of runs.slice(i)) stale.add(run);
+        for (const run of runs.slice(first)) stale.add(run);
         throw error;
       }
-      if (entry) entries.set(runs[i], entry);
-      else entries.delete(runs[i]);
+      batch.forEach((run, i) => {
+        const entry = read[i];
+        if (entry) entries.set(run, entry);
+        else entries.delete(run);
+      });
     }
     return [...entries.values()]
       .sort((a, b) => (a.run < b.run ? -1 : a.run > b.run ? 1 : 0))
