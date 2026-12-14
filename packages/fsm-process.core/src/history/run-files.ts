@@ -5,7 +5,9 @@
 import {
   blobPath,
   encodeInstanceId,
+  type InstanceSnapshot,
   instanceIdPath,
+  parentInstance,
   parseRunPath,
   RUN_INDEX,
   RUN_RECORD,
@@ -33,15 +35,53 @@ export const isHistoryPath = (path: string) => {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/** A record file's bytes: indented JSON, one trailing newline. */
+/** A record file's bytes: indented JSON, one trailing newline; a snapshot's ids as stored. */
 export const encodeRecordFile = (value: RunRecord | SnapshotRecord | RunIndexEntry) =>
-  encoder.encode(`${JSON.stringify(value, null, 2)}\n`);
+  encoder.encode(
+    `${JSON.stringify("instance" in value ? storedInstance(value as SnapshotRecord) : value, null, 2)}\n`,
+  );
 
 const decode = <T>(bytes: Uint8Array | string): T =>
   JSON.parse(typeof bytes === "string" ? bytes : decoder.decode(bytes)) as T;
 
 export const decodeRunRecord = (bytes: Uint8Array | string) => decode<RunRecord>(bytes);
-export const decodeSnapshot = (bytes: Uint8Array | string) => decode<SnapshotRecord>(bytes);
+
+/**
+ * An instance as its own folder stores it (layout 2, statewalker-fsm#243): without its instance
+ * path, which is its folder's, and its parent without its, which is its own path's prefix. A
+ * snapshot whose ids do not follow from its folder keeps them.
+ */
+export function storedInstance<T extends InstanceSnapshot>(snapshot: T): Omit<T, "instance"> {
+  const { instance: _instance, ...rest } = snapshot;
+  const parent = snapshot.parent;
+  if (parent && parent.instance === parentInstance(snapshot.instance)) {
+    const { instance: _parent, ...others } = parent;
+    return { ...rest, parent: others } as Omit<T, "instance">;
+  }
+  return rest;
+}
+
+/**
+ * An instance stored in `instance`'s folder with its ids rebuilt: `instance`, and its parent's
+ * (the prefix). A layout 1 record holds them already, and is read as it is.
+ */
+export function restoredInstance<T extends InstanceSnapshot>(
+  stored: Omit<T, "instance"> & { instance?: string },
+  instance: string,
+): T {
+  const id = stored.instance ?? instance;
+  const out = { instance: id, ...stored } as T;
+  const parent = out.parent as (Partial<NonNullable<T["parent"]>> & object) | undefined;
+  if (parent && parent.instance === undefined) {
+    const of = parentInstance(id);
+    if (of !== undefined) out.parent = { instance: of, ...parent } as T["parent"];
+  }
+  return out;
+}
+
+/** A stored `snapshot.json` of `instance`'s folder, its ids rebuilt (layout 1 and 2). */
+export const decodeSnapshot = (bytes: Uint8Array | string, instance: string) =>
+  restoredInstance<SnapshotRecord>(decode(bytes), instance);
 export const decodeIndexEntry = (bytes: Uint8Array | string) => decode<RunIndexEntry>(bytes);
 
 /** The index entry of a run record at a run commit. */
@@ -148,7 +188,7 @@ export async function readSnapshot(
   const stored = await readRecordFile(
     files,
     runFilePath(run, snapshotPath(instance)),
-    decodeSnapshot,
+    (text) => decodeSnapshot(text, instance),
     0,
   );
   return stored && resolveSnapshot(stored, (path) => readText(files, runFilePath(run, path)));

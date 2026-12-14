@@ -93,8 +93,22 @@ export const isHashedFolder = (name: string) => HASHED_FOLDER.test(name);
 export const instanceIdPath = (instance: string): string | undefined =>
   instance.length <= INSTANCE_FOLDER_LIMIT ? undefined : `${instancePath(instance)}/${INSTANCE_ID}`;
 
-/** The contents of an `instance.id` file. */
-export const encodeInstanceId = (instance: string) => encoder.encode(`${instance}\n`);
+/**
+ * The contents of an `instance.id` file (layout 2, statewalker-fsm#243): its parent's folder name
+ * and its own child number (`root.1.…/3`, `~<hash>/3`), so the file stays O(1) however deep the
+ * instance is. Layout 1 held the whole instance path; `instanceOfFolder` reads both.
+ */
+export const encodeInstanceId = (instance: string) => {
+  const parent = parentInstance(instance);
+  return encoder.encode(
+    parent === undefined
+      ? `${instance}\n`
+      : `${instanceFolderName(parent)}/${childNumber(instance)}\n`,
+  );
+};
+
+/** Instance paths by their hashed folder's name, read before (a name is its path's hash). */
+const folderInstances = new Map<string, string>();
 
 /**
  * The instance of a folder of `instances/`, by its name; undefined when it is none. A hashed
@@ -120,8 +134,21 @@ export async function instanceOfFolder(
   } catch {
     return undefined;
   }
-  const id = text.trim();
-  return isInstancePath(id) && instanceFolderName(id) === name ? id : undefined;
+  const stored = text.trim();
+  let id: string | undefined = stored;
+  const slash = stored.lastIndexOf("/");
+  if (slash > 0) {
+    // Layout 2: the parent's folder name and the child number; the parent read the same way.
+    const n = stored.slice(slash + 1);
+    const folder = stored.slice(0, slash);
+    if (!/^[1-9][0-9]*$/.test(n)) return undefined;
+    const parent = folderInstances.get(folder) ?? (await instanceOfFolder(folder, read));
+    id = parent === undefined ? undefined : childInstancePath(parent, Number(n));
+  }
+  if (id === undefined || !isInstancePath(id) || instanceFolderName(id) !== name) return undefined;
+  if (folderInstances.size > 10_000) folderInstances.clear();
+  folderInstances.set(name, id);
+  return id;
 }
 
 /** An instance's folder, relative to its run folder. */
@@ -297,6 +324,27 @@ export const ROOT_INSTANCE = "root";
 
 /** The path of `parent`'s child number `n` (from 1, in spawn order). */
 export const childInstancePath = (parent: string, n: number) => `${parent}.${n}`;
+
+/** The parent of an instance path; undefined for the root. */
+export const parentInstance = (instance: string): string | undefined => {
+  const dot = instance.lastIndexOf(".");
+  return dot < 0 ? undefined : instance.slice(0, dot);
+};
+
+/** An instance's own number among its parent's children (its last segment); 0 for the root. */
+export const childNumber = (instance: string): number => {
+  const dot = instance.lastIndexOf(".");
+  return dot < 0 ? 0 : Number(instance.slice(dot + 1));
+};
+
+/**
+ * The child number of `child` when it is a child of `parent` (so a record of the parent can store
+ * just that number); undefined otherwise.
+ */
+export const childNumberOf = (parent: string, child: unknown): number | undefined =>
+  typeof child === "string" && isInstancePath(child) && parentInstance(child) === parent
+    ? childNumber(child)
+    : undefined;
 
 /** How deep an instance is: 1 for the root. */
 export const instanceDepth = (instance: string) => instance.split(".").length;

@@ -250,6 +250,6 @@ describe("on Node, checked by native git", () => {
       [...commits].reverse(),
     );
     const runJson = JSON.parse(git("show", "main:run.json").stdout);
-    expect(runJson).toMatchObject({ layout: 1, run: "r1", status: "completed" });
+    expect(runJson).toMatchObject({ layout: 2, run: "r1", status: "completed" });
   });
 });

@@ -913,7 +913,9 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       if (!snapshot && committed.has(instance)) {
         const bytes = await repo.read(head, snapshotPath(instance));
         if (bytes) {
-          snapshot = await resolveSnapshot(decodeSnapshot(bytes), (path) => repo.read(head, path));
+          snapshot = await resolveSnapshot(decodeSnapshot(bytes, instance), (path) =>
+            repo.read(head, path),
+          );
         }
       }
       // Shared writes count from the run record's stamp, which may be older than the snapshot's.
@@ -1039,7 +1041,9 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           const bytes = await repo.read(commit, snapshotPath(instance));
           if (bytes) {
             const at = commit;
-            snapshot = await resolveSnapshot(decodeSnapshot(bytes), (path) => repo.read(at, path));
+            snapshot = await resolveSnapshot(decodeSnapshot(bytes, instance), (path) =>
+              repo.read(at, path),
+            );
           }
         }
         since = snapshot?.stamp;

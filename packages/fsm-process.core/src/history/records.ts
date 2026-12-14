@@ -2,8 +2,17 @@
 // the run index entry (outside the repository). Their shapes are the layout version's.
 import type { Actor, AgentBinding, InstanceSnapshot } from "../core/index.ts";
 
-/** The run repository layout this version writes and reads. */
-export const LAYOUT_VERSION = 1;
+/**
+ * The run repository layout this version writes. Layout 2 (statewalker-fsm#243) stores ids
+ * relative to the instance folder: log lines without `instance`, snapshots without `instance` and
+ * their parent's, `instance.id` as the parent's folder and a child number, job records version 2.
+ * Its readers read layout 1's files too (they hold the ids whole), so a layout 1 run is read and
+ * resumed as it is: its folder then mixes both, file by file and line by line.
+ */
+export const LAYOUT_VERSION = 2;
+
+/** The layouts this version reads. */
+export const READ_LAYOUTS: readonly number[] = [1, 2];
 
 /** A run repository whose layout this version does not know. */
 export class UnknownLayoutError extends Error {
@@ -85,5 +94,7 @@ export type RunIndexEntry = Omit<RunRecord, "layout"> & {
 export type RunQuery = { status?: RunStatus; pinned?: string; owner?: Actor };
 
 export function checkLayout(run: string, record: { layout?: unknown }) {
-  if (record.layout !== LAYOUT_VERSION) throw new UnknownLayoutError(run, record.layout);
+  if (!READ_LAYOUTS.includes(record.layout as number)) {
+    throw new UnknownLayoutError(run, record.layout);
+  }
 }

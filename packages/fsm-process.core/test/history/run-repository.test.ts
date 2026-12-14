@@ -90,8 +90,9 @@ describe("the run repository", () => {
     const snapshot = JSON.parse(
       decoder.decode(await repo.read(head, "instances/root/snapshot.json")),
     );
+    // Layout 2 (statewalker-fsm#243): the snapshot holds no `instance`, its folder names it.
+    expect(snapshot.instance).toBeUndefined();
     expect(snapshot).toMatchObject({
-      instance: "root",
       status: "completed",
       visits: { P: 1, Work: 5 },
       variables: { count: 5 },
