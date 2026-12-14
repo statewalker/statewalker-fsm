@@ -8,3 +8,7 @@ logged files every `restoreCheckpoints` entries (1,000, a `createHistory` option
 (`history/restore-checkpoints.ts`); a later restore from the same commit starts there. Stepping
 back in a run of 1,000,000 entries: the first step still folds from the commit (about 4 s on
 Node), every later step or step forward about 20 ms instead of 4 s. Nothing is stored.
+
+A run commit also happens once 10,000 entries were logged since the last (`commitEntries`, a
+`createHistory` option), as well as once `logTimeout` passed: a fast run's restore at a stamp then
+folds at most about that many entries from its commit.

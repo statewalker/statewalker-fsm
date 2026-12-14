@@ -129,6 +129,12 @@ export type HistoryOptions = LogOptions & {
    */
   logTimeout?: number;
   /**
+   * A run commit happens at the next leaf entry once this many entries were logged since the
+   * last, as well (10,000): a fast run's restore at a stamp folds at most about that many
+   * (statewalker-fsm#245).
+   */
+  commitEntries?: number;
+  /**
    * Entries of an instance between two snapshot checkpoints a restore at a stamp keeps in memory
    * while it folds (1,000; restore-checkpoints.ts): a later restore of the same commit starts
    * from the nearest one.
@@ -259,6 +265,8 @@ export type History = {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const DEFAULT_LOG_TIMEOUT = 60_000;
+/** Entries logged between two run commits at most, as well as the time (#245). */
+const DEFAULT_COMMIT_ENTRIES = 10_000;
 
 /** What changed between two variable sets, compared as JSON. */
 function variableChanges(
@@ -327,6 +335,8 @@ type Recording = {
   /** Whether the run waited for an answer when its run index entry was last written. */
   waiting: boolean;
   lastCommit: number;
+  /** Entries logged since the last commit. */
+  logged: number;
   /** Serializes this run's commits. */
   queue: Promise<unknown>;
 };
@@ -362,6 +372,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
   const runStore: RunStore = { ...store, files: index.files };
   const log = new HistoryLog(runStore, options);
   const logTimeout = options.logTimeout ?? DEFAULT_LOG_TIMEOUT;
+  const commitEntries = options.commitEntries ?? DEFAULT_COMMIT_ENTRIES;
   const recordings = new Map<string, Recording>();
   let attached: Engine | undefined;
   /** The history's handlers at work, by run. */
@@ -411,6 +422,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     unsaved: new Set(),
     waiting: from ? waitingOf(from.instances) : false,
     lastCommit: clock.now(),
+    logged: 0,
     queue: Promise.resolve(),
   });
 
@@ -464,6 +476,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
      */
     const record = async (run: string, entry: UnstampedEntry): Promise<string> => {
       const state = recording(run);
+      state.logged++;
       let writer = state.writers.get(entry.instance);
       if (!writer) {
         writer = log.writer(run, entry.instance);
@@ -541,6 +554,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         for (const instance of state.changed) state.writers.get(instance)?.closeChunk();
         state.changed.clear();
         state.lastCommit = clock.now();
+        state.logged = 0;
         const id = await state.repo.commit({
           paths,
           message: commitMessage(stamp, summary),
@@ -748,7 +762,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       await record(run, { type: "step", ...rest });
       // Every leaf entry is a checkpoint; a run commit once the log timeout passed. Awaited: the
       // visits it entered start only once it is written.
-      if (clock.now() - recording(run).lastCommit >= logTimeout) {
+      const state = recording(run);
+      if (clock.now() - state.lastCommit >= logTimeout || state.logged >= commitEntries) {
         await commit(run, rest.step === 0 ? "entered" : `step ${rest.step}: ${rest.event}`);
       } else {
         await checkpoint(run);

@@ -7,7 +7,7 @@ import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import { webrunVcs } from "../../src/adapters/vcs/index.ts";
 import { chartLibrary } from "../../src/conformance/control-scenarios.ts";
-import { filesRunStore, type RunStore } from "../../src/core/index.ts";
+import { filesRunStore, type RunStore, runFolder } from "../../src/core/index.ts";
 import { createHistory, type RunState } from "../../src/history/index.ts";
 import { engineFor, user } from "../helpers.ts";
 
@@ -122,5 +122,29 @@ describe("a restore at a stamp", () => {
     // A checkpoint every 5 entries, chunks of 4: about two chunks, not the whole log.
     expect(reads.chunks).toBeLessThanOrEqual(4);
     expect(entries.length / 4).toBeGreaterThan(30);
+  });
+});
+
+describe("a run's commits", () => {
+  it("come every `commitEntries` entries as well as every `logTimeout` ms (statewalker-fsm#245)", async () => {
+    // A run writing faster than a commit a minute left a step back folding everything since its
+    // start: a run commit every 10,000 entries bounds it.
+    const { store } = countedStore();
+    const vcs = webrunVcs({ reflog: false });
+    const history = createHistory(store, { vcs, logTimeout: 1e9, commitEntries: 50 });
+    const setup = await engineFor(countLibrary(60), {
+      runStore: store,
+      extensions: () => [history.extension],
+    });
+    const handle = await setup.engine.start({ process: setup.hash, actor: user, runId: "r1" });
+    await handle.finished;
+    await history.settled("r1");
+    let entries = 0;
+    for await (const _ of history.entries("r1", "root")) entries++;
+    const repo = await vcs.read(store.files, runFolder("r1"));
+    let commits = 0;
+    for await (const _ of repo?.log() ?? []) commits++;
+    // The start, the end, and one at least every 50 entries between.
+    expect(commits).toBeGreaterThanOrEqual(Math.floor(entries / 50) + 1);
   });
 });
