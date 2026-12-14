@@ -6,9 +6,10 @@
 // written (time travel only reads).
 import type { Actor, Engine, InstanceSnapshot } from "../core/index.ts";
 import { isInstancePath } from "../core/index.ts";
-import { type History, isStamp } from "../history/index.ts";
+import { isStamp } from "../history/index.ts";
 import { type CelProgram, compileCel } from "./cel.ts";
 import type { DebugStore, StoredSession } from "./debug-store.ts";
+import type { RestoredRuns } from "./ended-runs.ts";
 
 const PROCESS_FOCUS = "process:";
 
@@ -317,22 +318,25 @@ export class DebugSessions {
       ...(session.focus !== undefined ? { focus: session.focus } : {}),
       ...(session.picked ? { picked: { ...session.picked } } : {}),
       window: { ...session.window },
-      instances,
+      // The reader's instances may be shared (an ended run's restore): the view has its own.
+      instances: structuredClone(instances),
       watches,
     };
   }
 }
 
-/** Reads a run at a cursor through its history; live runs without a cursor, from the engine. */
-export function sessionReader(engine: Engine, history: History): SessionReader {
+/**
+ * Reads a run at a cursor through its restores (ended-runs.ts); live runs without a cursor,
+ * from the engine.
+ */
+export function sessionReader(engine: Engine, restored: RestoredRuns): SessionReader {
   return async (run, cursor) => {
     if (cursor === undefined) {
       const handle = engine.handle(run);
       if (handle) return { instances: handle.snapshot() };
     }
-    let state: Awaited<ReturnType<History["restore"]>>;
     try {
-      state = await history.restore(run, cursor);
+      return await restored(run, cursor);
     } catch (error) {
       // A cursor before the run's first commit.
       if (cursor !== undefined && /no commit at or before/.test((error as Error).message)) {
@@ -340,9 +344,5 @@ export function sessionReader(engine: Engine, history: History): SessionReader {
       }
       throw error;
     }
-    return {
-      instances: state.instances.map(({ stamp: _, ...instance }) => instance as InstanceSnapshot),
-      stamp: state.stamp,
-    };
   };
 }
