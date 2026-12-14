@@ -5,13 +5,31 @@
 import * as esbuild from "esbuild-wasm";
 import wasmURL from "esbuild-wasm/esbuild.wasm?url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { shapeLibrary } from "../../src/conformance/index.ts";
 import { BASE_SHAPE } from "../../src/core/index.ts";
-import { esbuildBundler } from "../../src/definitions/index.ts";
+import { type Bundler, buildLibrary, esbuildBundler } from "../../src/definitions/index.ts";
 import { type Mark, runInWorker, workerReady } from "../scale/sweep/browser-protocol.ts";
 
+// The root alone: the Worker's plumbing, within the CI test budget on OPFS.
+const shape = BASE_SHAPE;
+
+/** esbuild-wasm, its bundles kept by input: the point's build is warmed before the test. */
+function memoBundler(bundler: Bundler): Bundler {
+  const built = new Map<string, Promise<string>>();
+  return (input) => {
+    const key = JSON.stringify(input);
+    if (!built.has(key)) built.set(key, bundler(input));
+    return built.get(key) as Promise<string>;
+  };
+}
+
 let worker: Worker;
+let bundle: Bundler;
 beforeAll(async () => {
   await esbuild.initialize({ wasmURL, worker: false });
+  // Building the point's library is the bundler's work, not the Worker's: done once here.
+  bundle = memoBundler(esbuildBundler(esbuild));
+  await buildLibrary(shapeLibrary(shape.depth), { bundler: bundle });
   // Loading the Worker's modules (the dev server compiles them) is not the point's.
   worker = await workerReady(
     new Worker(new URL("../scale/sweep/browser-worker.ts", import.meta.url), { type: "module" }),
@@ -21,14 +39,12 @@ afterAll(() => worker?.terminate());
 
 describe("the browser sweep's Worker", () => {
   it("runs a point on OPFS, marking where its CPU time is read", async () => {
-    // The root alone: the Worker's plumbing, within the CI test budget on OPFS.
-    const shape = BASE_SHAPE;
     const marks: Mark[] = [];
     const result = await runInWorker(
       worker,
       { shape, dir: "scale-sweep-ci" },
       {
-        bundle: esbuildBundler(esbuild),
+        bundle,
         mark: async (name) => {
           marks.push(name);
         },
