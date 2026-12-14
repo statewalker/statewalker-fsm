@@ -43,25 +43,32 @@ export const Route = observe({ watch: ["var:request"] }, (d) => {
   if (amount === undefined) return undefined;
   return amount > 1000 ? { event: "large", assign: { route: "finance" } } : { event: "small", assign: { route: "manager" } };
 });
-// A join over this round's children, by spawn key
+// A join over this round's children, by spawn key. A failed child never reaches it:
+// the engine sends `childFailed` to the parent leaf first, so route that event in the chart.
 export const Write = observe({ watch: ["job:*", "var:pending"] }, (d) => {
   const keys = (d.get("var:pending") as string[] | undefined) ?? [];
   const jobs = keys.map((k) => d.get(`job:${k}`) as Job | undefined);
-  if (!keys.length || jobs.some((j) => !j || j.status === "pending")) return undefined;
-  return jobs.every((j) => j?.outcome?.status === "completed") ? "written" : "sectionFailed";
+  return keys.length && jobs.every((j) => j?.status === "done") ? "written" : undefined;
 });
+// A pass-through leaf (several inner paths leave the composite through one event)
+export const Approved = observe({ watch: ["state:visit"] }, () => "approved");
 // An agent's file output
 export const Draft = observe({ watch: ["file:/draft.md"] }, (d) => (d.get("file:/draft.md") ? "drafted" : undefined));
-// A deadline from a parameter, cancelled by an answer
+// A deadline from a parameter, cancelled by an answer. Parameter defaults are not applied:
+// the source's value is the fallback here, in code.
+const ACK_WINDOW_MS = 15 * 60_000;
 export const Page = observe({ watch: ["clock", "state:enteredAt", "var:ackWindowMs", "form:ack"] }, (d) => {
   if ((d.get("form:ack") as Request | undefined)?.status === "answered") return "acknowledged";
-  return d.reached((d.get("state:enteredAt") as number) + (d.get("var:ackWindowMs") as number)) ? "expired" : undefined;
+  const window = (d.get("var:ackWindowMs") as number | undefined) ?? ACK_WINDOW_MS;
+  return d.reached((d.get("state:enteredAt") as number) + window) ? "expired" : undefined;
 });
 ```
 
 - A trigger reads only its `watch` keys (`form:<id>`, `var:<name>`, `file:/<path>`, `file:/<folder>/*`, `shared:/<path>`, `job:*`, `job:<key>`, `child:*`, `clock`, `state:visit`, `state:enteredAt`) and returns an event name, `{ event, assign, facts }`, or `undefined` while the fact does not hold. Return at most one event per evaluation.
+- `d.get` gives the value itself: a form's request, a variable, a file's text, a job.
+- A form answer is `status: "answered"` (its `answer.action` is `accept`) or `status: "declined"` (`answer.reason`).
 - Every string literal a trigger returns is read as an event (P2): keep other strings in constants.
-- Variables assigned with the event are written in the same step, and count for rule 1 only if their value changes.
+- Variables assigned with the event are written in the same step, and count for rule 1 only if their value changes. Declare each one as an output of the state (`"required": false` when not every event assigns it).
 
 ## Handlers (code and people's steps)
 
@@ -104,4 +111,6 @@ export async function Review(call: Call) {
 }
 ```
 
-A re-visited agent state must produce different outputs (rule 1): base the second answer on the rejection reason or the round.
+- A stand-in that throws makes the state fail: the engine sends `failed`. Steer it to throw from its inputs, as the real agent would fail (an alert with no readable text, a missing file), so the path means the same with a real agent.
+- A re-visited agent state must produce different outputs (rule 1): base the second answer on the rejection reason or the round.
+- The prompt says what to write when an outside resource is missing or unreadable (a `failed` exit, or a named output), so a real agent ends the same way as the stand-in.

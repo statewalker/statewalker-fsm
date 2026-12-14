@@ -7,7 +7,13 @@ A leaf with an `asks` entry; its handler opens the form (`ctx.form(id)`); its tr
 - approve / reject → `approval`, events `approve`, `reject`;
 - one of N → `choice`, one event per option;
 - one of N plus text (send back with a question) → `questions` with a `decision` enum (chart.md);
-- cancel → the declined form is an event.
+- cancel → the declined form is an event. Every form can be declined: when the source says nothing about it, route the decline to a `cancelled` end and record that choice in `RESULT.md`.
+
+## Asked until given (a loop the source does not call one)
+"Ask for the spec", "the engineer says why": a person's step repeats until the answer is usable or the person declines. The trigger returns an event back to the same state for an unusable answer (`["AskSpec", "unusable", "AskSpec"]`, `facts: { reason }` shown in the next form's message) and the declined form as the way out. Count it as a loop in `MAPPING.md`, and test it with a path that answers badly once.
+
+## One request, several kinds of work (a router)
+A source that starts by interpreting a request ("interpret the request and act", modes, sub-commands): a start parameter `mode` when the caller knows it, else a person's form plus an agent (or data) decision that classifies it; then a data decision routes to one composite state per mode.
 
 ## A decision made from data (amount > 1000, severity, intent)
 A leaf with no handler whose trigger reads the variables and returns one event per branch, the branches exhaustive (M6). Its output (`route`) is `"required": false`: the same data gives the same route again on a later visit.
@@ -15,6 +21,7 @@ A leaf with no handler whose trigger reads the variables and returns one event p
 ## Sent back, retried (a loop)
 A transition back: `["Review", "reject", "Draft"]`. The rejecting trigger returns `facts: { reason }`; the engine gives it to the next visit (`ctx.previousReason`, and an agent's prompt under "Your previous attempt was rejected").
 - Every output of a state inside the loop is `"required": false` (rule 1), and each trigger fires only on what this visit produced: a form (per visit), or a stamp the work writes (`revision`, compared with the round the loop keeps).
+- An agent state in a loop: its trigger compares a stamp the agent returns (`draftedRound`) with the round the loop keeps; the prompt asks for it, and the stand-in echoes it.
 - Bound the loop when the source does (`at most twice`): count rounds in a variable the looping trigger assigns (`round: n + 1`), and route `limit` when it is reached; after the limit, stop offering the option the source forbids.
 - Test it with a path that repeats the loop with unchanged data.
 
@@ -30,17 +37,17 @@ A child process per item, spawned by one parent leaf:
 1. Chart: the parent leaf declares `"spawns": ["Section"]`, events `written` and `childFailed` routing; the child's `process.json` declares the item as `parameters` (`{ slot, topic }`).
 2. Handler: one `ctx.spawn(key, { process, parameters })` per item, under a fixed key per item and round: `section-3`, then `section-3-r2` when it is redone.
 3. Child: its last leaf is a code state that copies its result to the run's shared data, `ctx.shared.write("sections/3.md", text, { version })` (read first: an existing file is overwritten only with its current version).
-4. Join: the parent's trigger watches `job:*`; each job is keyed by its spawn key, `{ status: "pending" | "done" | "failed", outcome: { status, event } }`; the join waits for this round's keys and checks `outcome.status === "completed"`.
+4. Join: the parent's trigger watches `job:*`; each job is keyed by its spawn key, `{ status: "pending" | "done" | "failed", outcome: { status, event } }`; the join waits until this round's keys are all `done` (code.md, `Write`). A failed child sends `childFailed` to the parent leaf before the join sees it: route `childFailed` in the chart. (`examples/processes/Trip` joins on `child:*`, by instance; `job:*` is keyed by your spawn keys, which survive rounds.)
 5. A later code state reads `ctx.shared.read("sections/3.md")` and builds the whole.
 
 `examples/processes/TeamPoll` is the same shape with forms instead of agents.
 
 ## Different steps at the same time
-The same as fan-out, one child process per kind of work (`spawns: ["StandardsReview", "SpecReview"]`, keys `standards`, `spec`). An optional branch is a child not spawned (the join expects only the keys spawned, held in a variable).
+The same as fan-out, one child process per kind of work (`spawns: ["Legal", "Budget"]`, keys `legal`, `budget`). An optional branch is a child not spawned (the join expects only the keys spawned, held in a variable).
 
 ## A wait or a deadline
 - A fixed wait: `after: { "15m": "expired" }` on the waiting state; the event goes through its transitions like any other.
-- A wait the tests must shorten: a parameter (`ackWindowMs`, default the source's value) and a clock trigger: `observe({ watch: ["clock", "state:enteredAt", "var:ackWindowMs", "form:ack"] }, d => …d.reached(entered + window) ? "expired" : undefined)`; test paths pass `"params": { "ackWindowMs": 1000 }`.
+- A wait the tests must shorten: a parameter (`ackWindowMs`) read by a clock trigger with the source's value as fallback in code (code.md, `Page`); test paths pass `"params": { "ackWindowMs": 1000 }`.
 - A leaf `timeout` sends `timedOut` when its work runs too long.
 
 ## A step reused by several processes

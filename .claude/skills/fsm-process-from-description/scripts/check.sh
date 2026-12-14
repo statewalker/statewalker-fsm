@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Validates, builds and runs every path of a work folder, one path at a time.
 #   check.sh <work> [<agent>]          agent: scripted (default), claude, codex
-# Each <work>/paths/<name>.json holds { "process": "<Root>", "expect": "<end event>", "params": {…}?, "answers": [...] }.
+# Each <work>/paths/<name>.json holds { "process": "<Root>", "expect": "<end event>", "route": ["<State>", …]?, "params": {…}?, "answers": [...] }.
+# "route" (optional): states the root must enter in this order, others may come between; the route taken is in the log.
 # Prints one line per path (PASS, FAIL or NOT ENDED) and exits 1 when any path does not pass.
 # Full outputs: <work>/logs/check/<name>.txt; run homes: <work>/.home/<name> (fresh each time).
 set -u
@@ -25,7 +26,9 @@ for file in "$work"/paths/*.json; do
     | node "$cli" run "$process" --library "$work/processes" --answers "$file" --params "$params" --home "$home" --agent "$agent" > "$out" 2>&1
   got=$(grep -o "ended ([a-zA-Z]*)" "$out" | tail -1 | sed 's/ended (\(.*\))/\1/')
   if [ -z "$got" ]; then echo "NOT ENDED  $name (expected $expect; see logs/check/$name.txt and inspect)"; status=1
-  elif [ "$got" = "$expect" ]; then echo "PASS       $name ($got)"
-  else echo "FAIL       $name (expected $expect, got $got)"; status=1; fi
+  elif [ "$got" != "$expect" ]; then echo "FAIL       $name (expected $expect, got $got)"; status=1
+  elif ! node "$(dirname "$0")/route.mjs" "$home" "$file" >> "$out" 2>&1; then
+    echo "FAIL       $name (route: $(grep '^missing' "$out" | tail -1))"; status=1
+  else echo "PASS       $name ($got)"; fi
 done
 exit $status
