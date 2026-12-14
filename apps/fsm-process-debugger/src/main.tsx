@@ -1,13 +1,13 @@
-// The debugger's page: the engine runs in a Worker; the header picks a run or a process
-// definition (from the explorer's surfaces), and the debugger shows its panels in F's layout
-// (statewalker-root#618) or each panel in a tab of its own. Every panel is a surface of the
+// The debugger's page: the engine runs in the page's Worker or on the host that served the page;
+// the header picks a run or a process definition (from the explorer's surfaces), and the debugger
+// shows its panels in F's layout (statewalker-root#618) or each panel in a tab of its own. Every panel is a surface of the
 // engine's debugger; the panels of the tabs layout each have their own connection to the one
 // Debug session, as panels in separate tabs or docks would.
 import {
-  connectDebugger,
-  connectExplorer,
+  connectEngine,
   type DebuggerTarget,
   type LibraryProcess,
+  locateEngine,
   type DebuggerPanel as Panel,
   type RunListEntry,
 } from "@statewalker/fsm-process.core";
@@ -30,9 +30,13 @@ import {
   writePlace,
 } from "./targets.ts";
 
-const worker = new Worker(new URL("./engine.worker.js", import.meta.url), { type: "module" });
+// The engine: in the page's Worker, or on the host that served the page (`locateEngine`).
+const engine = connectEngine(
+  await locateEngine(location.href),
+  () => new Worker(new URL("./engine.worker.js", import.meta.url), { type: "module" }),
+);
 const explorer = new ClientStub("targets");
-explorer.connect(connectExplorer(worker));
+explorer.connect(engine.explorer());
 
 /** Re-renders on every change of a client stub; returns a counter. */
 function useClient(client: ClientStub) {
@@ -84,15 +88,14 @@ function TargetSelect({
 function useConnection(target: DebuggerTarget): ClientStub | undefined {
   const key = JSON.stringify(target);
   const [client, setClient] = useState<ClientStub>();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the target's identity is its key
   useEffect(() => {
-    const connection = connectDebugger(worker, target);
+    const port = engine.debugger(target);
     const c = new ClientStub(`debugger-${key}`);
-    c.connect(connection.port);
+    c.connect(port);
     setClient(c);
     return () => {
       c.close();
-      connection.close();
+      port.close();
       setClient(undefined);
     };
   }, [key]);

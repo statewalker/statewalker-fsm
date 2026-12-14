@@ -1,48 +1,45 @@
-// End-to-end: the built debugger in Chromium, its engine in a Worker on OPFS (a local engine, no
-// server). Each test has its own browser context, so its own OPFS.
+// End-to-end: the built debugger in Chromium, its engine on each runtime (the explorer's
+// test/runtimes.ts): the page's Worker on OPFS, or a Node host over a WebSocket. Each test has its
+// own browser context (its own OPFS) and its own engine.
 import { mkdtemp, rm } from "node:fs/promises";
-import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  RUNTIMES,
+  type Runtime,
+  startRuntime,
+} from "@statewalker/fsm-process-explorer/test/runtimes.ts";
 import { type Browser, expect as baseExpect, chromium, type Page } from "playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from "vitest";
 // @ts-expect-error: a plain ES module without declarations
-import { build, serve } from "../build.mjs";
+import { build } from "../build.mjs";
 
 // The first run of a context starts the engine cold (OPFS, the library's publish): room for it.
 const expect = baseExpect.configure({ timeout: 20_000 });
 
 let browser: Browser;
-let server: Server;
-let url: string;
 let outdir: string;
 let page: Page;
+let runtime: Runtime;
 
 beforeAll(async () => {
   outdir = await mkdtemp(join(tmpdir(), "fsm-debugger-"));
   await build({ outdir });
-  ({ server, url } = await serve(outdir));
   browser = await chromium.launch();
 });
 
 afterAll(async () => {
   await browser?.close();
-  server?.close();
   await rm(outdir, { recursive: true, force: true });
 });
 
 let errors: string[] = [];
-beforeEach(async () => {
-  page = await (await browser.newContext()).newPage();
-  errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(url);
-});
 afterEach(async (ctx) => {
   if (ctx.task.result?.state === "fail" && process.env.E2E_SHOTS) {
     await page.screenshot({ path: `${process.env.E2E_SHOTS}/${ctx.task.name.slice(0, 40)}.png` });
   }
   await page.context().close();
+  await runtime.close();
   if (errors.length) throw new Error(`page errors: ${errors.join("\n")}`);
 });
 
@@ -60,7 +57,15 @@ async function start(process: string, paused: boolean) {
   await expect(toolbar()).toContainText(/live|finished/);
 }
 
-describe("the debugger", () => {
+describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
+  beforeEach(async () => {
+    runtime = await startRuntime(name, outdir);
+    page = await (await browser.newContext()).newPage();
+    errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(runtime.url);
+  });
+
   it("opens a definition without a run, its chart and no history; Start paused opens the run paused", async () => {
     await start("Steps", true);
     await expect(toolbar()).toContainText("live, paused");

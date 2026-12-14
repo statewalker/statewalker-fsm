@@ -1,49 +1,42 @@
-// End-to-end: the built explorer in Chromium, its engine in a Worker on OPFS (a local engine, no
-// server). Each test has its own browser context, so its own OPFS.
+// End-to-end: the built explorer in Chromium, its engine on each runtime (test/runtimes.ts): the
+// page's Worker on OPFS, or a Node host over a WebSocket. Each test has its own browser context
+// (its own OPFS) and its own engine.
 
 import { mkdtemp, rm } from "node:fs/promises";
-import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, expect as baseExpect, chromium, type Page } from "playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from "vitest";
 // @ts-expect-error: a plain ES module without declarations
-import { build, serve } from "../build.mjs";
+import { build } from "../build.mjs";
+import { RUNTIMES, type Runtime, startRuntime } from "./runtimes.ts";
 
 // The first run of a context starts the engine cold (OPFS, the library's publish): room for it.
 const expect = baseExpect.configure({ timeout: 15_000 });
 
 let browser: Browser;
-let server: Server;
-let url: string;
 let outdir: string;
 let page: Page;
+let runtime: Runtime;
 
 beforeAll(async () => {
   outdir = await mkdtemp(join(tmpdir(), "fsm-explorer-"));
   await build({ outdir });
-  ({ server, url } = await serve(outdir));
   browser = await chromium.launch();
 });
 
 afterAll(async () => {
   await browser?.close();
-  server?.close();
   await rm(outdir, { recursive: true, force: true });
 });
 
 let errors: string[] = [];
-beforeEach(async () => {
-  page = await (await browser.newContext()).newPage();
-  errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(url);
-});
 afterEach(async (ctx) => {
   if (ctx.task.result?.state === "fail" && process.env.E2E_SHOTS) {
     await page.screenshot({ path: `${process.env.E2E_SHOTS}/${ctx.task.name.slice(0, 40)}.png` });
   }
   await page.context().close();
+  await runtime.close();
   if (errors.length) throw new Error(`page errors: ${errors.join("\n")}`);
 });
 
@@ -63,7 +56,18 @@ async function startExpense(employee = "Ada") {
   await expect(run().getByTestId("run-status")).toHaveText("running");
 }
 
-describe("the explorer", () => {
+describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
+  /** A test of the browser runtime only (its OPFS, its Web Locks between tabs). */
+  const browserOnly = name === "browser" ? it : it.skip;
+
+  beforeEach(async () => {
+    runtime = await startRuntime(name, outdir);
+    page = await (await browser.newContext()).newPage();
+    errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(runtime.url);
+  });
+
   it("lists the library and starts a process from a form generated from its parameter schema", async () => {
     await expect(library().getByText("Claim an expense", { exact: false })).toBeVisible();
     await expect(library().getByRole("button", { name: "Start Hello" })).toBeVisible();
@@ -162,7 +166,7 @@ describe("the explorer", () => {
     ).toBeVisible();
   });
 
-  it("keeps no git reflog in its run repositories", async () => {
+  browserOnly("keeps no git reflog in its run repositories", async () => {
     await startExpense();
     await run().getByRole("button", { name: "Cancel the run" }).click();
     await expect(run().getByTestId("run-status")).toHaveText("cancelled");
@@ -190,7 +194,7 @@ describe("the explorer", () => {
     }
   });
 
-  it("keeps its runs across a reload (OPFS)", async () => {
+  it("keeps its runs across a reload", async () => {
     await startExpense();
     await run().getByRole("button", { name: "Cancel the run" }).click();
     await expect(run().getByTestId("run-status")).toHaveText("cancelled");
@@ -198,13 +202,15 @@ describe("the explorer", () => {
     await expect(runs().locator("tr.fsm-run")).toContainText("cancelled");
   });
 
-  it("resumes the runs left running by a reload, so their requests can be answered", async () => {
+  it("resumes the runs left running by a restart, so their requests can be answered", async () => {
     await startExpense();
+    // The browser's engine restarts with the page; a host's engine restarts on its own.
+    await runtime.restart();
     await page.reload();
     const row = runs().locator("tr.fsm-run");
     await expect(row).toContainText("running");
     await row.getByRole("button", { name: /^Open run/ }).click();
-    // The Worker resumed it at start: it is live again, its open request answerable.
+    // The engine resumed it at start: it is live again, its open request answerable.
     await expect(run().getByRole("button", { name: "Cancel the run" })).toBeVisible();
     await requests().getByLabel(/Title/).fill("Train to Basel");
     await requests()
@@ -216,32 +222,35 @@ describe("the explorer", () => {
     await expect(process.getByLabel("Active states")).toContainText("Attach");
   });
 
-  it("skips a run another tab advances, and resumes it once that tab is gone", async () => {
-    await startExpense();
-    // A second tab of the same origin: the first tab's Worker holds the run's Web Lock.
-    const other = await page.context().newPage();
-    other.on("pageerror", (e) => errors.push(e.message));
-    await other.goto(url);
-    const otherRun = () => other.getByRole("main", { name: "Run" });
-    const otherRow = other.getByRole("region", { name: "Runs" }).locator("tr.fsm-run");
-    await expect(otherRow).toContainText("running");
-    await otherRow.getByRole("button", { name: /^Open run/ }).click();
-    await expect(otherRun().getByTestId("run-status")).toHaveText("running");
-    // Listed, not advanced here: no requests to answer, no cancel.
-    await expect(otherRun().getByRole("button", { name: "Cancel the run" })).toHaveCount(0);
-    await expect(otherRun().getByRole("region", { name: "Requests" })).toHaveCount(0);
-    // The first tab still advances it.
-    await expect(run().getByRole("button", { name: "Cancel the run" })).toBeVisible();
+  browserOnly(
+    "skips a run another tab advances, and resumes it once that tab is gone",
+    async () => {
+      await startExpense();
+      // A second tab of the same origin: the first tab's Worker holds the run's Web Lock.
+      const other = await page.context().newPage();
+      other.on("pageerror", (e) => errors.push(e.message));
+      await other.goto(runtime.url);
+      const otherRun = () => other.getByRole("main", { name: "Run" });
+      const otherRow = other.getByRole("region", { name: "Runs" }).locator("tr.fsm-run");
+      await expect(otherRow).toContainText("running");
+      await otherRow.getByRole("button", { name: /^Open run/ }).click();
+      await expect(otherRun().getByTestId("run-status")).toHaveText("running");
+      // Listed, not advanced here: no requests to answer, no cancel.
+      await expect(otherRun().getByRole("button", { name: "Cancel the run" })).toHaveCount(0);
+      await expect(otherRun().getByRole("region", { name: "Requests" })).toHaveCount(0);
+      // The first tab still advances it.
+      await expect(run().getByRole("button", { name: "Cancel the run" })).toBeVisible();
 
-    // Closing the first tab frees the lock: the second tab's next start resumes the run.
-    await page.close();
-    page = other;
-    await page.reload();
-    await runs()
-      .locator("tr.fsm-run")
-      .getByRole("button", { name: /^Open run/ })
-      .click();
-    await expect(run().getByRole("button", { name: "Cancel the run" })).toBeVisible();
-    await expect(requests().getByLabel(/Title/)).toBeVisible();
-  });
+      // Closing the first tab frees the lock: the second tab's next start resumes the run.
+      await page.close();
+      page = other;
+      await page.reload();
+      await runs()
+        .locator("tr.fsm-run")
+        .getByRole("button", { name: /^Open run/ })
+        .click();
+      await expect(run().getByRole("button", { name: "Cancel the run" })).toBeVisible();
+      await expect(requests().getByLabel(/Title/)).toBeVisible();
+    },
+  );
 });

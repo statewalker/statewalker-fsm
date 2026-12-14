@@ -5,7 +5,11 @@ schemas, see the runs with their status and open requests, and answer them in a 
 ([statewalker-root#667](https://github.com/statewalker/statewalker-root/issues/667)). Not
 published.
 
-- **The engine runs in a page Worker** (`src/engine.worker.ts`, the browser host of
+- **Its engine runs on any runtime.** The page finds it with `locateEngine` and reaches it through
+  one connection (`connectEngine`, the engine's `EngineConnection`): the page's own Worker when the
+  page is served alone, or a host that served the page with an `engine.json` beside it (a Node
+  host's `serveEngine`), over one WebSocket. `?engine=<ws URL>` points the page at another engine.
+- **In the browser setup the engine runs in a page Worker** (`src/engine.worker.ts`, the browser host of
   statewalker-root#665, `createBrowserEngineHost` of the engine): OPFS run store, page-lifetime clock, one Web Lock per run taken before a
   run starts or resumes and released when it ends, history and state views, the engine API and
   the explorer (`createExplorer`). The sample library (`processes/`) is built at build time into
@@ -34,6 +38,11 @@ Playwright's Chromium (`pnpm exec playwright install chromium`). CI runs them in
 
 ## Tests
 
+The end-to-end suite runs once per runtime of `test/runtimes.ts` (`FSM_RUNTIMES=browser,node`,
+both by default): the page's Worker on OPFS behind a static server, and a Node host
+(`createNodeHost`, fresh home per test) behind `serveEngine`. Tests of OPFS itself and of Web
+Locks between tabs run in the browser only. The debugger's suite uses the same runtimes.
+
 `test/units.test.ts`: the buffered source and the library file.
 
 
@@ -41,7 +50,7 @@ Playwright's Chromium (`pnpm exec playwright install chromium`). CI runs them in
 form (a required parameter refused, then an enum and a boolean); requests of every kind (questions
 with a choice, a files request refusing a type it does not accept and uploading one it does, a
 sandboxed preview of a file the run shows, an approval); a decline with a reason; the graph view
-with the active state; runs kept across a reload; a run left running by a reload resumed and its
+with the active state; runs kept across a reload; a run left running by a restart of its engine resumed and its
 request answered; a run another tab holds skipped, then resumed once that tab is gone.
 
 The sample processes' code imports only `import type` from the engine, as process code must.

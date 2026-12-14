@@ -47,12 +47,26 @@ describe("channel names", () => {
     expect(channelName({ type: "api" })).toBe("api");
   });
 
+  it("names the explorer's channel and a debugger's of a run or a process definition", () => {
+    expect(channelName({ type: "explorer" })).toBe("explorer");
+    expect(channelName({ type: "debugger", target: { run: "r1" } })).toBe("debugger:run:r1");
+    expect(channelName({ type: "debugger", target: { process: "Steps" } })).toBe(
+      "debugger:process:Steps",
+    );
+  });
+
   it("parses the names it gives, and nothing else", () => {
-    expect(parseChannel("a2ui:r1")).toEqual({ type: "a2ui", run: "r1" });
-    expect(parseChannel("api")).toEqual({ type: "api" });
-    for (const name of ["a2ui:", "apis", "other", "", 1, undefined, null]) {
-      expect(parseChannel(name)).toBeUndefined();
-    }
+    const routes: ChannelRoute[] = [
+      { type: "a2ui", run: "r1" },
+      { type: "api" },
+      { type: "explorer" },
+      { type: "debugger", target: { run: "r1" } },
+      { type: "debugger", target: { process: "Steps" } },
+    ];
+    for (const route of routes) expect(parseChannel(channelName(route))).toEqual(route);
+    const refused = ["a2ui:", "apis", "other", "", 1, undefined, null, "explorers"];
+    refused.push("debugger:", "debugger:run:", "debugger:process:", "debugger:other:x");
+    for (const name of refused) expect(parseChannel(name)).toBeUndefined();
   });
 });
 

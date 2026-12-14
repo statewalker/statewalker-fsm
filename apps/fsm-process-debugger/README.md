@@ -7,7 +7,9 @@ of panels, each projecting one engine object through a catalog component of
 with tokens, the history list, and the data, watches, breakpoints, held events and query console
 panels). Not published.
 
-- **The engine runs in a page Worker** (`src/engine.worker.ts`), as the explorer's does: OPFS run
+- **Its engine runs on any runtime**, found and reached as the explorer's is (`locateEngine`,
+  `connectEngine`): the explorer's surfaces list the targets, `debugger(target)` opens a debugger.
+- **In the browser setup the engine runs in a page Worker** (`src/engine.worker.ts`), as the explorer's does: OPFS run
   store, page-lifetime clock, one Web Lock per run, the sample library (`processes/`) published at
   start, runs left running resumed. It serves the explorer's surfaces (the page lists their runs
   and processes as targets) and the debugger's (`serveDebugger`, one connection per target).
@@ -42,7 +44,8 @@ Playwright's Chromium. CI runs them in `.github/workflows/debugger-e2e.yml`.
 
 ## Tests
 
-`test/e2e.test.ts`, each test in its own browser context: a definition opened without a run and
+`test/e2e.test.ts`, on each runtime of the explorer's `test/runtimes.ts` (the page's Worker, a Node
+host), each test in its own browser context: a definition opened without a run and
 started paused; Run control at the live edge, the cursor behind it (the event log, step, back),
 live again, to the end; a breakpoint, a watch and the console; a finished run read-only after a
 reload; the grouped run tree at scale (120 items, a page of 100 members, the next page, the

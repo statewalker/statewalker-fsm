@@ -333,6 +333,9 @@ export class RunObject {
       this.options.api(channel, actor, this);
       return true;
     }
+    // A run object serves its own run's views and the API; the explorer and debuggers are a
+    // host's (refused here).
+    if (route.type !== "a2ui") return false;
     if (!this.runId || route.run !== this.runId || !this.handle) return false;
     serveViewsChannel(this.views, route.run, actor, channel);
     return true;

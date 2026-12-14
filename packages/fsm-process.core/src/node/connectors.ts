@@ -1,6 +1,7 @@
 // The stdio and WebSocket connectors of a Node host. One transport (a child's stdin and stdout,
-// or one WebSocket) carries the channels of adapters/wire's channels.ts: `a2ui:<run>` and `api`
-// (the host's `api` handler; refused without one).
+// or one WebSocket) carries the channels of adapters/wire's channels.ts: `a2ui:<run>` (with the
+// run's file transfers when the host gives `files`), `api`, `explorer` and `debugger:…`, each
+// refused unless the host serves it.
 //
 // Frames are text: newline-delimited JSON on stdio, text messages on a WebSocket.
 import type { Readable, Writable } from "node:stream";
@@ -10,11 +11,13 @@ import {
   buffered,
   type Channel,
   channelMeta,
+  type FileService,
   jsonCodec,
   serveChannels,
   serveViewsChannel,
 } from "../adapters/wire/index.ts";
 import type { Actor } from "../core/index.ts";
+import type { DebuggerViews } from "../debug/index.ts";
 import type { StateViews } from "../hitl/index.ts";
 
 export type { Channel };
@@ -112,12 +115,21 @@ export function webSocketTransport(socket: WebSocketLike): Transport {
   return transport;
 }
 
+/** What the `explorer` channel is served by: the explorer (`createExplorer`). */
+export type ExplorerServer = { connect(actor: Actor, port: Channel): () => void };
+
 export type ServeConnectionOptions = {
   views: StateViews;
   /** Who the connection's peer is, as the host identified it (the transport authenticates). */
   actor: Actor;
   /** Serves the engine API on the `api` channel; without it, the channel is refused. */
   api?: (port: Channel) => void;
+  /** Serves the run's file transfers on each `a2ui:<run>` channel. */
+  files?: FileService;
+  /** Serves the explorer's surfaces on the `explorer` channel; without it, refused. */
+  explorer?: ExplorerServer;
+  /** Serves a debugger on each `debugger:…` channel; without it, refused. */
+  debugger?: DebuggerViews;
 };
 
 /**
@@ -128,18 +140,39 @@ export function serveConnection(
   transport: Transport,
   options: ServeConnectionOptions,
 ): () => Promise<void> {
+  const { actor } = options;
   const mux = multiplexPort(transport, {
     codec: jsonCodec,
     side: "responder",
     signal: transport.closeSignal,
     onPort: serveChannels((channel, route) => {
-      if (route.type === "a2ui") {
-        serveViewsChannel(options.views, route.run, options.actor, channel);
-        return true;
+      switch (route.type) {
+        case "a2ui":
+          serveViewsChannel(options.views, route.run, actor, channel, { files: options.files });
+          return true;
+        case "api":
+          if (!options.api) return false;
+          options.api(channel);
+          return true;
+        case "explorer": {
+          if (!options.explorer) return false;
+          const stop = options.explorer.connect(actor, channel);
+          channel.closeSignal?.addEventListener("abort", stop);
+          return true;
+        }
+        case "debugger": {
+          const views = options.debugger;
+          if (!views) return false;
+          views.connect(route.target, actor, channel).then(
+            (stop) => {
+              if (channel.closeSignal?.aborted) stop();
+              else channel.closeSignal?.addEventListener("abort", stop);
+            },
+            () => channel.close?.(),
+          );
+          return true;
+        }
       }
-      if (!options.api) return false;
-      options.api(channel);
-      return true;
     }),
   });
   return () => mux.close();

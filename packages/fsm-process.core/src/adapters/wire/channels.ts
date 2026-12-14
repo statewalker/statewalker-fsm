@@ -2,8 +2,12 @@
 // Object's hibernating WebSockets. One text transport carries channels through webrun-rpc's port
 // multiplexer, envelopes as JSON text, each channel opened with its name as meta (`{ ch }`):
 //
-//   a2ui:<run>    an A2UI profile connection to a run's state views, as the connection's actor
-//   api           the engine API
+//   a2ui:<run>              an A2UI profile connection to a run's state views, as the
+//                           connection's actor, with the run's file transfers on the same channel
+//   api                     the engine API
+//   explorer                the explorer's surfaces (createExplorer)
+//   debugger:run:<run>      a debugger of a run (createDebuggerViews); closing the channel ends it
+//   debugger:process:<name> a debugger of a process definition
 //
 // A channel the server does not serve is refused: the peer sees it closed at once.
 import {
@@ -14,7 +18,9 @@ import {
   type PortMuxOptions,
 } from "@statewalker/webrun-rpc";
 import type { Actor } from "../../core/index.ts";
+import type { DebuggerTarget } from "../../debug/index.ts";
 import type { StateViews } from "../../hitl/index.ts";
+import { type FileService, serveFileTransfers } from "./file-transfers.ts";
 
 type Port = Parameters<StateViews["connect"]>[2];
 
@@ -22,21 +28,49 @@ type Port = Parameters<StateViews["connect"]>[2];
 export type Channel = Port & MessageTarget & { readonly closeSignal?: AbortSignal };
 
 /** What a channel's name asks for. */
-export type ChannelRoute = { type: "a2ui"; run: string } | { type: "api" };
+export type ChannelRoute =
+  | { type: "a2ui"; run: string }
+  | { type: "api" }
+  | { type: "explorer" }
+  | { type: "debugger"; target: DebuggerTarget };
 
 const A2UI = "a2ui:";
+const API = "api";
+const EXPLORER = "explorer";
+const DEBUG_RUN = "debugger:run:";
+const DEBUG_PROCESS = "debugger:process:";
 
 /** The name a channel is opened with. */
 export function channelName(route: ChannelRoute): string {
-  return route.type === "a2ui" ? `${A2UI}${route.run}` : "api";
+  switch (route.type) {
+    case "a2ui":
+      return `${A2UI}${route.run}`;
+    case "api":
+      return API;
+    case "explorer":
+      return EXPLORER;
+    case "debugger":
+      return "run" in route.target
+        ? `${DEBUG_RUN}${route.target.run}`
+        : `${DEBUG_PROCESS}${route.target.process}`;
+  }
 }
+
+/** The rest of `name` after `prefix`; undefined when it does not start so or nothing follows. */
+const after = (name: string, prefix: string) =>
+  name.startsWith(prefix) && name.length > prefix.length ? name.slice(prefix.length) : undefined;
 
 /** What a channel name asks for; undefined for a name no server serves. */
 export function parseChannel(name: unknown): ChannelRoute | undefined {
-  if (name === "api") return { type: "api" };
-  if (typeof name === "string" && name.startsWith(A2UI) && name.length > A2UI.length) {
-    return { type: "a2ui", run: name.slice(A2UI.length) };
-  }
+  if (typeof name !== "string") return undefined;
+  if (name === API) return { type: "api" };
+  if (name === EXPLORER) return { type: "explorer" };
+  const run = after(name, A2UI);
+  if (run !== undefined) return { type: "a2ui", run };
+  const debugRun = after(name, DEBUG_RUN);
+  if (debugRun !== undefined) return { type: "debugger", target: { run: debugRun } };
+  const process = after(name, DEBUG_PROCESS);
+  if (process !== undefined) return { type: "debugger", target: { process } };
   return undefined;
 }
 
@@ -53,14 +87,46 @@ export function channelNameOf(meta: unknown): string | undefined {
 
 export type { PortEnvelope };
 
-/** A mux envelope as the JSON text the transport carries. */
-export const encodeEnvelope = (envelope: PortEnvelope): string => JSON.stringify(envelope);
+/**
+ * Bytes in an envelope's payload (the file transfer streams' chunks) as JSON text: an object whose
+ * one key is this, holding the bytes in base64. JSON text has no bytes of its own.
+ */
+const BYTES = "$bytes";
 
-/** A transport frame's JSON value; undefined when it is not JSON text. */
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function fromBase64(text: string): Uint8Array {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+const writeBytes = (_key: string, value: unknown) =>
+  value instanceof Uint8Array ? { [BYTES]: toBase64(value) } : value;
+
+function readBytes(_key: string, value: unknown) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  const keys = Object.keys(value);
+  const text = (value as Record<string, unknown>)[BYTES];
+  return keys.length === 1 && typeof text === "string" ? fromBase64(text) : value;
+}
+
+/** A mux envelope as the JSON text the transport carries; bytes in it as base64. */
+export const encodeEnvelope = (envelope: PortEnvelope): string =>
+  JSON.stringify(envelope, writeBytes);
+
+/** A transport frame's JSON value, bytes restored; undefined when it is not JSON text. */
 function parseFrame(data: unknown): unknown {
   if (typeof data !== "string") return undefined;
   try {
-    return JSON.parse(data);
+    return JSON.parse(data, readBytes);
   } catch {
     return undefined;
   }
@@ -152,15 +218,38 @@ export function serveChannels(serve: ChannelServer): NonNullable<PortMuxOptions[
   };
 }
 
-/** Connects an A2UI channel to a run's state views, as `actor`; refused views close it. */
+export type ServeViewsChannelOptions = {
+  /** Also serves the run's file transfers on the channel, once its views listen. */
+  files?: FileService;
+};
+
+/**
+ * Connects an A2UI channel to a run's state views, as `actor`, with the run's file transfers on the
+ * same channel when `files` is given; refused views close it.
+ */
 export function serveViewsChannel(
   views: StateViews,
   run: string,
   actor: Actor,
   channel: Channel,
+  options: ServeViewsChannelOptions = {},
 ): void {
   views.connect(run, actor, channel).then(
-    (disconnect) => channel.closeSignal?.addEventListener("abort", disconnect),
+    (disconnect) => {
+      // Only once the views listen: a transfer server started earlier would take the hello.
+      const stopFiles = options.files
+        ? serveFileTransfers(channel, {
+            files: options.files,
+            actor,
+            run,
+            addressOf: (surface) => views.addressOf(run, surface),
+          })
+        : undefined;
+      channel.closeSignal?.addEventListener("abort", () => {
+        stopFiles?.();
+        disconnect();
+      });
+    },
     () => channel.close?.(),
   );
 }
