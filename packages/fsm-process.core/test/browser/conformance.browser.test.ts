@@ -1,5 +1,5 @@
 // The conformance suite in Chromium: every engine scenario, bundled by esbuild-wasm, on an
-// in-memory run store, scale scenarios at a tenth of their size. New scenarios join by being exported from the conformance entry.
+// in-memory run store, scale scenarios at the CI size (`CI_SCALE`, core/budgets.ts). New scenarios join by being exported from the conformance entry.
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import * as esbuild from "esbuild-wasm";
 import wasmURL from "esbuild-wasm/esbuild.wasm?url";
@@ -11,7 +11,7 @@ import {
   type ScenarioHost,
   scenarios,
 } from "../../src/conformance/index.ts";
-import { filesRunStore, systemClock } from "../../src/core/index.ts";
+import { CI_SCALE, filesRunStore, systemClock } from "../../src/core/index.ts";
 import { esbuildBundler } from "../../src/definitions/index.ts";
 import { inWorker } from "./opfs-util.ts";
 
@@ -27,7 +27,7 @@ describe("conformance suite in the browser, in-memory run store", () => {
       scenario.run({
         bundler: esbuildBundler(esbuild),
         runStore: () => filesRunStore(new MemFilesApi()),
-        scale: 0.1,
+        scale: CI_SCALE,
         budgetLoader,
       }),
     );
@@ -42,7 +42,7 @@ describe("conformance suite in the browser, in the replay-everything mode", () =
         {
           bundler: esbuildBundler(esbuild),
           runStore: () => filesRunStore(new MemFilesApi()),
-          scale: 0.1,
+          scale: CI_SCALE,
           budgetLoader,
         },
         { replay: true },
@@ -55,8 +55,8 @@ describe("conformance suite in a Worker, OPFS run store (as the browser host run
   let results: Map<string, string | undefined>;
   // Every scenario runs in one Worker. A limit on the whole run failed on a slow runner
   // (statewalker-fsm#196): the run fails instead when no scenario ends within 5 minutes, the
-  // limit the whole run had (the scale scenario, rewriting a chunk per entry on OPFS, takes
-  // minutes alone), and the whole stays below the job's 20 (.github/workflows/engine-browser.yml).
+  // limit the whole run had (the scale scenario, rewriting a chunk per entry on OPFS, took
+  // minutes alone at a tenth of its size), and the whole stays below the job's 20 (.github/workflows/engine-browser.yml).
   beforeAll(async () => {
     results = await inWorker("scenarios on OPFS", "scenarios", { progressMs: 300_000 });
   }, 15 * 60_000);
