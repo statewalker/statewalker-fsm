@@ -1,7 +1,7 @@
 // The browser setup end to end: the engine runs in a page Worker on OPFS, and the page answers an
 // input request through views connected over a MessageChannel.
 
-import { expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
 import { connectViews, webLocksRunLock } from "../../src/index.ts";
 import { ClientStub } from "../../src/view-objects/index.ts";
@@ -29,38 +29,44 @@ async function surface(client: ClientStub, key: string) {
   throw new Error(`no surface ${key}: ${JSON.stringify(client.surfaceIds())}`);
 }
 
+// The Worker starts before the test (its modules load, esbuild-wasm initializes): the test times
+// the engine, not the Worker's start.
+let worker: Worker;
+beforeAll(async () => {
+  worker = new Worker(new URL("./engine-worker.ts", import.meta.url), { type: "module" });
+  const ready = next(worker, (d) => d.ready as boolean | undefined);
+  worker.postMessage({ ping: true });
+  await ready;
+});
+afterAll(() => worker.terminate());
+
 it("the engine in a page Worker runs a process whose requests the page answers over a MessageChannel", async () => {
-  const worker = new Worker(new URL("./engine-worker.ts", import.meta.url), { type: "module" });
-  try {
-    const started = next(worker, (d) => d.run as string | undefined);
-    const locked = next(worker, (d) => d.locked as boolean | undefined);
-    const ended = next(worker, (d) => d.ended as { run: string; status: string } | undefined);
-    worker.postMessage({ start: expenseLibrary(), dir: "page-worker" });
-    const run = await started;
-    expect(await locked, "the run's Web Lock is held while the Worker advances it").toBe(true);
-    const lock = webLocksRunLock();
-    expect(await lock.acquire(run), "the page cannot take the run").toBeUndefined();
+  const started = next(worker, (d) => d.run as string | undefined);
+  const locked = next(worker, (d) => d.locked as boolean | undefined);
+  const ended = next(worker, (d) => d.ended as { run: string; status: string } | undefined);
+  worker.postMessage({ start: expenseLibrary(), dir: "page-worker" });
+  const run = await started;
+  expect(await locked, "the run's Web Lock is held while the Worker advances it").toBe(true);
+  const lock = webLocksRunLock();
+  expect(await lock.acquire(run), "the page cannot take the run").toBeUndefined();
 
-    const client = new ClientStub("page").connect(connectViews(worker, run));
-    const details = await surface(client, "details");
-    const first = await client.write(details, "/answer", {
-      action: "accept",
-      value: { title: "Taxi", amount: 12 },
-    });
-    expect(first.accepted).toBe(true);
-    const ok = await surface(client, "ok");
-    const second = await client.write(ok, "/answer", {
-      action: "accept",
-      value: { decision: "approve" },
-    });
-    expect(second.accepted).toBe(true);
+  const client = new ClientStub("page").connect(connectViews(worker, run));
+  const details = await surface(client, "details");
+  const first = await client.write(details, "/answer", {
+    action: "accept",
+    value: { title: "Taxi", amount: 12 },
+  });
+  expect(first.accepted).toBe(true);
+  const ok = await surface(client, "ok");
+  const second = await client.write(ok, "/answer", {
+    action: "accept",
+    value: { decision: "approve" },
+  });
+  expect(second.accepted).toBe(true);
 
-    expect(await ended).toEqual({ run, status: "completed" });
-    const free = await lock.acquire(run);
-    expect(free?.held, "the lock is released when the run ends").toBe(true);
-    await free?.release();
-    client.close();
-  } finally {
-    worker.terminate();
-  }
+  expect(await ended).toEqual({ run, status: "completed" });
+  const free = await lock.acquire(run);
+  expect(free?.held, "the lock is released when the run ends").toBe(true);
+  await free?.release();
+  client.close();
 });

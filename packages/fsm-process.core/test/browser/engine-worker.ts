@@ -1,6 +1,7 @@
 // A browser host, as an app would write it: the engine in a page Worker on OPFS, the page-lifetime
 // clock, views served to the page over MessageChannels. The test page asks it to start a process
-// ({ start: library }), and it answers { run } then { ended: { run, status } }.
+// ({ start: library }), and it answers { run } then { ended: { run, status } }. Asked { ping },
+// it answers { ready: true } once esbuild-wasm is initialized.
 import * as esbuild from "esbuild-wasm";
 import wasmURL from "esbuild-wasm/esbuild.wasm?url";
 import {
@@ -24,7 +25,15 @@ const user = { kind: "person" as const, id: "me" };
 const ready = esbuild.initialize({ wasmURL, worker: false });
 
 self.onmessage = async (event: MessageEvent) => {
-  const { start, dir } = event.data as { start?: Record<string, string>; dir?: string };
+  const { start, dir, ping } = event.data as {
+    start?: Record<string, string>;
+    dir?: string;
+    ping?: boolean;
+  };
+  if (ping) {
+    await ready;
+    self.postMessage({ ready: true });
+  }
   if (!start) return;
   await ready;
   const built = await buildLibrary(start, { bundler: esbuildBundler(esbuild) });

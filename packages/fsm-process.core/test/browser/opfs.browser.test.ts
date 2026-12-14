@@ -1,5 +1,6 @@
 // The OPFS run store: its port suite in the page (createWritable appends) and in a Worker (sync
 // access handles, as the engine runs it), the torn-line repair, and reads racing a rewrite.
+import { BrowserFilesApi } from "@statewalker/webrun-files-browser";
 import { beforeAll, describe, expect, it } from "vitest";
 import { opfsRunStore } from "../../src/adapters/browser/index.ts";
 import { runStoreSuite } from "../../src/conformance/index.ts";
@@ -77,5 +78,131 @@ describe("opfsRunStore", () => {
       expect(new Set(text.trimEnd()).size).toBe(1);
     }
     await store.close();
+  });
+});
+
+/** Two stores over one root: what one removes or recreates, the other's cached handles must see. */
+describe("opfsRunStore with another store over its root", () => {
+  /** The whole FilesApi, as the run repositories' git layer sees it. */
+  type Files = Awaited<ReturnType<typeof opfsRunStore>>["files"] & {
+    stats(path: string): Promise<{ kind: string } | undefined>;
+    createExclusive(
+      path: string,
+      content: Iterable<Uint8Array> | AsyncIterable<Uint8Array>,
+    ): Promise<boolean>;
+  };
+  async function twoStores(name: string) {
+    const root = await freshDir(`page/two stores/${name}`);
+    const a = await opfsRunStore({ root });
+    const b = await opfsRunStore({ root });
+    return { root, a, b, af: a.files as Files };
+  }
+
+  it("exists, stats, read, write, createExclusive and append after the other removed the folder", async () => {
+    const { a, b, af } = await twoStores("removed");
+    try {
+      await a.files.write("/r/x/f.json", [encode("1")]);
+      await a.append?.("/r/x/log.jsonl", encode("{}\n"));
+      expect(await readText(a, "/r/x/f.json")).toBe("1");
+      expect(await a.files.exists("/r/x")).toBe(true);
+      expect(await b.files.remove("/r")).toBe(true);
+
+      expect(await a.files.exists("/r/x/f.json")).toBe(false);
+      expect(await a.files.exists("/r/x")).toBe(false);
+      expect(await af.stats("/r/x/f.json")).toBeUndefined();
+      expect(await readText(a, "/r/x/f.json")).toBe("");
+
+      await a.files.write("/r/x/f.json", [encode("2")]);
+      expect(await readText(b, "/r/x/f.json")).toBe("2");
+      expect(await b.files.remove("/r")).toBe(true);
+      expect(await af.createExclusive("/r/x/HEAD.lock", [encode("3")])).toBe(true);
+      expect(await readText(b, "/r/x/HEAD.lock")).toBe("3");
+      expect(await b.files.remove("/r")).toBe(true);
+      await a.append?.("/r/x/log.jsonl", encode("{}\n"));
+      expect(await readText(b, "/r/x/log.jsonl")).toBe("{}\n");
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  });
+
+  it("a cached handle is looked up again after the other removed and recreated the folder", async () => {
+    const { a, b, af } = await twoStores("recreated");
+    try {
+      await a.files.write("/r/x/f.json", [encode("old")]);
+      await a.files.write("/r/x/g.json", [encode("old")]);
+      expect(await readText(a, "/r/x/f.json")).toBe("old");
+      expect(await a.files.exists("/r/x/g.json")).toBe(true);
+
+      expect(await b.files.remove("/r")).toBe(true);
+      await b.files.write("/r/x/f.json", [encode("new")]);
+      await b.files.write("/r/x/g", [encode("now a file")]);
+
+      expect(await readText(a, "/r/x/f.json")).toBe("new");
+      expect(await a.files.exists("/r/x/g.json")).toBe(false);
+      expect(await af.stats("/r/x/g.json")).toBeUndefined();
+      expect((await af.stats("/r/x/f.json"))?.kind).toBe("file");
+      const listed = [];
+      for await (const entry of a.files.list("/r/x")) listed.push(entry.name);
+      expect(listed.sort()).toEqual(["f.json", "g"]);
+      await a.files.write("/r/x/g.json", [encode("again")]);
+      expect(await readText(b, "/r/x/g.json")).toBe("again");
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  });
+
+  it("createExclusive takes the same Web Lock as a plain BrowserFilesApi on the root", async () => {
+    const { root, a, af } = await twoStores("exclusive");
+    const plain = new BrowserFilesApi({ rootHandle: root });
+    /** Content that waits until released: the creating call holds its lock meanwhile. */
+    const gates: Array<() => void> = [];
+    const held = () => {
+      let release = () => {};
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      gates.push(release);
+      async function* content() {
+        await gate;
+        yield encode("x");
+      }
+      return { content: content(), release };
+    };
+    const heldLocks = async () =>
+      new Set(((await navigator.locks.query()).held ?? []).map((l) => `${l.mode} ${l.name}`));
+    const newLocks = async (before: Set<string>) =>
+      [...(await heldLocks())].filter((l) => !before.has(l) && l.includes("/r/"));
+    try {
+      // The lock a plain BrowserFilesApi holds while creating a path...
+      let before = await heldLocks();
+      const p = held();
+      const plainCreating = plain.createExclusive("/r/one.lock", p.content);
+      await new Promise((r) => setTimeout(r, 50));
+      const plainLocks = await newLocks(before);
+      // ...this store, creating the same path now, finds held, and gives up at once.
+      expect(await af.createExclusive("/r/one.lock", [encode("y")])).toBe(false);
+      p.release();
+      expect(await plainCreating).toBe(true);
+      expect(await readText(a, "/r/one.lock")).toBe("x");
+
+      // The lock this store holds while creating a path is the same one, in the same mode...
+      before = await heldLocks();
+      const q = held();
+      const storeCreating = af.createExclusive("/r/two.lock", q.content);
+      await new Promise((r) => setTimeout(r, 50));
+      const storeLocks = await newLocks(before);
+      expect(storeLocks).toEqual(plainLocks.map((l) => l.replace("/r/one.lock", "/r/two.lock")));
+      expect(storeLocks).toHaveLength(1);
+      // ...and a plain BrowserFilesApi creating that path meanwhile gives up.
+      expect(await plain.createExclusive("/r/two.lock", [encode("z")])).toBe(false);
+      q.release();
+      expect(await storeCreating).toBe(true);
+      expect(await readText(a, "/r/two.lock")).toBe("x");
+    } finally {
+      for (const release of gates) release();
+      await a.close();
+    }
   });
 });

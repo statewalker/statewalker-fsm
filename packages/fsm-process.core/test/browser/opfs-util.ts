@@ -1,6 +1,4 @@
 // OPFS helpers of the browser tests.
-import { progressTimeout } from "../progress-timeout.ts";
-
 /** A new, empty directory at `path` (slash-separated) under the OPFS root. */
 export async function freshDir(path: string): Promise<FileSystemDirectoryHandle> {
   const names = path
@@ -14,35 +12,54 @@ export async function freshDir(path: string): Promise<FileSystemDirectoryHandle>
   return dir.getDirectoryHandle(last, { create: true });
 }
 
-/** Runs a suite in a module Worker: its tests' results, by name. */
+/** What a suite in the test Worker reports: each test's error (none when it passed), by name. */
+export type WorkerResults = Map<string, string | undefined>;
+
+type RunOptions = {
+  steps?: number;
+  details?: Map<string, unknown>;
+  /** Only the tests of these names (all when absent). */
+  only?: string[];
+};
+
+/**
+ * A module Worker running suites (worker-tests.ts), one request at a time: a file opens it once
+ * and runs each test in it, so a test does not pay for starting a Worker and esbuild-wasm.
+ */
+export function openWorker() {
+  const worker = new Worker(new URL("./worker-tests.ts", import.meta.url), { type: "module" });
+  return {
+    run(suite: string, dir: string, options: RunOptions = {}): Promise<WorkerResults> {
+      const results: WorkerResults = new Map();
+      return new Promise<WorkerResults>((resolve, reject) => {
+        worker.onerror = (e) => reject(new Error(e.message));
+        worker.onmessage = (m) => {
+          if (m.data.done) return resolve(results);
+          results.set(m.data.name, m.data.error);
+          if (m.data.detail !== undefined) options.details?.set(m.data.name, m.data.detail);
+        };
+        worker.postMessage({
+          suite,
+          dir,
+          ...(options.steps ? { steps: options.steps } : {}),
+          ...(options.only ? { only: options.only } : {}),
+        });
+      });
+    },
+    terminate: () => worker.terminate(),
+  };
+}
+
+/** Runs a suite in a module Worker of its own: its tests' results, by name. */
 export async function inWorker(
   suite: string,
   dir: string,
-  options: {
-    steps?: number;
-    details?: Map<string, unknown>;
-    /** Fails the run when no test of it ends for this long (test/progress-timeout.ts). */
-    progressMs?: number;
-  } = {},
-): Promise<Map<string, string | undefined>> {
-  const worker = new Worker(new URL("./worker-tests.ts", import.meta.url), { type: "module" });
-  const results = new Map<string, string | undefined>();
-  let progress: ReturnType<typeof progressTimeout> | undefined;
+  options: RunOptions = {},
+): Promise<WorkerResults> {
+  const worker = openWorker();
   try {
-    await new Promise<void>((resolve, reject) => {
-      if (options.progressMs) progress = progressTimeout(options.progressMs, reject);
-      worker.onerror = (e) => reject(new Error(e.message));
-      worker.onmessage = (m) => {
-        if (m.data.done) return resolve();
-        progress?.progress(m.data.name);
-        results.set(m.data.name, m.data.error);
-        if (m.data.detail !== undefined) options.details?.set(m.data.name, m.data.detail);
-      };
-      worker.postMessage({ suite, dir, ...(options.steps ? { steps: options.steps } : {}) });
-    });
+    return await worker.run(suite, dir, options);
   } finally {
-    progress?.stop();
     worker.terminate();
   }
-  return results;
 }

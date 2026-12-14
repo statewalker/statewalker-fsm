@@ -5,6 +5,7 @@ import * as esbuild from "esbuild-wasm";
 import wasmURL from "esbuild-wasm/esbuild.wasm?url";
 import { opfsRunStore, webWorkerLoader } from "../../src/adapters/browser/index.ts";
 import { runStoreSuite, scenarios } from "../../src/conformance/index.ts";
+import { scaleScenarios } from "../../src/conformance/scale-scenarios.ts";
 import { CI_SCALE } from "../../src/core/index.ts";
 import { esbuildBundler } from "../../src/definitions/index.ts";
 import { bench } from "../checkpoint/bench.ts";
@@ -15,6 +16,8 @@ export type WorkerTestRequest = {
   dir: string;
   /** For the bench: the leaf entries of each workload. */
   steps?: number;
+  /** Only the tests of these names (all when absent). */
+  only?: string[];
 };
 export type WorkerTestResult =
   | { name: string; error?: string; detail?: unknown }
@@ -40,6 +43,10 @@ async function tests(request: WorkerTestRequest) {
   esbuildReady ??= esbuild.initialize({ wasmURL, worker: false });
   await esbuildReady;
   if (request.suite === "bench on OPFS") return benchTests(request.dir, request.steps ?? 100);
+  // The scale scenario's process code awaits each of its ~1,200 file writes in turn, about 1 ms
+  // apiece on OPFS: at a tenth of CI_SCALE here (its floors), within the CI test budget. Node and
+  // the in-memory store run it at CI_SCALE (statewalker-root#775).
+  const atScale = new Set(scaleScenarios);
   return scenarios.map((s, i) => ({
     name: s.name,
     run: async () => {
@@ -47,7 +54,7 @@ async function tests(request: WorkerTestRequest) {
       try {
         await s.run({
           bundler: esbuildBundler(esbuild),
-          scale: CI_SCALE,
+          scale: atScale.has(s) ? CI_SCALE / 10 : CI_SCALE,
           // Nested Web Workers: the engine runs in this one (statewalker-fsm#115).
           budgetLoader: (bundles, budget) =>
             webWorkerLoader({ source: async (hash) => bundles.get(hash), budget }),
@@ -93,7 +100,10 @@ function benchTests(dir: string, steps: number) {
 }
 
 self.onmessage = async (event: MessageEvent<WorkerTestRequest>) => {
-  const list: Array<{ name: string; run(): Promise<unknown> }> = await tests(event.data);
+  const only = event.data.only;
+  const list: Array<{ name: string; run(): Promise<unknown> }> = (await tests(event.data)).filter(
+    (test) => !only || only.includes(test.name),
+  );
   for (const test of list) {
     try {
       const detail = await test.run();

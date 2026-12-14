@@ -62,7 +62,14 @@ function draftLibrary(): Record<string, string> {
   };
 }
 
-/** Nap: its one leaf waits 2 s (an `after` timer), then the run ends. */
+/**
+ * The timer the processes below wait on: long enough for a test to evict the run's object while it
+ * waits, short enough to keep each test within the CI test budget.
+ */
+const napMs = 800;
+const nap = `${napMs}ms`;
+
+/** Nap: its one leaf waits `napMs` (an `after` timer), then the run ends. */
 function timerLibrary(): Record<string, string> {
   return {
     "Nap/process.json": file({ name: "Nap", version: 1, description: "Wait a moment." }),
@@ -79,13 +86,13 @@ function timerLibrary(): Record<string, string> {
           key: "Wait",
           description: "Wait.",
           outcome: "Waited.",
-          after: { "2s": "done" },
+          after: { [nap]: "done" },
           events: { done: "The time is up." },
         },
       ],
     }),
     "Nap/triggers/wait.ts": "export const Wait = { watch: [], observe: () => undefined };\n",
-    // Doze: shows a note while it waits 2 s.
+    // Doze: shows a note while it waits `napMs`.
     "Doze/process.json": file({ name: "Doze", version: 1, description: "Wait, showing a note." }),
     "Doze/process.fsm.json": file({
       key: "Doze",
@@ -100,7 +107,7 @@ function timerLibrary(): Record<string, string> {
           key: "Wait",
           description: "Wait.",
           outcome: "Waited.",
-          after: { "2s": "done" },
+          after: { [nap]: "done" },
           // Its handler only shows a note: no output it must change.
           outputs: { variables: [{ name: "note", required: false }] },
           events: { done: "The time is up." },
@@ -113,7 +120,7 @@ function timerLibrary(): Record<string, string> {
   };
 }
 
-/** Boss: spawns a Kid, which waits 2 s, and ends once the Kid has ended. */
+/** Boss: spawns a Kid, which waits `napMs`, and ends once the Kid has ended. */
 function bossLibrary(): Record<string, string> {
   return {
     "Boss/process.json": file({ name: "Boss", version: 1, description: "Wait for a kid." }),
@@ -160,7 +167,7 @@ function bossLibrary(): Record<string, string> {
           key: "Rest",
           description: "Rest.",
           outcome: "Rested.",
-          after: { "2s": "done" },
+          after: { [nap]: "done" },
           events: { done: "The time is up." },
         },
       ],
@@ -493,8 +500,8 @@ describe("run object across a workerd restart", () => {
       second = await startWorkerd({ persist, pause: "rp" });
       const w = second;
       expect((await w.call<{ status: string }>("/runs/rp/status")).status).toBe("running");
-      // Its 2 s timer is due, but the run is held: it does not move.
-      await new Promise((r) => setTimeout(r, 3_000));
+      // Its timer is due, but the run is held: it does not move.
+      await new Promise((r) => setTimeout(r, napMs * 1.5));
       expect((await w.call<{ status: string }>("/runs/rp/status")).status).toBe("running");
     } finally {
       await second?.dispose();
