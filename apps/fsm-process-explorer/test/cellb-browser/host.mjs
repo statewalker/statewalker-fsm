@@ -3,13 +3,17 @@
 // a shard worker of this tab. The test drives it through `globalThis.cellbHost`; `data-ready` (or
 // `data-error`) on the body says when the project answers.
 import { joinProjectShards } from "@statewalker/cellb/tabs";
+import { PROJECT_NAME, SITE, TAB_FILES, tabPath } from "./site.ts";
 
-const PROJECT = "/__cellb/project/";
-/** A path the project answers once it runs: the host's engine file. */
-const READY = "/engine.json";
+const PROJECT = SITE.project;
+/**
+ * A path the project answers once it runs: the host's engine file, which the page names
+ * (`data-ready`, from fsm-process.core's ENGINE_FILE).
+ */
+const READY = document.body.dataset.readyPath;
 
 async function serviceWorker() {
-  await navigator.serviceWorker.register("/cellb-sw.js", { type: "module", scope: "/" });
+  await navigator.serviceWorker.register(SITE.serviceWorker, { type: "module", scope: "/" });
   const registration = await navigator.serviceWorker.ready;
   if (!navigator.serviceWorker.controller) {
     await new Promise((done) =>
@@ -46,9 +50,9 @@ let tabs;
 /** Runs the project's one shard in this tab, and waits until it answers. */
 async function join() {
   tabs = await joinProjectShards({
-    name: "fsm",
+    name: PROJECT_NAME,
     shards: 1,
-    spawn: () => new Worker("/__cellb/shard.js", { type: "module" }),
+    spawn: () => new Worker(tabPath(TAB_FILES.shard), { type: "module" }),
     ...project,
     serviceWorker,
   });

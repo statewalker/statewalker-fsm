@@ -18,8 +18,8 @@
 // there only where CellB is (`FSM_CELLB`, or the package installed); its browser modules are read
 // beside its Node entry.
 //
-// The one place the site's layout is decided: `siteFile`, and the tab's own files under
-// cellb-browser/.
+// The one place the site's layout is decided: cellb-browser/site.ts, which `siteFile`, the bundle
+// of the tab's files and the tab's scripts all read.
 
 import { rmSync } from "node:fs";
 import { copyFile, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
@@ -28,26 +28,21 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, extname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ENGINE_FILE } from "@statewalker/fsm-process.core";
 import { build as esbuild } from "esbuild";
 import type { Browser, BrowserContext, Page } from "playwright";
+import { SITE, TAB_FILES, tabPath } from "./cellb-browser/site.ts";
 
 /** Where the site's files are: the tab's (bundled once) and the built project's. */
 export type CellbSite = { tab: string; project: string };
 
-/** The ServiceWorker's path: at the root, so that it controls the whole origin. */
-const SERVICE_WORKER = "/cellb-sw.js";
-/** The tab's own files. */
-const TAB = "/__cellb/";
-/** The built project, under the tab's files. */
-const PROJECT = "/__cellb/project/";
-
 /** The file the site serves at `path`, or none (the project answers it, in the tab). */
 export function siteFile(site: CellbSite, path: string): string | undefined {
   if (path.split("/").some((segment) => segment === "..")) return undefined;
-  if (path === SERVICE_WORKER) return join(site.tab, "cellb-sw.js");
-  if (path.startsWith(PROJECT)) return join(site.project, path.slice(PROJECT.length));
-  if (path === TAB) return join(site.tab, "index.html");
-  if (path.startsWith(TAB)) return join(site.tab, path.slice(TAB.length));
+  if (path === SITE.serviceWorker) return join(site.tab, TAB_FILES.serviceWorker);
+  if (path.startsWith(SITE.project)) return join(site.project, path.slice(SITE.project.length));
+  if (path === SITE.tab) return join(site.tab, TAB_FILES.page);
+  if (path.startsWith(SITE.tab)) return join(site.tab, path.slice(SITE.tab.length));
   return undefined;
 }
 
@@ -116,10 +111,13 @@ function browserModules(entry: string) {
   };
 }
 
+/** esbuild's entry name of a bundled tab file (`host.js` → `host`). */
+const entryOf = (file: string) => file.replace(/\.js$/, "");
+
 const HOST_PAGE = `<!doctype html>
 <meta charset="utf-8">
 <title>FSM apps on CellB</title>
-<body>The FSM apps' host runs on CellB in this tab.<script type="module" src="${TAB}host.js"></script></body>
+<body data-ready-path="/${ENGINE_FILE}">The FSM apps' host runs on CellB in this tab.<script type="module" src="${tabPath(TAB_FILES.host)}"></script></body>
 `;
 
 const tabs = new Map<string, Promise<string>>();
@@ -142,10 +140,10 @@ export function buildTab(entry: string): Promise<string> {
       tabFolders.push(out);
       await esbuild({
         entryPoints: {
-          "cellb-sw": here("./cellb-browser/sw.mjs"),
-          host: here("./cellb-browser/host.mjs"),
-          shard: here("./cellb-browser/shard.mjs"),
-          isolate: here("./cellb-browser/isolate.mjs"),
+          [entryOf(TAB_FILES.serviceWorker)]: here("./cellb-browser/sw.mjs"),
+          [entryOf(TAB_FILES.host)]: here("./cellb-browser/host.mjs"),
+          [entryOf(TAB_FILES.shard)]: here("./cellb-browser/shard.mjs"),
+          [entryOf(TAB_FILES.isolate)]: here("./cellb-browser/isolate.mjs"),
         },
         outdir: out,
         bundle: true,
@@ -156,9 +154,9 @@ export function buildTab(entry: string): Promise<string> {
         nodePaths,
         logLevel: "error",
       });
-      await writeFile(join(out, "index.html"), HOST_PAGE);
-      await copyFile(sqliteWasm, join(out, "sqlite3.wasm"));
-      await copyFile(pageScript, join(out, "page-websocket.js"));
+      await writeFile(join(out, TAB_FILES.page), HOST_PAGE);
+      await copyFile(sqliteWasm, join(out, TAB_FILES.sqliteWasm));
+      await copyFile(pageScript, join(out, TAB_FILES.pageScript));
       return out;
     })();
     tabs.set(entry, built);
@@ -196,7 +194,7 @@ async function ready(page: Page) {
 /** Opens the host tab of the site at `url` in `context`, once it runs the project. */
 export async function openHostTab(context: BrowserContext, url: string): Promise<HostTab> {
   const page = await context.newPage();
-  await page.goto(new URL(TAB, url).href);
+  await page.goto(new URL(SITE.tab, url).href);
   await ready(page);
   return {
     restart: () => page.evaluate(() => (globalThis as unknown as HostCalls).cellbHost.restart()),

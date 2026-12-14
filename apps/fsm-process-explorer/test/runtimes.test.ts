@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { cellbProject } from "./cellb.ts";
 import { siteFile, sparePool } from "./cellb-browser.ts";
+import { SITE, TAB_FILES, tabPath } from "./cellb-browser/site.ts";
 import { scaleRuntimeOf, selectRuntimes } from "./runtimes.ts";
 
 describe("the runtimes of the apps' end-to-end tests", () => {
@@ -58,6 +59,13 @@ describe("the site of the apps' host on CellB in a browser tab", () => {
     expect(siteFile(site, "/__cellb/")).toBe("/tab/index.html");
     expect(siteFile(site, "/__cellb/shard.js")).toBe("/tab/shard.js");
     expect(siteFile(site, "/__cellb/sqlite3.wasm")).toBe("/tab/sqlite3.wasm");
+  });
+
+  it("serves each of the tab's files at the path its scripts ask for (site.ts)", () => {
+    expect(siteFile(site, SITE.serviceWorker)).toBe(`/tab/${TAB_FILES.serviceWorker}`);
+    for (const file of Object.values(TAB_FILES)) {
+      expect(siteFile(site, tabPath(file))).toBe(`/tab/${file}`);
+    }
   });
 
   it("serves the built project under /__cellb/project/", () => {

@@ -4,16 +4,17 @@
 // to the host tab's page first. Each page of the project gets CellB's page script, which sends the
 // page's WebSockets to the project through this ServiceWorker.
 import { installProjectRouter } from "@statewalker/cellb/tabs";
+import { PROJECT_NAME, SITE, TAB_FILES, tabPath } from "./site.ts";
 
 self.addEventListener("install", () => void self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
 installProjectRouter(self, {
-  basePath: "/__cellb/projects/",
+  basePath: SITE.projects,
   root: {
-    name: "fsm",
-    passthrough: ["/__cellb/", "/cellb-sw.js"],
-    hostPage: "/__cellb/",
-    pageScript: "/__cellb/page-websocket.js",
+    name: PROJECT_NAME,
+    passthrough: [SITE.tab, SITE.serviceWorker],
+    hostPage: SITE.tab,
+    pageScript: tabPath(TAB_FILES.pageScript),
   },
 });
