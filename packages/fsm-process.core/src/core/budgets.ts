@@ -481,6 +481,66 @@ export const CI_SCALE_OPERATION_SWEEPS: Record<ScaleOperationGroup, ScaleOperati
 };
 
 // ---------------------------------------------------------------------------------------------
+// The apps at scale (statewalker-root#774): the explorer and the debugger in Chromium over runs
+// the harness built (`prepareShape`), on each runtime the apps run on. On demand only (each app's
+// `pnpm test:scale`); CI runs `CI_APP_SCALE`, which fits `CI_TEST_WALL_MS`.
+
+/** The runtimes the apps run their engine on. */
+export type AppRuntime = keyof typeof SCALE_TARGETS;
+
+/** What the apps are measured over: the explorer's runs, the debugger's tree and long history. */
+export type AppScaleSizes = {
+  /** Runs the explorer lists (each its root alone, a short history). */
+  runs: Partial<ScaleShape>;
+  /** One run with a tree of sub-processes, for the debugger's run tree and flame chart. */
+  tree: Partial<ScaleShape>;
+  /** One run with a long history, for the debugger's history list and its pages. */
+  history: Partial<ScaleShape>;
+};
+
+/** The smallest depth of a `width`-wide tree with at least `count` sub-processes. */
+function treeOf(width: number, count: number): Partial<ScaleShape> {
+  let depth = 1;
+  while (subProcessesOf({ width, depth }) < count) depth++;
+  return { width, depth };
+}
+
+/**
+ * The sizes per runtime, from its targets: 10x the concurrent runs listed (a list holds runs
+ * that ended too: 10,000 on Node), the sub-processes and the history entries of one run.
+ */
+export const APP_SCALE: Record<AppRuntime, AppScaleSizes> = Object.fromEntries(
+  Object.entries(SCALE_TARGETS).map(([runtime, target]) => [
+    runtime,
+    {
+      runs: { runs: 10 * target.runs, entries: 20 },
+      tree: treeOf(10, target.subProcesses),
+      history: { entries: target.entries },
+    },
+  ]),
+) as Record<AppRuntime, AppScaleSizes>;
+
+/** The same at CI size, on every runtime: a seed and a page load within `CI_TEST_WALL_MS`. */
+export const CI_APP_SCALE: AppScaleSizes = {
+  runs: { runs: 4, entries: 20 },
+  tree: { width: 3, depth: 2 },
+  history: { entries: 500 },
+};
+
+/**
+ * When an app is too slow at `APP_SCALE` (a statewalker-fsm ticket each): reported by the
+ * explicit runs, not gated in CI.
+ */
+export const APP_SCALE_BUDGETS = {
+  /** From the page's navigation to its first row (a run, a tree node, an entry) shown. */
+  firstRenderMs: 2_000,
+  /** One interaction until its result shows: a scroll to the list's end, a next page, an expand. */
+  interactionMs: 500,
+  /** The page's JavaScript heap once the list shows (the page's, not its engine Worker's). */
+  heapBytes: 256 * MiB,
+} as const;
+
+// ---------------------------------------------------------------------------------------------
 // Step budgets (statewalker-fsm#115): what one call of process code (a handler, a trigger's
 // evaluation, an exit handler, a cleanup attempt, a migration step) may take. Only a loader that
 // runs process code in another isolate or thread can stop it: code in the engine's own isolate
