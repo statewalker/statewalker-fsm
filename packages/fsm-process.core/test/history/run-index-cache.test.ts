@@ -141,6 +141,19 @@ describe("the run index cache, at the merge gate's findings (#249)", () => {
   });
 });
 
+describe("a history that warms its run index", () => {
+  it("reads the index when it is made: the first ask reads no entry", async () => {
+    const { files, counts } = counting();
+    await writeIndexEntry(files, entry("a"));
+    await writeIndexEntry(files, entry("b"));
+    const history = createHistory(filesRunStore(files), { runIndex: { warm: true } });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    counts.index = 0;
+    expect(await history.runs()).toHaveLength(2);
+    expect(counts.index).toBe(0);
+  });
+});
+
 describe("the history's runs", () => {
   it("are read from the store once, then follow the runs this history writes", async () => {
     const { files, counts } = counting();
