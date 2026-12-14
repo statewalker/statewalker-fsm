@@ -4,14 +4,22 @@ import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildLibrary, dataFolder, singleUserPolicy } from "../../src/index.ts";
 import { createNodeHost, nodeBundler } from "../../src/node/index.ts";
 import { bundleHost } from "./fixtures/bundle-host.ts";
+import { killedLeaseTtl, pastKilledLease } from "./fixtures/killed-lease.ts";
 
 const me = { kind: "person" as const, id: "me" };
 const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 const dirs: string[] = [];
+// The host script, bundled once for the file: the test times the host, not esbuild.
+let hostScript = "";
+beforeAll(async () => {
+  const scratch = await mkdtemp(join(tmpdir(), "fsm-killed-bin-"));
+  dirs.push(scratch);
+  hostScript = await bundleHost(scratch, "mailbox-host.ts");
+});
 afterAll(async () => {
   for (const dir of dirs) await rm(dir, { recursive: true, force: true, maxRetries: 5 });
 });
@@ -48,8 +56,7 @@ function mailboxLibrary(): Record<string, string> {
 describe("a run whose host was killed", { timeout: 60_000 }, () => {
   it("sees a file written into its inbox while no host ran it, once another host loads it", async () => {
     const home = await mkdtemp(join(tmpdir(), "fsm-killed-"));
-    const scratch = await mkdtemp(join(tmpdir(), "fsm-killed-bin-"));
-    dirs.push(home, scratch);
+    dirs.push(home);
     const built = await buildLibrary(mailboxLibrary(), { bundler: nodeBundler() });
     expect(built.issues).toEqual([]);
     const publisher = await createNodeHost({ home, actor: me, policy: singleUserPolicy(me) });
@@ -57,7 +64,7 @@ describe("a run whose host was killed", { timeout: 60_000 }, () => {
     await publisher.close();
 
     // The first host, in a process of its own: it starts the run, then is killed.
-    const child = spawn(process.execPath, [await bundleHost(scratch, "mailbox-host.ts"), home], {
+    const child = spawn(process.execPath, [hostScript, home], {
       stdio: ["ignore", "pipe", "pipe"],
     });
     let err = "";
@@ -80,12 +87,12 @@ describe("a run whose host was killed", { timeout: 60_000 }, () => {
     await writeFile(join(inbox, "a.txt"), "mail");
 
     // Another host: it resumes the run once the killed host's lease expired.
-    await new Promise((r) => setTimeout(r, 1_200));
+    await pastKilledLease();
     const next = await createNodeHost({
       home,
       actor: me,
       policy: singleUserPolicy(me),
-      lease: { ttl: 1_000 },
+      lease: { ttl: killedLeaseTtl },
     });
     try {
       const run = await next.open("m1");

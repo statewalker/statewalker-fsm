@@ -4,13 +4,14 @@
 // is stored, and stays up until it is killed.
 import { singleUserPolicy } from "../../../src/index.ts";
 import { createNodeHost } from "../../../src/node/index.ts";
+import { killedLeaseTtl } from "./killed-lease.ts";
 
 const me = { kind: "person" as const, id: "me" };
 const host = await createNodeHost({
   home: process.argv[2] as string,
   actor: me,
   policy: singleUserPolicy(me),
-  lease: { ttl: 1_000 },
+  lease: { ttl: killedLeaseTtl },
 });
 const api = host.api.as(me);
 await api.start({ process: "Steps", runId: "d1", paused: true });

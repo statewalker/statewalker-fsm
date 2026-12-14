@@ -1,5 +1,5 @@
 // The Vitest wrapper of the runner-neutral conformance suite: every scenario becomes a test.
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -77,12 +77,21 @@ describe("conformance suite in the replay-everything mode", () => {
   }
 });
 
-/** Native git over a run repository, without user or system config. */
+/**
+ * Native git over a run repository, without user or system config. Asynchronous: the checks of a
+ * scenario's run repositories run at once, not one process after another.
+ */
 const git = (cwd: string, ...args: string[]) =>
-  spawnSync("git", args, {
-    cwd,
-    encoding: "utf8",
-    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+  new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
+    execFile(
+      "git",
+      args,
+      { cwd, env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } },
+      (error, stdout, stderr) => {
+        const code = (error as { code?: unknown } | null)?.code;
+        resolve({ status: error ? (typeof code === "number" ? code : 1) : 0, stdout, stderr });
+      },
+    );
   });
 
 /** Every history entry of a run (its stamp and type), read from its log chunks on disk, in order. */
@@ -124,19 +133,24 @@ describe("conformance suite on the Node adapters, run repositories checked by na
             return nodeRunStore(root);
           },
         });
-        let checked = 0;
+        const repositories: Array<{ run: string; dir: string }> = [];
         for (const root of roots) {
           const runs = join(root, "runs");
           const names = await readdir(runs).catch(() => [] as string[]);
-          for (const run of names) {
-            checked++;
-            const dir = join(runs, run);
-            const fsck = git(dir, "fsck", "--strict");
+          for (const run of names) repositories.push({ run, dir: join(runs, run) });
+        }
+        const checked = repositories.length;
+        await Promise.all(
+          repositories.map(async ({ run, dir }) => {
+            const [fsck, log] = await Promise.all([
+              git(dir, "fsck", "--strict"),
+              git(dir, "log", "--format=%s", "HEAD"),
+            ]);
             expect(fsck.stderr, `${run}: git fsck`).toBe("");
             expect(fsck.status, `${run}: git fsck`).toBe(0);
             // The git log is the run's commits, newest first; each names the last history entry it
             // covers, and the newest covers the whole history.
-            const subjects = git(dir, "log", "--format=%s", "HEAD").stdout.trim().split("\n");
+            const subjects = log.stdout.trim().split("\n");
             const commitStamps = subjects.map((s) => s.split(" ")[0]);
             const entries = await historyEntries(dir);
             const stamps = entries.map((e) => e.stamp);
@@ -161,8 +175,8 @@ describe("conformance suite on the Node adapters, run repositories checked by na
                 `${run}: the last checkpoint covers every leaf entry`,
               ).toEqual([]);
             }
-          }
-        }
+          }),
+        );
         if (/^(engine|history):/.test(scenario.name)) expect(checked).toBeGreaterThan(0);
       },
       timeoutOf(scenario),
