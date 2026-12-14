@@ -1,8 +1,10 @@
 // Timers: `after` and `at` timers wake the run at their time from the visit's entry, through the
 // clock's one alarm; they are clock observations, recomputed from the visits and never stored in
 // the snapshot; a leaf's `timeout`; request deadlines.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { Forms } from "../../src/core/forms.ts";
 import { type AccessPolicy, type ManualClock, manualClock } from "../../src/core/index.ts";
+import { Instance } from "../../src/core/instance.ts";
 import { engineFor, library, T0, until, user } from "../helpers.ts";
 
 const MIN = 60_000;
@@ -507,5 +509,89 @@ describe("an expired request opened again by a resumed visit", () => {
       accepted: true,
     });
     expect(await resumed.finished).toEqual({ status: "completed", event: "expired" });
+  });
+});
+
+describe("the alarm, across many live runs (statewalker-fsm#224)", () => {
+  it("recomputes only the timers of the instance whose data changed", async () => {
+    const { engine, hash, clock } = await engineFor(waitLibrary());
+    const runs = [];
+    for (let i = 0; i < 20; i++) {
+      // Each run waits on its `after` timer, staggered: the earliest is the first run's.
+      clock.advance(1_000);
+      runs.push(await engine.start({ process: hash, actor: user, runId: `r${i}` }));
+    }
+    await until(() => clock.alarm === T0 + 1_000 + 30 * MIN);
+    const spy = vi.spyOn(Instance.prototype, "nextFireAt");
+    // Its form records are read for their deadlines, not copied (statewalker-root#772).
+    const copies = vi.spyOn(Forms.prototype, "records");
+    try {
+      await runs[7].control.edit("root", { variables: { set: { other: 1 } } }, { actor: user });
+      await new Promise((r) => setTimeout(r, 5));
+      // One instance changed: its timers are recomputed, not those of the 19 other runs.
+      expect(spy.mock.calls.length).toBeGreaterThan(0);
+      expect(spy.mock.calls.length).toBeLessThan(5);
+      expect(clock.alarm).toBe(T0 + 1_000 + 30 * MIN);
+      expect(copies).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+      copies.mockRestore();
+    }
+    // The alarm follows the earliest timer as runs end.
+    clock.advance(30 * MIN - 19_000);
+    expect(await runs[0].finished).toEqual({ status: "completed", event: "late" });
+    await until(() => clock.alarm === T0 + 2_000 + 30 * MIN);
+  });
+});
+
+describe("the alarm after a run is released (statewalker-fsm#224)", () => {
+  it("is not armed again by a late handler of the released run", async () => {
+    const files = library(
+      [
+        {
+          key: "Wait",
+          outputs: { variables: [{ name: "x" }] },
+          events: { late: "Too late." },
+          after: { "30m": "late" },
+        },
+      ],
+      [
+        ["", "*", "Wait"],
+        ["Wait", "late", ""],
+      ],
+      {
+        "handlers/actions/wait.ts": [
+          `export async function Wait(ctx: any) {`,
+          `  await (globalThis as any).__releasedGate;`,
+          `  ctx.variables.x = 1;`,
+          `}`,
+          ``,
+        ].join("\n"),
+        "triggers/wait.ts": `export const Wait = { watch: [], observe: () => undefined };\n`,
+      },
+    );
+    let open: () => void = () => {};
+    (globalThis as any).__releasedGate = new Promise<void>((r) => {
+      open = r;
+    });
+    const { engine, hash, clock } = await engineFor(files);
+    let sets = 0;
+    const setAlarm = clock.setAlarm.bind(clock);
+    clock.setAlarm = (at) => {
+      // Bounded: a loop re-arming the alarm is the failure, not a hang.
+      if (++sets <= 100) setAlarm(at);
+    };
+    await engine.start({ process: hash, actor: user, runId: "a" });
+    await until(() => clock.alarm === T0 + 30 * MIN);
+    expect(engine.release("a")).toBe(true);
+    // Its handler goes on after the release, and changes its data.
+    open();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(clock.alarm).toBeUndefined();
+    sets = 0;
+    clock.advance(31 * MIN);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sets).toBeLessThan(3);
+    expect(clock.alarm).toBeUndefined();
   });
 });

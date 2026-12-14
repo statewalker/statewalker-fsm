@@ -86,6 +86,7 @@ const MEASURED_WORK = {
   bytesRead: 49_732_943,
   handlerCalls: 5_683,
   triggerEvaluations: 7_883,
+  triggerValues: 17_761,
 } as const;
 
 export type ScaleWorkBudgets = { readonly [K in keyof typeof MEASURED_WORK]: number };
@@ -107,6 +108,7 @@ const MEASURED_ANSWERS_WORK = {
   bytesRead: 0,
   handlerCalls: 184,
   triggerEvaluations: 552,
+  triggerValues: 1_104,
 } as const satisfies ScaleWorkBudgets;
 
 const withHeadroom = (measured: ScaleWorkBudgets): ScaleWorkBudgets =>
@@ -149,6 +151,7 @@ const MEASURED_CI_WORK = {
   bytesRead: 1_773_522,
   handlerCalls: 65,
   triggerEvaluations: 89,
+  triggerValues: 193,
 } as const satisfies ScaleWorkBudgets;
 
 /** The work of its answers phase at `CI_SCALE`. */
@@ -164,6 +167,7 @@ const MEASURED_CI_ANSWERS_WORK = {
   bytesRead: 0,
   handlerCalls: 2,
   triggerEvaluations: 6,
+  triggerValues: 12,
 } as const satisfies ScaleWorkBudgets;
 
 /** The most work the scale scenario may do at `CI_SCALE`. */

@@ -25,6 +25,12 @@ export type ScaleWork = {
   handlerCalls: number;
   /** Triggers of process code evaluated. */
   triggerEvaluations: number;
+  /**
+   * Values of watched data the engine read afresh for the triggers' evaluations: each value handed
+   * to an evaluation that no earlier one was handed (statewalker-fsm#217). A join over `child:*`
+   * that re-reads every child on each evaluation makes it grow with the square of the children.
+   */
+  triggerValues: number;
 };
 
 export function newScaleWork(): ScaleWork {
@@ -40,6 +46,7 @@ export function newScaleWork(): ScaleWork {
     bytesRead: 0,
     handlerCalls: 0,
     triggerEvaluations: 0,
+    triggerValues: 0,
   };
 }
 
@@ -56,6 +63,7 @@ const LABELS: Record<keyof ScaleWork, string> = {
   bytesRead: "bytes read",
   handlerCalls: "handler calls",
   triggerEvaluations: "trigger evaluations",
+  triggerValues: "trigger values read",
 };
 
 /** The work counts over their budgets, each named with its count and its budget. */
@@ -132,6 +140,17 @@ export function countingRunStore(store: RunStore, work: ScaleWork): RunStore {
 
 /** `loader`, counting into `work` the handlers its processes call and the triggers they evaluate. */
 export function countingLoader(loader: ProcessLoader, work: ScaleWork): ProcessLoader {
+  // The values handed so far: one handed again (the same object) was not read again.
+  const handed = new WeakSet<object>();
+  const countValues = (values: Record<string, unknown>) => {
+    for (const value of Object.values(values)) {
+      if (typeof value !== "object" || value === null) work.triggerValues++;
+      else if (!handed.has(value)) {
+        handed.add(value);
+        work.triggerValues++;
+      }
+    }
+  };
   const count = ({ bundle, module }: LoadedProcess): LoadedProcess => {
     const handlers: typeof module.handlers = {};
     for (const [file, fns] of Object.entries(module.handlers)) {
@@ -149,6 +168,7 @@ export function countingLoader(loader: ProcessLoader, work: ScaleWork): ProcessL
         ...trigger,
         evaluate: (input) => {
           work.triggerEvaluations++;
+          countValues(input.values);
           return trigger.evaluate(input);
         },
       };
