@@ -174,6 +174,147 @@ export const CI_SCALE_ANSWERS_WORK_BUDGETS: ScaleWorkBudgets =
   withHeadroom(MEASURED_CI_ANSWERS_WORK);
 
 // ---------------------------------------------------------------------------------------------
+// The scale sweeps (statewalker-root#771): the harness's scenario (conformance/scale-harness.ts)
+// at growing sizes, one dimension at a time, to 10x past the targets to find where cost bends
+// and what fails first. The full sweeps run only through `pnpm scale:sweep`; CI runs the small
+// sweeps below, checking correctness and that the work grows linearly.
+
+/** One point of a sweep: the knobs of the harness's scenario. */
+export type ScaleShape = {
+  /** Children each instance spawns, at every level but the last (1: a chain). */
+  width: number;
+  /** Levels of sub-processes below the root (0: the root alone). */
+  depth: number;
+  /** History entries each run holds at least: the root loops, one entry a visit, until then. */
+  entries: number;
+  /** Runs started at once on one engine. */
+  runs: number;
+  /** Leaves left with an open request (HITL) at once, answered after a reload. */
+  waiting: number;
+  /** Files each run writes, and the bytes of each. */
+  files: number;
+  fileBytes: number;
+};
+
+/** The shape every sweep point starts from: one run, its root alone. */
+export const BASE_SHAPE: ScaleShape = {
+  width: 1,
+  depth: 0,
+  entries: 0,
+  runs: 1,
+  waiting: 0,
+  files: 0,
+  fileBytes: 64,
+};
+
+/** What must work, per runtime (statewalker-root#771). */
+export const SCALE_TARGETS = {
+  node: { subProcesses: 10_000, depth: 100, entries: 1_000_000, runs: 1_000 },
+  browser: { subProcesses: 1_000, depth: 100, entries: 100_000, runs: 100 },
+  workerd: { subProcesses: 1_000, depth: 100, entries: 100_000, runs: 100 },
+} as const;
+
+/** What a sweep measures its size by: a knob, or the sub-processes of a tree. */
+export type ScaleSizeOf = keyof ScaleShape | "subProcesses";
+
+/** One dimension's sweep: its points (over `BASE_SHAPE`), what sizes them, its Node target. */
+export type ScaleSweep = {
+  sizeOf: ScaleSizeOf;
+  points: ReadonlyArray<Partial<ScaleShape>>;
+  target?: number;
+};
+
+export type ScaleDimension =
+  | "width"
+  | "depth"
+  | "tree"
+  | "length"
+  | "runs"
+  | "waiting"
+  | "files"
+  | "data";
+
+/** The sub-processes of a shape's tree in one run: width + width^2 + ... + width^depth. */
+export function subProcessesOf(shape: Pick<ScaleShape, "width" | "depth">): number {
+  let total = 0;
+  let level = 1;
+  for (let d = 0; d < shape.depth; d++) {
+    level *= shape.width;
+    total += level;
+  }
+  return total;
+}
+
+/** The size a sweep reads off a shape. */
+export function sizeOf(shape: ScaleShape, by: ScaleSizeOf): number {
+  return by === "subProcesses" ? subProcessesOf(shape) : shape[by];
+}
+
+const node = SCALE_TARGETS.node;
+
+/** The Node sweeps of `pnpm scale:sweep`: 10x past each target. */
+export const SCALE_SWEEPS: Record<ScaleDimension, ScaleSweep> = {
+  width: {
+    sizeOf: "subProcesses",
+    target: node.subProcesses,
+    points: [1_000, 3_000, 10_000, 30_000, 100_000].map((width) => ({ width, depth: 1 })),
+  },
+  depth: {
+    sizeOf: "depth",
+    target: node.depth,
+    points: [10, 30, 100, 300, 1_000].map((depth) => ({ width: 1, depth })),
+  },
+  tree: {
+    sizeOf: "subProcesses",
+    target: node.subProcesses,
+    points: [2, 3, 4, 5].map((depth) => ({ width: 10, depth })),
+  },
+  length: {
+    sizeOf: "entries",
+    target: node.entries,
+    points: [100_000, 300_000, 1_000_000, 3_000_000, 10_000_000].map((entries) => ({ entries })),
+  },
+  runs: {
+    sizeOf: "runs",
+    target: node.runs,
+    points: [10, 100, 1_000, 3_000, 10_000].map((runs) => ({ runs, entries: 20 })),
+  },
+  waiting: {
+    sizeOf: "waiting",
+    points: [100, 1_000, 10_000].map((waiting) => ({ width: waiting, depth: 1, waiting })),
+  },
+  files: {
+    sizeOf: "files",
+    points: [1_000, 10_000, 100_000].map((files) => ({ files })),
+  },
+  data: {
+    sizeOf: "fileBytes",
+    points: [1, 64, 1_024, 16 * 1_024].map((kib) => ({ files: 10, fileBytes: kib * 1_024 })),
+  },
+};
+
+/**
+ * The same dimensions at CI size (`CI_TEST_WALL_MS` each): two points 4x apart, for correctness
+ * and for work that grows linearly (work counts are the same on every runner).
+ */
+export const CI_SCALE_SWEEPS: Record<ScaleDimension, ScaleSweep> = {
+  width: { sizeOf: "subProcesses", points: [10, 40].map((width) => ({ width, depth: 1 })) },
+  depth: { sizeOf: "depth", points: [4, 16].map((depth) => ({ width: 1, depth })) },
+  tree: { sizeOf: "subProcesses", points: [2, 3].map((depth) => ({ width: 4, depth })) },
+  length: { sizeOf: "entries", points: [250, 1_000].map((entries) => ({ entries })) },
+  runs: { sizeOf: "runs", points: [2, 8].map((runs) => ({ runs, entries: 20 })) },
+  waiting: {
+    sizeOf: "waiting",
+    points: [4, 16].map((waiting) => ({ width: waiting, depth: 1, waiting })),
+  },
+  files: { sizeOf: "files", points: [25, 100].map((files) => ({ files })) },
+  data: {
+    sizeOf: "fileBytes",
+    points: [16, 64].map((kib) => ({ files: 4, fileBytes: kib * 1_024 })),
+  },
+};
+
+// ---------------------------------------------------------------------------------------------
 // Step budgets (statewalker-fsm#115): what one call of process code (a handler, a trigger's
 // evaluation, an exit handler, a cleanup attempt, a migration step) may take. Only a loader that
 // runs process code in another isolate or thread can stop it: code in the engine's own isolate
