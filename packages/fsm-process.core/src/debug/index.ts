@@ -17,3 +17,4 @@ export * from "./run-controls.ts";
 export * from "./run-tree.ts";
 export * from "./sessions.ts";
 export * from "./timeline.ts";
+export * from "./visit-index.ts";

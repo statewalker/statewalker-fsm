@@ -2,7 +2,7 @@
 // from a stamp, up to a limit, read only as far as the page needs.
 import { describe, expect, it } from "vitest";
 import type { HistoryEntry } from "../../src/history/index.ts";
-import { readPage } from "../../src/history/pages.ts";
+import { readLastPage, readPage } from "../../src/history/pages.ts";
 
 const entry = (instance: string, stamp: string, type = "step") =>
   ({ instance, stamp, type }) as unknown as HistoryEntry;
@@ -59,5 +59,45 @@ describe("history pages", () => {
   it("gives an empty page for a limit of 0", async () => {
     const { reader } = logs(all);
     expect(await readPage(Object.keys(all), reader, { limit: 0 })).toEqual({ entries: [] });
+  });
+});
+
+/** The same logs read backwards, newest first, before a stamp. */
+function backwards(byInstance: Record<string, HistoryEntry[]>) {
+  const opened = new Set<string>();
+  return {
+    opened,
+    reader: async function* (instance: string) {
+      opened.add(instance);
+      for (const e of [...(byInstance[instance] ?? [])].reverse()) yield e;
+    },
+  };
+}
+
+describe("the last page of a run's history (statewalker-fsm#235)", () => {
+  it("gives the last entries of the instances, merged by stamp, oldest first", async () => {
+    const { reader } = backwards(all);
+    const page = await readLastPage(Object.keys(all), reader, { limit: 3 });
+    expect(page.entries.map((e) => e.stamp)).toEqual(["a5", "a6", "a7"]);
+    expect(page.next).toBeUndefined();
+    const whole = await readLastPage(Object.keys(all), reader, {});
+    expect(whole.entries.map((e) => e.stamp)).toEqual(["a1", "a2", "a3", "a4", "a5", "a6", "a7"]);
+    expect(await readLastPage(Object.keys(all), reader, { limit: 0 })).toEqual({ entries: [] });
+  });
+
+  it("opens no instance whose known last entry is older than the page", async () => {
+    const { reader, opened } = backwards(all);
+    // root.1 ended at a5: with the last 2 entries (a6, a7), it is never read.
+    const page = await readLastPage(Object.keys(all), reader, {
+      limit: 2,
+      last: new Map([["root.1", "a5"]]),
+    });
+    expect(page.entries.map((e) => e.stamp)).toEqual(["a6", "a7"]);
+    expect([...opened].sort()).toEqual(["root", "root.2"]);
+    const three = await readLastPage(Object.keys(all), backwards(all).reader, {
+      limit: 3,
+      last: new Map([["root.1", "a5"]]),
+    });
+    expect(three.entries.map((e) => e.stamp)).toEqual(["a5", "a6", "a7"]);
   });
 });
