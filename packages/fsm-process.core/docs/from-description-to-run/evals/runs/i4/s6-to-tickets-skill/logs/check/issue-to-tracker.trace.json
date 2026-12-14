@@ -1,0 +1,331 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "Intake",
+    "AskSource"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "HasReference"
+   ],
+   "event": "given",
+   "from": [
+    "ToTickets",
+    "Intake",
+    "AskSource"
+   ]
+  },
+  {
+   "entered": [
+    "FetchReference"
+   ],
+   "event": "fetch",
+   "from": [
+    "ToTickets",
+    "Intake",
+    "HasReference"
+   ]
+  },
+  {
+   "entered": [
+    "Gathered"
+   ],
+   "event": "fetched",
+   "from": [
+    "ToTickets",
+    "Intake",
+    "FetchReference"
+   ]
+  },
+  {
+   "entered": [
+    "Survey",
+    "RouteExplore"
+   ],
+   "event": "gathered",
+   "from": [
+    "ToTickets",
+    "Intake",
+    "Gathered"
+   ]
+  },
+  {
+   "entered": [
+    "ExploreCode"
+   ],
+   "event": "explore",
+   "from": [
+    "ToTickets",
+    "Survey",
+    "RouteExplore"
+   ]
+  },
+  {
+   "entered": [
+    "Surveyed"
+   ],
+   "event": "explored",
+   "from": [
+    "ToTickets",
+    "Survey",
+    "ExploreCode"
+   ]
+  },
+  {
+   "entered": [
+    "Breakdown",
+    "DraftSlices"
+   ],
+   "event": "surveyed",
+   "from": [
+    "ToTickets",
+    "Survey",
+    "Surveyed"
+   ]
+  },
+  {
+   "entered": [
+    "CheckEdges"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Breakdown",
+    "DraftSlices"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "sound",
+   "from": [
+    "ToTickets",
+    "Breakdown",
+    "CheckEdges"
+   ]
+  },
+  {
+   "entered": [
+    "Publish",
+    "RoutePublish"
+   ],
+   "event": "approve",
+   "from": [
+    "ToTickets",
+    "Breakdown",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "PublishTracker"
+   ],
+   "event": "tracker",
+   "from": [
+    "ToTickets",
+    "Publish",
+    "RoutePublish"
+   ]
+  },
+  {
+   "entered": [
+    "Published"
+   ],
+   "event": "filed",
+   "from": [
+    "ToTickets",
+    "Publish",
+    "PublishTracker"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "Publish",
+    "Published"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "Intake": 1,
+  "AskSource": 1,
+  "HasReference": 1,
+  "FetchReference": 1,
+  "Gathered": 1,
+  "Survey": 1,
+  "RouteExplore": 1,
+  "ExploreCode": 1,
+  "Surveyed": 1,
+  "Breakdown": 1,
+  "DraftSlices": 1,
+  "CheckEdges": 1,
+  "Quiz": 1,
+  "Publish": 1,
+  "RoutePublish": 1,
+  "PublishTracker": 1,
+  "Published": 1
+ },
+ "children": {},
+ "files": {
+  "breakdown.md": "1. **Prefactor: give Cart a storage seam and an owning shopper**\n   - Blocked by: None\n   - What it delivers: The orders service loads and saves carts through a single cart store, and every cart records the shopper who owns it; existing cart behaviour is unchanged.\n\n2. **Prefactor: extract a pure cart-items merge**\n   - Blocked by: None\n   - What it delivers: A pure, separately tested merge of two carts' items that combines lines by SKU and adds their quantities; existing cart behaviour is unchanged.\n\n3. **Save the current cart**\n   - Blocked by: 1\n   - What it delivers: A signed-in shopper can save their current cart from the web cart page; the saved cart is stored by the orders service, and shoppers who are not signed in cannot save.\n\n4. **List my saved carts**\n   - Blocked by: 3\n   - What it delivers: A signed-in shopper sees a list of their own saved carts (when saved, item count) on the web cart page, served by the orders service.\n\n5. **Restore a saved cart into the current cart**\n   - Blocked by: 2, 4\n   - What it delivers: From the saved-carts list, a signed-in shopper restores a saved cart; its items merge into the current cart (quantities added per SKU) rather than replacing it.\n\n6. **Expire saved carts after 90 days**\n   - Blocked by: 4\n   - What it delivers: Saved carts older than 90 days no longer appear in the shopper's list and can no longer be restored.\n",
+  "exploration.md": "## Glossary\n\n- **Cart**: the items a shopper intends to buy, before checkout (`Cart` in `services/orders/cart.ts`: `id` plus `items` of `{ sku, qty }`).\n- **Saved cart**: a cart a signed-in shopper keeps for later; not a wishlist (do not call it \"wishlist\" in tickets).\n- **Shopper**: a person browsing the store, signed in or not; only a signed-in shopper can save carts.\n- **Current cart**: the shopper's active cart that a saved cart is restored into (restore merges into it, it does not replace it).\n\n## ADRs\n\n- ADR 0001 (Carts live in the orders service, accepted): saved carts must be stored and served by `services/orders`; the web app (`web/cart`) must only call the orders service and never write carts to its own store.\n\n## Prefactoring\n\n- In `services/orders/cart.ts`, give `Cart` a storage seam (a cart store behind `loadCart`, plus a matching save function) and an owning shopper id, so saving and listing a shopper's saved carts reuses the same persistence instead of adding a parallel path.\n- Extract a pure `mergeCartItems(current, other)` in `services/orders/cart.ts` that combines items by `sku` by adding up `qty`, so \"restore merges with the current cart\" is a small, separately testable change.\n",
+  "reference.md": "# #12 PRD: Saved carts\n\nState: open · Labels: prd · Blocked by: - · Parent: -\n\nA signed-in shopper can save the current cart, list saved carts and restore one.\n\n## Comments\n\n- Ana: restoring merges with the current cart.\n- Bo: saved carts expire after 90 days.\n"
+ },
+ "vars": {
+  "tracker": "github",
+  "trackerCli": "/home/user/statewalker-fsm/packages/fsm-process.core/docs/from-description-to-run/evals/runs/i4/s6-to-tickets-skill/.home/issue-to-tracker/fixtures/tracker.sh",
+  "repo": "/home/user/statewalker-fsm/packages/fsm-process.core/docs/from-description-to-run/evals/runs/i4/s6-to-tickets-skill/.home/issue-to-tracker/fixtures/repo",
+  "triageLabel": "ready-for-agent",
+  "request": {
+   "plan": "",
+   "reference": "#12"
+  },
+  "round": 1,
+  "intakeRoute": "fetch",
+  "referenceKind": "issue",
+  "parentIssue": 12,
+  "surveyRoute": "explore",
+  "prefactors": 2,
+  "featureSlug": "saved-carts",
+  "draftedRound": 1,
+  "tickets": [
+   {
+    "id": 1,
+    "title": "Prefactor: give Cart a storage seam and an owning shopper",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "The orders service loads and saves carts through a single cart store, and every cart records the shopper who owns it; existing cart behaviour is unchanged.",
+    "criteria": [
+     "Cart loading goes through a cart store, with a matching save function on the same store",
+     "A cart carries an owning shopper id",
+     "Existing cart tests pass unchanged; new tests cover save-then-load round trip through the store",
+     "No user-visible behaviour changes"
+    ]
+   },
+   {
+    "id": 2,
+    "title": "Prefactor: extract a pure cart-items merge",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "A pure, separately tested merge of two carts' items that combines lines by SKU and adds their quantities; existing cart behaviour is unchanged.",
+    "criteria": [
+     "Merging combines items with the same SKU by summing qty",
+     "Items present in only one cart are kept as-is",
+     "Merging with an empty cart returns the other cart's items",
+     "The merge has no side effects and is unit-tested in isolation"
+    ]
+   },
+   {
+    "id": 3,
+    "title": "Save the current cart",
+    "kind": "slice",
+    "blockedBy": [
+     1
+    ],
+    "delivers": "A signed-in shopper can save their current cart from the web cart page; the saved cart is stored by the orders service, and shoppers who are not signed in cannot save.",
+    "criteria": [
+     "The orders service exposes a save-cart operation that stores a saved cart owned by the signed-in shopper, via the cart store",
+     "A shopper who is not signed in is refused (no saved cart is created) and the web app does not offer the save action",
+     "The web cart page offers 'Save cart' and confirms success; it only calls the orders service and never writes carts to its own store (ADR 0001)",
+     "Saving leaves the current cart unchanged",
+     "Tests cover the service operation and the web flow end to end"
+    ]
+   },
+   {
+    "id": 4,
+    "title": "List my saved carts",
+    "kind": "slice",
+    "blockedBy": [
+     3
+    ],
+    "delivers": "A signed-in shopper sees a list of their own saved carts (when saved, item count) on the web cart page, served by the orders service.",
+    "criteria": [
+     "The orders service returns only the signed-in shopper's saved carts, newest first, each with saved date and item count",
+     "Another shopper's saved carts are never returned",
+     "The web app shows the list, with an empty state when there are none",
+     "Not-signed-in shoppers do not see the list",
+     "Tests cover ownership filtering and the web rendering"
+    ]
+   },
+   {
+    "id": 5,
+    "title": "Restore a saved cart into the current cart",
+    "kind": "slice",
+    "blockedBy": [
+     2,
+     4
+    ],
+    "delivers": "From the saved-carts list, a signed-in shopper restores a saved cart; its items merge into the current cart (quantities added per SKU) rather than replacing it.",
+    "criteria": [
+     "The orders service exposes a restore operation that merges the saved cart's items into the shopper's current cart using the extracted merge",
+     "Items already in the current cart are kept; matching SKUs have quantities added",
+     "A shopper cannot restore a saved cart they do not own",
+     "The web saved-carts list offers 'Restore' and the current cart view reflects the merged result",
+     "Tests cover merge-on-restore, ownership refusal and the web flow"
+    ]
+   },
+   {
+    "id": 6,
+    "title": "Expire saved carts after 90 days",
+    "kind": "slice",
+    "blockedBy": [
+     4
+    ],
+    "delivers": "Saved carts older than 90 days no longer appear in the shopper's list and can no longer be restored.",
+    "criteria": [
+     "A saved cart saved more than 90 days ago is excluded from the list",
+     "Restoring an expired saved cart is refused with a clear 'expired' result shown in the web app",
+     "A saved cart at exactly the boundary behaves consistently and is covered by a test using a controllable clock",
+     "Saved carts younger than 90 days are unaffected"
+    ]
+   }
+  ],
+  "edges": {
+   "ok": true,
+   "problem": "",
+   "round": 1
+  },
+  "quiz": {
+   "decision": "approve",
+   "feedback": ""
+  },
+  "publishRoute": "github",
+  "published": [
+   {
+    "ticket": 1,
+    "issue": 13
+   },
+   {
+    "ticket": 2,
+    "issue": 14
+   },
+   {
+    "ticket": 3,
+    "issue": 15
+   },
+   {
+    "ticket": 4,
+    "issue": 16
+   },
+   {
+    "ticket": 5,
+    "issue": 17
+   },
+   {
+    "ticket": 6,
+    "issue": 18
+   }
+  ]
+ },
+ "instances": {}
+}
