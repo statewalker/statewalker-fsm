@@ -62,6 +62,11 @@ export class VisitFold {
     return open;
   }
 
+  /** Copies of the visits active now in `instance`, in the order they began. */
+  openIn(instance: string): TimelineVisit[] {
+    return [...(this.active.get(instance)?.values() ?? [])].map((v) => ({ ...v })).sort(byStart);
+  }
+
   /** Copies of the visits active now, in the order they began. */
   open(): TimelineVisit[] {
     return [...this.active.values()]

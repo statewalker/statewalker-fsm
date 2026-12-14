@@ -167,6 +167,13 @@ export const endedInstancesPath = (stamp: string) => `${ENDED_INSTANCES}/${chunk
 /** The commit stamp of a summary's file name; undefined for another file. */
 export const endedInstancesStamp = (name: string): string | undefined => chunkStamp(name);
 
+/** The run's visit checkpoints, relative to its run folder (history/visit-checkpoints.ts). */
+export const VISIT_CHECKPOINTS = "visits";
+/** The visit checkpoints a run commit at `stamp` wrote, relative to the run folder. */
+export const visitCheckpointsPath = (stamp: string) => `${VISIT_CHECKPOINTS}/${chunkName(stamp)}`;
+/** The commit stamp of a visit checkpoints file's name; undefined for another file. */
+export const visitCheckpointsStamp = (name: string): string | undefined => chunkStamp(name);
+
 /** A log chunk of an instance, relative to its run folder. */
 export const chunkPath = (instance: string, name: string) =>
   `${instancePath(instance)}/${LOG}/${name}`;
