@@ -518,7 +518,11 @@ class Connection {
     this.process = def.name;
     this.writeContext({ mode: "definition", process: def.name, live: false });
     this.charts.set(def.hash, def.chart as unknown as JsonObject);
-    this.model("toolbar", { control: null, started: this.shared.started });
+    this.model("toolbar", {
+      control: null,
+      started: this.shared.started,
+      parameters: (def.parameters ?? null) as unknown as JsonObject | null,
+    });
     this.model("chart", { instances: [], charts: { [def.hash]: def.chart } });
   }
 }

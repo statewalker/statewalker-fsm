@@ -27,12 +27,14 @@ import { type ChannelRoute, serveEngineApi, serveViewsChannel } from "../adapter
 import {
   type AccessPolicy,
   type Actor,
+  type AgentStates,
   createEngine,
   type Engine,
   type EngineLimits,
   filesProcessLibrary,
   type JobExecutor,
   type ProcessBundle,
+  type ProcessLoader,
   readBundleFiles,
 } from "../core/index.ts";
 import {
@@ -70,6 +72,12 @@ export type EngineObjectOptions = {
   bundles?(): Promise<ProcessBundle[]>;
   /** The debugger's options (`maxTracks`, `groupPage`). */
   debugger?: DebuggerViewsOptions;
+  /**
+   * The agent states of the engine (`createAgents`), made from the object's process loader (the
+   * scripted adapter takes it to find a bundle's `scripted/` stand-ins). Without them, an agent
+   * state fails its `agent` check.
+   */
+  agents?: (loader: ProcessLoader) => AgentStates;
   limits?: EngineLimits;
   /** The host's job executors, by kind (see RunObject's: a long job runs in a runner object). */
   jobs?: Record<string, JobExecutor>;
@@ -129,6 +137,7 @@ export class EngineObject {
       extensions: [this.history.extension, this.views.extension],
       ...(options.limits ? { limits: options.limits } : {}),
       ...(options.jobs ? { jobs: options.jobs } : {}),
+      ...(options.agents ? { agents: options.agents(loader) } : {}),
     });
     for (const event of [
       "instance.started",

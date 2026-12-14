@@ -8,6 +8,8 @@ export default mergeConfig(
   defineConfig({
     test: {
       include: ["test/**/*.test.ts"],
+      // The examples run explicitly: pnpm test:examples (vitest.examples.config.ts).
+      exclude: ["test/examples.test.ts", "**/node_modules/**"],
       testTimeout: 60_000,
       hookTimeout: 120_000,
     },
