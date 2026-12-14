@@ -95,7 +95,7 @@ describe("job records", () => {
     });
     const [record] = await jobStore(files, "r1", "root").list();
     expect(record).toMatchObject({
-      version: 1,
+      version: 2,
       key: "notify",
       kind: "notify",
       status: "done",
@@ -103,7 +103,7 @@ describe("job records", () => {
       by,
     });
     expect(decodeJobRecord(encodeJobRecord(record))).toEqual(record);
-    expect(() => decodeJobRecord('{"version":2}')).toThrow(/version 2/);
+    expect(() => decodeJobRecord('{"version":3}')).toThrow(/version 3/);
   });
 
   it("fail, and report it, when their record cannot be stored (statewalker-fsm#216)", async () => {
