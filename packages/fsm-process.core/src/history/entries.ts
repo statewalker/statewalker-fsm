@@ -75,7 +75,11 @@ export type WriteEntry = Base & {
   shared?: true;
   /** The instance's variables changed since its previous entry. */
   variables?: VariableChanges;
-} & ({ content: string | null } | { ref: string; size: number });
+} & (
+    | { content: string | null }
+    // `content` absent (typed, so a reader testing `content === null` for a removal still reads).
+    | { ref: string; size: number; content?: undefined }
+  );
 
 /** Variables set (their new values) and removed since an instance's previous entry. */
 export type VariableChanges = { set?: Record<string, unknown>; unset?: string[] };
