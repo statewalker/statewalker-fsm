@@ -634,6 +634,9 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       } else {
         state.dirty.add(dataPath(instance, path));
       }
+      // A write landing once the run ended (a handler's write in flight when its visit was
+      // cancelled) is committed: no later run commit would take it (statewalker-fsm#272).
+      if (state.record && state.record.status !== "running") await commit(run, `${instance} write`);
     });
     // A job record is durable in the run folder already (written ahead): the next commit takes it.
     on("job.recorded", async ({ run, instance, record }) => {
