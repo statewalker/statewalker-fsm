@@ -358,6 +358,8 @@ type Recording = {
   logged: number;
   /** The statuses of the instances that ended while recording. */
   endedStatus: Map<string, InstanceSnapshot["status"]>;
+  /** The instances this recording started: their process, definition and parent (#279). */
+  started: Map<string, Pick<EndedInstance, "process" | "hash" | "parent">>;
   /** Ended instances with entries since the last commit: its summary (ended-instances.ts). */
   ended: Map<string, EndedInstance>;
   /** Each instance's visits, folded as it records; not for instances it did not start. */
@@ -454,6 +456,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     lastCommit: clock.now(),
     logged: 0,
     endedStatus: new Map(),
+    started: new Map(),
     ended: new Map(),
     visits: new VisitFold([], false),
     visitsUnknown: new Set((from?.instances ?? []).map((s) => s.instance)),
@@ -554,6 +557,13 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         state.visitsChanged.add(entry.instance);
         state.lastOf.set(entry.instance, stamped.stamp);
       }
+      if (stamped.type === "start") {
+        state.started.set(entry.instance, {
+          process: stamped.process,
+          hash: stamped.hash,
+          ...(stamped.parent ? { parent: stamped.parent } : {}),
+        });
+      }
       // An instance's end, and anything it logs after: its line in the next commit's summary,
       // once the entry is in its log.
       if (entry.type === "end") state.endedStatus.set(entry.instance, entry.status);
@@ -565,6 +575,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
             instance: entry.instance,
             stamp: stamped.stamp,
             status: endedAs,
+            ...state.started.get(entry.instance),
           });
         }
       }

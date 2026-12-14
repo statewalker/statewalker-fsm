@@ -20,6 +20,13 @@ export type EndedInstance = {
   instance: string;
   stamp: string;
   status: InstanceSnapshot["status"];
+  /**
+   * Its process, definition and parent, as its `start` entry gave them (#279): absent when the
+   * recording that ended it did not start it (a resumed run), or in lines written before.
+   */
+  process?: string;
+  hash?: string;
+  parent?: InstanceSnapshot["parent"];
 };
 
 const FORMAT = "ended-instances/1";
