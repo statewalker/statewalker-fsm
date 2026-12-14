@@ -673,6 +673,59 @@ The `budgets:` scenarios check that a CPU-bound handler and trigger are stopped 
 time), that code waiting past its CPU budget is not stopped, and, on a runtime that refuses a
 budget, that the refusal is explicit.
 
+## Scale harness and sweeps
+
+The scale harness (`@statewalker/fsm-process.core/conformance`, statewalker-root#771) runs one
+scenario with knobs and measures what it cost. Sizes and targets live in `core/budgets.ts`, and
+nowhere else.
+
+```ts
+import { runShape, sweepReport } from "@statewalker/fsm-process.core/conformance";
+
+const m = await runShape(
+  { bundler, runStore: () => store, cpuTime, memory }, // a ScenarioHost, plus `memory()`
+  { width: 10, depth: 2, waiting: 5, runs: 3, entries: 1_000, files: 100, fileBytes: 1024 },
+);
+// m: instances, entries, wallMs, cpuMs, peakBytes, reloadMs, firstPageMs, phasesMs, work
+```
+
+- **`ScaleShape`** (`core/budgets.ts`) has these knobs:
+  - `width`: children per instance;
+  - `depth`: levels below the root, so a chain has width 1 and a tree has width^depth leaves;
+  - `entries`: history entries per run;
+  - `runs`: runs started at once on one engine;
+  - `waiting`: leaves waiting on an open request, answered after another engine reloads the runs;
+  - `files` and `fileBytes`: the files each run writes.
+
+  `BASE_SHAPE` is one run with its root alone. `runShape` takes a partial shape over it.
+- **`runShape`** checks what must hold at any size: every instance completes, the waiting leaves
+  wait and get answered, and each history holds its entries. It throws a `ConformanceError`
+  otherwise. Its library is `shapeLibrary(depth)`, which has one process per level (a build refuses
+  spawn cycles); width, waiting and files are run parameters. `shapeLimits(shape)` raises
+  `EngineLimits` to what the shape needs.
+- **`growth(points)`** gives the exponent k of cost ∝ size^k between neighbouring points.
+  `LINEAR_EXPONENT` is the highest exponent still called linear. `sweepWork` names the work costs a
+  sweep follows.
+- **`sweepReport(dimension, sweep, points)`** gives a dimension's markdown table, how each cost
+  grows, and what fails first. `encodePointResult` and `decodePointResult` write and read the one
+  line a point's process prints.
+
+**On demand only:**
+- `pnpm scale:sweep [dimension…] [--ci] [--timeout=<s>] [--heap=<MiB>] [--out=<dir>]` runs
+  `SCALE_SWEEPS`: width, depth, tree, length, runs, waiting, files and data, on Node, 10× past the
+  targets of `SCALE_TARGETS`.
+  - Each point runs in its own `node` process (`test/scale/sweep/`), so its memory and CPU are its
+    own.
+  - A point that runs out of memory or time is reported, and its dimension stops there.
+  - Tables and measures go to `tmp/scale-sweep/`. `--ci` runs the small sizes instead.
+- `pnpm test:scale` runs the full scale scenario against `SCALE_BUDGETS`.
+
+**In CI:** each scale test fits about `CI_TEST_WALL_MS` (2 s).
+- The scale scenarios run at `CI_SCALE` on every host.
+- `test/scale-ci.test.ts` checks the scenario's work at that size.
+- `test/scale-sweeps-ci.test.ts` runs each dimension of `CI_SCALE_SWEEPS` at two sizes, checks that
+  they are correct, and checks that their work grows no faster than linearly.
+
 ## Ask a person
 
 A state's handlers get three calls on its **state data**, kept per visit in the instance's
