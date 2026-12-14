@@ -1,0 +1,11 @@
+import { createNodeFilesApi } from "@statewalker/vcs-utils-node/files";
+import { createGitFilesBackend } from "@statewalker/vcs-store-files";
+import fs from "node:fs";
+const dir = "/tmp/claude-0/s/731387645006/scratchpad/proto-c/out/smoke"; fs.rmSync(dir,{recursive:true,force:true}); fs.mkdirSync(dir,{recursive:true});
+const files = createNodeFilesApi({ rootDir: dir });
+const r = await createGitFilesBackend({ files, create: true });
+const h = r.history; await h.initialize?.();
+console.log(Object.keys(h), Object.keys(h.trees.__proto__ ? Object.getOwnPropertyNames(Object.getPrototypeOf(h.trees)) : {}));
+console.log(Object.getOwnPropertyNames(Object.getPrototypeOf(h.trees)), Object.getOwnPropertyNames(Object.getPrototypeOf(h.commits)), Object.getOwnPropertyNames(Object.getPrototypeOf(h.refs)));
+const b = await h.blobs.store([new TextEncoder().encode("hello")]);
+console.log(b);
