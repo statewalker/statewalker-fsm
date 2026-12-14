@@ -226,6 +226,7 @@ their own and are not read.
 | Process source folder | `definitions/source-layout.ts` (read and checked by `definitions/validate.ts`) | `process.json`, `process.fsm.json` and the definition folders of a library's process folder: `SOURCE_FILES`, `SOURCE_FOLDERS`, `folderOf`, `isDefinitionFile`, `isInCodeFolder`, `promptFile`/`promptOf`, `surfaceStateOf`, `sourcePath` |
 | Request surfaces | `hitl/surface-model.ts` | surface ids and the data-model paths of a request or view surface: `surfaceIdOf`/`parseSurfaceId`, `requestAddressOf`, `REQUEST_PATHS`, `BLOCKS_PATH`, `requestDraftPath`/`draftPropertyOf` |
 | JSON Pointer segments | `core/json-pointer.ts` | `pointer`/`unpointer` |
+| Scripted answer files | `hitl/answer-script.ts` | what `fsm-process --answers` and the examples' `examples/answers.json` hold, `{ "answers": [ { request, value } \| { request, decline } ] }`, each step used once, an open request taking the first unused step that names it (key, address or surface id): `decodeAnswerScript`, `encodeAnswerScript`, `answerScriptPlayer` |
 | Run lease file | `node/lease.ts` | `<run store>/locks/<run>.lease`: `leaseRunLock`, `readLease` |
 | Git worktree links | `adapters/vcs/worktree-link.ts` | an alternative's `.git` file and its admin folder in the original's `.git/worktrees/`: `readWorktreeLink`, `writeWorktreeLink` |
 | Alternative branches | `history/alternatives.ts` | `alternatives/<alt>`: `alternativeBranch` |
@@ -657,7 +658,10 @@ states what it enforces in `loader.budget`. The worker loaders keep a pool of wo
 each running one call at a time, so a worker's CPU time during a call is that call's own. Time a
 call spends awaiting the engine (its context's files, its shared data) or a timer costs no CPU. A
 call that exceeds its budget is stopped (its worker is terminated) and rejects with a
-`StepBudgetError`:
+`StepBudgetError`. In the worker-thread and Web Worker loaders, loading a bundle in a new worker
+(starting it, its module's top-level code) is bounded by the larger of the calls' wall budget and
+`LOAD_WALL_FLOOR_MS` (10 s): a cold worker on a busy machine is the runtime's time, not the process
+code's. The Worker Loader's isolate loads inside its first call, under that call's budget. A call:
 
 - a handler or a trigger: its visit fails the `budget` step check. The `failed` step's facts are
   `{ check: "budget", message, budget: { call, state, resource, limitMs } }` (`readBudgetRecord`),
@@ -1380,7 +1384,7 @@ The names agents depend on (the server `fsm`, `submit_outputs`, the `FSM_*` vari
 placeholders, the MCP configuration's shape) have one definition, `src/node/cli-agent/contract.ts`
 (exported from the node entry); everything else imports them.
 
-Tests drive the adapter with a fake agent program (`test/node/cli-agent/fake-agent.mjs`) and the
+Tests drive the adapter with a fake agent program (`scripts/fake-agent.mjs`) and the
 presets' parsers with recorded line shapes; no test calls a model.
 
 ## View objects (`view-objects`)

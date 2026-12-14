@@ -4,6 +4,7 @@
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import { createBrowserEngineHost } from "../../src/adapters/browser/index.ts";
+import { createAgents, scriptedAdapter } from "../../src/agents/index.ts";
 import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
 import {
   filesRunStore,
@@ -14,7 +15,7 @@ import {
 } from "../../src/core/index.ts";
 import { buildLibrary, type ProcessBundle } from "../../src/definitions/index.ts";
 import { nodeBundler } from "../../src/node/index.ts";
-import { loopLibrary, until, user } from "../helpers.ts";
+import { library, loopLibrary, until, user } from "../helpers.ts";
 
 /** The locks of one origin: every tab's lock over it refuses a run another tab holds. */
 function originLocks() {
@@ -126,5 +127,42 @@ describe("createBrowserEngineHost", () => {
     expect(second.resumed.locked).toEqual([run]);
     expect(second.resumed.opened).toEqual([]);
     expect(second.engine.data(run), "not advanced by the second tab").toBeUndefined();
+  });
+
+  it("runs an agent state through the agents made from its loader (its scripted stand-ins)", async () => {
+    const bundles = await bundlesOf(
+      library(
+        [
+          {
+            key: "Write",
+            outputs: { variables: [{ name: "title" }] },
+            events: { written: "Written." },
+          },
+        ],
+        [
+          ["", "*", "Write"],
+          ["Write", "written", ""],
+          ["Write", "failed", ""],
+        ],
+        {
+          "prompts/Write.md": "Give the draft a title.\n",
+          "scripted/write.ts": `export const Write = () => ({ outputs: { title: "Cats" } });\n`,
+          "triggers/write.ts": `export const Write = { watch: ["var:title"], observe: (d: any) => (d.get("var:title") ? "written" : undefined) };\n`,
+        },
+      ),
+    );
+    const origin = originLocks();
+    const host = await createBrowserEngineHost({
+      actor: user,
+      bundles,
+      runStore: filesRunStore(new MemFilesApi()),
+      lock: origin.lock(),
+      agents: (loader) => createAgents({ adapters: { scripted: scriptedAdapter({ loader }) } }),
+    });
+    const { run } = await host.api.start(user, { process: "P" });
+    await until(() => !origin.held.has(run));
+    const state = await host.history.restore(run);
+    expect(state.run.status).toBe("completed");
+    expect(state.instances[0].variables).toMatchObject({ title: "Cats" });
   });
 });
