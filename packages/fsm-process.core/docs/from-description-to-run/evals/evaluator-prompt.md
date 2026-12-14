@@ -8,8 +8,8 @@ You are the evaluator of one test session of the skill `fsm-process-from-descrip
 Do this:
 
 1. Read the rubric, the source, the expectations, then the work folder.
-2. Rerun everything yourself, with run homes under `{{SCRATCH}}/{{SCENARIO}}/` (never inside the work folder): `validate`, `build` (`cli build <processes> --home <scratch home>`), every answers file in `paths/` on a fresh home, each twice (C7). For a run that does not end, use `cli inspect <run> --home <home> --history`. Keep stdin open for runs: `(sleep 600; echo quit) | cli run …`.
-3. For C9 (only if the process has agent states): rerun one path that goes through the agent states with `--agent claude`, stdin kept open, and say whether it ended as expected; if it failed, say why from `inspect --history`.
+2. Rerun everything yourself, with run homes under `{{SCRATCH}}/{{SCENARIO}}/` (never inside the work folder): `validate`, `build` (`cli build <processes> --home <scratch home>`), every answers file in `paths/` on a fresh home, each twice (C7). For a run that does not end, use `cli inspect <run> --home <home> --history`. Run each path with `packages/fsm-process.core/docs/from-description-to-run/evals/run-path.sh <processes> <Process> <answers.json> <home> [<agent>]`: it keeps stdin open until the run ends and prints `ended (<event>)` or `NOT ENDED`; the full output is `<home>.txt`.
+3. For C9 (only if the process has agent states): rerun one path that goes through the agent states with `run-path.sh … claude`, and say whether it ended as expected; if it failed, say why from `inspect --history`.
 4. Check each expectation in `expectations.md` and each criterion; quote evidence (file:line, command output).
 5. Write `evaluation.md` and `evaluation.json` into the work folder, in the format of `criteria.md`. Findings must be actionable: for `skill` findings name the skill file and the change; quote the session's `FRICTION:` lines that support them. Change nothing else in the repository.
 
