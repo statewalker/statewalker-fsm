@@ -2,9 +2,10 @@
 // page's Worker on OPFS, or a Node host over a WebSocket. Each test has its own browser context
 // (its own OPFS) and its own engine.
 
-import { type Browser, expect as baseExpect, chromium, type Page } from "playwright/test";
+import { type Browser, expect as baseExpect, type Page } from "playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, inject, it } from "vitest";
 import { RUNTIMES, type Runtime, startRuntime, warmUp } from "./runtimes.ts";
+import { connectBrowser } from "./shared-browser.ts";
 
 // The first run of a context starts the engine cold (OPFS, the library's publish): room for it.
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -16,7 +17,7 @@ let runtime: Runtime;
 
 beforeAll(async () => {
   outdir = inject("builtApp");
-  browser = await chromium.launch();
+  browser = await connectBrowser(inject("browserEndpoint"));
 });
 
 afterAll(async () => {

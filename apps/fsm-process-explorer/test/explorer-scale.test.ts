@@ -2,12 +2,13 @@
 // harness, on each runtime; checks every run is listed and that each measure is taken. The full
 // sizes run only explicitly: `pnpm test:scale` (test/scale/explorer.scale.ts).
 import { CI_APP_SCALE } from "@statewalker/fsm-process.core";
-import { type Browser, type BrowserContext, chromium } from "playwright";
+import type { Browser, BrowserContext } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vitest";
 import { RUNTIMES, type Runtime } from "./runtimes.ts";
 import { explorerAtScale } from "./scale/explorer-scenario.ts";
 import { type Seed, seedShape } from "./scale/seed.ts";
 import { removeSeededApp, seededApp, startSeededRuntime } from "./scale/seeded-runtime.ts";
+import { connectBrowser } from "./shared-browser.ts";
 
 let browser: Browser;
 let built: string;
@@ -24,7 +25,7 @@ function seedOnce() {
 
 beforeAll(async () => {
   built = inject("builtApp");
-  browser = await chromium.launch();
+  browser = await connectBrowser(inject("browserEndpoint"));
 });
 
 afterAll(async () => {
