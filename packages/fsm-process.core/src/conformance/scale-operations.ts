@@ -76,10 +76,12 @@ type Context = PreparedShape & {
 };
 
 /** Stamps of a run's history: its first step, at 1 %, the middle, 99 %, and its last entry. */
-type Marks = {
+export type Marks = {
   count: number;
   firstStep: string;
   early: string;
+  /** The last step at or before `early`: where Restart from here starts. */
+  earlyStep: string;
   middle: string;
   late: string;
   last: string;
@@ -117,19 +119,22 @@ async function scan(
   }
 }
 
-async function marksOf(history: History, run: string): Promise<Marks> {
+/** Reads the marks of a run's history: what the operations start at, read before they are measured. */
+export async function marksOf(history: History, run: string): Promise<Marks> {
   const stamps: string[] = [];
-  let firstStep: string | undefined;
+  const steps: string[] = [];
   const { count } = await scan(history, run, (entry) => {
     stamps.push(entry.stamp);
-    if (!firstStep && entry.type === "step") firstStep = entry.stamp;
+    if (entry.type === "step") steps.push(entry.stamp);
   });
-  check(count > 0 && firstStep, `run ${run} has a history with a step: ${count} entries`);
+  check(count > 0 && steps.length, `run ${run} has a history with a step: ${count} entries`);
   const at = (f: number) => stamps[Math.min(count - 1, Math.floor(count * f))];
+  const early = at(0.01);
   return {
     count,
-    firstStep,
-    early: at(0.01),
+    firstStep: steps[0],
+    early,
+    earlyStep: steps.filter((step) => step <= early).pop() ?? steps[0],
     middle: at(0.5),
     late: at(0.99),
     last: stamps[count - 1],
@@ -142,28 +147,9 @@ function marksIn(c: Context): Marks {
   return c.marks;
 }
 
-/** The stamp of the last step at or before `at`, read from the entries around it. */
-async function stepAtOrBefore(history: History, run: string, at: string): Promise<string> {
-  let step: string | undefined;
-  await scan(history, run, (entry) => {
-    if (entry.type === "step" && entry.stamp <= at) step = entry.stamp;
-  });
-  check(step, `run ${run} has a step at or before ${at}`);
-  return step;
-}
-
-/** The second version of the root process: the same chart, its description changed. */
+/** The second version of the root process: the harness's library at version 2. */
 async function secondVersion(host: OperationsHost, depth: number): Promise<ProcessBundle[]> {
-  const files = shapeLibrary(depth);
-  const process = JSON.parse(files["L0/process.json"]);
-  const chart = JSON.parse(files["L0/process.fsm.json"]);
-  files["L0/process.json"] = `${JSON.stringify({ ...process, version: 2 }, null, 2)}\n`;
-  files["L0/process.fsm.json"] = `${JSON.stringify(
-    { ...chart, description: `${chart.description} (version 2)` },
-    null,
-    2,
-  )}\n`;
-  const built = await buildLibrary(files, { bundler: host.bundler });
+  const built = await buildLibrary(shapeLibrary(depth, { version: 2 }), { bundler: host.bundler });
   check(built.valid, `the second version builds: ${json(built.issues)}`);
   return built.bundles;
 }
@@ -342,7 +328,7 @@ const OPERATIONS: Record<ScaleOperation, Step> = {
   async restart(c) {
     const run = c.runIds[0];
     const marks = marksIn(c);
-    const at = await stepAtOrBefore(c.live.history, run, marks.early);
+    const at = marks.earlyStep;
     const api = createEngineApi({ engine: c.live.engine, history: c.live.history });
     const alt = `${run}-alt`;
     await api.restartFrom(user, run, { at, runId: alt, paused: true });

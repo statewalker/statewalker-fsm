@@ -125,17 +125,18 @@ const spreadState = (i: number) => ({
 });
 
 /** The root: spread (when the tree has levels), write the run's files, loop for the history. */
-function rootFiles(depth: number): Record<string, string> {
+function rootFiles(depth: number, version: number): Record<string, string> {
   return {
     "L0/process.json": file({
       name: "L0",
-      version: 1,
+      version,
       description: "The root of a scale run.",
       parameters: { type: "object", properties: PARAMETERS },
     }),
     "L0/process.fsm.json": file({
       key: "L0",
-      description: "Spread the tree, write the files, loop for the history.",
+      // A later version changes the chart: a new definition of the same process (`migrate`).
+      description: `Spread the tree, write the files, loop for the history.${version > 1 ? ` (version ${version})` : ""}`,
       outcome: "The tree completed, the files are written, the history is long.",
       transitions: [
         ...(depth > 0
@@ -268,9 +269,15 @@ function leafFiles(i: number): Record<string, string> {
   };
 }
 
-/** The harness's library for trees of `depth` levels below the root: `L0`..`L<depth>`. */
-export function shapeLibrary(depth: number): Record<string, string> {
-  const files: Record<string, string> = { ...rootFiles(depth) };
+/**
+ * The harness's library for trees of `depth` levels below the root: `L0`..`L<depth>`; the root
+ * at `version` (1 by default; a later one is a changed process to migrate to).
+ */
+export function shapeLibrary(
+  depth: number,
+  options: { version?: number } = {},
+): Record<string, string> {
+  const files: Record<string, string> = { ...rootFiles(depth, options.version ?? 1) };
   for (let i = 1; i < depth; i++) Object.assign(files, middleFiles(i));
   if (depth > 0) Object.assign(files, leafFiles(depth));
   return files;

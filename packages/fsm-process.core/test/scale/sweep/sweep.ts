@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   decodePointResult,
+  encodePointArgs,
   operationsReport,
   type PointFailure,
   type SweepPoint,
@@ -79,8 +80,7 @@ function runPoint(
         "--import",
         join(here, "source-hook.mjs"),
         join(here, "point.ts"),
-        JSON.stringify(shape),
-        ...(operations ? [JSON.stringify(operations)] : []),
+        ...encodePointArgs({ shape, ...(operations ? { operations } : {}) }),
       ],
       { stdio: ["ignore", "pipe", "pipe"], timeout: timeoutMs, killSignal: "SIGKILL" },
     );

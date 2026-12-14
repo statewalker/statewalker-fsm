@@ -1,21 +1,20 @@
 // One point of a sweep, in a process of its own (statewalker-root#771, #772): runs the harness's
-// scenario at the shape given as JSON in argv[2] (or, given a list of operations as JSON in
-// argv[3], those operations on it), on the Node run store in a temporary folder, and prints its
+// scenario at the shape its arguments give (or, given operations too, those operations on it;
+// `decodePointArgs`), on the Node run store in a temporary folder, and prints its
 // result as the last line (scale-report.ts). Started by sweep.ts.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  decodePointArgs,
   encodePointResult,
   type PointResult,
   runOperations,
   runShape,
 } from "../../../src/conformance/index.ts";
-import type { ScaleOperation, ScaleShape } from "../../../src/core/index.ts";
 import { nodeBundler, nodeRunStore } from "../../../src/node/index.ts";
 
-const shape = JSON.parse(process.argv[2] ?? "{}") as Partial<ScaleShape>;
-const operations = process.argv[3] ? (JSON.parse(process.argv[3]) as ScaleOperation[]) : undefined;
+const { shape, operations } = decodePointArgs(process.argv.slice(2));
 const dir = await mkdtemp(join(tmpdir(), "fsm-sweep-"));
 let result: PointResult;
 try {

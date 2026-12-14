@@ -1,8 +1,8 @@
-// The sweep's report (statewalker-root#771, #772). One module for the two shapes the sweep command
-// reads and writes: the line a point's process prints with what it measured (`encodePointResult`,
-// `decodePointResult`), and the tables posted on the ticket: per dimension (`sweepReport`) and per
+// The sweep's report (statewalker-root#771, #772). One module for the shapes the sweep command
+// reads and writes: the arguments of a point's process (`encodePointArgs`, `decodePointArgs`), the
+// line it prints with what it measured (`encodePointResult`, `decodePointResult`), and the tables posted on the ticket: per dimension (`sweepReport`) and per
 // group of operations (`operationsReport`).
-import type { ScaleOperationSweep, ScaleShape, ScaleSweep } from "../core/index.ts";
+import type { ScaleOperation, ScaleOperationSweep, ScaleShape, ScaleSweep } from "../core/index.ts";
 import { type Growth, growth, sweepWork } from "./scale-growth.ts";
 import type { ShapeMeasures } from "./scale-harness.ts";
 import type { OperationMeasure, OperationsMeasures } from "./scale-operations.ts";
@@ -33,6 +33,24 @@ export type SweepPoint = {
   operations?: OperationsMeasures;
   failure?: PointFailure;
 };
+
+/** What a point's process runs: a shape of the harness, and the operations on it when given. */
+export type PointArgs = { shape: Partial<ScaleShape>; operations?: readonly ScaleOperation[] };
+
+/** The arguments the sweep command passes a point's process. */
+export const encodePointArgs = ({ shape, operations }: PointArgs): string[] => [
+  JSON.stringify(shape),
+  ...(operations ? [JSON.stringify(operations)] : []),
+];
+
+/** The point's arguments from its process's arguments (after the script). */
+export function decodePointArgs(args: readonly string[]): PointArgs {
+  const [shape, operations] = args;
+  return {
+    shape: JSON.parse(shape ?? "{}") as Partial<ScaleShape>,
+    ...(operations ? { operations: JSON.parse(operations) as ScaleOperation[] } : {}),
+  };
+}
 
 const MARK = "SCALE-POINT ";
 

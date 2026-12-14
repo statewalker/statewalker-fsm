@@ -78,10 +78,13 @@ export {
   runOperations,
 } from "./scale-operations.ts";
 export {
+  decodePointArgs,
   decodePointResult,
+  encodePointArgs,
   encodePointResult,
   type OperationsReport,
   operationsReport,
+  type PointArgs,
   type PointFailure,
   type PointResult,
   type SweepPoint,

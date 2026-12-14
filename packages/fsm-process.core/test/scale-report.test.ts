@@ -2,7 +2,9 @@
 // point's process prints, and the table per dimension.
 import { describe, expect, it } from "vitest";
 import {
+  decodePointArgs,
   decodePointResult,
+  encodePointArgs,
   encodePointResult,
   newScaleWork,
   type OperationMeasure,
@@ -143,5 +145,17 @@ describe("operationsReport (statewalker-root#772)", () => {
     ]);
     expect(report.belowTarget).toBe(true);
     expect(report.markdown).toMatch(/below its target/);
+  });
+});
+
+describe("the point's arguments", () => {
+  it("round-trip a shape alone, and a shape with its operations", () => {
+    const alone = { shape: { width: 10, depth: 2 } };
+    expect(decodePointArgs(encodePointArgs(alone))).toEqual(alone);
+    const ops = { shape: { entries: 100 }, operations: ["page", "restore"] as const };
+    expect(decodePointArgs(encodePointArgs(ops))).toEqual({
+      ...ops,
+      operations: ["page", "restore"],
+    });
   });
 });
