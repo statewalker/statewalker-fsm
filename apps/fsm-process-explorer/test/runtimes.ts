@@ -19,6 +19,7 @@ import { createAgents, scriptedAdapter, singleUserPolicy } from "@statewalker/fs
 import { createNodeHost, serveEngine } from "@statewalker/fsm-process.core/node";
 import { build as esbuild } from "esbuild";
 import { Miniflare, Response as MiniflareResponse } from "miniflare";
+import type { Browser, Page } from "playwright";
 import { WebSocketServer } from "ws";
 // @ts-expect-error: a plain ES module without declarations
 import { serve } from "../build.mjs";
@@ -217,4 +218,31 @@ export function startRuntime(
   if (name === "node") return nodeRuntime(app, options);
   if (name === "workerd") return workerdRuntime(app, options);
   return browserRuntime(app);
+}
+
+/**
+ * Starts `name`'s engine once over the built app and opens it in a throwaway browser context until
+ * `ready`, then closes both: the runtime's cold start (the workerd host's bundle and workerd's
+ * first start, Chromium's first renderer, the app's first load) lands in the suite's beforeAll, not
+ * in its first test (statewalker/statewalker-fsm#238).
+ */
+export async function warmUp(
+  name: RuntimeName,
+  app: string,
+  browser: Browser,
+  ready: (page: Page) => Promise<void>,
+): Promise<void> {
+  const runtime = await startRuntime(name, app);
+  try {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await page.goto(runtime.url);
+      await ready(page);
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await runtime.close();
+  }
 }

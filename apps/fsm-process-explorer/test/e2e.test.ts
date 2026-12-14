@@ -4,7 +4,7 @@
 
 import { type Browser, expect as baseExpect, chromium, type Page } from "playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, inject, it } from "vitest";
-import { RUNTIMES, type Runtime, startRuntime } from "./runtimes.ts";
+import { RUNTIMES, type Runtime, startRuntime, warmUp } from "./runtimes.ts";
 
 // The first run of a context starts the engine cold (OPFS, the library's publish): room for it.
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -52,6 +52,17 @@ async function startExpense(employee = "Ada") {
 describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
   /** A test of the browser runtime only (its OPFS, its Web Locks between tabs). */
   const browserOnly = name === "browser" ? it : it.skip;
+
+  // The runtime's cold start, once for the suite: its tests measure their own work.
+  beforeAll(() =>
+    warmUp(name, outdir, browser, (warm) =>
+      expect(
+        warm
+          .getByRole("complementary", { name: "Library" })
+          .getByRole("button", { name: "Start Hello" }),
+      ).toBeVisible(),
+    ),
+  );
 
   beforeEach(async () => {
     runtime = await startRuntime(name, outdir);
