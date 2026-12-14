@@ -245,14 +245,13 @@ async function cellbRuntime(app: string, options: RuntimeOptions = {}): Promise<
   if (!entry) throw new Error("cellb: CellB is not there (FSM_CELLB)");
   const project = await buildCellbProject(entry, app, await bundleHost(options.workerdHost));
   const data = await mkdtemp(join(tmpdir(), "fsm-app-cellb-"));
-  let cellb = await startCellb({ entry, project, data, port: 0 });
+  const cellb = await startCellb({ entry, project, data, port: 0 });
   const port = cellb.port;
   return {
     name: "cellb",
     url: `http://localhost:${port}/`,
     async restart() {
-      await cellb.close();
-      cellb = await startCellb({ entry, project, data, port });
+      await cellb.restart();
     },
     async close() {
       await cellb.close();
