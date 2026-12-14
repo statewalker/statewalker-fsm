@@ -41,3 +41,7 @@ FRICTION: the source is silent on a page the engineer declines, on a refused con
 - validate attempts: 3 direct (`logs/01..03`), plus 1 inside each check.sh run (2) — 5 in all
 - check.sh attempts: 2 (1 scripted: 12/12 PASS; 1 real agent, 1 path: PASS)
 - wall time: 22:58:31 → 23:04:11 (5 min 40 s; commit and push after)
+
+| 23:04:56 | Commit + push | `git push -u origin HEAD:claude/fsm-eval-i3-s2-incident-runbook` | refused (detached HEAD, new branch needs a full refname); pushed with `HEAD:refs/heads/claude/fsm-eval-i3-s2-incident-runbook` |
+
+FRICTION (task, not skill): the given push command fails on a detached HEAD for a new remote branch; used `refs/heads/…`.
