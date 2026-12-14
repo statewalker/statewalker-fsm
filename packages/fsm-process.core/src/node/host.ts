@@ -10,6 +10,7 @@ import { webrunVcs } from "../adapters/vcs/index.ts";
 import {
   type AccessPolicy,
   type Actor,
+  type AgentStates,
   type AnswerWrite,
   type Clock,
   createEngine,
@@ -18,6 +19,7 @@ import {
   filesProcessLibrary,
   type InputRequest,
   isRunId,
+  type ProcessLoader,
   type RunHandle,
   RunIdError,
   type RunLease,
@@ -67,6 +69,12 @@ export type NodeHostOptions = {
    * as a debugger left it, through the engine API's `open` as the host's actor (`resumeRunning`).
    */
   resumeRuns?: boolean;
+  /**
+   * The agent states of the engine (`createAgents`), made from the host's process loader, which
+   * the scripted adapter takes to find a bundle's `scripted/` stand-ins. Without them, an agent
+   * state fails its `agent` check.
+   */
+  agents?: (loader: ProcessLoader) => AgentStates;
 };
 
 /** An open request of a run, where it is. */
@@ -164,6 +172,7 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
     policy: options.policy,
     extensions: [history.extension, views.extension],
     ...(options.limits ? { limits: options.limits } : {}),
+    ...(options.agents ? { agents: options.agents(loader) } : {}),
   });
 
   /** When each run last did anything. */
