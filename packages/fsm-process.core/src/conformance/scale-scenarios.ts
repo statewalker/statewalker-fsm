@@ -122,8 +122,11 @@ export function scaleLibrary(size: ScaleSize): Record<string, string> {
       `  for (let i = 0; i < ${size.children}; i++) ctx.spawn("part-" + i, { process: "Part", item: i });`,
       `  ctx.variables.parts = ${size.children};`,
       `}`,
+      // A continuation keeps the run's files: its rounds write what the run's did not, or the
+      // declared output would not change (statewalker-fsm#259).
       `export async function Loop(ctx: any) {`,
-      `  for (let j = 0; j < ${WRITES_PER_VISIT}; j++) await ctx.files.write("f" + j + ".txt", String(ctx.visit));`,
+      `  const round = (ctx.variables.continued ? "continued " : "") + ctx.visit;`,
+      `  for (let j = 0; j < ${WRITES_PER_VISIT}; j++) await ctx.files.write("f" + j + ".txt", round);`,
       `}`,
       ``,
     ].join("\n"),
@@ -372,13 +375,14 @@ export async function runScale(
   await other.engine.handle(continuedAs)?.finished;
   await other.history.settled(continuedAs);
   const record = await other.history.record(continuedAs);
-  const continued = (await other.history.restore(continuedAs)).instances[0]?.machine;
+  const continuedRoot = (await other.history.restore(continuedAs)).instances[0];
+  const continued = continuedRoot?.machine;
   check(
     continued?.event === "done" &&
       record?.continuedFrom === run &&
       record.status === "completed" &&
       record.hash === (await other.history.record(run))?.hash,
-    `the continuation ran on the same closure: ${json({ continued, record })}`,
+    `the continuation ran on the same closure: ${json({ continued, reasons: continuedRoot?.reasons, record })}`,
   );
   const loopMs = performance.now() - joined.at;
   const loopWork = workSince(joined.work, work);
