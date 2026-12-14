@@ -10,10 +10,12 @@ import { fileURLToPath } from "node:url";
 import {
   type AnswerWrite,
   answerScriptPlayer,
+  buildLibrary,
   decodeAnswerScript,
+  type ProcessBundle,
   parseSurfaceId,
 } from "@statewalker/fsm-process.core";
-import { readLibrary } from "@statewalker/fsm-process.core/node";
+import { nodeBundler, readLibrary } from "@statewalker/fsm-process.core/node";
 import {
   type Browser,
   expect as baseExpect,
@@ -39,12 +41,15 @@ let browser: Browser;
 let server: Server;
 let url: string;
 let outdir: string;
-let files: Record<string, string>;
+/** The library as the engine builds it: what each process asks and starts with. */
+let bundles: ProcessBundle[];
 let page: Page;
 const errors: string[] = [];
 
 beforeAll(async () => {
-  files = await readLibrary(library);
+  const built = await buildLibrary(await readLibrary(library), { bundler: nodeBundler() });
+  if (!built.valid) throw new Error(`the example library does not build: ${built.issues.length}`);
+  bundles = built.bundles;
   outdir = await mkdtemp(join(tmpdir(), "fsm-explorer-examples-"));
   await build({ outdir, library });
   ({ server, url } = await serve(outdir));
@@ -65,7 +70,7 @@ afterAll(async () => {
 });
 
 type Schema = { properties?: Record<string, { title?: string }> };
-type Chart = { states?: Array<{ asks?: Record<string, { schema?: Schema }>; states?: unknown }> };
+type ChartState = { asks?: Record<string, { schema?: Schema }>; states?: ChartState[] };
 
 /** The labels of the answer properties of every request the library declares, by property. */
 function labels(): Map<string, string> {
@@ -75,20 +80,15 @@ function labels(): Map<string, string> {
     ["choice", "Choice"],
     ["other", "Other"],
   ]);
-  for (const [path, text] of Object.entries(files)) {
-    if (!path.endsWith("/process.fsm.json")) continue;
-    const walk = (states: Chart["states"]) => {
-      for (const state of states ?? []) {
-        for (const ask of Object.values(state.asks ?? {})) {
-          for (const [name, p] of Object.entries(ask.schema?.properties ?? {})) {
-            out.set(name, p.title ?? name);
-          }
-        }
-        walk(state.states as Chart["states"]);
+  const walk = (state: ChartState) => {
+    for (const ask of Object.values(state.asks ?? {})) {
+      for (const [name, p] of Object.entries(ask.schema?.properties ?? {})) {
+        out.set(name, p.title ?? name);
       }
-    };
-    walk((JSON.parse(text) as Chart).states);
-  }
+    }
+    for (const child of state.states ?? []) walk(child);
+  };
+  for (const bundle of bundles) walk(bundle.chart as ChartState);
   return out;
 }
 
@@ -117,9 +117,11 @@ async function fill(card: Locator, write: AnswerWrite, label: Map<string, string
 async function start(page: Page, spec: ExampleSpec) {
   const side = page.getByRole("complementary", { name: "Library" });
   await side.getByRole("button", { name: `Start ${spec.name}`, exact: true }).click();
-  const manifest = JSON.parse(files[`${spec.name}/process.json`]) as { parameters?: Schema };
+  const manifest = bundles.find((b) => b.manifest.name === spec.name)?.manifest as
+    | { parameters?: Schema }
+    | undefined;
   for (const [name, value] of Object.entries(spec.parameters ?? {})) {
-    const title = manifest.parameters?.properties?.[name]?.title ?? name;
+    const title = manifest?.parameters?.properties?.[name]?.title ?? name;
     await side.getByLabel(new RegExp(title)).fill(String(value));
   }
   await side.getByRole("button", { name: "Start", exact: true }).click();

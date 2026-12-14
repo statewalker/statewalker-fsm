@@ -7,6 +7,7 @@ import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { singleUserPolicy } from "../../src/core/index.ts";
+import { encodeAnswerScript } from "../../src/hitl/index.ts";
 import { createNodeHost, runCli } from "../../src/node/index.ts";
 
 const sample = fileURLToPath(new URL("../../examples/processes/Expense", import.meta.url));
@@ -96,7 +97,7 @@ describe("fsm-process run, answering by script, by form and by agent", { timeout
     const dir = await workspace();
     await writeFile(
       join(dir, "answers.json"),
-      JSON.stringify({
+      encodeAnswerScript({
         answers: [
           { request: "details", value: { title: "Taxi", amount: 12 } },
           { request: "ok", value: { decision: "approve" } },
@@ -165,6 +166,58 @@ describe("fsm-process run, answering by script, by form and by agent", { timeout
     expect(result.code).toBe(0);
     expect(result.out).toMatch(/amount is a number/);
     expect(result.out).toMatch(/run r1: ended \(declined\)/);
+  });
+
+  it("--forms quits once its stdin ended, telling the lines no form could take", async () => {
+    const dir = await workspace();
+    const attach = join(dir, "processes/Attach");
+    await mkdir(join(attach, "triggers"), { recursive: true });
+    await mkdir(join(attach, "handlers/main"), { recursive: true });
+    await writeFile(
+      join(attach, "process.json"),
+      JSON.stringify({ name: "Attach", version: 1, description: "Attach a file." }),
+    );
+    await writeFile(
+      join(attach, "process.fsm.json"),
+      JSON.stringify({
+        key: "Attach",
+        description: "Attach a file.",
+        outcome: "Attached.",
+        transitions: [
+          ["", "*", "Upload"],
+          ["Upload", "attached", ""],
+        ],
+        states: [
+          {
+            key: "Upload",
+            description: "Upload a file.",
+            outcome: "Uploaded.",
+            events: { attached: "Attached." },
+            outputs: { variables: [{ name: "receipt", description: "The receipt." }] },
+            asks: { receipt: { kind: "files", message: "Attach the receipt" } },
+          },
+        ],
+      }),
+    );
+    await writeFile(
+      join(attach, "handlers/main/upload.ts"),
+      `export function Upload(ctx: { form(id: string): unknown }) {\n  ctx.form("receipt");\n}\n`,
+    );
+    await writeFile(
+      join(attach, "triggers/upload.ts"),
+      `import { observe } from "@statewalker/fsm-process.core/triggers";\nexport const Upload = observe({ watch: ["form:receipt"] }, (d) => ((d.get("form:receipt") as { status?: string } | undefined)?.status === "answered" ? "attached" : undefined));\n`,
+    );
+    const input = new PassThrough();
+    input.end("receipt.pdf\n");
+    const result = await cli(
+      dir,
+      ["run", "Attach", "--library", "processes", "--run", "r1", "--forms"],
+      input,
+    );
+    expect(result.err).toBe("");
+    expect(result.code).toBe(0);
+    expect(result.out).toMatch(/a files request needs uploads/);
+    expect(result.out).toMatch(/1 line no form took: receipt\.pdf/);
   });
 
   it("an agent state runs its scripted stand-in without --agent", async () => {

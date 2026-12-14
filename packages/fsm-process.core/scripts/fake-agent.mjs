@@ -2,8 +2,8 @@
 // A fake agent program for the CLI adapter's tests and the examples' agent states: no model. It
 // reads its prompt from the file given as its last argument, or from stdin, and plays steps:
 // - by default, the steps of the prompt's line `FAKE <json>`;
-// - with FSM_FAKE_AGENT_SCRIPT=<file> (an example's `examples/agent.json`,
-//   `{"calls": [{"match": "<text>", "steps": [...]}]}`), the steps of the first call whose `match`
+// - with FSM_FAKE_AGENT_SCRIPT=<file> (an example's `examples/agent.json`, read through
+//   ./fake-agent-script.mjs), the steps of the first call whose `match`
 //   the prompt contains (exit code 3 when none does). It then speaks the output format of the CLI
 //   it stands in for, so the presets' parsers read it: Claude Code's stream-json when called with
 //   `--output-format stream-json`, Codex's JSON lines when called as `exec --json`; `print` steps
@@ -24,6 +24,7 @@
 //   {"exit": code}                        exits with that code
 import { spawn } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { callFor, decodeFakeAgentScript } from "./fake-agent-script.mjs";
 
 const args = process.argv.slice(2);
 const fromFile = args.length && args[args.length - 1].startsWith("/");
@@ -36,8 +37,7 @@ function stepsToPlay() {
     const line = prompt.split("\n").find((l) => l.startsWith("FAKE "));
     return line ? JSON.parse(line.slice(5)) : [];
   }
-  const { calls } = JSON.parse(readFileSync(scriptFile, "utf8"));
-  const call = calls.find((c) => prompt.includes(c.match));
+  const call = callFor(decodeFakeAgentScript(readFileSync(scriptFile, "utf8")), prompt);
   if (!call) {
     console.error(`no call of ${scriptFile} matches the prompt`);
     process.exit(3);

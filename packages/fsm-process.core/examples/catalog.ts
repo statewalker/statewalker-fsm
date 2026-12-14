@@ -5,7 +5,7 @@
 //
 //   processes/<Name>/README.md                what it shows, how to run it, what the user sees
 //   processes/<Name>/examples/answers.json    its scripted answers (src/hitl/answer-script.ts)
-//   processes/<Name>/examples/agent.json      the fake agent CLI's script (scripts/fake-agent.mjs),
+//   processes/<Name>/examples/agent.json      the fake agent CLI's script (scripts/fake-agent-script.mjs),
 //                                             for the examples with agent states
 // Both are outside the process's definition (src/definitions/source-layout.ts).
 

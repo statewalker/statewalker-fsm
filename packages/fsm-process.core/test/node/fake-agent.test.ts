@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+// @ts-expect-error: a plain ES module without declarations
+import { encodeFakeAgentScript } from "../../scripts/fake-agent-script.mjs";
 
 const FAKE = fileURLToPath(new URL("../../scripts/fake-agent.mjs", import.meta.url));
 const dirs: string[] = [];
@@ -15,11 +17,11 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-async function script(calls: unknown[]) {
+async function script(calls: { match: string; steps: Record<string, unknown>[] }[]) {
   const dir = await mkdtemp(join(tmpdir(), "fake-agent-"));
   dirs.push(dir);
   const file = join(dir, "agent.json");
-  await writeFile(file, JSON.stringify({ calls }));
+  await writeFile(file, encodeFakeAgentScript({ calls }));
   return file;
 }
 

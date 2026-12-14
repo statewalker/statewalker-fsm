@@ -633,9 +633,21 @@ async function serve(
       lines.on("close", () => {
         pending
           .then(async () => {
-            // Lines typed ahead wait for their forms, as long as a run goes on.
+            // Lines typed ahead wait for their forms, as long as a form opens for them: once the
+            // runs are quiet and no form is open (they wait for a request no form takes, a
+            // timer, or nothing), the lines left are told, not waited for.
             while (ahead.length && host.runs().some((run) => !hasEnded(run))) {
+              await drive();
+              if (!form) {
+                await Promise.all(host.runs().map((run) => run.settle({ idle: 200 })));
+                await drive();
+                if (!form) break;
+              }
               await new Promise((r) => setTimeout(r, 20));
+            }
+            if (ahead.length) {
+              const n = ahead.length;
+              say(`${n} line${n === 1 ? "" : "s"} no form took: ${ahead.splice(0).join(" | ")}\n`);
             }
           })
           .then(() => Promise.all(host.runs().map((run) => run.settle({ idle: 200 }))))
