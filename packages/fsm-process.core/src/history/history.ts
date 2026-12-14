@@ -99,6 +99,7 @@ import type {
   RunRepositoryReader,
   RunVcs,
 } from "./repository.ts";
+import { restoreCheckpoints } from "./restore-checkpoints.ts";
 import {
   commitMessage,
   commitStamp,
@@ -127,6 +128,12 @@ export type HistoryOptions = LogOptions & {
    * the leaf entries before it are working checkpoints, not commits.
    */
   logTimeout?: number;
+  /**
+   * Entries of an instance between two snapshot checkpoints a restore at a stamp keeps in memory
+   * while it folds (1,000; restore-checkpoints.ts): a later restore of the same commit starts
+   * from the nearest one.
+   */
+  restoreCheckpoints?: number;
 };
 
 /** A run as it was at a stamp: what a restore gives. */
@@ -348,6 +355,10 @@ const RUN_EVENTS = [
 export function createHistory(store: RunStore, options: HistoryOptions = {}): History {
   // Every write of this history goes through the index cache's files: it sees its own index writes.
   const index = runIndexCache(store.files, options.runIndex);
+  /** Where a restore at a stamp starts each instance from (#245). */
+  const checkpoints = restoreCheckpoints(
+    options.restoreCheckpoints !== undefined ? { every: options.restoreCheckpoints } : {},
+  );
   const runStore: RunStore = { ...store, files: index.files };
   const log = new HistoryLog(runStore, options);
   const logTimeout = options.logTimeout ?? DEFAULT_LOG_TIMEOUT;
@@ -995,14 +1006,31 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     let actEnd: string | undefined;
     for (const instance of all) {
       let snapshot: SnapshotRecord | undefined;
-      if (committed.has(instance)) {
-        const bytes = await repo.read(commit, snapshotPath(instance));
-        if (bytes) {
-          const at = commit;
-          snapshot = await resolveSnapshot(decodeSnapshot(bytes), (path) => repo.read(at, path));
+      /** The instance's data files and shared writes logged since the commit. */
+      const files = new Map<string, string | null>();
+      const shared: WriteEntry[] = [];
+      let since: string | undefined;
+      // From the nearest checkpoint a restore from this commit took (#245), else from the commit.
+      const point = at !== undefined ? checkpoints.before(run, commit, instance, at) : undefined;
+      if (point) {
+        snapshot = point.snapshot;
+        for (const [path, content] of point.files) files.set(path, content);
+        shared.push(...point.shared);
+        since = point.stamp;
+        if (point.stamp > last) last = point.stamp;
+      } else {
+        if (committed.has(instance)) {
+          const bytes = await repo.read(commit, snapshotPath(instance));
+          if (bytes) {
+            const at = commit;
+            snapshot = await resolveSnapshot(decodeSnapshot(bytes), (path) => repo.read(at, path));
+          }
         }
+        since = snapshot?.stamp;
       }
-      for await (const entry of log.entries(run, instance, snapshot?.stamp)) {
+      let furthest = checkpoints.furthest(run, commit, instance);
+      let folded = 0;
+      for await (const entry of log.entries(run, instance, since)) {
         if (at !== undefined && entry.stamp > at) {
           // A stamp inside a migration's act reads the run at its end: never half migrated. The
           // act's own `close` and `write` entries may come first.
@@ -1014,10 +1042,24 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           if (entry.type !== "start") break;
           snapshot = startedSnapshot(entry);
         }
-        if (entry.type === "write" && entry.shared) writes.push(entry);
-        fold(snapshot, entry, overlay);
+        if (entry.type === "write" && entry.shared) shared.push(entry);
+        fold(snapshot, entry, files);
         if (entry.stamp > last) last = entry.stamp;
+        if (
+          ++folded % checkpoints.every === 0 &&
+          (furthest === undefined || entry.stamp > furthest)
+        ) {
+          checkpoints.add(run, commit, instance, {
+            stamp: entry.stamp,
+            snapshot,
+            files: [...files],
+            shared,
+          });
+          furthest = entry.stamp;
+        }
       }
+      for (const [path, content] of files) overlay.set(path, content);
+      writes.push(...shared);
       if (snapshot) instances.push(snapshot);
       if (actEnd) break;
     }
