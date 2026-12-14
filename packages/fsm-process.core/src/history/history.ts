@@ -61,6 +61,7 @@ import {
   checkNotArchived,
   reloadRun,
 } from "./archive.ts";
+import { mapAtOnce } from "./at-once.ts";
 import { readCheckpoint, uncommitted, writeCheckpoint } from "./checkpoint.ts";
 import type {
   AgentEntry,
@@ -190,6 +191,12 @@ export type History = {
    * asked), merged by stamp, oldest first. Reads backwards only as far as the page needs.
    */
   lastPage(run: string, query?: LastPageQuery & { instances?: string[] }): Promise<HistoryPage>;
+  /**
+   * The instances of a run known to have ended, each with its last entry's stamp: learned in
+   * memory from the pages read so far, and the whole-run restores that read its `end` (an ended
+   * instance writes nothing more). An instance not in it may have ended too.
+   */
+  endedInstances(run: string): ReadonlyMap<string, string>;
   /** One instance's entries before `before` (all when absent), newest first. */
   entriesBefore(run: string, instance: string, before?: string): AsyncIterable<HistoryEntry>;
   /**
@@ -840,6 +847,21 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
   }
 
   /**
+   * The last stamp of each ended instance a page read through to its end, or a whole-run restore
+   * read to its `end` entry, by run. An ended instance writes nothing more, so a page after that stamp skips its
+   * log, and a last page reads it only once it reaches back there (#247).
+   */
+  const endedAt = new Map<string, Map<string, string>>();
+  const endsOf = (run: string) => {
+    let ends = endedAt.get(run);
+    if (!ends) {
+      ends = new Map();
+      endedAt.set(run, ends);
+    }
+    return ends;
+  };
+
+  /**
    * The run at its last entry from its working checkpoint (checkpoint.ts): each instance's working
    * snapshot (else its head commit's, else its `start` entry) with the log after it folded in.
    * Its files are the run folder's. Undefined when the checkpoint does not read.
@@ -857,7 +879,9 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     const writes: WriteEntry[] = [];
     const overlay = new Map<string, string | null>();
     let last = record.stamp;
-    for (const instance of all) {
+    // Each instance's snapshot and log, a few instances at once (#247); each one's entries in
+    // order. What they gather is ordered after: instances by id, shared writes by stamp.
+    await mapAtOnce(all, async (instance) => {
       let snapshot = saved.snapshots.get(instance);
       if (!snapshot && committed.has(instance)) {
         const bytes = await repo.read(head, snapshotPath(instance));
@@ -868,20 +892,29 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       // Shared writes count from the run record's stamp, which may be older than the snapshot's.
       let since = snapshot?.stamp;
       if (since !== undefined && since > record.stamp) since = record.stamp;
+      let lastType: string | undefined;
+      let lastStamp: string | undefined;
       for await (const entry of log.entries(run, instance, since)) {
+        lastType = entry.type;
+        lastStamp = entry.stamp;
         if (entry.type === "write" && entry.shared && entry.stamp > record.stamp) {
           writes.push(entry);
         }
         if (snapshot && entry.stamp <= snapshot.stamp) continue;
         if (!snapshot) {
-          if (entry.type !== "start") break;
+          if (entry.type !== "start") {
+            lastType = undefined;
+            break;
+          }
           snapshot = startedSnapshot(entry);
         }
         fold(snapshot, entry, overlay);
         if (entry.stamp > last) last = entry.stamp;
       }
       if (snapshot) instances.push(snapshot);
-    }
+      // Its log read to the end: an `end` there is its last entry (#247).
+      if (lastType === "end" && lastStamp !== undefined) endsOf(run).set(instance, lastStamp);
+    });
     const shared = { ...record.shared };
     const sharedOverlay = new Map<string, string | null>();
     writes.sort((a, b) => (a.stamp < b.stamp ? -1 : 1));
@@ -1413,18 +1446,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     return out.sort(compareInstances);
   }
 
-  /**
-   * The last stamp of each ended instance a page read through to its end, by run. An ended
-   * instance writes nothing more, so a page after that stamp skips its log.
-   */
-  const endedAt = new Map<string, Map<string, string>>();
-
   async function page(run: string, query: PageQuery = {}): Promise<HistoryPage> {
-    let ended = endedAt.get(run);
-    if (!ended) {
-      ended = new Map();
-      endedAt.set(run, ended);
-    }
+    const ended = endsOf(run);
     const since = query.since;
     const known = ended;
     const instances = (query.instances ?? (await instanceFolders(run))).filter((instance) => {
@@ -1447,11 +1470,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     run: string,
     query: LastPageQuery & { instances?: string[] } = {},
   ): Promise<HistoryPage> {
-    let ended = endedAt.get(run);
-    if (!ended) {
-      ended = new Map();
-      endedAt.set(run, ended);
-    }
+    const ended = endsOf(run);
     const known = ended;
     const instances = query.instances ?? (await instanceFolders(run));
     return readLastPage(
@@ -1520,6 +1539,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     reload: (run, reloadOptions) => reloadRun(archiveContext(), run, reloadOptions),
     page,
     lastPage,
+    endedInstances: (run) => endsOf(run),
     entriesBefore: (run, instance, before) => log.entriesBefore(run, instance, before),
     record: (run) => readRunRecord(runStore.files, run),
     alternative(alternative) {

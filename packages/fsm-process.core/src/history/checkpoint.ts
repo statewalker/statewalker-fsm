@@ -21,6 +21,7 @@ import {
   sharedPath,
   snapshotPath,
 } from "../core/index.ts";
+import { mapAtOnce } from "./at-once.ts";
 import { type HistoryLog, listChunks } from "./log.ts";
 import { checkLayout, type RunRecord, type SnapshotRecord } from "./records.ts";
 import { readRunRecord, readSnapshot, writeRunRecord, writeSnapshot } from "./run-files.ts";
@@ -69,10 +70,14 @@ export async function readCheckpoint(
   if (!record) return undefined;
   checkLayout(run, record);
   const snapshots = new Map<string, SnapshotRecord>();
-  for (const instance of instances) {
-    const snapshot = await unlessTorn(() => readSnapshot(files, run, instance));
+  const ids = [...instances];
+  const read = await mapAtOnce(ids, (instance) =>
+    unlessTorn(() => readSnapshot(files, run, instance)),
+  );
+  ids.forEach((instance, i) => {
+    const snapshot = read[i];
     if (snapshot?.instance === instance) snapshots.set(instance, snapshot);
-  }
+  });
   return { record, snapshots };
 }
 

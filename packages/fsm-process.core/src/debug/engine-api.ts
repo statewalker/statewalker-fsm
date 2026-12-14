@@ -688,6 +688,17 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     return history.page(run, { ...scope, ...limit, ...(since !== undefined ? { since } : {}) });
   }
 
+  /**
+   * A session's window, computed once for an ended run (the window and the timeline both need
+   * it: #247); shared, never changed here.
+   */
+  function sessionPage(session: { run: string; focus?: string; window: SessionWindow }) {
+    const key = JSON.stringify(["window", session.focus ?? null, session.window]);
+    return ended.memo(session.run, key, async () =>
+      sessionWindow(session, await focusedInstances(session)),
+    );
+  }
+
   /** The timeline of a session's window, in its focus, its tracks grouped past `maxTracks`. */
   async function sessionTimeline(
     actor: Actor,
@@ -695,7 +706,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     options: { maxTracks?: number },
   ): Promise<GroupedTimeline> {
     const instances = await focusedInstances(session);
-    const page = await sessionWindow(session, instances);
+    const page = await sessionPage(session);
     const open = page.entries.length
       ? await openVisits(
           session.run,
@@ -711,7 +722,13 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
   }
 
   /** Each instance's visits open before `stamp`, read a few instances at a time. */
-  async function openVisits(run: string, instances: string[], stamp: string) {
+  async function openVisits(run: string, given: string[], stamp: string) {
+    // An instance known to have ended before the stamp has no visit open then: not folded (#247).
+    const ended = history.endedInstances(run);
+    const instances = given.filter((instance) => {
+      const end = ended.get(instance);
+      return end === undefined || end >= stamp;
+    });
     const open: TimelineVisit[] = [];
     for (let i = 0; i < instances.length; i += OPEN_VISITS_AT_ONCE) {
       const batch = instances.slice(i, i + OPEN_VISITS_AT_ONCE);
@@ -1057,11 +1074,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     },
     async historyWindow(actor, id) {
       const session = await sessionOf(actor, id);
-      const key = JSON.stringify(["window", session.focus ?? null, session.window]);
-      const page = await ended.memo(session.run, key, async () =>
-        sessionWindow(session, await focusedInstances(session)),
-      );
-      return structuredClone(page);
+      return structuredClone(await sessionPage(session));
     },
     async timeline(actor, id, options = {}) {
       const session = await sessionOf(actor, id);
