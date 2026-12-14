@@ -325,6 +325,14 @@ export class Forms {
     return [...this.entries.values()].map((r) => structuredClone(r));
   }
 
+  /**
+   * The live records, uncopied: to read only (a timer's deadline), never to keep or change. A
+   * copy of every record on each data change made timers quadratic (statewalker-root#772).
+   */
+  live(): Iterable<Readonly<StateDataRecord>> {
+    return this.entries.values();
+  }
+
   /** The record of `state` under `key` (the live one: read it, do not change it). */
   get(state: string, key: string): StateDataRecord | undefined {
     return this.entries.get(this.id(state, key));

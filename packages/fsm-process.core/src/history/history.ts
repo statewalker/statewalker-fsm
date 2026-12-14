@@ -110,8 +110,11 @@ import {
   resolveSnapshot,
   writeIndexEntry,
 } from "./run-files.ts";
+import { type RunIndexCacheOptions, runIndexCache } from "./run-index-cache.ts";
 
 export type HistoryOptions = LogOptions & {
+  /** How the run index is kept in memory (run-index-cache.ts). */
+  runIndex?: RunIndexCacheOptions;
   /** The git layer of run repositories; without it, runs are logged but never committed. */
   vcs?: RunVcs;
   /**
@@ -335,7 +338,10 @@ const RUN_EVENTS = [
   "log",
 ] as const;
 
-export function createHistory(runStore: RunStore, options: HistoryOptions = {}): History {
+export function createHistory(store: RunStore, options: HistoryOptions = {}): History {
+  // Every write of this history goes through the index cache's files: it sees its own index writes.
+  const index = runIndexCache(store.files, options.runIndex);
+  const runStore: RunStore = { ...store, files: index.files };
   const log = new HistoryLog(runStore, options);
   const logTimeout = options.logTimeout ?? DEFAULT_LOG_TIMEOUT;
   const recordings = new Map<string, Recording>();
@@ -1384,9 +1390,7 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
 
   async function runs(query: RunQuery = {}): Promise<RunIndexEntry[]> {
     const found: RunIndexEntry[] = [];
-    for (const id of await listIndexedRuns(runStore.files)) {
-      const entry = await readIndexEntry(runStore.files, id);
-      if (!entry) continue;
+    for (const entry of await index.entries()) {
       if (query.status && entry.status !== query.status) continue;
       if (query.pinned && !entry.pinned.includes(query.pinned)) continue;
       const owner = query.owner;
@@ -1514,7 +1518,10 @@ export function createHistory(runStore: RunStore, options: HistoryOptions = {}):
     alternative(alternative) {
       if (!attached) throw new Error("this history is not plugged into an engine");
       if (!options.vcs) throw new Error("this history has no vcs: runs are not committed");
-      return restartFrom(history, attached, options.vcs, alternative);
+      // Written on the engine's own store: the run index cache is told of the new entry.
+      return restartFrom(history, attached, options.vcs, alternative).finally(() =>
+        index.changed(alternative.alt),
+      );
     },
     migrate(plan, migrateOptions) {
       if (!attached) throw new Error("this history is not plugged into an engine");

@@ -99,6 +99,7 @@ import {
   jobKey,
   type LoadedTrigger,
   type TriggerData,
+  TriggerSnapshot,
   triggerInput,
   varKey,
 } from "./triggers.ts";
@@ -270,7 +271,11 @@ export type InstanceOptions = {
   onEvaluated?(visit: VisitRef): void;
   /** Called when the instance's timers may have changed: the engine arms its alarm again. */
   onTimers?(): void;
-  /** A child of this instance, as `child:<instance>` reads it (undefined when there is none). */
+  /**
+   * A child of this instance, as `child:<instance>` reads it (undefined when there is none):
+   * frozen, the same object until the child changes. Triggers get it as is, uncopied
+   * (statewalker-fsm#217).
+   */
   child?(instance: string): unknown;
   /** The children of this instance (`child:*`). */
   children?(): string[];
@@ -326,6 +331,8 @@ type Visit = {
   wakes: number[];
   /** The proposal its trigger made and the gate has not committed or dropped yet (its JSON). */
   proposed?: string;
+  /** What its trigger's evaluations keep from one to the next (triggers.ts). */
+  snapshot?: TriggerSnapshot;
 };
 
 /** The key of a visit's agent calls. */
@@ -829,7 +836,7 @@ export class Instance {
         timers.push(triggerWakeTimer(visit.record, Math.min(...visit.wakes)));
       }
     }
-    timers.push(...requestTimers(this.data.list()));
+    timers.push(...requestTimers(this.data.live()));
     if (this.graceUntil !== undefined) {
       timers.push(graceTimer(this.options.process.bundle.chart.key, this.graceUntil));
     }
@@ -1662,6 +1669,7 @@ export class Instance {
         const problems = this.timerProblemsOf(visit);
         if (problems.length) this.fail(visit, "timer", problems.join("; "));
       }
+      visit.snapshot?.changed(keys);
       const trigger = visit.trigger;
       if (!trigger || !visit.active || visit.committed) continue;
       if (trigger.watch.some((w) => keys.some((k) => affects(k, w)))) void this.evaluate(visit);
@@ -1722,11 +1730,17 @@ export class Instance {
 
   /** One evaluation's input for the visit's trigger. */
   private inputOf(visit: Visit, trigger: LoadedTrigger, init: boolean) {
-    return triggerInput(trigger.watch, this.triggerData(visit), {
-      now: this.options.now(),
-      state: { enteredAt: visit.record.enteredAt, visit: visit.number, key: visit.info.key },
-      ...(init ? { init: true } : { seen: visit.record.seen }),
-    });
+    visit.snapshot ??= new TriggerSnapshot();
+    return triggerInput(
+      trigger.watch,
+      this.triggerData(visit),
+      {
+        now: this.options.now(),
+        state: { enteredAt: visit.record.enteredAt, visit: visit.number, key: visit.info.key },
+        ...(init ? { init: true } : { seen: visit.record.seen }),
+      },
+      visit.snapshot,
+    );
   }
 
   /** Evaluates the visit's trigger (one at a time); its proposal goes to the gate. */
@@ -1833,8 +1847,24 @@ export class Instance {
       for await (const e of files.list(full)) out.push({ name: e.name });
       return out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     };
+    // Synchronous where the data is in memory: a join over thousands of children awaits nothing
+    // per child (statewalker-fsm#217).
+    const readFile = async (path: string) => {
+      try {
+        return await this.files.read(path.replace(/^\/+/, ""));
+      } catch {
+        return undefined;
+      }
+    };
+    const readShared = async (path: string) => {
+      try {
+        return (await this.options.shared.read(path.replace(/^\/+/, "")))?.content;
+      } catch {
+        return undefined;
+      }
+    };
     return {
-      read: async (key) => {
+      read: (key) => {
         const { kind, path } = parseKey(key);
         switch (kind) {
           case "var": {
@@ -1846,17 +1876,9 @@ export class Instance {
             return structuredClone(value);
           }
           case "file":
-            try {
-              return await this.files.read(path.replace(/^\/+/, ""));
-            } catch {
-              return undefined;
-            }
+            return readFile(path);
           case "shared":
-            try {
-              return (await this.options.shared.read(path.replace(/^\/+/, "")))?.content;
-            } catch {
-              return undefined;
-            }
+            return readShared(path);
           case "form": {
             const record = this.data.get(visit.info.key, path);
             if (!record) return undefined;
@@ -1865,7 +1887,7 @@ export class Instance {
             );
           }
           case "child":
-            return structuredClone(this.options.child?.(path));
+            return this.options.child?.(path);
           case "job":
             return structuredClone(this.jobTable?.get(path));
           default:
@@ -1893,6 +1915,8 @@ export class Instance {
             return [];
         }
       },
+      // Children are never removed: the engine keeps them in spawn order.
+      appendOnly: (kind) => (kind === "child" ? (this.options.children?.() ?? []) : undefined),
     };
   }
 
