@@ -84,6 +84,7 @@ export {
   encodePointResult,
   type OperationsReport,
   operationsReport,
+  overLimits,
   type PointArgs,
   type PointFailure,
   type PointResult,

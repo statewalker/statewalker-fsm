@@ -283,11 +283,16 @@ export function shapeLibrary(
   return files;
 }
 
-/** The engine limits a shape needs: the defaults, raised to its width and its instances. */
+/**
+ * The engine limits a shape needs: the defaults, raised to its width and its instances, and a
+ * group's concurrency to its waiting leaves (a waiting child holds its group's slot, so the
+ * `waiting` leaves wait at once only when they all run at once; statewalker-root#773).
+ */
 export function shapeLimits(shape: ScaleShape): EngineLimits {
   return {
     spawnsPerState: Math.max(DEFAULT_LIMITS.spawnsPerState, shape.width),
     instancesPerRun: Math.max(DEFAULT_LIMITS.instancesPerRun, subProcessesOf(shape) + 1),
+    concurrency: Math.max(DEFAULT_LIMITS.concurrency, shape.waiting),
   };
 }
 

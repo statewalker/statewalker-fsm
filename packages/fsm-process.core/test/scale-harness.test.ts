@@ -36,6 +36,17 @@ describe("shapeLibrary", () => {
 
 describe("runShape", () => {
   it(
+    "keeps every waiting leaf waiting at once, more than a group's default concurrency",
+    async () => {
+      // 20 > DEFAULT_LIMITS.concurrency (16): a waiting child holds its group's slot.
+      const m = await runShape(host(), { width: 20, depth: 1, waiting: 20 });
+      expect(m.answered).toBe(20);
+      expect(m.instances).toBe(21);
+    },
+    SCENARIO_TIMEOUT,
+  );
+
+  it(
     "runs the root alone, its history holding the entries asked for",
     async () => {
       const m = await runShape(host(), shape({ entries: 200 }));

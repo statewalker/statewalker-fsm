@@ -207,7 +207,7 @@ export const BASE_SHAPE: ScaleShape = {
   fileBytes: 64,
 };
 
-/** What must work, per runtime (statewalker-root#771). */
+/** What must work, per runtime (statewalker-root#771; workerd: per tenant, statewalker-root#773). */
 export const SCALE_TARGETS = {
   node: { subProcesses: 10_000, depth: 100, entries: 1_000_000, runs: 1_000 },
   browser: { subProcesses: 1_000, depth: 100, entries: 100_000, runs: 100 },
@@ -264,46 +264,116 @@ export const SHAPE_SCAN_PAGE = 10_000;
 /** Each sweep point's process, by default: killed past `timeoutS`, its heap capped at `heapMiB`. */
 export const SWEEP_POINT_LIMITS = { timeoutS: 1_800, heapMiB: 4_096 } as const;
 
-/** The Node sweeps of `pnpm scale:sweep`: 10x past each target. */
-export const SCALE_SWEEPS: Record<ScaleDimension, ScaleSweep> = {
-  width: {
-    sizeOf: "subProcesses",
-    target: node.subProcesses,
-    points: [1_000, 3_000, 10_000, 30_000, 100_000].map((width) => ({ width, depth: 1 })),
-  },
-  depth: {
-    sizeOf: "depth",
-    target: node.depth,
-    points: [10, 30, 100, 300, 1_000].map((depth) => ({ width: 1, depth })),
-  },
-  tree: {
-    sizeOf: "subProcesses",
-    target: node.subProcesses,
-    points: [2, 3, 4, 5].map((depth) => ({ width: 10, depth })),
-  },
-  length: {
-    sizeOf: "entries",
-    target: node.entries,
-    points: [100_000, 300_000, 1_000_000, 3_000_000, 10_000_000].map((entries) => ({ entries })),
-  },
-  runs: {
-    sizeOf: "runs",
-    target: node.runs,
-    points: [10, 100, 1_000, 3_000, 10_000].map((runs) => ({ runs, entries: 20 })),
-  },
-  waiting: {
-    sizeOf: "waiting",
-    points: [100, 1_000, 10_000].map((waiting) => ({ width: waiting, depth: 1, waiting })),
-  },
-  files: {
-    sizeOf: "files",
-    points: [1_000, 10_000, 100_000].map((files) => ({ files })),
-  },
-  data: {
-    sizeOf: "fileBytes",
-    points: [1, 64, 1_024, 16 * 1_024].map((kib) => ({ files: 10, fileBytes: kib * 1_024 })),
+/** A runtime the sweeps run on: Node, the browser (a Worker on OPFS), workerd (Durable Objects). */
+export type ScaleRuntime = keyof typeof SCALE_TARGETS;
+
+/** What must work on one runtime. */
+export type ScaleTarget = { subProcesses: number; depth: number; entries: number; runs: number };
+
+/** Sizes at these fractions of a target, to 10x past it. */
+const PAST = [0.1, 0.3, 1, 3, 10];
+
+/**
+ * A runtime's sweeps (`pnpm scale:sweep --runtime=…`): 10x past each of its targets. The
+ * dimensions without a target (waiting, files, data) are sized from the targets beside them.
+ */
+export function scaleSweepsTo(target: ScaleTarget): Record<ScaleDimension, ScaleSweep> {
+  const times = (factors: number[], of: number) => factors.map((f) => Math.round(f * of));
+  // Trees 10 wide, a level deeper each, until 10x past the target.
+  const treeDepths = [2];
+  while (
+    subProcessesOf({ width: 10, depth: treeDepths[treeDepths.length - 1] }) <
+    target.subProcesses * 10
+  ) {
+    treeDepths.push(treeDepths[treeDepths.length - 1] + 1);
+  }
+  return {
+    width: {
+      sizeOf: "subProcesses",
+      target: target.subProcesses,
+      points: times(PAST, target.subProcesses).map((width) => ({ width, depth: 1 })),
+    },
+    depth: {
+      sizeOf: "depth",
+      target: target.depth,
+      points: times(PAST, target.depth).map((depth) => ({ width: 1, depth })),
+    },
+    tree: {
+      sizeOf: "subProcesses",
+      target: target.subProcesses,
+      points: treeDepths.map((depth) => ({ width: 10, depth })),
+    },
+    length: {
+      sizeOf: "entries",
+      target: target.entries,
+      points: times(PAST, target.entries).map((entries) => ({ entries })),
+    },
+    runs: {
+      sizeOf: "runs",
+      target: target.runs,
+      points: times([0.01, 0.1, 1, 3, 10], target.runs)
+        .filter((runs) => runs >= 1)
+        .map((runs) => ({ runs, entries: 20 })),
+    },
+    waiting: {
+      sizeOf: "waiting",
+      points: times([0.01, 0.1, 1], target.subProcesses).map((waiting) => ({
+        width: waiting,
+        depth: 1,
+        waiting,
+      })),
+    },
+    files: {
+      sizeOf: "files",
+      points: times([0.001, 0.01, 0.1], target.entries).map((files) => ({ files })),
+    },
+    data: {
+      sizeOf: "fileBytes",
+      points: [1, 64, 1_024, 16 * 1_024].map((kib) => ({ files: 10, fileBytes: kib * 1_024 })),
+    },
+  };
+}
+
+/** The sweeps of each runtime: 10x past its targets. */
+export const RUNTIME_SCALE_SWEEPS: Record<ScaleRuntime, Record<ScaleDimension, ScaleSweep>> = {
+  node: scaleSweepsTo(SCALE_TARGETS.node),
+  browser: scaleSweepsTo(SCALE_TARGETS.browser),
+  workerd: scaleSweepsTo(SCALE_TARGETS.workerd),
+};
+
+/**
+ * What a runtime enforces in production and its sweep's host does not: a point that completes
+ * over one is not workable there (`overLimits`, conformance/scale-report.ts). Filled per runtime
+ * below (`RUNTIME_LIMITS`).
+ */
+export type RuntimeLimits = {
+  /** The CPU time one event (a request, an alarm, a message) may take, in ms. */
+  cpuMs?: number;
+  /** The memory one isolate may hold, in bytes. */
+  memoryBytes?: number;
+};
+
+/**
+ * Each runtime's limits a sweep point is judged by (`RuntimeLimits`). Node and the browser enforce
+ * theirs where they run (the sweep's heap and time limits, `SWEEP_POINT_LIMITS`; Chromium's heap).
+ * Local workerd enforces none of Cloudflare's but SQLite's value size, which the SQL store never
+ * reaches (it writes 256 KiB extents): a point is judged by Cloudflare's documented limits, the
+ * CPU time of its whole scenario taken as one event's (a conservative bound: a host spreads a
+ * run's work over its requests, alarms and messages, each with its own budget).
+ */
+export const RUNTIME_LIMITS: Record<ScaleRuntime, RuntimeLimits> = {
+  node: {},
+  browser: {},
+  workerd: {
+    /** The default CPU time per invocation (configurable up to 5 minutes on the paid plan). */
+    cpuMs: 30_000,
+    /** The memory of one isolate: 128 MB (MiB, as the sweep's tables count). */
+    memoryBytes: 128 * MiB,
   },
 };
+
+/** The Node sweeps of `pnpm scale:sweep`: 10x past each target. */
+export const SCALE_SWEEPS: Record<ScaleDimension, ScaleSweep> = RUNTIME_SCALE_SWEEPS.node;
 
 /**
  * The same dimensions at CI size (`CI_TEST_WALL_MS` each): two points 4x apart, for correctness
