@@ -10,6 +10,6 @@ Your task:
 4. Your work folder is `packages/fsm-process.core/docs/from-description-to-run/evals/runs/{{ITERATION}}/{{SCENARIO}}/`. Put everything the skill asks for there, with run homes under `<work>/.home/` (they are not committed: add a `.gitignore` with `.home/` in the work folder).
 5. Log as you go, in `<work>/LOG.md`: one entry per action, with the time (`date +%H:%M:%S`), what you did, the command and a one-line result. Save the full output of every `validate`, `check.sh` and `run` in `<work>/logs/<nn>-<what>.txt` (`check.sh` also keeps its own in `logs/check/`). Log every place where the skill was unclear, wrong or silent, as `FRICTION: …`, with what you did instead. At the end of LOG.md write the totals: validate attempts, check.sh (or run) attempts, wall time from start to end.
 6. Do not change anything outside your work folder (not the skill, not the engine). If the engine or the skill blocks you, log it as FRICTION and work around it inside the work folder.
-7. When done, commit only the work folder (`git add <work>`), with the message `eval {{ITERATION}} {{SCENARIO}}`, and push to `{{OUT_BRANCH}}` (`git push -u origin HEAD:{{OUT_BRANCH}}`, retrying on network errors).
+7. When done, commit only the work folder (`git add <work>`), with the message `eval {{ITERATION}} {{SCENARIO}}`, and push to `{{OUT_BRANCH}}` (`git push -u origin HEAD:refs/heads/{{OUT_BRANCH}}`, retrying on network errors).
 
 Finish with a short reply: the paths you ran and their ends, and the three most important FRICTION entries.
