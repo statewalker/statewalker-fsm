@@ -57,7 +57,8 @@ function parse(
   if (p.type === "number" || p.type === "integer") {
     const n = Number(line);
     if (!line || !Number.isFinite(n)) return { error: `${field.name} is a number` };
-    if (p.type === "integer" && !Number.isInteger(n)) return { error: `${field.name} is an integer` };
+    if (p.type === "integer" && !Number.isInteger(n))
+      return { error: `${field.name} is an integer` };
     if (p.minimum !== undefined && n < p.minimum)
       return { error: `${field.name} is at least ${p.minimum}` };
     if (p.maximum !== undefined && n > p.maximum)

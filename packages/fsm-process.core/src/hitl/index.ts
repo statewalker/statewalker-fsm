@@ -30,6 +30,17 @@ export {
   withHelloClient,
 } from "./a2ui-frames.ts";
 export {
+  type AnswerScript,
+  AnswerScriptError,
+  type AnswerScriptPlayer,
+  type AnswerStep,
+  answerScriptPlayer,
+  decodeAnswerScript,
+  encodeAnswerScript,
+  type ScriptedAnswer,
+  type ScriptedRequest,
+} from "./answer-script.ts";
+export {
   blockData,
   createStateViews,
   ENGINE_WRITER,
@@ -49,14 +60,3 @@ export {
   SURFACE_ROOT,
   surfaceIdOf,
 } from "./surface-model.ts";
-export {
-  type AnswerScript,
-  AnswerScriptError,
-  type AnswerScriptPlayer,
-  type AnswerStep,
-  answerScriptPlayer,
-  decodeAnswerScript,
-  encodeAnswerScript,
-  type ScriptedAnswer,
-  type ScriptedRequest,
-} from "./answer-script.ts";

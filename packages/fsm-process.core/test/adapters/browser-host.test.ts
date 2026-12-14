@@ -3,8 +3,8 @@
 // for the tabs' shared Web Locks (test/browser covers the real OPFS and Web Locks).
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
-import { createAgents, scriptedAdapter } from "../../src/agents/index.ts";
 import { createBrowserEngineHost } from "../../src/adapters/browser/index.ts";
+import { createAgents, scriptedAdapter } from "../../src/agents/index.ts";
 import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
 import {
   filesRunStore,
@@ -132,7 +132,13 @@ describe("createBrowserEngineHost", () => {
   it("runs an agent state through the agents made from its loader (its scripted stand-ins)", async () => {
     const bundles = await bundlesOf(
       library(
-        [{ key: "Write", outputs: { variables: [{ name: "title" }] }, events: { written: "Written." } }],
+        [
+          {
+            key: "Write",
+            outputs: { variables: [{ name: "title" }] },
+            events: { written: "Written." },
+          },
+        ],
         [
           ["", "*", "Write"],
           ["Write", "written", ""],

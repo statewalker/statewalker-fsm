@@ -64,7 +64,20 @@ describe("terminalForm", () => {
   });
 
   it("refuses a value its property does not take and asks again", () => {
-    const { errors, done } = fill(expense, ["", "Taxi", "lots", "-1", "3", "1.5", "4", "1", "maybe", "n", "GBP", "USD"]);
+    const { errors, done } = fill(expense, [
+      "",
+      "Taxi",
+      "lots",
+      "-1",
+      "3",
+      "1.5",
+      "4",
+      "1",
+      "maybe",
+      "n",
+      "GBP",
+      "USD",
+    ]);
     expect(errors).toEqual([
       expect.stringMatching(/required/),
       expect.stringMatching(/number/),
@@ -82,7 +95,10 @@ describe("terminalForm", () => {
 
   it("leaves an optional property out on an empty line, or takes its default", () => {
     const { done } = fill(expense, ["Taxi", "0", "", "", ""]);
-    expect(done).toEqual({ action: "accept", value: { title: "Taxi", amount: 0, currency: "EUR" } });
+    expect(done).toEqual({
+      action: "accept",
+      value: { title: "Taxi", amount: 0, currency: "EUR" },
+    });
   });
 
   it("takes the request's default over the property's", () => {
