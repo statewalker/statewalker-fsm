@@ -26,6 +26,8 @@ published.
 
 ```sh
 pnpm dev            # builds into dist/ and serves it on http://localhost:5173
+pnpm dev --library ../../packages/fsm-process.core/examples/processes
+                    # the same with fsm-process.core's example processes as its library
 pnpm build          # minified build into dist/
 pnpm test:e2e       # builds into a temporary folder and drives it in Chromium (Playwright)
 ```
@@ -52,5 +54,11 @@ with a choice, a files request refusing a type it does not accept and uploading 
 sandboxed preview of a file the run shows, an approval); a decline with a reason; the graph view
 with the active state; a run terminated; runs kept across a reload; a run left running by a restart of its engine resumed and its
 request answered; a run another tab holds skipped, then resumed once that tab is gone.
+
+`test/examples.test.ts`: the app built with fsm-process.core's example processes
+(statewalker-root#769); each example is started from the library and answered request by request
+in the Requests panel from its scripted answers, until the run ends. The Worker's engine plays
+agent states with the processes' scripted stand-ins (`scriptedAdapter`): no agent CLI runs in a
+browser.
 
 The sample processes' code imports only `import type` from the engine, as process code must.
