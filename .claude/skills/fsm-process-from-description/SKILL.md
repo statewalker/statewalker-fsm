@@ -5,33 +5,44 @@ description: Turn a written process (a procedure, checklist, runbook or agent sk
 
 # From a process description to a running FSM process
 
-You turn a **source** (any written process) into a **process library**: one folder per process, each with a chart, triggers, handlers, prompts and scripted stand-ins, that validates, builds and runs to every end the source names. The method behind each step, with the engine's full rules, is `packages/fsm-process.core/docs/from-description-to-run/README.md`; reach for it only when a reference file below does not answer.
+You turn a **source** (any written process) into a **process library**: one folder per process, each with a chart, triggers, handlers, prompts and scripted stand-ins, that validates, builds and runs to every end the source names. The engine's full method is `packages/fsm-process.core/docs/from-description-to-run/README.md`; complete working processes are in `packages/fsm-process.core/examples/processes/` (Expense: forms; Summarize: an agent and a send-back loop; TeamPoll: children per item; Trip: two different children at once).
 
-Work in a **work folder** you are given (default `./fsm-work`), laid out as:
+Work in a **work folder** you are given (default `./fsm-work`):
 
 ```
-<work>/MAPPING.md            source → chart, written in step 1, kept current
-<work>/processes/<Name>/     the library (one folder per process; children are siblings)
-<work>/paths/<path>.json     one scripted answers file per path through the process
-<work>/RESULT.md             what ran, written in step 6
+<work>/MAPPING.md            source → chart (step 1), kept current
+<work>/processes/<Name>/     the library: one folder per process, children are siblings
+<work>/paths/<path>.json     one answers file per path: { "process", "expect", "params"?, "answers" }
+<work>/RESULT.md             what ran (step 6)
 ```
 
-The CLI, from the statewalker-fsm checkout (keep `--home` outside `processes/`, or it is read as a process):
+Two commands do all the checking (`<skill>` is this skill's folder):
 
 ```sh
 FSM="node <repo>/packages/fsm-process.core/scripts/cli.mjs"
-$FSM validate <work>/processes
-$FSM run <Name> --library <work>/processes --answers <work>/paths/<path>.json --home <work>/.home/<path>
-$FSM inspect <run> --home <work>/.home/<path> --history
+$FSM validate <work>/processes        # the chart and code rules
+<skill>/scripts/check.sh <work>       # validate, build, then run every path one at a time: PASS / FAIL per path
 ```
+
+Run one CLI command at a time: each one bundles the CLI into one shared file. For a path that fails, `$FSM inspect <run> --home <work>/.home/<path> --history` shows every step and the check that failed (the run id is in `logs/check/<path>.txt`).
+
+## The engine rules the validator does not catch
+
+Each of these passes `validate` and fails the run. Read them before writing any chart.
+
+1. **Required outputs change on every visit.** When a leaf ends, each declared output not marked `"required": false` must hold a different value than when the visit started; assigning the same value again counts as unchanged (`declared outputs did not change`). Mark `"required": false` every output that some exit does not write, and every output of a state that can be visited again (a loop, a retry). An agent must still return every required output (`the agent left outputs missing`).
+2. **File paths have no leading `/`**, in the chart, in `ctx.files`, in form `display`. Only trigger watch keys carry one: `file:/draft.md`.
+3. **An agent works in an empty folder** holding only the instance's files. Anything outside the run (a repository, a directory, a URL) is a start parameter or an input variable that the prompt names, and the tools it needs (`Bash`, `Read`, `Write`) are in `agent.tools`.
+4. **A child gives its parent only how it ended.** Results come back through the run's shared data; see the fan-out pattern.
+5. **A failed child fails its parent** unless the parent leaf routes `childFailed`; a failed agent sends `failed`. Route both wherever the source, or common sense, says what happens next.
 
 ## Steps
 
-1. **Map the source.** Read it once, whole. Write `MAPPING.md`: a table with one row per stage of the source (its words, quoted), the state that holds it, and its kind (a person's step, a decision, agent work, code, a wait, a sub-process per item, a parallel group). Then list every **end** the source names (approved, rejected, abandoned, timed out…) and every loop (sent back, retried). Done when every sentence of the source that asks for work, a decision or a wait has a row, and nothing in the table is absent from the source.
-2. **Draw the chart.** Write `process.json` and `process.fsm.json` per process from the table, using the patterns in [reference/patterns.md](reference/patterns.md) and the format in [reference/chart.md](reference/chart.md). Every state gets a `description` (an imperative) and an `outcome` (a checkable fact); every leaf lists its events, each naming one fact. A stage done once per item, or several stages done at the same time, is a child process spawned by its parent. Done when `$FSM validate` reports no errors and no warnings (code is not written yet, so expect only P1 "no trigger" errors).
-3. **Check the goals.** For each composite state, write under it in `MAPPING.md` which child produces each fact of its outcome and which outcome each child serves. Fix the chart where a fact has no producer or a child serves nothing. Done when every fact and every child is matched.
-4. **Write the code.** One trigger per leaf, handlers for code and people's steps, a prompt and a scripted stand-in for each agent state: [reference/code.md](reference/code.md). Done when `$FSM validate` reports `valid:` for every process.
-5. **Run every path.** Write one answers file per end and per loop of `MAPPING.md` ([reference/testing.md](reference/testing.md)) and run each. Done when each run prints `ended (<the event that path expects>)`, and a run of the parallel paths shows every child completed in `inspect`.
-6. **Report.** Write `RESULT.md`: per path, the command, the expected and the actual end; the number of validate and run attempts it took; and every place the source was ambiguous and what you decided.
+1. **Map the source.** Read it once, whole. Write `MAPPING.md`: one row per stage (the source's words, quoted; the state; its kind: a person's step, a decision, agent work, code, a wait, per-item work, a parallel group). Then list every end and every loop, and every outside resource the source assumes (a repository, an issue tracker, files it refers to). Done when every sentence that asks for work, a decision or a wait has a row; rows the engine needs that the source does not name (a router, a join, a publish step) are marked `(engine)` with the sentence they serve.
+2. **Draw the chart.** Write `process.json` and `process.fsm.json` per process: format in [reference/chart.md](reference/chart.md), shapes in [reference/patterns.md](reference/patterns.md). Every state gets a `description` (an imperative) and an `outcome` (a checkable fact); every leaf lists its events, each naming one fact. Outside resources become parameters; outside actions (posting a comment, calling an API) become agent work or outputs, never silently dropped. Done when `$FSM validate` reports only P1 errors (no trigger yet).
+3. **Check the goals.** Under each composite state in `MAPPING.md`, name the child that produces each fact of its outcome, and the outcome each child serves. Done when every fact and every child is matched.
+4. **Write the code.** One trigger per leaf, handlers for code and people's steps, a prompt and a scripted stand-in for each agent state: [reference/code.md](reference/code.md). Done when `$FSM validate` reports `valid:` with no warnings.
+5. **Run every path.** One answers file per end and per loop of `MAPPING.md`, plus one that repeats each loop with unchanged data: [reference/testing.md](reference/testing.md). Done when `check.sh <work>` prints PASS for every path.
+6. **Report.** Write `RESULT.md`: the `check.sh` output, the number of validate and check runs it took, and every place the source was ambiguous with what you decided.
 
-When a step fails, fix the earliest artefact that is wrong (the mapping, then the chart, then the code), and rerun from that step.
+When a step fails, fix the earliest artefact that is wrong (the mapping, then the chart, then the code) and rerun from that step.

@@ -1,29 +1,47 @@
 # Patterns: source wording → chart
 
-Each pattern is the chart fragment plus the code it needs (see code.md for the code's shape).
+Each pattern is the chart shape plus the code it needs; code.md has the code's form.
 
-## A person fills something in / approves / chooses
-A leaf with an `asks` entry; its handler opens the form; its trigger reads `form:<id>` and assigns the answer.
-- approve/reject → `approval`, events `approve`, `reject`.
-- pick one of N → `choice`, one event per option (the trigger returns the option's value as the event).
+## A person fills something in, approves, chooses
+A leaf with an `asks` entry; its handler opens the form (`ctx.form(id)`); its trigger reads `form:<id>` and assigns the answer. Forms are per visit, so a re-visited state asks again.
+- approve / reject → `approval`, events `approve`, `reject`;
+- one of N → `choice`, one event per option;
+- one of N plus text (send back with a question) → `questions` with a `decision` enum (chart.md);
+- cancel → the declined form is an event.
 
-## A decision made from data (amount > 1000, severity, type)
-A code leaf whose trigger reads the variable and returns one event per branch, every branch declared, the conditions exhaustive (M6). No handler is needed when the trigger reads only existing data; give the leaf an output variable for the decision (`route`) and assign it.
+## A decision made from data (amount > 1000, severity, intent)
+A leaf with no handler whose trigger reads the variables and returns one event per branch, the branches exhaustive (M6). Its output (`route`) is `"required": false`: the same data gives the same route again on a later visit.
 
-## Sent back / retried (a loop)
-A transition back to an earlier state: `["Review", "reject", "Draft"]`. Pass the reason as the proposal's `facts.reason`: the engine puts it in the next visit (`ctx.previousReason`, and an agent's prompt). Give every loop an exit (M5): a limit is a code leaf counting visits (`state:visit`) or a person's choice.
+## Sent back, retried (a loop)
+A transition back: `["Review", "reject", "Draft"]`. The rejecting trigger returns `facts: { reason }`; the engine gives it to the next visit (`ctx.previousReason`, and an agent's prompt under "Your previous attempt was rejected").
+- Every output of a state inside the loop is `"required": false` (rule 1), and each trigger fires only on what this visit produced: a form (per visit), or a stamp the work writes (`revision`, compared with the round the loop keeps).
+- Bound the loop when the source does (`at most twice`): count rounds in a variable the looping trigger assigns (`round: n + 1`), and route `limit` when it is reached; after the limit, stop offering the option the source forbids.
+- Test it with a path that repeats the loop with unchanged data.
 
 ## Agent work (write, analyse, classify, summarise)
-A leaf with `prompts/<State>.md`, no handler, `agent.tools` listing `read_data` and every CLI tool the work needs: `Write` (and `Edit`) when it has file outputs, `Read` when it has file inputs. Its trigger checks the outputs exist. Add `["<State>", "failed", …]` where the source says what happens when the work cannot be done.
+A leaf with `prompts/<State>.md`, no handler, and `agent.tools` listing `read_data` plus every CLI tool the work needs: `Write` for file outputs, `Read` for file inputs, `Bash` for commands (git) on a resource given as a parameter. Its trigger checks the outputs. Route `failed` where the source says what happens when the work cannot be done.
+
+## Outside systems (an issue tracker, git, email)
+The process cannot call them from code. Either an agent state does it with its CLI tools on a resource named by a parameter (`repo`), or the process writes what would be sent as an output file (`comment.md`) for a person or a later system. Record the choice in `MAPPING.md`.
 
 ## The same steps once per item, at the same time (fan-out / fan-in)
-A child process per item. The parent leaf declares `"spawns": ["Child"]`; its handler spawns one child per item under a fixed key (`section-1`, `section-2`…), passing the item as parameters; its trigger waits until `child:*` lists every item and none is `running`. A child returns its result through the run's **shared data**: its last state is a code leaf whose handler copies its result with `ctx.shared.write("<folder>/<slot>.md", content)` (the child's own files and variables do not reach the parent: `child:<instance>` gives only `{ process, status, event }`). The parent then reads `ctx.shared.read(path)` in a later code state. Route `childFailed` from the parent leaf.
+A child process per item, spawned by one parent leaf:
+
+1. Chart: the parent leaf declares `"spawns": ["Section"]`, events `written` and `childFailed` routing; the child's `process.json` declares the item as `parameters` (`{ slot, topic }`).
+2. Handler: one `ctx.spawn(key, { process, parameters })` per item, under a fixed key per item and round: `section-3`, then `section-3-r2` when it is redone.
+3. Child: its last leaf is a code state that copies its result to the run's shared data, `ctx.shared.write("sections/3.md", text, { version })` (read first: an existing file is overwritten only with its current version).
+4. Join: the parent's trigger watches `job:*`; each job is keyed by its spawn key, `{ status: "pending" | "done" | "failed", outcome: { status, event } }`; the join waits for this round's keys and checks `outcome.status === "completed"`.
+5. A later code state reads `ctx.shared.read("sections/3.md")` and builds the whole.
+
+`examples/processes/TeamPoll` is the same shape with forms instead of agents.
 
 ## Different steps at the same time
-Same as fan-out, one child process per kind of work (`spawns: ["Travel", "Stay"]`); the trigger waits for each by `process` name.
+The same as fan-out, one child process per kind of work (`spawns: ["StandardsReview", "SpecReview"]`, keys `standards`, `spec`). An optional branch is a child not spawned (the join expects only the keys spawned, held in a variable).
 
 ## A wait or a deadline
-`after: { "2d": "reminded" }` on the waiting state (the event goes through its transitions like any other), `timeout` on a leaf (sends `timedOut`), `at` for a date held in a variable.
+- A fixed wait: `after: { "15m": "expired" }` on the waiting state; the event goes through its transitions like any other.
+- A wait the tests must shorten: a parameter (`ackWindowMs`, default the source's value) and a clock trigger: `observe({ watch: ["clock", "state:enteredAt", "var:ackWindowMs", "form:ack"] }, d => …d.reached(entered + window) ? "expired" : undefined)`; test paths pass `"params": { "ackWindowMs": 1000 }`.
+- A leaf `timeout` sends `timedOut` when its work runs too long.
 
 ## A step reused by several processes
 Its own process folder, spawned where needed, with `parameters`.

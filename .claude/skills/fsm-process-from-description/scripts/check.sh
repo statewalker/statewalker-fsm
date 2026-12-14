@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Validates, builds and runs every path of a work folder, one path at a time.
 #   check.sh <work> [<agent>]          agent: scripted (default), claude, codex
-# Each <work>/paths/<name>.json holds { "process": "<Root>", "expect": "<end event>", "answers": [...] }.
+# Each <work>/paths/<name>.json holds { "process": "<Root>", "expect": "<end event>", "params": {…}?, "answers": [...] }.
 # Prints one line per path (PASS, FAIL or NOT ENDED) and exits 1 when any path does not pass.
 # Full outputs: <work>/logs/check/<name>.txt; run homes: <work>/.home/<name> (fresh each time).
 set -u
@@ -19,9 +19,10 @@ echo "validate: ok; build: ok"
 for file in "$work"/paths/*.json; do
   name=$(basename "$file" .json)
   read -r process expect < <(node -e 'const p=require(process.argv[1]);console.log(p.process,p.expect)' "$file")
+  params=$(node -e 'console.log(JSON.stringify(require(process.argv[1]).params ?? {}))' "$file")
   home="$work/.home/$name"; out="$logs/$name.txt"; rm -rf "$home"; : > "$out"
   ( for _ in $(seq 1 600); do grep -q "ended (" "$out" && break; sleep 0.5; done; echo quit ) \
-    | node "$cli" run "$process" --library "$work/processes" --answers "$file" --home "$home" --agent "$agent" > "$out" 2>&1
+    | node "$cli" run "$process" --library "$work/processes" --answers "$file" --params "$params" --home "$home" --agent "$agent" > "$out" 2>&1
   got=$(grep -o "ended ([a-zA-Z]*)" "$out" | tail -1 | sed 's/ended (\(.*\))/\1/')
   if [ -z "$got" ]; then echo "NOT ENDED  $name (expected $expect; see logs/check/$name.txt and inspect)"; status=1
   elif [ "$got" = "$expect" ]; then echo "PASS       $name ($got)"
