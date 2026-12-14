@@ -7,7 +7,7 @@ import {
   type ScaleMeasures,
   wallWarnings,
 } from "../src/conformance/index.ts";
-import { SCALE_BUDGETS } from "../src/core/index.ts";
+import { SCALE_ANSWERS_WORK_BUDGETS, SCALE_BUDGETS } from "../src/core/index.ts";
 import { bestOf } from "./scale/best-of.ts";
 
 const measures = (over: Partial<ScaleMeasures>): ScaleMeasures => ({
@@ -18,6 +18,14 @@ const measures = (over: Partial<ScaleMeasures>): ScaleMeasures => ({
   nextEntries: 1,
   entries: 1,
   phasesMs: { spread: 0, answers: 0, loop: 0 },
+  phaseWork: {
+    spread: newScaleWork(),
+    reload: newScaleWork(),
+    answers: newScaleWork(),
+    loop: newScaleWork(),
+  },
+  answerMs: 1,
+  answersCpuMs: 1,
   heldWaiting: 0,
   heldReloaded: 0,
   cpuMs: 1,
@@ -48,10 +56,29 @@ describe("overBudget", () => {
     expect(over[3]).toMatch(/^appends 10000000 > /);
   });
 
+  it("gates the answers phase on its CPU time and its own work (statewalker-fsm#199)", () => {
+    const base = measures({});
+    const over = overBudget(
+      measures({
+        answersCpuMs: SCALE_BUDGETS.answersCpuMs + 1,
+        phaseWork: {
+          ...base.phaseWork,
+          answers: { ...newScaleWork(), writes: SCALE_ANSWERS_WORK_BUDGETS.writes + 1 },
+        },
+      }),
+      SCALE_BUDGETS,
+    );
+    expect(over).toEqual([
+      `answers CPU ${SCALE_BUDGETS.answersCpuMs + 1} ms`,
+      `answers: writes ${SCALE_ANSWERS_WORK_BUDGETS.writes + 1} > ${SCALE_ANSWERS_WORK_BUDGETS.writes}`,
+    ]);
+  });
+
   it("does not gate on wall time: a slow runner alone takes 41-71 s (statewalker-fsm#195)", () => {
     const slow = measures({
       totalMs: SCALE_BUDGETS.totalMs * 2,
       reloadMs: SCALE_BUDGETS.reloadMs * 2,
+      answerMs: SCALE_BUDGETS.answerMs * 2,
     });
     expect(overBudget(slow, SCALE_BUDGETS)).toEqual([]);
   });
@@ -67,12 +94,17 @@ describe("wallWarnings", () => {
   it("names the wall-time budgets a run exceeded, reported but not gated", () => {
     expect(wallWarnings(measures({}), SCALE_BUDGETS)).toEqual([]);
     const warnings = wallWarnings(
-      measures({ totalMs: SCALE_BUDGETS.totalMs + 1, reloadMs: SCALE_BUDGETS.reloadMs + 1 }),
+      measures({
+        totalMs: SCALE_BUDGETS.totalMs + 1,
+        reloadMs: SCALE_BUDGETS.reloadMs + 1,
+        answerMs: SCALE_BUDGETS.answerMs + 1,
+      }),
       SCALE_BUDGETS,
     );
-    expect(warnings).toHaveLength(2);
+    expect(warnings).toHaveLength(3);
     expect(warnings[0]).toMatch(/^total /);
     expect(warnings[1]).toMatch(/^reload /);
+    expect(warnings[2]).toBe(`answer ${SCALE_BUDGETS.answerMs + 1} ms`);
   });
 });
 
@@ -107,6 +139,20 @@ describe("bestOf", () => {
         return measures({ work: { ...newScaleWork(), writes: 10_000_000 } });
       }),
     ).rejects.toThrow(/writes 10000000 >/);
+    expect(calls).toBe(1);
+  });
+
+  it("does not retry more work than budgeted in the answers phase either", async () => {
+    let calls = 0;
+    await expect(
+      bestOf(3, async () => {
+        calls++;
+        const base = measures({});
+        return measures({
+          phaseWork: { ...base.phaseWork, answers: { ...newScaleWork(), reads: 10_000_000 } },
+        });
+      }),
+    ).rejects.toThrow(/answers: reads 10000000 >/);
     expect(calls).toBe(1);
   });
 
