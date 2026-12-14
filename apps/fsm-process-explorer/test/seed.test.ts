@@ -28,12 +28,13 @@ describe("a seed of the harness's runs", () => {
 
   it("is built once per shape and reused", async () => {
     const first = await seedShape(CI_APP_SCALE.runs, { cache });
-    const begin = performance.now();
-    const again = await seedShape(CI_APP_SCALE.runs, { cache });
+    let built = 0;
+    const again = await seedShape(CI_APP_SCALE.runs, { cache, progress: () => built++ });
     expect(again.dir).toBe(first.dir);
-    expect(performance.now() - begin).toBeLessThan(first.ms);
-    const other = await seedShape({ runs: 2, entries: 20 }, { cache });
+    expect(built).toBe(0);
+    const other = await seedShape({ runs: 2, entries: 20 }, { cache, progress: () => built++ });
     expect(other.dir).not.toBe(first.dir);
+    expect(built).toBe(1);
   });
 
   it("starts its runs a chunk at a time: every run there once", async () => {
