@@ -9,6 +9,9 @@ of statewalker-fsm's `GLOSSARY.md` (on the `protos` branch). What it holds: the 
 (`hitl` and `views`: state data served as view objects through the A2UI profile, `view-objects`),
 and agent states (`agents`: the agent-adapter port, scripted stand-ins and answerer agents).
 
+From a written process (documents, checklists, agent skills) to a running one, step by step:
+[docs/from-description-to-run](docs/from-description-to-run/README.md).
+
 ## Entries
 
 | Entry | Holds | Runs on |
