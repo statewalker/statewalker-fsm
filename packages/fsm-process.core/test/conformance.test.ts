@@ -66,8 +66,8 @@ describe("conformance suite in the replay-everything mode", () => {
             bundler: nodeBundler(),
             runStore: () => filesRunStore(new MemFilesApi()),
             budgetLoader,
-            // Every checkpoint reloads the run: the scale scenarios at the CI size, which the
-            // scenario cuts to a tenth in this mode.
+            // Every checkpoint reloads the run: the scale scenario runs at its replay size in this
+            // mode (`REPLAY_SCALE_SIZE`, core/budgets.ts), the others at the CI size.
             scale: CI_SCALE,
           },
           { replay: true },
