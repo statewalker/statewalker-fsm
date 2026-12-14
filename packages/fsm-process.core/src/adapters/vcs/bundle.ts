@@ -1,9 +1,9 @@
 // Run archives as git bundles (statewalker-root#664), the one owner of their bytes: a git bundle
 // v2 (`# v2 git bundle`, then one `<id> <ref>` line per ref, an empty line, then a pack) of every
-// object reachable from the repository's branches, written with a delta search. The branches are
-// `HEAD` and every `refs/heads/*` (an alternative's included). Git LFS objects ride in the same
-// pack as extra blobs named by `refs/lfs/<sha256>` lines, so one file holds the whole run, and
-// native git still reads it (`git bundle verify`, `git clone`). Decided on #664 (the human
+// object reachable from the repository's branches, written with a delta search between the
+// versions of each path (`deltaCandidates`). The branches are `HEAD` and every `refs/heads/*`
+// (an alternative's included). Git LFS objects ride in the same pack as extra blobs named by
+// `refs/lfs/<sha256>` lines, so one file holds the whole run, and native git still reads it (`git bundle verify`, `git clone`). Decided on #664 (the human
 // approved the recommended format, 2026-12-10).
 import { importPack, listObjects, writePack } from "@statewalker/vcs-core";
 import { createGitFilesBackend } from "@statewalker/vcs-store-files";
@@ -50,6 +50,38 @@ async function filesBelow(files: RunFiles, dir: string): Promise<string[]> {
   return out.sort();
 }
 
+type Listed = { id: string; type?: "blob" | "commit" | "tree" | "tag"; path?: string };
+
+/** A 32-bit FNV-1a hash of a path. */
+function pathHash(path: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < path.length; i++) {
+    h ^= path.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h;
+}
+
+/**
+ * The objects of a bundle as its delta search takes them (statewalker-fsm#230): a blob's name
+ * hash is its whole path's, so only the versions of one path are compared (git's hash of a
+ * path's last characters puts every log chunk side by side, and one chunk is no base for
+ * another), and a path with one version is not searched at all.
+ */
+export function deltaCandidates<T extends Listed>(
+  listed: readonly T[],
+): Array<T & { nameHash?: number; noDelta?: boolean }> {
+  const versions = new Map<string, number>();
+  for (const o of listed) {
+    if (o.type === "blob" && o.path) versions.set(o.path, (versions.get(o.path) ?? 0) + 1);
+  }
+  return listed.map((o) => {
+    if (o.type !== "blob" || !o.path) return o;
+    if (versions.get(o.path) === 1) return { ...o, noDelta: true };
+    return { ...o, nameHash: pathHash(o.path) };
+  });
+}
+
 /** The bundle of the repository in the run folder `dir`; throws when it has no commit. */
 export async function writeBundle(files: RunFiles, dir: string): Promise<Uint8Array> {
   const scoped = scopedFiles(files, dir);
@@ -66,8 +98,7 @@ export async function writeBundle(files: RunFiles, dir: string): Promise<Uint8Ar
   refs.sort(([a], [b]) => (a < b ? -1 : 1));
   const main = refs.find(([name]) => name === DEFAULT_BRANCH_REF)?.[1];
   if (!main) throw new Error(`${dir} has no commits on main`);
-  const listed: Array<{ id: string; type?: "blob" | "commit" | "tree" | "tag"; path?: string }> =
-    [];
+  const listed: Listed[] = [];
   for await (const o of listObjects(objects, { wants: refs.map(([, id]) => id) })) listed.push(o);
   const lfs = createFilesLfsStore(scoped as never, ".git");
   const lfsDir = `/${dir.replace(/^\/+|\/+$/g, "")}/.git/lfs/objects`;
@@ -79,7 +110,9 @@ export async function writeBundle(files: RunFiles, dir: string): Promise<Uint8Ar
   }
   const lines = [["HEAD", main] as [string, string], ...refs].map(([name, id]) => `${id} ${name}`);
   const header = encoder.encode(`${SIGNATURE}\n${lines.join("\n")}\n\n`);
-  const pack = await readAll(writePack(objects, listed, { packs, deltaSearch: true }));
+  const pack = await readAll(
+    writePack(objects, deltaCandidates(listed), { packs, deltaSearch: true }),
+  );
   const out = new Uint8Array(header.length + pack.length);
   out.set(header, 0);
   out.set(pack, header.length);
