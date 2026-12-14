@@ -7,8 +7,9 @@
 //   workerd   the apps' workerd host (workerd/host.ts) in Miniflare: the app from its assets, the
 //             engine file, and the engine object (one Durable Object hosting the whole engine);
 //             fresh storage per test
-//   cellb     the same host on CellB (test/cellb.ts), in a Node process of its own; only where CellB
-//             is (`FSM_CELLB`, or the package installed): cellb.dev's CI runs it
+//   cellb     the same host on CellB (test/cellb.ts), in a Node process of its own, started ahead
+//             of the test; only where CellB is (`FSM_CELLB`, or the package installed):
+//             cellb.dev's CI runs it
 //   cellb-browser
 //             the same host on CellB in a tab of the test's browser context (test/cellb-browser.ts):
 //             the engine object in a cell on OPFS, reached through CellB's ServiceWorker; only
@@ -31,7 +32,7 @@ import { WebSocketServer } from "ws";
 // @ts-expect-error: a plain ES module without declarations
 import { serve } from "../build.mjs";
 import { decodeLibrary, LIBRARY_FILE } from "../src/library-file.ts";
-import { buildCellbProject, cellbEntry, removeCellbFolder, startCellb } from "./cellb.ts";
+import { buildCellbProject, cellbEntry, prepareServedCellb, servedCellb } from "./cellb.ts";
 import { buildTab, hostedSite, prepareHostedSite } from "./cellb-browser.ts";
 
 export type RuntimeName = "browser" | "node" | "workerd" | "cellb" | "cellb-browser";
@@ -265,24 +266,26 @@ async function workerdRuntime(app: string, options: RuntimeOptions = {}): Promis
   };
 }
 
-/** The cellb runtime: the host Worker on CellB in its own process, its cells in their own folder. */
-async function cellbRuntime(app: string, options: RuntimeOptions = {}): Promise<Runtime> {
+/** CellB's entry and the built project of the host (or `options.workerdHost`) over `app`. */
+async function cellbBuilt(app: string, options: RuntimeOptions) {
   const entry = cellbEntry();
   if (!entry) throw new Error("cellb: CellB is not there (FSM_CELLB)");
   const project = await buildCellbProject(entry, app, await bundleHost(options.workerdHost));
-  const data = await mkdtemp(join(tmpdir(), "fsm-app-cellb-"));
-  const cellb = await startCellb({ entry, project, data, port: 0 });
-  const port = cellb.port;
+  return { entry, project };
+}
+
+/**
+ * The cellb runtime: the host Worker on CellB in its own process (the spare one started for it),
+ * its cells in their own folder.
+ */
+async function cellbRuntime(app: string, options: RuntimeOptions = {}): Promise<Runtime> {
+  const { entry, project } = await cellbBuilt(app, options);
+  const cellb = await servedCellb(entry, project);
   return {
     name: "cellb",
-    url: `http://localhost:${port}/`,
-    async restart() {
-      await cellb.restart();
-    },
-    async close() {
-      await cellb.close();
-      await removeCellbFolder(data);
-    },
+    url: `http://localhost:${cellb.port}/`,
+    restart: () => cellb.restart(),
+    close: () => cellb.close(),
   };
 }
 
@@ -301,13 +304,19 @@ async function cellbBrowserSite(app: string, options: RuntimeOptions) {
 
 /**
  * Prepares `name`'s first start over `app` in a suite's setup, so that its first test does not
- * pay for it: cellb-browser builds its site and starts a spare host tab; the others need nothing.
+ * pay for it: cellb builds its project and starts a spare process, cellb-browser builds its site
+ * and starts a spare host tab; the others need nothing.
  */
 export async function prepareRuntime(
   name: RuntimeName,
   app: string,
   options: RuntimeOptions & { browser: Browser },
 ): Promise<void> {
+  if (name === "cellb") {
+    const { entry, project } = await cellbBuilt(app, options);
+    await prepareServedCellb(entry, project);
+    return;
+  }
   if (name !== "cellb-browser") return;
   const { browser, site } = await cellbBrowserSite(app, options);
   await prepareHostedSite(browser, site);
