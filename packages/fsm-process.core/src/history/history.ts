@@ -544,6 +544,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     /** A run commit: a checkpoint of the instances changed since the last commit, then git. */
     const commit = (run: string, summary: string) => {
       const state = recording(run);
+      // Counted from the commit's queueing: steps coming meanwhile do not queue another.
+      state.logged = 0;
       const next = state.queue.then(async () => {
         if (!options.vcs || !state.record) return;
         state.repo ??= await openRepo(run);
@@ -554,7 +556,6 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         for (const instance of state.changed) state.writers.get(instance)?.closeChunk();
         state.changed.clear();
         state.lastCommit = clock.now();
-        state.logged = 0;
         const id = await state.repo.commit({
           paths,
           message: commitMessage(stamp, summary),
@@ -1045,6 +1046,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       }
       let furthest = checkpoints.furthest(run, commit, instance);
       let folded = 0;
+      /** The data files written since the start or the last checkpoint taken: a checkpoint's changes. */
+      const written = new Set<string>();
       for await (const entry of log.entries(run, instance, since)) {
         if (at !== undefined && entry.stamp > at) {
           // A stamp inside a migration's act reads the run at its end: never half migrated. The
@@ -1057,7 +1060,10 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           if (entry.type !== "start") break;
           snapshot = startedSnapshot(entry);
         }
-        if (entry.type === "write" && entry.shared) shared.push(entry);
+        if (entry.type === "write") {
+          if (entry.shared) shared.push(entry);
+          else written.add(dataPath(entry.instance, entry.path));
+        }
         fold(snapshot, entry, files);
         if (entry.stamp > last) last = entry.stamp;
         if (
@@ -1067,9 +1073,10 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           checkpoints.add(run, commit, instance, {
             stamp: entry.stamp,
             snapshot,
-            files: [...files],
+            files: [...written].map((path) => [path, files.get(path) ?? null]),
             shared,
           });
+          written.clear();
           furthest = entry.stamp;
         }
       }

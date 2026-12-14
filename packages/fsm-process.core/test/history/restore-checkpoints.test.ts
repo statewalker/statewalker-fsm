@@ -9,6 +9,7 @@ import { webrunVcs } from "../../src/adapters/vcs/index.ts";
 import { chartLibrary } from "../../src/conformance/control-scenarios.ts";
 import { filesRunStore, type RunStore, runFolder } from "../../src/core/index.ts";
 import { createHistory, type RunState } from "../../src/history/index.ts";
+import { restoreCheckpoints } from "../../src/history/restore-checkpoints.ts";
 import { engineFor, user } from "../helpers.ts";
 
 /** `Count` loops `rounds` times in `Loop`, writing `n.txt` on every visit and `odd.txt` on odd. */
@@ -34,6 +35,8 @@ function countLibrary(rounds: number) {
         `export async function Loop(ctx: any) {`,
         `  await ctx.files.write("n.txt", "visit " + ctx.visit);`,
         `  if (ctx.visit % 2) await ctx.files.write("odd.txt", "odd " + ctx.visit);`,
+        `  await ctx.files.write("f" + ctx.visit + ".txt", "file " + ctx.visit);`,
+        `  if (ctx.visit % 3 === 0) await ctx.shared.write("s" + ctx.visit + ".txt", "shared " + ctx.visit);`,
         `  else await ctx.files.remove("odd.txt");`,
         `}`,
         ``,
@@ -95,10 +98,18 @@ async function endedRun(rounds: number) {
 async function seen(state: RunState) {
   const files: Record<string, string | undefined> = {};
   for (const s of state.instances) {
-    for (const name of ["n.txt", "odd.txt"])
+    for (const name of ["n.txt", "odd.txt", "f3.txt", "f17.txt"]) {
       files[`${s.instance}/${name}`] = await state.read(s.instance, name);
+    }
   }
-  return { instances: state.instances, stamp: state.stamp, record: state.run, files };
+  for (const name of ["s3.txt", "s18.txt"]) files[`shared/${name}`] = await state.readShared(name);
+  return {
+    instances: state.instances,
+    stamp: state.stamp,
+    record: state.run,
+    shared: state.shared,
+    files,
+  };
 }
 
 describe("a restore at a stamp", () => {
@@ -146,5 +157,41 @@ describe("a run's commits", () => {
     for await (const _ of repo?.log() ?? []) commits++;
     // The start, the end, and one at least every 50 entries between.
     expect(commits).toBeGreaterThanOrEqual(Math.floor(entries / 50) + 1);
+  });
+});
+
+describe("restore checkpoints", () => {
+  it("keep each instance's shared writes once and its files as changes, not a copy per checkpoint", () => {
+    // The merge gate's finding on #270: a copy of every shared write and file since the commit at
+    // each checkpoint grew as the square of the log.
+    const kept = restoreCheckpoints({ every: 1 });
+    type Point = Parameters<typeof kept.add>[3];
+    const shared: Point["shared"] = [];
+    for (let i = 1; i <= 100; i++) {
+      const stamp = `s${String(i).padStart(3, "0")}`;
+      shared.push({
+        type: "write",
+        instance: "root",
+        stamp,
+        path: `p${i}`,
+        content: "x",
+        shared: true,
+      } as never);
+      kept.add("r", "c", "root", {
+        stamp,
+        snapshot: { instance: "root", stamp } as unknown as Point["snapshot"],
+        files: [[`/data/f${i}`, `v${i}`]],
+        shared,
+      });
+    }
+    expect(kept.stats()).toEqual({ points: 100, sharedWrites: 100, files: 100 });
+    const point = kept.before("r", "c", "root", "s050");
+    expect(point?.stamp).toBe("s050");
+    expect(point?.shared.map((w) => w.path)).toEqual(
+      Array.from({ length: 50 }, (_, i) => `p${i + 1}`),
+    );
+    expect(point?.files).toEqual(
+      Array.from({ length: 50 }, (_, i) => [`/data/f${i + 1}`, `v${i + 1}`]),
+    );
   });
 });
