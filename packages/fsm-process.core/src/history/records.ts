@@ -27,8 +27,10 @@ export class UnknownLayoutError extends Error {
 export type RunStatus = "running" | "completed" | "failed" | "cancelled" | "terminated";
 
 /**
- * `run.json`: the run as a whole. The run folder's copy is the last checkpoint's (rewritten at
- * every leaf entry), the committed copy the last run commit's (checkpoint.ts).
+ * `run.json`: the run as a whole. The run folder's copy is the last checkpoint's, the committed
+ * copy the last run commit's (checkpoint.ts). It is written only when a field other than its
+ * `stamp` changes (statewalker-fsm#265), so its `stamp` may be older than the checkpoint's: the
+ * snapshots' stamps, and the log after them, give the rest. Every other field is current.
  */
 export type RunRecord = {
   layout: number;

@@ -83,13 +83,31 @@ function counted(store: RunStore) {
   return { store: { ...store, files: wrapped } as RunStore, writes };
 }
 
+/** A run store that counts the bytes read. */
+function readCounted(store: RunStore) {
+  const read = { bytes: 0 };
+  const files = store.files;
+  const wrapped = Object.assign(Object.create(files), {
+    read: (path: string, options?: { start?: number; length?: number }) =>
+      (async function* () {
+        for await (const bytes of files.read(path, options)) {
+          read.bytes += bytes.length;
+          yield bytes;
+        }
+      })(),
+  }) as typeof files;
+  return { store: { ...store, files: wrapped } as RunStore, read };
+}
+
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 async function until(cond: () => boolean) {
   for (let i = 0; i < 2000 && !cond(); i++) await tick();
   if (!cond()) throw new Error("timed out");
 }
 
-async function setup(options: { logTimeout?: number; runStore?: RunStore } = {}) {
+async function setup(
+  options: { logTimeout?: number; commitEntries?: number; runStore?: RunStore } = {},
+) {
   const runStore = options.runStore ?? filesRunStore(new MemFilesApi());
   let history: History | undefined;
   const env = await engineFor(askLibrary(), {
@@ -178,14 +196,17 @@ const answerOpen = async (engine: Engine) => {
 };
 
 describe("the working checkpoint", () => {
-  it("is written at every leaf entry, after the log, and is not committed", async () => {
+  it("is written at every leaf entry, after the log, and is not committed; run.json only when it changes", async () => {
     const { engine, hash, history, runStore, commits } = await setup();
     await heldAt(engine, hash, 2);
     const folder = runFolder("r1");
     const record = await readJson(runStore, `${folder}/run.json`);
     const snapshot = await readJson(runStore, `${folder}/instances/root/snapshot.json`);
     const step = await lastStep(history);
-    expect(record.stamp).toBe(step);
+    // run.json changed beyond its stamp only at the start (statewalker-fsm#265): it stays.
+    expect(record.stamp).toBe(commits[0]);
+    expect(record).toMatchObject({ status: "running", pinned: [hash] });
+    expect((await history.restore("r1")).stamp).toBe(step);
     expect(snapshot).toMatchObject({
       stamp: step,
       step: 3,
@@ -300,8 +321,8 @@ describe("what follows the checkpoint", () => {
     // 20 leaf entries: the start's commit, then the run starts waiting.
     expect(writes.get(index)).toBe(2);
     const [entry] = await history.runs();
-    const record = await history.record("r1");
-    expect(entry.stamp).toBe(record?.stamp);
+    // Its stamp is the last checkpoint's: the last leaf entry (the request follows it).
+    expect(entry.stamp).toBe(await lastStep(history));
     expect(entry).toMatchObject({ status: "running" });
     await answerOpen(engine);
     await run.finished;
@@ -320,9 +341,39 @@ describe("what follows the checkpoint", () => {
     expect(opened.reference).toMatchObject({ uri: "run:root/data/out.txt", size: 7 });
   });
 
-  it("history.record gives run.json as the last checkpoint wrote it", async () => {
-    const { engine, hash, history } = await setup();
+  it("history.record gives run.json as last written: current but for its stamp (#265)", async () => {
+    const { engine, hash, history, commits } = await setup();
     await heldAt(engine, hash, 2);
-    expect((await history.record("r1"))?.stamp).toBe(await lastStep(history));
+    const record = await history.record("r1");
+    expect(record).toMatchObject({ run: "r1", hash, pinned: [hash], status: "running" });
+    expect(record?.stamp).toBe(commits[0]);
+    expect((await history.restore("r1")).stamp).toBe(await lastStep(history));
+  });
+
+  it("restore and resume read the tail after the head commit, not the whole run (#265)", async () => {
+    // run.json lags behind (written only when it changes beyond its stamp): the head commit
+    // bounds what a restore reads back and what a resume takes into the next commit.
+    const measure = async (limit: number) => {
+      const { store, read } = readCounted(filesRunStore(new MemFilesApi()));
+      const { engine, hash, history, another } = await setup({
+        runStore: store,
+        logTimeout: 1e12,
+        commitEntries: 20,
+      });
+      await engine.start({ process: hash, actor: user, runId: "r1", parameters: { limit } });
+      await until(() => (engine.data("r1")?.list() ?? []).some((i) => i.record.type === "request"));
+      await history.settled("r1");
+      read.bytes = 0;
+      await history.restore("r1");
+      const restored = read.bytes;
+      const next = await another();
+      read.bytes = 0;
+      await next.history.resume("r1", { paused: true });
+      return { restored, resumed: read.bytes };
+    };
+    const [short, long] = [await measure(30), await measure(240)];
+    // 8 times the steps: about the same reads (they grew 8 times and more before).
+    expect(long.restored / short.restored).toBeLessThan(2.5);
+    expect(long.resumed / short.resumed).toBeLessThan(2.5);
   });
 });
