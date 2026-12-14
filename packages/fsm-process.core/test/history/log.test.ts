@@ -403,3 +403,35 @@ describe("a chunk this log starts is kept through a listing that misses it (stat
     expect((await history.page("r1")).entries).toEqual([a, b, end]);
   });
 });
+
+describe("history log reads", () => {
+  it("close the chunk they read when the reader stops early (#278 gate, H1)", async () => {
+    const files = new MemFilesApi();
+    let open = 0;
+    // A store that reads one byte at a time and counts the reads not finished or closed.
+    const counted = new Proxy(files, {
+      get(target, key) {
+        const value = Reflect.get(target, key) as unknown;
+        if (key !== "read") return typeof value === "function" ? value.bind(target) : value;
+        return (path: string, options?: { start?: number; length?: number }) =>
+          (async function* () {
+            open++;
+            try {
+              for await (const chunk of target.read(path, options)) {
+                for (const byte of chunk) yield Uint8Array.of(byte);
+              }
+            } finally {
+              open--;
+            }
+          })();
+      },
+    });
+    const history = createHistory(filesRunStore(counted as MemFilesApi));
+    const stamp = createStamper(manualClock(Date.UTC(2026, 0, 1)));
+    const writer = history.writer("r1", "root");
+    for (const entry of steps(stamp, 3)) await writer.append(entry);
+    for await (const _ of history.entries("r1", "root")) break;
+    for await (const _ of history.entriesBefore("r1", "root")) break;
+    expect(open).toBe(0);
+  });
+});

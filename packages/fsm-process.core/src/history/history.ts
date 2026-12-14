@@ -456,10 +456,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       });
     }
     /** Whether the live run waits for an answer (its state data, without a whole snapshot). */
-    const waitsNow = (run: string) =>
-      (engine.data(run)?.list() ?? []).some(
-        ({ record }) => record.type === "request" && record.request.status === "open",
-      );
+    const waitsNow = (run: string) => engine.data(run)?.hasOpenRequest() ?? false;
     const liveSnapshot = (run: string, instance: string) => engine.instance(run, instance);
 
     const recording = (run: string): Recording => {
@@ -773,7 +770,15 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     });
     on("instance.cancel", async ({ run, ...rest }) => {
       await record(run, { type: "cancel", ...rest });
-      await commit(run, `${rest.instance} cancel`);
+      // A run commit for the root's cancel, and for a child's once the root ended. A child's while
+      // the root runs is a checkpoint (stored: a stopped run goes on with it on resume), committed
+      // with the next run commit: a commit per cancelled child rewrote the run's instances tree
+      // once per child (statewalker-fsm#271, as ends did in statewalker-root#664).
+      if (rest.instance === ROOT_INSTANCE || recording(run).record?.status !== "running") {
+        await commit(run, `${rest.instance} cancel`);
+      } else {
+        await checkpoint(run);
+      }
     });
     on("run.terminated", async ({ run, ...rest }) => {
       await record(run, { type: "terminate", instance: ROOT_INSTANCE, ...rest });
