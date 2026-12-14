@@ -5,7 +5,7 @@
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import { webrunVcs } from "../../src/adapters/vcs/index.ts";
-import { FILE_EXTENT, filesRunStore, type RunStore } from "../../src/core/index.ts";
+import { FILE_EXTENT, type RunStore } from "../../src/core/index.ts";
 import { createHistory, type History } from "../../src/history/index.ts";
 import { heldBytes } from "../held-bytes.ts";
 import { engineFor, library, user } from "../helpers.ts";
