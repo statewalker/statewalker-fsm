@@ -6,6 +6,18 @@
 import { compareInstances, type InstanceSnapshot, ROOT_INSTANCE } from "../core/index.ts";
 import type { Timeline, TimelineVisit } from "./timeline.ts";
 
+/**
+ * What the run tree and the timeline's groups need of an instance (#279): the instance index
+ * gives it for every instance without its snapshot (an ended one from the run's ended-instances
+ * summary); a snapshot has it too.
+ */
+export type InstanceInfo = Pick<
+  InstanceSnapshot,
+  "instance" | "process" | "hash" | "status" | "parent"
+> & {
+  machine: Pick<InstanceSnapshot["machine"], "path">;
+};
+
 /** How an instance stands in a group's counts: an ended status, running, or waiting its turn. */
 export type MemberStatus = InstanceSnapshot["status"] | "waiting";
 
@@ -57,17 +69,17 @@ const LABELS: Array<[MemberStatus, string]> = [
   ["terminated", "terminated"],
 ];
 
-const statusOf = (s: InstanceSnapshot): MemberStatus =>
+const statusOf = (s: InstanceInfo): MemberStatus =>
   s.status === "running" && !s.machine.path.length ? "waiting" : s.status;
 
 /** The key of the group an instance belongs to; undefined for the root. */
-export const groupKeyOf = (s: InstanceSnapshot): string | undefined =>
+export const groupKeyOf = (s: InstanceInfo): string | undefined =>
   s.parent ? `${s.parent.instance}|${s.parent.state}|${s.process}` : undefined;
 
 /** The groups of a run's instances, by parent, each in spawn order. */
-function groupsByParent(instances: InstanceSnapshot[]) {
+function groupsByParent(instances: InstanceInfo[]) {
   const sorted = [...instances].sort((a, b) => compareInstances(a.instance, b.instance));
-  const byParent = new Map<string, Map<string, InstanceSnapshot[]>>();
+  const byParent = new Map<string, Map<string, InstanceInfo[]>>();
   for (const s of sorted) {
     const key = groupKeyOf(s);
     if (!key || !s.parent) continue;
@@ -84,20 +96,20 @@ function groupsByParent(instances: InstanceSnapshot[]) {
 }
 
 /** The run tree from its root, its groups collapsed but those `expand` names. */
-export function runTree(instances: InstanceSnapshot[], options: RunTreeOptions = {}): RunTreeNode {
+export function runTree(instances: InstanceInfo[], options: RunTreeOptions = {}): RunTreeNode {
   const expand = new Set(options.expand ?? []);
   const limit = options.limit ?? DEFAULT_LIMIT;
   const byParent = groupsByParent(instances);
-  const node = (s: InstanceSnapshot): RunTreeNode => ({
+  const node = (s: InstanceInfo): RunTreeNode => ({
     instance: s.instance,
     process: s.process,
     status: statusOf(s),
     path: [...s.machine.path],
-    groups: [...(byParent.get(s.instance) ?? new Map<string, InstanceSnapshot[]>())].map(
+    groups: [...(byParent.get(s.instance) ?? new Map<string, InstanceInfo[]>())].map(
       ([key, members]) => group(key, members),
     ),
   });
-  const group = (key: string, members: InstanceSnapshot[]): RunTreeGroup => {
+  const group = (key: string, members: InstanceInfo[]): RunTreeGroup => {
     const first = members[0];
     const counts: Partial<Record<MemberStatus, number>> = {};
     for (const m of members) counts[statusOf(m)] = (counts[statusOf(m)] ?? 0) + 1;
@@ -151,7 +163,7 @@ export type GroupedTimeline = Timeline & { groups: TimelineGroup[] };
  */
 export function groupTimeline(
   timeline: Timeline,
-  instances: InstanceSnapshot[],
+  instances: InstanceInfo[],
   options: { maxTracks: number },
 ): GroupedTimeline {
   const tracks = new Set(timeline.visits.map((v) => v.instance));
