@@ -1,0 +1,83 @@
+{
+  "key": "Section",
+  "description": "Write one section of the report and have it reviewed, with at most two rounds of fixes.",
+  "outcome": "The shared data holds the accepted section (sections/<slot>.md) and the reviewer's remaining notes (notes/<slot>.md, empty unless the section was accepted after two fixes).",
+  "transitions": [
+    ["", "*", "Draft"],
+    ["Draft", "drafted", "Check"],
+    ["Check", "accepted", "Publish"],
+    ["Check", "limit", "Publish"],
+    ["Check", "fix", "Draft"],
+    ["Publish", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "Draft",
+      "description": "Write the section for its heading and bullet points, for the audience; revise it when the reviewer listed fixes, or when the requester asked for changes.",
+      "outcome": "section.md holds the section's text, covering every bullet point, stamped with this round (draftedRound).",
+      "inputs": {
+        "variables": [
+          { "name": "title", "description": "The report's title." },
+          { "name": "subject", "description": "The report's subject." },
+          { "name": "audience", "description": "Who the report is for." },
+          { "name": "heading", "description": "The section's heading." },
+          { "name": "bullets", "description": "What the section must say, one bullet point per line." },
+          { "name": "previous", "required": false, "description": "The section's previous text, when it is redone." },
+          { "name": "changes", "required": false, "description": "The requester's requested changes, when it is redone." },
+          { "name": "fixes", "required": false, "description": "How many rounds of fixes the reviewer asked for so far; not given at first." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Write"] },
+      "timeout": "10m",
+      "events": { "drafted": "section.md is written for this round." },
+      "outputs": {
+        "files": [ { "path": "section.md", "required": false, "description": "The section's text in Markdown, without its heading." } ],
+        "variables": [ { "name": "draftedRound", "required": false, "description": "The value of fixes, or 0 when it is not given." } ]
+      }
+    },
+    {
+      "key": "Check",
+      "description": "Review the section against its bullet points and the audience: accept it, or list what to fix.",
+      "outcome": "review.md lists what to fix (one per line) or says it is accepted; verdict is accept or fix, stamped with this round (checkedRound).",
+      "inputs": {
+        "files": [ { "path": "section.md", "description": "The section's text." } ],
+        "variables": [
+          { "name": "audience", "description": "Who the report is for." },
+          { "name": "heading", "description": "The section's heading." },
+          { "name": "bullets", "description": "What the section must say, one bullet point per line." },
+          { "name": "changes", "required": false, "description": "The requester's requested changes, when it is redone." },
+          { "name": "fixes", "required": false, "description": "How many rounds of fixes were asked for so far." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "timeout": "10m",
+      "events": {
+        "accepted": "The reviewer accepted the section.",
+        "fix": "The reviewer listed what to fix, and fewer than two rounds of fixes were made.",
+        "limit": "The reviewer listed what to fix after two rounds of fixes: the section is accepted as it is, with the notes."
+      },
+      "outputs": {
+        "files": [ { "path": "review.md", "required": false, "description": "One fix per line, or the single line `Accepted.`" } ],
+        "variables": [
+          { "name": "verdict", "required": false, "description": "accept or fix." },
+          { "name": "checkedRound", "required": false, "description": "The value of fixes, or 0 when it is not given." },
+          { "name": "fixes", "required": false, "description": "Rounds of fixes asked for." },
+          { "name": "keepNotes", "required": false, "description": "Whether the reviewer's notes stay beside the section." }
+        ]
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Put the accepted section and the reviewer's remaining notes in the run's shared data.",
+      "outcome": "sections/<slot>.md holds section.md; notes/<slot>.md holds review.md when the section was accepted after two fixes, else nothing.",
+      "inputs": {
+        "files": [ { "path": "section.md" }, { "path": "review.md" } ],
+        "variables": [ { "name": "slot" }, { "name": "keepNotes", "required": false } ]
+      },
+      "events": { "published": "The section is in the shared data." },
+      "outputs": {
+        "variables": [ { "name": "published", "description": "The shared path and the visit." } ]
+      }
+    }
+  ]
+}
