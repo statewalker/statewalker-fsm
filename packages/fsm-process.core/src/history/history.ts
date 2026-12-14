@@ -99,6 +99,7 @@ import type {
   RunRepositoryReader,
   RunVcs,
 } from "./repository.ts";
+import { restoreCheckpoints } from "./restore-checkpoints.ts";
 import {
   commitMessage,
   commitStamp,
@@ -127,6 +128,18 @@ export type HistoryOptions = LogOptions & {
    * the leaf entries before it are working checkpoints, not commits.
    */
   logTimeout?: number;
+  /**
+   * A run commit happens at the next leaf entry once this many entries were logged since the
+   * last, as well (10,000): a fast run's restore at a stamp folds at most about that many
+   * (statewalker-fsm#245).
+   */
+  commitEntries?: number;
+  /**
+   * Entries of an instance between two snapshot checkpoints a restore at a stamp keeps in memory
+   * while it folds (1,000; restore-checkpoints.ts): a later restore of the same commit starts
+   * from the nearest one.
+   */
+  restoreCheckpoints?: number;
 };
 
 /** A run as it was at a stamp: what a restore gives. */
@@ -252,6 +265,8 @@ export type History = {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const DEFAULT_LOG_TIMEOUT = 60_000;
+/** Entries logged between two run commits at most, as well as the time (#245). */
+const DEFAULT_COMMIT_ENTRIES = 10_000;
 
 /** What changed between two variable sets, compared as JSON. */
 function variableChanges(
@@ -320,6 +335,8 @@ type Recording = {
   /** Whether the run waited for an answer when its run index entry was last written. */
   waiting: boolean;
   lastCommit: number;
+  /** Entries logged since the last commit. */
+  logged: number;
   /** Serializes this run's commits. */
   queue: Promise<unknown>;
 };
@@ -348,9 +365,14 @@ const RUN_EVENTS = [
 export function createHistory(store: RunStore, options: HistoryOptions = {}): History {
   // Every write of this history goes through the index cache's files: it sees its own index writes.
   const index = runIndexCache(store.files, options.runIndex);
+  /** Where a restore at a stamp starts each instance from (#245). */
+  const checkpoints = restoreCheckpoints(
+    options.restoreCheckpoints !== undefined ? { every: options.restoreCheckpoints } : {},
+  );
   const runStore: RunStore = { ...store, files: index.files };
   const log = new HistoryLog(runStore, options);
   const logTimeout = options.logTimeout ?? DEFAULT_LOG_TIMEOUT;
+  const commitEntries = options.commitEntries ?? DEFAULT_COMMIT_ENTRIES;
   const recordings = new Map<string, Recording>();
   let attached: Engine | undefined;
   /** The history's handlers at work, by run. */
@@ -400,6 +422,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     unsaved: new Set(),
     waiting: from ? waitingOf(from.instances) : false,
     lastCommit: clock.now(),
+    logged: 0,
     queue: Promise.resolve(),
   });
 
@@ -453,6 +476,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
      */
     const record = async (run: string, entry: UnstampedEntry): Promise<string> => {
       const state = recording(run);
+      state.logged++;
       let writer = state.writers.get(entry.instance);
       if (!writer) {
         writer = log.writer(run, entry.instance);
@@ -520,6 +544,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     /** A run commit: a checkpoint of the instances changed since the last commit, then git. */
     const commit = (run: string, summary: string) => {
       const state = recording(run);
+      // Counted from the commit's queueing: steps coming meanwhile do not queue another.
+      state.logged = 0;
       const next = state.queue.then(async () => {
         if (!options.vcs || !state.record) return;
         state.repo ??= await openRepo(run);
@@ -737,7 +763,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       await record(run, { type: "step", ...rest });
       // Every leaf entry is a checkpoint; a run commit once the log timeout passed. Awaited: the
       // visits it entered start only once it is written.
-      if (clock.now() - recording(run).lastCommit >= logTimeout) {
+      const state = recording(run);
+      if (clock.now() - state.lastCommit >= logTimeout || state.logged >= commitEntries) {
         await commit(run, rest.step === 0 ? "entered" : `step ${rest.step}: ${rest.event}`);
       } else {
         await checkpoint(run);
@@ -995,14 +1022,33 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     let actEnd: string | undefined;
     for (const instance of all) {
       let snapshot: SnapshotRecord | undefined;
-      if (committed.has(instance)) {
-        const bytes = await repo.read(commit, snapshotPath(instance));
-        if (bytes) {
-          const at = commit;
-          snapshot = await resolveSnapshot(decodeSnapshot(bytes), (path) => repo.read(at, path));
+      /** The instance's data files and shared writes logged since the commit. */
+      const files = new Map<string, string | null>();
+      const shared: WriteEntry[] = [];
+      let since: string | undefined;
+      // From the nearest checkpoint a restore from this commit took (#245), else from the commit.
+      const point = at !== undefined ? checkpoints.before(run, commit, instance, at) : undefined;
+      if (point) {
+        snapshot = point.snapshot;
+        for (const [path, content] of point.files) files.set(path, content);
+        shared.push(...point.shared);
+        since = point.stamp;
+        if (point.stamp > last) last = point.stamp;
+      } else {
+        if (committed.has(instance)) {
+          const bytes = await repo.read(commit, snapshotPath(instance));
+          if (bytes) {
+            const at = commit;
+            snapshot = await resolveSnapshot(decodeSnapshot(bytes), (path) => repo.read(at, path));
+          }
         }
+        since = snapshot?.stamp;
       }
-      for await (const entry of log.entries(run, instance, snapshot?.stamp)) {
+      let furthest = checkpoints.furthest(run, commit, instance);
+      let folded = 0;
+      /** The data files written since the start or the last checkpoint taken: a checkpoint's changes. */
+      const written = new Set<string>();
+      for await (const entry of log.entries(run, instance, since)) {
         if (at !== undefined && entry.stamp > at) {
           // A stamp inside a migration's act reads the run at its end: never half migrated. The
           // act's own `close` and `write` entries may come first.
@@ -1014,10 +1060,28 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           if (entry.type !== "start") break;
           snapshot = startedSnapshot(entry);
         }
-        if (entry.type === "write" && entry.shared) writes.push(entry);
-        fold(snapshot, entry, overlay);
+        if (entry.type === "write") {
+          if (entry.shared) shared.push(entry);
+          else written.add(dataPath(entry.instance, entry.path));
+        }
+        fold(snapshot, entry, files);
         if (entry.stamp > last) last = entry.stamp;
+        if (
+          ++folded % checkpoints.every === 0 &&
+          (furthest === undefined || entry.stamp > furthest)
+        ) {
+          checkpoints.add(run, commit, instance, {
+            stamp: entry.stamp,
+            snapshot,
+            files: [...written].map((path) => [path, files.get(path) ?? null]),
+            shared,
+          });
+          written.clear();
+          furthest = entry.stamp;
+        }
       }
+      for (const [path, content] of files) overlay.set(path, content);
+      writes.push(...shared);
       if (snapshot) instances.push(snapshot);
       if (actEnd) break;
     }
