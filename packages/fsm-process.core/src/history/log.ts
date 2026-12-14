@@ -5,9 +5,12 @@ import {
   chunkFile,
   chunkName,
   chunkStamp,
+  encodeInstanceId,
+  instanceIdPath,
   LOG_CHUNK_LIMITS,
   logFolder,
   type RunStore,
+  runFilePath,
 } from "../core/index.ts";
 import type { HistoryEntry } from "./entries.ts";
 
@@ -128,6 +131,9 @@ export class HistoryLog {
     // Appends run one at a time: a store without `append` rewrites the whole chunk, and two
     // writes at once could land out of order and drop an entry.
     let queue: Promise<unknown> = Promise.resolve();
+    // A hashed instance folder names its instance before its first entry (core/layout.ts).
+    const idPath = instanceIdPath(instance);
+    let named = idPath === undefined;
     const append = (entry: HistoryEntry): Promise<void> => {
       const next = queue.then(() => write(entry));
       queue = next.catch(() => {});
@@ -138,6 +144,13 @@ export class HistoryLog {
       const size = encoder.encode(line).length;
       if (chunk && (chunk.entries >= this.chunkEntries || chunk.bytes + size > this.chunkBytes)) {
         chunk = undefined;
+      }
+      if (!named && idPath) {
+        const full = runFilePath(run, idPath);
+        if (!(await this.store.files.exists(full))) {
+          await this.store.files.write(full, [encodeInstanceId(instance)]);
+        }
+        named = true;
       }
       chunk ??= {
         path: chunkFile(run, instance, chunkName(entry.stamp)),
