@@ -398,6 +398,24 @@ export type HostScaleLimits = {
  * Measured, not guaranteed: re-run the sweep after a change that moves them, and update them here.
  */
 export const SCALE_LIMITS: Partial<Record<ScaleRuntime, Record<string, HostScaleLimits>>> = {
+  browser: {
+    // A dedicated Worker on OPFS in headless Chromium. The browser enforces no CPU limit: a point
+    // fails on the sweep's own time limit per point (1,200 s) or a crash.
+    browser: {
+      measured:
+        "statewalker-fsm 9ba10ba (after statewalker-root#775's OPFS handle cache), headless Chromium (Playwright), 4-core container, 2026-12-14",
+      limits: {
+        width: { workable: 3_000, failsAt: 10_000, why: "over 1,200 s (statewalker-fsm#217)" },
+        tree: { workable: 1_110, failsAt: 11_110, why: "over 1,200 s" },
+        depth: { workable: 1_000 },
+        length: { workable: 100_000, failsAt: 300_000, why: "over 1,200 s (434 s at 100,000)" },
+        runs: { workable: 1_000 },
+        waiting: { workable: 1_000 },
+        files: { workable: 10_000 },
+        data: { workable: 16_777_216 },
+      },
+    },
+  },
   workerd: {
     // A tenant's runs in one Durable Object.
     EngineObject: {
