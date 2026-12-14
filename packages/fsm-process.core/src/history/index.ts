@@ -21,6 +21,8 @@ export {
   hasIndexEntry,
   listIndexedRuns,
   listIndexFiles,
+  type NewestPage,
+  type NewestQuery,
   newestIndexEntries,
   readIndexEntry,
   readIndexFile,

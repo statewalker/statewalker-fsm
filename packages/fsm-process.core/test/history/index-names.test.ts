@@ -149,6 +149,18 @@ describe("the newest page of the run index", () => {
     expect(last.entries.map((e) => e.run)).toEqual(["r1"]);
     expect(last.next).toBeUndefined();
   });
+
+  it("reads down to a name, at least a page: rows already shown stay as newer runs come", async () => {
+    const { files } = counted();
+    for (let i = 1; i <= 7; i++) await writeIndexEntry(files, entry(`r${i}`, i * 10));
+    const first = await newestIndexEntries(files, 2);
+    const more = await newestIndexEntries(files, 2, first.next);
+    await writeIndexEntry(files, entry("r8", 80));
+    const shown = await newestIndexEntries(files, { limit: 2, through: more.next });
+    expect(shown.entries.map((e) => e.run)).toEqual(["r8", "r7", "r6", "r5", "r4"]);
+    expect(shown.next).toBe(more.next);
+    expect((await newestIndexEntries(files, { limit: 2, through: "" })).entries).toHaveLength(8);
+  });
 });
 
 describe("legacy names", () => {

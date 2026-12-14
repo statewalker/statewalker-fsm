@@ -104,6 +104,9 @@ import {
   decodeSnapshot,
   indexEntryOf,
   listIndexedRuns,
+  type NewestPage,
+  type NewestQuery,
+  newestIndexEntries,
   readIndexEntry,
   readRunRecord,
   resolveSnapshot,
@@ -210,6 +213,11 @@ export type History = {
   continuation(run: string): Promise<RunHandle | undefined>;
   /** The runs of the run index matching `query`. */
   runs(query?: RunQuery): Promise<RunIndexEntry[]>;
+  /**
+   * The newest runs of the run index, a page at a time: one list of its names, then a read of
+   * each entry on the page (statewalker-fsm#231).
+   */
+  newestRuns(query?: NewestQuery): Promise<NewestPage>;
   /** A run's `run.json` as its last checkpoint wrote it; undefined when there is no such run. */
   record(run: string): Promise<RunRecord | undefined>;
   /**
@@ -1522,6 +1530,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     resume,
     settled,
     runs,
+    newestRuns: (query) => newestIndexEntries(runStore.files, query),
     openFile,
   };
   return history;

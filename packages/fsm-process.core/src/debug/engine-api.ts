@@ -46,6 +46,7 @@ import {
   type History,
   type HistoryEntry,
   isStamp,
+  type NewestQuery,
   type RunIndexEntry,
   type RunStatus,
   readIndexEntry,
@@ -88,6 +89,15 @@ export type RunInfo = {
   live: boolean;
   /** An alternative's origin: the run it restarted from, and the step it restarted at. */
   alternativeOf?: Pick<AlternativeOf, "run" | "stamp">;
+};
+
+/** A page of the newest runs: the actor's, and where the run index goes on after it. */
+export type RunsPageResult = {
+  runs: RunInfo[];
+  /** Every run of the run index (some may not be the actor's to read). */
+  total: number;
+  /** Older runs follow: `before: next` reads the next page. */
+  next?: string;
 };
 
 /** Restart from here: where, as which run, with which agents. */
@@ -235,6 +245,11 @@ export type EngineApi = {
     actor: Actor,
     query?: { status?: RunStatus; pinned?: string; owner?: Actor },
   ): Promise<RunInfo[]>;
+  /**
+   * The newest runs of the run index the actor may read (`run.read`), a page at a time, newest
+   * first: the index read by its time-sortable names, only the page's entries read.
+   */
+  runsPage(actor: Actor, query?: NewestQuery): Promise<RunsPageResult>;
   /** A run (`run.read`). */
   run(actor: Actor, run: string): Promise<RunInfo>;
   /**
@@ -398,6 +413,7 @@ export const ENGINE_API_METHODS = [
   "definition",
   "start",
   "runs",
+  "runsPage",
   "run",
   "open",
   "history",
@@ -911,6 +927,17 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
         }
       }
       return out;
+    },
+    async runsPage(actor, query = {}) {
+      const page = await history.newestRuns(query);
+      const runs: RunInfo[] = [];
+      for (const entry of page.entries) {
+        const target = { run: entry.run, process: entry.process };
+        if (await engine.ports.policy.can(actor, "run.read", target)) {
+          runs.push(fromIndex(entry, engine.handle(entry.run)));
+        }
+      }
+      return { runs, total: page.total, ...(page.next !== undefined ? { next: page.next } : {}) };
     },
     run: (actor, run) => onRun(actor, "run.read", run),
     async open(actor, run, { paused } = {}) {

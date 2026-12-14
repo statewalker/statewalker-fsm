@@ -248,28 +248,53 @@ export const listIndexFiles = (
 export const readIndexFile = (files: RunFiles, name: string) =>
   readRecordFile(files, runIndexFile(name), decodeIndexEntry, 20);
 
+/** Which newest runs a page holds (`newestIndexEntries`). */
+export type NewestQuery = {
+  /** At most this many entries, or at least this many with `through` (all when absent). */
+  limit?: number;
+  /** Entries older than this name: the `next` of the page before. */
+  before?: string;
+  /** Every entry down to this name, inclusive (`""`: all), and at least `limit`. */
+  through?: string;
+};
+
+/** A page of the newest runs, newest first, and where the list goes on after it. */
+export type NewestPage = {
+  entries: RunIndexEntry[];
+  /** Every entry of the index. */
+  total: number;
+  /** The name of the page's oldest entry, while older entries follow. */
+  next?: string;
+};
+
 /**
- * A page of the newest runs: one list of the index, then a read of each entry on the page only.
- * `before` is the `next` of the page before (an entry's name); `total` counts every entry.
+ * A page of the newest runs: one names-only list of the index, then a read of each entry on the
+ * page only (the names sort by start time).
  */
 export async function newestIndexEntries(
   files: RunFiles,
-  limit: number,
+  query: NewestQuery | number = {},
   before?: string,
-): Promise<{ entries: RunIndexEntry[]; total: number; next?: string }> {
+): Promise<NewestPage> {
+  const q: NewestQuery = typeof query === "number" ? { limit: query, before } : query;
   const all = await listIndexFiles(files, { versions: false });
   let end = all.length;
-  if (before !== undefined) {
+  if (q.before !== undefined) {
     end = 0;
-    while (end < all.length && all[end].name < before) end++;
+    while (end < all.length && all[end].name < q.before) end++;
   }
-  const page = all.slice(Math.max(0, end - limit), end).reverse();
+  let start = Math.max(0, end - (q.limit ?? end));
+  if (q.through !== undefined) {
+    let down = end;
+    while (down > 0 && all[down - 1].name >= q.through) down--;
+    start = Math.min(start, down);
+  }
+  const page = all.slice(start, end).reverse();
   const entries: RunIndexEntry[] = [];
   for (const f of page) {
     const entry = await readIndexFile(files, f.name);
-    if (entry) entries.push(entry);
+    if (entry && entry.run === f.run) entries.push(entry);
   }
-  const start = end - page.length;
   return { entries, total: all.length, ...(start > 0 ? { next: page.at(-1)?.name } : {}) };
 }
 
