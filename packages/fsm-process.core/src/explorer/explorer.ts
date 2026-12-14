@@ -67,6 +67,11 @@ export type ExplorerOptions = {
   engine: Engine;
   /** Runs the `runs` surface lists at first and adds per `more` ({@link RUNS_PAGE}). */
   runsPage?: number;
+  /**
+   * The engine's events refresh the surfaces at most once per this many milliseconds (100): reads
+   * back to back slowed the runs they showed (statewalker-fsm#250). `refresh()` is not delayed.
+   */
+  refreshMs?: number;
 };
 
 export type Explorer = {
@@ -564,16 +569,22 @@ export function createExplorer(options: ExplorerOptions): Explorer {
   const connections = new Set<{ connection: Connection; stop: () => void }>();
   /** Reads still in flight on stopped connections. */
   const closing = new Set<Promise<void>>();
-  let scheduled = false;
-  const refreshAll = () => {
-    if (scheduled) return;
-    scheduled = true;
-    setTimeout(() => {
-      scheduled = false;
+  const refreshMs = options.refreshMs ?? 100;
+  let scheduled: ReturnType<typeof setTimeout> | undefined;
+  let last = Number.NEGATIVE_INFINITY;
+  /** Refreshes every connection, at once (a turn later) or `wait` ms from now. */
+  const schedule = (wait: number) => {
+    if (scheduled !== undefined) return;
+    scheduled = setTimeout(() => {
+      scheduled = undefined;
+      last = performance.now();
       for (const { connection } of connections) void connection.refresh();
-    }, 0);
+    }, wait);
   };
-  const offs = REFRESHING.map((name) => options.engine.bus.on(name, () => refreshAll()));
+  const refreshAll = () => schedule(0);
+  /** An engine event: the first at once, those after it together once `refreshMs` has passed. */
+  const changed = () => schedule(Math.max(0, last + refreshMs - performance.now()));
+  const offs = REFRESHING.map((name) => options.engine.bus.on(name, () => changed()));
   return {
     connect(actor, port) {
       const connection = new Connection(options.api, options.engine, actor, options.runsPage);
@@ -595,6 +606,7 @@ export function createExplorer(options: ExplorerOptions): Explorer {
     refresh: refreshAll,
     async close() {
       for (const off of offs) off();
+      clearTimeout(scheduled);
       for (const { stop } of [...connections]) stop();
       await Promise.all([...closing]);
     },

@@ -63,6 +63,12 @@ export type DebuggerViewsOptions = {
   maxTracks?: number;
   /** Members per page of an expanded group (100). */
   groupPage?: number;
+  /**
+   * A live run's moves refresh a connection at most once per this many milliseconds (100):
+   * reloads back to back read every instance's last page each, and slowed the run they watched
+   * (statewalker-fsm#250). A refresh a person asks for is not delayed.
+   */
+  liveRefreshMs?: number;
 };
 
 export type DebuggerViews = {
@@ -535,6 +541,7 @@ export function createDebuggerViews(
   const settings: Required<DebuggerViewsOptions> = {
     maxTracks: options.maxTracks ?? 50,
     groupPage: options.groupPage ?? 100,
+    liveRefreshMs: options.liveRefreshMs ?? 100,
   };
   /** What the connections of each session share, by session id (or a definition connection). */
   const sessions = new Map<string, Shared>();
@@ -580,16 +587,29 @@ export function createDebuggerViews(
       shared.connections.add(connection);
       const abort = new AbortController();
       if ("run" in target) {
-        // A live run's changes refresh the connection.
+        // A live run's changes refresh the connection, at most once per `liveRefreshMs`: the
+        // first change at once, those after it together once the interval has passed.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let last = Number.NEGATIVE_INFINITY;
+        const changed = () => {
+          if (timer !== undefined || abort.signal.aborted) return;
+          const wait = Math.max(0, last + settings.liveRefreshMs - performance.now());
+          timer = setTimeout(() => {
+            timer = undefined;
+            last = performance.now();
+            void connection.refresh();
+          }, wait);
+        };
+        abort.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
         void (async () => {
           try {
             for await (const _event of api.watch(actor, target.run, { signal: abort.signal })) {
-              void connection.refresh();
+              changed();
             }
           } catch {
             // Not live (ended, or advanced elsewhere): the surfaces show it as it is.
           }
-          void connection.refresh();
+          changed();
         })();
       }
       await connection.refresh();
