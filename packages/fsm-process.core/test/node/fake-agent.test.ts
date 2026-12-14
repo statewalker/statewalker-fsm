@@ -63,7 +63,10 @@ describe("the fake agent's script mode", () => {
     const result = await fake(["-p", "--output-format", "stream-json"], "x", {
       FSM_FAKE_AGENT_SCRIPT: file,
     });
-    const lines = result.out.trim().split("\n").map((l) => JSON.parse(l));
+    const lines = result.out
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
     expect(lines[0]).toMatchObject({
       type: "assistant",
       message: { content: [{ type: "text", text: "working" }] },
@@ -74,7 +77,10 @@ describe("the fake agent's script mode", () => {
   it("speaks Codex's exec --json when called as codex exec", async () => {
     const file = await script([{ match: "", steps: [{ print: "working" }] }]);
     const result = await fake(["exec", "--json", "-"], "x", { FSM_FAKE_AGENT_SCRIPT: file });
-    const lines = result.out.trim().split("\n").map((l) => JSON.parse(l));
+    const lines = result.out
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
     expect(lines[0]).toMatchObject({
       type: "item.completed",
       item: { type: "agent_message", text: "working" },

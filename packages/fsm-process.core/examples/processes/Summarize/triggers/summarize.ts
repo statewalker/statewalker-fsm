@@ -20,7 +20,7 @@ export const Review = observe({ watch: ["form:ok"] }, (d) => {
   const r = d.get("form:ok") as Request | undefined;
   const value = r?.status === "answered" ? r.answer?.value : undefined;
   if (!value) return undefined;
-  const reason = (value.comment as string | undefined) ?? "rejected";
+  const reason = (value.comment as string | undefined) ?? "The reviewer gave no reason.";
   return value.decision === "approve"
     ? { event: "approve", assign: { review: value } }
     : { event: "reject", facts: { reason }, assign: { review: value } };

@@ -2,6 +2,8 @@
 // library built with the host's bundler, the run started as the scenario user, and each open
 // request answered from the example's scripted answers (`examples/answers.json`) through the
 // A2UI profile, as a person's client would. Node, the browser and workerd call it alike.
+
+import { type ExampleSpec, exampleFile } from "../../examples/catalog.ts";
 import { type ScenarioHost, setup, user } from "../../src/conformance/index.ts";
 import type { InstanceEnd } from "../../src/core/index.ts";
 import {
@@ -11,7 +13,6 @@ import {
   surfaceIdOf,
 } from "../../src/hitl/index.ts";
 import { ClientStub } from "../../src/view-objects/index.ts";
-import { type ExampleSpec, exampleFile } from "../../examples/catalog.ts";
 
 export type ExampleOutcome = {
   end: InstanceEnd;
@@ -63,7 +64,14 @@ export async function runExample(
       }
       const open = (s.engine.data(run.id)?.list() ?? []).flatMap(({ instance, record }) =>
         record.type === "request" && record.request.status === "open"
-          ? [{ instance, state: record.state, key: record.key, surface: surfaceIdOf(instance, record) }]
+          ? [
+              {
+                instance,
+                state: record.state,
+                key: record.key,
+                surface: surfaceIdOf(instance, record),
+              },
+            ]
           : [],
       );
       const next = player.next(open);

@@ -75,7 +75,8 @@ const finish = () => {
         total_cost_usd: 0,
       }),
     );
-  } else if (speaks === "codex") console.log(JSON.stringify({ type: "turn.completed", usage: USAGE }));
+  } else if (speaks === "codex")
+    console.log(JSON.stringify({ type: "turn.completed", usage: USAGE }));
 };
 
 let id = 0;

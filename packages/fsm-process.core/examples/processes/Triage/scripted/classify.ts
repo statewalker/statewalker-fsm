@@ -1,7 +1,10 @@
 // The scripted stand-in of Classify, for runtimes where no agent CLI runs (the browser, the
 // explorer) and for offline runs. Like the agent, it asks the reporter which component is
 // affected, through the engine's `ask` tool, and classifies with the answer.
-type Tool = { name: string; run(input: Record<string, unknown>, o: { signal: AbortSignal }): Promise<unknown> };
+type Tool = {
+  name: string;
+  run(input: Record<string, unknown>, o: { signal: AbortSignal }): Promise<unknown>;
+};
 type Call = { tools: Tool[] };
 
 const COMPONENT = {

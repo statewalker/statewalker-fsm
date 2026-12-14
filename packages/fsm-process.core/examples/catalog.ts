@@ -69,7 +69,11 @@ export const EXAMPLES: ExampleSpec[] = [
 ];
 
 /** The example's own files, beside its definition. */
-const FILES = { readme: "README.md", answers: "examples/answers.json", agent: "examples/agent.json" };
+const FILES = {
+  readme: "README.md",
+  answers: "examples/answers.json",
+  agent: "examples/agent.json",
+};
 
 /** A file of an example, as a path in the library (`<Name>/…`). */
 export const exampleFile = (name: string, file: keyof typeof FILES) => `${name}/${FILES[file]}`;

@@ -15,5 +15,7 @@ export function Plan(ctx: Context) {
 export function Confirm(ctx: Context) {
   const { destination, booking } = ctx.variables;
   if (!booking) return;
-  ctx.form("ok", { message: `Book ${booking.travel} travel and a ${booking.stay} in ${destination}?` });
+  ctx.form("ok", {
+    message: `Book ${booking.travel} travel and a ${booking.stay} in ${destination}?`,
+  });
 }
