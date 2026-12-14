@@ -1,0 +1,22 @@
+{ "scenario": "s2-incident-runbook", "iteration": 2,
+  "scores": { "C1": 3, "C2": 3, "C3": 2, "C4": 3, "C5": 2, "C6": 3, "C7": 3, "C8": 2 }, "total": 21, "C9": "pass",
+  "findings": [
+    { "target": "engine", "severity": "high",
+      "text": "JSON-Schema `default`s in process.json parameters are not applied: a run started without --params ackWindowMs/onCall/backup has variables {alert} only, so the documented clock trigger computes enteredAt + undefined and the 15-minute deadline never fires; every check.sh path still passes.",
+      "fix": "Apply parameter defaults when an instance starts (or have `validate` warn on `default` until they are applied)." },
+    { "target": "skill", "severity": "high",
+      "text": "reference/chart.md:7 shows `\"ackWindowMs\": { \"default\": 900000 }` and reference/patterns.md:43 says `a parameter (ackWindowMs, default the source's value)`, implying the default reaches the trigger; reference/code.md:58 reads var:ackWindowMs with no fallback. FRICTION 22:39:45: 'defaults are not applied ... a run without ackWindowMs would never time out ... check.sh cannot catch it.'",
+      "fix": "Until the engine applies defaults: in patterns.md and code.md, show the trigger falling back to the source's value (`(d.get('var:ackWindowMs') ?? 900000)`) and say in chart.md that `default` is documentation only; add to testing.md one path run without the timing params that checks the first form names a real person (not 'undefined')." },
+    { "target": "skill", "severity": "medium",
+      "text": "check.sh (scripts/check.sh:24-29) compares only the end event, so a wrong route reaching the right end passes; the session had to read logs and inspect histories by hand (FRICTION 22:40:40: 'check.sh only compares the end event; a wrong route that reaches the right end ... passes'), and inspect --history truncates entries (~150 chars, FRICTION 22:40:40).",
+      "fix": "Let a path file carry an optional `\"route\": [\"Backup\", \"SelfConfirm\", \"Postmortem\"]` (states that must be visited, in order) and `\"files\": [\"postmortem.md\"]`; check.sh verifies them from the run's history; document it in reference/testing.md." },
+    { "target": "skill", "severity": "medium",
+      "text": "No worked example of a clock trigger or of making a scripted stand-in fail to test a `failed` route (FRICTION 22:38:50 x2: 'no example process ... uses a clock trigger' / 'the skill does not say how to make a scripted stand-in fail'). The session read src/agents/scripted.ts to learn that a thrown error sends `failed`.",
+      "fix": "reference/testing.md: 'A stand-in that throws sends `failed`; steer it from its inputs (e.g. an unreadable alert), not a test-only parameter'; add a timed state to examples/processes." },
+    { "target": "skill", "severity": "low",
+      "text": "A form can only be addressed by static roles (chart.md:50; code.md ctx.form overrides allow message/display only), so 'the engineer who acknowledged' cannot be the addressee: SelfConfirm is addressed to role on-call even when the backup acknowledged (process.fsm.json:517-529), and Decide/Record have no addressee at all.",
+      "fix": "Document how to address a form to a person known at runtime (an `addressee` override in ctx.form, if the engine supports it) or say explicitly that the message must name them and the role is advisory." },
+    { "target": "scenario", "severity": "low",
+      "text": "The source says the engineer 'say[s] why' when rediagnosing; the expectations do not say whether the reason must be required. The session made it optional with a fallback text (triggers/incident.ts:53).",
+      "fix": "State in expectations.md whether a rediagnose without a reason should be refused." }
+  ] }
