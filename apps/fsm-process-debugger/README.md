@@ -19,7 +19,8 @@ panels). Not published.
   right. "A panel per tab" places each panel in a tab of its own, over its own connection to the
   one Debug session, as a workbench's tabs or docks would; every panel follows the picked state.
 - **Commands**: at the live edge they drive Run control; behind it, and in a finished run
-  (read-only), they move the cursor. A definition opens without a run and starts paused or not.
+  (read-only), they move the cursor. Restart from here opens the alternative run it creates; Cancel and
+  Terminate end a live run. A definition opens without a run and starts paused or not.
 - **Reused, not copied**, from `apps/fsm-process-explorer`: the library file's codec
   (`src/library-file.ts`, its one owner), the buffered Worker source, the library's build script
   and the static server. The Worker's engine host set-up (OPFS, history, Web Lock leases, the
@@ -49,6 +50,7 @@ Playwright's Chromium. CI runs them in `.github/workflows/debugger-e2e.yml`.
 `test/e2e.test.ts`, on each runtime of the explorer's `test/runtimes.ts` (the page's Worker, a Node
 host), each test in its own browser context: a definition opened without a run and
 started paused; Run control at the live edge, the cursor behind it (the event log, step, back),
-live again, to the end; a breakpoint, a watch and the console; a finished run read-only after a
+live again, to the end; a breakpoint, a watch and the console; Restart from here opening the
+alternative run; a run cancelled and another terminated; a finished run read-only after a
 reload; the grouped run tree at scale (120 items, a page of 100 members, the next page, the
 grouped timeline); each panel in a tab of its own following the picked state.

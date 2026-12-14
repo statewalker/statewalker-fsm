@@ -137,7 +137,7 @@ type Shared = {
   /** The groups the run tree expands, with the member each page starts after. */
   expanded: Map<string, string | undefined>;
   results: ConsoleResult[];
-  /** The run a Start created (definition connections). */
+  /** The run a Start (of a definition) or a Restart from here (of a run) created. */
   started: string | null;
 };
 
@@ -281,16 +281,25 @@ class Connection {
       const { run } = await this.needLive();
       await this.api.pause(this.actor, run);
     });
+    this.handle("toolbar", T.cancel, async () => {
+      const { run } = await this.needLive();
+      await this.api.cancel(this.actor, run);
+    });
+    this.handle("toolbar", T.terminate, async () => {
+      const { run } = await this.needLive();
+      await this.api.terminate(this.actor, run);
+    });
     this.handle<RestartInput>("toolbar", T.restart, async ({ runId }) => {
       const run = this.needRun();
       const view = await this.api.session(this.actor, this.session as string);
       // At the live edge: the run's last entry.
       const at = view.cursor ?? view.stamp ?? (await lastEntry(this.reader()));
       if (!at) throw new Error("the run has no history yet");
-      await this.api.restartFrom(this.actor, run, {
+      const alternative = await this.api.restartFrom(this.actor, run, {
         at,
         ...(typeof runId === "string" ? { runId } : {}),
       });
+      this.shared.started = alternative.run;
     });
     this.handle<StartInput>("toolbar", T.start, async ({ paused, parameters }) => {
       if (!("process" in this.target)) throw new Error("only a definition starts");
@@ -490,7 +499,7 @@ class Connection {
     );
     const pickedInstance = view.picked?.instance ?? ROOT_INSTANCE;
     const picked = view.instances.find((i) => i.instance === pickedInstance);
-    this.model("toolbar", { control, started: null });
+    this.model("toolbar", { control, started: this.shared.started });
     this.model("timeline", { timeline });
     this.model("history", { entries: page.entries, window: view.window, next: page.next ?? null });
     this.model("tree", { tree, expanded: expand });

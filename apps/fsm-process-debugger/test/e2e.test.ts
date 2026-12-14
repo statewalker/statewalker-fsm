@@ -46,11 +46,13 @@ afterEach(async (ctx) => {
 const region = (name: string) => page.getByRole("region", { name, exact: true });
 const toolbar = () => region("Run control");
 const button = (name: string) => toolbar().getByRole("button", { name, exact: true });
+/** The header's pick of a run or a process (the breakpoints panel has a "Target" field too). */
+const targetSelect = () => page.getByRole("combobox", { name: "Target", exact: true });
 
 /** Opens a process definition and starts it, paused or not; resolves once the run is open. */
 async function start(process: string, paused: boolean) {
   await expect(page.getByRole("option", { name: `${process} (definition)` })).toBeAttached();
-  await page.getByLabel("Target").selectOption({ label: `${process} (definition)` });
+  await targetSelect().selectOption({ label: `${process} (definition)` });
   await expect(toolbar()).toContainText("no run yet");
   await button(paused ? "Start paused" : "Start").click();
   await expect(page).toHaveURL(/#run=/);
@@ -118,6 +120,31 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
     await query.getByLabel("Expression").fill("size(path)");
     await query.getByRole("button", { name: "Run" }).click();
     await expect(query).toContainText("root: 4");
+  });
+
+  it("restarts from the cursor: the alternative run opens, live", async () => {
+    await start("Steps", false);
+    await expect(toolbar()).toContainText("finished: read-only");
+    const original = page.url();
+    await button("Back").click();
+    await expect(toolbar()).toContainText("finished: read-only, at");
+    await button("Restart from here").click();
+    await expect(page).not.toHaveURL(original);
+    await expect(page).toHaveURL(/#run=/);
+    await expect(toolbar()).toContainText(/live|finished: read-only$/);
+    await expect(targetSelect().locator("option:checked")).toHaveText(/Steps .+\(/);
+  });
+
+  it("cancels and terminates live runs", async () => {
+    await start("Steps", true);
+    await button("Cancel").click();
+    await expect(toolbar()).toContainText("finished: read-only");
+    await expect(targetSelect().locator("option:checked")).toContainText("cancelled");
+    await start("Steps", true);
+    await button("Terminate").click();
+    await expect(toolbar()).toContainText("finished: read-only");
+    await expect(targetSelect().locator("option:checked")).toContainText("terminated");
+    await expect(button("Terminate")).toBeDisabled();
   });
 
   it("opens finished runs read-only, after a reload too", async () => {

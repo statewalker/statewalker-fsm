@@ -56,8 +56,10 @@ export {
 // The scale workload, for a host measuring it against the budgets (core/budgets.ts).
 export {
   overBudget,
+  overScaleWork,
   runScale,
   type ScaleMeasures,
+  type ScalePhase,
   type ScaleSize,
   scaleLibrary,
   scaleSize,
