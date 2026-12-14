@@ -6,6 +6,7 @@ import {
   type BreakpointState,
   type ConsoleResult,
   DEBUGGER_ACTIONS,
+  ROOT_INSTANCE,
   type WatchView,
 } from "@statewalker/fsm-process.core";
 import { useState } from "react";
@@ -306,7 +307,7 @@ export function HeldEventsPanel(p: ComponentProps) {
         />
         <input
           aria-label="Instance"
-          placeholder={context.picked?.instance ?? "root"}
+          placeholder={context.picked?.instance ?? ROOT_INSTANCE}
           value={instance}
           disabled={!live}
           onChange={(e) => setInstance(e.target.value)}

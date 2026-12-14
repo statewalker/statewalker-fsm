@@ -11,8 +11,10 @@ import {
   buffered,
   type Channel,
   channelMeta,
+  encodeEnvelope,
   type FileService,
   jsonCodec,
+  type PortEnvelope,
   serveChannels,
   serveViewsChannel,
 } from "../adapters/wire/index.ts";
@@ -37,7 +39,7 @@ function textTransport(send: (text: string) => void, end: () => void) {
   const transport: Transport = {
     postMessage(data: unknown) {
       if (closed.signal.aborted) throw new Error("the transport is closed");
-      send(typeof data === "string" ? data : JSON.stringify(data));
+      send(typeof data === "string" ? data : encodeEnvelope(data as PortEnvelope));
     },
     addEventListener(_type: string, listener: Listener) {
       listeners.add(listener);

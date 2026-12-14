@@ -22,19 +22,26 @@ export type GraphIssue = {
   message: string;
 };
 
-/** Every `.ts` file under `src/`, keyed by its path relative to the package. */
-export function readSources(packageRoot: string): Record<string, string> {
+/**
+ * Every `.ts` and `.tsx` file under `folder` (by default the package's `src/`), keyed by its path
+ * relative to `base` (by default the package).
+ */
+export function readSources(
+  packageRoot: string,
+  folder = join(packageRoot, "src"),
+  base = packageRoot,
+): Record<string, string> {
   const out: Record<string, string> = {};
   const walk = (dir: string) => {
     for (const name of readdirSync(dir).sort()) {
       const full = join(dir, name);
       if (statSync(full).isDirectory()) walk(full);
-      else if (name.endsWith(".ts")) {
-        out[relative(packageRoot, full).split("\\").join("/")] = readFileSync(full, "utf8");
+      else if (/\.tsx?$/.test(name)) {
+        out[relative(base, full).split("\\").join("/")] = readFileSync(full, "utf8");
       }
     }
   };
-  walk(join(packageRoot, "src"));
+  walk(folder);
   return out;
 }
 
