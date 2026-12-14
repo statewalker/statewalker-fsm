@@ -2,6 +2,7 @@
 // test/runtimes.ts): the page's Worker on OPFS, or a Node host over a WebSocket. Each test has its
 // own browser context (its own OPFS) and its own engine.
 import {
+  prepareRuntime,
   RUNTIMES,
   type Runtime,
   startRuntime,
@@ -66,9 +67,13 @@ async function start(process: string, paused: boolean) {
 }
 
 describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
+  beforeAll(() => prepareRuntime(name, outdir, { browser }));
+
   beforeEach(async () => {
-    runtime = await startRuntime(name, outdir);
-    page = await (await browser.newContext()).newPage();
+    // The runtime makes the test's browser context: cellb-browser runs the engine in a tab of it.
+    const started = await startRuntime(name, outdir, { browser });
+    runtime = started;
+    page = await started.context.newPage();
     errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(runtime.url);

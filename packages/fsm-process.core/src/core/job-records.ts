@@ -7,6 +7,7 @@
 //
 // A record is written ahead: `started` before the effect begins, then its outcome. A record found
 // `started` (or `running`) on load was interrupted; its recovery policy decides (jobs.ts).
+import { utf8Text } from "./extents.ts";
 import { childOfSegment, childSegmentOf, jobFileName, jobKeyOfFile, jobsFolder } from "./layout.ts";
 import type { RunFiles } from "./ports.ts";
 import { Sha256 } from "./sha256.ts";
@@ -231,10 +232,7 @@ export function jobStore(files: RunFiles, run: string, instance: string): JobSto
     return `${folder}/${jobFileName(key)}`;
   };
   const readText = async (p: string) => {
-    const decoder = new TextDecoder();
-    let text = "";
-    for await (const bytes of files.read(p)) text += decoder.decode(bytes, { stream: true });
-    return text + decoder.decode();
+    return utf8Text(files.read(p));
   };
   return {
     run,

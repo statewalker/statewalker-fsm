@@ -12,6 +12,7 @@ import {
   type RunStore,
   runFolder,
 } from "../../src/core/index.ts";
+import { createEngineApi } from "../../src/debug/index.ts";
 import { createHistory, type History } from "../../src/history/index.ts";
 import { engineFor, library, user } from "../helpers.ts";
 
@@ -375,5 +376,18 @@ describe("what follows the checkpoint", () => {
     // 8 times the steps: about the same reads (they grew 8 times and more before).
     expect(long.restored / short.restored).toBeLessThan(2.5);
     expect(long.resumed / short.resumed).toBeLessThan(2.5);
+  });
+});
+
+describe("a Debug session's view of a run stopped between commits (merge gate on #293)", () => {
+  it("stands at the run's last entry, not at its last commit's", async () => {
+    const { engine, hash, another } = await setup({ logTimeout: 1e12, commitEntries: 1e9 });
+    await heldAt(engine, hash, 3);
+    const fresh = await another();
+    const whole = await fresh.history.restore("r1");
+    const api = createEngineApi({ engine: fresh.engine, history: fresh.history });
+    const view = await api.attach(user, "r1");
+    expect(view.instances).toEqual(whole.instances.map(({ stamp: _, ...i }) => i));
+    expect(view.stamp).toBe(whole.stamp);
   });
 });

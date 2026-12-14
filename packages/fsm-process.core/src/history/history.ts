@@ -52,6 +52,7 @@ import {
   type StateDataRecord,
   sharedPath,
   snapshotPath,
+  utf8Decode,
   utf8Extents,
 } from "../core/index.ts";
 import { type AlternativeOptions, restartFrom } from "./alternatives.ts";
@@ -209,6 +210,17 @@ export type History = {
    * after it. Replay never runs process code.
    */
   restore(run: string, at?: string): Promise<RunState>;
+  /**
+   * Chosen instances of the run at its last entry (#279): each one's snapshot of the working
+   * checkpoint (else of the head commit, else its `start` entry) with its log after it folded in,
+   * without the others'. In the order asked; an instance the run does not have is left out.
+   */
+  restoreInstances(run: string, instances: string[]): Promise<SnapshotRecord[]>;
+  /**
+   * The run's ended-instances summary (ended-instances.ts), by instance; what it names also
+   * becomes known to `endedInstances` (#279).
+   */
+  endedSummary(run: string): Promise<Map<string, EndedInstance>>;
   /** Continues a stopped run where its history ends, on the engine this history is plugged in. */
   resume(run: string, options?: { paused?: boolean }): Promise<RunHandle>;
   /**
@@ -303,7 +315,6 @@ export type History = {
 };
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 const DEFAULT_LOG_TIMEOUT = 60_000;
 /** Entries logged between two run commits at most, as well as the time (#245). */
 const DEFAULT_COMMIT_ENTRIES = 10_000;
@@ -381,6 +392,8 @@ type Recording = {
   logged: number;
   /** The statuses of the instances that ended while recording. */
   endedStatus: Map<string, InstanceSnapshot["status"]>;
+  /** The instances this recording started: their process, definition and parent (#279). */
+  started: Map<string, Pick<EndedInstance, "process" | "hash" | "parent">>;
   /** Ended instances with entries since the last commit: its summary (ended-instances.ts). */
   ended: Map<string, EndedInstance>;
   /** Each instance's visits, folded as it records; not for instances it did not start. */
@@ -477,6 +490,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     lastCommit: clock.now(),
     logged: 0,
     endedStatus: new Map(),
+    started: new Map(),
     ended: new Map(),
     visits: new VisitFold([], false),
     visitsUnknown: new Set((from?.instances ?? []).map((s) => s.instance)),
@@ -577,6 +591,13 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         state.visitsChanged.add(entry.instance);
         state.lastOf.set(entry.instance, stamped.stamp);
       }
+      if (stamped.type === "start") {
+        state.started.set(entry.instance, {
+          process: stamped.process,
+          hash: stamped.hash,
+          ...(stamped.parent ? { parent: stamped.parent } : {}),
+        });
+      }
       // An instance's end, and anything it logs after: its line in the next commit's summary,
       // once the entry is in its log.
       if (entry.type === "end") state.endedStatus.set(entry.instance, entry.status);
@@ -588,6 +609,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
             instance: entry.instance,
             stamp: stamped.stamp,
             status: endedAs,
+            ...state.started.get(entry.instance),
           });
         }
       }
@@ -1030,11 +1052,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     const saved = await readCheckpoint(runStore.files, run, all);
     if (!saved) return undefined;
     // The instances the run's commits summed up as ended, and their last entries (#247).
-    const ends = endsOf(run);
-    for (const [instance, e] of await readEndedInstances(runStore.files, run)) {
-      const known = ends.get(instance);
-      if (known === undefined || known < e.stamp) ends.set(instance, e.stamp);
-    }
+    await endedSummary(run);
     const record = saved.record;
     // The record's shared versions hold every shared write up to its stamp and up to the head
     // commit's (a commit writes run.json whenever they changed): the log is read back from there.
@@ -1118,7 +1136,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     };
     const textOf = async (path: string) => {
       const bytes = await bytesOf(path);
-      return bytes ? decoder.decode(bytes) : undefined;
+      return bytes ? utf8Decode(bytes) : undefined;
     };
     return {
       run: record,
@@ -1138,6 +1156,51 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         return bytes ? blobOf(bytes, range) : undefined;
       },
     };
+  }
+
+  async function endedSummary(run: string): Promise<Map<string, EndedInstance>> {
+    const summary = await readEndedInstances(runStore.files, run);
+    const ends = endsOf(run);
+    for (const [instance, e] of summary) {
+      const known = ends.get(instance);
+      if (known === undefined || known < e.stamp) ends.set(instance, e.stamp);
+    }
+    return summary;
+  }
+
+  async function restoreInstances(run: string, ids: string[]): Promise<SnapshotRecord[]> {
+    await checkNotArchived(runStore, run);
+    const repo = await readRepo(run);
+    const head = await repo?.head();
+    if (!repo || !head) throw new Error(`run ${run} has no commits`);
+    const saved = await readCheckpoint(runStore.files, run, ids);
+    // No working checkpoint to read from: the whole run, then the ones asked.
+    if (!saved) {
+      const whole = await restore(run);
+      const byId = new Map(whole.instances.map((s) => [s.instance, s]));
+      return ids.flatMap((id) => byId.get(id) ?? []);
+    }
+    const found = await mapAtOnce(ids, async (instance) => {
+      let snapshot = saved.snapshots.get(instance);
+      if (!snapshot) {
+        const bytes = await repo.read(head, snapshotPath(instance));
+        if (bytes) {
+          snapshot = await resolveSnapshot(decodeSnapshot(bytes, instance), (path) =>
+            repo.read(head, path),
+          );
+        }
+      }
+      const files = new Map<string, string | null>();
+      for await (const entry of log.entries(run, instance, snapshot?.stamp)) {
+        if (!snapshot) {
+          if (entry.type !== "start") break;
+          snapshot = startedSnapshot(entry);
+        }
+        fold(snapshot, entry, files);
+      }
+      return snapshot;
+    });
+    return found.flatMap((s) => (s ? [s] : []));
   }
 
   async function restore(run: string, at?: string): Promise<RunState> {
@@ -1276,7 +1339,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           return (await loggedText(overlay.get(key) ?? null, objectContent(repo))) ?? undefined;
         }
         const bytes = await repo.read(from, dataPath(instance, path));
-        return bytes ? decoder.decode(bytes) : undefined;
+        return bytes ? utf8Decode(bytes) : undefined;
       },
       shared,
       async readShared(path) {
@@ -1285,7 +1348,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           return (await loggedText(logged, objectContent(repo))) ?? undefined;
         }
         const bytes = await repo.read(from, sharedPath(path));
-        return bytes ? decoder.decode(bytes) : undefined;
+        return bytes ? utf8Decode(bytes) : undefined;
       },
       async readFile(path) {
         const logged = loggedAt(path);
@@ -1773,6 +1836,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     reload: (run, reloadOptions) => reloadRun(archiveContext(), run, reloadOptions),
     page,
     lastPage,
+    restoreInstances,
+    endedSummary,
     endedInstances: (run) => endsOf(run),
     visitCheckpoints: (run) => readVisitCheckpoints(runStore.files, run),
     entriesBefore: (run, instance, before) => log.entriesBefore(run, instance, before),

@@ -48,8 +48,10 @@ describe.each(RUNTIMES)("the examples in the explorer, its engine on %s", (name)
   // One engine and one page for every example of a runtime: the engine starts cold once, here,
   // and each test starts its run from the library of the same page.
   beforeAll(async () => {
-    runtime = await startRuntime(name, outdir);
-    page = await (await browser.newContext()).newPage();
+    // The runtime makes the test's browser context: cellb-browser runs the engine in a tab of it.
+    const started = await startRuntime(name, outdir, { browser });
+    runtime = started;
+    page = await started.context.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(runtime.url);
     await expect(page.getByRole("complementary", { name: "Library" })).toBeVisible();

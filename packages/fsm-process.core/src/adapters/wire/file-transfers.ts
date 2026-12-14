@@ -16,6 +16,7 @@ import {
   serve,
   structuredCodec,
 } from "@statewalker/webrun-rpc";
+import { utf8Decode } from "../../core/index.ts";
 import {
   type Actor,
   type DataAddress,
@@ -69,7 +70,6 @@ type UploadHeader = {
 };
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 const MAX_HEADER = 64 * 1024;
 
 function frame(value: unknown): Uint8Array {
@@ -99,7 +99,7 @@ async function readHeader(
   const length = new DataView(buffered.buffer, buffered.byteOffset).getUint32(0);
   if (length > MAX_HEADER) throw refusal("invalid", "the header is too long");
   await need(4 + length);
-  const header = JSON.parse(decoder.decode(buffered.subarray(4, 4 + length)));
+  const header = JSON.parse(utf8Decode(buffered.subarray(4, 4 + length)));
   const left = buffered.subarray(4 + length);
   const rest = (async function* () {
     if (left.length) yield left;

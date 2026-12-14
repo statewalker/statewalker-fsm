@@ -48,15 +48,22 @@ all by default): the page's Worker on OPFS behind a static server, a Node host
 (fresh storage per test). Tests of OPFS itself and of Web
 Locks between tabs run in the browser only. The debugger's suite uses the same runtimes.
 
-A fourth runtime, `cellb`, runs the same workerd host on [CellB](https://github.com/statewalker/cellb.dev)
-in a Node process of its own (`test/cellb.ts`). It exists only where CellB does: `FSM_CELLB` names the
-module of CellB's Node entry (a built `@statewalker/cellb/node`), or the package is installed.
-This repository's CI does not run it. cellb.dev's CI runs both apps' suites and the examples on it
-against this repository's `main`:
+Two more runtimes run the same workerd host on [CellB](https://github.com/statewalker/cellb.dev):
+`cellb`, in a Node process of its own (`test/cellb.ts`), and `cellb-browser`, in a tab of the test's
+browser context (`test/cellb-browser.ts`): the engine object in a cell on OPFS, CellB's router as the
+origin's ServiceWorker, the app served by the project and its WebSocket routed through the
+ServiceWorker. They exist only where CellB does: `FSM_CELLB` names the module of CellB's Node entry (a
+built `@statewalker/cellb/node`; its browser modules are read beside it), or the package is
+installed. This repository's CI does not run them. cellb.dev's CI runs both apps' suites and the
+examples on each against this repository's `main`:
 
 ```sh
-FSM_CELLB=../cellb.dev/packages/cellb/dist/node.js FSM_RUNTIMES=cellb pnpm test:e2e
+FSM_CELLB=../cellb.dev/packages/cellb/dist/node.js FSM_RUNTIMES=cellb,cellb-browser pnpm test:e2e
 ```
+
+The runtime makes each test's browser context (`startRuntime(name, app, { browser })`):
+cellb-browser's host tab lives in it. Starting a host tab takes about 0.7 s, so a spare one is
+made while a test runs, and the suite's setup makes the first (`prepareRuntime`).
 
 `test/units.test.ts`: the buffered source and the library file.
 

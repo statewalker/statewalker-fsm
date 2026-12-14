@@ -4,7 +4,7 @@
 
 import { type Browser, expect as baseExpect, type Page } from "playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, inject, it } from "vitest";
-import { RUNTIMES, type Runtime, startRuntime } from "./runtimes.ts";
+import { prepareRuntime, RUNTIMES, type Runtime, startRuntime } from "./runtimes.ts";
 import { connectBrowser } from "./shared-browser.ts";
 
 // The first run of a context starts the engine cold (OPFS, the library's publish): room for it.
@@ -54,9 +54,13 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
   /** A test of the browser runtime only (its OPFS, its Web Locks between tabs). */
   const browserOnly = name === "browser" ? it : it.skip;
 
+  beforeAll(() => prepareRuntime(name, outdir, { browser }));
+
   beforeEach(async () => {
-    runtime = await startRuntime(name, outdir);
-    page = await (await browser.newContext()).newPage();
+    // The runtime makes the test's browser context: cellb-browser runs the engine in a tab of it.
+    const started = await startRuntime(name, outdir, { browser });
+    runtime = started;
+    page = await started.context.newPage();
     errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(runtime.url);

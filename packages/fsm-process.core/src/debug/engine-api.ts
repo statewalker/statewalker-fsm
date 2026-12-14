@@ -41,6 +41,7 @@ import {
   runFilePath,
   runFolder,
   type StateDataItem,
+  utf8Text,
 } from "../core/index.ts";
 import {
   type AlternativeOf,
@@ -58,6 +59,7 @@ import { resumeWithRunControl, runControlsOf } from "./run-controls.ts";
 import {
   type GroupedTimeline,
   groupTimeline,
+  type InstanceInfo,
   type RunTreeNode,
   type RunTreeOptions,
   runTree,
@@ -196,6 +198,8 @@ export type MigrationAgent = (request: {
 }) => Promise<AgentScript>;
 
 export type EngineApiOptions = {
+  /** Instances in focus a Debug session's view gives at most (`SESSION_INSTANCES`, #279). */
+  sessionInstances?: number;
   /** The host's migration agent, asked on a dry run with `agent` (statewalker-root#663). */
   migrationAgent?: MigrationAgent;
   engine: Engine;
@@ -253,6 +257,12 @@ export type EngineApi = {
    * summed up, the groups `expand` names expanded a page of members at a time.
    */
   runTree(actor: Actor, run: string, options?: RunTreeOptions): Promise<RunTreeNode>;
+  /**
+   * Every instance's process, definition, status, parent and active path (`run.read`), now or at
+   * the stamp `at` (#279): what the run tree and the chart's tokens need, without the instances'
+   * data. An ended run's comes from its ended-instances summary.
+   */
+  instanceIndex(actor: Actor, run: string, options?: { at?: string }): Promise<InstanceInfo[]>;
   /** A live run's Run control (`run.debug`). */
   control(actor: Actor, run: string): Promise<RunControlState>;
   /** Pauses a live run (`run.control`): proposals wait from now on. */
@@ -439,8 +449,6 @@ function bindActor(api: EngineApi, actor: Actor): ActorApi {
   return bound as ActorApi;
 }
 
-const decoder = new TextDecoder();
-
 /** Instances whose open visits a timeline reads at once. */
 const OPEN_VISITS_AT_ONCE = 32;
 
@@ -485,9 +493,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
 
   const readText = async (path: string): Promise<string | undefined> => {
     if (!(await files.exists(path))) return undefined;
-    let text = "";
-    for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
-    return text + decoder.decode();
+    return utf8Text(files.read(path));
   };
 
   /**
@@ -716,7 +722,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       : [];
     const timeline = windowTimeline(page, open);
     if (options.maxTracks === undefined) return { ...timeline, groups: [] };
-    return groupTimeline(timeline, await instancesNow(actor, session.run), {
+    return groupTimeline(timeline, await instanceIndex(actor, session.run), {
       maxTracks: options.maxTracks,
     });
   }
@@ -850,7 +856,29 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
   /** What is computed of ended runs, once (statewalker-fsm#236). */
   const ended = createEndedRuns(files, { live: (run) => engine.handle(run) !== undefined });
   const restored = restoredRuns(history, ended);
-  const sessions = new DebugSessions(sessionReader(engine, restored), debug);
+  const sessions = new DebugSessions(
+    sessionReader(engine, restored, {
+      serves: async (run) => {
+        const entry = await readIndexEntry(files, run);
+        return entry !== undefined && entry.status !== "running" && !entry.archived;
+      },
+      index: (run) => indexOf(run),
+      instances: (run, ids) =>
+        ended.memo(run, JSON.stringify(["instances", ids]), async () => ({
+          instances: (await history.restoreInstances(run, ids)).map(
+            ({ stamp: _, ...i }) => i as InstanceSnapshot,
+          ),
+          // The run's last entry: its last checkpoint's.
+          ...(await stampOf(run)),
+        })),
+    }),
+    debug,
+    options.sessionInstances,
+  );
+  const stampOf = async (run: string) => {
+    const stamp = (await readIndexEntry(files, run))?.stamp;
+    return stamp !== undefined ? { stamp } : {};
+  };
 
   /** A run's instances, live or restored at its end: shared, never changed here. */
   async function instancesNow(actor: Actor, run: string): Promise<InstanceSnapshot[]> {
@@ -859,6 +887,54 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     if (handle) return handle.snapshot();
     return (await restored(run)).instances;
   }
+  /**
+   * Every instance's process, definition, status, parent and active path (#279): a live run's
+   * from the engine; another's from its ended-instances summary, restoring only the instances the
+   * summary does not name (once for an ended run). Shared, never changed here.
+   */
+  async function instanceIndex(actor: Actor, run: string): Promise<InstanceInfo[]> {
+    await onRun(actor, "run.read", run);
+    const handle = engine.handle(run);
+    if (handle) return handle.snapshot();
+    return indexOf(run);
+  }
+  /** The instance index of a run no engine advances (no access check: the caller's). */
+  function indexOf(run: string): Promise<InstanceInfo[]> {
+    return ended.memo(run, JSON.stringify(["instance-index"]), async () => {
+      const ids = await instancesOf(run);
+      const summary = await history.endedSummary(run);
+      const known: InstanceInfo[] = [];
+      const missing: string[] = [];
+      for (const instance of ids) {
+        const e = summary.get(instance);
+        if (e?.process !== undefined && e.hash !== undefined) {
+          known.push({
+            instance,
+            process: e.process,
+            hash: e.hash,
+            status: e.status,
+            ...(e.parent ? { parent: e.parent } : {}),
+            machine: { path: [] },
+          });
+        } else missing.push(instance);
+      }
+      if (!missing.length) return known;
+      // Not summed up (a run committed before the summaries, or still running): their snapshots.
+      const rest = await history.restoreInstances(run, missing);
+      return [
+        ...known,
+        ...rest.map(({ instance, process, hash, status, parent, machine }) => ({
+          instance,
+          process,
+          hash,
+          status,
+          ...(parent ? { parent } : {}),
+          machine: { path: [...machine.path] },
+        })),
+      ];
+    });
+  }
+
   /** The actor's session, once `run.debug` on its run is checked again. */
   async function sessionOf(actor: Actor, id: string) {
     const session = sessions.get(actor, id);
@@ -970,7 +1046,20 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       return structuredClone(await instancesNow(actor, run));
     },
     async runTree(actor, run, options) {
-      return runTree(await instancesNow(actor, run), options);
+      return runTree(await instanceIndex(actor, run), options);
+    },
+    async instanceIndex(actor, run, options = {}) {
+      if (options.at === undefined) return structuredClone(await instanceIndex(actor, run));
+      await onRun(actor, "run.read", run);
+      const at = await restored(run, options.at);
+      return at.instances.map(({ instance, process, hash, status, parent, machine }) => ({
+        instance,
+        process,
+        hash,
+        status,
+        ...(parent ? { parent: structuredClone(parent) } : {}),
+        machine: { path: [...machine.path] },
+      }));
     },
     async control(actor, run) {
       return stateOf(await controlOf(await onLive(actor, "run.debug", run)));

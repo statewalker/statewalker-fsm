@@ -139,7 +139,9 @@ export async function until(ready: () => boolean | Promise<boolean>, what: strin
   throw new Error(`timed out waiting for ${what}`);
 }
 
-export async function setup(options: { maxTracks?: number; count?: number } = {}) {
+export async function setup(
+  options: { maxTracks?: number; count?: number; sessionInstances?: number } = {},
+) {
   const built = await buildLibrary(library(options.count), { bundler: nodeBundler() });
   if (!built.valid) throw new Error(JSON.stringify(built.issues));
   const runStore = filesRunStore(new MemFilesApi());
@@ -152,7 +154,12 @@ export async function setup(options: { maxTracks?: number; count?: number } = {}
     policy: singleUserPolicy(me),
     extensions: [history.extension],
   });
-  const api: EngineApi = createEngineApi({ engine, history, library: processes });
+  const api: EngineApi = createEngineApi({
+    engine,
+    history,
+    library: processes,
+    ...(options.sessionInstances ? { sessionInstances: options.sessionInstances } : {}),
+  });
   await api.publish(me, built.bundles);
   const views = createDebuggerViews(api, {
     ...(options.maxTracks ? { maxTracks: options.maxTracks } : {}),

@@ -1,10 +1,11 @@
 // History: the run history, log streams, restore, replay, alternatives and migration.
 // See modules.json for what it may import.
 
-export { createStamper, isStamp, stampTime } from "../core/index.ts";
+export { createStamper, isStamp, stampTime, utf8Decode, utf8Text } from "../core/index.ts";
 export { type AlternativeOptions, alternativeBranch } from "./alternatives.ts";
 export { ArchivedRunError, ArchiveRefusedError, type ArchiveStore } from "./archive.ts";
 export { writeCheckpoint } from "./checkpoint.ts";
+export type { EndedInstance } from "./ended-instances.ts";
 export type * from "./entries.ts";
 export {
   createHistory,

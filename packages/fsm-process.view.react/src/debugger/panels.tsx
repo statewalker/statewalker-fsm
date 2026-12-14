@@ -108,12 +108,18 @@ const valueText = (v: { value?: unknown; error?: string }) =>
 
 /** The watches (CEL subset), each evaluated in each instance in focus at the cursor. */
 export function WatchesPanel(p: ComponentProps) {
-  const { context, watches } = usePanelModel(p, "watches");
+  const { context, watches, page } = usePanelModel(p, "watches");
   const list = listOf<WatchView>(watches);
+  const paged = page && page.shown < page.total ? page : undefined;
   const expressions = list.map((w) => w.expression);
   const set = (next: string[]) => void act(p, A.watches.set, { watches: next });
   return (
     <PanelShell panel="watches" context={context}>
+      {paged ? (
+        <p className="fsm-note">
+          Evaluated over the first {paged.shown} of {paged.total} instances in focus.
+        </p>
+      ) : null}
       <ul className="fsm-watches">
         {list.map((w) => (
           <li key={w.expression}>
