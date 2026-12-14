@@ -1,0 +1,22 @@
+{ "scenario": "s1-purchase-request", "iteration": 2,
+  "scores": { "C1": 3, "C2": 3, "C3": 3, "C4": 2, "C5": 3, "C6": 3, "C7": 3, "C8": 3 }, "total": 23, "C9": "n/a",
+  "findings": [
+    { "target": "skill", "severity": "high",
+      "text": "No ask maps status 'declined' to an event, so a declined form leaves the run waiting forever (verified: decline 'details' -> inspect shows 'status: running', 'root: Purchase/Request'). The session saw the gap (LOG.md:127 FRICTION) and chose not to route it, because v2 said only 'cancel -> the declined form is an event' (patterns.md) and nothing required an end or a path. v3 (patterns.md:10, SKILL.md step 1) now says to route a decline to a 'cancelled' end and record it.",
+      "fix": "Keep v3's rule. In reference/testing.md 'Paths to write', also require one decline path per cancel end (an answer with \"decline\" ends at once, it does not wait 300 s, which is what the session assumed). Add a check.sh/route.mjs step, or a validator warning, that flags any leaf with 'asks' whose trigger never returns an event for status 'declined'." },
+    { "target": "engine", "severity": "medium",
+      "text": "The source says the requester 'answers the question by editing the request', but ctx.form overrides take only message/display, so the requester must re-type every field. The session put the old values into the message as a workaround (handlers/main/purchase.ts:13-15; LOG.md:126 FRICTION).",
+      "fix": "Let ctx.form take initial values (e.g. overrides.values, or schema defaults filled from a variable), and document it in reference/code.md beside the sendBack example with the pattern 'pre-fill from the previous visit's output'." },
+    { "target": "engine", "severity": "medium",
+      "text": "Rule 1 ('required': false for outputs of revisited states) is only enforced at run time; validate passes either way (LOG.md:128 FRICTION). In this session it was right first time, but only because the author was careful.",
+      "fix": "Add a validator warning: a leaf reachable again (a cycle in the chart that includes it or its ancestor) that declares an output without 'required': false." },
+    { "target": "skill", "severity": "low",
+      "text": "v2 told the session to end several approved paths 'in one small leaf that sends the parent's exit' but gave no trigger for it (LOG.md:125 FRICTION). The session guessed observe({ watch: ['state:visit'] }, ...), which works. v3 code.md:54 now shows exactly that, and SKILL.md step 3 now fixes the Goals format (LOG.md:124 FRICTION). Both fixed.",
+      "fix": "None beyond v3; check in the next iteration that no FRICTION about either recurs." },
+    { "target": "scenario", "severity": "low",
+      "text": "Criterion C6 says 'loops are bounded', but this source's send-back loop has no limit and every round needs a person, while patterns.md says to bound a loop only when the source does. The evaluator must guess whether an unbounded human loop costs a point (not scored down here).",
+      "fix": "criteria.md C6: 'loops without a person in them are bounded; loops through a person's ask are bounded only when the source says so'." },
+    { "target": "engine", "severity": "low",
+      "text": "Eval infrastructure: the skill's scripts/check.sh was rewritten (v3, 22:47:09) while an evaluator run was executing it. Bash reads scripts incrementally, so the run died with 'syntax error near unexpected token elif' after printing its PASS lines.",
+      "fix": "Do not edit the skill while evaluations run. Alternatively, have evaluators run a frozen copy (cp the scripts dir; check.sh finds the CLI relative to itself, so symlink packages/ next to it)." }
+  ] }
