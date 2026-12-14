@@ -1,4 +1,4 @@
-// The explorer's surfaces: the engine API projected as @statewalker/shared-views view objects for
+// The explorer's surfaces: the engine API projected as view objects (src/view-objects) for
 // one actor per connection (ADR engine-api-and-ui-projection: the A2UI profile is the one wire to
 // UI subscribers). Every connection has its own hub; what it shows is what the engine API gives
 // its actor, so the access policy decides it. Answering requests stays with each run's state views.
@@ -16,6 +16,18 @@
 // The engine refreshes the projections whenever the engine moves, so `choose`, `open` and
 // `cancel` (which names its run) carry no `base` (a base would be refused `stale` by any refresh after it); only the
 // Start form's submit, on drafts the person filled, carries the version it was filled on.
+
+import type {
+  Actor,
+  Engine,
+  EngineEvents,
+  InstanceSnapshot,
+  JsonSchema,
+  RequestProperty,
+} from "../core/index.ts";
+import type { ActorApi, EngineApi, ProcessDefinition } from "../debug/index.ts";
+import type { ProcessState } from "../definitions/index.ts";
+import { SURFACE_ROOT, surfaceIdOf } from "../hitl/index.ts";
 import {
   type A2uiComponent,
   type ActionHandler,
@@ -29,18 +41,7 @@ import {
   ViewHub,
   ViewObject,
   type ViewType,
-} from "@statewalker/shared-views";
-import type {
-  Actor,
-  Engine,
-  EngineEvents,
-  InstanceSnapshot,
-  JsonSchema,
-  RequestProperty,
-} from "../core/index.ts";
-import type { ActorApi, EngineApi, ProcessDefinition } from "../debug/index.ts";
-import type { ProcessState } from "../definitions/index.ts";
-import { SURFACE_ROOT, surfaceIdOf } from "../hitl/index.ts";
+} from "../view-objects/index.ts";
 import { requestSurfaces } from "../views/index.ts";
 import {
   EXPLORER_ACTIONS as A,

@@ -1,6 +1,11 @@
 {
   "$comment": "The module manifest: the engine's modules, which modules each may import (only through their index.ts) and its outside npm dependencies. test/module-graph.test.ts fails on any import this file does not list. Only modules with \"node\": true may import node:*. \"formats\" lists each stored format and protocol shape with its owner modules: test/formats.test.ts fails when a file outside the owners holds one of its literals, or when a file \"jsonParse\" does not list calls JSON.parse.",
   "modules": {
+    "view-objects": {
+      "path": "src/view-objects",
+      "imports": [],
+      "dependencies": []
+    },
     "definitions": {
       "path": "src/definitions",
       "imports": [],
@@ -18,28 +23,28 @@
     },
     "hitl": {
       "path": "src/hitl",
-      "imports": ["core"],
-      "dependencies": ["@statewalker/shared-views"]
+      "imports": ["core", "view-objects"],
+      "dependencies": []
     },
     "agents": {
       "path": "src/agents",
-      "imports": ["core", "hitl"],
-      "dependencies": ["@statewalker/shared-views"]
+      "imports": ["core", "hitl", "view-objects"],
+      "dependencies": []
     },
     "debug": {
       "path": "src/debug",
-      "imports": ["core", "history", "hitl"],
-      "dependencies": ["@statewalker/shared-views"]
+      "imports": ["core", "history", "hitl", "view-objects"],
+      "dependencies": []
     },
     "views": {
       "path": "src/views",
-      "imports": ["hitl"],
-      "dependencies": ["@statewalker/shared-views"]
+      "imports": ["hitl", "view-objects"],
+      "dependencies": []
     },
     "explorer": {
       "path": "src/explorer",
-      "imports": ["core", "debug", "definitions", "hitl", "views"],
-      "dependencies": ["@statewalker/shared-views"]
+      "imports": ["core", "debug", "definitions", "hitl", "views", "view-objects"],
+      "dependencies": []
     },
     "adapters/vcs": {
       "path": "src/adapters/vcs",
@@ -94,14 +99,10 @@
         "views",
         "adapters/vcs",
         "adapters/browser",
-        "adapters/wire"
+        "adapters/wire",
+        "view-objects"
       ],
-      "dependencies": [
-        "esbuild",
-        "@statewalker/webrun-files-node",
-        "@statewalker/shared-views",
-        "@statewalker/webrun-rpc"
-      ],
+      "dependencies": ["esbuild", "@statewalker/webrun-files-node", "@statewalker/webrun-rpc"],
       "node": true
     },
     "durable-object": {
@@ -114,9 +115,10 @@
         "hitl",
         "views",
         "adapters/vcs",
-        "adapters/wire"
+        "adapters/wire",
+        "view-objects"
       ],
-      "dependencies": ["@statewalker/shared-views", "@statewalker/webrun-rpc"]
+      "dependencies": ["@statewalker/webrun-rpc"]
     },
     "conformance": {
       "path": "src/conformance",
@@ -131,9 +133,10 @@
         "adapters/vcs",
         "adapters/browser",
         "adapters/wire",
-        "explorer"
+        "explorer",
+        "view-objects"
       ],
-      "dependencies": ["@statewalker/shared-views"]
+      "dependencies": []
     }
   },
   "formats": [
@@ -390,10 +393,19 @@
       "format": "Run repository branch",
       "owners": ["src/adapters/vcs/default-branch.ts"],
       "literals": ["^main$", "refs/heads/main"]
+    },
+    {
+      "format": "Statewalker A2UI profile (the view objects' frames, and a frame as the text a port carries)",
+      "owners": ["src/view-objects/a2ui/profile.ts", "src/view-objects/wire/port.ts"],
+      "literals": [],
+      "code": [
+        "\\bJSON\\s*\\.\\s*stringify\\(\\s*\\{\\s*(hello|version|createSurface|updateComponents|updateDataModel|deleteSurface)\\b"
+      ]
     }
   ],
   "formatExempt": {
-    "src/conformance/": "the conformance scenarios check the stored bytes on their own, not through the owners they test"
+    "src/conformance/": "the conformance scenarios check the stored bytes on their own, not through the owners they test",
+    "src/view-objects/": "the view objects implement the A2UI profile itself (copied in by statewalker/statewalker-fsm#200, see the README's \"View objects\"): its frames are typed in a2ui/profile.ts and encoded in wire/port.ts; its data paths (`/data/...`, `root`, `~1`) are A2UI's, not the engine's formats"
   },
   "jsonParse": {
     "src/history/run-files.ts": "run.json, snapshot.json and run index entries",
@@ -409,12 +421,12 @@
     "src/adapters/wire/channels.ts": "wire messages",
     "src/adapters/wire/file-transfers.ts": "file transfer frame headers",
     "src/durable-object/job-runner.ts": "job tasks and deliveries between a run object and its runner",
-    "src/hitl/a2ui-frames.ts": "the A2UI frames a port carries as text",
     "src/node/cli-agent/mcp.ts": "MCP messages of the tools server",
     "src/node/cli-agent/presets.ts": "the output lines of a CLI agent",
     "src/core/library-layout.ts": "the process library index and a bundle's manifest",
     "src/debug/debug-store.ts": "a run's stored Run control and Debug sessions",
     "src/core/exit-records.ts": "a cleanup's params, copied as JSON",
-    "src/history/snapshot-blobs.ts": "the blobs of snapshots' large inline data (instances/<instance>/blobs/<sha256>.json)"
+    "src/history/snapshot-blobs.ts": "the blobs of snapshots' large inline data (instances/<instance>/blobs/<sha256>.json)",
+    "src/view-objects/wire/port.ts": "the A2UI frames a port carries as text (sendFrame encodes them)"
   }
 }

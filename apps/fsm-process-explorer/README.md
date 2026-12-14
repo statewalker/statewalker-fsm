@@ -26,7 +26,7 @@ pnpm build          # minified build into dist/
 pnpm test:e2e       # builds into a temporary folder and drives it in Chromium (Playwright)
 ```
 
-`build.mjs` bundles with esbuild, reading every workspace and statewalker-shared package from its
+`build.mjs` bundles with esbuild, reading every workspace package from its
 sources (the `source` export condition); fsm-viewer's workspace dependencies come from their
 `dist` (`pnpm --filter "@statewalker/fsm-viewer..." run build`). Locally the end-to-end tests need
 Playwright's Chromium (`pnpm exec playwright install chromium`). CI runs them in

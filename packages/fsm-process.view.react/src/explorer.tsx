@@ -1,15 +1,16 @@
 // The explorer: the library with its Start form, the runs, and one run, each a surface of the
-// engine's explorer connection rendered by the panels registered with shared-views-react.
+// engine's explorer connection rendered by the panels registered with the view renderer (src/view-renderer).
+
 import { EXPLORER_SURFACES } from "@statewalker/fsm-process.core";
-import type { ClientStub } from "@statewalker/shared-views";
+import type { ClientStub } from "@statewalker/fsm-process.core/views";
+import { type ExplorerHost, ExplorerHostContext } from "./host.ts";
+import { explorerComponents } from "./panels.tsx";
 import {
   type ComponentRegistry,
   createRegistry,
   useSurfaceMirror,
   ViewsSurface,
-} from "@statewalker/shared-views-react";
-import { type ExplorerHost, ExplorerHostContext } from "./host.ts";
-import { explorerComponents } from "./panels.tsx";
+} from "./view-renderer/index.ts";
 
 /** A registry with the basic components and the explorer's panels (over `base`). */
 export function explorerRegistry(base: ComponentRegistry = createRegistry()): ComponentRegistry {

@@ -18,7 +18,7 @@ import {
   webrunVcs,
 } from "@statewalker/fsm-process.core";
 import { nodeBundler } from "@statewalker/fsm-process.core/node";
-import { ClientStub } from "@statewalker/shared-views";
+import { ClientStub } from "@statewalker/fsm-process.core/views";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { type ExplorerHost, transferFiles } from "../src/index.ts";
 

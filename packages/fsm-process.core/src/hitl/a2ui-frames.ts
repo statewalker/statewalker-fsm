@@ -1,17 +1,12 @@
-// The A2UI frames the engine reads or writes itself, outside shared-views' server and client: a
+// The A2UI frames the engine reads or writes itself, outside the view objects' server and client: a
 // client's `hello` (its id and the surfaces it holds), and the surface a server frame creates or
-// deletes. A port carries them as JSON text or as objects. Built and read here, and nowhere else.
+// deletes. A port carries them as JSON text or as objects. Built and read here, and nowhere else;
+// a frame's text is the view objects' (`frameText`, `parseFrameText`).
+import { frameText, parseFrameText } from "../view-objects/index.ts";
 
 /** A frame a port carried, as an object; undefined for text that is not JSON of one. */
 export function decodeFrame(data: unknown): Record<string, unknown> | undefined {
-  let value = data;
-  if (typeof data === "string") {
-    try {
-      value = JSON.parse(data);
-    } catch {
-      return undefined;
-    }
-  }
+  const value = typeof data === "string" ? parseFrameText(data) : data;
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
@@ -36,7 +31,7 @@ export function helloOf(frame: Record<string, unknown> | undefined): Hello | und
 
 /** A client's hello as the text a port carries. */
 export const encodeHello = (clientId: string, knownSurfaces: string[]): string =>
-  JSON.stringify({ hello: { clientId, knownSurfaces } });
+  frameText({ hello: { clientId, knownSurfaces } });
 
 /** The surface a server frame creates or deletes (neither for any other frame). */
 export function surfaceChangeOf(frame: Record<string, unknown> | undefined): {
@@ -59,5 +54,5 @@ export function withHelloClient(data: unknown, clientId: string): unknown {
   const frame = decodeFrame(data);
   if (!frame || !isObject(frame.hello)) return data;
   const renamed = { ...frame, hello: { ...frame.hello, clientId } };
-  return typeof data === "string" ? JSON.stringify(renamed) : renamed;
+  return typeof data === "string" ? frameText(renamed) : renamed;
 }

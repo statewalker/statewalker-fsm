@@ -4,7 +4,7 @@
 // drive Run control at it; finished runs are read-only; a definition opens without a run and
 // starts paused.
 import type { DebuggerTarget, DebuggerPanel as Panel } from "@statewalker/fsm-process.core";
-import type { ClientStub } from "@statewalker/shared-views";
+import type { ClientStub } from "@statewalker/fsm-process.core/views";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { DebuggerHostContext, DebuggerPanel, PANEL_TITLES } from "../src/index.ts";

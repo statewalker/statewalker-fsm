@@ -1,4 +1,4 @@
-// Debug surfaces: the debug objects as A2UI surfaces over @statewalker/shared-views' profile, for
+// Debug surfaces: the debug objects as A2UI surfaces over the view objects' A2UI profile, for
 // debuggers that speak only A2UI. One connection is one debugger: it gets its own hub, holding its
 // Debug session (`session`) and the run's Run control (`control`), so nothing of its session is
 // ever shown to another connection. Connecting needs `run.debug`; Run control's acts need
@@ -12,6 +12,10 @@
 //                        action restart {value: {runId?, agents?}}: Restart from here at the cursor
 // The `control` object:  /control  Run control's state (null once the run is not live)
 //                        actions pause, continue, step {value: StepRequest}
+
+import type { Actor } from "../core/index.ts";
+import { isStamp } from "../history/index.ts";
+import { ENGINE_WRITER, SURFACE_ROOT } from "../hitl/index.ts";
 import {
   type A2uiComponent,
   type ActionRefusal,
@@ -26,16 +30,13 @@ import {
   ViewHub,
   ViewObject,
   type ViewType,
-} from "@statewalker/shared-views";
-import type { Actor } from "../core/index.ts";
-import { isStamp } from "../history/index.ts";
-import { ENGINE_WRITER, SURFACE_ROOT } from "../hitl/index.ts";
+} from "../view-objects/index.ts";
 import type { EngineApi, RestartRequest } from "./engine-api.ts";
 import type { StepRequest } from "./run-control.ts";
 import type { SessionChanges } from "./sessions.ts";
 
 export type DebugViewsOptions = {
-  /** The catalog the surfaces name (shared-views' default when absent). */
+  /** The catalog the surfaces name (the view objects' default when absent). */
   catalogId?: string;
 };
 

@@ -6,7 +6,7 @@ import {
   type RunTreeGroup,
   type RunTreeNode,
 } from "@statewalker/fsm-process.core";
-import type { ComponentProps } from "@statewalker/shared-views-react";
+import type { ComponentProps } from "../view-renderer/index.ts";
 import { act, PanelShell, usePanelModel } from "./common.tsx";
 
 const A = DEBUGGER_ACTIONS.tree;

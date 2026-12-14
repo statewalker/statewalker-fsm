@@ -8,7 +8,6 @@ import { WebSocket } from "ws";
 import { nodeBundler, type Transport, webSocketTransport } from "../../src/node/index.ts";
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
-const sharedViews = here("../../node_modules/@statewalker/shared-views/src/index.ts");
 
 /** The test worker as one ES module. */
 export async function bundleWorker(entry = here("./worker.ts")): Promise<string> {
@@ -21,7 +20,6 @@ export async function bundleWorker(entry = here("./worker.ts")): Promise<string>
     target: "es2022",
     conditions: ["source", "worker", "browser"],
     mainFields: ["module", "main"],
-    alias: { "@statewalker/shared-views": sharedViews },
     external: ["cloudflare:*"],
     logLevel: "silent",
   });

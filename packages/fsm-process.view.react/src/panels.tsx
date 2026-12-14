@@ -13,11 +13,11 @@ import {
   type ProcessState,
   type ProjectedSurface,
 } from "@statewalker/fsm-process.core";
-import { ClientStub } from "@statewalker/shared-views";
-import { bindable, type ComponentProps, ViewsSurfaces } from "@statewalker/shared-views-react";
+import { ClientStub } from "@statewalker/fsm-process.core/views";
 import { useContext, useEffect, useState } from "react";
 import { ExplorerHostContext } from "./host.ts";
 import { StateChart } from "./state-chart.tsx";
+import { bindable, type ComponentProps, ViewsSurfaces } from "./view-renderer/index.ts";
 
 type Models = ExplorerModels;
 /** A projected surface's model as its component's props carry it (each field possibly absent). */

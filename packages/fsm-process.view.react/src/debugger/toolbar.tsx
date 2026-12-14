@@ -1,8 +1,8 @@
 // The toolbar: Run control at the live edge (continue, pause, the steps), the cursor behind it
 // (the same commands move it, and Back), Restart from here; Start for a definition.
 import { DEBUGGER_ACTIONS } from "@statewalker/fsm-process.core";
-import type { ComponentProps } from "@statewalker/shared-views-react";
 import { useContext, useEffect } from "react";
+import type { ComponentProps } from "../view-renderer/index.ts";
 import {
   act,
   DebuggerHostContext,
