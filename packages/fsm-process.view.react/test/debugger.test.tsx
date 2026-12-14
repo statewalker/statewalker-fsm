@@ -201,13 +201,18 @@ describe("the debugger's panels", () => {
     ]);
     // a breakpoint on entering B
     const bps = await findPanel("breakpoints");
-    fireEvent.change(within(bps).getByLabelText("Kind"), { target: { value: "state" } });
+    // A panel's region shows with its surface; its form comes with its data model, a frame later.
+    fireEvent.change(await within(bps).findByLabelText("Kind", {}, opts), {
+      target: { value: "state" },
+    });
     fireEvent.change(within(bps).getByLabelText("Target"), { target: { value: "B" } });
     fireEvent.click(within(bps).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(within(bps).getByText(/state B/)).toBeTruthy(), opts);
     // a watch
     const watches = panel("watches");
-    fireEvent.change(within(watches).getByLabelText("Expression"), { target: { value: "state" } });
+    fireEvent.change(await within(watches).findByLabelText("Expression", {}, opts), {
+      target: { value: "state" },
+    });
     fireEvent.click(within(watches).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(watches.textContent).toMatch(/Prep/), opts);
     // the held proposal, released
@@ -217,7 +222,7 @@ describe("the debugger's panels", () => {
     await waitFor(() => expect(watches.textContent).toMatch(/"A"|\bA\b/), opts);
     // the console
     const consolePanel = panel("console");
-    fireEvent.change(within(consolePanel).getByLabelText("Expression"), {
+    fireEvent.change(await within(consolePanel).findByLabelText("Expression", {}, opts), {
       target: { value: "size(path)" },
     });
     fireEvent.click(within(consolePanel).getByRole("button", { name: "Run" }));
