@@ -40,7 +40,8 @@ spawning state, and a grouped timeline).
 pnpm dev            # builds into dist/ and serves it on http://localhost:5174
 pnpm build          # minified build into dist/
 pnpm test:e2e       # builds into a temporary folder and drives it in Chromium (Playwright)
-pnpm test:e2e:scale # also the 120-item run tree on every runtime (the browser runs it always)
+pnpm test:e2e:full  # also the tests over a CI test's time budget: the 120-item run tree on
+                    # every runtime, a restart of the browser's engine
 ```
 
 As for the explorer, fsm-viewer's workspace dependencies come from their `dist`

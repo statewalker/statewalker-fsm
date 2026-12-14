@@ -129,6 +129,25 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
     await expect(toolbar()).toContainText("finished: read-only");
   });
 
+  // In the browser the reload starts the page's Worker cold (OPFS, the library), longer than a
+  // CI test's time budget: there it runs only when asked (`FSM_E2E_FULL=1`).
+  const restarting = name !== "browser" || process.env.FSM_E2E_FULL ? it : it.skip;
+
+  restarting(
+    "reopens a run left waiting after its engine restarted, and the run goes on",
+    async () => {
+      await start("Hello", false);
+      const requests = page.getByRole("region", { name: "Requests" });
+      await expect(requests).toContainText("Say hello?");
+      // The browser's engine restarts with the page; a host's engine restarts on its own.
+      await runtime.restart();
+      await page.reload();
+      await expect(toolbar()).toContainText("live");
+      await requests.getByRole("button", { name: "Submit" }).click();
+      await expect(toolbar()).toContainText("finished: read-only");
+    },
+  );
+
   it("opens finished runs read-only, after a reload too", async () => {
     await start("Steps", false);
     await expect(toolbar()).toContainText("finished: read-only");
@@ -153,8 +172,8 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
   });
 
   // Big numbers (120 items) run in the browser, and on every runtime only when asked
-  // (`FSM_E2E_SCALE=1`): CI keeps each test within its time budget.
-  const atScale = name === "browser" || process.env.FSM_E2E_SCALE ? it : it.skip;
+  // (`FSM_E2E_FULL=1`, `pnpm test:e2e:full`): CI keeps each test within its time budget.
+  const atScale = name === "browser" || process.env.FSM_E2E_FULL ? it : it.skip;
 
   atScale("shows a run at scale as a grouped run tree that expands a page at a time", async () => {
     await start("Batch", false);
