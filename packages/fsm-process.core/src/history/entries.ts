@@ -64,17 +64,22 @@ export type StepEntry = Base & {
 
 /**
  * A file of the instance's own data, or of the run's shared data (`shared`), written (its text) or
- * removed (`null`). A shared file's version is the stamp of the entry that wrote it.
+ * removed (`null`). A shared file's version is the stamp of the entry that wrote it. From run
+ * layout 3, a large file's text is referred to: `ref` (its SHA-256) and `size` in place of
+ * `content`, the bytes in the run's object (write-refs.ts reads and writes both forms).
  */
 export type WriteEntry = Base & {
   type: "write";
   /** Relative to the instance's data folder, or to the run's shared folder. */
   path: string;
   shared?: true;
-  content: string | null;
   /** The instance's variables changed since its previous entry. */
   variables?: VariableChanges;
-};
+} & (
+    | { content: string | null }
+    // `content` absent (typed, so a reader testing `content === null` for a removal still reads).
+    | { ref: string; size: number; content?: undefined }
+  );
 
 /** Variables set (their new values) and removed since an instance's previous entry. */
 export type VariableChanges = { set?: Record<string, unknown>; unset?: string[] };

@@ -6,19 +6,20 @@ import type { Actor, AgentBinding, InstanceSnapshot } from "../core/index.ts";
  * The run repository layout this version writes. Layout 2 (statewalker-fsm#243) stores ids
  * relative to the instance folder: log lines without `instance`, snapshots without `instance` and
  * their parent's, `instance.id` as the parent's folder and a child number, job records version 2.
- * Its readers read layout 1's files too (they hold the ids whole), so a layout 1 run is read and
- * resumed as it is: its folder then mixes both, file by file and line by line.
+ * Layout 3 (statewalker-fsm#227): a large file's `write` entry refers to its content, stored once
+ * as the run's object (write-refs.ts). Its readers read the earlier layouts' files too, line by
+ * line, so an earlier run is read and resumed as it is: its folder then mixes them.
  */
-export const LAYOUT_VERSION = 2;
+export const LAYOUT_VERSION = 3;
 
 /** The layouts this version reads. */
-export const READ_LAYOUTS: readonly number[] = [1, 2];
+export const READ_LAYOUTS: readonly number[] = [1, 2, 3];
 
 /** A run repository whose layout this version does not know. */
 export class UnknownLayoutError extends Error {
   constructor(run: string, layout: unknown) {
     super(
-      `run ${run} has layout ${JSON.stringify(layout)}; this engine reads layout ${LAYOUT_VERSION}`,
+      `run ${run} has layout ${JSON.stringify(layout)}; this engine reads layouts ${READ_LAYOUTS.join(", ")}`,
     );
     this.name = "UnknownLayoutError";
   }

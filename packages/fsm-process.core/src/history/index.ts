@@ -21,3 +21,10 @@ export type * from "./repository.ts";
 export { listIndexedRuns, readIndexEntry, readRunRecord } from "./run-files.ts";
 export type { VisitCheckpoint } from "./visit-checkpoints.ts";
 export { byStart, type TimelineVisit, VisitFold } from "./visits.ts";
+export {
+  type ContentRef,
+  REF_LAYOUT,
+  REF_THRESHOLD,
+  refersByContent,
+  writeRefOf,
+} from "./write-refs.ts";

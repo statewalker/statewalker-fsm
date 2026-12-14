@@ -52,6 +52,7 @@ import {
   type StateDataRecord,
   sharedPath,
   snapshotPath,
+  utf8Extents,
 } from "../core/index.ts";
 import { type AlternativeOptions, restartFrom } from "./alternatives.ts";
 import {
@@ -121,6 +122,17 @@ import {
   writeVisitCheckpoints,
 } from "./visit-checkpoints.ts";
 import { VisitFold } from "./visits.ts";
+import {
+  type ContentRef,
+  contentFields,
+  isRemoval,
+  type LoggedContent,
+  loggedBytes,
+  loggedContent,
+  loggedText,
+  refersToText,
+  refOf,
+} from "./write-refs.ts";
 
 export type HistoryOptions = LogOptions & {
   /** How the run index is kept in memory (run-index-cache.ts). */
@@ -172,6 +184,12 @@ export type RunState = {
 
 /** A file opened for reading: its reference and its bytes (the range asked for). */
 export type OpenedFile = { reference: FileReference; content: AsyncIterable<Uint8Array> };
+
+/** The bytes of a content reference's object, from a run repository. */
+const objectContent =
+  (repo: RunRepositoryReader) =>
+  async (ref: ContentRef): Promise<AsyncIterable<Uint8Array> | undefined> =>
+    (await repo.openObject(ref))?.content;
 
 export type History = {
   /** Plug into an engine: entries are written and runs committed as it runs. */
@@ -288,6 +306,11 @@ export type History = {
     uri: string,
     options: { actor: Actor; range?: ByteRange },
   ): Promise<OpenedFile>;
+  /**
+   * The text a `write` entry of `run` wrote, `null` for a removal: its own `content`, or, for a
+   * large file's write (run layout 3), its object's, read whole.
+   */
+  writeContent(run: string, entry: WriteEntry): Promise<string | null>;
 };
 
 const encoder = new TextEncoder();
@@ -720,14 +743,23 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     });
     on("data.written", async (event) => {
       const { run, instance, path, content, shared } = event;
+      const state = recording(run);
+      // A large file's content is stored once, as the run's object, and logged by reference
+      // (write-refs.ts); the commit finds the object there.
+      let logged: LoggedContent = content;
+      if (options.vcs && state.record && refersToText(state.record.layout, content)) {
+        state.repo ??= await openRepo(run);
+        // From the event's text, not the file: another write may have replaced it already.
+        const text = content as string;
+        logged = await state.repo.storeObject(() => utf8Extents(text));
+      }
       const stamp = await record(run, {
         type: "write",
         instance,
         path,
-        content,
+        ...contentFields(logged),
         ...(shared ? { shared: true as const } : {}),
       });
-      const state = recording(run);
       if (shared) {
         event.version = stamp;
         if (state.record) state.record.shared = { ...state.record.shared, [path]: stamp };
@@ -1025,7 +1057,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     const sharedFrom = maxStamp(record.stamp, await commitStampOf(repo, head));
     const instances: SnapshotRecord[] = [];
     const writes: WriteEntry[] = [];
-    const overlay = new Map<string, string | null>();
+    const overlay = new Map<string, LoggedContent>();
     let last = record.stamp;
     // Each instance's snapshot and log, a few instances at once (#247); each one's entries in
     // order. What they gather is ordered after: instances by id, shared writes by stamp.
@@ -1070,11 +1102,11 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       if (lastType === "end" && lastStamp !== undefined) endsOf(run).set(instance, lastStamp);
     });
     const shared = { ...record.shared };
-    const sharedOverlay = new Map<string, string | null>();
+    const sharedOverlay = new Map<string, LoggedContent>();
     writes.sort((a, b) => (a.stamp < b.stamp ? -1 : 1));
     for (const entry of writes) {
-      sharedOverlay.set(entry.path, entry.content);
-      if (entry.content === null) delete shared[entry.path];
+      sharedOverlay.set(entry.path, loggedContent(entry));
+      if (isRemoval(entry)) delete shared[entry.path];
       else shared[entry.path] = entry.stamp;
     }
     instances.sort((a, b) => compareInstances(a.instance, b.instance));
@@ -1084,18 +1116,20 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     record.status = root?.status ?? "running";
     if (record.status === "running") delete record.endedAt;
     /** Writes logged after the checkpoint come first; the run folder has the rest. */
-    const bytesOf = async (path: string) => {
+    const loggedOf = (path: string): LoggedContent | undefined => {
       const parsed = parseRunPath(path);
       const key = parsed?.kind === "data" ? path : undefined;
       const sharedKey = parsed?.kind === "shared" ? parsed.path : undefined;
-      const logged =
-        key !== undefined && overlay.has(key)
-          ? overlay.get(key)
-          : sharedKey !== undefined && sharedOverlay.has(sharedKey)
-            ? sharedOverlay.get(sharedKey)
-            : undefined;
-      if (logged === null) return undefined;
-      return logged !== undefined ? encoder.encode(logged) : folderBytes(run, path);
+      return key !== undefined && overlay.has(key)
+        ? overlay.get(key)
+        : sharedKey !== undefined && sharedOverlay.has(sharedKey)
+          ? sharedOverlay.get(sharedKey)
+          : undefined;
+    };
+    const bytesOf = async (path: string) => {
+      const logged = loggedOf(path);
+      if (logged === undefined) return folderBytes(run, path);
+      return loggedBytes(logged, objectContent(repo));
     };
     const textOf = async (path: string) => {
       const bytes = await bytesOf(path);
@@ -1111,6 +1145,10 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       readShared: (path) => textOf(sharedPath(path)),
       readFile: bytesOf,
       async openFile(path, range) {
+        const logged = loggedOf(path);
+        const ref = logged ? refOf(logged) : undefined;
+        // A large write's object, by range, never read whole.
+        if (ref) return repo.openObject(ref, range);
         const bytes = await bytesOf(path);
         return bytes ? blobOf(bytes, range) : undefined;
       },
@@ -1186,9 +1224,9 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     const { committed, all } = await instancesAt(run, repo, commit);
     const instances: SnapshotRecord[] = [];
     let last = record.stamp;
-    const overlay = new Map<string, string | null>();
+    const overlay = new Map<string, LoggedContent>();
     const shared = { ...record.shared };
-    const sharedOverlay = new Map<string, string | null>();
+    const sharedOverlay = new Map<string, LoggedContent>();
     const writes: WriteEntry[] = [];
     /** The end of a migration's act the stamp `at` falls inside: the restore reads it there. */
     let actEnd: string | undefined;
@@ -1267,8 +1305,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     // Shared writes of every instance, in the run's order: the last one makes each file.
     writes.sort((a, b) => (a.stamp < b.stamp ? -1 : 1));
     for (const entry of writes) {
-      sharedOverlay.set(entry.path, entry.content);
-      if (entry.content === null) delete shared[entry.path];
+      sharedOverlay.set(entry.path, loggedContent(entry));
+      if (isRemoval(entry)) delete shared[entry.path];
       else shared[entry.path] = entry.stamp;
     }
     instances.sort((a, b) => compareInstances(a.instance, b.instance));
@@ -1279,7 +1317,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     if (record.status === "running") delete record.endedAt;
     const from = commit;
     /** Writes logged after the commit (text inline) come before what is committed. */
-    const loggedAt = (path: string): string | null | undefined => {
+    const loggedAt = (path: string): LoggedContent | undefined => {
       const parsed = parseRunPath(path);
       const key = parsed?.kind === "data" ? path : undefined;
       const shared = parsed?.kind === "shared" ? parsed.path : undefined;
@@ -1294,26 +1332,34 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       instances,
       async read(instance, path) {
         const key = dataPath(instance, path);
-        if (overlay.has(key)) return overlay.get(key) ?? undefined;
+        if (overlay.has(key)) {
+          return (await loggedText(overlay.get(key) ?? null, objectContent(repo))) ?? undefined;
+        }
         const bytes = await repo.read(from, dataPath(instance, path));
         return bytes ? decoder.decode(bytes) : undefined;
       },
       shared,
       async readShared(path) {
-        if (sharedOverlay.has(path)) return sharedOverlay.get(path) ?? undefined;
+        if (sharedOverlay.has(path)) {
+          const logged = sharedOverlay.get(path) ?? null;
+          return (await loggedText(logged, objectContent(repo))) ?? undefined;
+        }
         const bytes = await repo.read(from, sharedPath(path));
         return bytes ? decoder.decode(bytes) : undefined;
       },
       async readFile(path) {
         const logged = loggedAt(path);
-        if (logged !== undefined) return logged === null ? undefined : encoder.encode(logged);
+        if (logged !== undefined) return loggedBytes(logged, objectContent(repo));
         return repo.read(from, path);
       },
       async openFile(path, range = {}) {
         const logged = loggedAt(path);
         if (logged === undefined) return repo.open(from, path, range);
         if (logged === null) return undefined;
-        return blobOf(encoder.encode(logged), range);
+        const ref = refOf(logged);
+        // A large write's object, by range; a text logged inline, from the entry.
+        if (ref) return repo.openObject(ref, range);
+        return blobOf(encoder.encode(logged as string), range);
       },
     };
   }
@@ -1384,7 +1430,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
   }
 
   /** Applies one logged entry to an instance's snapshot (and the files it wrote). */
-  function fold(snapshot: SnapshotRecord, entry: HistoryEntry, files: Map<string, string | null>) {
+  function fold(snapshot: SnapshotRecord, entry: HistoryEntry, files: Map<string, LoggedContent>) {
     snapshot.stamp = entry.stamp;
     if (entry.triggers) {
       const records = readRecords(entry.triggers);
@@ -1394,7 +1440,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     switch (entry.type) {
       case "write":
         // Shared files are folded across instances, in the run's order (see restore).
-        if (!entry.shared) files.set(dataPath(entry.instance, entry.path), entry.content);
+        if (!entry.shared) files.set(dataPath(entry.instance, entry.path), loggedContent(entry));
         applyVariableChanges(snapshot.variables, entry.variables);
         break;
       case "edit":
@@ -1815,6 +1861,14 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     settled,
     runs,
     openFile,
+    async writeContent(run, entry) {
+      const logged = loggedContent(entry);
+      const repo = refOf(logged) ? await readRepo(run) : undefined;
+      if (refOf(logged) && !repo) throw new Error(`run ${run} has no repository`);
+      return loggedText(logged, async (ref) =>
+        repo ? (await repo.openObject(ref))?.content : undefined,
+      );
+    },
   };
   return history;
 }

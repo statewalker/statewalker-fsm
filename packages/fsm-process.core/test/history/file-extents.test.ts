@@ -100,7 +100,10 @@ describe("a run's files in extents", () => {
     held.reset();
     const writes: Array<{ path: string; size: number }> = [];
     for await (const e of history.entries("r1", "root")) {
-      if (e.type === "write") writes.push({ path: e.path, size: e.content?.length ?? 0 });
+      // Its text, from the entry or, for a large file, from the run's object.
+      if (e.type === "write") {
+        writes.push({ path: e.path, size: (await history.writeContent("r1", e))?.length ?? 0 });
+      }
     }
     expect(writes).toEqual([
       { path: "a.txt", size: (SIZE >> 1) + 1 },

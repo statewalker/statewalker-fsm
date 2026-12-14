@@ -26,7 +26,9 @@ export function recordedCalls(history: History): RecordedCalls {
     for (let j = i - 1; j >= 0; j--) {
       const e = entries[j];
       if (e.type === "step" || e.type === "agent") break;
-      if (e.type === "write" && !e.shared) files.unshift({ path: e.path, content: e.content });
+      if (e.type === "write" && !e.shared) {
+        files.unshift({ path: e.path, content: await history.writeContent(link.run, e) });
+      }
     }
     return {
       ...(call.outputs ? { outputs: call.outputs } : {}),
