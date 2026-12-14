@@ -43,6 +43,14 @@ export type EngineServerOptions = {
   actorOf?(request: IncomingMessage): Actor | undefined;
   /** The debugger's options (`maxTracks`, `groupPage`). */
   debugger?: DebuggerViewsOptions;
+  /**
+   * Further host names (with their port, `name:port`) a page may reach the server by, as a
+   * proxy in front of it forwards them. By default only the address it listens on, `localhost`
+   * and `127.0.0.1` at its port: a request naming another host is refused (DNS rebinding), and so
+   * is a WebSocket whose `Origin` (sent by every browser) is not one of them (another site's page
+   * in the same browser).
+   */
+  hosts?: string[];
 };
 
 export type EngineServer = {
@@ -87,7 +95,28 @@ export async function serveEngine(options: EngineServerOptions): Promise<EngineS
   const files = { openFile: host.history.openFile, uploadFile: host.engine.uploadFile };
   const connections = new Set<() => Promise<void>>();
 
+  /** The names, with their port, a page may reach this server by; set once it listens. */
+  const hosts = new Set<string>();
+  /** A request to one of them, from no page or from a page of one of them. */
+  const allowed = (request: IncomingMessage, websocket: boolean) => {
+    if (!hosts.has(request.headers.host ?? "")) return false;
+    const origin = request.headers.origin;
+    if (origin === undefined) return true;
+    if (!websocket) return true;
+    try {
+      const url = new URL(origin);
+      return (url.protocol === "http:" || url.protocol === "https:") && hosts.has(url.host);
+    } catch {
+      return false;
+    }
+  };
+
   const server = createServer((request, response) => {
+    if (!allowed(request, false)) {
+      response.writeHead(421);
+      response.end();
+      return;
+    }
     const path = new URL(request.url ?? "/", "http://x").pathname;
     if (path === `/${ENGINE_FILE}`) {
       response.writeHead(200, { "content-type": TYPES[".json"], "cache-control": "no-store" });
@@ -114,7 +143,7 @@ export async function serveEngine(options: EngineServerOptions): Promise<EngineS
   server.on("upgrade", (request, socket, head) => {
     const path = new URL(request.url ?? "/", "http://x").pathname;
     const actor = options.actorOf ? options.actorOf(request) : host.actor;
-    if (path !== `/${CONNECT}` || !actor) {
+    if (path !== `/${CONNECT}` || !actor || !allowed(request, true)) {
       socket.destroy();
       return;
     }
@@ -138,8 +167,11 @@ export async function serveEngine(options: EngineServerOptions): Promise<EngineS
   const address = server.address();
   const port = typeof address === "object" && address ? address.port : options.port;
   const name = options.hostname ?? "127.0.0.1";
+  const named = (host: string) => `${host.includes(":") ? `[${host}]` : host}:${port}`;
+  for (const host of [name, "localhost", "127.0.0.1"]) hosts.add(named(host));
+  for (const host of options.hosts ?? []) hosts.add(host);
   return {
-    url: `http://${name.includes(":") ? `[${name}]` : name}:${port}/`,
+    url: `http://${named(name)}/`,
     server,
     async close() {
       await Promise.all([...connections].map((close) => close()));

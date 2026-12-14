@@ -128,7 +128,10 @@ channel. A WebSocket server is the host's (for example `ws`'s `WebSocketServer`,
 serves an app's build (the explorer's or the debugger's) over a Node host: the app's files, the
 engine file, and on `/connect` a WebSocket per page carrying every channel above. The WebSocket
 server is the caller's (`new WebSocketServer({ noServer: true })` of `ws`): the engine depends on
-no WebSocket library. Every page is the host's actor unless `actorOf` authenticates it.
+no WebSocket library. Every page is the host's actor unless `actorOf` authenticates it, so the
+server refuses a request naming a host it does not answer to (DNS rebinding) and a WebSocket from
+another site's page (its `Origin`): it answers to the address it listens on, `localhost` and
+`127.0.0.1` at its port, and the `hosts` a proxy in front of it forwards.
 
 ## Apps and their engine
 

@@ -237,18 +237,22 @@ export function serveViewsChannel(
   views.connect(run, actor, channel).then(
     (disconnect) => {
       // Only once the views listen: a transfer server started earlier would take the hello.
-      const stopFiles = options.files
-        ? serveFileTransfers(channel, {
-            files: options.files,
-            actor,
-            run,
-            addressOf: (surface) => views.addressOf(run, surface),
-          })
-        : undefined;
-      channel.closeSignal?.addEventListener("abort", () => {
+      const stopFiles =
+        options.files && !channel.closeSignal?.aborted
+          ? serveFileTransfers(channel, {
+              files: options.files,
+              actor,
+              run,
+              addressOf: (surface) => views.addressOf(run, surface),
+            })
+          : undefined;
+      const stop = () => {
         stopFiles?.();
         disconnect();
-      });
+      };
+      // Closed while the views were connecting: its abort has fired already.
+      if (channel.closeSignal?.aborted) stop();
+      else channel.closeSignal?.addEventListener("abort", stop);
     },
     () => channel.close?.(),
   );

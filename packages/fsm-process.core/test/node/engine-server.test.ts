@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { WebSocketServer } from "ws";
+import { WebSocket, WebSocketServer } from "ws";
 import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
 import { buildLibrary, connectEngine, locateEngine, singleUserPolicy } from "../../src/index.ts";
 import { createNodeHost, nodeBundler, serveEngine } from "../../src/node/index.ts";
@@ -83,5 +83,34 @@ describe("the Node engine server", { timeout: 20_000 }, () => {
       (debuggerClient.model("toolbar") as { context?: { run?: string } }).context?.run;
     for (let i = 0; i < 400 && !run(); i++) await new Promise((r) => setTimeout(r, 5));
     expect(run()).toBe("r1");
+  });
+
+  it("refuses a WebSocket from another site's page, or to another host name", async () => {
+    const { server } = await setup();
+    const connectUrl = new URL("connect", server.url).href.replace(/^http/, "ws");
+    /** Whether a WebSocket with these headers opens: true, or the refusal. */
+    const opens = (headers: Record<string, string>) =>
+      new Promise<boolean>((resolve) => {
+        const socket = new WebSocket(connectUrl, { headers });
+        socket.once("open", () => {
+          socket.terminate();
+          resolve(true);
+        });
+        socket.once("error", () => resolve(false));
+      });
+    const own = new URL(server.url).origin;
+    expect(await opens({ origin: own })).toBe(true);
+    expect(await opens({ origin: own.replace("127.0.0.1", "localhost") })).toBe(true);
+    // a program that is not a browser sends no Origin
+    expect(await opens({})).toBe(true);
+    // a page of another site, in the same browser
+    expect(await opens({ origin: "http://evil.example" })).toBe(false);
+    expect(await opens({ origin: "null" })).toBe(false);
+    // DNS rebinding: the page's own origin, under another name
+    const port = new URL(server.url).port;
+    expect(
+      await opens({ origin: `http://evil.example:${port}`, host: `evil.example:${port}` }),
+    ).toBe(false);
+    expect(await opens({ host: `evil.example:${port}` })).toBe(false);
   });
 });
