@@ -104,7 +104,7 @@ export function stateTimers(
 }
 
 /** The timer of an open request's deadline (its expiry or its default). */
-export function requestTimers(records: readonly StateDataRecord[]): Timer[] {
+export function requestTimers(records: Iterable<Readonly<StateDataRecord>>): Timer[] {
   const timers: Timer[] = [];
   for (const r of records) {
     if (r.type !== "request" || r.request.status !== "open" || r.request.deadline === undefined) {
