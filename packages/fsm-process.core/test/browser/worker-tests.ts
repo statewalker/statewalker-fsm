@@ -5,6 +5,7 @@ import * as esbuild from "esbuild-wasm";
 import wasmURL from "esbuild-wasm/esbuild.wasm?url";
 import { opfsRunStore, webWorkerLoader } from "../../src/adapters/browser/index.ts";
 import { runStoreSuite, scenarios } from "../../src/conformance/index.ts";
+import { CI_SCALE } from "../../src/core/index.ts";
 import { esbuildBundler } from "../../src/definitions/index.ts";
 import { bench } from "../checkpoint/bench.ts";
 import { freshDir } from "./opfs-util.ts";
@@ -46,7 +47,7 @@ async function tests(request: WorkerTestRequest) {
       try {
         await s.run({
           bundler: esbuildBundler(esbuild),
-          scale: 0.1,
+          scale: CI_SCALE,
           // Nested Web Workers: the engine runs in this one (statewalker-fsm#115).
           budgetLoader: (bundles, budget) =>
             webWorkerLoader({ source: async (hash) => bundles.get(hash), budget }),

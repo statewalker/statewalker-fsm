@@ -21,7 +21,7 @@ export const EXPLORER_COMPONENTS = {
 } as const;
 
 /**
- * The actions, by surface. `choose`, `open` and `cancel` act on projections the engine refreshes
+ * The actions, by surface. `choose`, `open`, `cancel` and `terminate` act on projections the engine refreshes
  * whenever the engine moves: they carry no `base` (any refresh after it would refuse them
  * `stale`). Only `start`, a submit on drafts the person filled, carries the version it was
  * filled on.
@@ -35,12 +35,16 @@ export const EXPLORER_ACTIONS = {
   open: "open",
   /** On `run`, input {@link CancelInput}: cancels the run shown, which it names. */
   cancel: "cancel",
+  /** On `run`, input {@link TerminateInput}: terminates the run shown, which it names. */
+  terminate: "terminate",
 } as const;
 
 export type ChooseInput = { process: string };
 export type OpenInput = { run: string };
 /** A cancel names the run shown: without a base, a run opened meanwhile is never cancelled. */
 export type CancelInput = { run: string };
+/** A terminate names the run shown, as a cancel does. */
+export type TerminateInput = { run: string };
 
 /** Where the Start form holds a parameter's draft. */
 export const draftPath = (parameter: string) =>

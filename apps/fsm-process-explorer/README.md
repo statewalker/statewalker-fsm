@@ -52,7 +52,7 @@ Locks between tabs run in the browser only. The debugger's suite uses the same r
 form (a required parameter refused, then an enum and a boolean); requests of every kind (questions
 with a choice, a files request refusing a type it does not accept and uploading one it does, a
 sandboxed preview of a file the run shows, an approval); a decline with a reason; a run's sub-processes (`Pair`: two `Hello`s) each answered; the graph view
-with the active state; runs kept across a reload; a run left running by a restart of its engine resumed and its
+with the active state; a run terminated; runs kept across a reload; a run left running by a restart of its engine resumed and its
 request answered; a run another tab holds skipped, then resumed once that tab is gone.
 
 The sample processes' code imports only `import type` from the engine, as process code must.

@@ -12,7 +12,7 @@ import {
   type ScenarioHost,
   scenarios,
 } from "../src/conformance/index.ts";
-import { filesRunStore } from "../src/core/index.ts";
+import { CI_SCALE, filesRunStore } from "../src/core/index.ts";
 import { nodeBundler, nodeRunStore, workerThreadLoader } from "../src/node/index.ts";
 import { frameProblem } from "./hitl/support.ts";
 import { REPLAY_TIMEOUT, timeoutOf } from "./scenario-timeouts.ts";
@@ -38,8 +38,8 @@ describe("conformance suite", () => {
     expect(manifest.modules.conformance.dependencies).not.toContain("vitest");
   });
 
-  // The scale scenarios run at full size on the Node run store (scale.test.ts), against the
-  // budgets; here, in memory, at a tenth of it, for correctness.
+  // The scale scenarios run at full size only on demand (test/scale/, `pnpm test:scale`); here, in
+  // memory, at the CI size (core/budgets.ts, statewalker-root#771), for correctness.
   for (const scenario of scenarios) {
     it(
       scenario.name,
@@ -47,7 +47,7 @@ describe("conformance suite", () => {
         scenario.run({
           bundler: nodeBundler(),
           runStore: () => filesRunStore(new MemFilesApi()),
-          scale: 0.1,
+          scale: CI_SCALE,
           budgetLoader,
         }),
       timeoutOf(scenario),
@@ -66,8 +66,9 @@ describe("conformance suite in the replay-everything mode", () => {
             bundler: nodeBundler(),
             runStore: () => filesRunStore(new MemFilesApi()),
             budgetLoader,
-            // Every checkpoint reloads the run: the scale scenarios at a hundredth of their size.
-            scale: 0.01,
+            // Every checkpoint reloads the run: the scale scenarios at the CI size, which the
+            // scenario cuts to a tenth in this mode.
+            scale: CI_SCALE,
           },
           { replay: true },
         ),
@@ -115,7 +116,7 @@ describe("conformance suite on the Node adapters, run repositories checked by na
         await scenario.run({
           bundler: nodeBundler(),
           checkFrame: frameProblem,
-          scale: 0.1,
+          scale: CI_SCALE,
           budgetLoader,
           runStore: async () => {
             const root = await mkdtemp(join(tmpdir(), "fsm-conformance-"));

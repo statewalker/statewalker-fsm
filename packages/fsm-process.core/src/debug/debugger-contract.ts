@@ -85,7 +85,7 @@ export type DebuggerModels = {
   toolbar: {
     /** Run control's state (null when not live). */
     control: RunControlState | null;
-    /** The run a Start created (definition mode), to open it. */
+    /** The run a Start (definition mode) or a Restart from here created, to open it. */
     started: string | null;
   };
   timeline: { timeline: GroupedTimeline };
@@ -158,6 +158,10 @@ export const DEBUGGER_ACTIONS = {
     restart: "restart",
     /** Definition only: starts a run, paused or not. Input {@link StartInput}. */
     start: "start",
+    /** Live only: cancels the run (its cancel handlers run, then it ends `cancelled`). */
+    cancel: "cancel",
+    /** Live only: terminates the run at once (it ends `terminated`). */
+    terminate: "terminate",
   },
   timeline: { seek: "seek", pick: "pick" },
   history: { seek: "seek", window: "window" },
