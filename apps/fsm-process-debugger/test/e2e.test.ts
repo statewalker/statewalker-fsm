@@ -5,7 +5,6 @@ import {
   RUNTIMES,
   type Runtime,
   startRuntime,
-  warmUp,
 } from "@statewalker/fsm-process-explorer/test/runtimes.ts";
 import { connectBrowser } from "@statewalker/fsm-process-explorer/test/shared-browser.ts";
 import { type Browser, expect as baseExpect, type Page } from "playwright/test";
@@ -55,13 +54,6 @@ async function start(process: string, paused: boolean) {
 }
 
 describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
-  // The runtime's cold start, once for the suite: its tests measure their own work.
-  beforeAll(() =>
-    warmUp(name, outdir, browser, (warm) =>
-      expect(warm.getByRole("option", { name: "Steps (definition)" })).toBeAttached(),
-    ),
-  );
-
   beforeEach(async () => {
     runtime = await startRuntime(name, outdir);
     page = await (await browser.newContext()).newPage();
