@@ -577,8 +577,8 @@ folder already gives: log lines have no `instance` (and a `start`'s `parent` non
 no `instance` (and their `parent` none), a spawn's job record (version 2) stores its child's
 segment as `child`, and a hashed folder's `instance.id` holds its parent's folder name and its own
 segment. The owners' decoders rebuild the full ids. Layout 1 stored them whole; its files still
-read, line by line and file by file, and a layout 1 run resumes as it is: its first write moves
-`run.json` to layout 2 (an engine of layout 1 refuses it from then on).
+read, line by line and file by file, and a layout 1 run resumes as it is: its resume moves
+`run.json` to layout 2 before anything else is written (an engine of layout 1 refuses it from then on).
 
 ```
 /runs/<run>/                    a git repository, written only through webrun-vcs

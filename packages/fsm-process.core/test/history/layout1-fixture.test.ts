@@ -59,6 +59,8 @@ describe("a layout 1 run (statewalker-fsm#243)", () => {
   it("resumes and ends; what it writes from then on is layout 2", async () => {
     const { files, s } = await load();
     const run = await s.history.resume(HOLD_RUN);
+    // Moved to layout 2 before anything of layout 2 is written: an engine of layout 1 refuses it.
+    expect(JSON.parse(await read(files, runFilePath(HOLD_RUN, RUN_RECORD))).layout).toBe(2);
     expect(run.snapshot().map((x) => [x.instance, x.status, x.machine.path.join("/")])).toEqual(
       fixture.expected.snapshot,
     );

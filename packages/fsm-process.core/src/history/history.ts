@@ -111,6 +111,7 @@ import {
   readRunRecord,
   resolveSnapshot,
   writeIndexEntry,
+  writeRunRecord,
 } from "./run-files.ts";
 import { type RunIndexCacheOptions, runIndexCache } from "./run-index-cache.ts";
 
@@ -1405,6 +1406,12 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     const state = await restore(run);
     if (state.run.status !== "running") {
       throw new Error(`run ${run} has ended (${state.run.status}): it cannot be resumed`);
+    }
+    // A run of an older layout moves to this one before anything of this layout is written to it
+    // (log lines, job records): from then on an engine of the older layout refuses it.
+    if (state.run.layout !== LAYOUT_VERSION) {
+      await writeRunRecord(runStore.files, run, state.run);
+      state.run.layout = LAYOUT_VERSION;
     }
     const recording = newRecording(attached.ports.clock, state);
     // What was written after the head commit (checkpoints, log, files) is in the run folder only:
