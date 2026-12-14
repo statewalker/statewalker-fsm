@@ -320,14 +320,18 @@ async function repository(
   }
 
   /**
-   * Stores the file at `full` as an LFS object, streamed twice (hashed, then put), unless the
-   * store holds it already. A file rewritten between the two reads is read again.
+   * Stores the bytes `content` gives as an LFS object, streamed twice (hashed, then put), unless
+   * the store holds it already. Content that changed between the two reads (a file rewritten) is
+   * read again.
    */
-  const storeObject = async (full: string, rel: string) => {
+  const storeObject = async (
+    content: () => Iterable<Uint8Array> | AsyncIterable<Uint8Array>,
+    rel: string,
+  ) => {
     for (let attempt = 1; ; attempt++) {
-      const pointer = await createLfsPointer(files.read(full));
+      const pointer = await createLfsPointer(content());
       if ((await lfs.size(pointer.oid)) === pointer.size) return pointer;
-      const put = await lfs.put(files.read(full), pointer);
+      const put = await lfs.put(content(), pointer);
       if (put.ok) return pointer;
       if (attempt >= 3) throw new Error(`LFS object of ${rel}: ${put.reason}`);
     }
@@ -337,9 +341,8 @@ async function repository(
     branch: DEFAULT,
     folder: where.repoDir,
     head,
-    async storeObject(path) {
-      const rel = trimSlashes(path);
-      const pointer = await storeObject(`${base}/${rel}`, rel);
+    async storeObject(content) {
+      const pointer = await storeObject(content, "a written file");
       return { ref: pointer.oid, size: pointer.size };
     },
     async openObject(ref, range: ByteRange = {}) {
@@ -375,7 +378,7 @@ async function repository(
         const pattern = attributePattern(rel);
         if (content === undefined) {
           // The content goes to .git/lfs/objects; the blob is its pointer.
-          const pointer = await storeObject(full, rel);
+          const pointer = await storeObject(() => files.read(full), rel);
           content = encoder.encode(formatLfsPointer(pointer));
           if (!attributes.lfs.has(pattern)) {
             attributes.lfs.set(pattern, `${pattern} ${LFS_ATTRS}`);

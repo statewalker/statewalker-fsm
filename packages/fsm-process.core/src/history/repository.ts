@@ -57,10 +57,11 @@ export type RunRepository = RunRepositoryReader & {
   /** Commits `paths` on top of the parent's tree, rewriting only the trees on their way. */
   commit(options: CommitOptions): Promise<string>;
   /**
-   * Stores the run folder's file at `path` as the run's object of its content (streamed, never
-   * held whole; nothing is written when the object is there already), and gives its reference.
+   * Stores `content` as the run's object of its bytes and gives its reference. `content` gives the
+   * bytes afresh at each call (they are read twice: hashed, then stored, never held whole);
+   * nothing is written when the object is there already.
    */
-  storeObject(path: string): Promise<ContentRef>;
+  storeObject(content: () => Iterable<Uint8Array> | AsyncIterable<Uint8Array>): Promise<ContentRef>;
 };
 
 /**

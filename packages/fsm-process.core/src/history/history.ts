@@ -52,6 +52,7 @@ import {
   type StateDataRecord,
   sharedPath,
   snapshotPath,
+  utf8Extents,
 } from "../core/index.ts";
 import { type AlternativeOptions, restartFrom } from "./alternatives.ts";
 import {
@@ -726,7 +727,9 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       let logged: LoggedContent = content;
       if (options.vcs && state.record && refersToText(state.record.layout, content)) {
         state.repo ??= await openRepo(run);
-        logged = await state.repo.storeObject(shared ? sharedPath(path) : dataPath(instance, path));
+        // From the event's text, not the file: another write may have replaced it already.
+        const text = content as string;
+        logged = await state.repo.storeObject(() => utf8Extents(text));
       }
       const stamp = await record(run, {
         type: "write",

@@ -143,6 +143,52 @@ describe("large writes by reference", () => {
     expect(new TextDecoder().decode(await restored.readFile(dataPath("root", "big.txt")))).toBe(V1);
   });
 
+  it("refer to the text each write gave, even when two writes of one file overlap", async () => {
+    let history: History | undefined;
+    const env = await engineFor(
+      library(
+        [{ key: "Both", events: { done: "Done." }, outputs: { files: [{ path: "done.txt" }] } }],
+        [
+          ["", "*", "Both"],
+          ["Both", "done", ""],
+        ],
+        {
+          "handlers/main/both.ts": [
+            `export async function Both(ctx: any) {`,
+            `  await Promise.all([`,
+            `    ctx.files.write("big.txt", "a".repeat(${SIZE - 1}) + "1"),`,
+            `    ctx.files.write("big.txt", "€".repeat(${Math.ceil(SIZE / 3)}) + "2"),`,
+            `  ]);`,
+            `  await ctx.files.write("done.txt", "1");`,
+            `}`,
+            ``,
+          ].join("\n"),
+          "triggers/both.ts": [
+            `export const Both = { watch: ["file:/done.txt"], observe: (d: any) =>`,
+            `  d.get("file:/done.txt") !== undefined ? "done" : undefined };`,
+            ``,
+          ].join("\n"),
+        },
+      ),
+      {
+        runStore: appendingStore(),
+        extensions: (store) => {
+          history = createHistory(store, { vcs: webrunVcs() });
+          return [history.extension];
+        },
+      },
+    );
+    const started = await env.engine.start({ process: env.hash, actor: user, runId: "r1" });
+    await started.finished;
+    const h = history as unknown as History;
+    const refs: string[] = [];
+    for await (const e of h.entries("r1", "root")) {
+      const ref = e.type === "write" ? writeRefOf(e) : undefined;
+      if (ref) refs.push(ref.ref);
+    }
+    expect(refs.sort()).toEqual([await sha256(V1), await sha256(V2)].sort());
+  });
+
   it("stay inline without a run repository", async () => {
     const { writes } = await run(false);
     expect(writes[0]).toMatchObject({ path: "big.txt", content: V1 });
