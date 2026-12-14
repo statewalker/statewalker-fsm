@@ -31,16 +31,18 @@ describe("a Debug session's first refresh on an ended run with many instances", 
     );
     const fresh = setup.another();
     const api = createEngineApi({ engine: fresh.engine, history: fresh.history });
-    const all = (await api.history(user, "scale-0")).entries;
     const session = await api.attach(user, "scale-0", { window: { follow: true, limit: 5 } });
-    const page = await api.historyWindow(user, session.id);
     const logs = countLogs(files);
+    // The run's ended-instances summary told the attach's restore every child's end (#247 (a)).
+    const page = await api.historyWindow(user, session.id);
+    expect([...logs]).toEqual(["/runs/scale-0/instances/root"]);
     const timeline = await api.timeline(user, session.id);
+    // The root only: every child ended before the window's last entries.
+    expect([...logs]).toEqual(["/runs/scale-0/instances/root"]);
+    const all = (await fresh.history.page("scale-0")).entries;
     const window = windowOf(all, { follow: true, limit: 5 });
     expect(page).toEqual(window);
     expect(timeline).toEqual({ ...timelineOf(all, window), groups: [] });
-    // The root only: every child ended before the window's last entries.
-    expect([...logs]).toEqual(["/runs/scale-0/instances/root"]);
   });
 
   it("reads its history window once for the window and the timeline", async () => {

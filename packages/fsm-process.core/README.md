@@ -201,7 +201,7 @@ their own and are not read.
 
 | Format | Owner | Functions |
 |---|---|---|
-| Run repository layout | `core/layout.ts` | `RUNS_ROOT`, `runFolder`, `runFilePath`, `runRelativePath`, `parseRunPath`, `RUN_RECORD`, `snapshotPath`, `instancesFolder`, `logFolder`, `chunkName`, `chunkStamp`, `chunkPath`, `chunkFile`, `dataFile`, `inputsFile`, `instanceFilePath`, `dataPath`, `dataFolder`, `inputsFolder`, `jobsFolder`, `jobFileName`, `jobKeyOfFile`, `jobPath`, `sharedPath`, `sharedFolder`, `RUN_INDEX`, `runIndexPath`, `runIndexFile`, `runOfIndexFile`, `isRunId`, `isInstancePath`, `INSTANCE_FOLDER_LIMIT`, `instanceFolderName`, `isHashedFolder`, `instanceIdPath`, `encodeInstanceId`, `instanceOfFolder` (an instance folder's name, hashed past the limit, and its `instance.id`), `ROOT_INSTANCE`, `childInstancePath`, `instanceDepth`, `isWithinInstance`, `compareInstances` |
+| Run repository layout | `core/layout.ts` | `RUNS_ROOT`, `runFolder`, `runFilePath`, `runRelativePath`, `parseRunPath`, `RUN_RECORD`, `snapshotPath`, `instancesFolder`, `logFolder`, `chunkName`, `chunkStamp`, `chunkPath`, `chunkFile`, `ENDED_INSTANCES`, `endedInstancesPath`, `endedInstancesStamp`, `dataFile`, `inputsFile`, `instanceFilePath`, `dataPath`, `dataFolder`, `inputsFolder`, `jobsFolder`, `jobFileName`, `jobKeyOfFile`, `jobPath`, `sharedPath`, `sharedFolder`, `RUN_INDEX`, `runIndexPath`, `runIndexFile`, `runOfIndexFile`, `isRunId`, `isInstancePath`, `INSTANCE_FOLDER_LIMIT`, `instanceFolderName`, `isHashedFolder`, `instanceIdPath`, `encodeInstanceId`, `instanceOfFolder` (an instance folder's name, hashed past the limit, and its `instance.id`), `ROOT_INSTANCE`, `childInstancePath`, `instanceDepth`, `isWithinInstance`, `compareInstances` |
 | Data keys | `definitions/data-keys.ts`, `definitions/trigger-api.ts` | what a trigger watches and reads (`var:`, `file:/`, `shared:/`, `form:`, `child:`, `state:`, `clock`, folder and kind patterns) and the one matching rule: `parseKey`, `kindOf`, `dataKey`, `folderPattern`, `isDataKey`, `isWatch`, `affects`, `covers`, `listCovered`, `KEY_RULES` |
 | Trigger declarations and the trigger helpers module | `definitions/trigger-api.ts` | `observe`, `subscribe`, `watchFolder`, `isTriggerDecl`, `evaluateTrigger`; `@statewalker/fsm-process.core/triggers` as the bundler serves it: `TRIGGERS_MODULE`, `triggersModuleSource`, `triggerRuntimeSource` |
 | Job records | `core/job-records.ts` | `instances/<instance>/jobs/<key>.json`, versioned and written ahead: `jobStore`, `encodeJobRecord`, `decodeJobRecord`, `newJobRecord`, `jobDigest`, `checkJobKey`, `recoveryOf` |
@@ -220,6 +220,7 @@ their own and are not read.
 | Continuation chart key (the root's `continue` end events) and continuation ids | `definitions/continuation.ts` | the chart's root `"continue": ["<end event>"]`: `continuingEvents`, `continuesOn`, `continuationProblems` (rule C1), `continuationId` (`r` → `r.2` → `r.3`); the links `continuedFrom`/`continuedAs` are run record fields (`history/run-files.ts`) |
 | Scale budgets and size bounds | `core/budgets.ts` | `SCALE_BUDGETS` (the scale scenario's size and budgets, checked on demand by `pnpm test:scale`), `CI_SCALE` and `CI_TEST_WALL_MS` (the CI scale gate: every scale test in a pull request's CI fits about 2 s), `LOG_CHUNK_LIMITS`, `INLINE_DATA_LIMIT` |
 | Run checkpoint | `history/checkpoint.ts` | the working `run.json` and `snapshot.json`s of a run folder, the run at its last leaf entry: `writeCheckpoint` (snapshots, then `run.json`), `readCheckpoint` (a torn one is ignored), `uncommitted` (what the next run commit takes, rebuilt from the folder) |
+| Ended-instances summary (statewalker-fsm#247) | `history/ended-instances.ts` | one file per run commit where instances ended, `ended/<commit stamp>.jsonl` (path: `core/layout.ts`'s `endedInstancesPath`): a format line, then each instance, its status and its last logged stamp then; read by a whole-run restore to know the ended instances without their logs: `writeEndedInstances`, `readEndedInstances` |
 | Run commit message | `history/run-files.ts` | `commitMessage`, `commitStamp` |
 | Log chunks | `history/log.ts` | `HistoryLog`, `listChunks`, `cutChunk` |
 | Run URIs and file references | `core/run-uri.ts` | `parseRunUri`, `formatRunUri`, `runUriPath`, `dataUri`, `inputsUri`, `fileNameOf`, `fileReference` |
@@ -597,8 +598,11 @@ read, line by line and file by file, and a layout 1 run resumes as it is: its re
 
 **Checkpoints and commits** (statewalker-root#687, decisions 13 to 16). Every leaf entry (each
 `step`) is a **working checkpoint** (`history/checkpoint.ts`): the log append, then the working
-`snapshot.json` of each instance with entries since the last checkpoint, then `run.json`, in the
-run folder, uncommitted. The visits the step entered start once it is written. The log stays the
+`snapshot.json` of each instance with entries since the last checkpoint, then `run.json` when a
+field other than its `stamp` changed (its status, shared versions, pinned closure, …;
+statewalker-fsm#265: rewritten at every step with its `pinned` closure, it made write traffic grow
+as the square of a run's depth), in the run folder, uncommitted. Its `stamp` may then be older
+than the checkpoint's; readers fold in the log after the older of it and each snapshot's stamp. The visits the step entered start once it is written. The log stays the
 truth: a reader folds in the log after each snapshot's stamp, and a checkpoint that does not read
 (a torn write) is ignored. No fsync: a process crash loses nothing, a power loss can lose the last
 steps.
@@ -617,7 +621,7 @@ FilesApi has no append, so each reflog line rewrote the whole reflog.
 The **run index entry** follows the checkpoint: rewritten at each run commit and whenever the run
 starts or stops waiting for an answer (an open request), not at every step; its `stamp` is the
 last checkpoint's, its `commit` the last run commit. `history.record(run)` reads the working
-`run.json` (the last checkpoint). Measured per step at 1000 leaf entries (`test/checkpoint/`,
+`run.json` (the last checkpoint but for its `stamp`, which may be older; `restore` gives the last). Measured per step at 1000 leaf entries (`test/checkpoint/`,
 `BENCH=1`; a loop that writes files, and an expense run that asks at every leaf):
 
 | Runtime | Loop | Expense | Written per step |

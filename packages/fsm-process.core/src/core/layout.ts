@@ -187,6 +187,13 @@ export const chunkName = (stamp: string) => `${stamp}.jsonl`;
 /** The stamp of a log chunk's first entry, from its name; undefined when it is not a chunk. */
 export const chunkStamp = (name: string): string | undefined => CHUNK.exec(name)?.[1];
 
+/** The run's ended-instances summaries, relative to its run folder (history/ended-instances.ts). */
+export const ENDED_INSTANCES = "ended";
+/** The summary a run commit at `stamp` wrote, relative to the run folder. */
+export const endedInstancesPath = (stamp: string) => `${ENDED_INSTANCES}/${chunkName(stamp)}`;
+/** The commit stamp of a summary's file name; undefined for another file. */
+export const endedInstancesStamp = (name: string): string | undefined => chunkStamp(name);
+
 /** A log chunk of an instance, relative to its run folder. */
 export const chunkPath = (instance: string, name: string) =>
   `${instancePath(instance)}/${LOG}/${name}`;

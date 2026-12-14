@@ -59,6 +59,7 @@ import {
   type TransitionRecord,
 } from "./exit-records.ts";
 import { attemptContext, exitContext, runCleanup } from "./exits.ts";
+import { utf8Extents } from "./extents.ts";
 import { answerOf, type FormChangeKind } from "./forms.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
 import { checkJobKey, type JobRecord, type JobRequest } from "./job-records.ts";
@@ -267,6 +268,8 @@ export type InstanceOptions = {
   ): Promise<void>;
   /** Called (awaited) when a record of the state data is removed (its visit ended). */
   onDataRemoved?(record: StateDataRecord): Promise<void>;
+  /** Called once the state data of a snapshot is put back (a resume), before anything runs. */
+  onDataRestored?(): void;
   /** Called after each evaluation of a leaf's trigger. */
   onEvaluated?(visit: VisitRef): void;
   /** Called when the instance's timers may have changed: the engine arms its alarm again. */
@@ -338,10 +341,6 @@ type Visit = {
 /** The key of a visit's agent calls. */
 const callKey = (state: string, visit: number) => `${state}\u0000${visit}`;
 
-const encoder = new TextEncoder();
-
-const decoder = new TextDecoder();
-
 function dataPath(path: string): string {
   if (!path || path.startsWith("/") || path.includes("\\") || path.split("/").includes("..")) {
     throw new Error(`"${path}" is not a path inside the instance's files`);
@@ -366,12 +365,15 @@ function instanceFiles(
     async read(path) {
       const target = full(path);
       if (!(await files.exists(target))) return undefined;
+      // A decoder per read: a streaming decoder shared by reads that interleave mixes their bytes.
+      const decoder = new TextDecoder();
       let text = "";
       for await (const bytes of files.read(target)) text += decoder.decode(bytes, { stream: true });
       return text + decoder.decode();
     },
     async write(path, content) {
-      await files.write(full(path), [encoder.encode(content)]);
+      // In extents: the text is the one whole copy (statewalker-fsm#227).
+      await files.write(full(path), utf8Extents(content));
       await onWrite(path, content);
     },
     exists: (path) => files.exists(full(path)),
@@ -605,6 +607,7 @@ export class Instance {
     for (const [key, count] of Object.entries(state.visits)) this.counts.set(key, count);
     await this.loadJobs();
     this.data.restore(state.stateData ?? []);
+    this.options.onDataRestored?.();
     for (const record of readRecords(state.triggers)) this.records.set(record.state, record);
     this.cleanups.push(...readCleanups(state.cleanups));
     if (state.cancel) {

@@ -6,6 +6,7 @@ import { EventBus } from "./bus.ts";
 import type { AnswerWrite, ChildEnd, SharedData, StateDataRecord } from "./context.ts";
 import { Earliest } from "./earliest.ts";
 import type { EngineEvents } from "./events.ts";
+import { utf8Extents } from "./extents.ts";
 import type { DataAddress, DataOutcome, FormDraft, StateDataItem } from "./forms.ts";
 import { Gate, type GateInterceptor, type HeldProposal } from "./gate.ts";
 import {
@@ -44,6 +45,7 @@ import {
 } from "./ports.ts";
 import { SPAWN_JOB, type SpawnInput, spawnExecutor } from "./spawn-jobs.ts";
 import type { Timer } from "./timers.ts";
+import { TouchedCount } from "./touched-count.ts";
 import { childKey, sharedKey } from "./triggers.ts";
 import {
   type FileCeilings,
@@ -280,6 +282,11 @@ export type RunData = {
   /** Every record of the run's active visits: the root's first, then its children's. */
   list(): StateDataItem[];
   /**
+   * Whether any record of `list()` is an open request: the run waits for an answer. Kept as the
+   * run's data changes, so it reads in constant time and copies nothing (statewalker-fsm#271).
+   */
+  hasOpenRequest(): boolean;
+  /**
    * Answers an open request: a data write, recorded, after which the triggers it woke run and
    * their proposals commit (unless the gate holds them) before it resolves. Refused
    * `not-writable` (the actor may not answer it), `gone` (no such request, or its state exited),
@@ -398,7 +405,6 @@ export type Engine = {
   allowed(actor: Actor, act: Act, target: AccessTarget, detail?: string): Promise<boolean>;
 };
 
-const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 /**
@@ -639,6 +645,17 @@ export function createEngine(options: EngineOptions): Engine {
     });
     if (options.paused) gate.hold();
     const members = new Map<string, Member>();
+    /**
+     * The running members with an open request: whether the run waits for an answer, read on
+     * every data change and commit without copying the run's records. A member is touched when
+     * its records, its status or where its records live (parked or not) change.
+     */
+    const asking = new TouchedCount<Member>((m) => {
+      if (m.status !== "running") return false;
+      const records = m.parked?.records ?? m.instance.data.live();
+      for (const r of records) if (r.type === "request" && r.request.status === "open") return true;
+      return false;
+    });
     const groups = new Map<string, Group>();
     const childCounts = new Map<string, number>();
     /** The children of each instance, in spawn order: what `child:*` lists. */
@@ -696,7 +713,8 @@ export function createEngine(options: EngineOptions): Engine {
             const exists = await runStore.files.exists(target);
             const current = exists ? (versions.get(path) ?? "") : undefined;
             if (written.version !== current) throw new SharedWriteError(path);
-            await runStore.files.write(target, [encoder.encode(content)]);
+            // In extents: the text is the one whole copy (statewalker-fsm#227).
+            await runStore.files.write(target, utf8Extents(content));
             const event: EngineEvents["data.written"] = {
               run,
               instance,
@@ -756,6 +774,7 @@ export function createEngine(options: EngineOptions): Engine {
       });
       member.instance = newInstance(member, variables, item);
       members.set(id, member);
+      asking.touch(member);
       if (parent) {
         const siblings = childIds.get(parent.instance);
         if (siblings) siblings.push(id);
@@ -795,6 +814,7 @@ export function createEngine(options: EngineOptions): Engine {
         onWrite: (path, content) => bus.emit("data.written", { run, instance: id, path, content }),
         checkSpawn: (ref, input, key) => checkSpawn(member, ref, input, key),
         onData: (change, record, actor, action) => {
+          asking.touch(member);
           const by = change === "answered" ? answeringAs.get(answerKey(id, record)) : undefined;
           return bus.emit("state.data", {
             run,
@@ -806,7 +826,9 @@ export function createEngine(options: EngineOptions): Engine {
             ...(by ? { by } : {}),
           });
         },
+        onDataRestored: () => asking.touch(member),
         onDataRemoved: async (record) => {
+          asking.touch(member);
           if (record.type === "request" && record.request.kind === "files") {
             await uploads.drop(run, { instance: id, state: record.state, key: record.key });
           }
@@ -917,6 +939,7 @@ export function createEngine(options: EngineOptions): Engine {
     const enterNow = (member: Member) =>
       gate.run(async () => {
         member.status = "running";
+        asking.touch(member);
         timersChanged(timers, member);
         childChanged(member);
         await member.instance.start((visits) =>
@@ -948,6 +971,7 @@ export function createEngine(options: EngineOptions): Engine {
       const wasRunning = member.status === "running";
       member.status = "ended";
       member.end = end;
+      asking.touch(member);
       childChanged(member);
       // A root ending with a continuing event names its continuation in its end (the history
       // writes it in the run's last commit), then starts it (statewalker-root#664).
@@ -1240,6 +1264,7 @@ export function createEngine(options: EngineOptions): Engine {
         delete m.parked;
         await m.instance.resume(state);
       })().finally(() => {
+        asking.touch(m);
         delete m.waking;
         reschedule(timers, m);
       });
@@ -1289,6 +1314,7 @@ export function createEngine(options: EngineOptions): Engine {
         records: structuredClone(m.instance.data.list()),
       };
       m.instance = undefined as unknown as Instance;
+      asking.touch(m);
       timersChanged(timers, m);
       return true;
     };
@@ -1393,6 +1419,7 @@ export function createEngine(options: EngineOptions): Engine {
               }))
             : [],
         ),
+      hasOpenRequest: () => asking.any(),
       async answer(address, write, actor, answerOptions = {}) {
         const member = await hotMember(address.instance);
         if (!member) return gone(address);
@@ -1656,6 +1683,7 @@ export function createEngine(options: EngineOptions): Engine {
         ...(options.agents ? { agents: structuredClone(options.agents) } : {}),
       });
       root.status = "running";
+      asking.touch(root);
       await root.instance.start((visits) =>
         bus.emit("step", {
           run,
@@ -1706,6 +1734,7 @@ export function createEngine(options: EngineOptions): Engine {
           if (s.status !== "running") {
             member.status = "ended";
             member.frozen = s;
+            asking.touch(member);
             const end = { status: s.status, event: s.machine.event ?? "" } as InstanceEnd;
             member.settle({ instance: s.instance, process: s.process, ...end });
           } else if (hasStarted(s)) {
@@ -1723,7 +1752,10 @@ export function createEngine(options: EngineOptions): Engine {
           running.push([member, s]);
         }
       }
-      for (const [member] of running) member.status = "running";
+      for (const [member] of running) {
+        member.status = "running";
+        asking.touch(member);
+      }
       // A transition a run stopped in the middle of (a commit's exits, a terminate, an unhandled
       // cancel) is finished after every other instance resumed, the deepest first: an exit that
       // cancels a child finds it resumed (statewalker-root#695).

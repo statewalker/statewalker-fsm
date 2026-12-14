@@ -69,6 +69,7 @@ export {
   storedCleanups,
   type TransitionRecord,
 } from "./exit-records.ts";
+export * from "./extents.ts";
 export {
   answerProblem,
   answerRecord,
