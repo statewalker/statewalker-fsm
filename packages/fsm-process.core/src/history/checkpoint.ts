@@ -11,6 +11,7 @@ import {
   chunkPath,
   chunkStamp,
   dataPath,
+  instanceIdPath,
   jobPath,
   jobStore,
   parseRunPath,
@@ -100,6 +101,9 @@ export async function uncommitted(
     if (!any) continue;
     changed.add(instance);
     paths.add(snapshotPath(instance));
+    // A hashed instance folder's name for its instance (core/layout.ts).
+    const idPath = instanceIdPath(instance);
+    if (idPath) paths.add(idPath);
     // The blobs its working snapshots named (immutable: those already committed change nothing).
     const blobs = blobsFolder(run, instance);
     if (await store.files.exists(blobs)) {
