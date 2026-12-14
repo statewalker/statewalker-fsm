@@ -19,6 +19,7 @@ import {
   readBundleFiles,
   readLibraryEntry,
   runIndexFile,
+  utf8Text,
   writeBundle,
 } from "../core/index.ts";
 import type { ProcessBundle } from "../definitions/index.ts";
@@ -35,13 +36,10 @@ const NAMED = new Set(["index", "bundles", "resolve"]);
 const UNNAMED = new Set(["index", "publish", "runs"]);
 /** A run index file's name: one path segment. */
 const NAME = /^[A-Za-z0-9._-]+$/;
-const decoder = new TextDecoder();
 
 async function readText(store: SqlRunStore, path: string): Promise<string | undefined> {
   if (!(await store.files.exists(path))) return undefined;
-  let text = "";
-  for await (const bytes of store.files.read(path)) text += decoder.decode(bytes, { stream: true });
-  return text + decoder.decode();
+  return utf8Text(store.files.read(path));
 }
 
 const json = (value: unknown, status = 200) =>

@@ -9,6 +9,7 @@
 // Outside the run repository (`/runs/<run>`), so no checkpoint commits it and no alternative
 // copies it. Every path, record shape and JSON encoding of this state is this module's alone.
 import type { Actor, RunFiles } from "../core/index.ts";
+import { utf8Text } from "../core/index.ts";
 import type { BreakpointState } from "./breakpoints.ts";
 import type { Stop } from "./run-control.ts";
 import type { PickedState, SessionWindow } from "./sessions.ts";
@@ -55,7 +56,6 @@ const sessionsFolder = (run: string) => `${ROOT}/${run}/${SESSIONS}`;
 const sessionPath = (run: string, id: string) => `${sessionsFolder(run)}/${id}.json`;
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 const encode = (value: StoredControl | StoredSession) =>
   encoder.encode(`${JSON.stringify(value, null, 2)}\n`);
@@ -67,9 +67,7 @@ async function readRecord<T extends { layout: number }>(
 ): Promise<T | undefined> {
   for (let attempt = 0; ; attempt++) {
     if (!(await files.exists(path))) return undefined;
-    let text = "";
-    for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
-    text += decoder.decode();
+    const text = await utf8Text(files.read(path));
     try {
       const record = JSON.parse(text) as T;
       return record?.layout === DEBUG_STATE_LAYOUT ? record : undefined;

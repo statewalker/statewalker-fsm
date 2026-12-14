@@ -9,6 +9,7 @@ import {
   decodeBundleManifest,
   type ProcessBundle,
 } from "../definitions/index.ts";
+import { utf8Text } from "./extents.ts";
 import type { RunFiles } from "./ports.ts";
 
 /** A process name and its published definition hashes, the oldest first. */
@@ -29,13 +30,10 @@ const bundleFolder = (hash: string) => `${BUNDLES}/${hash}`;
 const indexPath = (name: string) => `${INDEX}/${name}.json`;
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 async function readText(files: RunFiles, path: string): Promise<string | undefined> {
   if (!(await files.exists(path))) return undefined;
-  let text = "";
-  for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
-  return text + decoder.decode();
+  return utf8Text(files.read(path));
 }
 
 const writeText = (files: RunFiles, path: string, text: string) =>

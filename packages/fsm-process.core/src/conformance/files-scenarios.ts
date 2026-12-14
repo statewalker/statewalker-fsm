@@ -2,7 +2,7 @@
 // check, expired), and reads of run files (ranged, at a stamp), through the engine API.
 
 import { fileTransfersClient, serveFileTransfers } from "../adapters/wire/index.ts";
-import { type AccessPolicy, FileTransferError, type UploadCheck } from "../core/index.ts";
+import { type AccessPolicy, FileTransferError, type UploadCheck, utf8Text } from "../core/index.ts";
 import type { StateViews } from "../hitl/index.ts";
 import { ClientStub } from "../view-objects/index.ts";
 import { type Setup, setup, user } from "./engine-scenarios.ts";
@@ -12,7 +12,6 @@ import { check, json } from "./util.ts";
 const everyone: AccessPolicy = { can: () => true, hasRole: () => false };
 const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 /** Claim: Draft writes the claim twice, Collect asks for receipts (files), then it ends. */
 export function claimLibrary(limits: Record<string, unknown> = {}): Record<string, string> {
@@ -80,9 +79,7 @@ async function* chunks(...parts: string[]) {
 }
 
 async function text(content: AsyncIterable<Uint8Array>) {
-  let out = "";
-  for await (const b of content) out += decoder.decode(b, { stream: true });
-  return out + decoder.decode();
+  return utf8Text(content);
 }
 
 async function started(host: ScenarioHost, options: Parameters<typeof setup>[2] = {}, limits = {}) {

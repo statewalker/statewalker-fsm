@@ -2,14 +2,13 @@
 // `continue` starts a new linked run on the same pinned closure, from its final variables, root
 // data and shared data; `continuedFrom`/`continuedAs` link the runs both ways.
 
-import { runFolder, runIndexPath } from "../core/index.ts";
+import { runFolder, runIndexPath, utf8Text } from "../core/index.ts";
 import { buildLibrary } from "../definitions/index.ts";
 import { setup, user } from "./engine-scenarios.ts";
 import type { Scenario } from "./index.ts";
 import { check, json } from "./util.ts";
 
 const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
-const decoder = new TextDecoder();
 
 /**
  * `Counter` counts `rounds` visits of `Count` per run, writing `count.txt` (its root data) and the
@@ -77,9 +76,7 @@ export function counterLibrary(options: { generations: number; rounds: number })
 }
 
 async function readText(files: { read(path: string): AsyncIterable<Uint8Array> }, path: string) {
-  let text = "";
-  for await (const bytes of files.read(path)) text += decoder.decode(bytes, { stream: true });
-  return text + decoder.decode();
+  return utf8Text(files.read(path));
 }
 
 export const continuationScenarios: Scenario[] = [
