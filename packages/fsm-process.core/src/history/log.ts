@@ -206,7 +206,12 @@ function chunkLines(
   const any = first.then((r) => !r.done && r.value.length > 0);
   const replay: AsyncIterable<Uint8Array> = {
     async *[Symbol.asyncIterator]() {
-      for (let next = await first; !next.done; next = await content.next()) yield next.value;
+      try {
+        for (let next = await first; !next.done; next = await content.next()) yield next.value;
+      } finally {
+        // A reader that stops early closes the store's read (a Node file handle, say).
+        await content.return?.();
+      }
     },
   };
   return Object.assign(utf8Lines(replay), { any });
