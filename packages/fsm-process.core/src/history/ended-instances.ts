@@ -67,7 +67,10 @@ export async function readEndedInstances(
     if (info.kind === "file" && endedInstancesStamp(info.name)) names.push(info.name);
   }
   const texts = await mapAtOnce(names, (name) => readText(files, `${folder}/${name}`));
-  for (const text of texts) {
+  for (const [i, text] of texts.entries()) {
+    // A line stamped after its commit (an end while the commit was saved) is not the commit's:
+    // a checkout of it (an alternative) would end an instance still running there.
+    const committed = endedInstancesStamp(names[i]) as string;
     const lines = text.split("\n").filter(Boolean);
     // Another format, or a file cut short: nothing is taken from it.
     if (formatOf(lines[0]) !== FORMAT) continue;
@@ -78,6 +81,7 @@ export async function readEndedInstances(
       } catch {
         continue;
       }
+      if (e.stamp > committed) continue;
       const known = out.get(e.instance);
       if (!known || known.stamp < e.stamp) out.set(e.instance, e);
     }

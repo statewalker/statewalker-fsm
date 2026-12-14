@@ -490,16 +490,6 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         state.writers.set(entry.instance, writer);
       }
       const stamped = { stamp: state.stamp(), ...entry } as HistoryEntry;
-      // An instance's end, and anything it logs after: its line in the next commit's summary.
-      if (entry.type === "end") state.endedStatus.set(entry.instance, entry.status);
-      const endedAs = state.endedStatus.get(entry.instance);
-      if (endedAs) {
-        state.ended.set(entry.instance, {
-          instance: entry.instance,
-          stamp: stamped.stamp,
-          status: endedAs,
-        });
-      }
       const live = stamped.type === "start" ? undefined : liveSnapshot(run, entry.instance);
       if (stamped.type === "start") {
         state.variables.set(entry.instance, structuredClone(stamped.variables));
@@ -532,6 +522,20 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         }
       }
       await writer.append(stamped);
+      // An instance's end, and anything it logs after: its line in the next commit's summary,
+      // once the entry is in its log.
+      if (entry.type === "end") state.endedStatus.set(entry.instance, entry.status);
+      const endedAs = state.endedStatus.get(entry.instance);
+      if (endedAs) {
+        const known = state.ended.get(entry.instance);
+        if (!known || known.stamp < stamped.stamp) {
+          state.ended.set(entry.instance, {
+            instance: entry.instance,
+            stamp: stamped.stamp,
+            status: endedAs,
+          });
+        }
+      }
       state.lastStamp = stamped.stamp;
       state.changed.add(entry.instance);
       state.unsaved.add(entry.instance);
@@ -570,9 +574,10 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         await save(run, state, state.changed);
         const paths = [...state.dirty];
         state.dirty.clear();
-        if (state.ended.size) {
-          const ended = [...state.ended.values()];
-          state.ended.clear();
+        // Only what the commit holds: an end stamped after it (while it was saved) waits for the next.
+        const ended = [...state.ended.values()].filter((e) => e.stamp <= stamp);
+        for (const e of ended) state.ended.delete(e.instance);
+        if (ended.length) {
           paths.push(await writeEndedInstances(runStore.files, run, stamp, ended));
         }
         for (const instance of state.changed) state.writers.get(instance)?.closeChunk();
