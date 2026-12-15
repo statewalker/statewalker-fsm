@@ -3,7 +3,7 @@
 Developers debug runs in a browser
 ([statewalker-root#668](https://github.com/statewalker/statewalker-root/issues/668)): one debugger
 of panels, each projecting one engine object through a catalog component of
-`@statewalker/fsm-process.view.react` (the timeline as a flame chart, the run tree, the state chart
+`@statewalker/fsm.process.view-shadcn` (the timeline as a flame chart, the run tree, the state chart
 with tokens, the history list, and the data, watches, breakpoints, held events and query console
 panels). Not published.
 
@@ -19,7 +19,7 @@ panels). Not published.
   right. "A panel per tab" places each panel in a tab of its own, over its own connection to the
   one Debug session, as a workbench's tabs or docks would; every panel follows the picked state.
 - **Requests**: a live run's open requests show in the F layout's right column, answerable as in
-  the explorer (view.react's `RunRequests` over the connection's `views(run)`).
+  the explorer (view-shadcn's `RunRequests` over the connection's `views(run)`).
 - **Start a definition** with an input per parameter of its schema (a required one must be
   given).
 - **Commands**: at the live edge they drive Run control; behind it, and in a finished run
@@ -46,7 +46,7 @@ pnpm build          # minified build into dist/
 pnpm test:e2e       # builds into a temporary folder and drives it in Chromium (Playwright)
 pnpm test:e2e:full  # also the tests over a CI test's time budget: the 120-item run tree on
                     # every runtime, a restart of the browser's engine
-pnpm test:examples  # fsm-process.core's example processes, each run to its end, on every runtime
+pnpm test:examples  # fsm.process's example processes, each run to its end, on every runtime
 ```
 
 As for the explorer, fsm-viewer's workspace dependencies come from their `dist`
@@ -64,7 +64,7 @@ reload; a run's many sub-processes grouped in the run tree and the timeline (`Cr
 the run tree at scale (`Batch`, 120 items, a page of 100 members and the next page; only with
 `pnpm test:e2e:full`); each panel in a tab of its own following the picked state.
 
-`test/examples.test.ts` (`pnpm test:examples`): fsm-process.core's example processes
+`test/examples.test.ts` (`pnpm test:examples`): fsm.process's example processes
 (statewalker-root#769) on every runtime, each opened as a definition, started with its parameters
 (the toolbar has an input per parameter of the definition's schema) and answered in the Requests
 panel from its scripted answers until the run ends (the explorer's `test/example-forms.ts`). CI runs

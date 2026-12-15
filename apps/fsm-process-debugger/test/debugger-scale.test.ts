@@ -2,7 +2,7 @@
 // built by the scale harness, on each runtime; checks what each panel shows and that each measure
 // is taken. One runtime and page per run, shared by its suite's tests: opening, then the
 // interactions. The full sizes run only explicitly: `pnpm test:scale` (test/scale/debugger.scale.ts).
-import { CI_APP_SCALE } from "@statewalker/fsm-process.core";
+import { CI_APP_SCALE } from "@statewalker/fsm.process";
 import {
   RUNTIMES,
   type RuntimeInContext,

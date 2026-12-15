@@ -294,7 +294,7 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", { retry: stepRetry }, 
 
   // Big numbers (120 items, 6 s in the browser) run only when asked (`FSM_E2E_FULL=1`,
   // `pnpm test:e2e:full`): CI keeps each test within its time budget (statewalker-root#775);
-  // the test above groups a smaller run, and the paging itself is unit-tested in fsm-process.core
+  // the test above groups a smaller run, and the paging itself is unit-tested in fsm.process
   // (test/debug/run-tree.test.ts).
   const atScale = process.env.FSM_E2E_FULL ? it : it.skip;
 

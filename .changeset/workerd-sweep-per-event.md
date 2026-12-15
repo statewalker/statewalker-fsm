@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 The scale harness runs under a pacer when its host gives one (`ScaleHost.pacer`, passed to every

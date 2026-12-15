@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 The Durable Object SQL run store does less per write (statewalker/statewalker-fsm#226): a write is

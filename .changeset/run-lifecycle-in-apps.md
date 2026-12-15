@@ -1,6 +1,6 @@
 ---
-"@statewalker/fsm-process.core": minor
-"@statewalker/fsm-process.view.react": minor
+"@statewalker/fsm.process": minor
+"@statewalker/fsm.process.view-shadcn": minor
 ---
 
 Ending and restarting runs from the explorer and the debugger (statewalker/statewalker-root#768).

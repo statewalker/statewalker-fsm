@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 The OPFS run store never shows a file before its content (statewalker/statewalker-fsm#267): a new

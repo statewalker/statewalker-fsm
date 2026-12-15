@@ -51,7 +51,7 @@ describe("the contributed debug configurations", () => {
     expect(Object.keys(attach.properties).sort()).toEqual(["engine", "home", "run"]);
     // The adapter's README documents the same names.
     const readme = await readFile(
-      new URL("../../../packages/fsm-process.dap/README.md", import.meta.url),
+      new URL("../../../packages/fsm.process-dap/README.md", import.meta.url),
       "utf8",
     );
     for (const name of [...Object.keys(launch.properties), ...Object.keys(attach.properties)])

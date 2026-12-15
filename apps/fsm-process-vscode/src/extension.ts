@@ -1,6 +1,6 @@
-// The VS Code extension of FSM processes: the client of `@statewalker/fsm-process.lsp` (diagnostics
+// The VS Code extension of FSM processes: the client of `@statewalker/fsm.process-lsp` (diagnostics
 // and completion in process definitions, statewalker-root#648) and the debug type `fsm-process`,
-// run by the stdio adapter `fsm-process-dap` of `@statewalker/fsm-process.dap`
+// run by the stdio adapter `fsm-process-dap` of `@statewalker/fsm.process-dap`
 // (statewalker-root#646). Neither holds logic of its own: each starts its server as a process.
 import { existsSync } from "node:fs";
 import * as vscode from "vscode";

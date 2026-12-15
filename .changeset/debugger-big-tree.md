@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 The debugger's first open of a run with many sub-processes (statewalker/statewalker-fsm#247): a

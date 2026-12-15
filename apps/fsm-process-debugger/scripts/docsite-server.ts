@@ -1,5 +1,5 @@
 // The DocSite demo's server (`pnpm docsite`, scripts/docsite.mjs): a Node host over a home seeded
-// with DocSite's registered run and its scenarios (fsm-process.core's examples/docsite-run.ts),
+// with DocSite's registered run and its scenarios (fsm.process's examples/docsite-run.ts),
 // serving the debugger built with the example processes. Agent states replay the run's
 // recordings; with --live they call Claude Code (`claude` on PATH, logged in), and --source starts
 // a fresh real run on a folder.
@@ -7,13 +7,13 @@ import { existsSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { createAgents, scriptedAdapter, singleUserPolicy } from "@statewalker/fsm-process.core";
-import { cliAdapter, createNodeHost, serveEngine } from "@statewalker/fsm-process.core/node";
+import { createAgents, scriptedAdapter, singleUserPolicy } from "@statewalker/fsm.process";
+import { cliAdapter, createNodeHost, serveEngine } from "@statewalker/fsm.process/node";
 import { WebSocketServer } from "ws";
 import {
   DOCSITE_OWNER,
   seedDocSiteRun,
-} from "../../../packages/fsm-process.core/examples/docsite-run.ts";
+} from "../../../packages/fsm.process/examples/docsite-run.ts";
 import { decodeLibrary, LIBRARY_FILE } from "../../fsm-process-explorer/src/library-file.ts";
 
 const { values } = parseArgs({

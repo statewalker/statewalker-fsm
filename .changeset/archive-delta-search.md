@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 Archiving a run searches deltas only between the versions of each path (statewalker/statewalker-fsm#230).

@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": minor
+"@statewalker/fsm.process": minor
 ---
 
 A long run spreads over a Durable Object's events (statewalker/statewalker-fsm#226):

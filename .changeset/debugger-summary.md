@@ -1,6 +1,6 @@
 ---
-"@statewalker/fsm-process.core": minor
-"@statewalker/fsm-process.view.react": minor
+"@statewalker/fsm.process": minor
+"@statewalker/fsm.process.view-shadcn": minor
 ---
 
 The debugger's first open of a run with many instances reads a page of snapshots, not every one

@@ -3,7 +3,7 @@
 # Usage: git diff --name-only BASE...HEAD | scripts/check-frozen-paths.sh [allow]
 #
 # Frozen: packages/fsm/ (@statewalker/fsm). The human's condition on statewalker/statewalker-root#687:
-# the fully-persistent runs work changes only @statewalker/fsm-process.core. Only the human lifts
+# the fully-persistent runs work changes only @statewalker/fsm.process. Only the human lifts
 # it for a pull request, with the `fsm-change-approved` label (passed here as "allow").
 set -euo pipefail
 frozen='^packages/fsm/'

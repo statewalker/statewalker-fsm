@@ -1,7 +1,7 @@
 // The explorer at scale, CI size (statewalker-root#774): `CI_APP_SCALE`'s runs, built by the scale
 // harness, on each runtime; checks every run is listed and that each measure is taken. The full
 // sizes run only explicitly: `pnpm test:scale` (test/scale/explorer.scale.ts).
-import { CI_APP_SCALE } from "@statewalker/fsm-process.core";
+import { CI_APP_SCALE } from "@statewalker/fsm.process";
 import type { Browser } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vitest";
 import { RUNTIMES, type RuntimeInContext } from "./runtimes.ts";

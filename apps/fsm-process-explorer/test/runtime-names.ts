@@ -37,7 +37,7 @@ export function selectRuntimes(spec: string | undefined, cellb: boolean): Runtim
 }
 
 /**
- * The runtime whose scale sizes and targets (`APP_SCALE`, fsm-process.core's budgets) a runtime is
+ * The runtime whose scale sizes and targets (`APP_SCALE`, fsm.process's budgets) a runtime is
  * measured with: CellB's run workerd's host, so they have workerd's.
  */
 export const scaleRuntimeOf = (name: RuntimeName): "browser" | "node" | "workerd" =>

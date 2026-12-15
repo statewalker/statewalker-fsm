@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 The debugger's panels no longer wait for the timeline (statewalker/statewalker-fsm#246): a

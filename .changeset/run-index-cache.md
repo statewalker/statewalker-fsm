@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 The history keeps the run index in memory (statewalker/statewalker-fsm#231): `history.runs()` reads

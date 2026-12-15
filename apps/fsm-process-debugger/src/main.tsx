@@ -14,8 +14,8 @@ import {
   type DebuggerPanel as Panel,
   type RunListEntry,
   type RunsPage,
-} from "@statewalker/fsm-process.core";
-import { ClientStub } from "@statewalker/fsm-process.core/views";
+} from "@statewalker/fsm.process";
+import { ClientStub } from "@statewalker/fsm.process/views";
 import {
   applyTheme,
   connectionHost,
@@ -27,7 +27,7 @@ import {
   readTheme,
   ThemeSelect,
   useDebuggerMirror,
-} from "@statewalker/fsm-process.view.react";
+} from "@statewalker/fsm.process.view-shadcn";
 import {
   Empty,
   EmptyDescription,
@@ -42,8 +42,8 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-} from "@statewalker/fsm-process.view.react/ui";
-import type { SurfaceMirror } from "@statewalker/fsm-process.view.react/views";
+} from "@statewalker/fsm.process.view-shadcn/ui";
+import type { SurfaceMirror } from "@statewalker/fsm.process.view-shadcn/views";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {

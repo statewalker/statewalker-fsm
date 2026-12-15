@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 A wide run's history work grows linearly with its children (statewalker/statewalker-fsm#289): a

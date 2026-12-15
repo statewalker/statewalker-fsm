@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 The Node run store replaces a small file without renaming over it (statewalker/statewalker-fsm#206).

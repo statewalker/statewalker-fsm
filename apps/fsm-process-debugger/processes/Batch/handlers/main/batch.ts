@@ -1,4 +1,4 @@
-import type { StateContext } from "@statewalker/fsm-process.core";
+import type { StateContext } from "@statewalker/fsm.process";
 
 /** How many items a batch spawns. */
 const ITEMS = 120;

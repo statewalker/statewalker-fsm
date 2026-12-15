@@ -1,8 +1,8 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CI_APP_SCALE, createHistory } from "@statewalker/fsm-process.core";
-import { nodeRunStore } from "@statewalker/fsm-process.core/node";
+import { CI_APP_SCALE, createHistory } from "@statewalker/fsm.process";
+import { nodeRunStore } from "@statewalker/fsm.process/node";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { seedShape } from "./scale/seed.ts";
 

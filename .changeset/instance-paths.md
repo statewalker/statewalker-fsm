@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": minor
+"@statewalker/fsm.process": minor
 ---
 
 One rule for a path in an instance's files (`instancePathProblem`, `notAnInstancePath`,

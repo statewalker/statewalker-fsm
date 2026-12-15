@@ -1,9 +1,9 @@
 // Which command starts the debug adapter: the `fsmProcess.adapter` setting (a script run with
-// `fsmProcess.node`), else the workspace folder's installed `@statewalker/fsm-process.dap`.
+// `fsmProcess.node`), else the workspace folder's installed `@statewalker/fsm.process-dap`.
 // Kept apart from the VS Code API so the tests run without VS Code.
 
 /** The script of the adapter inside a workspace folder's `node_modules`. */
-export const INSTALLED_ADAPTER = "node_modules/@statewalker/fsm-process.dap/dist/bin.js";
+export const INSTALLED_ADAPTER = "node_modules/@statewalker/fsm.process-dap/dist/bin.js";
 
 export type AdapterSettings = { adapter?: string; node?: string };
 
@@ -39,7 +39,7 @@ export function adapterCommand(
     if (exists(installed)) return { command: node, args: [installed], cwd: folder };
   }
   throw new AdapterNotFound(
-    "no FSM process debug adapter: install @statewalker/fsm-process.dap in the workspace " +
-      "(npm install -D @statewalker/fsm-process.dap) or set fsmProcess.adapter",
+    "no FSM process debug adapter: install @statewalker/fsm.process-dap in the workspace " +
+      "(npm install -D @statewalker/fsm.process-dap) or set fsmProcess.adapter",
   );
 }

@@ -1,5 +1,5 @@
 // Builds the explorer into dist/ (or `--outdir`): the library's file (src/library-file.ts: the
-// sample library processes/, or `--library <dir>`, e.g. fsm-process.core's examples), the page
+// sample library processes/, or `--library <dir>`, e.g. fsm.process's examples), the page
 // and the engine's Worker bundled by esbuild, every workspace package read
 // from its sources (the `source` export condition). `--serve [port]` then serves it on
 // localhost (OPFS and Web Locks need a secure context, which localhost is).
