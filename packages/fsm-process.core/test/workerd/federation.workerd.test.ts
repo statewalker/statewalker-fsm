@@ -155,6 +155,15 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     const other = await call(runId("o2"), "start", [{ process: "Nap", runId: runId("o3") }]);
     expect(other.status).toBe(409);
     await other.text();
+    // Nor over the object's own WebSocket, through the host's `api` hook.
+    const socket = connectChannels(await webSocketTo(workerd, `/runs/${runId("o4")}/connect`));
+    const hook = await socket.open("api");
+    const replies: unknown[] = [];
+    hook.addEventListener("message", (e) => replies.push(e.data));
+    hook.postMessage({ start: { process: "Nap", runId: runId("o5") } });
+    expect(await until(() => replies.length === 1)).toBe(true);
+    expect(replies).toEqual([{ refused: "RunIdError" }]);
+    await socket.close();
     await workerd.evict("RUN", run);
     expect((await workerd.call<{ status: string }>(`/runs/${run}/status`)).status).toBe(
       "completed",
