@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `pnpm docsite [options]`: the DocSite demo (statewalker/statewalker-fsm#356) on this computer.
-// Builds the debugger with fsm-process.core's example processes into .docsite-app/, bundles
+// Builds the debugger with fsm.process's example processes into .docsite-app/, bundles
 // scripts/docsite-server.ts (the engine read from its sources, as `pnpm cli` does) and runs it:
 //
 //   --home <dir>       the host's home (default .docsite): seeded once with the registered run
@@ -11,7 +11,7 @@
 //   --reset            removes the home first
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { bundleCli } from "../../../packages/fsm-process.core/scripts/cli.mjs";
+import { bundleCli } from "../../../packages/fsm.process/scripts/cli.mjs";
 import { build } from "../build.mjs";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
@@ -19,7 +19,7 @@ const app = here("../.docsite-app");
 console.log("building the debugger with the example processes…");
 await build({
   outdir: app,
-  library: here("../../../packages/fsm-process.core/examples/processes"),
+  library: here("../../../packages/fsm.process/examples/processes"),
 });
 const server = await bundleCli(here("../.build/docsite-server.mjs"), here("./docsite-server.ts"));
 const child = spawn(
@@ -30,7 +30,7 @@ const child = spawn(
     "--app",
     app,
     "--fixture",
-    here("../../../packages/fsm-process.core/examples/processes/DocSite/examples/run"),
+    here("../../../packages/fsm.process/examples/processes/DocSite/examples/run"),
     ...process.argv.slice(2),
   ],
   { stdio: "inherit" },

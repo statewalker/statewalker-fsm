@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": minor
+"@statewalker/fsm.process": minor
 ---
 
 Migrating runs to a changed process (statewalker/statewalker-root#663): migration steps in a

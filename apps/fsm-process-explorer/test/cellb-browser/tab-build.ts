@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import { dirname, extname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
-import { ENGINE_FILE } from "../../../../packages/fsm-process.core/src/adapters/wire/engine-file.ts";
+import { ENGINE_FILE } from "../../../../packages/fsm.process/src/adapters/wire/engine-file.ts";
 import { cellbFolder } from "../cellb.ts";
 import { TAB_FILES, tabPath } from "./site.ts";
 

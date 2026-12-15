@@ -5,7 +5,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { APP_SCALE } from "@statewalker/fsm-process.core";
+import { APP_SCALE } from "@statewalker/fsm.process";
 import { type Browser, chromium } from "playwright";
 import { afterAll, beforeAll, describe, it } from "vitest";
 // @ts-expect-error: a plain ES module without declarations

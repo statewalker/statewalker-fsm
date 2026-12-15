@@ -13,7 +13,7 @@ import {
   scriptedAdapter,
   serveExplorer,
   serveViews,
-} from "@statewalker/fsm-process.core";
+} from "@statewalker/fsm.process";
 import { bufferedSource } from "./buffered-source.ts";
 import { fetchLibrary } from "./library-file.ts";
 

@@ -14,13 +14,13 @@ import {
   encodeEngineFile,
   scriptedAdapter,
   singleUserPolicy,
-} from "@statewalker/fsm-process.core";
+} from "@statewalker/fsm.process";
 import {
   type DurableObjectStateLike,
   EngineObject,
   type HibernatableWebSocketLike,
   type WorkerLoaderLike,
-} from "@statewalker/fsm-process.core/durable-object";
+} from "@statewalker/fsm.process/durable-object";
 import { decodeLibrary, LIBRARY_FILE } from "../src/library-file.ts";
 
 type Fetcher = { fetch(request: Request | string): Promise<Response> };

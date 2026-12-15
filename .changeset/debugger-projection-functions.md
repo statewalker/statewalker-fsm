@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": minor
+"@statewalker/fsm.process": minor
 ---
 
 The debugger's projection as plain functions over an actor's engine API (`readDebugger`,

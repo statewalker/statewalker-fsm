@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 History queries (statewalker/statewalker-root#647): a run's history as Datalog facts

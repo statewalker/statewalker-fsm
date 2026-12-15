@@ -1,6 +1,6 @@
 ---
-"@statewalker/fsm-process.core": minor
-"@statewalker/fsm-process.view.react": minor
+"@statewalker/fsm.process": minor
+"@statewalker/fsm.process.view-shadcn": minor
 ---
 
 The explorer's `runs` surface is paged (statewalker/statewalker-fsm#231, the human's decision):

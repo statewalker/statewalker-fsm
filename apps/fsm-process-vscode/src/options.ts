@@ -2,7 +2,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-/** The server's executable name (`@statewalker/fsm-process.lsp`'s bin). */
+/** The server's executable name (`@statewalker/fsm.process-lsp`'s bin). */
 export const SERVER_BIN = "fsm-process-lsp";
 
 /** The documents the server reads: a process folder's manifest and chart. */

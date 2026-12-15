@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 The explorer's runs at 10,000 runs on Node (statewalker/statewalker-fsm#256): the Node run store

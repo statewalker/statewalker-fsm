@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": minor
+"@statewalker/fsm.process": minor
 ---
 
 `resumeRunning(api, actor)`: at a host's start, opens through the engine API every run the index

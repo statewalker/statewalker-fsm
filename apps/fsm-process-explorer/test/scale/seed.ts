@@ -12,9 +12,9 @@ import {
   buildLibrary,
   type ProcessBundle,
   type ScaleShape,
-} from "@statewalker/fsm-process.core";
-import { prepareShape, shapeLibrary } from "@statewalker/fsm-process.core/conformance";
-import { nodeBundler, nodeRunStore } from "@statewalker/fsm-process.core/node";
+} from "@statewalker/fsm.process";
+import { prepareShape, shapeLibrary } from "@statewalker/fsm.process/conformance";
+import { nodeBundler, nodeRunStore } from "@statewalker/fsm.process/node";
 
 export type Seed = {
   shape: ScaleShape;

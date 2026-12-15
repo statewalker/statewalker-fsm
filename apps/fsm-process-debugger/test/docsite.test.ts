@@ -4,7 +4,7 @@
 // the run's recorded calls. No agent is called: each test opens a scenario and drives one flow.
 // With DOCSITE_SHOTS=<folder> each flow also writes its screenshot there (deviceScaleFactor 2):
 // `pnpm test:docsite:shots` writes the example README's screenshots.
-import type { ProcessBundle } from "@statewalker/fsm-process.core";
+import type { ProcessBundle } from "@statewalker/fsm.process";
 import {
   exampleBundles,
   fillRequest,
@@ -19,7 +19,7 @@ import {
   type Page,
 } from "playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, inject, it } from "vitest";
-import { seedDocSiteRun } from "../../../packages/fsm-process.core/examples/docsite-run.ts";
+import { seedDocSiteRun } from "../../../packages/fsm.process/examples/docsite-run.ts";
 
 const expect = baseExpect.configure({ timeout: 20_000 });
 const SHOTS = process.env.DOCSITE_SHOTS;

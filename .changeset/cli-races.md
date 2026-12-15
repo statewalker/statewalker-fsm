@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 The CLI from source (`scripts/cli.mjs`, `bundleCli`) writes each bundle to a file of its own and

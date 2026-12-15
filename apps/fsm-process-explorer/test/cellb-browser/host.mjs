@@ -8,7 +8,7 @@ import { PROJECT_NAME, SITE, TAB_FILES, tabPath } from "./site.ts";
 const PROJECT = SITE.project;
 /**
  * A path the project answers once it runs: the host's engine file, which the page names
- * (`data-ready`, from fsm-process.core's ENGINE_FILE).
+ * (`data-ready`, from fsm.process's ENGINE_FILE).
  */
 const READY = document.body.dataset.readyPath;
 

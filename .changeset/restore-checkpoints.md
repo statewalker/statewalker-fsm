@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 A restore at a stamp starts from the nearest snapshot checkpoint (statewalker/statewalker-fsm#245):

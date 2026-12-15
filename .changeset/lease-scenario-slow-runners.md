@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 The run lock's abandoned-lease scenario (`runLockSuite`) holds on slow runners

@@ -127,7 +127,7 @@ document.body.append(renderStateDescription({ process, renderer }));
   `--transition-label-color`, … and their `--state-active-*`, `--state-selected-*`,
   `--transition-active-*` and `--transition-selected-*` forms. Point them at the page's theme
   tokens and the chart follows a theme switch with no re-render
-  (`@statewalker/fsm-process.view.react` maps them to its shadcn tokens).
+  (`@statewalker/fsm.process.view-shadcn` maps them to its shadcn tokens).
 - **Two highlight modifiers.** `selectState` marks the active stack and its enabled
   transitions (the engine's `getStateTransitions` for that stack, wildcard `"*"`
   sources included) with the `active` modifier and opens their panels. A click on a state marks

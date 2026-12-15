@@ -1,7 +1,7 @@
 // A Worker's messages, kept from its start: the engine needs a moment (OPFS, the library) before
 // it serves, and a page's request posted meanwhile must not be lost. Each listener added later
 // first receives every message that came before it.
-import type { MessageSource } from "@statewalker/fsm-process.core";
+import type { MessageSource } from "@statewalker/fsm.process";
 
 export function bufferedSource(source: MessageSource): MessageSource {
   const seen: MessageEvent[] = [];

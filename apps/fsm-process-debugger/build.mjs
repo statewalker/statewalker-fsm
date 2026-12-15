@@ -1,5 +1,5 @@
 // Builds the debugger into dist/ (or `--outdir`): the library's file (the sample library
-// processes/, or `--library <dir>`, e.g. fsm-process.core's examples), the page and the
+// processes/, or `--library <dir>`, e.g. fsm.process's examples), the page and the
 // engine's Worker bundled by esbuild, every workspace package read from
 // its sources (the `source` export condition). The library file's build and the static server
 // are the explorer's (apps/fsm-process-explorer): one owner each. `--serve [port]` then serves it

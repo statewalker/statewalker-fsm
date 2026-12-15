@@ -16,7 +16,7 @@ import {
   serveDebugger,
   serveExplorer,
   serveViews,
-} from "@statewalker/fsm-process.core";
+} from "@statewalker/fsm.process";
 import { bufferedSource } from "@statewalker/fsm-process-explorer/src/buffered-source.ts";
 import { fetchLibrary } from "@statewalker/fsm-process-explorer/src/library-file.ts";
 

@@ -1,7 +1,7 @@
 // The browser's seed page, for the scale tests only (statewalker-root#774): served beside the app
 // (same origin, so the same OPFS the app's engine Worker opens), it writes the batches the test
 // hands it (store-transfer.ts) into the browser engine host's run store, before the app loads.
-import { opfsRunStore } from "@statewalker/fsm-process.core";
+import { opfsRunStore } from "@statewalker/fsm.process";
 import { writeBatch } from "./store-transfer.ts";
 
 const store = opfsRunStore();

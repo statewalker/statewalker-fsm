@@ -1,8 +1,8 @@
-// The example processes of fsm-process.core (statewalker-root#769) in the debugger, on each runtime
+// The example processes of fsm.process (statewalker-root#769) in the debugger, on each runtime
 // of the explorer's test/runtimes.ts (statewalker-root#768): each example's definition is opened,
 // started with its parameters, and its requests answered in the debugger's Requests panel from its
 // scripted answers, until the run ends. Its agent states play their scripted stand-ins.
-import type { ProcessBundle } from "@statewalker/fsm-process.core";
+import type { ProcessBundle } from "@statewalker/fsm.process";
 import {
   answerAll,
   EXAMPLES,
