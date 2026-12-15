@@ -40,6 +40,8 @@ export type HandleCache = {
   entry(path: string): Promise<OpfsEntry | undefined>;
   /** Drops the cached handles of `path` and of everything under it. */
   forget(path: string): void;
+  /** Drops the cached handle of the file at `path` only (a lookup, not a scan of the cache). */
+  forgetFile(path: string): void;
   /**
    * Runs `task`, which creates entries at `path`, once more after a `NotFoundError` (a cached
    * folder on the way was removed by someone else), with `path`'s cached handles and its
@@ -129,6 +131,10 @@ export function handleCache(root: FileSystemDirectoryHandle): HandleCache {
     return handle && { kind: "directory", handle };
   }
 
+  function forgetFile(path: string) {
+    files.delete(normalizePath(path));
+  }
+
   function forget(path: string) {
     const key = normalizePath(path);
     const under = key === "/" ? "/" : `${key}/`;
@@ -149,5 +155,5 @@ export function handleCache(root: FileSystemDirectoryHandle): HandleCache {
     }
   }
 
-  return { dir, file, entry, forget, retryRemoved };
+  return { dir, file, entry, forget, forgetFile, retryRemoved };
 }

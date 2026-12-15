@@ -11,8 +11,11 @@ import {
   type DataKey,
   type DataSpecs,
   ENGINE_EVENTS,
+  instanceFolderPath,
+  instancePathProblem,
   kindOf,
   type ListEntry,
+  notAnInstancePath,
   type ProcessState,
   parseDuration,
   parseKey,
@@ -283,6 +286,11 @@ export type InstanceOptions = {
   child?(instance: string): unknown;
   /** The children of this instance (`child:*`). */
   children?(): string[];
+  /**
+   * The summary of the children of its latest visit of `state` (`children:<state>`), frozen, the
+   * same object until one of them changes (core/children-summary.ts; statewalker-fsm#280).
+   */
+  childrenOf?(state: string, visit: number): unknown;
   /** The entries of a folder of the run's shared data (`shared:/<folder>/*`). */
   listShared?(folder: string): Promise<ListEntry[]>;
   /** Called (awaited) when it receives a cancel, before it handles it. */
@@ -345,9 +353,7 @@ type Visit = {
 const callKey = (state: string, visit: number) => `${state}\u0000${visit}`;
 
 function dataPath(path: string): string {
-  if (!path || path.startsWith("/") || path.includes("\\") || path.split("/").includes("..")) {
-    throw new Error(`"${path}" is not a path inside the instance's files`);
-  }
+  if (instancePathProblem(path)) throw notAnInstancePath(path);
   return path;
 }
 
@@ -383,7 +389,7 @@ function instanceFiles(
       return removed;
     },
     async removeFolder(path) {
-      const folder = full(path.replace(/\/+$/, ""));
+      const folder = full(instanceFolderPath(path));
       if (!(await files.exists(folder))) return;
       const found: string[] = [];
       for await (const entry of files.list(folder, { recursive: true })) {
@@ -1905,6 +1911,9 @@ export class Instance {
           }
           case "child":
             return this.options.child?.(path);
+          case "children":
+            // The instance's latest visit of the state: a loop back into it starts afresh.
+            return this.options.childrenOf?.(path, this.counts.get(path) ?? 0);
           case "job":
             return structuredClone(this.jobTable?.get(path));
           default:

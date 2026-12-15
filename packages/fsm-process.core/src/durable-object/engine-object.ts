@@ -33,9 +33,11 @@ import {
   type EngineLimits,
   filesProcessLibrary,
   type JobExecutor,
+  type Pacer,
   type ProcessBundle,
   type ProcessLoader,
   readBundleFiles,
+  type Slice,
 } from "../core/index.ts";
 import {
   createDebuggerViews,
@@ -51,6 +53,7 @@ import { requestSurfaces } from "../views/index.ts";
 import { type AlarmClock, alarmClock } from "./clock.ts";
 import { durableObjectRunLock } from "./lock.ts";
 import type { WebSocketPairLike } from "./run-object.ts";
+import { eventPacer } from "./slice.ts";
 import { type SqlRunStore, sqlRunStore } from "./sql-store.ts";
 import type { DurableObjectStateLike, HibernatableWebSocketLike } from "./types.ts";
 import { type Channel, type HibernatingConnections, hibernatingConnections } from "./websockets.ts";
@@ -90,6 +93,11 @@ export type EngineObjectOptions = {
    * done, in ms (default 50): the object stays in its event while the runs' writes settle.
    */
   quietFor?: number;
+  /**
+   * How much of a run one event carries (`EVENT_SLICE` by default, slice.ts): once it is spent the
+   * run goes on in the object's next event, from its alarm (statewalker-fsm#226).
+   */
+  slice?: Slice;
 };
 
 const text = (body: string, status: number) => new Response(body, { status });
@@ -105,6 +113,8 @@ export class EngineObject {
   readonly options: EngineObjectOptions;
   readonly store: SqlRunStore;
   readonly clock: AlarmClock;
+  /** The engine's slices: one per event of the object (slice.ts). */
+  readonly pacer: Pacer;
   readonly history: History;
   readonly views: StateViews;
   readonly engine: Engine;
@@ -122,6 +132,7 @@ export class EngineObject {
     this.store = sqlRunStore(ctx.storage);
     const files = this.store.files;
     this.clock = alarmClock(ctx.storage);
+    this.pacer = eventPacer(this.clock, options.slice);
     this.history = createHistory(this.store, { vcs: webrunVcs({ reflog: false }) });
     this.views = createStateViews({ surfaces: requestSurfaces });
     const loader = workerLoaderProcessLoader({
@@ -135,6 +146,7 @@ export class EngineObject {
       loader,
       policy: options.policy,
       extensions: [this.history.extension, this.views.extension],
+      pacer: this.pacer,
       ...(options.limits ? { limits: options.limits } : {}),
       ...(options.jobs ? { jobs: options.jobs } : {}),
       ...(options.agents ? { agents: options.agents(loader) } : {}),
@@ -184,6 +196,7 @@ export class EngineObject {
 
   async fetch(request: Request): Promise<Response> {
     await this.ready;
+    this.pacer.begin();
     const path = new URL(request.url).pathname;
     if (!path.endsWith("/connect")) return text("not found", 404);
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
@@ -229,6 +242,7 @@ export class EngineObject {
   /** The object's `alarm()`: a timer came due. */
   async alarm(): Promise<void> {
     await this.ready;
+    this.pacer.begin();
     this.lastEvent = Date.now();
     this.clock.fire();
     await this.quiet();
@@ -237,6 +251,7 @@ export class EngineObject {
   /** The object's `webSocketMessage()`. */
   async webSocketMessage(ws: HibernatableWebSocketLike, message: string | ArrayBuffer) {
     await this.ready;
+    this.pacer.begin();
     this.lastEvent = Date.now();
     this.connections.message(ws, message);
     await this.quiet();

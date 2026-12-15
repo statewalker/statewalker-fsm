@@ -67,6 +67,19 @@ describe("data keys", () => {
     expect(isWatch("clock:*")).toBe(false);
   });
 
+  it("read the summary of a state's children as children:<state> (statewalker-fsm#280)", () => {
+    expect(parseKey("children:Spread")).toEqual({ kind: "children", path: "Spread" });
+    expect(dataKey("children", "Spread")).toBe("children:Spread");
+    expect(isDataKey("children:Spread")).toBe(true);
+    expect(isWatch("children:Spread")).toBe(true);
+    // A summary is one key per state: no kind pattern.
+    expect(isWatch("children:*")).toBe(false);
+    expect(affects("children:Spread", "children:Spread")).toBe(true);
+    expect(affects("children:Other", "children:Spread")).toBe(false);
+    expect(covers("children:Spread", ["children:Spread"])).toBe(true);
+    expect(covers("children:Spread", ["child:*"])).toBe(false);
+  });
+
   describe("affects: whether a change of a key may change what a watch sees", () => {
     it("matches a key, and a key above or below it", () => {
       expect(affects("var:order", "var:order")).toBe(true);

@@ -18,6 +18,8 @@ export {
   type DataKey,
   type Emit,
   evaluateTrigger,
+  instancePathProblem,
+  notAnInstancePath,
   type ObserveTrigger,
   observe,
   type SubscribeTrigger,
@@ -46,6 +48,11 @@ export { blockProblem, mediaTypeOf } from "./blocks.ts";
 export * from "./budget-records.ts";
 export * from "./budgets.ts";
 export * from "./bus.ts";
+export {
+  type ChildrenSummary,
+  type ChildStatus,
+  emptySummary,
+} from "./children-summary.ts";
 export type * from "./context.ts";
 export {
   CONTEXT_DATA,
@@ -170,6 +177,7 @@ export {
   type OutputsBaseline,
   outputsBaseline,
 } from "./outputs.ts";
+export { Pacer, type PacerOptions, type Slice } from "./pacer.ts";
 export * from "./ports.ts";
 export * from "./run-uri.ts";
 export { Sha256 } from "./sha256.ts";

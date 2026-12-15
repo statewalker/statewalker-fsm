@@ -87,9 +87,10 @@ const MEASURED_WORK = {
   handlerCalls: 5_683,
   // A trigger is evaluated once for the changes of one turn (statewalker-fsm#272): 7,883 before.
   triggerEvaluations: 5_984,
-  triggerValues: 14_048,
-  // Mostly the answers phase: one answer a turn, the join reads every child (statewalker-fsm#280).
-  triggerInputs: 215_864,
+  // The join reads the summary of its children, not each child (statewalker-fsm#280): 14,048
+  // values and 215,864 inputs before.
+  triggerValues: 11_968,
+  triggerInputs: 11_968,
 } as const;
 
 export type ScaleWorkBudgets = { readonly [K in keyof typeof MEASURED_WORK]: number };
@@ -111,8 +112,8 @@ const MEASURED_ANSWERS_WORK = {
   bytesRead: 0,
   handlerCalls: 184,
   triggerEvaluations: 468,
-  triggerValues: 1_020,
-  triggerInputs: 200_836,
+  triggerValues: 936,
+  triggerInputs: 936,
 } as const satisfies ScaleWorkBudgets;
 
 const withHeadroom = (measured: ScaleWorkBudgets): ScaleWorkBudgets =>
@@ -166,8 +167,8 @@ const MEASURED_CI_WORK = {
   handlerCalls: 65,
   // A trigger is evaluated once for the changes of one turn (statewalker-fsm#272): 89 before.
   triggerEvaluations: 72,
-  triggerValues: 160,
-  triggerInputs: 218,
+  triggerValues: 144,
+  triggerInputs: 144,
 } as const satisfies ScaleWorkBudgets;
 
 /** The work of its answers phase at `CI_SCALE`. */
@@ -184,7 +185,7 @@ const MEASURED_CI_ANSWERS_WORK = {
   handlerCalls: 2,
   triggerEvaluations: 6,
   triggerValues: 12,
-  triggerInputs: 50,
+  triggerInputs: 12,
 } as const satisfies ScaleWorkBudgets;
 
 /** The most work the scale scenario may do at `CI_SCALE`. */
