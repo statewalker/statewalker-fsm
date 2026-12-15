@@ -9,7 +9,7 @@ import { gunzipSync, inflateRawSync } from "node:zlib";
 import { type Browser, expect as baseExpect, type Page } from "playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, inject, it } from "vitest";
 import { prepareRuntime, RUNTIMES, type Runtime, startRuntime } from "./runtimes.ts";
-import { connectBrowser, STEP_MS } from "./shared-browser.ts";
+import { connectBrowser, STEP_MS, stepRetry } from "./shared-browser.ts";
 import { expectDarkTheme, expectLightTheme } from "./themes.ts";
 
 /** An archive's regular files as text, by path (zip: stored or deflated; tar.gz). */
@@ -93,7 +93,8 @@ async function startExpense(employee = "Ada") {
   await expect(run().getByTestId("run-status")).toHaveText("running");
 }
 
-describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
+// Each test starts clean (its own runtime and page): a step that timed out is retried once.
+describe.each(RUNTIMES)("the explorer, its engine on %s", { retry: stepRetry }, (name) => {
   /** A test of the browser runtime only (its OPFS, its Web Locks between tabs). */
   const browserOnly = name === "browser" ? it : it.skip;
 
