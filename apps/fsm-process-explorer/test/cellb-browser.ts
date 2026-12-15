@@ -14,10 +14,7 @@
 // project, and the app's WebSocket reaches the engine object through the ServiceWorker. Starting
 // the host tab takes about 0.7 s (most of it CellB starting the project in a fresh OPFS pool), so
 // a spare one, a context of its own on a fresh origin, is made while a test runs, for the next
-// test (spare-pool.ts), as Miniflare's process or CellB's isolates are kept warm. The spare starts
-// its engine object too (`HostTab.startEngine`): its first start publishes the library into SQLite
-// on OPFS, about 0.8 s that the test's first request would otherwise wait for
-// (statewalker/statewalker-fsm#329). Like `cellb`, the runtime is
+// test (spare-pool.ts), as Miniflare's process or CellB's isolates are kept warm. Like `cellb`, the runtime is
 // there only where CellB is (`FSM_CELLB`, or the package installed); its browser modules are read
 // beside its Node entry.
 //
@@ -31,7 +28,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, extname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ENGINE_FILE, readEngineFile } from "@statewalker/fsm-process.core";
+import { ENGINE_FILE } from "@statewalker/fsm-process.core";
 import { build as esbuild } from "esbuild";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { SITE, TAB_FILES, tabPath } from "./cellb-browser/site.ts";
@@ -177,12 +174,6 @@ export type HostTab = {
   restart(): Promise<void>;
   /** Posts `body` to `path` of the project, from the tab; resolves the answer's status and text. */
   post(path: string, body: string): Promise<{ status: number; text: string }>;
-  /**
-   * Starts the host's engine object, as the app's first connection would: a request to the
-   * connection path the engine file names, without the upgrade. The object answers it (426) once
-   * it has started. Resolves that status.
-   */
-  startEngine(): Promise<number>;
   close(): Promise<void>;
 };
 
@@ -216,15 +207,6 @@ export async function openHostTab(context: BrowserContext, url: string): Promise
         },
         [path, body] as const,
       ),
-    async startEngine() {
-      const text = await page.evaluate(async (at) => (await fetch(at)).text(), `/${ENGINE_FILE}`);
-      const file = readEngineFile(text);
-      if (!file) throw new Error(`cellb-browser: no engine file: ${text.slice(0, 200)}`);
-      return page.evaluate(
-        async (connect) => (await fetch(new URL(connect, `${location.origin}/`))).status,
-        file.connect,
-      );
-    },
     async close() {
       if (page.isClosed()) return;
       await page
@@ -270,9 +252,6 @@ function sparesOf(browser: Browser) {
     pool = sparePool(
       (key) => hostSite(browser, JSON.parse(key) as CellbSite),
       (hosted) => hosted.close(),
-      async (hosted) => {
-        await hosted.host.startEngine();
-      },
     );
     spares.set(browser, pool);
   }
@@ -280,8 +259,8 @@ function sparesOf(browser: Browser) {
 }
 
 /**
- * `site`'s project running in a host tab of a new context of `browser`, its engine object started:
- * the spare one made while the previous test ran, when there is one for `site`.
+ * `site`'s project running in a host tab of a new context of `browser`: the spare one made while
+ * the previous test ran, when there is one for `site`.
  */
 export const hostedSite = (browser: Browser, site: CellbSite): Promise<HostedSite> =>
   sparesOf(browser).take(JSON.stringify(site));
