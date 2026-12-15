@@ -2,7 +2,7 @@
 // bundles added to its library file, and the seed's run store files loaded into the runtime's own
 // store before the app is opened: copied into the Node host's home, written into OPFS by a page of
 // the app's origin, or posted to the workerd, cellb or cellb-browser engine object (which then
-// starts again over them).
+// starts again over them), or to the run objects and the run directory of workerd-runs.
 
 import { execFile } from "node:child_process";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -76,8 +76,12 @@ const batchesOf = (seed: Seed) => readBatches(nodeRunStore(seed.dir).files, { by
 
 /** The seeding host Worker (exporting `FsmEngine`), in place of workerd/host.ts. */
 const SEED_HOST = here("./seed-host.ts");
-/** The runtimes whose engine is seeded through the seeding host. */
-const SEED_HOSTED: RuntimeName[] = ["workerd", "cellb", "cellb-browser"];
+/** The seeding host of one object per run, in place of workerd/runs-host.ts. */
+const SEED_RUNS_HOST = here("./seed-runs-host.ts");
+/** The runtimes whose engine is seeded through a seeding host. */
+const SEED_HOSTED: RuntimeName[] = ["workerd", "workerd-runs", "cellb", "cellb-browser"];
+/** The seeding host of a runtime. */
+const seedHostOf = (name: RuntimeName) => (name === "workerd-runs" ? SEED_RUNS_HOST : SEED_HOST);
 
 /**
  * Prepares `startSeededRuntime(name, app, …)` in a suite's setup (`prepareRuntime` with the
@@ -89,7 +93,7 @@ export async function prepareSeededRuntime(
   browser: Browser,
 ): Promise<void> {
   if (SEED_HOSTED.includes(name))
-    await prepareRuntime(name, app, { workerdHost: SEED_HOST, browser });
+    await prepareRuntime(name, app, { workerdHost: seedHostOf(name), browser });
 }
 
 /**
@@ -120,7 +124,7 @@ export async function startSeededRuntime(
     });
   }
   if (SEED_HOSTED.includes(name)) {
-    const runtime = await startRuntime(name, app, { workerdHost: SEED_HOST, browser });
+    const runtime = await startRuntime(name, app, { workerdHost: seedHostOf(name), browser });
     // cellb-browser's host is reached from its tab only; the others' at their address.
     const post =
       runtime.post?.bind(runtime) ??

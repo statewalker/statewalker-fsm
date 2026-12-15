@@ -80,3 +80,30 @@ export async function writeBatch(files: RunFiles, encoded: string): Promise<numb
   await Promise.all(Array.from({ length: WRITES_AT_ONCE }, worker));
   return batch.files.length;
 }
+
+/**
+ * An encoded batch split by where its files go (`routeOf(path)`): one encoded batch per route,
+ * each file in its own route's, as it was (statewalker-root#770: a run's files to its object).
+ */
+export function splitBatch(
+  encoded: string,
+  routeOf: (path: string) => string,
+): Map<string, string> {
+  const batch = JSON.parse(encoded) as Partial<Batch>;
+  if (batch?.format !== FORMAT || !Array.isArray(batch.files)) {
+    throw new Error("not a batch of run store files of format 1");
+  }
+  const routes = new Map<string, Batch["files"]>();
+  for (const file of batch.files) {
+    const route = routeOf(file.path);
+    const files = routes.get(route) ?? [];
+    files.push(file);
+    routes.set(route, files);
+  }
+  return new Map(
+    [...routes].map(([route, files]) => [
+      route,
+      JSON.stringify({ format: FORMAT, files } satisfies Batch),
+    ]),
+  );
+}

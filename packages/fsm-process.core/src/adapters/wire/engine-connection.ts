@@ -16,7 +16,7 @@ import {
   channelName,
   jsonCodec,
 } from "./channels.ts";
-import type { EngineLocation } from "./engine-file.ts";
+import { type EngineLocation, runSocketUrl } from "./engine-file.ts";
 import {
   connectDebugger,
   connectExplorer,
@@ -168,26 +168,61 @@ function pendingPort(opening: Promise<Channel>): EnginePort {
   return port;
 }
 
-/** An engine on a host, over one WebSocket at `url` (`socket` makes it; the global class by default). */
-export function webSocketConnection(
-  url: string,
-  socket: (url: string) => BrowserWebSocketLike = (u) => new WebSocket(u),
-): EngineConnection {
+/** One WebSocket carrying channels: opens a channel's port at once. */
+function socketChannels(url: string, socket: (url: string) => BrowserWebSocketLike) {
   const transport = socketTransport(socket(url));
   const mux = multiplexPort(transport as never, {
     codec: jsonCodec,
     side: "initiator",
     signal: transport.closeSignal,
   });
-  const open = (route: ChannelRoute) =>
-    pendingPort(mux.openPort(channelMeta(channelName(route))).then(buffered));
   return {
-    explorer: () => open({ type: "explorer" }),
-    views: (run) => open({ type: "a2ui", run }),
-    debugger: (target) => open({ type: "debugger", target }),
+    open: (route: ChannelRoute) =>
+      pendingPort(mux.openPort(channelMeta(channelName(route))).then(buffered)),
+    closeSignal: transport.closeSignal,
     close() {
       void mux.close();
       transport.close();
+    },
+  };
+}
+
+/**
+ * An engine on a host, over one WebSocket at `url` (`socket` makes it; the global class by
+ * default). With `runs` (a host of one object per run, statewalker/statewalker-root#770), a run's
+ * views and its debugger go over the run's own WebSocket (`runs` with the run's id for `{run}`),
+ * one per run, opened with its first port.
+ */
+export function webSocketConnection(
+  url: string,
+  socket: (url: string) => BrowserWebSocketLike = (u) => new WebSocket(u),
+  runs?: string,
+): EngineConnection {
+  const engine = socketChannels(url, socket);
+  const perRun = new Map<string, ReturnType<typeof socketChannels>>();
+  const ofRun = (run: string) => {
+    if (runs === undefined) return engine;
+    let channels = perRun.get(run);
+    if (!channels) {
+      const opened = socketChannels(runSocketUrl(runs, run), socket);
+      perRun.set(run, opened);
+      // A closed one is made again by the run's next port.
+      opened.closeSignal.addEventListener("abort", () => {
+        if (perRun.get(run) === opened) perRun.delete(run);
+      });
+      channels = opened;
+    }
+    return channels;
+  };
+  return {
+    explorer: () => engine.open({ type: "explorer" }),
+    views: (run) => ofRun(run).open({ type: "a2ui", run }),
+    debugger: (target) =>
+      ("run" in target ? ofRun(target.run) : engine).open({ type: "debugger", target }),
+    close() {
+      engine.close();
+      for (const channels of perRun.values()) channels.close();
+      perRun.clear();
     },
   };
 }
@@ -198,6 +233,6 @@ export function connectEngine(
   worker: () => MessageSink & { terminate?(): void },
 ): EngineConnection {
   return location.kind === "websocket"
-    ? webSocketConnection(location.url)
+    ? webSocketConnection(location.url, undefined, location.runs)
     : workerConnection(worker());
 }
