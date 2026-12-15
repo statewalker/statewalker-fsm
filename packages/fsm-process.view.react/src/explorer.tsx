@@ -3,8 +3,11 @@
 
 import { EXPLORER_SURFACES } from "@statewalker/fsm-process.core";
 import type { ClientStub } from "@statewalker/fsm-process.core/views";
+import { cn } from "@statewalker/ui.view.shadcn";
+import { type MouseEvent, useState } from "react";
 import { type ExplorerHost, ExplorerHostContext } from "./host.ts";
 import { explorerComponents } from "./panels.tsx";
+import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group.tsx";
 import {
   type ComponentRegistry,
   createRegistry,
@@ -26,22 +29,63 @@ export type ExplorerProps = {
   registry?: ComponentRegistry;
 };
 
+/** The explorer's three surfaces, shown side by side, or one at a time below 768 px. */
+type Pane = "library" | "runs" | "run";
+const PANES: { pane: Pane; title: string }[] = [
+  { pane: "library", title: "Library" },
+  { pane: "runs", title: "Runs" },
+  { pane: "run", title: "Run" },
+];
+
 export function Explorer({ client, host, registry }: ExplorerProps) {
   const mirror = useSurfaceMirror(client, { registry: registry ?? explorerRegistry() });
+  const [pane, setPane] = useState<Pane>("library");
   if (!mirror) return null;
+  /** On a narrow screen, opening or starting a run shows it. */
+  const followRun = (e: MouseEvent) => {
+    const button = (e.target as HTMLElement).closest("button");
+    const label = button?.getAttribute("aria-label") ?? button?.textContent ?? "";
+    if (/^Open run |^Start( paused)?$/.test(label.trim())) setPane("run");
+  };
+  const shown = (p: Pane) => cn("min-w-0", pane !== p && "max-md:hidden");
   return (
     <ExplorerHostContext.Provider value={host}>
-      <div className="fsm-explorer">
-        <aside className="fsm-explorer-library" aria-label="Library">
-          <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.library} />
-          <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.start} />
-        </aside>
-        <section className="fsm-explorer-runs" aria-label="Runs">
-          <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.runs} />
-        </section>
-        <main className="fsm-explorer-run" aria-label="Run">
-          <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.run} />
-        </main>
+      <div className="flex min-h-0 flex-1 flex-col">
+        <nav aria-label="Explorer surfaces" className="border-b p-1.5 md:hidden">
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            className="w-full"
+            value={pane}
+            onValueChange={(v) => v && setPane(v as Pane)}
+          >
+            {PANES.map(({ pane: p, title }) => (
+              <ToggleGroupItem key={p} value={p} className="flex-1" onClick={() => setPane(p)}>
+                {title}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </nav>
+        <div className="grid flex-1 grid-cols-1 gap-4 p-4 md:grid-cols-[minmax(14rem,1fr)_minmax(20rem,2fr)] xl:grid-cols-[minmax(14rem,1fr)_minmax(24rem,2fr)_minmax(24rem,2fr)]">
+          <aside
+            className={cn(shown("library"), "flex flex-col gap-4")}
+            aria-label="Library"
+            onClickCapture={followRun}
+          >
+            <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.library} />
+            <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.start} />
+          </aside>
+          <section
+            className={cn(shown("runs"), "overflow-x-auto")}
+            aria-label="Runs"
+            onClickCapture={followRun}
+          >
+            <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.runs} />
+          </section>
+          <main className={cn(shown("run"), "md:col-span-2 xl:col-span-1")} aria-label="Run">
+            <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.run} />
+          </main>
+        </div>
       </div>
     </ExplorerHostContext.Provider>
   );

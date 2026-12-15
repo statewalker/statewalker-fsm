@@ -17,9 +17,26 @@ import {
   type TerminateInput,
 } from "@statewalker/fsm-process.core";
 import { ClientStub } from "@statewalker/fsm-process.core/views";
-import { useContext, useEffect, useState } from "react";
+import {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Separator,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@statewalker/ui.view.shadcn";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 import { type ArchiveFormat, ExplorerHostContext } from "./host.ts";
 import { StateChart } from "./state-chart.tsx";
+import { Badge } from "./ui/badge.tsx";
+import { EmptyDescription, Empty as EmptyState } from "./ui/empty.tsx";
+import { StatusBadge } from "./ui/status-badge.tsx";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table.tsx";
 import { bindable, type ComponentProps, ViewsSurfaces } from "./view-renderer/index.ts";
 
 type Models = ExplorerModels;
@@ -32,7 +49,10 @@ const modelOf = <S extends ProjectedSurface>(p: ComponentProps, surface: S) =>
 /** A list of the surface's data model (absent or not a list: none). */
 const listOf = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 const text = (v: unknown) => (v === undefined || v === null ? "" : String(v));
-const time = (v: unknown) => (typeof v === "number" ? new Date(v).toLocaleString() : "");
+const time = (v: unknown) =>
+  typeof v === "number"
+    ? new Date(v).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })
+    : "";
 
 /** Runs a navigation action of the panel's surface: without a base, as the contract says (the
  * engine refreshes the projection under it). */
@@ -40,25 +60,41 @@ function runAction(p: ComponentProps, name: string, context: Record<string, unkn
   return p.client.run(p.surfaceId, { name, context: context as never });
 }
 
+/** A panel's empty state: a muted line. */
+function Empty({ children }: { children: ReactNode }) {
+  return (
+    <EmptyState className="p-4 md:p-6">
+      <EmptyDescription>{children}</EmptyDescription>
+    </EmptyState>
+  );
+}
+
 /** The processes the person may start, each with a Start button (action `choose`). */
 export function ProcessLibrary(p: ComponentProps) {
   const processes = listOf<Models["library"]["processes"][number]>(modelOf(p, "library").processes);
-  if (!processes.length) return <p className="fsm-empty">No process you may start.</p>;
+  if (!processes.length) return <Empty>No process you may start.</Empty>;
   return (
-    <ul className="fsm-processes">
-      {processes.map((proc) => (
-        <li key={text(proc.name)} className="fsm-process">
-          <strong>{text(proc.name)}</strong>{" "}
-          <span className="fsm-version">v{text(proc.version)}</span>
-          <p>{text(proc.description)}</p>
-          <button
+    <ul className="flex flex-col gap-3">
+      {processes.map((proc, i) => (
+        <li key={text(proc.name)} className="flex flex-col items-start gap-1.5">
+          {i ? <Separator className="mb-1.5" /> : null}
+          <div className="flex items-center gap-2">
+            <strong className="font-medium">{text(proc.name)}</strong>
+            <Badge variant="outline">v{text(proc.version)}</Badge>
+          </div>
+          {proc.description ? (
+            <p className="text-muted-foreground">{text(proc.description)}</p>
+          ) : null}
+          <Button
             type="button"
+            size="sm"
+            variant="outline"
             onClick={() =>
               void runAction(p, A.choose, { process: proc.name } satisfies ChooseInput)
             }
           >
             Start {text(proc.name)}
-          </button>
+          </Button>
         </li>
       ))}
     </ul>
@@ -69,7 +105,7 @@ export function ProcessLibrary(p: ComponentProps) {
 export function RunList(p: ComponentProps) {
   const model = modelOf(p, "runs");
   const runs = listOf<Models["runs"]["runs"][number]>(model.runs);
-  if (!runs.length) return <p className="fsm-empty">No runs yet.</p>;
+  if (!runs.length) return <Empty>No runs yet.</Empty>;
   return (
     <>
       <RunTable p={p} runs={runs} />
@@ -82,15 +118,17 @@ export function RunList(p: ComponentProps) {
 function RunsPageOf({ p, shown, page }: { p: ComponentProps; shown: number; page: unknown }) {
   const { total, next } = (page ?? {}) as Partial<Models["runs"]["page"]>;
   return (
-    <p className="fsm-runs-page">
+    <p className="flex items-center gap-2 pt-2 text-xs text-muted-foreground">
       {shown} of {typeof total === "number" ? total : shown} runs{" "}
       {typeof next === "string" ? (
-        <button
+        <Button
           type="button"
+          size="xs"
+          variant="outline"
           onClick={() => void runAction(p, A.more, { cursor: next } satisfies MoreInput)}
         >
           More
-        </button>
+        </Button>
       ) : null}
     </p>
   );
@@ -98,55 +136,74 @@ function RunsPageOf({ p, shown, page }: { p: ComponentProps; shown: number; page
 
 function RunTable({ p, runs }: { p: ComponentProps; runs: Models["runs"]["runs"] }) {
   return (
-    <table className="fsm-runs">
-      <thead>
-        <tr>
-          <th>Process</th>
-          <th>Run</th>
-          <th>Status</th>
-          <th>Started</th>
-          <th>Open requests</th>
-          <th />
-        </tr>
-      </thead>
-      <tbody>
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Process</TableHead>
+          <TableHead>Run</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead className="hidden 2xl:table-cell">Started</TableHead>
+          <TableHead>Open requests</TableHead>
+          <TableHead>
+            <span className="sr-only">Open</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
         {runs.map((run) => {
           const requests = listOf<Models["runs"]["runs"][number]["requests"][number]>(run.requests);
           return (
-            <tr
+            <TableRow
               key={text(run.run)}
               data-run={text(run.run)}
-              className={requests.length ? "fsm-run fsm-waiting" : "fsm-run"}
+              data-waiting={requests.length ? "" : undefined}
             >
-              <td>{text(run.process)}</td>
-              <td className="fsm-run-id">{text(run.run)}</td>
-              <td className={`fsm-status fsm-status-${text(run.status)}`}>{text(run.status)}</td>
-              <td>{time(run.startedAt)}</td>
-              <td>
+              <TableCell>
+                <span className="font-medium">{text(run.process)}</span>
+              </TableCell>
+              <TableCell>
+                <span
+                  className="block max-w-[9ch] truncate font-mono text-xs text-muted-foreground"
+                  title={text(run.run)}
+                >
+                  {text(run.run)}
+                </span>
+              </TableCell>
+              <TableCell>
+                <StatusBadge status={text(run.status)} />
+              </TableCell>
+              <TableCell className="hidden 2xl:table-cell">
+                <span className="text-xs whitespace-nowrap text-muted-foreground">
+                  {time(run.startedAt)}
+                </span>
+              </TableCell>
+              <TableCell>
                 {requests.length ? (
-                  <ul>
+                  <ul className="flex flex-col gap-0.5">
                     {requests.map((r) => (
                       <li key={text(r.surface)}>{text(r.message)}</li>
                     ))}
                   </ul>
                 ) : (
-                  "–"
+                  <span className="text-muted-foreground">–</span>
                 )}
-              </td>
-              <td>
-                <button
+              </TableCell>
+              <TableCell className="text-right">
+                <Button
                   type="button"
+                  size="xs"
+                  variant="ghost"
                   aria-label={`Open run ${text(run.run)}`}
                   onClick={() => void runAction(p, A.open, { run: run.run } satisfies OpenInput)}
                 >
                   Open
-                </button>
-              </td>
-            </tr>
+                </Button>
+              </TableCell>
+            </TableRow>
           );
         })}
-      </tbody>
-    </table>
+      </TableBody>
+    </Table>
   );
 }
 
@@ -206,18 +263,24 @@ export function InstanceDownload({ run, instance }: { run: string; instance: str
     }
   };
   return (
-    <div className="fsm-download" data-testid="instance-download">
+    <div className="flex flex-wrap items-center gap-2" data-testid="instance-download">
       {FORMATS.map((format) => (
-        <button
+        <Button
           key={format}
           type="button"
+          size="xs"
+          variant="outline"
           disabled={state.busy}
           onClick={() => void download(format)}
         >
           Download files ({format})
-        </button>
+        </Button>
       ))}
-      {state.error ? <span role="status">{state.error}</span> : null}
+      {state.error ? (
+        <span role="status" className="text-xs text-muted-foreground">
+          {state.error}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -234,105 +297,115 @@ export function RunView(p: ComponentProps) {
   if (!run.run) return null;
   const live = run.live === true;
   return (
-    <article className="fsm-run-view" data-run={text(run.run)}>
-      <header>
-        <h2>
-          {text(run.process)} <span className="fsm-run-id">{text(run.run)}</span>
-        </h2>
-        <span className={`fsm-status fsm-status-${text(run.status)}`} data-testid="run-status">
-          {text(run.status)}
+    <article className="flex min-w-0 flex-col gap-4" data-run={text(run.run)}>
+      <header className="flex flex-wrap items-center gap-2">
+        <h2 className="text-lg font-semibold tracking-tight">{text(run.process)}</h2>
+        <span
+          className="max-w-[14ch] min-w-0 truncate font-mono text-xs text-muted-foreground"
+          title={text(run.run)}
+        >
+          {text(run.run)}
         </span>
+        <StatusBadge status={text(run.status)} data-testid="run-status" />
+        <span className="flex-1" />
         {live ? (
-          <button
+          <Button
             type="button"
+            size="sm"
+            variant="outline"
             onClick={() =>
               void runAction(p, A.cancel, { run: String(run.run) } satisfies CancelInput)
             }
           >
             Cancel the run
-          </button>
+          </Button>
         ) : null}
         {live ? (
-          <button
+          <Button
             type="button"
+            size="sm"
+            variant="destructive"
             onClick={() =>
               void runAction(p, A.terminate, { run: String(run.run) } satisfies TerminateInput)
             }
           >
             Terminate the run
-          </button>
+          </Button>
         ) : null}
       </header>
-      <div role="tablist" className="fsm-tabs">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={view === "process"}
-          onClick={() => setView("process")}
-        >
-          Process
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={view === "graph"}
-          onClick={() => setView("graph")}
-        >
-          Graph
-        </button>
-      </div>
-      {view === "process" ? (
-        <section className="fsm-process-view" role="tabpanel" aria-label="Process">
+      <Tabs value={view} onValueChange={(v) => setView(v as "process" | "graph")}>
+        <TabsList>
+          {/* a click picks the tab too: Radix picks it on mousedown, which a synthetic click lacks */}
+          <TabsTrigger value="process" onClick={() => setView("process")}>
+            Process
+          </TabsTrigger>
+          <TabsTrigger value="graph" onClick={() => setView("graph")}>
+            Graph
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="process" aria-label="Process" className="mt-3 flex flex-col gap-3">
           {instances.map((instance) => {
             const chart = charts[text(instance.hash)];
             const path = instance.path ?? [];
             const depth = text(instance.instance).split(".").length - 1;
             return (
-              <div
+              <Card
                 key={text(instance.instance)}
-                className="fsm-instance"
                 data-instance={text(instance.instance)}
-                style={{ marginLeft: `${depth * 1.5}em` }}
+                style={{ marginLeft: `${depth * 1.5}rem` }}
               >
-                <h3>
-                  {text(instance.process)}{" "}
-                  <span
-                    className={`fsm-status fsm-status-${text(instance.status)}`}
-                    data-status={text(instance.status)}
+                <CardHeader className="p-4">
+                  <CardTitle className="flex flex-wrap items-center gap-2">
+                    {text(instance.process)}
+                    <StatusBadge status={text(instance.status)} />
+                  </CardTitle>
+                  <CardDescription>
+                    <span className="font-mono">{text(instance.instance)}</span>
+                    {chart?.description ? ` · ${chart.description}` : null}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-3 p-4 pt-0">
+                  <ol
+                    className="flex list-decimal flex-col gap-0.5 pl-5 marker:text-muted-foreground"
+                    aria-label="Active states"
                   >
-                    {text(instance.status)}
-                  </span>
-                </h3>
-                {chart?.description ? <p>{chart.description}</p> : null}
-                <InstanceDownload run={text(run.run)} instance={text(instance.instance)} />
-                <ol className="fsm-path" aria-label="Active states">
-                  {statesAlong(chart, path).map((s) => (
-                    <li key={s.key}>
-                      <strong>{s.key}</strong>
-                      {s.description ? `: ${s.description}` : ""}
-                    </li>
-                  ))}
-                </ol>
-              </div>
+                    {statesAlong(chart, path).map((s) => (
+                      <li key={s.key}>
+                        <strong className="font-medium">{s.key}</strong>
+                        {s.description ? (
+                          <span className="text-muted-foreground">: {s.description}</span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ol>
+                  <InstanceDownload run={text(run.run)} instance={text(instance.instance)} />
+                </CardContent>
+              </Card>
             );
           })}
           <RunRequests run={text(run.run)} live={live} requests={requests} />
-        </section>
-      ) : (
-        <section className="fsm-graph-view" role="tabpanel" aria-label="Graph">
+        </TabsContent>
+        <TabsContent value="graph" aria-label="Graph" className="mt-3 flex flex-col gap-4">
           {instances.map((instance) => {
             const chart = charts[text(instance.hash)];
             return chart ? (
-              <figure key={text(instance.instance)} data-instance={text(instance.instance)}>
-                <figcaption>
-                  {text(instance.process)} ({text(instance.instance)})
+              <figure
+                key={text(instance.instance)}
+                className="flex flex-col gap-2"
+                data-instance={text(instance.instance)}
+              >
+                <figcaption className="text-sm font-medium">
+                  {text(instance.process)}{" "}
+                  <span className="font-mono text-xs font-normal text-muted-foreground">
+                    ({text(instance.instance)})
+                  </span>
                 </figcaption>
                 <StateChart chart={chart as never} path={instance.path ?? []} />
               </figure>
             ) : null;
           })}
-        </section>
-      )}
+        </TabsContent>
+      </Tabs>
     </article>
   );
 }
@@ -366,18 +439,18 @@ export function RunRequests({
   }, [host, run, live]);
   if (!live) return null;
   return (
-    <section className="fsm-requests" aria-label="Requests">
-      <h3>Requests</h3>
+    <section className="flex flex-col gap-3" aria-label="Requests">
+      <h3 className="font-semibold">Requests</h3>
       {client ? (
         <ViewsSurfaces client={client.stub} files={client.files as never} />
       ) : requests.length ? (
-        <ul>
+        <ul className="list-disc pl-5 text-sm">
           {requests.map((r) => (
             <li key={text(r.surface)}>{text(r.message)}</li>
           ))}
         </ul>
       ) : (
-        <p className="fsm-empty">Nothing asked.</p>
+        <Empty>Nothing asked.</Empty>
       )}
     </section>
   );
