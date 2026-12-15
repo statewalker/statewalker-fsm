@@ -84,6 +84,24 @@ API (`api.as(actor)`). They are in `src/explorer/projection.ts` and exported fro
 | `startForm(definition)`, `parametersFrom(parameters, value)` | `choose` (the Start form's drafts) and `start` |
 | `endRun(api, how, run, can)` | `cancel` and `terminate` |
 
+## The debugger's projection
+
+`createDebuggerViews` serves the debugger's panels (`debug/debugger-contract.ts`) over its own view
+hub, one per connection. A host that has its own view objects, such as the platform's FSM fragment
+(statewalker/statewalker-root#786), calls the same projection as plain functions over an actor's
+API. They are in `src/debug/debugger-projection.ts` and exported from the main entry:
+
+| Function | Panels or actions |
+|---|---|
+| `readDebugger(api, target, session, shared, { groupPage }, charts?)` | every panel's model and `context` but the timeline, of a run (through its Debug session) or a definition |
+| `readTimeline(api, session, { maxTracks })` | `timeline`, read apart (statewalker-fsm#246) |
+| `debuggerAction(api, place, panel, action, input)` | every action: does its work, or throws its refusal |
+| `applyDebuggerEffect(shared, effect)` | applies what an action leaves to the host (the session's expanded groups, console results, started run); true when the session's connections must re-read |
+
+The host attaches or joins the Debug session, watches a live run, and keeps one `DebuggerShared` per
+session. Bind the actor with `bindActor(api, actor)` rather than `api.as(actor)` when `api` may be a
+wrapper spread from another API: `as` stays bound to the API it was spread from.
+
 ## Run lock
 
 The optional `RunLock` port decides which host advances a run: `acquire(run)` gives a `RunLease`

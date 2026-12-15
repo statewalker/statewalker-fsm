@@ -471,11 +471,16 @@ const everyMethodListed: Exclude<keyof ActorApi, (typeof ENGINE_API_METHODS)[num
   : false = true;
 void everyMethodListed;
 
-function bindActor(api: EngineApi, actor: Actor): ActorApi {
+/**
+ * The operations of `api` itself bound to `actor`, each called on `api`: unlike `api.as(actor)`,
+ * which an object spread from an API (`{ ...api, timeline }`) keeps bound to the API it was spread
+ * from, a wrapper's own operations are the ones called.
+ */
+export function bindActor(api: EngineApi, actor: Actor): ActorApi {
   const bound: Record<string, unknown> = {};
   for (const name of ENGINE_API_METHODS) {
-    const method = api[name] as (actor: Actor, ...args: unknown[]) => unknown;
-    bound[name] = (...args: unknown[]) => method(actor, ...args);
+    const method = api[name] as (this: EngineApi, actor: Actor, ...args: unknown[]) => unknown;
+    bound[name] = (...args: unknown[]) => method.call(api, actor, ...args);
   }
   return bound as ActorApi;
 }
