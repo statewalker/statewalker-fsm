@@ -193,8 +193,10 @@ needs the CLI in a process of its own calls `bundleCli(outfile)` from that scrip
 
 ## Modules
 
-`src/` is split into modules (`definitions`, `core`, `history`, `hitl`, `agents`, `debug`,
-`views`, `explorer`, `adapters/vcs`, `adapters/wire`, the `node` and `conformance` entries). Each imports
+`src/` is split into modules (`definitions`, `core`, `datalog`, `history`, `hitl`, `agents`, `debug`,
+`views`, `explorer`, `adapters/vcs`, `adapters/wire`, the `node` and `conformance` entries).
+`datalog` is a local copy of `@statewalker/webrun-datalog` (statewalker-root#647) until that
+package is published: change it there, not here. Each imports
 another only through its `index.ts`, along the graph in [`modules.json`](modules.json), which also
 lists each module's npm dependencies. `test/module-graph.test.ts` reads every import and fails on
 anything the manifest does not list. Only `src/node` may import `node:*` (also enforced by Biome's
@@ -1029,6 +1031,34 @@ the timer's facts; a token move is a step `source: "moved"` (the states of the c
 their visits; the others exit innermost first and the new ones enter); a data edit writes `write`
 entries for its files, then an `edit` entry with the variables it changed; answering as someone
 else records the answerer as `actor` and the debugger as `by`.
+
+## History queries
+
+Named queries over a run's history, in Datalog (statewalker-root#647), for tools that work on runs
+(debuggers, migrations); agent states do not get them as tools. On the engine API,
+`api.query(actor, run, query, limits?)` needs `run.read`:
+
+| Query | Arguments | Rows |
+| --- | --- | --- |
+| `alive` | `at?` (a stamp; the last entry when absent) | the instances started and not ended at it: `instance`, `process`, `started` |
+| `visits` | `state`, `instance?` | each visit of the state: `instance`, `visit`, `from` and `to` (the stamps that entered and left it; no `to` while active) |
+| `lastWrite` | `instance`, `variable`, `at?` | the last change of the variable at or before the stamp: its `stamp`, and its `value` or `removed` |
+
+`history/queries.ts` derives the facts from the entries in stamp order (`historyFacts`), one table
+per entry kind, keyed by each entry's position `N`: `entry`, `start`, `child`, `life`, `ended`,
+`step`, `entered`, `visit`, `change`, `value`, `wrote`, `removed`, `request`, `answered`, `closed`,
+`agent`. A span (an instance's life, a visit, a variable's value) carries its end as a position
+too, `OPEN` while open, so "alive at" and "the last write before" need no negation, which the
+engine does not have. A migration counts as a change of the variables its snapshot changed or
+dropped. Rows carry stamps a debugger can jump to.
+
+**Limits** (statewalker-root#639: history queries run within the run limits). A query reads at
+most `maxEntries` history entries (100,000) and runs within the engine's `maxFacts` (1,000,000,
+the facts of the entries included), `maxIterations` (100) and `maxTimeMs` (2 s):
+`HISTORY_QUERY_LIMITS`. The host sets its own with `createEngineApi({ queryLimits })`; a query's
+`limits` only narrow them. Past one, the query throws a `HistoryQueryLimitError` naming it
+(`TooManyEntries`, `TooManyFacts`, `TooManyIterations`, `Timeout`). A query reads the history
+from its first entry each time; free-form rules are not offered on the API yet.
 
 ## The explorer
 
