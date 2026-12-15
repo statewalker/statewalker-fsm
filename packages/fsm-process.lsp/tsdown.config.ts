@@ -1,0 +1,16 @@
+import { defineConfig } from "tsdown";
+
+export default defineConfig({
+  clean: true,
+  dts: true,
+  entry: {
+    index: "src/index.ts",
+    "node/index": "src/node/index.ts",
+    "node/bin": "src/node/bin.ts",
+  },
+  format: ["esm"],
+  // Emit `.js`/`.d.ts` (not `.mjs`/`.d.mts`) to match `package.json` exports.
+  outExtensions: () => ({ js: ".js", dts: ".d.ts" }),
+  sourcemap: true,
+  treeshake: true,
+});
