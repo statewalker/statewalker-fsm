@@ -1,0 +1,453 @@
+{
+  "key": "Gate",
+  "description": "Gate one pull request before it merges.",
+  "outcome": "Every finding on the pull request is judged by the rubric and the pull request is cleared to merge, or held for a human; the record is in shared gate/<recordKey>.json.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Review"
+    ],
+    [
+      "Review",
+      "reviewed",
+      "Judge"
+    ],
+    [
+      "Review",
+      "failed",
+      "Record"
+    ],
+    [
+      "Review",
+      "timedOut",
+      "Record"
+    ],
+    [
+      "Judge",
+      "judged",
+      "Route"
+    ],
+    [
+      "Judge",
+      "failed",
+      "Record"
+    ],
+    [
+      "Judge",
+      "timedOut",
+      "Record"
+    ],
+    [
+      "Route",
+      "clear",
+      "Record"
+    ],
+    [
+      "Route",
+      "fix",
+      "Fix"
+    ],
+    [
+      "Route",
+      "again",
+      "Review"
+    ],
+    [
+      "Route",
+      "limit",
+      "Record"
+    ],
+    [
+      "Route",
+      "hold",
+      "Record"
+    ],
+    [
+      "Fix",
+      "fixed",
+      "AfterFix"
+    ],
+    [
+      "Fix",
+      "failed",
+      "Record"
+    ],
+    [
+      "Fix",
+      "timedOut",
+      "Record"
+    ],
+    [
+      "AfterFix",
+      "clear",
+      "Record"
+    ],
+    [
+      "AfterFix",
+      "again",
+      "Review"
+    ],
+    [
+      "Record",
+      "pass",
+      ""
+    ],
+    [
+      "Record",
+      "hold",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Review",
+      "description": "As one fresh reviewer, try to break the change through the risk it carries.",
+      "outcome": "review.md lists every finding with its evidence and claimed severity; a re-verification pass covers only the fix diff since the last reviewed commit.",
+      "events": {
+        "reviewed": "The reviewer returned its findings for this pass."
+      },
+      "timeout": "70m",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "timeout": 3600000
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "pr",
+            "description": "The pull request."
+          },
+          {
+            "name": "headSha",
+            "description": "The head to review."
+          },
+          {
+            "name": "risk",
+            "description": "The risk to attack.",
+            "required": false
+          },
+          {
+            "name": "kind",
+            "description": "issue or release.",
+            "required": false
+          },
+          {
+            "name": "issue",
+            "description": "The issue.",
+            "required": false
+          },
+          {
+            "name": "pass",
+            "description": "This pass's number (missing on the first).",
+            "required": false
+          },
+          {
+            "name": "lastReviewedSha",
+            "description": "The last reviewed commit (re-verification).",
+            "required": false
+          },
+          {
+            "name": "repo",
+            "description": "The repository."
+          },
+          {
+            "name": "remotes",
+            "description": "The remotes."
+          },
+          {
+            "name": "workspace",
+            "description": "REVIEWER-BRIEF.md and the rubric."
+          }
+        ],
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The earlier verdict, on a re-verification pass.",
+            "required": false
+          },
+          {
+            "path": "review.md",
+            "description": "The earlier review, on a re-verification pass.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "findings",
+            "description": "[{ id, title, claimedSeverity, failsOpen, belowGate, evidence, productionPath }] ([] when none).",
+            "required": false
+          },
+          {
+            "name": "reviewedPass",
+            "description": "The pass number reviewed (1 when pass is missing).",
+            "required": false
+          },
+          {
+            "name": "reviewedSha",
+            "description": "The commit reviewed.",
+            "required": false
+          }
+        ],
+        "files": [
+          {
+            "path": "review.md",
+            "description": "The review: one finding per line, with its evidence.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Judge",
+      "description": "Judge every finding yourself by the rubric and write the verdict for the lane.",
+      "outcome": "verdict.md gives each finding its judged severity and reason, for each fix the exact record row and the <!-- gate: ... --> line, and the decision (merge, fix then merge, fix then re-verify, reverify through the shipped dependencies, or Waiting on human).",
+      "events": {
+        "judged": "The verdict for this pass is written."
+      },
+      "timeout": "70m",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "timeout": 3600000
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "findings",
+            "description": "The reviewer's findings."
+          },
+          {
+            "name": "pass",
+            "description": "This pass's number.",
+            "required": false
+          },
+          {
+            "name": "risk",
+            "description": "The risk.",
+            "required": false
+          },
+          {
+            "name": "workspace",
+            "description": "docs/process/merging.md (the rubric)."
+          }
+        ],
+        "files": [
+          {
+            "path": "review.md",
+            "description": "The review."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "decision",
+            "description": "merge, fixThenMerge, fixThenReverify, reverify or waitingOnHuman.",
+            "required": false
+          },
+          {
+            "name": "judgedPass",
+            "description": "The pass number judged (1 when pass is missing).",
+            "required": false
+          },
+          {
+            "name": "fixes",
+            "description": "[{ id, severity, row, gateLine }] for each fix asked.",
+            "required": false
+          }
+        ],
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The verdict.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Route",
+      "description": "Act on the decision within the three-pass bound.",
+      "outcome": "The pull request goes to merge, to a fix, to another pass, or is held.",
+      "events": {
+        "clear": "Merge without a fix.",
+        "fix": "A fix is asked.",
+        "again": "Another pass is asked (reproduce through the shipped dependencies).",
+        "limit": "A critical finding is still open after three passes.",
+        "hold": "The decision is Waiting on human."
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "decision",
+            "description": "The decision."
+          },
+          {
+            "name": "pass",
+            "description": "This pass's number.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "description": "The route taken.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Fix",
+      "description": "As the lane, make every fix the verdict asks for, add its record row and gate line, push, and hand back once CI on the new head is green.",
+      "outcome": "Every fix in verdict.md is pushed with its record row and gate line, and the new head is green.",
+      "events": {
+        "fixed": "The fixes are pushed and green."
+      },
+      "timeout": "70m",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "timeout": 3600000
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "pr",
+            "description": "The pull request."
+          },
+          {
+            "name": "headSha",
+            "description": "The head before the fix."
+          },
+          {
+            "name": "pass",
+            "description": "This pass's number.",
+            "required": false
+          },
+          {
+            "name": "fixes",
+            "description": "The fixes asked.",
+            "required": false
+          },
+          {
+            "name": "checkout",
+            "description": "The checkout.",
+            "required": false
+          },
+          {
+            "name": "remotes",
+            "description": "The remotes."
+          }
+        ],
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The verdict."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "fixedSha",
+            "description": "The new head SHA.",
+            "required": false
+          },
+          {
+            "name": "fixedPass",
+            "description": "The pass number fixed (1 when pass is missing).",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "AfterFix",
+      "description": "After a fix, merge or re-verify as the verdict decided.",
+      "outcome": "The pull request goes to merge or to a re-verification pass.",
+      "events": {
+        "clear": "Merge after the fix.",
+        "again": "Re-verify the fix diff."
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "decision",
+            "description": "The decision."
+          },
+          {
+            "name": "pass",
+            "description": "This pass's number.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "description": "The route taken.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Record",
+      "description": "Write the gate's record for the pull request's owner.",
+      "outcome": "shared gate/<recordKey>.json holds the decision, the passes, the cleared head, the verdict and the fixes.",
+      "events": {
+        "pass": "The pull request is cleared.",
+        "hold": "The pull request is held for a human."
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "decision",
+            "description": "The decision.",
+            "required": false
+          },
+          {
+            "name": "cleared",
+            "description": "Whether the gate cleared the PR.",
+            "required": false
+          }
+        ],
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The verdict.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "recorded",
+            "description": "The shared path written."
+          }
+        ]
+      }
+    }
+  ]
+}
