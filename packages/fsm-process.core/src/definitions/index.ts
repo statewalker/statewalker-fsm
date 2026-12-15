@@ -53,6 +53,12 @@ export {
 } from "./engine-events.ts";
 export { canonicalJson, sha256Hex } from "./hash.ts";
 export {
+  INSTANCE_PATH_RULE,
+  instanceFolderPath,
+  instancePathProblem,
+  notAnInstancePath,
+} from "./instance-paths.ts";
+export {
   BUNDLE_FORMAT,
   isChildIdWidth,
   KNOWN_BUNDLE_FORMATS,
@@ -72,6 +78,7 @@ export {
   stepId,
   stepsBetween,
 } from "./migrations.ts";
+export { ParametersError, startParameters } from "./parameters.ts";
 export {
   type Addressee,
   ANSWERER_KINDS,

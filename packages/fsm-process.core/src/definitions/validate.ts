@@ -2,10 +2,11 @@ import { validate as validateChart } from "@statewalker/fsm-validator";
 import { indexStates, normalizeChart, toValidatorConfig } from "./chart.ts";
 import { BUILT_IN_CLEANUP_KINDS } from "./cleanup-kinds.ts";
 import { continuationProblems } from "./continuation.ts";
+import { instancePathProblem } from "./instance-paths.ts";
 import { manifestProblems } from "./manifest.ts";
 import { chartKeysOf, isStepCode, readMigrationSteps } from "./migrations.ts";
+import { ParametersError, startParameters } from "./parameters.ts";
 import { normalizeAsks, type StateSurfaces, surfaceProblems } from "./requests.ts";
-import { checkSchema } from "./schema.ts";
 import {
   folderOf,
   isDefinitionFile,
@@ -16,7 +17,7 @@ import {
   sourcePath,
   surfaceStateOf,
 } from "./source-layout.ts";
-import { exportNames, proposedEvents, scanImports, spawnedNames } from "./sources.ts";
+import { exportNames, literalPaths, proposedEvents, scanImports, spawnedNames } from "./sources.ts";
 import { timerProblems } from "./timers.ts";
 import { TRIGGERS_MODULE } from "./trigger-api.ts";
 import type {
@@ -47,13 +48,14 @@ function resolvePath(from: string, specifier: string): string | undefined {
   return parts.join("/");
 }
 
+/** P5: a declared path is a path in the instance's files (instance-paths.ts), not a URI. */
 function pathProblem(path: string): string | undefined {
-  if (path.startsWith("/") || path.includes("\\") || /^[a-zA-Z][\w+.-]*:/.test(path)) {
-    return "is not a relative path";
-  }
-  if (path.split("/").includes("..")) return "leaves the run folder";
-  return undefined;
+  if (/^[a-zA-Z][\w+.-]*:/.test(path)) return "is a URI, not a path";
+  return instancePathProblem(path);
 }
+
+/** The folders whose code `ctx.files` and display blocks are written in (P5's literal paths). */
+const INSTANCE_CODE = /^(handlers|exits|cleanups|lib)\//;
 
 /**
  * Validates a whole process library: every process's manifest, chart (fsm-validator's rules),
@@ -177,6 +179,20 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
         }
       }
       for (const spawned of spawnedNames(text)) codeSpawns.add(spawned);
+      // P5: literal paths into the instance's files (statewalker-fsm#305).
+      if (INSTANCE_CODE.test(path)) {
+        for (const literal of literalPaths(text)) {
+          const problem = instancePathProblem(literal.path);
+          if (problem) {
+            add(
+              "P5",
+              name,
+              [`${sourcePath(name, path)}:${literal.line}`],
+              `${literal.where === "display" ? "display" : "ctx.files"} path ${JSON.stringify(literal.path)} ${problem}`,
+            );
+          }
+        }
+      }
     }
 
     if (!chart) continue;
@@ -389,8 +405,13 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
       const child = processes.get(s.process);
       if (!child || s.parameters === undefined) continue;
       const schema = child.manifest.parameters ?? { type: "object", additionalProperties: false };
-      for (const problem of checkSchema(schema, s.parameters, "parameters")) {
-        add("B2", name, s.state, `spawns "${s.process}": ${problem}`);
+      try {
+        startParameters(s.process, schema, s.parameters);
+      } catch (error) {
+        if (!(error instanceof ParametersError)) throw error;
+        for (const problem of error.problems) {
+          add("B2", name, s.state, `spawns "${s.process}": ${problem}`);
+        }
       }
     }
   }
