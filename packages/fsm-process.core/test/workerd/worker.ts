@@ -400,9 +400,15 @@ export class FsmRun {
         const id = request.headers.get("x-actor") ?? "me";
         return { kind: "person", id };
       },
-      api(channel, actor) {
+      api(channel, actor, run) {
         channel.addEventListener("message", (event) => {
-          channel.postMessage({ echo: event.data, actor: actor.id });
+          // `{start}`: a start through the run's engine API, as a host serving it here would.
+          const start = (event.data as { start?: { process: string; runId?: string } }).start;
+          if (!start) return channel.postMessage({ echo: event.data, actor: actor.id });
+          run.api.start(actor, start).then(
+            (info) => channel.postMessage({ started: info.run }),
+            (error: Error) => channel.postMessage({ refused: error.name }),
+          );
         });
       },
       // Jobs of kind `slow` run in the runner object, never in this one.

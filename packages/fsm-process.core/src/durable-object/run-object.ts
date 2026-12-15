@@ -196,6 +196,8 @@ export class RunObject {
   private notifyTimer?: ReturnType<typeof setTimeout>;
   /** The directory being told, once at a time. */
   private notifying: Promise<void> = Promise.resolve();
+  /** The run the requests name (`…/<run>/…`): the object's name, the one run it may hold. */
+  private addressed?: string;
   /** A start is under way. */
   private starting = false;
   private readonly ready: Promise<void>;
@@ -414,6 +416,9 @@ export class RunObject {
     const run = request.runId;
     if (!run) throw new RunIdError("", "is needed: a run object starts the run named by its path");
     // Claimed before the first await: a second start at the same time is refused.
+    if (this.addressed !== undefined && run !== this.addressed) {
+      throw new RunIdError(run, `is not run ${this.addressed}, the run this object is for`);
+    }
     if (this.runId || this.starting) throw new RunIdError(run, "is taken by an existing run");
     this.starting = true;
     this.runId = run;
@@ -445,6 +450,9 @@ export class RunObject {
     if (this.runId && run !== this.runId) {
       return text(`this object holds run ${this.runId}, not ${run}`, 404);
     }
+    // The run the host addresses this object by: the only one it may start, whatever channel the
+    // start comes over (the host's own `api` hook too).
+    this.addressed = run;
     const actor = await this.options.actorOf(request);
     if (!actor) return text("unauthenticated", 401);
     switch (action) {
