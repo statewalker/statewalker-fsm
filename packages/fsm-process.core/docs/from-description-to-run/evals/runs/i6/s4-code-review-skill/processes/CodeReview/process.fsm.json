@@ -1,0 +1,182 @@
+{
+  "key": "CodeReview",
+  "description": "Review the diff between HEAD and a fixed point along Standards and Spec, in two separate sub-agents, and report both side by side.",
+  "outcome": "review.md holds the Standards report and the Spec report (or 'no spec available') under their own headings and a one-line summary per axis; or the run ended at the step that could not go on.",
+  "transitions": [
+    ["", "*", "Tracker"],
+    ["Tracker", "configured", "FixedPoint"],
+    ["Tracker", "answered", "FixedPoint"],
+    ["Tracker", "notConfigured", ""],
+    ["FixedPoint", "given", "Pin"],
+    ["FixedPoint", "answered", "Pin"],
+    ["FixedPoint", "cancelled", ""],
+    ["Pin", "pinned", "FindSpec"],
+    ["Pin", "badRef", ""],
+    ["Pin", "emptyDiff", ""],
+    ["Pin", "failed", ""],
+    ["FindSpec", "found", "FindStandards"],
+    ["FindSpec", "notFound", "AskSpec"],
+    ["FindSpec", "failed", ""],
+    ["FindSpec", "timedOut", ""],
+    ["AskSpec", "given", "FindSpec"],
+    ["AskSpec", "unusable", "AskSpec"],
+    ["AskSpec", "noSpec", "FindStandards"],
+    ["AskSpec", "cancelled", ""],
+    ["FindStandards", "listed", "RunReviews"],
+    ["FindStandards", "failed", ""],
+    ["RunReviews", "reviewed", "Aggregate"],
+    ["RunReviews", "childFailed", ""],
+    ["Aggregate", "reported", ""]
+  ],
+  "states": [
+    {
+      "key": "Tracker",
+      "description": "Make sure the issue tracker is known; when it was not provided, ask for it and tell the user to run /setup-matt-pocock-skills.",
+      "outcome": "tracker names the issue tracker, or the user declined to give one.",
+      "inputs": { "variables": [ { "name": "tracker", "required": false, "description": "The tracker doc, when provided at start." } ] },
+      "events": {
+        "configured": "The tracker was provided at start.",
+        "answered": "The user gave the tracker in the form.",
+        "notConfigured": "No tracker was provided and the user declined to give one."
+      },
+      "outputs": { "variables": [ { "name": "tracker", "required": false, "description": "Where issues live and how to fetch one." } ] },
+      "asks": {
+        "tracker": {
+          "kind": "questions",
+          "message": "The issue tracker should have been provided to you. If not, run /setup-matt-pocock-skills, then say where issues live and how to fetch one.",
+          "schema": {
+            "type": "object",
+            "properties": { "tracker": { "type": "string", "title": "Tracker", "minLength": 1 } },
+            "required": ["tracker"]
+          }
+        }
+      }
+    },
+    {
+      "key": "FixedPoint",
+      "description": "Take the fixed point the user named; when they named none, ask for it.",
+      "outcome": "fixedPoint names a commit, branch, tag or ref, or the user declined.",
+      "inputs": { "variables": [ { "name": "fixedPoint", "required": false, "description": "The fixed point given at start." } ] },
+      "events": {
+        "given": "The fixed point was given at start.",
+        "answered": "The user named the fixed point in the form.",
+        "cancelled": "The user declined to name a fixed point."
+      },
+      "outputs": { "variables": [ { "name": "fixedPoint", "required": false, "description": "The fixed point." } ] },
+      "asks": {
+        "fixedPoint": {
+          "kind": "questions",
+          "message": "Review the changes since which fixed point (a commit SHA, branch, tag, main, HEAD~5, …)?",
+          "schema": {
+            "type": "object",
+            "properties": { "fixedPoint": { "type": "string", "title": "Fixed point", "minLength": 1 } },
+            "required": ["fixedPoint"]
+          }
+        }
+      }
+    },
+    {
+      "key": "Pin",
+      "description": "Pin the fixed point in the repository: check it resolves, capture the three-dot diff command and the commit list, and check the diff is non-empty.",
+      "outcome": "pinStatus is ok with diffCommand and commits set, or badRef, or emptyDiff.",
+      "inputs": { "variables": [
+        { "name": "repo", "description": "Path to the git work tree." },
+        { "name": "fixedPoint", "description": "The fixed point." } ] },
+      "agent": { "tools": ["read_data", "Bash"] },
+      "events": {
+        "pinned": "The fixed point resolves and the diff is non-empty.",
+        "badRef": "The fixed point does not resolve.",
+        "emptyDiff": "The fixed point resolves but the diff is empty."
+      },
+      "outputs": { "variables": [
+        { "name": "pinStatus", "description": "ok, badRef or emptyDiff." },
+        { "name": "diffCommand", "required": false, "description": "git diff <fixed-point>...HEAD" },
+        { "name": "commits", "required": false, "description": "Output of git log <fixed-point>..HEAD --oneline." } ] }
+    },
+    {
+      "key": "FindSpec",
+      "description": "Find the originating spec of the change: issue references in the commit messages fetched from the tracker, then the path the user gave, then a spec file under docs/, specs/ or .scratch/ matching the branch or feature.",
+      "outcome": "specStatus is found with spec holding the spec's source and text, or notFound with specMissReason saying what was looked for; specRound echoes the round asked for.",
+      "inputs": { "variables": [
+        { "name": "repo", "description": "Path to the git work tree." },
+        { "name": "tracker", "description": "Where issues live and how to fetch one." },
+        { "name": "commits", "description": "The commit list." },
+        { "name": "specPath", "required": false, "description": "A spec path the user passed as an argument." },
+        { "name": "specHint", "required": false, "description": "Where the user said the spec is, when asked." },
+        { "name": "specRound", "description": "The round of this search, to echo back." } ] },
+      "agent": { "tools": ["read_data", "Bash", "Read"] },
+      "timeout": "15m",
+      "events": {
+        "found": "The spec was found and read.",
+        "notFound": "No spec was found where the source says to look."
+      },
+      "outputs": { "variables": [
+        { "name": "specStatus", "required": false, "description": "found or notFound." },
+        { "name": "spec", "required": false, "description": "An object with source (issue #n or a path) and text (the spec's full text)." },
+        { "name": "specMissReason", "required": false, "description": "What was looked for and not found." },
+        { "name": "foundRound", "required": false, "description": "The specRound this answer is for." } ] }
+    },
+    {
+      "key": "AskSpec",
+      "description": "Ask the user where the spec is, or whether there is none.",
+      "outcome": "specHint names where the spec is, or the user said there is none, or declined.",
+      "inputs": { "variables": [ { "name": "specMissReason", "required": false, "description": "What was not found." } ] },
+      "events": {
+        "given": "The user named where the spec is.",
+        "unusable": "The user chose to give a path but left it empty.",
+        "noSpec": "The user said there is no spec.",
+        "cancelled": "The user declined to answer."
+      },
+      "outputs": { "variables": [
+        { "name": "specHint", "required": false, "description": "Where the user said the spec is." },
+        { "name": "specAnswer", "required": false, "description": "The user's answer." } ] },
+      "asks": {
+        "askSpec": {
+          "kind": "questions",
+          "message": "No spec was found for this change. Where is the spec?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": { "type": "string", "title": "Answer", "enum": ["path", "none"] },
+              "where": { "type": "string", "title": "Path in the repository (when there is a spec)" }
+            },
+            "required": ["decision"]
+          }
+        }
+      }
+    },
+    {
+      "key": "FindStandards",
+      "description": "Search the repository for every file that documents how code should be written.",
+      "outcome": "standardsSources lists those files, CODING_STANDARDS.md and CONTRIBUTING.md included whenever they exist.",
+      "inputs": { "variables": [ { "name": "repo", "description": "Path to the git work tree." } ] },
+      "agent": { "tools": ["read_data", "Bash", "Read"] },
+      "events": { "listed": "The standards sources are listed." },
+      "outputs": { "variables": [ { "name": "standardsSources", "description": "An array of repository-relative paths." } ] }
+    },
+    {
+      "key": "RunReviews",
+      "description": "Run the Standards review and, when there is a spec, the Spec review, at the same time, each in its own sub-agent.",
+      "outcome": "Every review started has published its report.",
+      "inputs": { "variables": [
+        { "name": "repo", "description": "Path to the git work tree." },
+        { "name": "diffCommand", "description": "The diff command." },
+        { "name": "commits", "description": "The commit list." },
+        { "name": "standardsSources", "description": "The standards files." },
+        { "name": "spec", "required": false, "description": "The spec, when there is one." } ] },
+      "spawns": ["StandardsReview", "SpecReview"],
+      "events": { "reviewed": "Every review started has published its report." },
+      "outputs": { "variables": [ { "name": "pending", "description": "The spawn keys of the reviews started." } ] }
+    },
+    {
+      "key": "Aggregate",
+      "description": "Put the two reports under ## Standards and ## Spec, unmerged and unranked, and end with a one-line summary per axis.",
+      "outcome": "review.md holds ## Standards, ## Spec (or 'no spec available') and a summary line with each axis's count and worst finding.",
+      "inputs": { "variables": [ { "name": "pending", "description": "The reviews started." } ] },
+      "events": { "reported": "review.md is written." },
+      "outputs": {
+        "files": [ { "path": "review.md", "description": "The two-axis review." } ],
+        "variables": [ { "name": "summary", "description": "The one-line summary." } ] }
+    }
+  ]
+}
