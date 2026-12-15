@@ -441,11 +441,11 @@ export const SCALE_LIMITS: Partial<Record<ScaleRuntime, Record<string, HostScale
   },
   workerd: {
     // A tenant's runs in one Durable Object. CPU is judged per event: one request per slice of
-    // the run (statewalker-fsm#295). Width, depth, length, runs and waiting measured so; tree,
+    // the run, a slice ended by its commits only (`SWEEP_SLICE`, statewalker-fsm#295). Width, depth, length, runs and waiting measured so; tree,
     // files and data at 6304be8, as one event (unchanged since).
     EngineObject: {
       measured:
-        "statewalker-fsm 9b46419 (per event: width, depth, length, runs, waiting; points killed after 900 s), 6304be8 (tree, files, data), local workerd 1.20260730 (Miniflare), 4-core container, 2026-12-15",
+        "statewalker-fsm ff1de73 (per event, sliced by commits only as in production: width, depth, length, runs, waiting; points killed after 900 s), 6304be8 (tree, files, data), local workerd 1.20260730 (Miniflare), 4-core container, 2026-12-15",
       limits: {
         width: {
           workable: 3_000,
@@ -454,6 +454,7 @@ export const SCALE_LIMITS: Partial<Record<ScaleRuntime, Record<string, HostScale
         },
         tree: { workable: 1_110, failsAt: 11_110, why: "over 900 s" },
         depth: { workable: 1_000 },
+        // 300,000 peaks at the 128 MB limit: passed at ff1de73, over it at 9b46419.
         length: { workable: 100_000, failsAt: 300_000, why: "128 MB peak memory" },
         runs: { workable: 1_000 },
         waiting: { workable: 1_000 },
@@ -468,7 +469,7 @@ export const SCALE_LIMITS: Partial<Record<ScaleRuntime, Record<string, HostScale
     // One run per Durable Object, its run index in the directory object: no runs dimension.
     RunObject: {
       measured:
-        "statewalker-fsm 9b46419 (per event: width, depth, length, waiting; points killed after 900 s), 6304be8 (tree, files, data), local workerd 1.20260730 (Miniflare), 4-core container, 2026-12-15",
+        "statewalker-fsm ff1de73 (per event, sliced by commits only as in production: width, depth, length, waiting; points killed after 900 s), 6304be8 (tree, files, data), local workerd 1.20260730 (Miniflare), 4-core container, 2026-12-15",
       limits: {
         width: {
           workable: 3_000,
@@ -481,7 +482,7 @@ export const SCALE_LIMITS: Partial<Record<ScaleRuntime, Record<string, HostScale
           why: "workerd's 10,000 active timeouts per isolate (statewalker-fsm#224)",
         },
         depth: { workable: 1_000 },
-        length: { workable: 300_000, failsAt: 1_000_000, why: "over 900 s" },
+        length: { workable: 100_000, failsAt: 300_000, why: "128 MB peak memory" },
         waiting: { workable: 1_000 },
         files: { workable: 10_000 },
         data: {
