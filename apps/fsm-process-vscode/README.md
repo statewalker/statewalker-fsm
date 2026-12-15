@@ -29,7 +29,7 @@ It holds no logic of its own; it starts two servers as processes:
 4. Open this folder in VS Code and press F5 (Run Extension), or package it with
    `npx @vscode/vsce package --no-dependencies` after the build.
 
-The language client starts in a workspace that contains a `process.fsm.json`; the debugger is
+The language client starts in a workspace that contains a `process.fsm.json` or `process.json`; the debugger is
 there in any workspace. A debug configuration (Run → Add Configuration → "FSM process: Launch"):
 
 ```jsonc

@@ -57,12 +57,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     vscode.debug.registerDebugAdapterDescriptorFactory(DEBUG_TYPE, new AdapterFactory()),
   );
-  const definitions = await vscode.workspace.findFiles(
-    DOCUMENT_SELECTOR[0].pattern,
-    "**/node_modules/**",
-    1,
-  );
-  if (!definitions.length) return;
+  // As #380 activated it: a workspace with a process's chart or manifest.
+  for (const { pattern } of DOCUMENT_SELECTOR) {
+    if ((await vscode.workspace.findFiles(pattern, "**/node_modules/**", 1)).length) break;
+    if (pattern === DOCUMENT_SELECTOR.at(-1)?.pattern) return;
+  }
   try {
     await startLanguageClient(context);
   } catch (error) {
