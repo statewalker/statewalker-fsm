@@ -11,8 +11,11 @@ import {
   type DataKey,
   type DataSpecs,
   ENGINE_EVENTS,
+  instanceFolderPath,
+  instancePathProblem,
   kindOf,
   type ListEntry,
+  notAnInstancePath,
   type ProcessState,
   parseDuration,
   parseKey,
@@ -350,9 +353,7 @@ type Visit = {
 const callKey = (state: string, visit: number) => `${state}\u0000${visit}`;
 
 function dataPath(path: string): string {
-  if (!path || path.startsWith("/") || path.includes("\\") || path.split("/").includes("..")) {
-    throw new Error(`"${path}" is not a path inside the instance's files`);
-  }
+  if (instancePathProblem(path)) throw notAnInstancePath(path);
   return path;
 }
 
@@ -388,7 +389,7 @@ function instanceFiles(
       return removed;
     },
     async removeFolder(path) {
-      const folder = full(path.replace(/\/+$/, ""));
+      const folder = full(instanceFolderPath(path));
       if (!(await files.exists(folder))) return;
       const found: string[] = [];
       for await (const entry of files.list(folder, { recursive: true })) {

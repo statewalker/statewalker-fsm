@@ -8,7 +8,7 @@
 // forms.ts, job-records.ts, jobs.ts, spawn-jobs.ts), each self-contained like trigger-api.ts's
 // evaluator (no imports, nothing at module scope, helpers as parameters, methods rather than named
 // arrows: a build's keepNames wraps those in a helper the generated source cannot reach).
-import { type AskSpec, parseDuration } from "../definitions/index.ts";
+import { type AskSpec, instancePathProblem, parseDuration } from "../definitions/index.ts";
 import { blockProblemWith, checkedBlocksWith } from "./blocks.ts";
 import type { ActionState, AskOverrides, InputRequest } from "./context.ts";
 import { actionKey, offeredAction, openRequestWith, visitRecords } from "./forms.ts";
@@ -130,6 +130,7 @@ export function contextRuntimeSource(): string {
     `const __RUN_URI_RULES = ${JSON.stringify(RUN_URI_RULES)};\n` +
     `const __SPAWN_JOB = ${JSON.stringify(SPAWN_JOB)};\n` +
     defined("__parseRunUriWith", parseRunUriWith) +
+    defined("__instancePathProblem", instancePathProblem) +
     defined("__blockProblemWith", blockProblemWith) +
     defined("__checkedBlocksWith", checkedBlocksWith) +
     defined("__openRequestWith", openRequestWith) +
@@ -141,7 +142,8 @@ export function contextRuntimeSource(): string {
     defined("__recordedJobView", recordedJobView) +
     defined("__spawnJobWith", spawnJobWith) +
     defined("__localAnswersWith", localAnswersWith) +
-    `const __problemOf = (b) => __blockProblemWith(b, (u) => __parseRunUriWith(u, __RUN_URI_RULES));
+    `const __problemOf = (b) =>
+  __blockProblemWith(b, (u) => __parseRunUriWith(u, __RUN_URI_RULES), __instancePathProblem);
 const __rules = {
   openRequest: (id, spec, o, deadline) =>
     __openRequestWith(id, spec, o, deadline, (c) => __checkedBlocksWith(c, __problemOf)),

@@ -1,6 +1,12 @@
 // The engine: runs processes through the gate on the four required ports. A run is a root
 // instance and the child instances spawned from it, all committing through the run's one gate.
-import { checkSchema, continuationId, continuesOn, type DataKey } from "../definitions/index.ts";
+import {
+  continuationId,
+  continuesOn,
+  type DataKey,
+  ParametersError,
+  startParameters,
+} from "../definitions/index.ts";
 import type { AgentBinding, AgentStates } from "./agent-states.ts";
 import { EventBus } from "./bus.ts";
 import { ChildrenSummaries, type ChildStatus } from "./children-summary.ts";
@@ -1075,10 +1081,11 @@ export function createEngine(options: EngineOptions): Engine {
       if (!hash || !child) {
         throw new SpawnError(`${manifest.name} does not declare "${name}" among its spawns`);
       }
-      const schema = child.bundle.manifest.parameters;
-      const problems = schema ? checkSchema(schema, input.parameters) : [];
-      if (problems.length) {
-        throw new SpawnError(`the parameters of ${name}: ${problems.join("; ")}`);
+      try {
+        startParameters(name, child.bundle.manifest.parameters, input.parameters);
+      } catch (error) {
+        if (error instanceof ParametersError) throw new SpawnError(error.message);
+        throw error;
       }
       const key = groupKey(parent.id, ref);
       const group = groupOf(parent, ref);
@@ -1111,7 +1118,8 @@ export function createEngine(options: EngineOptions): Engine {
       if (members.has(id)) return;
       const name = input.process;
       const hash = parent.process.bundle.manifest.spawns?.[name];
-      if (!hash || !closure.get(hash)) {
+      const child = hash ? closure.get(hash) : undefined;
+      if (!hash || !child) {
         throw new SpawnError(`${parent.process.bundle.manifest.name} does not declare "${name}"`);
       }
       const number = Number(id.slice(parent.id.length + 1));
@@ -1119,8 +1127,12 @@ export function createEngine(options: EngineOptions): Engine {
       const group = groupOf(parent, ref);
       const parentRef: ParentRef = { instance: parent.id, state: ref.state, visit: ref.visit };
       const childItem = input.item === undefined ? undefined : structuredClone(input.item);
+      // Checked by the spawn's step check (checkSpawn); a retry after a crash creates it as is.
+      const parameters = startParameters(name, child.bundle.manifest.parameters, input.parameters, {
+        check: false,
+      });
       const variables = structuredClone({
-        ...input.parameters,
+        ...parameters,
         ...(childItem !== undefined ? { item: childItem } : {}),
       });
       createMember(id, hash, variables, parentRef, childItem);
@@ -1938,6 +1950,11 @@ export function createEngine(options: EngineOptions): Engine {
     if (!(await allowed(start.actor, "process.start", { process: name }))) {
       throw new AccessDeniedError(`${start.actor.kind}:${start.actor.id} may not start ${name}`);
     }
+    // Every start's parameters, wherever it comes from (statewalker-fsm#218, #309); a continuation
+    // carries its run's variables over as they were, so only the defaults are filled in.
+    const variables = startParameters(name, process.bundle.manifest.parameters, start.parameters, {
+      check: !start.continuedFrom,
+    });
     // A run is never started over another: its repository and history would be overwritten.
     if (
       live.has(run) ||
@@ -1950,7 +1967,7 @@ export function createEngine(options: EngineOptions): Engine {
       run,
       owner: start.actor,
       hash: start.process,
-      variables: structuredClone(start.parameters ?? {}),
+      variables,
       layers: start.layers,
       ...(start.agents ? { agents: start.agents } : {}),
       ...(start.paused ? { paused: true } : {}),

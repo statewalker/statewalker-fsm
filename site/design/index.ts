@@ -3,6 +3,7 @@
 // this site (fsm.css). It reads no content.
 import type { StarlightPlugin } from "@astrojs/starlight/types";
 import { baseDesign } from "@statewalker/site-astro";
+import { withFocusableCode } from "./code-tabindex.ts";
 
 const here = (path: string) => new URL(path, import.meta.url).pathname;
 
@@ -27,6 +28,7 @@ export default function fsmDesign(): StarlightPlugin {
             ...update.components,
             SiteTitle: here("./components/SiteTitle.astro"),
           },
+          expressiveCode: withFocusableCode(update.expressiveCode ?? options.config.expressiveCode),
         });
       },
     },
