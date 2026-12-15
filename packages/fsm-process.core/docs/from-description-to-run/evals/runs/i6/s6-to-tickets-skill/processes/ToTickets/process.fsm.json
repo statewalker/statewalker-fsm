@@ -1,0 +1,620 @@
+{
+  "key": "ToTickets",
+  "description": "Break the work into tracer-bullet tickets, get the user's approval and publish them to the configured tracker.",
+  "outcome": "The approved tickets, each with its blocking edges, are published to the configured tracker.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Configure"
+    ],
+    [
+      "Configure",
+      "configured",
+      "Gather"
+    ],
+    [
+      "Configure",
+      "missing",
+      "AskTracker"
+    ],
+    [
+      "AskTracker",
+      "given",
+      "Gather"
+    ],
+    [
+      "AskTracker",
+      "unusable",
+      "AskTracker"
+    ],
+    [
+      "AskTracker",
+      "notConfigured",
+      ""
+    ],
+    [
+      "Gather",
+      "gathered",
+      "Scope"
+    ],
+    [
+      "Gather",
+      "failed",
+      ""
+    ],
+    [
+      "Scope",
+      "explore",
+      "Explore"
+    ],
+    [
+      "Scope",
+      "skip",
+      "Draft"
+    ],
+    [
+      "Explore",
+      "explored",
+      "Draft"
+    ],
+    [
+      "Explore",
+      "failed",
+      ""
+    ],
+    [
+      "Draft",
+      "drafted",
+      "CheckEdges"
+    ],
+    [
+      "Draft",
+      "failed",
+      ""
+    ],
+    [
+      "Draft",
+      "timedOut",
+      ""
+    ],
+    [
+      "CheckEdges",
+      "ordered",
+      "Quiz"
+    ],
+    [
+      "CheckEdges",
+      "tangled",
+      "Draft"
+    ],
+    [
+      "CheckEdges",
+      "failed",
+      ""
+    ],
+    [
+      "Quiz",
+      "approve",
+      "PublishRoute"
+    ],
+    [
+      "Quiz",
+      "revise",
+      "Draft"
+    ],
+    [
+      "Quiz",
+      "cancelled",
+      ""
+    ],
+    [
+      "PublishRoute",
+      "local",
+      "PublishLocal"
+    ],
+    [
+      "PublishRoute",
+      "remote",
+      "PublishTracker"
+    ],
+    [
+      "PublishLocal",
+      "published",
+      ""
+    ],
+    [
+      "PublishTracker",
+      "published",
+      ""
+    ],
+    [
+      "PublishTracker",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Configure",
+      "description": "Check that the issue tracker and its triage label were provided.",
+      "outcome": "The tracker is known to be configured or missing.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "tracker"
+          },
+          {
+            "name": "trackerLocation"
+          }
+        ]
+      },
+      "events": {
+        "configured": "A usable tracker was provided.",
+        "missing": "No usable tracker was provided."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "trackerSource",
+            "required": false,
+            "description": "parameters or asked."
+          }
+        ]
+      }
+    },
+    {
+      "key": "AskTracker",
+      "description": "Tell the user to run /setup-matt-pocock-skills and ask for the tracker it configures.",
+      "outcome": "tracker is local, or a real tracker with its location; or the user declined.",
+      "events": {
+        "given": "The user gave a usable tracker.",
+        "unusable": "The user named a real tracker without its location.",
+        "notConfigured": "The user declined: the tracker is not configured."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "tracker",
+            "required": false
+          },
+          {
+            "name": "trackerLocation",
+            "required": false
+          },
+          {
+            "name": "readyLabel",
+            "required": false
+          },
+          {
+            "name": "trackerSource",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "tracker": {
+          "kind": "questions",
+          "message": "The issue tracker is not configured. Run /setup-matt-pocock-skills, then give the tracker it set up.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "user"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "tracker": {
+                "type": "string",
+                "enum": [
+                  "local",
+                  "github",
+                  "linear"
+                ]
+              },
+              "trackerLocation": {
+                "type": "string"
+              },
+              "readyLabel": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tracker"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "Gather",
+      "description": "Gather the context: the conversation, and the referenced spec or issue read in full with its comments.",
+      "outcome": "context.md holds the whole plan to break down, featureSlug names the feature, parentIssue is the referenced issue when there is one.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "context",
+            "required": false
+          },
+          {
+            "name": "reference",
+            "required": false
+          },
+          {
+            "name": "repo",
+            "required": false
+          },
+          {
+            "name": "tracker"
+          },
+          {
+            "name": "trackerLocation",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash",
+          "Write"
+        ],
+        "timeout": 600000
+      },
+      "events": {
+        "gathered": "The context is written."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "context.md",
+            "description": "The plan or spec to break down, with the issue's body and comments."
+          }
+        ],
+        "variables": [
+          {
+            "name": "featureSlug",
+            "description": "A kebab-case slug for the feature."
+          },
+          {
+            "name": "parentIssue",
+            "required": false,
+            "description": "The referenced issue's id, when the reference is an issue."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Scope",
+      "description": "Route by the codebase: explore it when one is given.",
+      "outcome": "The route is known and the drafting rounds start over.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "explore": "A codebase is given.",
+        "skip": "No codebase is given."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "round",
+            "required": false
+          },
+          {
+            "name": "tries",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Explore",
+      "description": "Explore the codebase for the domain glossary, the ADRs in the area and the prefactoring that makes the change easy.",
+      "outcome": "exploration.md lists the glossary terms, the ADRs that apply and the prefactoring opportunities.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo"
+          }
+        ],
+        "files": [
+          {
+            "path": "context.md"
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash",
+          "Write"
+        ],
+        "timeout": 600000
+      },
+      "events": {
+        "explored": "The exploration is written."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "exploration.md",
+            "description": "Sections Glossary, ADRs, Prefactoring."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Draft",
+      "description": "Break the work into tracer-bullet tickets, each with its blocking edges.",
+      "outcome": "tickets lists vertical slices (prefactoring first, wide refactors as expand\u2013migrate\u2013contract), numbered blockers first; breakdown.md shows each ticket's title, blockers and what it delivers; draftedRound equals round.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "round"
+          },
+          {
+            "name": "tickets",
+            "required": false,
+            "description": "The previous breakdown, when it was sent back."
+          }
+        ],
+        "files": [
+          {
+            "path": "context.md"
+          },
+          {
+            "path": "exploration.md",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ],
+        "timeout": 600000
+      },
+      "timeout": "15m",
+      "events": {
+        "drafted": "The breakdown for this round is written."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "breakdown.md",
+            "required": false,
+            "description": "The numbered list shown to the user."
+          }
+        ],
+        "variables": [
+          {
+            "name": "tickets",
+            "required": false,
+            "description": "Array of { n, title, kind, blockedBy, delivers, criteria }."
+          },
+          {
+            "name": "draftedRound",
+            "description": "The round this breakdown answers."
+          }
+        ]
+      }
+    },
+    {
+      "key": "CheckEdges",
+      "description": "Check the blocking edges: every blocker exists and comes earlier, prefactoring comes first, migrate batches follow the expand and the contract follows every batch.",
+      "outcome": "The tickets are in dependency order, or the draft is sent back with what is wrong.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "tickets"
+          },
+          {
+            "name": "round"
+          },
+          {
+            "name": "tries"
+          }
+        ]
+      },
+      "events": {
+        "ordered": "The edges are consistent and blockers come first.",
+        "tangled": "Some edge is wrong; the draft goes back with the reason.",
+        "failed": "The edges were still wrong after three drafts."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "round",
+            "required": false
+          },
+          {
+            "name": "tries",
+            "required": false
+          },
+          {
+            "name": "edgeProblem",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Quiz",
+      "description": "Present the breakdown and ask the user about granularity, blocking edges, merging and splitting.",
+      "outcome": "The user approved the breakdown, asked for changes, or declined.",
+      "inputs": {
+        "files": [
+          {
+            "path": "breakdown.md"
+          }
+        ]
+      },
+      "events": {
+        "approve": "The user approved the breakdown.",
+        "revise": "The user asked for changes.",
+        "cancelled": "The user declined the quiz."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "review",
+            "required": false
+          },
+          {
+            "name": "round",
+            "required": false
+          },
+          {
+            "name": "tries",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "breakdown": {
+          "kind": "questions",
+          "message": "Does the granularity feel right (too coarse / too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "user"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "revise"
+                ]
+              },
+              "feedback": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "PublishRoute",
+      "description": "Route by the configured tracker: local files or a real tracker.",
+      "outcome": "The publishing route is known.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "tracker"
+          }
+        ]
+      },
+      "events": {
+        "local": "The tracker is local files.",
+        "remote": "The tracker is a real issue tracker."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "publishRoute",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "PublishLocal",
+      "description": "Write one file per ticket under .scratch/<feature-slug>/issues/<NN>-<slug>.md, blockers first, from the local ticket template.",
+      "outcome": "Every approved ticket has its own file, numbered from 01 in dependency order, listing its blockers and the triage label.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "tickets"
+          },
+          {
+            "name": "featureSlug"
+          },
+          {
+            "name": "readyLabel",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "published": "Every ticket file is written."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "published",
+            "description": "The written ticket files, in order."
+          }
+        ]
+      }
+    },
+    {
+      "key": "PublishTracker",
+      "description": "Publish one issue per ticket to the tracker, blockers first, with native blocking links, as sub-issues of the referenced issue, labelled for agents.",
+      "outcome": "issueIds maps every ticket number to its issue id on the tracker; the parent issue is unchanged.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "tickets"
+          },
+          {
+            "name": "tracker"
+          },
+          {
+            "name": "trackerLocation"
+          },
+          {
+            "name": "readyLabel",
+            "required": false
+          },
+          {
+            "name": "parentIssue",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash",
+          "Write"
+        ],
+        "timeout": 900000
+      },
+      "events": {
+        "published": "Every ticket is an issue on the tracker."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "issueIds",
+            "description": "An object: ticket number \u2192 issue id."
+          }
+        ]
+      }
+    }
+  ]
+}

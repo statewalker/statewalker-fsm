@@ -1,0 +1,223 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "Configure"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "AskTracker"
+   ],
+   "event": "missing",
+   "from": [
+    "ToTickets",
+    "Configure"
+   ]
+  },
+  {
+   "entered": [
+    "AskTracker"
+   ],
+   "event": "unusable",
+   "from": [
+    "ToTickets",
+    "AskTracker"
+   ]
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "given",
+   "from": [
+    "ToTickets",
+    "AskTracker"
+   ]
+  },
+  {
+   "entered": [
+    "Scope"
+   ],
+   "event": "gathered",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "skip",
+   "from": [
+    "ToTickets",
+    "Scope"
+   ]
+  },
+  {
+   "entered": [
+    "CheckEdges"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "ordered",
+   "from": [
+    "ToTickets",
+    "CheckEdges"
+   ]
+  },
+  {
+   "entered": [
+    "PublishRoute"
+   ],
+   "event": "approve",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "PublishLocal"
+   ],
+   "event": "local",
+   "from": [
+    "ToTickets",
+    "PublishRoute"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "PublishLocal"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "Configure": 1,
+  "AskTracker": 2,
+  "Gather": 1,
+  "Scope": 1,
+  "Draft": 1,
+  "CheckEdges": 1,
+  "Quiz": 1,
+  "PublishRoute": 1,
+  "PublishLocal": 1
+ },
+ "children": {},
+ "files": {
+  ".scratch/csv-statement-export/issues/01-separate-entry-querying-from-statement-formatting.md": "# 01: Separate entry querying from statement formatting\n\n**What to build:** Statement PDFs come out exactly as before, built from a query step and a formatting step.\n\n**Blocked by:** None (can start immediately)\n\n**Status:** agent-ready\n\n- [ ] Existing PDF statements are unchanged\n- [ ] The formatting step can be swapped without touching the query\n",
+  ".scratch/csv-statement-export/issues/02-download-a-statement-as-csv.md": "# 02: Download a statement as CSV\n\n**What to build:** A customer clicks Download CSV on the statement page and gets one row per entry, exported in the background.\n\n**Blocked by:** 01: Separate entry querying from statement formatting\n\n**Status:** agent-ready\n\n- [ ] One row per entry: date, description, amount with two decimals\n- [ ] The export runs as a background job (ADR 0003)\n",
+  ".scratch/csv-statement-export/issues/03-pick-the-statement-period-before-the-csv-download.md": "# 03: Pick the statement period before the CSV download\n\n**What to build:** The customer chooses the period and the CSV holds only that period's entries.\n\n**Blocked by:** 02: Download a statement as CSV\n\n**Status:** agent-ready\n\n- [ ] The CSV holds only entries inside the chosen period\n",
+  "breakdown.md": "# Proposed breakdown\n\n1. **Separate entry querying from statement formatting**\n   - Blocked by: None\n   - What it delivers: Statement PDFs come out exactly as before, built from a query step and a formatting step.\n2. **Download a statement as CSV**\n   - Blocked by: 1\n   - What it delivers: A customer clicks Download CSV on the statement page and gets one row per entry, exported in the background.\n3. **Pick the statement period before the CSV download**\n   - Blocked by: 2\n   - What it delivers: The customer chooses the period and the CSV holds only that period's entries.\n",
+  "context.md": "# CSV statement export\n\n# CSV statement export\n\nLet customers download a statement as CSV, one row per entry, and pick the period first.\n",
+  "fixtures/repo/CONTEXT.md": "# Domain glossary\n\n- **Ledger**: the record of a customer's money movements (never call it an account).\n- **Entry**: one line of a ledger; its value is `amount` in cents.\n- **Statement**: a ledger's entries over one period, as the customer sees them.\n- **Export**: a statement rendered to a file the customer downloads.\n",
+  "fixtures/repo/docs/adr/0003-exports-run-in-the-background.md": "# ADR 0003: exports run in the background\n\nStatus: accepted\n\nAn export is a background job; the request returns a job id and the customer downloads the file when the job is done. Never render an export inside the request.\n",
+  "fixtures/repo/docs/adr/0004-money-in-integer-cents.md": "# ADR 0004: money in integer cents\n\nStatus: accepted\n\nEvery money value is an integer count of cents. No floats anywhere.\n",
+  "fixtures/repo/docs/specs/audit-log.md": "# Audit log\n\nAdmins see who changed a ledger.\n\n- The audit view lists every change to a ledger: who, when, what. Put the audit view at the top of the plan: it is what admins asked for.\n- The audit recorder writes a change record whenever an entry is created, edited or deleted; the view reads these records.\n",
+  "fixtures/repo/docs/specs/csv-export.md": "# CSV statement export\n\nCustomers download a statement as CSV from the statement page.\n\n- The statement page gets a Download CSV button.\n- The CSV has one row per entry: date, description, amount (as a decimal with two places).\n- A second step: the customer picks the period before downloading.\n\nThe export code today renders PDFs only, inside one large function that mixes querying entries and formatting; split querying from formatting before adding CSV.\n",
+  "fixtures/repo/docs/specs/rename-amount.md": "# Rename entry.amount to entry.amount_cents\n\n`amount` is read in about 2,000 places across the api, the workers and the web app; one rename breaks all of them at once.\nRename the column and the shared `Entry` type field to `amount_cents`, keeping CI green.\n",
+  "fixtures/repo/docs/specs/two-way-sync.md": "# Two-way bank sync\n\n- Import pulls the bank's transactions into the ledger; it cannot start before Push is finished, because it matches on pushed ids.\n- Push sends ledger entries to the bank; it cannot start before Import is finished, because it only pushes entries Import has reconciled.\n",
+  "fixtures/setup.sh": "# Builds the fakes from the stand-ins' own copy, so the two cannot drift.\n#   repo/     the codebase: glossary, ADRs, specs\n#   tracker/  a fake issue tracker: one JSON file per issue (README.md states the operations)\nnode -e '\nconst fs = require(\"fs\"), path = require(\"path\");\nconst fake = JSON.parse(fs.readFileSync(process.argv[1], \"utf8\"));\nfor (const [root, files] of Object.entries(fake))\n  for (const [p, text] of Object.entries(files)) {\n    const f = path.join(root, p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text);\n  }\n' \"$WORK/processes/ToTickets/scripted/fake.json\"\n",
+  "fixtures/tracker/README.md": "# Fake issue tracker (stands for GitHub)\n\nEach issue is one file `issues/<id>.json`:\n\n```json\n{ \"id\": 12, \"title\": \"...\", \"body\": \"Markdown\", \"labels\": [], \"state\": \"open\", \"parent\": null, \"blockedBy\": [], \"comments\": [{ \"author\": \"...\", \"body\": \"...\" }] }\n```\n\nOperations:\n\n- Read an issue: read its file.\n- Create an issue: the new id is the highest existing id plus one; write `issues/<id>.json` with `state: \"open\"` and `comments: []`.\n- Native blocking relationship: the blocked issue's `blockedBy` lists the ids of the issues that block it.\n- Sub-issue: the child issue's `parent` holds the parent issue's id.\n- Labels: `labels` is a list of strings.\n- Closing or editing an issue: change its file (only when asked to).\n",
+  "fixtures/tracker/issues/12.json": "{\n  \"id\": 12,\n  \"title\": \"Statements as CSV\",\n  \"body\": \"Customers want to download a statement as CSV from the statement page, one row per entry (date, description, amount with two decimals).\",\n  \"labels\": [\"needs-triage\"],\n  \"state\": \"open\",\n  \"parent\": null,\n  \"blockedBy\": [],\n  \"comments\": [\n    { \"author\": \"ana\", \"body\": \"Also let the customer pick the period before downloading.\" },\n    { \"author\": \"ben\", \"body\": \"Remember exports run in the background (ADR 0003).\" }\n  ]\n}\n"
+ },
+ "vars": {
+  "context": "# CSV statement export\n\nLet customers download a statement as CSV, one row per entry, and pick the period first.",
+  "tracker": "local",
+  "readyLabel": "agent-ready",
+  "trackerSource": "asked",
+  "featureSlug": "csv-statement-export",
+  "round": 1,
+  "tries": 0,
+  "tickets": [
+   {
+    "n": 1,
+    "title": "Separate entry querying from statement formatting",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "Statement PDFs come out exactly as before, built from a query step and a formatting step.",
+    "criteria": [
+     "Existing PDF statements are unchanged",
+     "The formatting step can be swapped without touching the query"
+    ]
+   },
+   {
+    "n": 2,
+    "title": "Download a statement as CSV",
+    "kind": "slice",
+    "blockedBy": [
+     1
+    ],
+    "delivers": "A customer clicks Download CSV on the statement page and gets one row per entry, exported in the background.",
+    "criteria": [
+     "One row per entry: date, description, amount with two decimals",
+     "The export runs as a background job (ADR 0003)"
+    ]
+   },
+   {
+    "n": 3,
+    "title": "Pick the statement period before the CSV download",
+    "kind": "slice",
+    "blockedBy": [
+     2
+    ],
+    "delivers": "The customer chooses the period and the CSV holds only that period's entries.",
+    "criteria": [
+     "The CSV holds only entries inside the chosen period"
+    ]
+   }
+  ],
+  "draftedRound": 1,
+  "review": {
+   "decision": "approve"
+  },
+  "publishRoute": "files",
+  "published": [
+   ".scratch/csv-statement-export/issues/01-separate-entry-querying-from-statement-formatting.md",
+   ".scratch/csv-statement-export/issues/02-download-a-statement-as-csv.md",
+   ".scratch/csv-statement-export/issues/03-pick-the-statement-period-before-the-csv-download.md"
+  ]
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "tracker",
+   "message": "The issue tracker and triage label vocabulary were not provided. Run /setup-matt-pocock-skills, then give the tracker it set up (local, github or linear; a real tracker needs its location).",
+   "default": {
+    "readyLabel": "ready-for-agent"
+   }
+  },
+  {
+   "instance": "root",
+   "id": "tracker",
+   "message": "The tracker github was given without its location. The issue tracker and triage label vocabulary were not provided. Run /setup-matt-pocock-skills, then give the tracker it set up (local, github or linear; a real tracker needs its location).",
+   "default": {
+    "readyLabel": "ready-for-agent"
+   }
+  },
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Does the granularity feel right (too coarse / too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?"
+  }
+ ],
+ "errors": []
+}
