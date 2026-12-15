@@ -5,13 +5,9 @@
 import { type Browser, expect as baseExpect, type Page } from "playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, inject, it } from "vitest";
 import { prepareRuntime, RUNTIMES, type Runtime, startRuntime } from "./runtimes.ts";
-import { connectBrowser } from "./shared-browser.ts";
+import { connectBrowser, STEP_MS } from "./shared-browser.ts";
 
-// Under 2.5 s, Playwright polls an assertion's or an action's locator every 100 ms; from 2.5 s on,
-// every 500 ms after its first 270 ms, so a step ready at 300 ms took 770 ms, and the CellB runtimes'
-// slower steps pushed a test over the 3 s limit (statewalker/statewalker-fsm#329). A step that
-// needs longer leaves its test over that limit anyway (vitest.test-budget.ts).
-const STEP_MS = 2_400;
+// Polled every 100 ms (STEP_MS); the first run of a context starts the engine cold, within it.
 const expect = baseExpect.configure({ timeout: STEP_MS });
 
 let browser: Browser;
