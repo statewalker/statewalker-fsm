@@ -296,7 +296,10 @@ export function RunView(p: ComponentProps) {
               >
                 <h3>
                   {text(instance.process)}{" "}
-                  <span className={`fsm-status fsm-status-${text(instance.status)}`}>
+                  <span
+                    className={`fsm-status fsm-status-${text(instance.status)}`}
+                    data-status={text(instance.status)}
+                  >
                     {text(instance.status)}
                   </span>
                 </h3>

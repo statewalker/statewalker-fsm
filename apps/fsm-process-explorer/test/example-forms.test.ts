@@ -23,13 +23,13 @@ beforeEach(async () => {
 /** A request card whose `fields` render 150 ms after its Submit button, as React mounts them. */
 async function lateCard(fields: string) {
   await page.setContent(`
-    <section class="sw-surface" data-surface="s">
+    <section data-surface="s">
       <form id="f"></form>
       <button type="button" onclick="this.closest('section').dataset.sent =
         [...new FormData(document.querySelector('#f')).values()].join()">Submit</button>
     </section>
     <script>setTimeout(() => { document.querySelector('#f').innerHTML = ${JSON.stringify(fields)}; }, 150);</script>`);
-  return page.locator("section.sw-surface");
+  return page.locator("section[data-surface]");
 }
 
 describe("fillRequest", () => {
@@ -37,7 +37,7 @@ describe("fillRequest", () => {
     // The fieldset is labelled "Choice" before its radios are in: deciding on what was rendered
     // at once took it for a text field and filled the fieldset (#308).
     await page.setContent(`
-      <section class="sw-surface" data-surface="s">
+      <section data-surface="s">
         <form id="f"><fieldset role="radiogroup" aria-label="Choice" id="g"></fieldset></form>
         <button type="button" onclick="this.closest('section').dataset.sent =
           [...new FormData(document.querySelector('#f')).values()].join()">Submit</button>
@@ -47,7 +47,7 @@ describe("fillRequest", () => {
           '<label><input type="radio" name="choice" value="a">A</label>' +
           '<label><input type="radio" name="choice" value="b">B</label>';
       }, 150);</script>`);
-    const card = page.locator("section.sw-surface");
+    const card = page.locator("section[data-surface]");
     await fillRequest(
       card,
       { action: "accept", value: { choice: "b" } },
