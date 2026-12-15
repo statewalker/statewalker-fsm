@@ -105,9 +105,7 @@ describe("the debugger's panels", () => {
       opts,
     );
     // the entries show their time of day; the flame chart draws the cursor
-    expect(panel("history").querySelector(".fsm-time")?.textContent).toMatch(
-      /^\d\d:\d\d:\d\d\.\d{3}$/,
-    );
+    expect(panel("history").querySelector("time")?.textContent).toMatch(/^\d\d:\d\d:\d\d\.\d{3}$/);
     await waitFor(() => expect(panel("data").textContent).toMatch(/Prep/), opts);
     const before = (await e.api.history(me, "r1")).entries.length;
     fireEvent.click(within(bar).getByRole("button", { name: "Step into" }));
