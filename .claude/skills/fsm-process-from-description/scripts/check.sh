@@ -7,13 +7,13 @@
 # (after the copy, fixtures/setup.sh runs in it when present: build a git repository, a fake tracker).
 # Prints one line per path (PASS, FAIL or NOT ENDED); when every path ran, also AMBIGUOUS for a path whose
 # checks pass on another path with the same end. Exits 1 when any line is not PASS.
-# Outputs: <work>/logs/check/<name>.txt (with the route taken), summary.txt; run homes: <work>/.home/<name>.
+# Outputs: <work>/logs/check/<name>.txt (with the route taken), summary.txt (summary-<agent>.txt with an agent); run homes: <work>/.home/<name>.
 # CHECK_LIMIT: seconds a path may take (300 scripted, 1200 with a real agent); FSM_CLI: the CLI, when the script is copied.
 set -u
 work=$(cd "$1" && pwd); agent=${2:-scripted}; shift; [ $# -gt 0 ] && shift
 here="$(cd "$(dirname "$0")" && pwd)"
 cli=${FSM_CLI:-"$(cd "$here/../../../.." && pwd)/packages/fsm-process.core/scripts/cli.mjs"}
-logs="$work/logs/check"; mkdir -p "$logs"; status=0
+logs="$work/logs/check"; mkdir -p "$logs"; status=0; export FSM_LIBRARY="$work/processes"
 limit=${CHECK_LIMIT:-$([ "$agent" = scripted ] && echo 300 || echo 1200)}   # seconds per path
 node "$cli" validate "$work/processes" > "$logs/validate.txt" 2>&1
 if ! grep -q "^valid:" "$logs/validate.txt" || grep -qE "^(error|warning)" "$logs/validate.txt"; then
@@ -23,9 +23,11 @@ rm -rf "$work/.home/_build"
 node "$cli" build "$work/processes" --home "$work/.home/_build" > "$logs/build.txt" 2>&1 || {
   echo "BUILD FAILED (logs/check/build.txt)"; tail -5 "$logs/build.txt"; exit 1; }
 echo "validate: ok; build: ok"
-exec > >(tee "$logs/summary.txt")
+summary=$([ "$agent" = scripted ] && echo summary.txt || echo "summary-$agent.txt")
+exec > >(tee "$logs/$summary")
 if [ $# -gt 0 ]; then files=(); for n in "$@"; do files+=("$work/paths/$n.json"); done
-else files=("$work"/paths/*.json); rm -f "$logs"/*.trace.json "$logs"/*.path.json; fi
+else files=(); for f in "$work"/paths/*.json; do case $(basename "$f") in real-*) ;; *) files+=("$f");; esac; done   # real-*: agent runs only
+  rm -f "$logs"/*.trace.json "$logs"/*.path.json; fi
 for file in "${files[@]}"; do
   name=$(basename "$file" .json)
   home="$work/.home/$name"; out="$logs/$name.txt"; path="$logs/$name.path.json"; rm -rf "$home"; mkdir -p "$home"; : > "$out"
@@ -44,7 +46,7 @@ for file in "${files[@]}"; do
     run=$(grep -o "run [0-9a-f-]\{36\}" "$out" | head -1 | cut -d" " -f2)
     [ -n "$run" ] && node "$cli" inspect "$run" --home "$home" 2>/dev/null | grep -E "^(status|root|  )" | head -8 | sed "s/^/  /" >> "$out"
     echo "NOT ENDED  $name (expected $expect; no end within ${limit}s: a wrong answer, a trigger that never fires, or a slow agent: CHECK_LIMIT; see the end of logs/check/$name.txt and inspect)"; status=1; continue; fi
-  node "$here/trace.mjs" record "$home" "$logs/$name.trace.json" >> "$out" 2>&1
+  node "$here/trace.mjs" record "$home" "$logs/$name.trace.json" "$home/fixtures" >> "$out" 2>&1
   if [ "$got" != "$expect" ]; then echo "FAIL       $name (expected $expect, got $got)"; status=1
   elif ! node "$here/trace.mjs" check "$path" "$logs/$name.trace.json" >> "$out" 2>&1; then
     echo "FAIL       $name ($(grep '^mismatch' "$out" | head -3 | sed 's/^mismatch: //' | paste -sd ';'))"; status=1

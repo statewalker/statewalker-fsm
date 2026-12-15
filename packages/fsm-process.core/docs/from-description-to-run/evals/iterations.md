@@ -136,3 +136,47 @@ Engine findings after iteration 3:
 - statewalker/statewalker-fsm#317: an agent call that writes no outputs hangs its state when every output is optional.
 - A comment on #306: P2 skips code above the first export, so a misspelled event validated; P3 reads `export` inside string literals.
 - #311 is closed: `ctx.form(id, { default })` already pre-fills a form.
+
+## Iteration 4 (skill v4, 2026-12-14)
+
+Seven sessions; s7-followup-skill is new (the root `followup` skill: parallel lanes, sequential issues, a bounded merge gate).
+
+| Scenario | Total /24 | C9 (real agent) | Validate / check runs | Time |
+| --- | --- | --- | --- | --- |
+| s1-purchase-request | 23 | n/a | 2 / 3 | 4 min |
+| s2-incident-runbook | 23 | pass | 2 / 5 | 7.5 min |
+| s3-triage-skill | 21 | fail (loop path) | 5 / 5 | 16 min |
+| s4-code-review-skill | 23 | pass | 4 / 4 | 11 min |
+| s5-report-generation | 23 | fail | 2 / 3 | 9 min |
+| s6-to-tickets-skill | 22 | pass | 2 / 3 | 9 min |
+| s7-followup-skill (new) | 19 | fail | 2 / 2 | — |
+
+Every scripted path passed in every session and on both evaluator copies (C1, C2, C7 at 3 everywhere). The scores moved to what the scripted runs cannot see. Findings:
+
+1. **Checks that cannot fail.** `!State:event` was compared with state names, so it always passed (s1, s5, s7). Data checks held on every path with the same end (s4, s6). The ambiguity check ignored children (s5). `visits` counted only root states (s5, s7). No check could say a file is absent or look at the fakes after the run (s3, s4, s6).
+2. **The real agent writes what the stand-in never does.** A trigger's counter declared as an agent output was written by the real agent, so the trigger's guard never passed and the state hung (s5, s7: both C9 failures). A loop path written for the stand-in's "done" rule had no answer for the real agent's extra round (s3).
+3. **The real-agent run broke the record:** it overwrote `summary.txt` (s2, s4, s5, s6), and its `vars` checks pinned stand-in values (s6).
+4. **Overfitting:** chart.md's worked example was s1's own domain, and s1 copied it.
+5. **Engine facts the skill did not state:** a leaf `timeout` is a duration and unrouted becomes `failed`; `agent.timeout` is milliseconds and fails the agent; a trigger is first evaluated after the handlers and the agent; a child ending on `failed` is a failed child even when routed to its end; a trigger's `failed` is routed in its leaf's own parent; the engine tool `ask`.
+6. **Source shapes:** a source that names every end leaves no room for a `cancelled` end on a decline (s2); a form cannot drop an option past a loop's limit (s2); a machine loop bounded by `state:visit` counts visits a person caused (s6); a list of required contents lost items on the way to the step that writes them (s7); sentences that exist for the source's runtime (batches for a context window) (s7).
+
+Changes in skill v5:
+
+- `scripts/trace.mjs`:
+  - `!State:event` means no step with that event left that state;
+  - `visits` takes `root.N/State`;
+  - `files` takes `"!path"` (never written) and `fixtures/<path>` (the run's copy of the fakes, after the run);
+  - `forms` checks what a form showed (message or pre-filled value, by ask id and `#n`);
+  - a route or visits item naming no state of the library fails;
+  - the ambiguity check compares child routes too, and `VACUOUS` reports a `files`, `forms` or `vars` check that every other path with the same end also passes.
+- `check.sh`: a run with an agent writes `summary-<agent>.txt`; a full scripted run skips `paths/real-*.json`, the real-agent paths.
+- A runnable `example/` (a talk proposal: forms, a send-back loop through a composite, a decision from data) replaces the purchase example in chart.md, code.md and testing.md.
+- SKILL.md: required contents mapped item by item; sentences for the source's runtime out of scope; another skill the source calls is agent work, a missing linked document a parameter; a form's answer is never required; a child ending on `failed` is a failed child; `call.files` paths start with `/`; step 4 checks every outcome fact is asked for by the prompt and produced by the stand-in; step 5b names a `real-*` path or "none: no agent states".
+- code.md: an agent state declares only what the agent writes (a trigger's counters stay undeclared); the stand-in returns every output a real agent could fill; how an agent fails; trigger order.
+- chart.md: both timeouts, untyped outputs, `ask`, where a trigger's `failed` is routed.
+- patterns.md: decline routing when the source names every end; the loop limit past a fixed form schema; machine loops count their own tries, reset on entry; reasons worded as facts about the input.
+- testing.md: real-agent paths (`real-*`, checks a real agent meets, loops ended by the person); drop checks the end implies; pin looping visits on every path; check outcome-named files.
+
+Engine findings after iteration 4:
+- statewalker/statewalker-fsm#323: a send-back reason about a person's answer reaches the next agent visit as "your previous attempt was rejected".
+- statewalker/statewalker-fsm#324: validate could warn when an agent state declares as output a variable its trigger assigns.

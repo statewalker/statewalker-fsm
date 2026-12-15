@@ -9,8 +9,10 @@
 //               "root.1/Review:fix": a step of a child instance (each instance keeps its own order)
 //   "visits":   { "Manager": 3 }                             how many times the root entered each state
 //   "children": { "Section": 3 }                             how many children of each process the run spawned
-//   "files":    { "report.md": "## Standards" }              a root file (or "shared/<path>") containing the text
+//   "files":    { "report.md": "## Standards", "!draft.md": "" }  a root file (or "shared/<path>", "fixtures/<path>": the run's copy of the fakes) containing the text; "!" never written
 //   "vars":     { "action.kind": "rejectBug" }               a root variable at the end (a dotted path), equal as JSON
+//   "forms":    { "details#2": "Which model?" }              the 2nd time form `details` opened (in the root), its message or
+//               default held the text ("details": any time; "root.1/ballot": in a child)
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
@@ -25,7 +27,7 @@ const lines = (dir) =>
         .map((l) => JSON.parse(l)),
     );
 
-function record(home, out) {
+function record(home, out, fixtures) {
   const runs = join(home, "runs");
   const run = join(
     runs,
@@ -39,7 +41,15 @@ function record(home, out) {
     files: {},
     vars: {},
     instances: {},
+    forms: [],
   };
+  const form = (instance, e) =>
+    trace.forms.push({
+      instance,
+      id: e.request?.id,
+      message: e.request?.message ?? "",
+      default: e.request?.default,
+    });
   const snapshot = join(run, "instances", "root", "snapshot.json");
   if (existsSync(snapshot)) trace.vars = read(snapshot).variables ?? {};
   for (const e of lines(join(run, "instances", "root", "log"))) {
@@ -49,31 +59,68 @@ function record(home, out) {
       for (const s of entered) trace.visits[s] = (trace.visits[s] ?? 0) + 1;
     }
     if (e.type === "end") trace.end = e.event;
+    if (e.type === "request") form("root", e);
   }
   for (const id of readdirSync(join(run, "instances")).filter((n) => n !== "root")) {
     const start = lines(join(run, "instances", id, "log")).find((e) => e.type === "start");
     if (start) trace.children[start.process] = (trace.children[start.process] ?? 0) + 1;
     trace.instances[id] = lines(join(run, "instances", id, "log"))
-      .filter((e) => e.type === "step")
+      .filter((e) => {
+        if (e.type === "request") form(id, e);
+        return e.type === "step";
+      })
       .map((e) => ({ entered: Object.keys(e.visits ?? {}), event: e.event, from: e.from ?? [] }));
   }
   const walk = (dir, prefix) => {
     if (!existsSync(dir)) return;
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const p = join(dir, entry.name);
-      if (entry.isDirectory()) walk(p, `${prefix}${entry.name}/`);
-      else trace.files[`${prefix}${entry.name}`] = readFileSync(p, "utf8");
+      if (entry.isDirectory()) {
+        if (entry.name !== ".git" && entry.name !== "node_modules")
+          walk(p, `${prefix}${entry.name}/`);
+      } else trace.files[`${prefix}${entry.name}`] = readFileSync(p, "utf8");
     }
   };
   walk(join(run, "instances", "root", "data"), "");
   walk(join(run, "shared"), "shared/");
+  if (fixtures) walk(fixtures, "fixtures/"); // the run's copy of the fakes, after the run
   writeFileSync(out, JSON.stringify(trace, null, 1));
   return trace;
 }
 
+// Every state key of the library ($FSM_LIBRARY), so a check naming no state fails instead of passing.
+const known = (() => {
+  const dir = process.env.FSM_LIBRARY;
+  if (!dir || !existsSync(dir)) return undefined;
+  const keys = new Set();
+  const add = (s) => {
+    keys.add(s.key);
+    for (const c of s.states ?? []) add(c);
+  };
+  for (const p of readdirSync(dir)) {
+    const chart = join(dir, p, "process.fsm.json");
+    if (existsSync(chart)) add(read(chart));
+  }
+  return keys;
+})();
+
 // Returns the list of checks that fail (empty when the path matches the trace).
 function mismatches(path, trace) {
   const out = [];
+  if (known) {
+    const names = [
+      ...(path.route ?? []).map(
+        (i) =>
+          i
+            .replace(/^!/, "")
+            .replace(/^root[.\d]*\//, "")
+            .split(":")[0],
+      ),
+      ...Object.keys(path.visits ?? {}).map((k) => k.replace(/^root[.\d]*\//, "")),
+    ];
+    for (const n of names)
+      if (!known.has(n)) out.push(`${n}: no state of that name in the library`);
+  }
   const at = {}; // per instance: the position in its entered states, one entry per (step, state)
   for (const item of path.route ?? []) {
     const slash = item.indexOf("/");
@@ -82,7 +129,11 @@ function mismatches(path, trace) {
     const steps = id === "root" ? trace.steps : (trace.instances?.[id] ?? []);
     const flat = steps.flatMap((s, step) => s.entered.map((state) => ({ step, state })));
     if (want.startsWith("!")) {
-      if (flat.some((e) => e.state === want.slice(1))) out.push(`route ${item}: entered`);
+      const [state, event] = want.slice(1).split(":");
+      const happened = event
+        ? steps.some((s) => s.event === event && s.from.includes(state))
+        : flat.some((e) => e.state === state);
+      if (happened) out.push(`route ${item}: ${event ? "happened" : "entered"}`);
       continue;
     }
     const [state, event] = want.split(":");
@@ -102,15 +153,38 @@ function mismatches(path, trace) {
     if (next < 0) out.push(`route ${item}: not found${p ? ` after ${flat[p - 1].state}` : ""}`);
     else at[id] = next;
   }
-  for (const [state, n] of Object.entries(path.visits ?? {}))
-    if ((trace.visits[state] ?? 0) !== n)
-      out.push(`visits ${state}: ${trace.visits[state] ?? 0}, expected ${n}`);
+  for (const [key, n] of Object.entries(path.visits ?? {})) {
+    const slash = key.indexOf("/");
+    const got =
+      slash < 0
+        ? (trace.visits[key] ?? 0)
+        : (trace.instances?.[key.slice(0, slash)] ?? []).filter((s) =>
+            s.entered.includes(key.slice(slash + 1)),
+          ).length;
+    if (got !== n) out.push(`visits ${key}: ${got}, expected ${n}`);
+  }
   for (const [process, n] of Object.entries(path.children ?? {}))
     if ((trace.children[process] ?? 0) !== n)
       out.push(`children ${process}: ${trace.children[process] ?? 0}, expected ${n}`);
-  for (const [file, text] of Object.entries(path.files ?? {}))
-    if (!(trace.files[file] ?? "").includes(text))
-      out.push(`files ${file}: does not contain ${JSON.stringify(text)}`);
+  for (const [file, text] of Object.entries(path.files ?? {})) {
+    if (file.startsWith("!")) {
+      if (file.slice(1) in trace.files) out.push(`files ${file}: exists`);
+    } else if (!(trace.files[file] ?? "").includes(text))
+      out.push(
+        `files ${file}: ${file in trace.files ? `does not contain ${JSON.stringify(text)}` : "missing"}`,
+      );
+  }
+  for (const [key, text] of Object.entries(path.forms ?? {})) {
+    const slash = key.indexOf("/");
+    const instance = slash < 0 ? "root" : key.slice(0, slash);
+    const [formId, nth] = (slash < 0 ? key : key.slice(slash + 1)).split("#");
+    const opened = (trace.forms ?? []).filter((f) => f.instance === instance && f.id === formId);
+    const pick = nth ? [opened[Number(nth) - 1]].filter(Boolean) : opened;
+    if (!pick.some((f) => `${f.message}\n${JSON.stringify(f.default ?? {})}`.includes(text)))
+      out.push(
+        `forms ${key}: ${pick.length ? `nothing containing ${JSON.stringify(text)}` : "never opened"}`,
+      );
+  }
   for (const [name, value] of Object.entries(path.vars ?? {})) {
     const got = name.split(".").reduce((v, k) => (v == null ? undefined : v[k]), trace.vars);
     if (JSON.stringify(got) !== JSON.stringify(value))
@@ -119,23 +193,34 @@ function mismatches(path, trace) {
   return out;
 }
 
-const describe = (trace) =>
-  trace.steps
+const route = (steps) =>
+  steps
     .map((s, i) =>
       i === 0 ? s.entered.join(" > ") : `-${s.event}-> ${s.entered.join(" > ") || "(end)"}`,
     )
     .join(" ");
+// The root's route, then each child's: two traces that differ only in data describe the same.
+const describe = (trace) =>
+  [
+    route(trace.steps),
+    ...Object.entries(trace.instances ?? {}).map(([id, steps]) => `${id}: ${route(steps)}`),
+  ].join("\n");
 
-const [command, a, b] = process.argv.slice(2);
+const [command, a, b, c] = process.argv.slice(2);
 if (command === "record") {
-  const trace = record(a, b);
-  console.log(`route: ${describe(trace)}`);
+  const trace = record(a, b, c);
+  console.log(`route: ${route(trace.steps)}`);
   console.log(
     `visits: ${JSON.stringify(trace.visits)} children: ${JSON.stringify(trace.children)}`,
   );
   console.log(`vars: ${JSON.stringify(trace.vars).slice(0, 400)}`);
-  for (const [id, steps] of Object.entries(trace.instances))
-    console.log(`${id}: ${describe({ steps })}`);
+  const opened = {};
+  for (const f of trace.forms) {
+    const key = `${f.instance === "root" ? "" : `${f.instance}/`}${f.id}`;
+    opened[key] = (opened[key] ?? 0) + 1;
+    console.log(`form ${key}#${opened[key]}: ${f.message.replace(/\s+/g, " ").slice(0, 160)}`);
+  }
+  for (const [id, steps] of Object.entries(trace.instances)) console.log(`${id}: ${route(steps)}`);
 } else if (command === "check") {
   const bad = mismatches(read(a), read(b));
   for (const m of bad) console.log(`mismatch: ${m}`);
@@ -157,11 +242,30 @@ if (command === "record") {
       if (describe(paths[n].trace) === describe(paths[m].trace)) continue; // the same way with other data
       if (mismatches(paths[n].path, paths[m].trace).length === 0) {
         console.log(
-          `AMBIGUOUS  ${n}: its checks also pass on ${m} (add a route step, visits, children, files or vars that tell them apart)`,
+          `AMBIGUOUS  ${n}: its checks also pass on ${m} (a route matches in order with other steps allowed between, so it never rules out an extra loop: add "visits", a "!State" or "!State:event" step, or children, files, vars, forms)`,
         );
         found++;
         break;
       }
     }
+  // A data check (files, forms, vars) that also holds on every other path with the same end tells nothing.
+  for (const n of names) {
+    const { path } = paths[n];
+    const others = names.filter(
+      (m) =>
+        m !== n &&
+        paths[m].path.process === path.process &&
+        paths[m].trace.end === paths[n].trace.end,
+    );
+    if (others.length < 2) continue;
+    for (const kind of ["files", "forms", "vars"])
+      for (const [key, value] of Object.entries(path[kind] ?? {})) {
+        const one = { [kind]: { [key]: value } };
+        if (others.every((m) => mismatches(one, paths[m].trace).length === 0))
+          console.log(
+            `VACUOUS    ${n}: ${kind} ${key} also holds on every other path ending ${paths[n].trace.end}`,
+          );
+      }
+  }
   process.exit(found ? 1 : 0);
 }

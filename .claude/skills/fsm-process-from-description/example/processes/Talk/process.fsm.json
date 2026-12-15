@@ -1,0 +1,208 @@
+{
+  "key": "Talk",
+  "description": "Take a talk proposal to a slot in the programme.",
+  "outcome": "The talk is scheduled or declined.",
+  "transitions": [
+    ["", "*", "Propose"],
+    ["Propose", "submitted", "Selection"],
+    ["Propose", "cancelled", ""],
+    ["Selection", "sendBack", "Propose"],
+    ["Selection", "accepted", "Schedule"],
+    ["Selection", "decline", ""],
+    ["Selection", "cancelled", ""],
+    ["Schedule", "scheduled", ""],
+    ["Schedule", "cancelled", ""]
+  ],
+  "states": [
+    {
+      "key": "Propose",
+      "description": "Describe the talk.",
+      "outcome": "The proposal names a title, an abstract and a length.",
+      "events": {
+        "submitted": "The speaker submitted the proposal.",
+        "cancelled": "The speaker withdrew."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "proposal",
+            "description": "Title, abstract, minutes.",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "abstract": {
+          "kind": "questions",
+          "message": "What is your talk about?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "abstract": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer",
+                "minimum": 5
+              }
+            },
+            "required": ["title", "abstract", "minutes"]
+          }
+        }
+      }
+    },
+    {
+      "key": "Selection",
+      "description": "Get every acceptance the length needs.",
+      "outcome": "The proposal is accepted, declined or sent back with a question.",
+      "transitions": [
+        ["", "*", "Chair"],
+        ["Chair", "accept", "Length"],
+        ["Chair", "decline", ""],
+        ["Chair", "sendBack", ""],
+        ["Chair", "cancelled", ""],
+        ["Length", "short", "Accepted"],
+        ["Length", "long", "Committee"],
+        ["Committee", "accept", "Accepted"],
+        ["Committee", "decline", ""],
+        ["Committee", "cancelled", ""],
+        ["Accepted", "accepted", ""]
+      ],
+      "states": [
+        {
+          "key": "Chair",
+          "description": "The chair reads the proposal.",
+          "outcome": "Accepted, declined, or sent back with a question.",
+          "events": {
+            "accept": "The chair accepted.",
+            "decline": "The chair declined.",
+            "sendBack": "The chair asked a question.",
+            "cancelled": "The chair declined the form."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "question",
+                "required": false
+              },
+              {
+                "name": "chairDecision",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "review": {
+              "kind": "questions",
+              "message": "Accept, decline, or send back with a question.",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": ["accept", "decline", "sendBack"]
+                  },
+                  "question": {
+                    "type": "string"
+                  }
+                },
+                "required": ["decision"]
+              }
+            }
+          }
+        },
+        {
+          "key": "Length",
+          "description": "Long talks also need the committee.",
+          "outcome": "The route is known.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "proposal"
+              }
+            ]
+          },
+          "events": {
+            "short": "30 minutes or less.",
+            "long": "Longer than 30 minutes."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "route",
+                "required": false
+              }
+            ]
+          }
+        },
+        {
+          "key": "Committee",
+          "description": "The committee votes on a long talk.",
+          "outcome": "Accepted or declined.",
+          "events": {
+            "accept": "The committee accepted.",
+            "decline": "The committee declined.",
+            "cancelled": "The committee declined the form."
+          },
+          "asks": {
+            "committee": {
+              "kind": "approval",
+              "message": "Accept this long talk?"
+            }
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "committeeDecision",
+                "required": false
+              }
+            ]
+          }
+        },
+        {
+          "key": "Accepted",
+          "description": "One exit for every acceptance.",
+          "outcome": "The selection is over.",
+          "events": {
+            "accepted": "The talk was accepted."
+          }
+        }
+      ]
+    },
+    {
+      "key": "Schedule",
+      "description": "Pick a slot.",
+      "outcome": "The talk has a slot.",
+      "events": {
+        "scheduled": "A slot was picked.",
+        "cancelled": "The organiser declined."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "slot",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "slot": {
+          "kind": "questions",
+          "message": "Which slot?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "slot": {
+                "type": "string"
+              }
+            },
+            "required": ["slot"]
+          }
+        }
+      }
+    }
+  ]
+}

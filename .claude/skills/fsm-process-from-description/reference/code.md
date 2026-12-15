@@ -26,23 +26,23 @@ type Request = { status: string; answer?: { action: string; value?: any; reason?
 type Job = { status: string; outcome?: { status: string; event?: string } };
 
 // A person's answer, with a decline as cancel
-export const Request = observe({ watch: ["form:details"] }, (d) => {
-  const r = d.get("form:details") as Request | undefined;
+export const Propose = observe({ watch: ["form:abstract"] }, (d) => {
+  const r = d.get("form:abstract") as Request | undefined;
   if (r?.status === "declined") return "cancelled";
-  return r?.status === "answered" ? { event: "submitted", assign: { request: r.answer?.value } } : undefined;
+  return r?.status === "answered" ? { event: "submitted", assign: { proposal: r.answer?.value } } : undefined;
 });
 // A decision with text: the enum picks the event; sending back carries the reason to the next visit
-export const Manager = observe({ watch: ["form:decide"] }, (d) => {
-  const v = (d.get("form:decide") as Request | undefined)?.answer?.value;
+export const Chair = observe({ watch: ["form:review"] }, (d) => {
+  const v = (d.get("form:review") as Request | undefined)?.answer?.value;
   if (!v) return undefined;
   if (v.decision === "sendBack") return { event: "sendBack", facts: { reason: v.question }, assign: { question: v.question } };
-  return { event: v.decision === "approve" ? "approve" : "reject", assign: { managerDecision: v.decision } };
+  return { event: v.decision === "accept" ? "accept" : "decline", assign: { chairDecision: v.decision } };
 });
 // A decision from data
-export const Route = observe({ watch: ["var:request"] }, (d) => {
-  const amount = (d.get("var:request") as { amount?: number } | undefined)?.amount;
-  if (amount === undefined) return undefined;
-  return amount > 1000 ? { event: "large", assign: { route: "finance" } } : { event: "small", assign: { route: "manager" } };
+export const Length = observe({ watch: ["var:proposal"] }, (d) => {
+  const minutes = (d.get("var:proposal") as { minutes?: number } | undefined)?.minutes;
+  if (minutes === undefined) return undefined;
+  return minutes > 30 ? { event: "long", assign: { route: "committee" } } : { event: "short", assign: { route: "chair" } };
 });
 // A join over this round's children, by spawn key. A failed child never reaches it:
 // the engine sends `childFailed` to the parent leaf first, so route that event in the chart.
@@ -51,8 +51,9 @@ export const Write = observe({ watch: ["job:*", "var:pending"] }, (d) => {
   const jobs = keys.map((k) => d.get(`job:${k}`) as Job | undefined);
   return keys.length && jobs.every((j) => j?.status === "done") ? "written" : undefined;
 });
-// A pass-through leaf (several inner paths leave the composite through one event)
-export const Approved = observe({ watch: ["state:visit"] }, () => "approved");
+// A pass-through leaf (several inner paths leave the composite through one event), or a code state:
+// a trigger is first evaluated once the visit's handlers (and agent) finished
+export const Accepted = observe({ watch: ["state:visit"] }, () => "accepted");
 // An agent's file output
 export const Draft = observe({ watch: ["file:/draft.md"] }, (d) => (d.get("file:/draft.md") ? "drafted" : undefined));
 // A deadline from a parameter, cancelled by an answer. Parameter defaults are not applied:
@@ -70,14 +71,14 @@ export const Page = observe({ watch: ["clock", "state:enteredAt", "var:ackWindow
 - A form answer is `status: "answered"` (its `answer.action` is `accept`) or `status: "declined"` (`answer.reason`).
 - Every string literal a trigger returns is read as an event (P2): keep other strings in constants. A trigger that returns an engine event (`failed`) declares it in its leaf's `events`.
 - A trigger or handler file exports only states (P3, P8). Keep event names in the exported triggers themselves: a helper's strings are checked as the export above it, or not at all.
-- Variables assigned with the event are written in the same step, and count for rule 1 only if their value changes. Declare each one as an output of the state (`"required": false` when not every event assigns it).
+- Variables assigned with the event are written in the same step, and count for rule 1 only if their value changes. Declare each one as an output of the state (`"required": false` when not every event assigns it). On an agent state every declared output is the agent's to write, so its trigger's own counters and flags stay undeclared (an assigned variable needs no declaration; the agent's outputs already change each visit), and its trigger never waits on a variable the agent can write.
 
 ## Handlers (code and people's steps)
 
-`ctx.form(id, { default: ctx.variables.request })` opens a form pre-filled with earlier values (a request sent back to be edited); `message` carries the question.
+`ctx.form(id, { default: ctx.variables.proposal })` opens a form pre-filled with earlier values (a proposal sent back to be edited); `message` carries the question.
 
 ```ts
-export function Request(ctx: Ctx) { ctx.form("details"); }
+export function Propose(ctx: Ctx) { ctx.form("abstract", { default: ctx.variables.proposal, message: ctx.previousReason }); }
 export function Write(ctx: Ctx) {
   const items: string[] = ctx.variables.items ?? [];
   const keys = items.map((_, i) => `section-${i + 1}-r${ctx.visit}`);
@@ -109,15 +110,16 @@ const input = (prompt: string, name: string) => {
 };
 export async function Review(call: Call) {
   const rejected = /Your previous attempt was rejected/.test(call.prompt);
-  const strict = /strict/i.test(input(call.prompt, "request")?.notes ?? ""); // what the requester asked for
+  const strict = /strict/i.test(input(call.prompt, "brief")?.notes ?? ""); // what the author asked for
   const verdict = strict && !rejected ? "fix" : "accept";
   await call.files.write("/review.md", [new TextEncoder().encode(`Verdict: ${verdict}\n`)]);
   return { outputs: { verdict }, summary: verdict };
 }
 ```
 
-- A stand-in that throws makes the state fail: the engine sends `failed`. Steer it to throw from its inputs, as the real agent would fail (an alert with no readable text, a missing file), so the path means the same with a real agent.
+- The state fails (`failed`) when the agent leaves a required output unwritten, the adapter fails, or `agent.timeout` (milliseconds) passes: a prompt asks the real agent to fail by writing nothing when it cannot do the work. A stand-in that throws makes the state fail the same way. Steer it to throw from its inputs, as the real agent would fail (an alert with no readable text, a missing file), so the path means the same with a real agent.
 - A re-visited agent state must produce different outputs (rule 1): base the second answer on the rejection reason or the round.
+- The stand-in returns every output the real agent could fill, so the scripted run meets the same trigger the real one does.
 - The prompt says what to write when an outside resource is missing or unreadable (a `failed` exit, or a named output), so a real agent ends the same way as the stand-in.
 - The prompt gives the exact shape of any text a later step copies verbatim (no headings of its own, one finding per line). Two prompts that split one subject (standards and spec) each say what belongs to the other and stays out.
 - After an agent fails, the next state gets no reason (`ctx.previousReason` is set only by a trigger's `facts.reason`): write a fixed message there.

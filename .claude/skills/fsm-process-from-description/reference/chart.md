@@ -12,30 +12,30 @@
 ## process.fsm.json
 
 ```json
-{ "key": "Purchase", "description": "Take a purchase request to an order.", "outcome": "The request is ordered or rejected.",
-  "transitions": [["", "*", "Request"], ["Request", "submitted", "Approval"], ["Approval", "approved", "Order"],
-                  ["Approval", "reject", ""], ["Order", "ordered", ""]],
+{ "key": "Talk", "description": "Take a talk proposal to a slot in the programme.", "outcome": "The talk is scheduled or declined.",
+  "transitions": [["", "*", "Propose"], ["Propose", "submitted", "Selection"], ["Selection", "sendBack", "Propose"],
+                  ["Selection", "accepted", "Schedule"], ["Selection", "decline", ""], ["Schedule", "scheduled", ""], …],
   "states": [
-    { "key": "Request", "description": "Describe the purchase.", "outcome": "The request names an item, a reason and an amount.",
-      "events": { "submitted": "The requester submitted the request." },
-      "outputs": { "variables": [ { "name": "request", "description": "Item, reason, amount.", "required": false } ] },
-      "asks": { "details": { "kind": "questions", "message": "What do you want to buy?", "schema": { … } } } },
-    { "key": "Approval", "description": "Get every approval the amount needs.", "outcome": "The request is approved or rejected.",
-      "transitions": [["", "*", "Manager"], ["Manager", "approve", "Route"], ["Manager", "reject", ""],
-                      ["Route", "small", "Approved"], ["Route", "large", "Finance"], ["Finance", "approve", "Approved"],
-                      ["Finance", "reject", ""], ["Approved", "approved", ""]],
-      "states": [ { "key": "Manager", … }, { "key": "Route", … }, { "key": "Finance", … }, { "key": "Approved", … } ] },
-    { "key": "Order", … } ] }
+    { "key": "Propose", "description": "Describe the talk.", "outcome": "The proposal names a title, an abstract and a length.",
+      "events": { "submitted": "The speaker submitted the proposal." },
+      "outputs": { "variables": [ { "name": "proposal", "description": "Title, abstract, minutes.", "required": false } ] },
+      "asks": { "abstract": { "kind": "questions", "message": "What is your talk about?", "schema": { … } } } },
+    { "key": "Selection", "description": "Get every acceptance the length needs.", "outcome": "The proposal is accepted or declined.",
+      "transitions": [["", "*", "Chair"], ["Chair", "accept", "Length"], ["Chair", "decline", ""], ["Chair", "sendBack", ""],
+                      ["Length", "short", "Accepted"], ["Length", "long", "Committee"], ["Committee", "accept", "Accepted"],
+                      ["Committee", "decline", ""], ["Accepted", "accepted", ""]],
+      "states": [ { "key": "Chair", … }, { "key": "Length", … }, { "key": "Committee", … }, { "key": "Accepted", … } ] },
+    { "key": "Schedule", … } ] }
 ```
 
 - Keys: states PascalCase, events camelCase; siblings never share a key, and a key never repeats at another depth.
-- Transitions `[from, event, to]` sit in the parent: `["", "*", "First"]` enters (every composite needs one), `[child, event, ""]` leaves the parent, and the parent's own parent sees the same event (`Approval` above leaves on `reject` or `approved`, and `Purchase` routes both). `"*"` matches any state or event. An event a state does not handle bubbles to its parent.
-- When several inner paths reach one outcome, end them in one small leaf that sends the parent's exit (`Approved` above), so the parent routes one event per outcome.
+- Transitions `[from, event, to]` sit in the parent: `["", "*", "First"]` enters (every composite needs one), `[child, event, ""]` leaves the parent, and the parent's own parent sees the same event (`Selection` above leaves on `decline` or `accepted`, and `Talk` routes both). The whole example, runnable, is in `example/` (`check.sh example`). `"*"` matches any state or event. An event a state does not handle bubbles to its parent.
+- When several inner paths reach one outcome, end them in one small leaf that sends the parent's exit (`Accepted` above), so the parent routes one event per outcome.
 - A **composite** is a state with its own `transitions` and `states`: use one to group the stages of one goal (an approval chain, a review round). It has no `events` of its own.
 - A **leaf** must declare `events` (`{ name: "the fact" }`), each one fact.
 - Data per state: `inputs` and `outputs`, each `{ files: [{ path, required?, description? }], variables: [{ name, required?, description? }] }`. Paths are relative (`draft.md`). A leaf with a handler or a prompt declares at least one output (P4). An agent state keeps only its declared outputs. **Rule 1 of SKILL.md applies to every output**: mark `"required": false` what some exit or a later visit does not change.
-- Other keys: `asks` (people), `spawns` (`["Child"]`: processes the state may start), `agent` (`{ tools, model, timeout }`), timers `after` (`{ "30m": "late" }`), `at` (`{ "order.dueAt": "due" }`), leaf `timeout` (sends `timedOut`).
-- Engine events `failed`, `childFailed`, `timedOut`, `cancel` are declared by the build; route them with a transition (`["Write", "childFailed", ""]`). A trigger that returns one itself (a bounded retry ending in `failed`) declares it in its leaf's `events` too (P2).
+- Other keys: `asks` (people), `spawns` (`["Child"]`: processes the state may start), `agent` (`{ tools, model, timeout }`, the timeout in milliseconds: a failed agent, `failed`; tools are the CLI's own (`Read`, `Write`, `Bash`) plus the engine's `ask`, which lets the agent ask a person mid-turn: `examples/processes/Triage`), timers `after` (`{ "30m": "late" }`), `at` (`{ "order.dueAt": "due" }`), leaf `timeout` (a duration such as `"10m"`; sends `timedOut`, which unrouted becomes `failed`). Output variables carry no type: a prompt fixes the type ("a number"), and the trigger reading it converts (`Number(v)`).
+- Engine events `failed`, `childFailed`, `timedOut`, `cancel` are declared by the build; route them with a transition (`["Write", "childFailed", ""]`). A trigger that returns one itself (a bounded retry ending in `failed`) declares it in its leaf's `events` too (P2), and the leaf's own parent routes it: a `["*", "failed", ""]` higher up does not count.
 
 ## asks
 

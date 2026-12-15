@@ -7,9 +7,9 @@ A leaf with an `asks` entry; its handler opens the form (`ctx.form(id)`); its tr
 - approve / reject → `approval`, events `approve`, `reject`;
 - one of N → `choice`, one event per option;
 - one of N plus text (send back with a question) → `questions` with a `decision` enum (chart.md);
-- cancel → the declined form is an event. Every form can be declined: when the source says nothing about it, route the decline to a `cancelled` end and record that choice in `RESULT.md`.
+- cancel → the declined form is an event. Every form can be declined: when the source says nothing about it, route the decline to a `cancelled` end, or, when the source names every end ("resolved, false alarm or escalated"), to the branch the source gives for a person who does not act; record that choice in `RESULT.md`.
 
-- A request sent back to be edited reopens the form pre-filled with the previous answer (`ctx.form("details", { default: ctx.variables.request })`).
+- A request sent back to be edited reopens the form pre-filled with the previous answer (`ctx.form("abstract", { default: ctx.variables.proposal })`).
 - A form for the person who acted earlier: addressees are roles only, so name the person in the message (`"Ana (who acknowledged): …"`).
 
 ## A notice that does not stop the work ("tell the user to run X")
@@ -21,16 +21,16 @@ A handler line `ctx.show("notice", text)`: shown while the visit lasts, so put i
 ## One request, several kinds of work (a router)
 A source that starts by interpreting a request ("interpret the request and act", modes, sub-commands): a start parameter `mode` when the caller knows it, else a person's form plus an agent (or data) decision that classifies it; then a data decision routes to one composite state per mode.
 
-## A decision made from data (amount > 1000, severity, intent)
+## A decision made from data (length > 30 minutes, severity, intent)
 A leaf with no handler whose trigger reads the variables and returns one event per branch, the branches exhaustive (M6). Its output (`route`) is `"required": false`: the same data gives the same route again on a later visit.
 
 ## Sent back, retried (a loop)
 A transition back: `["Review", "reject", "Draft"]`. The rejecting trigger returns `facts: { reason }`; the engine gives it to the next visit (`ctx.previousReason`, and an agent's prompt under "Your previous attempt was rejected").
 - Every output of a state inside the loop is `"required": false` (rule 1), and each trigger fires only on what this visit produced: a form (per visit), or a stamp the work writes (`revision`, compared with the round the loop keeps).
-- The reason survives an event that leaves a composite (`Approval/Manager` sending back to `Request`).
+- The reason survives an event that leaves a composite (`Selection/Chair` sending back to `Propose`). It also reaches the next visit of the state that sent it, an agent's prompt included ("Your previous attempt was rejected"): word it as a fact about the input ("design/nope.md does not exist"), not as the agent's fault.
 - An agent state in a loop: its trigger compares a stamp the agent returns (`draftedRound`) with the round the loop keeps; the prompt asks for it, and the stand-in echoes it.
-- Bound the loop when the source does (`at most twice`): count rounds in a variable the looping trigger assigns (`round: n + 1`), and route `limit` when it is reached; after the limit, stop offering the option the source forbids.
-- A loop with no person in it (a check on an agent's output sending the work back: "every comment must start with the disclaimer") is always bounded: its trigger reads `state:visit` and sends `failed` (or the source's own end) after three attempts. Only a loop a person drives may stay unbounded.
+- Bound the loop when the source does (`at most twice`): count rounds in a variable the looping trigger assigns (`round: n + 1`), and route `limit` when it is reached; a form keeps its schema on every visit, so past the limit the trigger answers the forbidden choice with an event back to the same form (`facts: { reason: "No rounds left" }`) or routes it to the bounded branch, and a path pins that extra visit.
+- A loop with no person in it (a check on an agent's output sending the work back: "every comment must start with the disclaimer") is always bounded: it counts its own attempts in a variable (`tries: n + 1`) that the step entering the loop resets (`tries: 0`), so a person's earlier round does not use them up, and sends `failed` (or the source's own end) after three. Test it with a path that enters the loop a second time. Only a loop a person drives may stay unbounded.
 - Test it with a path that repeats the loop with unchanged data.
 
 ## Agent work (write, analyse, classify, summarise)
