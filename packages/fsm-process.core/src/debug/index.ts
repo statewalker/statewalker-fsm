@@ -11,6 +11,7 @@ export * from "./debugger-views.ts";
 export * from "./ended-runs.ts";
 export * from "./engine-api.ts";
 export * from "./engine-host.ts";
+export * from "./federated-api.ts";
 export * from "./recorded-calls.ts";
 export * from "./resume-running.ts";
 export * from "./run-control.ts";
