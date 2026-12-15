@@ -75,7 +75,7 @@ export async function expandDebuggerTree(
 export async function openDebuggerHistory(page: Page, options: Options): Promise<AppMeasure[]> {
   const { url, runtime, size, timeout } = options;
   const m = measureOf(runtime, size);
-  const entries = region(page, "History").locator("li.fsm-entry");
+  const entries = region(page, "History").locator("li[data-stamp]");
   // In the default layout the history is the Event log tab beside the run tree.
   const first = await timeTo(
     async () => {
@@ -96,18 +96,18 @@ export async function pageDebuggerHistory(page: Page, options: Options): Promise
   const { runtime, size, timeout } = options;
   const m = measureOf(runtime, size);
   const history = region(page, "History");
-  const entries = history.locator("li.fsm-entry");
+  const entries = history.locator("li[data-stamp]");
   const scroll = await timeTo(
     () => entries.last().evaluate((li) => li.scrollIntoView({ block: "end" })),
     entries.last(),
     timeout,
   );
   // A step back: the cursor on the window's first step (the history reads from there).
-  const step = history.locator('li.fsm-entry[data-type="step"]').first();
+  const step = history.locator('li[data-stamp][data-type="step"]').first();
   const stamp = await step.getAttribute("data-stamp");
   const back = await timeTo(
     () => step.getByRole("button", { name: /^Go to step/ }).click(),
-    history.locator(`li.fsm-entry[aria-current="step"][data-stamp="${stamp}"]`),
+    history.locator(`li[data-stamp][aria-current="step"][data-stamp="${stamp}"]`),
     timeout,
   );
   const again = await timeTo(
