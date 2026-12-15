@@ -379,9 +379,10 @@ export type RuntimeLimits = {
  * Each runtime's limits a sweep point is judged by (`RuntimeLimits`). Node and the browser enforce
  * theirs where they run (the sweep's heap and time limits, `SWEEP_POINT_LIMITS`; Chromium's heap).
  * Local workerd enforces none of Cloudflare's but SQLite's value size, which the SQL store never
- * reaches (it writes 256 KiB extents): a point is judged by Cloudflare's documented limits, the
- * CPU time of its whole scenario taken as one event's (a conservative bound: a host spreads a
- * run's work over its requests, alarms and messages, each with its own budget).
+ * reaches (it writes 256 KiB extents): a point is judged by Cloudflare's documented limits. Its
+ * object carries one slice of a run per event (`EVENT_SLICE`, statewalker-fsm#226), so the sweep
+ * runs it one request per event and judges the CPU time of its largest event
+ * (`ShapeMeasures.eventCpuMs`, statewalker-fsm#295).
  */
 export const RUNTIME_LIMITS: Record<ScaleRuntime, RuntimeLimits> = {
   node: {},
