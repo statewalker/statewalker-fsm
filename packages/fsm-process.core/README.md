@@ -1254,8 +1254,9 @@ the outputs kept, the usage, the adapter and the model, or the error.
 - the host's tools;
 - any other name, which is passed to the adapter in `ownTools`. For the `claude` preset these are
   the whole built-in set (`--tools`): a tool the chart does not list does not exist for the agent.
-  An agent state with file outputs needs a tool that writes files (`Write`); the build warns
-  without one (A1).
+  An agent state with file outputs needs `Write`; the build warns without it, also when it lists
+  only `Bash`, `Edit` or `MultiEdit` (A1). A variable the state's trigger assigns is not one of its
+  outputs: the agent could write it (A2, a warning).
 
 **Progress.** While its agent works, an agent state shows the view `agent-progress`: its latest
 lines, tool calls and running usage.
