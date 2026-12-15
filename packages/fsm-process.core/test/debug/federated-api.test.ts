@@ -132,6 +132,7 @@ describe("federated engine API: where each call goes", () => {
       { action: "accept", value: { x: 1 } },
     );
     await api.cancel(alice, "r1");
+    await api.query(alice, "r2", { query: "alive", at: "s" } as never);
     expect(calls).toEqual([
       "directory.processes([])",
       'directory.definition(["Linear"])',
@@ -139,6 +140,7 @@ describe("federated engine API: where each call goes", () => {
       'r1.run(["r1"])',
       'r2.answer(["r2",{"instance":"root","state":"S","key":"k"},{"action":"accept","value":{"x":1}},null])',
       'r1.cancel(["r1",null])',
+      'r2.query(["r2",{"query":"alive","at":"s"},null])',
     ]);
   });
 
