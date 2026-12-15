@@ -1,0 +1,156 @@
+{
+  "name": "fsm-process-vscode",
+  "displayName": "FSM process debugger",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Debug FSM process runs in VS Code through the fsm-process-dap debug adapter",
+  "publisher": "statewalker",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/statewalker/statewalker-fsm.git",
+    "directory": "apps/fsm-process-vscode"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Debuggers"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onDebugResolve:fsm-process",
+    "onDebugDynamicConfigurations:fsm-process"
+  ],
+  "contributes": {
+    "configuration": {
+      "title": "FSM process debugger",
+      "properties": {
+        "fsmProcess.adapter": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The debug adapter's script (`fsm-process-dap`, run with `node`). Empty: `node_modules/@statewalker/fsm-process.dap/dist/bin.js` of the workspace folder."
+        },
+        "fsmProcess.node": {
+          "type": "string",
+          "default": "node",
+          "description": "The Node.js executable that runs the debug adapter (Node 24 or later)."
+        }
+      }
+    },
+    "debuggers": [
+      {
+        "type": "fsm-process",
+        "label": "FSM process",
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "process"
+            ],
+            "properties": {
+              "process": {
+                "type": "string",
+                "description": "The process to run: a published name (its newest version) or a definition hash."
+              },
+              "home": {
+                "type": "string",
+                "description": "The engine's home folder (runs, published bundles, leases).",
+                "default": "${workspaceFolder}/.fsm-process"
+              },
+              "library": {
+                "type": "string",
+                "description": "A process library folder to build and publish before the start.",
+                "default": "${workspaceFolder}/processes"
+              },
+              "parameters": {
+                "type": "object",
+                "description": "The run's parameters, checked against the process's schema."
+              },
+              "runId": {
+                "type": "string",
+                "description": "The run's id (a new one when absent)."
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Stop before the run's first step commits.",
+                "default": true
+              }
+            }
+          },
+          "attach": {
+            "required": [
+              "run"
+            ],
+            "properties": {
+              "run": {
+                "type": "string",
+                "description": "The run to debug."
+              },
+              "engine": {
+                "type": "string",
+                "description": "An engine server's WebSocket (ws://host:port/connect). Absent: open the run in `home`."
+              },
+              "home": {
+                "type": "string",
+                "description": "The home folder holding a stopped run (without `engine`).",
+                "default": "${workspaceFolder}/.fsm-process"
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "fsm-process",
+            "request": "launch",
+            "name": "Debug a process",
+            "library": "${workspaceFolder}/processes",
+            "home": "${workspaceFolder}/.fsm-process",
+            "process": "Process",
+            "stopOnEntry": true
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "FSM process: Launch",
+            "description": "Build a process library and debug a new run.",
+            "body": {
+              "type": "fsm-process",
+              "request": "launch",
+              "name": "Debug ${1:Process}",
+              "library": "^\"\\${workspaceFolder}/processes\"",
+              "home": "^\"\\${workspaceFolder}/.fsm-process\"",
+              "process": "${1:Process}",
+              "stopOnEntry": true
+            }
+          },
+          {
+            "label": "FSM process: Attach to an engine server",
+            "description": "Debug a run of a running engine server.",
+            "body": {
+              "type": "fsm-process",
+              "request": "attach",
+              "name": "Attach to ${2:run}",
+              "engine": "ws://127.0.0.1:${1:8080}/connect",
+              "run": "${2:run}"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.js",
+    "test": "vitest --run",
+    "typecheck": "tsc --noEmit",
+    "check": "biome check ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "catalog:",
+    "@statewalker/fsm-process.dap": "workspace:^",
+    "@types/node": "catalog:",
+    "@types/vscode": "catalog:",
+    "esbuild": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
