@@ -1,6 +1,7 @@
 // Static scans of process code. They read the text with patterns, not a parser: enough for the
 // conventions of process folders, and the bundler reports anything they miss. Static imports
 // count only at the start of a line, so import-like text inside strings is not one.
+import { instanceFolderPath } from "./instance-paths.ts";
 
 export type ImportRef = {
   specifier: string;
@@ -94,4 +95,49 @@ export function spawnedNames(text: string): string[] {
   return [...text.matchAll(/\bspawn\([^;{]*\{[^}]*?\bprocess\s*:\s*["'`]([\w-]+)["'`]/g)].map(
     (m) => m[1],
   );
+}
+
+/** A path written literally in process code where the instance's files take one. */
+export type LiteralPath = {
+  /** `ctx.files` (a `files.<method>(…)` call) or `display` (a file display block). */
+  where: "ctx.files" | "display";
+  path: string;
+  /** Its line, from 1. */
+  line: number;
+};
+
+/**
+ * The paths process code writes literally (a quoted string with no `${…}`) as the first argument of
+ * a `ctx.files.read|write|exists|remove|removeFolder` call (a trailing "/" dropped, as a folder's), or as the `path` of an object literal of
+ * `kind: "file"` (a display block); paths made at run time are not seen.
+ */
+export function literalPaths(text: string): LiteralPath[] {
+  const out: LiteralPath[] = [];
+  // The literal is the whole value: followed by `,`, `)` or `}`, not by `+ …`.
+  // A state's own files: `ctx.files`, not an agent stand-in's `call.files` (it takes "/x"). The
+  // literal is the whole value: followed by `,` or `)`, not by `+ …`.
+  const calls =
+    /\bctx\.files\.(?:read|write|exists|remove|removeFolder)\(\s*(["'`])((?:(?!\1)[^\\\n$])*)\1\s*[,)]/g;
+  for (const m of text.matchAll(calls)) {
+    // A folder's trailing "/" is dropped, as removeFolder does: the scan may miss a file path
+    // with one, never flag a folder that works.
+    out.push({
+      where: "ctx.files",
+      path: instanceFolderPath(m[2]),
+      line: lineAt(text, m.index ?? 0),
+    });
+  }
+  for (const m of text.matchAll(/\{[^{}]*\}/g)) {
+    const object = m[0];
+    if (!/\bkind\s*:\s*(["'])file\1/.test(object)) continue;
+    const path = /\bpath\s*:\s*(["'`])((?:(?!\1)[^\\\n$])*)\1\s*[,}\n]/.exec(object);
+    if (path) {
+      out.push({
+        where: "display",
+        path: path[2],
+        line: lineAt(text, (m.index ?? 0) + path.index),
+      });
+    }
+  }
+  return out.sort((a, b) => a.line - b.line);
 }

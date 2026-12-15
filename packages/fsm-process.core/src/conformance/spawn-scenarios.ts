@@ -25,7 +25,13 @@ const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
  * the shared data and `out.txt` to its own folder; the item `bad` makes it fail.
  */
 export function fanLibrary(
-  options: { recover?: boolean; limits?: EngineLimits; childName?: string } = {},
+  options: {
+    recover?: boolean;
+    limits?: EngineLimits;
+    childName?: string;
+    /** The default of a `mark` parameter the child declares (statewalker-fsm#309). */
+    childMarkDefault?: string;
+  } = {},
 ) {
   const recover = options.recover ?? true;
   return {
@@ -104,7 +110,12 @@ export function fanLibrary(
       description: "Work on one item.",
       parameters: {
         type: "object",
-        properties: { prefix: { type: "string" } },
+        properties: {
+          prefix: { type: "string" },
+          ...(options.childMarkDefault !== undefined
+            ? { mark: { type: "string", default: options.childMarkDefault } }
+            : {}),
+        },
         required: ["prefix"],
       },
     }),
@@ -521,6 +532,20 @@ export const spawnScenarios: Scenario[] = [
       check(
         json(record.pinned) === json([s.hashes.get("Fan"), s.hashes.get("Child")]),
         `the run pins its closure: ${json(record.pinned)}`,
+      );
+    },
+  },
+  {
+    name: "spawn: a child starts with the defaults of its parameters filled in",
+    replay: true,
+    async run(host) {
+      const s = await startFan(host, { items: ["a"], prefix: "p" }, { childMarkDefault: "!" });
+      const end = await s.run.finished;
+      check(end.status === "completed", `the run: ${json(end)}`);
+      const [start] = await readEntries(s.history, "r1", "root.1");
+      check(
+        json(start?.variables) === json({ prefix: "p", mark: "!", item: "a" }),
+        `the child's variables have the schema's default (statewalker-fsm#309): ${json(start)}`,
       );
     },
   },

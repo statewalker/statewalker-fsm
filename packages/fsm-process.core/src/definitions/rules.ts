@@ -6,7 +6,7 @@ export const buildRules = {
   P2: "A trigger proposes only events its state (or an ancestor) declares",
   P3: "Triggers, handlers, scripted stand-ins and prompts are named after states, one trigger per state",
   P4: "A leaf with a handler or a prompt declares at least one output",
-  P5: "Declared paths stay in the run folder",
+  P5: "Paths stay in the instance's files: declared paths, and the literal paths of ctx.files calls and file display blocks in process code, are relative to the instance's folder",
   P6: "Process code imports only its own files, the engine's contract types and the trigger helpers (no engine imports)",
   P7: "Process code imports no node: modules",
   P8: "Triggers are declarations (observe or subscribe over the data they watch), not functions",

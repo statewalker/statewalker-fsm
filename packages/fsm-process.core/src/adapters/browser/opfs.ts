@@ -26,6 +26,11 @@ type SyncHandle = Awaited<ReturnType<NonNullable<FileHandle["createSyncAccessHan
 type Content = Iterable<Uint8Array> | AsyncIterable<Uint8Array>;
 
 const NEWLINE = 10;
+/**
+ * The name prefix of the hidden sibling a new file is written to before it is moved into place.
+ * Never listed; one left by a crash stays (hidden) until its folder is removed.
+ */
+const TEMP_PREFIX = ".~opfs-new-";
 const READ_ATTEMPTS = 5;
 /** Files of a folder whose sizes and times a list asks for at once. */
 const LIST_AT_ONCE = 64;
@@ -172,18 +177,59 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
   }
 
   /**
-   * Writes `content` to the file at `path` through a writable stream: close() commits its swap
-   * file, abort() drops it. A source failing part way keeps the old file, and removes the empty
-   * file this write created (unless someone has written it since).
+   * Writes `content` to the file at `path`. An existing file is rewritten through a writable
+   * stream: close() commits its swap file, abort() drops it, so a source failing part way keeps
+   * the old file. A new file is first written whole to a hidden sibling ({@link TEMP_PREFIX}),
+   * then moved into place with the native `move()` (atomic in the OPFS): the path does not exist
+   * until its content is complete (statewalker-fsm#267). `exclusive`: the target must still be
+   * absent when the new file is moved in; returns false (and drops the new file) when it is not.
    */
-  async function writeFile(path: string, content: Content, absent = false) {
-    // Only the opening is tried again after another context removed the path (a stale cached
+  async function writeFile(path: string, content: Content, exclusive = false): Promise<boolean> {
+    // Looked up again after another context removed the path (a stale cached handle).
+    const found = exclusive
+      ? undefined
+      : await handles.retryRemoved(path, () => handles.file(path, false));
+    if (found) {
+      const rewritten = await rewrite(path, content, found);
+      if (rewritten) return true;
+      // Removed by another context since the lookup: written as a new file below.
+    }
+    return createNew(path, content, exclusive);
+  }
+
+  /** Rewrites an existing file; false when it was removed before anything was consumed. */
+  async function rewrite(path: string, content: Content, file: FileHandle): Promise<boolean> {
+    let writable: FileSystemWritableFileStream;
+    try {
+      writable = await file.createWritable();
+    } catch (error) {
+      if (errorName(error) !== "NotFoundError") throw error;
+      handles.forget(path);
+      return false;
+    }
+    let closing = false;
+    try {
+      for await (const chunk of content) await writable.write(chunk as Uint8Array<ArrayBuffer>);
+      closing = true;
+      await writable.close();
+      return true;
+    } catch (error) {
+      if (!closing) await writable.abort().catch(() => {});
+      throw error;
+    }
+  }
+
+  async function createNew(path: string, content: Content, exclusive: boolean): Promise<boolean> {
+    const name = basename(path);
+    const tempName = `${TEMP_PREFIX}${crypto.randomUUID()}`;
+    // Only the opening is tried again after another context removed the folder (a stale cached
     // handle): nothing of `content` is consumed before it succeeds.
-    const { file, existed, writable } = await handles.retryRemoved(path, async () => {
-      const found = absent ? undefined : await handles.file(path, false);
-      const file = found ?? ((await handles.file(path, true)) as FileHandle);
-      return { file, existed: found !== undefined, writable: await file.createWritable() };
+    const { parent, temp, writable } = await handles.retryRemoved(path, async () => {
+      const parent = (await handles.dir(dirname(path), true)) as FileSystemDirectoryHandle;
+      const temp = (await parent.getFileHandle(tempName, { create: true })) as FileHandle;
+      return { parent, temp, writable: await temp.createWritable() };
     });
+    const dropTemp = () => parent.removeEntry(tempName).catch(() => {});
     let closing = false;
     try {
       for await (const chunk of content) await writable.write(chunk as Uint8Array<ArrayBuffer>);
@@ -191,19 +237,45 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
       await writable.close();
     } catch (error) {
       if (!closing) await writable.abort().catch(() => {});
-      if (!existed) {
-        const size = await file
-          .getFile()
-          .then((f) => f.size)
-          .catch(() => -1);
-        if (size === 0) {
-          const parent = await handles.dir(dirname(path), false).catch(() => undefined);
-          await parent?.removeEntry(basename(path)).catch(() => {});
-          handles.forget(path);
-        }
-      }
+      await dropTemp();
       throw error;
     }
+    try {
+      if (exclusive && (await handles.entry(path))) {
+        await dropTemp();
+        return false;
+      }
+      const movable = temp as FileSystemHandle & {
+        move?(destination: FileSystemDirectoryHandle, name: string): Promise<void>;
+      };
+      if (typeof movable.move !== "function") {
+        // No native move (not in any browser with OPFS writables today): the old way, the path
+        // exists (empty) while it is written.
+        const bytes = new Uint8Array(await (await temp.getFile()).arrayBuffer());
+        await dropTemp();
+        return placeByRewrite(path, bytes);
+      }
+      try {
+        await movable.move(parent, name);
+        return true;
+      } catch (error) {
+        // A file another writer created meanwhile, which this Chromium refuses to overwrite: the
+        // last write wins as it does for an existing file, through its swap file. Exclusive: lost.
+        if (errorName(error) !== "InvalidModificationError" || exclusive) throw error;
+        const bytes = new Uint8Array(await (await temp.getFile()).arrayBuffer());
+        await dropTemp();
+        return placeByRewrite(path, bytes);
+      }
+    } finally {
+      // The path's own file handle only: a scan of the whole cache per new file grew with it.
+      handles.forgetFile(path);
+    }
+  }
+
+  async function placeByRewrite(path: string, bytes: Uint8Array): Promise<boolean> {
+    const file = (await handles.retryRemoved(path, () => handles.file(path, true))) as FileHandle;
+    await rewrite(path, [bytes], file);
+    return true;
   }
 
   /** A directory's direct entries, in handle order; none if it does not exist. */
@@ -221,7 +293,10 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     const handle = await handles.dir(dir, false);
     if (!handle) return [];
     const children: Array<[string, FileSystemHandle]> = [];
-    for await (const child of handle.entries()) children.push(child);
+    for await (const child of handle.entries()) {
+      // A new file being written (or left by a crash while written) is not listed.
+      if (!child[0].startsWith(TEMP_PREFIX)) children.push(child);
+    }
     // Each file's size and time, `LIST_AT_ONCE` asked at once: one by one, a folder of 1,000 took
     // 0.4 s (the run index, listed on every explorer ask: statewalker-fsm#256).
     const infos: Array<FileInfo | undefined> = new Array(children.length);
@@ -356,8 +431,7 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     if (path === "/") return false;
     const create = async () => {
       if (await handles.entry(path)) return false;
-      await writeFile(path, content, true);
-      return true;
+      return writeFile(path, content, true);
     };
     const locks = globalThis.navigator?.locks;
     if (!locks) return withLocalLock(path, create);

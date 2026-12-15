@@ -21,6 +21,7 @@ import {
   type InstanceMigration,
   type InstanceSnapshot,
   instanceOfFolder,
+  instancePathProblem,
   instancesFolder,
   isInstancePath,
   isRunId,
@@ -30,6 +31,7 @@ import {
   jobStore,
   type MigrationPlan,
   type MigrationProblem,
+  notAnInstancePath,
   type ProcessBundle,
   type ProcessLibrary,
   type ProcessState,
@@ -1104,9 +1106,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     async readFile(actor, run, instance, path, { at } = {}) {
       await onRun(actor, "run.read", run);
       checkInstance(instance);
-      if (path.startsWith("/") || path.includes("\\") || path.split("/").includes("..")) {
-        throw new RangeError(`"${path}" is not a path inside the instance's files`);
-      }
+      if (instancePathProblem(path)) throw notAnInstancePath(path);
       if (at !== undefined) return (await history.restore(run, at)).read(instance, path);
       return readText(runFilePath(run, dataPath(instance, path)));
     },

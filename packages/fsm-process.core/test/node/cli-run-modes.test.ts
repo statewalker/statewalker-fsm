@@ -229,6 +229,37 @@ describe("fsm-process run, answering by script, by form and by agent", { timeout
     expect((await cli(dir, ["inspect", "r1", "--history"])).out).toMatch(/"adapter":"scripted"/);
   });
 
+  it("an ended stdin does not quit while an agent call is still at work", async () => {
+    // statewalker-fsm#301: on the end of stdin, a run quiet for 10 × idle counted as settled, and
+    // the CLI quit with the call still working and the run running.
+    const dir = await workspace();
+    await writeFile(
+      join(dir, "processes/Titled/prompts/Write.md"),
+      `Give a title.\nFAKE ${JSON.stringify([{ sleep: 600 }, { submit: { title: "Dogs" } }])}\n`,
+    );
+    const input = new PassThrough();
+    input.end();
+    const result = await cli(
+      dir,
+      [
+        "run",
+        "Titled",
+        "--library",
+        "processes",
+        "--run",
+        "r1",
+        "--idle",
+        "20",
+        "--agent",
+        `${process.execPath} ${FAKE}`,
+      ],
+      input,
+    );
+    expect(result.err).toBe("");
+    expect(result.out).toMatch(/run r1: ended \(written\)/);
+    expect(await variables(dir, "r1")).toMatchObject({ title: "Dogs" });
+  });
+
   it("--agent <command> runs the agent state through that command line", async () => {
     const dir = await workspace();
     const result = await cli(dir, [
