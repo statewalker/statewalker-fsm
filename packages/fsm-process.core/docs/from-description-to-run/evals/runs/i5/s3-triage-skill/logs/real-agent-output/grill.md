@@ -1,0 +1,10 @@
+- Item #43 "Dark mode for reports" by sam (not a collaborator); body is one sentence, no comments, no prior triage.
+- Category is enhancement (new behaviour); it is not implemented today.
+- rows-app has no UI, HTML/CSS, view layer, PDF export or theme setting; a repo search for dark/theme/color/style/css finds nothing.
+- The only output in the code is CSV export (`src/export.js` `exportCsv`), which has no colours.
+- "Report" appears only in **Totals row** ("the last row of a report"), computed by `src/totals.js` `total` with no rendering.
+- Nothing in `.out-of-scope/` or the earlier ADRs rules the request out.
+- Scope (round 1): only the on-screen report view gets dark mode; PDF exports stay light because they are printed.
+- Switching (round 1): the report view follows the operating system's dark setting; there is no toggle in the app.
+- Recorded in GLOSSARY.md (new terms **Report view**, **PDF export**) and `docs/adr/0002-report-colours-follow-os.md`.
+- Open: where the report view lives (it is not in this codebase), which elements dark mode covers, live switching on OS change, and the acceptance criteria.

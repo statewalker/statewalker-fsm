@@ -1,0 +1,4 @@
+- rows-app has no on-screen report view and no PDF export in the code today (only CSV export): where does the report view live (another codebase or package?), or is building that view part of this issue?
+- What should dark mode change in the report view: everything on that screen (page, headers, controls) or only the rows table and the Totals row? Should anything keep its current colours, e.g. highlighting of the Totals row or search matches?
+- If the operating system's dark setting changes while a report is open, should the report view switch at once, or only the next time it is opened?
+- Is this the acceptance test: "with the OS dark setting on, the report view shows light text on a dark background for every row and the Totals row, with text contrast of at least 4.5:1 (WCAG AA); with it off, the report view looks as today; PDF exports are unchanged in both cases"?
