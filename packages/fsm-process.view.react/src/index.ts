@@ -22,14 +22,17 @@ export {
 } from "./debugger/index.tsx";
 export { Explorer, type ExplorerProps, explorerRegistry } from "./explorer.tsx";
 export {
+  type ArchiveFormat,
   connectionHost,
   type ExplorerHost,
   ExplorerHostContext,
+  type OpenedArchive,
   type RunConnection,
   transferFiles,
 } from "./host.ts";
 export {
   explorerComponents,
+  InstanceDownload,
   ProcessLibrary,
   RunList,
   RunRequests,

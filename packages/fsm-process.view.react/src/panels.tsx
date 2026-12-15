@@ -9,6 +9,7 @@ import {
   EXPLORER_COMPONENTS,
   EXPLORER_FIELDS,
   type ExplorerModels,
+  formatRunFolderUri,
   type MoreInput,
   type OpenInput,
   type ProcessState,
@@ -17,7 +18,7 @@ import {
 } from "@statewalker/fsm-process.core";
 import { ClientStub } from "@statewalker/fsm-process.core/views";
 import { useContext, useEffect, useState } from "react";
-import { ExplorerHostContext } from "./host.ts";
+import { type ArchiveFormat, ExplorerHostContext } from "./host.ts";
 import { StateChart } from "./state-chart.tsx";
 import { bindable, type ComponentProps, ViewsSurfaces } from "./view-renderer/index.ts";
 
@@ -161,6 +162,66 @@ function statesAlong(chart: ProcessState | undefined, path: string[]): ProcessSt
   return out;
 }
 
+/** Saves bytes as a file the browser downloads. */
+async function saveAs(name: string, type: string, content: AsyncIterable<Uint8Array>) {
+  const parts: Uint8Array[] = [];
+  for await (const part of content) parts.push(part);
+  const url = URL.createObjectURL(new Blob(parts as BlobPart[], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.style.display = "none";
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+const FORMATS: ArchiveFormat[] = ["zip", "tar.gz"];
+
+/**
+ * Downloads an instance's files (its data and inputs) as one archive, made on the fly by the
+ * engine (statewalker-root#649); shown when the host can open archives.
+ */
+export function InstanceDownload({ run, instance }: { run: string; instance: string }) {
+  const host = useContext(ExplorerHostContext);
+  const [state, setState] = useState<{ busy?: boolean; error?: string }>({});
+  if (!host?.openArchive) return null;
+  const openArchive = host.openArchive.bind(host);
+  const download = async (format: ArchiveFormat) => {
+    setState({ busy: true });
+    try {
+      const uri = formatRunFolderUri({ scope: instance, path: "" });
+      const opened = await openArchive(run, uri, format);
+      await saveAs(opened.name, opened.type, opened.content);
+      setState({});
+    } catch (error) {
+      const code = (error as { code?: unknown })?.code;
+      setState({
+        error:
+          code === "not-found"
+            ? "No files to download."
+            : String((error as Error)?.message ?? error),
+      });
+    }
+  };
+  return (
+    <div className="fsm-download" data-testid="instance-download">
+      {FORMATS.map((format) => (
+        <button
+          key={format}
+          type="button"
+          disabled={state.busy}
+          onClick={() => void download(format)}
+        >
+          Download files ({format})
+        </button>
+      ))}
+      {state.error ? <span role="status">{state.error}</span> : null}
+    </div>
+  );
+}
+
 /** One run: process-centred by default (where each instance stands and what it asks), with the
  * graph view (each process's chart, its active path highlighted) as the second view. */
 export function RunView(p: ComponentProps) {
@@ -240,6 +301,7 @@ export function RunView(p: ComponentProps) {
                   </span>
                 </h3>
                 {chart?.description ? <p>{chart.description}</p> : null}
+                <InstanceDownload run={text(run.run)} instance={text(instance.instance)} />
                 <ol className="fsm-path" aria-label="Active states">
                   {statesAlong(chart, path).map((s) => (
                     <li key={s.key}>

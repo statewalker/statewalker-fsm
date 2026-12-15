@@ -92,7 +92,11 @@ export async function serveEngine(options: EngineServerOptions): Promise<EngineS
   const app = options.app ? resolve(options.app) : undefined;
   const explorer = createExplorer({ api: host.api, engine: host.engine });
   const debuggerViews = createDebuggerViews(host.api, options.debugger);
-  const files = { openFile: host.history.openFile, uploadFile: host.engine.uploadFile };
+  const files = {
+    openFile: host.history.openFile,
+    openArchive: host.history.openArchive,
+    uploadFile: host.engine.uploadFile,
+  };
   const connections = new Set<() => Promise<void>>();
 
   /** The names, with their port, a page may reach this server by; set once it listens. */
