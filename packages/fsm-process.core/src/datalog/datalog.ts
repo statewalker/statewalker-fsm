@@ -1,5 +1,5 @@
 // A local copy of @statewalker/webrun-datalog src/datalog.ts (statewalker/webrun-capabilities#28, commit
-// 3860a15), until the package is published: see ./index.ts. Change it there, not here.
+// 3910423), until the package is published: see ./index.ts. Change it there, not here.
 /**
  * Biscuit Datalog: term model, fact/rule evaluation with origin tracking, and
  * the stack-based expression virtual machine.

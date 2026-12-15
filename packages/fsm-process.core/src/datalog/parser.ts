@@ -1,5 +1,5 @@
 // A local copy of @statewalker/webrun-datalog src/parser.ts (statewalker/webrun-capabilities#28, commit
-// 3860a15), until the package is published: see ./index.ts. Change it there, not here.
+// 3910423), until the package is published: see ./index.ts. Change it there, not here.
 /**
  * Parser for the Biscuit Datalog text syntax (SPECIFICATIONS.md grammar).
  * Hand-written recursive descent + precedence climbing; expressions are
