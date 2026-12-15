@@ -7,6 +7,7 @@ export type {
   AnswerProperty,
   AnswerSchema,
   AnswerWrite,
+  ArchiveReference,
   DataAddress,
   DisplayBlock,
   FileReference,
