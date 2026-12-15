@@ -21,7 +21,7 @@ import {
   utf8Text,
 } from "../core/index.ts";
 import type { AgentAdapter, AgentCall, AgentEvent, AgentOptions, AgentTool } from "./port.ts";
-import { buildPrompt, outputSchema } from "./prompt.ts";
+import { buildPrompt, declaredInputs, outputSchema } from "./prompt.ts";
 import { ENGINE_TOOLS, type EngineToolName, engineTools } from "./tools.ts";
 
 export type AgentsOptions = {
@@ -360,6 +360,7 @@ export function createAgents(options: AgentsOptions): AgentStates {
         files,
         tools,
         ownTools,
+        inputs: declaredInputs(state, ctx.variables),
         agent: { ...agentRest, ...(model ? { model } : {}) },
         source: {
           run: visit.run,

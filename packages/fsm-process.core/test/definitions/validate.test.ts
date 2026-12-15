@@ -152,6 +152,39 @@ describe("validateLibrary", () => {
     expect(errorRules(withFile(validLibrary(), "Check/triggers/run.ts", text))).toEqual([]);
   });
 
+  describe("P9: a stand-in reads only its state's declared inputs (#312)", () => {
+    const p9 = (code: string) =>
+      validateLibrary(withFile(validLibrary(), "Review/scripted/draft.ts", code))
+        .issues.filter((i) => i.rule === "P9")
+        .map((i) => ({ severity: i.severity, message: i.message }));
+
+    it("warns about a name the state does not declare", () => {
+      expect(
+        p9(
+          `export function Draft(call: any) {\n  return { outputs: { t: call.inputs.dok + call.inputs["doc"] } };\n}\n`,
+        ),
+      ).toEqual([
+        {
+          severity: "warning",
+          message:
+            'the stand-in of "Draft" reads the input "dok", which "Draft" does not declare (declared: doc)',
+        },
+      ]);
+    });
+
+    it("accepts declared names, and reads only the stand-in's own code", () => {
+      const code = [
+        'const note = "call.inputs.nope";',
+        "export function Draft(call: any) {",
+        "  const { inputs } = call;",
+        "  return { outputs: { t: inputs.doc, u: call.inputs?.doc } };",
+        "}",
+        "",
+      ].join("\n");
+      expect(p9(code)).toEqual([]);
+    });
+  });
+
   describe("P3: names match states", () => {
     it("fails on a trigger for no state", () => {
       const files = withFile(

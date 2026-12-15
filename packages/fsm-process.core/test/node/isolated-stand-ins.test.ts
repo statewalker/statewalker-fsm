@@ -91,6 +91,7 @@ function callOf(written: string[]): AgentCall {
       },
     ],
     ownTools: [],
+    inputs: {},
     agent: {},
     source: {
       run: "r1",
@@ -123,6 +124,28 @@ describe("a scripted stand-in through an isolating loader", () => {
       summary: "done by Work",
     });
     expect(written).toEqual(["/note.txt"]);
+    await loader.close();
+  });
+
+  it("warns, in the worker too, when the stand-in reads an input Work does not declare (#312)", async () => {
+    const files = oneLeafProcess("P");
+    files["P/scripted/work.ts"] =
+      "export function Work(call: any) {\n  return { outputs: { t: `${call.inputs.topic}/${call.inputs.topik}` } };\n}\n";
+    const built = await buildLibrary(files, { bundler: nodeBundler() });
+    const bundle = built.bundles[0];
+    const loader = isolatedLoader(workerThreadRuntime, { source: async () => bundle });
+    const adapter = scriptedAdapter({ loader });
+    const base = callOf([]);
+    const source = { ...base.source, hash: bundle.manifest.hash };
+    const call = { ...base, source, inputs: { topic: "caches" } };
+    const events = await eventsOf(adapter.run(call, { signal: new AbortController().signal }));
+    expect(events).toEqual([
+      {
+        type: "text",
+        text: 'warning: the stand-in of Work read the input "topik", which Work does not declare (declared: topic)',
+      },
+      { type: "result", outputs: { t: "caches/undefined" } },
+    ]);
     await loader.close();
   });
 

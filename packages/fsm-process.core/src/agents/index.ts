@@ -10,7 +10,7 @@ export {
 } from "./agents.ts";
 export { type AnswererOptions, answerer, answerPrompt } from "./answerer.ts";
 export * from "./port.ts";
-export { buildPrompt, outputSchema, type PromptInput } from "./prompt.ts";
+export { buildPrompt, declaredInputs, outputSchema, type PromptInput } from "./prompt.ts";
 export { type RecordedCall, type RecordedCalls, recordedAdapter } from "./recorded.ts";
 export { type ScriptedOptions, type StandIn, scriptedAdapter } from "./scripted.ts";
 export { ENGINE_TOOLS, type EngineToolName, engineTools } from "./tools.ts";

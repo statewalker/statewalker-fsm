@@ -42,6 +42,11 @@ export type AgentCall = {
   tools: AgentTool[];
   /** The tool set's other names: the agent's own tools, for the adapter to allow. */
   ownTools: string[];
+  /**
+   * The state's declared input variables, by name, with their values (`undefined` when unset):
+   * what the prompt shows. A scripted stand-in reading another name gets a warning (#312).
+   */
+  inputs: Record<string, unknown>;
   /** The agent options, the model alias resolved. */
   agent: AgentOptions;
   source: AgentCallSource;

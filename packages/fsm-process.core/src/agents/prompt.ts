@@ -14,6 +14,16 @@ export type PromptInput = {
   previousReason?: string;
 };
 
+/** The state's declared input variables with their values (copies): a call's `inputs`. */
+export function declaredInputs(
+  state: Pick<StateInfo, "inputs">,
+  variables: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const v of state.inputs?.variables ?? []) out[v.name] = structuredClone(variables[v.name]);
+  return out;
+}
+
 /** The prompt of an agent call. */
 export function buildPrompt(input: PromptInput): string {
   const { state, variables, present } = input;
@@ -24,13 +34,14 @@ export function buildPrompt(input: PromptInput): string {
 
   lines.push("## Inputs", "");
   const inputs = state.inputs ?? {};
+  const values = declaredInputs(state, variables);
   for (const f of inputs.files ?? []) {
     const kind = f.required ? "required" : "optional";
     const status = present[f.path] ? "present" : f.required ? "MISSING" : "absent";
     lines.push(`- \`${f.path}\` (${kind}; ${status})${about(f.description)}`);
   }
   for (const v of inputs.variables ?? []) {
-    const value = JSON.stringify(variables[v.name] ?? null);
+    const value = JSON.stringify(values[v.name] ?? null);
     lines.push(`- variable \`${v.name}\` = ${value}${about(v.description)}`);
   }
   if (!inputs.files?.length && !inputs.variables?.length) lines.push("- none");

@@ -279,6 +279,7 @@ describe("the presets end to end, with a fake CLI printing their lines", () => {
     files: new MemFilesApi() as unknown as RunFiles,
     tools: [],
     ownTools: [],
+    inputs: {},
     agent: {},
     source: { run: "r", instance: "root", process: "P", hash: "h", state: "S", visit: 1, call: 1 },
   });

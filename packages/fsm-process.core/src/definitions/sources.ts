@@ -89,6 +89,51 @@ export function proposedEvents(text: string): Map<string, Set<string>> {
   return new TriggerScan(tokenize(text)).events();
 }
 
+/**
+ * The input names each exported stand-in reads (`inputs.name`, `inputs?.name`,
+ * `inputs["name"]`) within its own code, up to the next top-level `export` (P9, #312).
+ */
+export function inputReads(text: string): Map<string, Set<string>> {
+  const tokens = tokenize(text);
+  const { list } = tokens;
+  const is = (i: number, v: string) =>
+    list[i] !== undefined && list[i].kind !== "string" && list[i].text === v;
+  const out = new Map<string, Set<string>>();
+  for (const { name, start, end } of exportRanges(tokens)) {
+    const names = new Set<string>();
+    for (let i = start; i < end; i++) {
+      if (list[i].kind !== "name" || list[i].text !== "inputs") continue;
+      const key = list[i + 2];
+      if ((is(i + 1, ".") || is(i + 1, "?.")) && key?.kind === "name") names.add(key.text);
+      else if (is(i + 1, "[") && key?.kind === "string" && !key.dynamic && is(i + 3, "]"))
+        names.add(key.text);
+    }
+    out.set(name, names);
+  }
+  return out;
+}
+
+/** Each top-level `export [async] const|function [*] Name` and its tokens up to the next export. */
+function exportRanges({
+  list,
+  topLevel,
+}: Tokens): Array<{ name: string; start: number; end: number }> {
+  const is = (i: number, v: string) =>
+    list[i] !== undefined && list[i].kind !== "string" && list[i].text === v;
+  const exports = list.flatMap((_, i) => (topLevel[i] && is(i, "export") ? [i] : []));
+  const out: Array<{ name: string; start: number; end: number }> = [];
+  exports.forEach((at, n) => {
+    let i = at + 1;
+    if (is(i, "async")) i++;
+    if (!is(i, "const") && !is(i, "function")) return;
+    if (is(i + 1, "*")) i++;
+    const name = list[i + 1];
+    if (name?.kind !== "name") return;
+    out.push({ name: name.text, start: i + 2, end: exports[n + 1] ?? list.length });
+  });
+  return out;
+}
+
 type FunctionBody = { start: number; end: number; expression: boolean; next: number };
 
 /** P2's walk over one file's tokens. */
@@ -116,18 +161,10 @@ class TriggerScan {
 
   /** The events of every `export const|function` trigger. */
   events(): Map<string, Set<string>> {
-    const { list, topLevel } = this.tokens;
-    const exports = list.flatMap((_, i) => (topLevel[i] && this.is(i, "export") ? [i] : []));
     const out = new Map<string, Set<string>>();
-    exports.forEach((at, n) => {
-      let i = at + 1;
-      if (this.is(i, "async")) i++;
-      if (!this.is(i, "const") && !this.is(i, "function")) return;
-      if (this.is(i + 1, "*")) i++;
-      const name = list[i + 1];
-      if (name?.kind !== "name") return;
-      out.set(name.text, this.triggerEvents(i + 2, exports[n + 1] ?? list.length));
-    });
+    for (const { name, start, end } of exportRanges(this.tokens)) {
+      out.set(name, this.triggerEvents(start, end));
+    }
     return out;
   }
 

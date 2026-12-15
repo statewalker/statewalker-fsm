@@ -1,7 +1,7 @@
 // Scripted stand-ins: adapters that play an agent call's part with fixed results, for tests and
 // offline runs. A stand-in is found by `<Process>/<State>`, then `<State>`, among the given ones,
 // then among a bundle's `scripted/` exports when a loader is given.
-import { type ProcessLoader, toolReplay } from "../core/index.ts";
+import { guardInputs, type ProcessLoader, toolReplay } from "../core/index.ts";
 import type { AgentAdapter, AgentCall, AgentEvent, AgentResult, AgentTool } from "./port.ts";
 
 /**
@@ -56,17 +56,24 @@ export function scriptedAdapter(options: ScriptedOptions = {}): AgentAdapter {
       if (!standIn) {
         throw new Error(`no scripted stand-in for ${call.source.process}/${call.source.state}`);
       }
-      const out = standIn(call, { signal });
+      // Reading an input the state does not declare leaves a warning in the call's events (#312).
+      const guard = guardInputs(call.inputs ?? {}, call.source.state);
+      const warnings = (): AgentEvent[] =>
+        guard.takeWarnings().map((text) => ({ type: "text", text }));
+      const out = standIn({ ...call, inputs: guard.inputs }, { signal });
       if (isIterable(out)) {
         for await (const event of out as AsyncIterable<AgentEvent>) {
           signal.throwIfAborted();
+          const pending = warnings();
           if (replay.replaying && event.type !== "result") continue;
+          yield* pending;
           yield event;
         }
         return;
       }
       const result = await out;
       signal.throwIfAborted();
+      yield* warnings();
       yield { type: "result", ...result };
     },
   };

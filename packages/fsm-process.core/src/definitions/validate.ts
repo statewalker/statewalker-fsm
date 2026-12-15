@@ -16,7 +16,7 @@ import {
   sourcePath,
   surfaceStateOf,
 } from "./source-layout.ts";
-import { exportNames, proposedEvents, scanImports, spawnedNames } from "./sources.ts";
+import { exportNames, inputReads, proposedEvents, scanImports, spawnedNames } from "./sources.ts";
 import { timerProblems } from "./timers.ts";
 import { TRIGGERS_MODULE } from "./trigger-api.ts";
 import type {
@@ -199,6 +199,7 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
     const triggers = new Map<string, string>();
     const handled = new Set<string>(Object.keys(prompts).filter((k) => !k.startsWith("_")));
     const triggerEvents = new Map<string, Set<string>>();
+    const standInReads = new Map<string, { path: string; names: Set<string> }>();
     for (const [path, text] of Object.entries(sources)) {
       const folder = folderOf(path);
       if (folder === "lib") continue;
@@ -243,6 +244,9 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
             );
           } else triggers.set(exported, path);
         } else if (folder === "handlers") handled.add(exported);
+      }
+      if (folder === "scripted") {
+        for (const [fn, names] of inputReads(text)) standInReads.set(fn, { path, names });
       }
       if (folder === "triggers") {
         for (const [fn, events] of proposedEvents(text)) triggerEvents.set(fn, events);
@@ -310,6 +314,21 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
             name,
             node.path,
             `leaf "${c.key}" has a handler or a prompt but declares no output`,
+          );
+        }
+      }
+      // P9: a stand-in reads only the inputs its state declares.
+      const reads = standInReads.get(c.key);
+      if (reads) {
+        const declared = (c.inputs?.variables ?? []).map((v) => v.name);
+        for (const input of reads.names) {
+          if (declared.includes(input)) continue;
+          add(
+            "P9",
+            name,
+            [sourcePath(name, reads.path)],
+            `the stand-in of "${c.key}" reads the input "${input}", which "${c.key}" does not declare (declared: ${declared.join(", ") || "none"})`,
+            "warning",
           );
         }
       }
