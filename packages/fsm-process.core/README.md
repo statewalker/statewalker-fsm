@@ -432,7 +432,11 @@ export const Inbox = watchFolder("/inbox", { added: "received" });
 
 **Step checks** are always on. A leaf's required inputs must exist on entry; at commit, the event
 must be declared by the leaf or an ancestor and lead somewhere, and every declared output (not
-`required: false`) must have changed during the visit. A handler or trigger that throws fails too.
+`required: false`) must have changed during the state's first visit in the instance; a later visit
+(a loop repeating, maybe on unchanged data) must only leave it present. A variable the trigger's
+proposal assigns counts as produced, equal to its old value or not. An output that several states
+declare, or that only some exits write, is `required: false`. A handler or trigger that throws
+fails too.
 A failed check commits the engine event `failed` with facts `{ check, message, proposed? }`; the
 chart routes it like any event (`["*", "failed", "Failed"]`). An instance that ends on `failed`
 ends `failed`. The engine's events (`failed`, `childFailed`, `timedOut`, `cancel`: `ENGINE_EVENTS`

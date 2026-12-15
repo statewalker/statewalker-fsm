@@ -42,6 +42,13 @@ export function unchangedOutputs(before: OutputDigests, after: OutputDigests): s
     .map((k) => k.replace(/^\w+:/, ""));
 }
 
+/** The outputs absent now (no file, or an undefined variable): their paths and variable names. */
+export function absentOutputs(now: OutputDigests): string[] {
+  return Object.keys(now)
+    .filter((k) => now[k] === null)
+    .map((k) => k.replace(/^\w+:/, ""));
+}
+
 /** A baseline (a copy), or undefined when the visit declares no output to check. */
 export function outputsBaseline(
   state: string,
