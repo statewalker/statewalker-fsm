@@ -38,8 +38,10 @@ describe("the example library", () => {
     }
   });
 
-  it("gives every agent state the tools its file outputs need (A1, #300)", async () => {
-    const issues = validateLibrary(await readLibrary(dir)).issues.filter((i) => i.rule === "A1");
+  it("gives every agent state Write for its file outputs and no output its trigger assigns (A1, A2)", async () => {
+    const issues = validateLibrary(await readLibrary(dir)).issues.filter(
+      (i) => i.rule === "A1" || i.rule === "A2",
+    );
     expect(issues).toEqual([]);
   });
 });
