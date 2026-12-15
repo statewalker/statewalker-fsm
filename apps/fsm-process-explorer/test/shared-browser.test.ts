@@ -1,7 +1,7 @@
 // The apps' e2e step timeout (STEP_MS, shared-browser.ts): Playwright polls a step's locator
 // every 100 ms under it, so a step costs about what the page takes (statewalker/statewalker-fsm#329).
 import { type Browser, expect as baseExpect } from "playwright/test";
-import { afterAll, beforeAll, describe, expect as check, inject, it } from "vitest";
+import { afterAll, beforeAll, expect as check, describe, inject, it } from "vitest";
 import { connectBrowser, STEP_MS } from "./shared-browser.ts";
 
 const expect = baseExpect.configure({ timeout: STEP_MS });
