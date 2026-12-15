@@ -2,10 +2,52 @@
 // page's Worker on OPFS, or a Node host over a WebSocket. Each test has its own browser context
 // (its own OPFS) and its own engine.
 
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gunzipSync, inflateRawSync } from "node:zlib";
 import { type Browser, expect as baseExpect, type Page } from "playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, inject, it } from "vitest";
 import { prepareRuntime, RUNTIMES, type Runtime, startRuntime } from "./runtimes.ts";
 import { connectBrowser } from "./shared-browser.ts";
+
+/** An archive's regular files as text, by path (zip: stored or deflated; tar.gz). */
+async function archiveFiles(format: "zip" | "tar.gz", bytes: Uint8Array) {
+  const files: Record<string, string> = {};
+  const text = (b: Uint8Array) => new TextDecoder().decode(b);
+  if (format === "tar.gz") {
+    const tar = gunzipSync(bytes);
+    for (let at = 0; at + 512 <= tar.length; ) {
+      const header = tar.subarray(at, at + 512);
+      if (header.every((b) => b === 0)) break;
+      const name = text(header.subarray(0, 100)).replace(/\0.*$/s, "");
+      const size = Number.parseInt(
+        text(header.subarray(124, 136)).replace(/\0.*$/s, "").trim() || "0",
+        8,
+      );
+      const type = String.fromCharCode(header[156] || 0x30);
+      if (type === "0") files[name] = text(tar.subarray(at + 512, at + 512 + size));
+      at += 512 + Math.ceil(size / 512) * 512;
+    }
+    return files;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = 0; view.getUint32(at, true) === 0x04034b50; ) {
+    const flags = view.getUint16(at + 6, true);
+    const method = view.getUint16(at + 8, true);
+    let size = view.getUint32(at + 18, true);
+    const nameLength = view.getUint16(at + 26, true);
+    const start = at + 30 + nameLength + view.getUint16(at + 28, true);
+    const name = text(bytes.subarray(at + 30, at + 30 + nameLength));
+    // A data descriptor (a streamed entry) is not used for files this small.
+    if (flags & 8) throw new Error(`${name}: an entry with a data descriptor`);
+    const data = bytes.subarray(start, start + size);
+    if (!name.endsWith("/")) files[name] = text(method === 8 ? inflateRawSync(data) : data);
+    at = start + size;
+    size = 0;
+  }
+  return files;
+}
 
 // The first run of a context starts the engine cold (OPFS, the library's publish): room for it.
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -142,6 +184,25 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
     await requests().getByRole("button", { name: "Submit" }).click();
     await expect(run().getByTestId("run-status")).toHaveText("completed");
     await expect(runs().locator("tr.fsm-run")).toContainText("completed");
+
+    // the instance's files download as one archive the engine makes on the fly (#649)
+    const root = process.getByTestId("instance-download").first();
+    for (const format of ["zip", "tar.gz"] as const) {
+      const download = page.waitForEvent("download");
+      await root.getByRole("button", { name: `Download files (${format})` }).click();
+      const saved = await download;
+      baseExpect(saved.suggestedFilename()).toMatch(
+        new RegExp(`-root\\.${format.replace(".", "\\.")}$`),
+      );
+      // The shared browser is remote: the download is copied here first.
+      const dir = await mkdtemp(join(tmpdir(), "fsm-download-"));
+      const file = join(dir, saved.suggestedFilename());
+      await saved.saveAs(file);
+      const files = await archiveFiles(format, await readFile(file));
+      await rm(dir, { recursive: true, force: true });
+      baseExpect(files["root/inputs/receipt/receipt.txt"]).toBe("Basel 42.50");
+      baseExpect(files["root/data/summary.md"]).toContain("Train to Basel");
+    }
   });
 
   it("declines a request with a reason", async () => {
