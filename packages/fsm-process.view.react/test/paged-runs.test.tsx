@@ -21,10 +21,10 @@ describe("the runs list", () => {
     }
     render(<Explorer client={env.client} host={env.host} />);
     const runs = () => screen.getByRole("region", { name: "Runs" });
-    await waitFor(() => expect(runs().querySelectorAll("tr.fsm-run").length).toBe(2), opts);
+    await waitFor(() => expect(runs().querySelectorAll("tr[data-run]").length).toBe(2), opts);
     expect(runs().textContent).toMatch(/2 of 3 runs/);
     fireEvent.click(within(runs()).getByRole("button", { name: "More" }));
-    await waitFor(() => expect(runs().querySelectorAll("tr.fsm-run").length).toBe(3), opts);
+    await waitFor(() => expect(runs().querySelectorAll("tr[data-run]").length).toBe(3), opts);
     expect(runs().textContent).toMatch(/3 of 3 runs/);
     expect(within(runs()).queryByRole("button", { name: "More" })).toBeNull();
   });

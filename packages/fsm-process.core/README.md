@@ -69,6 +69,21 @@ a shared file, a trigger with hidden memory, a trigger that writes (through a ha
 kept; workerd's isolates refuse that write themselves), an exit handler that counts its runs, a
 cleanup that appends to a file.
 
+## The explorer's projection
+
+`createExplorer` serves the explorer's surfaces (`explorer/contract.ts`) over its own view hub,
+one per connection. A host that has its own view objects, such as the platform's FSM fragment
+(statewalker/statewalker-root#785), calls the same projection as plain functions over an actor's
+API (`api.as(actor)`). They are in `src/explorer/projection.ts` and exported from the main entry:
+
+| Function | Surface or action |
+|---|---|
+| `readLibrary(api)` | `library`: the processes the actor may start |
+| `readRuns(api, { runsPage, floor })`, `floorAfter(listed, cursor, runsPage, floor)` | `runs`, and `more` |
+| `readRun(api, run, charts?)`, `openRequests(api, run)` | `run` |
+| `startForm(definition)`, `parametersFrom(parameters, value)` | `choose` (the Start form's drafts) and `start` |
+| `endRun(api, how, run, can)` | `cancel` and `terminate` |
+
 ## Run lock
 
 The optional `RunLock` port decides which host advances a run: `acquire(run)` gives a `RunLease`
@@ -178,8 +193,10 @@ needs the CLI in a process of its own calls `bundleCli(outfile)` from that scrip
 
 ## Modules
 
-`src/` is split into modules (`definitions`, `core`, `history`, `hitl`, `agents`, `debug`,
-`views`, `explorer`, `adapters/vcs`, `adapters/wire`, the `node` and `conformance` entries). Each imports
+`src/` is split into modules (`definitions`, `core`, `datalog`, `history`, `hitl`, `agents`, `debug`,
+`views`, `explorer`, `adapters/vcs`, `adapters/wire`, the `node` and `conformance` entries).
+`datalog` is a local copy of `@statewalker/webrun-datalog` (statewalker-root#647) until that
+package is published: change it there, not here. Each imports
 another only through its `index.ts`, along the graph in [`modules.json`](modules.json), which also
 lists each module's npm dependencies. `test/module-graph.test.ts` reads every import and fails on
 anything the manifest does not list. Only `src/node` may import `node:*` (also enforced by Biome's
@@ -846,6 +863,18 @@ size, type, hash }` (`hash`: SHA-256, hex), never bytes.
   those no answer named within 24 h.
 - `history.openFile(run, uri, { actor, range? })` gives `{ reference, content }`; it needs
   `run.read`.
+- **Folder downloads** (statewalker-root#649): `history.openArchive(run, uri, { actor, format })`
+  gives `{ archive, content }`, a folder as one archive of `format` (`"zip"` or `"tar.gz"`,
+  `ARCHIVE_FORMATS`). `uri` is a **run folder URI**: `run:<instance>` (the instance whole: its
+  `data/` and `inputs/`), `run:<instance>/data[/<folder>]`, `run:<instance>/inputs[/<folder>]` or
+  `run:shared[/<folder>]`, with `?at=<stamp>` for the folder as it was at that history entry
+  (`parseRunFolderUri`, `formatRunFolderUri`). The archive is made on the fly by webrun-vcs's
+  `git archive` writers (the vcs layer's `archive`) and streamed as it is written: a file above
+  1 MiB goes in streamed from the run folder or its LFS object, and the writer waits while its
+  reader lags, so neither a file nor the archive is held whole. Its paths start at the folder
+  named (`root/data/…` for `run:root`, `data/…` for `run:root/data`). `archive` is `{ uri, name,
+  type, format }`: no size or hash, which are known only once it is written. It needs `run.read`;
+  refusals are `FileTransferError`s (`invalid`, `not-readable`, `not-found` for no file there).
 - **LFS:** `webrunVcs()` commits files above 1 MiB (`LFS_THRESHOLD`) as Git LFS pointers. The
   content goes to `.git/lfs/objects/<aa>/<bb>/<oid>` and an anchored `.gitattributes` line marks
   each pointer path, because git-lfs smudges only marked paths. A path that shrinks or is removed
@@ -854,8 +883,9 @@ size, type, hash }` (`hash`: SHA-256, hex), never bytes.
   history.openFile, uploadFile: engine.uploadFile }, actor, run?, addressOf? })` serves the bytes
   of downloads and uploads over webrun-rpc on the same port as `views.connect` (A2UI frames are
   JSON strings, webrun-rpc's are structured messages, and each side ignores the other's).
-  `fileTransfersClient(port)` gives a client `openFile(uri, { range? })` and `uploadFile({ surface,
-  field, name, type, size }, bytes)`, as the profile's client functions name them. Engine API
+  `fileTransfersClient(port)` gives a client `openFile(uri, { range? })`, `openArchive(uri, {
+  format })` (served when `files` has `openArchive: history.openArchive`) and `uploadFile({
+  surface, field, name, type, size }, bytes)`, as the profile's client functions name them. Engine API
   clients name `run` and `address` instead of `surface`. A refusal reaches the client as a
   `FileTransferError` with its code.
 
@@ -1001,6 +1031,34 @@ the timer's facts; a token move is a step `source: "moved"` (the states of the c
 their visits; the others exit innermost first and the new ones enter); a data edit writes `write`
 entries for its files, then an `edit` entry with the variables it changed; answering as someone
 else records the answerer as `actor` and the debugger as `by`.
+
+## History queries
+
+Named queries over a run's history, in Datalog (statewalker-root#647), for tools that work on runs
+(debuggers, migrations); agent states do not get them as tools. On the engine API,
+`api.query(actor, run, query, limits?)` needs `run.read`:
+
+| Query | Arguments | Rows |
+| --- | --- | --- |
+| `alive` | `at?` (a stamp; the last entry when absent) | the instances started and not ended at it: `instance`, `process`, `started` |
+| `visits` | `state`, `instance?` | each visit of the state: `instance`, `visit`, `from` and `to` (the stamps that entered and left it; no `to` while active) |
+| `lastWrite` | `instance`, `variable`, `at?` | the last change of the variable at or before the stamp: its `stamp`, and its `value` or `removed` |
+
+`history/queries.ts` derives the facts from the entries in stamp order (`historyFacts`), one table
+per entry kind, keyed by each entry's position `N`: `entry`, `start`, `child`, `life`, `ended`,
+`step`, `entered`, `visit`, `change`, `value`, `wrote`, `removed`, `request`, `answered`, `closed`,
+`agent`. A span (an instance's life, a visit, a variable's value) carries its end as a position
+too, `OPEN` while open, so "alive at" and "the last write before" need no negation, which the
+engine does not have. A migration counts as a change of the variables its snapshot changed or
+dropped. Rows carry stamps a debugger can jump to.
+
+**Limits** (statewalker-root#639: history queries run within the run limits). A query reads at
+most `maxEntries` history entries (100,000) and runs within the engine's `maxFacts` (1,000,000,
+the facts of the entries included), `maxIterations` (100) and `maxTimeMs` (2 s):
+`HISTORY_QUERY_LIMITS`. The host sets its own with `createEngineApi({ queryLimits })`; a query's
+`limits` only narrow them. Past one, the query throws a `HistoryQueryLimitError` naming it
+(`TooManyEntries`, `TooManyFacts`, `TooManyIterations`, `Timeout`). A query reads the history
+from its first entry each time; free-form rules are not offered on the API yet.
 
 ## The explorer
 
@@ -1154,7 +1212,10 @@ turns a push source (a child process's output, RPC notifications) into such a st
   writes once it has ended. An adapter writes through `call.files` (a CLI adapter syncs its
   directory back through it).
 - An adapter error, a stream without a result, a missing required output, or a timeout is a failed
-  step check `agent`. There are no retries.
+  step check `agent`. So is a call that produces none of its state's outputs when every one is
+  `required: false` (it returns no declared variable and changes no declared file): nothing would
+  change for the trigger to see, and the state would wait forever (statewalker-fsm#317). There
+  are no retries.
 
 **Recording and replay.** Each call is an `agent` history entry: the prompt, the summarised events,
 the outputs kept, the usage, the adapter and the model, or the error.
