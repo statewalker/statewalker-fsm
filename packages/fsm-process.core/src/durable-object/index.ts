@@ -26,6 +26,7 @@ export {
 export { durableObjectRunLock } from "./lock.ts";
 export { mountedRunStore } from "./mounted.ts";
 export { RunObject, type RunObjectOptions, type WebSocketPairLike } from "./run-object.ts";
+export { EVENT_SLICE, eventPacer } from "./slice.ts";
 export {
   normalizePath,
   SQL_LAYOUT,

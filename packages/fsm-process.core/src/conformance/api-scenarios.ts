@@ -25,7 +25,7 @@ import {
 } from "../debug/index.ts";
 import { buildLibrary, type ProcessBundle } from "../definitions/index.ts";
 import { createHistory, type History } from "../history/index.ts";
-import { stepsLibrary } from "./control-scenarios.ts";
+import { chartLibrary, stepsLibrary } from "./control-scenarios.ts";
 import { linearLibrary } from "./engine-scenarios.ts";
 import type { Scenario, ScenarioHost } from "./index.ts";
 import { fanLibrary } from "./spawn-scenarios.ts";
@@ -149,6 +149,34 @@ export async function until(ready: () => boolean | Promise<boolean>, what: strin
   throw new Error(`timed out waiting for ${what}`);
 }
 
+/** A process whose parameters require `who` and give `windowMs` a default. */
+function leaveLibrary() {
+  return chartLibrary(
+    "Leave",
+    {
+      transitions: [
+        ["", "*", "Wait"],
+        ["Wait", "done", ""],
+      ],
+      states: [{ key: "Wait", events: { done: "Done." } }],
+    },
+    {
+      // Never proposes: the run waits, so its variables can be read.
+      "triggers/wait.ts": `import { observe } from "@statewalker/fsm-process.core/triggers";\nexport const Wait = observe({ watch: [] }, () => undefined);\n`,
+    },
+    {
+      parameters: {
+        type: "object",
+        required: ["who"],
+        properties: {
+          who: { type: "string" },
+          windowMs: { type: "integer", default: 900000 },
+        },
+      },
+    },
+  );
+}
+
 async function refusedWith(promise: Promise<unknown>, name: string) {
   try {
     await promise;
@@ -253,6 +281,29 @@ export const apiScenarios: Scenario[] = [
       check((await api.runs(alice)).length === 0, "no run was started");
       await refusedWith(api.publish(bob, bundles), "AccessDeniedError");
       check(audit.refused[1]?.act === "process.publish", `audited: ${json(audit.refused)}`);
+    },
+  },
+  {
+    name: "engine API: a start's parameters are checked against the process's schema, its defaults filled in",
+    replay: false,
+    // Not in the replay mode: the first start is refused: no run, no checkpoint.
+    async run(host) {
+      const { api, bundles, engine } = await apiSetup(host, leaveLibrary());
+      await api.publish(alice, bundles);
+      // statewalker-fsm#218: a start without a required parameter ran.
+      await refusedWith(api.start(alice, { process: "Leave", runId: "r1" }), "ParametersError");
+      await refusedWith(
+        api.start(alice, { process: "Leave", runId: "r1", parameters: { who: 1 } }),
+        "ParametersError",
+      );
+      check((await api.runs(alice)).length === 0, "no run was started");
+      await api.start(alice, { process: "Leave", runId: "r2", parameters: { who: "ann" } });
+      const root = engine.snapshot("r2")?.find((i) => i.instance === "root");
+      // statewalker-fsm#309: a default the start did not give was not applied.
+      check(
+        json(root?.variables) === json({ who: "ann", windowMs: 900000 }),
+        `the run starts with the schema's default: ${json(root?.variables)}`,
+      );
     },
   },
   {
