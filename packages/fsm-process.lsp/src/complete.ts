@@ -1,5 +1,5 @@
 // Completion of state, event and process names in a process chart (`process.fsm.json`).
-import { ENGINE_EVENT_DESCRIPTIONS, type LibraryFiles } from "@statewalker/fsm-process.core";
+import { ENGINE_EVENT_DESCRIPTIONS, type LibraryFiles } from "@statewalker/fsm.process";
 import { getLocation, type Node } from "jsonc-parser";
 import { type CompletionItem, CompletionItemKind } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";

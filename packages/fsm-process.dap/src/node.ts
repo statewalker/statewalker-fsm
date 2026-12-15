@@ -18,7 +18,7 @@ import {
   createAgents,
   scriptedAdapter,
   singleUserPolicy,
-} from "@statewalker/fsm-process.core";
+} from "@statewalker/fsm.process";
 import {
   connectChannels,
   createNodeHost,
@@ -27,7 +27,7 @@ import {
   readLibrary,
   type WebSocketLike,
   webSocketTransport,
-} from "@statewalker/fsm-process.core/node";
+} from "@statewalker/fsm.process/node";
 import type { DapConnector, DapTarget } from "./session.ts";
 
 export type NodeConnectorOptions = {

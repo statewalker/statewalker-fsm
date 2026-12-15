@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { nodeRunStore } from "@statewalker/fsm-process.core/node";
+import { nodeRunStore } from "@statewalker/fsm.process/node";
 import { build as esbuild } from "esbuild";
 import type { Browser } from "playwright";
 import { decodeLibrary, encodeLibrary, LIBRARY_FILE } from "../../src/library-file.ts";

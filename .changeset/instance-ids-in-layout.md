@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 Instance paths have one owner (statewalker/statewalker-fsm#179): `core/layout.ts` exports

@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 The scale scenario measures its answers phase apart from the root's loop

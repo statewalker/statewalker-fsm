@@ -1,5 +1,5 @@
 // Validation issues as LSP diagnostics, per library file.
-import type { BuildIssue, LibraryFiles } from "@statewalker/fsm-process.core";
+import type { BuildIssue, LibraryFiles } from "@statewalker/fsm.process";
 import { type Diagnostic, DiagnosticSeverity } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { locateIssue } from "./locate.ts";

@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 The scale harness measures operations at scale (statewalker/statewalker-root#772): `runOperations`

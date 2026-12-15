@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.view.react": minor
+"@statewalker/fsm.process.view-shadcn": minor
 ---
 
 The explorer's panels draw with shadcn/ui: the library as a list with version badges, the runs

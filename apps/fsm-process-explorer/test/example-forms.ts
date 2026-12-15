@@ -1,5 +1,5 @@
 // What both apps' examples tests share (statewalker-root#768, #769): the example library of
-// fsm-process.core, the labels of its requests' fields, and answering a run's requests one by one
+// fsm.process, the labels of its requests' fields, and answering a run's requests one by one
 // in a Requests region, as a person would, from the example's scripted answers.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -10,17 +10,17 @@ import {
   decodeAnswerScript,
   type ProcessBundle,
   parseSurfaceId,
-} from "@statewalker/fsm-process.core";
-import { nodeBundler, readLibrary } from "@statewalker/fsm-process.core/node";
+} from "@statewalker/fsm.process";
+import { nodeBundler, readLibrary } from "@statewalker/fsm.process/node";
 import { expect as baseExpect, type Locator, type Page } from "playwright/test";
-import { exampleFile } from "../../../packages/fsm-process.core/examples/catalog.ts";
+import { exampleFile } from "../../../packages/fsm.process/examples/catalog.ts";
 import { EXAMPLES_LIBRARY } from "./examples-library.ts";
 
 export {
   EXAMPLES,
   type ExampleSpec,
   runsOn,
-} from "../../../packages/fsm-process.core/examples/catalog.ts";
+} from "../../../packages/fsm.process/examples/catalog.ts";
 export { EXAMPLES_LIBRARY };
 
 const expect = baseExpect.configure({ timeout: 20_000 });

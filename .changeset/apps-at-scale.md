@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 The apps' scale sizes and budgets (statewalker/statewalker-root#774) are in `core/budgets.ts`:

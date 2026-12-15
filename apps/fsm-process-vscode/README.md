@@ -16,7 +16,7 @@ It holds no logic of its own; it starts two servers as processes:
 
 1. `pnpm install`, then `pnpm --filter fsm-process-vscode build` (writes `dist/extension.cjs`).
 2. Make the language server reachable. **Until statewalker-fsm#339 is fixed, the built server
-   cannot start** (the built `fsm-process.core` throws when loaded), so run it from this
+   cannot start** (the built `fsm.process` throws when loaded), so run it from this
    repository's sources: set `fsmProcess.server.command` to
    `["npx", "tsx", "--conditions=source", "/path/to/statewalker-fsm/packages/fsm-process.lsp/src/node/bin.ts", "--stdio"]`.
    Once #339 is fixed: install `@statewalker/fsm-process.lsp` in the workspace you open (its

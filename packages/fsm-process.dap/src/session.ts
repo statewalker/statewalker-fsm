@@ -15,8 +15,8 @@ import type {
   RunControlState,
   RunInfo,
   StepKind,
-} from "@statewalker/fsm-process.core";
-import { cursorBack, cursorForward } from "@statewalker/fsm-process.core";
+} from "@statewalker/fsm.process";
+import { cursorBack, cursorForward } from "@statewalker/fsm.process";
 import { conditionProblem, isUnreadable, parseFunctionBreakpoint } from "./breakpoints.ts";
 
 /** The run a session debugs, as a connector gives it. */

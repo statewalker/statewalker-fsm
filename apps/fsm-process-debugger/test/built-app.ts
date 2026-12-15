@@ -1,5 +1,5 @@
 // The app, built once per test run by the Vitest config's globalSetup (global-setup.ts, or
-// global-setup-examples.ts with fsm-process.core's example processes), not once per test file: the
+// global-setup-examples.ts with fsm.process's example processes), not once per test file: the
 // files read its folder with `inject("builtApp")`. The build runs in a Node process of its own:
 // build.mjs needs plain Node (Vitest's module runner has no import.meta.resolve).
 import { execFile } from "node:child_process";

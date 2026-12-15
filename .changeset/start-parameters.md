@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": minor
+"@statewalker/fsm.process": minor
 ---
 
 A start checks its parameters against the process's `parameters` schema and fills in the schema's

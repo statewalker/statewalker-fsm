@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 Every read of file text decodes with a decoder of its own (statewalker/statewalker-fsm#273).

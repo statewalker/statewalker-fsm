@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": minor
+"@statewalker/fsm.process": minor
 ---
 
 An agent call's mid-call `ask` survives a reload (statewalker/statewalker-fsm#152).

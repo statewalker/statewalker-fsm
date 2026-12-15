@@ -2,7 +2,7 @@
 import { stat } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { readLibrary } from "@statewalker/fsm-process.core/node";
+import { readLibrary } from "@statewalker/fsm.process/node";
 import type { ServerHost } from "../server.ts";
 
 const isFile = (path: string) =>

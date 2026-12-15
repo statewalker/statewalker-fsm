@@ -1,10 +1,10 @@
 import { fileURLToPath } from "node:url";
-import type { LibraryFiles } from "@statewalker/fsm-process.core";
-import { readLibrary } from "@statewalker/fsm-process.core/node";
+import type { LibraryFiles } from "@statewalker/fsm.process";
+import { readLibrary } from "@statewalker/fsm.process/node";
 
 /** The engine's example process library. */
 export const EXAMPLES = fileURLToPath(
-  new URL("../../fsm-process.core/examples/processes", import.meta.url),
+  new URL("../../fsm.process/examples/processes", import.meta.url),
 );
 
 /** The example library, with `edit` applied to it. */

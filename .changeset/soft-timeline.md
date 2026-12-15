@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.view.react": minor
+"@statewalker/fsm.process.view-shadcn": minor
 ---
 
 The debugger's timeline:

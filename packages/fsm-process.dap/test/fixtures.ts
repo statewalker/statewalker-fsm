@@ -34,7 +34,7 @@ function processFiles(
 }
 
 const proposes = (state: string, event: string) =>
-  `import { observe } from "@statewalker/fsm-process.core/triggers";\nexport const ${state} = observe({ watch: [] }, () => "${event}");\n`;
+  `import { observe } from "@statewalker/fsm.process/triggers";\nexport const ${state} = observe({ watch: [] }, () => "${event}");\n`;
 
 /**
  * `Steps`: Main holds Prep → Inner → Final; Inner holds A → B. Every leaf proposes at once:
@@ -106,7 +106,7 @@ export const countProcess = (rounds = 3) =>
     },
     {
       "triggers/loop.ts": [
-        `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+        `import { observe } from "@statewalker/fsm.process/triggers";`,
         `export const Loop = observe({ watch: ["var:n"] }, (d) => {`,
         `  const n = ((d.get("var:n") as number) ?? 0) + 1;`,
         `  return n < ${rounds} ? { event: "again", assign: { n } } : { event: "done", assign: { n } };`,

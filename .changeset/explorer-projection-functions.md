@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": minor
+"@statewalker/fsm.process": minor
 ---
 
 The explorer's projection is exported as plain functions over an actor's engine API (statewalker/statewalker-root#784):

@@ -1,0 +1,68 @@
+// The Durable Object entry (`@statewalker/fsm.process/durable-object`): what a host on
+// workerd, CellD or CellB adds to the portable engine. It imports nothing from Cloudflare: the
+// runtime's objects are passed in, typed by ./types.ts.
+
+/** Moved to core (statewalker/statewalker-root#770); kept here for the hosts that import it. */
+export { mountedRunStore } from "../core/index.ts";
+export { ATTACHMENT_VERSION, type ConnectionAttachment } from "./attachment.ts";
+export { type AlarmClock, alarmClock } from "./clock.ts";
+export {
+  directoryLibrary,
+  type FetcherLike,
+  RunDirectory,
+  type RunDirectoryClient,
+  type RunDirectoryOptions,
+  runDirectoryClient,
+} from "./directory.ts";
+export { EngineObject, type EngineObjectOptions } from "./engine-object.ts";
+export {
+  decodeDelivery,
+  decodeTask,
+  deliveryOf,
+  encodeMessage,
+  type JobDelivery,
+  JobRunner,
+  type JobRunnerOptions,
+  type JobTask,
+  runnerExecutor,
+  taskId,
+} from "./job-runner.ts";
+export { durableObjectRunLock } from "./lock.ts";
+export {
+  RUN_BUNDLE,
+  RUN_CALLS,
+  RUN_RESTART,
+  restartAcrossObjects,
+  runObjectApi,
+  serveRunBundle,
+  serveRunCall,
+  serveRunRestart,
+} from "./run-calls.ts";
+export { RunObject, type RunObjectOptions, type WebSocketPairLike } from "./run-object.ts";
+export { EVENT_SLICE, eventPacer } from "./slice.ts";
+export {
+  normalizePath,
+  SQL_LAYOUT,
+  SQL_LAYOUT_VERSION,
+  type SqlFileInfo,
+  type SqlFileStats,
+  type SqlFiles,
+  type SqlRunStore,
+  type SqlRunStoreOptions,
+  sqlRunStore,
+} from "./sql-store.ts";
+export type * from "./types.ts";
+export {
+  type Channel,
+  type ChannelHandler,
+  type ChannelRoute,
+  type HibernatingConnections,
+  hibernatingConnections,
+} from "./websockets.ts";
+export {
+  SHIM,
+  type WorkerCodeLike,
+  type WorkerLoaderLike,
+  type WorkerLoaderProcessLoaderOptions,
+  workerLoaderProcessLoader,
+} from "./worker-loader.ts";

@@ -1,9 +1,9 @@
-// The example processes of fsm-process.core (statewalker-root#769) in the explorer, on each runtime
+// The example processes of fsm.process (statewalker-root#769) in the explorer, on each runtime
 // of test/runtimes.ts (statewalker-root#768): built with that library, each example is started
 // from the library and answered request by request in the run's Requests panel, as a person
 // would, from its scripted answers, until the run ends. Its agent states play their scripted
 // stand-ins in the engine, wherever it runs.
-import type { ProcessBundle } from "@statewalker/fsm-process.core";
+import type { ProcessBundle } from "@statewalker/fsm.process";
 import { type Browser, expect as baseExpect, chromium, type Page } from "playwright/test";
 import { afterAll, beforeAll, describe, inject, it } from "vitest";
 import {

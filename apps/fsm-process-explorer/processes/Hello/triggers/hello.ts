@@ -1,4 +1,4 @@
-import { observe } from "@statewalker/fsm-process.core/triggers";
+import { observe } from "@statewalker/fsm.process/triggers";
 
 type Form = { status: string; answer?: { value?: Record<string, unknown> } };
 

@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": minor
+"@statewalker/fsm.process": minor
 ---
 
 The engine API's `restartFrom` takes an optional `jobs` option, the per-kind job copy policy of the

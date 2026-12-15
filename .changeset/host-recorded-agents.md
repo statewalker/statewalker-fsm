@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": minor
+"@statewalker/fsm.process": minor
 ---
 
 `createNodeHost` gives its `agents` factory a second argument, `{ recorded }`: an adapter that

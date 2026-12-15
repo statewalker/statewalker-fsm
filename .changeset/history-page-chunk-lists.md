@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 A history page costs what it holds, not the history's length (statewalker/statewalker-fsm#248).

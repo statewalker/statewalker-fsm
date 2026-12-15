@@ -1,8 +1,8 @@
 // Builds the sample library (processes/) into bundles, in Node, and writes the app's library file.
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { buildLibrary } from "@statewalker/fsm-process.core";
-import { nodeBundler, readLibrary } from "@statewalker/fsm-process.core/node";
+import { buildLibrary } from "@statewalker/fsm.process";
+import { nodeBundler, readLibrary } from "@statewalker/fsm.process/node";
 import { encodeLibrary, LIBRARY_FILE } from "../src/library-file.ts";
 
 export async function writeLibrary(processes: string, outdir: string): Promise<void> {

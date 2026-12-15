@@ -1,6 +1,6 @@
 // The language server over any LSP connection: diagnostics from `validateLibrary`, the same
 // validation the build and `fsm-process validate` run, and completion in charts.
-import { type LibraryFiles, validateLibrary } from "@statewalker/fsm-process.core";
+import { type LibraryFiles, validateLibrary } from "@statewalker/fsm.process";
 import {
   type Connection,
   type InitializeResult,

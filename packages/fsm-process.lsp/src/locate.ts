@@ -1,6 +1,6 @@
 // Where in the library's files a validation issue is: generic over the issue's `path`, so any rule,
 // present or future, is placed the same way.
-import type { BuildIssue, LibraryFiles } from "@statewalker/fsm-process.core";
+import type { BuildIssue, LibraryFiles } from "@statewalker/fsm.process";
 import {
   CHART_FILE,
   MANIFEST_FILE,

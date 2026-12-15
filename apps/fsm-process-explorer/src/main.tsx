@@ -1,15 +1,15 @@
 // The explorer's page: its engine runs in the page's Worker, or on a host (Node, workerd) that
 // served the page with an engine file (`locateEngine`); either way the page reaches it through
 // one connection (`connectEngine`): the explorer's surfaces, and each run's views.
-import { connectEngine, locateEngine } from "@statewalker/fsm-process.core";
-import { ClientStub } from "@statewalker/fsm-process.core/views";
+import { connectEngine, locateEngine } from "@statewalker/fsm.process";
+import { ClientStub } from "@statewalker/fsm.process/views";
 import {
   applyTheme,
   connectionHost,
   Explorer,
   readTheme,
   ThemeSelect,
-} from "@statewalker/fsm-process.view.react";
+} from "@statewalker/fsm.process.view-shadcn";
 import { createRoot } from "react-dom/client";
 
 const engine = connectEngine(

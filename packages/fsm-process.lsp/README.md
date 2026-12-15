@@ -1,7 +1,7 @@
 # @statewalker/fsm-process.lsp
 
 A Language Server Protocol server for FSM process definitions (the process libraries of
-`@statewalker/fsm-process.core`). Decided and built in
+`@statewalker/fsm.process`). Decided and built in
 [statewalker-root#648](https://github.com/statewalker/statewalker-root/issues/648).
 
 ## What it does

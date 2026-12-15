@@ -3,7 +3,7 @@
 // the event commits, `spawn:Child` after a spawn of Child (`spawn:` any spawn), `check:inputs`
 // after a failed step check (`check:` any). A bare name is a state. A data breakpoint watches a
 // variable of an instance's process; the exception filter `check` stops on any failed check.
-import { type Breakpoint, type BreakpointKind, compileCel } from "@statewalker/fsm-process.core";
+import { type Breakpoint, type BreakpointKind, compileCel } from "@statewalker/fsm.process";
 
 /** The kinds a function breakpoint's name may give, and the field each one fills. */
 const NAMED = {

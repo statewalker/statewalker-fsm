@@ -1,7 +1,7 @@
 // Attaching to a run that exists: on an engine server over its WebSocket (the engine API's `api`
 // channel), and a stopped run of a home, opened in the adapter's process (statewalker-root#646).
 
-import { buildLibrary, debugStore, singleUserPolicy } from "@statewalker/fsm-process.core";
+import { buildLibrary, debugStore, singleUserPolicy } from "@statewalker/fsm.process";
 import {
   createNodeHost,
   type NodeHost,
@@ -9,7 +9,7 @@ import {
   nodeRunStore,
   readLibrary,
   serveEngine,
-} from "@statewalker/fsm-process.core/node";
+} from "@statewalker/fsm.process/node";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
 import { nodeConnector } from "../src/node.ts";

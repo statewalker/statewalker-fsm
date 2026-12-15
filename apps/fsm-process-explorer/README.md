@@ -21,7 +21,7 @@ published.
   the explorer (`createExplorer`). The sample library (`processes/`) is built at build time into
   `library.json` and published at start; then the runs an earlier page load left running are
   resumed (`resumeRunning`), except those another tab holds.
-- **The page** (`src/main.tsx`) renders `Explorer` from `@statewalker/fsm-process.view.react`:
+- **The page** (`src/main.tsx`) renders `Explorer` from `@statewalker/fsm.process.view-shadcn`:
   the explorer's surfaces over one MessagePort (`connectExplorer` / `serveExplorer`), and each
   run's state views and file transfers over another (`connectViews` / `serveViews` with `files`).
   The Worker keeps the page's requests until its engine is ready (`src/buffered-source.ts`).
@@ -32,11 +32,11 @@ published.
 
 ```sh
 pnpm dev            # builds into dist/ and serves it on http://localhost:5173
-pnpm dev --library ../../packages/fsm-process.core/examples/processes
-                    # the same with fsm-process.core's example processes as its library
+pnpm dev --library ../../packages/fsm.process/examples/processes
+                    # the same with fsm.process's example processes as its library
 pnpm build          # minified build into dist/
 pnpm test:e2e       # builds into a temporary folder and drives it in Chromium (Playwright)
-pnpm test:examples  # the same with fsm-process.core's example processes, each run to its end
+pnpm test:examples  # the same with fsm.process's example processes, each run to its end
 ```
 
 `build.mjs` bundles with esbuild, reading every workspace package from its
@@ -81,7 +81,7 @@ sandboxed preview of a file the run shows, an approval); a decline with a reason
 with the active state; a run terminated; runs kept across a reload; a run left running by a restart of its engine resumed and its
 request answered; a run another tab holds skipped, then resumed once that tab is gone.
 
-`test/examples.test.ts` (`pnpm test:examples`): the app built with fsm-process.core's example
+`test/examples.test.ts` (`pnpm test:examples`): the app built with fsm.process's example
 processes (statewalker-root#769), on each runtime of `test/runtimes.ts`; each example is started
 from the library and answered request by request in the Requests panel from its scripted answers
 (`test/example-forms.ts`, shared with the debugger's), until the run ends. Every engine plays agent

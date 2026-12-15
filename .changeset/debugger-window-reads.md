@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 A Debug session's refresh no longer reads the run's whole history (statewalker/statewalker-fsm#235).

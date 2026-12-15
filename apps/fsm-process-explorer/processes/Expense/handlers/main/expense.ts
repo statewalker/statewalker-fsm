@@ -1,4 +1,4 @@
-import type { StateContext } from "@statewalker/fsm-process.core";
+import type { StateContext } from "@statewalker/fsm.process";
 
 // The Expense process's handlers open its forms; nothing waits for a person. Its triggers observe
 // the answers.

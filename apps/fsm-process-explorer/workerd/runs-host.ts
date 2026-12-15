@@ -22,7 +22,7 @@ import {
   isRunId,
   scriptedAdapter,
   singleUserPolicy,
-} from "@statewalker/fsm-process.core";
+} from "@statewalker/fsm.process";
 import {
   type DurableObjectStateLike,
   type FetcherLike,
@@ -30,7 +30,7 @@ import {
   RunDirectory,
   RunObject,
   type WorkerLoaderLike,
-} from "@statewalker/fsm-process.core/durable-object";
+} from "@statewalker/fsm.process/durable-object";
 import { decodeLibrary, LIBRARY_FILE } from "../src/library-file.ts";
 import { mayConnect } from "./host.ts";
 

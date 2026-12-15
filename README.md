@@ -15,8 +15,8 @@ without the others.
 | [`@statewalker/fsm-validator`](packages/fsm-validator) | Checks HFSM configurations against 25 lexical, structural and semantic rules, formats reports, and exports prompt texts for AI agents that write HFSM configs. Zero dependencies. | [npm](https://www.npmjs.com/package/@statewalker/fsm-validator) |
 | [`@statewalker/fsm-charts`](packages/fsm-charts) | Lays out a configuration as a statechart (vendored dagre), writes SVG/HTML and CSS, and highlights states on the rendered chart. Zero dependencies; lodash is passed in by the caller. | [npm](https://www.npmjs.com/package/@statewalker/fsm-charts) |
 | [`@statewalker/fsm-viewer`](packages/fsm-viewer) | Browser viewer: draws a process, follows its active state stack (async `FsmProcess` or sync `FsmProcessSync`), reports clicks on states and events. | [npm](https://www.npmjs.com/package/@statewalker/fsm-viewer) |
-| [`@statewalker/fsm-process.core`](packages/fsm-process.core) | The FSM process engine (spec [statewalker-root#650](https://github.com/statewalker/statewalker-root/issues/650)): process libraries built into process bundles, fully persistent runs in git-compatible run repositories, people and agents answering through A2UI surfaces, a debugger and an explorer API; on Node, in the browser and in Cloudflare Durable Objects. | [npm](https://www.npmjs.com/package/@statewalker/fsm-process.core) |
-| [`@statewalker/fsm-process.view.react`](packages/fsm-process.view.react) | React views of the engine: the explorer's and the debugger's panels. | [npm](https://www.npmjs.com/package/@statewalker/fsm-process.view.react) |
+| [`@statewalker/fsm.process`](packages/fsm.process) | The FSM process engine (spec [statewalker-root#650](https://github.com/statewalker/statewalker-root/issues/650)): process libraries built into process bundles, fully persistent runs in git-compatible run repositories, people and agents answering through A2UI surfaces, a debugger and an explorer API; on Node, in the browser and in Cloudflare Durable Objects. | [npm](https://www.npmjs.com/package/@statewalker/fsm.process) |
+| [`@statewalker/fsm.process.view-shadcn`](packages/fsm.process.view-shadcn) | React views of the engine: the explorer's and the debugger's panels. | [npm](https://www.npmjs.com/package/@statewalker/fsm.process.view-shadcn) |
 | [`@statewalker/fsm-process.dap`](packages/fsm-process.dap) | A Debug Adapter Protocol adapter over the engine API: debug process runs from VS Code and other DAP clients (the stdio bin `fsm-process-dap`). | [npm](https://www.npmjs.com/package/@statewalker/fsm-process.dap) |
 | [`@statewalker/fsm-process.lsp`](packages/fsm-process.lsp) | A Language Server Protocol server for process definitions (`fsm-process-lsp`, stdio): diagnostics from the engine's `validateLibrary`, completion of state, event and process names. | [npm](https://www.npmjs.com/package/@statewalker/fsm-process.lsp) |
 
@@ -25,7 +25,7 @@ packages/
   fsm            (no deps)  <---------+
   fsm-charts     (no deps)  <------+  |
   fsm-viewer     ------------------+--+   depends on fsm-charts and fsm
-  fsm-validator  (no deps)  <---------  fsm-process.core  <---  fsm-process.view.react
+  fsm-validator  (no deps)  <---------  fsm.process  <---  fsm.process.view-shadcn
                                         (and fsm)               (and fsm-charts, fsm-viewer)
                                             ^
                                             +---  fsm-process.lsp

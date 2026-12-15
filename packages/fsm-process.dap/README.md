@@ -1,7 +1,7 @@
 # @statewalker/fsm-process.dap
 
 A [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/) adapter over the
-FSM process engine API (`@statewalker/fsm-process.core`), so that VS Code and the other DAP clients
+FSM process engine API (`@statewalker/fsm.process`), so that VS Code and the other DAP clients
 (Neovim's `nvim-dap`, Emacs' `dape`, Zed, …) debug process runs
 ([statewalker-root#646](https://github.com/statewalker/statewalker-root/issues/646)). It is thin:
 every request is one or a few engine API calls, as the engine's own debugger makes them.

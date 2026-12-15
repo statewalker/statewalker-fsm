@@ -1,4 +1,4 @@
-import { type BuildIssue, validateLibrary } from "@statewalker/fsm-process.core";
+import { type BuildIssue, validateLibrary } from "@statewalker/fsm.process";
 import { describe, expect, it } from "vitest";
 import { DiagnosticSeverity } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";

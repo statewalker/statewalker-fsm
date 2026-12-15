@@ -2,7 +2,7 @@
 // the scale tests load runs the harness built on Node into the browser's OPFS and the workerd
 // engine object's storage. The batch's shape is written and read only here; it knows nothing of
 // the store's layout, only its files. Runs in Node, in a page and in workerd (no Node APIs).
-import type { RunFiles } from "@statewalker/fsm-process.core";
+import type { RunFiles } from "@statewalker/fsm.process";
 
 const FORMAT = 1;
 /** The files of a batch written at once. */
