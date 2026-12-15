@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
 import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
 import {
+  type BrowserWebSocketLike,
   buildLibrary,
   createDebuggerViews,
   createExplorer,
@@ -116,5 +117,48 @@ describe("an engine connection over a WebSocket", { timeout: 20_000 }, () => {
         ),
       ),
     ).toBe(true);
+  });
+});
+
+describe("a connection to a host of one object per run (statewalker/statewalker-root#770)", () => {
+  /** WebSockets that open and close as asked, recording their URLs. */
+  function fakeSockets() {
+    const opened: string[] = [];
+    const closed: string[] = [];
+    const socket = (url: string): BrowserWebSocketLike => {
+      opened.push(url);
+      const listeners: Record<string, Array<() => void>> = {};
+      return {
+        readyState: 0,
+        send() {},
+        close() {
+          closed.push(url);
+          for (const l of listeners.close ?? []) l();
+        },
+        addEventListener(type: string, listener: () => void) {
+          listeners[type] = [...(listeners[type] ?? []), listener];
+        },
+      } as unknown as BrowserWebSocketLike;
+    };
+    return { opened, closed, socket };
+  }
+
+  it("opens one socket per run for its views and debugger, and closes it with its last port", () => {
+    const { opened, closed, socket } = fakeSockets();
+    const connection = webSocketConnection("ws://h/connect", socket, "ws://h/runs/{run}/connect");
+    connection.explorer();
+    const views = connection.views("r1");
+    const debug = connection.debugger({ run: "r1" });
+    connection.debugger({ process: "Expense" });
+    expect(opened).toEqual(["ws://h/connect", "ws://h/runs/r1/connect"]);
+    views.close();
+    expect(closed).toEqual([]);
+    debug.close();
+    expect(closed).toEqual(["ws://h/runs/r1/connect"]);
+    // The run's next port opens its socket again.
+    connection.views("r1");
+    expect(opened.at(-1)).toBe("ws://h/runs/r1/connect");
+    connection.close();
+    expect(closed).toContain("ws://h/connect");
   });
 });

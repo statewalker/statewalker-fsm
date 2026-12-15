@@ -62,3 +62,23 @@ describe("locating the engine", () => {
     expect(await locateEngine("http://a/", failing)).toEqual({ kind: "worker" });
   });
 });
+
+describe("the engine file of a host of one object per run (statewalker/statewalker-root#770)", () => {
+  it("names where a run's own socket is, resolved as the connection's", async () => {
+    const text = encodeEngineFile({ connect: "connect", runs: "runs/{run}/connect" });
+    expect(readEngineFile(text)).toEqual({ connect: "connect", runs: "runs/{run}/connect" });
+    expect(readEngineFile(JSON.stringify({ format: 1, connect: "c", runs: "no-run" }))).toBe(
+      undefined,
+    );
+    const files = { "https://h.example/app/engine.json": text };
+    const fetchFile = async (url: string | URL) =>
+      new Response(files[String(url) as keyof typeof files] ?? "", {
+        status: String(url) in files ? 200 : 404,
+      });
+    expect(await locateEngine("https://h.example/app/", fetchFile)).toEqual({
+      kind: "websocket",
+      url: "wss://h.example/app/connect",
+      runs: "wss://h.example/app/runs/{run}/connect",
+    });
+  });
+});

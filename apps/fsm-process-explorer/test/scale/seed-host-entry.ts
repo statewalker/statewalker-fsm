@@ -4,3 +4,5 @@ import { fileURLToPath } from "node:url";
 
 /** The seeding host Worker (exporting `FsmEngine`), in place of workerd/host.ts. */
 export const SEED_HOST = fileURLToPath(new URL("./seed-host.ts", import.meta.url));
+/** The seeding host of one object per run (statewalker-root#770), in place of workerd/runs-host.ts. */
+export const SEED_RUNS_HOST = fileURLToPath(new URL("./seed-runs-host.ts", import.meta.url));
