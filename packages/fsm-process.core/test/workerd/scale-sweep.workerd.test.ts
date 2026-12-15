@@ -23,7 +23,7 @@ describe("the workerd sweep's host", () => {
       expect(m.instances).toBe((shape.width ?? 0) + 1);
       expect(m.answered).toBe(shape.waiting);
       expect(m.cpuMs).toBeGreaterThan(0);
-      // Small enough for one event (`EVENT_SLICE`), measured as one.
+      // Small enough for one event (`SWEEP_SLICE`), measured as one.
       expect(m.events).toBe(1);
       expect(m.eventCpuMs).toBe(m.cpuMs);
       // The isolate's heap, read over its inspector while the point ran.

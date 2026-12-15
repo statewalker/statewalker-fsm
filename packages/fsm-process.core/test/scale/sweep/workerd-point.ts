@@ -57,7 +57,7 @@ let worker: Promise<string> | undefined;
 export type ScaleWorkerd = {
   /**
    * Runs `shape` in a fresh Durable Object of kind `object`, one request per event of the object,
-   * each carrying one `slice` of the run (`EVENT_SLICE` by default).
+   * each carrying one `slice` of the run (`SWEEP_SLICE` by default, events.ts).
    */
   run(
     shape: Partial<ScaleShape>,

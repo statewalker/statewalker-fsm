@@ -8,8 +8,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runShape } from "../src/conformance/index.ts";
 import type { Pacer } from "../src/core/index.ts";
+import { EVENT_SLICE } from "../src/durable-object/index.ts";
 import { nodeBundler, nodeRunStore } from "../src/node/index.ts";
-import { eventsOf } from "./scale/sweep/events.ts";
+import { eventsOf, SWEEP_SLICE } from "./scale/sweep/events.ts";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -27,6 +28,30 @@ async function drive<T>(events: ReturnType<typeof eventsOf<T>>) {
 }
 
 describe("a scenario driven one event at a time", () => {
+  it("slices as an object does in production by default: by commits, not by the clock", () => {
+    // Local workerd's clock advances during CPU work; in production it stops, so only the commit
+    // count ends a slice of pure CPU (durable-object/slice.ts).
+    expect(SWEEP_SLICE).toEqual({ commits: EVENT_SLICE.commits, ms: Number.POSITIVE_INFINITY });
+  });
+
+  it("ends no event on the clock with its default slice", async () => {
+    let now = 0;
+    const realNow = Date.now;
+    Date.now = () => now;
+    try {
+      const events = eventsOf(undefined, async (pacer: Pacer) => {
+        for (let i = 0; i < 3; i++) {
+          now += 60_000;
+          await pacer.admit();
+        }
+        return "done";
+      });
+      expect(await events.next()).toEqual({ done: true, value: "done" });
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
   it("ends an event once its slice is spent, and begins the next slice at the next event", async () => {
     let commits = 0;
     const log: string[] = [];

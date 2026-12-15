@@ -41,7 +41,7 @@ export function pointOfUrl(
   return { object, id: decodeURIComponent(id), next: next === "next" };
 }
 
-/** What a point's first request carries: its shape, and the slice of one event (`EVENT_SLICE`). */
+/** What a point's first request carries: its shape, and the slice of one event (`SWEEP_SLICE`). */
 export type PointRequest = { shape: Partial<ScaleShape>; slice?: Slice };
 
 export const encodePointRequest = (request: PointRequest) => JSON.stringify(request);
