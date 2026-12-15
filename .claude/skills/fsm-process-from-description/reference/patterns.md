@@ -7,13 +7,17 @@ A leaf with an `asks` entry; its handler opens the form (`ctx.form(id)`); its tr
 - approve / reject → `approval`, events `approve`, `reject`;
 - one of N → `choice`, one event per option;
 - one of N plus text (send back with a question) → `questions` with a `decision` enum (chart.md);
-- cancel → the declined form is an event. Every form can be declined: when the source says nothing about it, route the decline to a `cancelled` end, or, when the source names every end ("resolved, false alarm or escalated"), to the branch the source gives for a person who does not act; record that choice in `RESULT.md`.
+- cancel → the declined form is an event. Every form can be declined. When the source names its ends, a decline goes to the one that fits (an approver who declines rejects; a responder who declines is the one who did not act); only a source that names no end for it gets one new `cancelled` end. Record each choice in `RESULT.md`.
+- a person who acts in an outside system and reports back (orders the item, merges by hand) → a form addressed to that role that records the result (`orderNumber`); no agent, no fake.
 
 - A request sent back to be edited reopens the form pre-filled with the previous answer (`ctx.form("abstract", { default: ctx.variables.proposal })`).
 - A form for the person who acted earlier: addressees are roles only, so name the person in the message (`"Ana (who acknowledged): …"`).
 
+## A reply from someone outside the run ("returns to needs-triage once the reporter replies")
+Either an `asks` for that person with an `after` timer for no reply, or an end the run stops at (`needsInfo`), the reply starting the next run. Name the choice in `MAPPING.md` and `RESULT.md`.
+
 ## A notice that does not stop the work ("tell the user to run X")
-A handler line `ctx.show("notice", text)`: shown while the visit lasts, so put it on a state that waits for a person (or write the notice as an output file); never an end or a wait of its own.
+A handler line `ctx.show("notice", text)`: shown while the visit lasts, so put it on a state that waits for a person (or write the notice as an output file); never an end or a wait of its own. When a later step needs what the notice is about ("the tracker should have been provided; if not, tell the user to run /setup"), it is not a notice: the value is a start parameter, and when it is missing a form asks for it with the notice in its message; its decline is an end named after the source's own condition (`notConfigured`).
 
 ## Asked until given (a loop the source does not call one)
 "Ask for the spec", "the engineer says why": a person's step repeats until the answer is usable or the person declines. The trigger returns an event back to the same state for an unusable answer (`["AskSpec", "unusable", "AskSpec"]`, `facts: { reason }` shown in the next form's message) and the declined form as the way out. Count it as a loop in `MAPPING.md`, and test it with a path that answers badly once.
@@ -27,7 +31,7 @@ A leaf with no handler whose trigger reads the variables and returns one event p
 ## Sent back, retried (a loop)
 A transition back: `["Review", "reject", "Draft"]`. The rejecting trigger returns `facts: { reason }`; the engine gives it to the next visit (`ctx.previousReason`, and an agent's prompt under "Your previous attempt was rejected").
 - Every output of a state inside the loop is `"required": false` (rule 1), and each trigger fires only on what this visit produced: a form (per visit), or a stamp the work writes (`revision`, compared with the round the loop keeps).
-- The reason survives an event that leaves a composite (`Selection/Chair` sending back to `Propose`). It also reaches the next visit of the state that sent it, an agent's prompt included ("Your previous attempt was rejected"): word it as a fact about the input ("design/nope.md does not exist"), not as the agent's fault.
+- The reason reaches the next visit of every state visited before the step (a state entered for the first time gets none), and survives an event that leaves a composite (`Selection/Chair` sending back to `Propose`). It also reaches the next visit of the state that sent it, an agent's prompt included ("Your previous attempt was rejected"): word it as a fact about the input ("design/nope.md does not exist"), not as the agent's fault.
 - An agent state in a loop: its trigger compares a stamp the agent returns (`draftedRound`) with the round the loop keeps; the prompt asks for it, and the stand-in echoes it.
 - Bound the loop when the source does (`at most twice`): count rounds in a variable the looping trigger assigns (`round: n + 1`), and route `limit` when it is reached; a form keeps its schema on every visit, so past the limit the trigger answers the forbidden choice with an event back to the same form (`facts: { reason: "No rounds left" }`) or routes it to the bounded branch, and a path pins that extra visit.
 - A loop with no person in it (a check on an agent's output sending the work back: "every comment must start with the disclaimer") is always bounded: it counts its own attempts in a variable (`tries: n + 1`) that the step entering the loop resets (`tries: 0`), so a person's earlier round does not use them up, and sends `failed` (or the source's own end) after three. Test it with a path that enters the loop a second time. Only a loop a person drives may stay unbounded.
@@ -42,11 +46,11 @@ The process cannot call them from code. Either an agent state does it with its C
 ## The same steps once per item, at the same time (fan-out / fan-in)
 A child process per item, spawned by one parent leaf:
 
-1. Chart: the parent leaf declares `"spawns": ["Section"]`, events `written` and `childFailed` routing; the child's `process.json` declares the item as `parameters` (`{ slot, topic }`).
+1. Chart: the parent leaf declares `"spawns": ["Section"]`, events `written` and `childFailed` routing; the child's `process.json` declares the item as `parameters` (`{ slot, topic }`); a parent's file the child needs goes as a parameter holding its text, or through `ctx.shared`.
 2. Handler: one `ctx.spawn(key, { process, parameters })` per item, under a fixed key per item and round: `section-3`, then `section-3-r2` when it is redone.
 3. Child: its last leaf is a code state that copies its result to the run's shared data, `ctx.shared.write("sections/3.md", text, { version })` (read first: an existing file is overwritten only with its current version).
 4. Join: the parent's trigger watches `job:*`; each job is keyed by its spawn key, `{ status: "pending" | "done" | "failed", outcome: { status, event } }`; the join waits until this round's keys are all `done` (code.md, `Write`). A failed child sends `childFailed` to the parent leaf before the join sees it: route `childFailed` in the chart. (`examples/processes/Trip` joins on `child:*`, by instance; `job:*` is keyed by your spawn keys, which survive rounds.)
-5. A later code state reads `ctx.shared.read("sections/3.md")` and builds the whole.
+5. A later code state (a handler, not a trigger) reads `ctx.shared.read("sections/3.md")` and builds the whole.
 
 `examples/processes/TeamPoll` is the same shape with forms instead of agents.
 

@@ -27,7 +27,7 @@ summary=$([ "$agent" = scripted ] && echo summary.txt || echo "summary-$agent.tx
 exec > >(tee "$logs/$summary")
 if [ $# -gt 0 ]; then files=(); for n in "$@"; do files+=("$work/paths/$n.json"); done
 else files=(); for f in "$work"/paths/*.json; do case $(basename "$f") in real-*) ;; *) files+=("$f");; esac; done   # real-*: agent runs only
-  rm -f "$logs"/*.trace.json "$logs"/*.path.json; fi
+  find "$logs" -maxdepth 1 \( -name "*.trace.json" -o -name "*.path.json" \) ! -name "real-*" -delete; fi
 for file in "${files[@]}"; do
   name=$(basename "$file" .json)
   home="$work/.home/$name"; out="$logs/$name.txt"; path="$logs/$name.path.json"; rm -rf "$home"; mkdir -p "$home"; : > "$out"

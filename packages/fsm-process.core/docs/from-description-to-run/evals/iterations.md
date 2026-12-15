@@ -180,3 +180,38 @@ Changes in skill v5:
 Engine findings after iteration 4:
 - statewalker/statewalker-fsm#323: a send-back reason about a person's answer reaches the next agent visit as "your previous attempt was rejected".
 - statewalker/statewalker-fsm#324: validate could warn when an agent state declares as output a variable its trigger assigns.
+
+## Iteration 5 (skill v5, 2026-12-15)
+
+| Scenario | Total /24 | C9 (real agent) | Validate / check runs | Time |
+| --- | --- | --- | --- | --- |
+| s1-purchase-request | 22 | n/a | 2 / 1 | 2.5 min |
+| s2-incident-runbook | 22 | pass | 3 / 3 | 8 min |
+| s3-triage-skill | 22 | pass | 2 / 4 | 15 min |
+| s4-code-review-skill | 22 | pass | 4 / 6 | 10 min |
+| s5-report-generation | 23 | pass | 2 / 3 | 8 min |
+| s6-to-tickets-skill | 22 | pass | 2 / 5 | 10 min |
+| s7-followup-skill | 21 | pass | — / — | 15 min |
+
+The total is the same as iteration 4 (154), but every real-agent run passed (6 of 6, against 3 of 6), and the evaluators found no vacuous `!State:event` check, no hung agent loop and no lost record. The scores now turn on fidelity and wording (C3, C5) and on rules the skill stated in two places that disagreed. Findings:
+
+1. **Contradictions inside the skill** (s2, s4, s7): "a trigger never waits on a variable the agent can write" against the stamp an agent returns; "fail by writing nothing" against rule 5's optional outputs; "check the required parts on every path" against `VACUOUS`.
+2. **Engine facts still missing:** a reason reaches only states visited before (a first visit gets none: s2, s4); the exact rejection block in an agent's prompt (s2, s5, s6); `ctx.visit` across composite re-entries; JSON outputs; a folder watch with `/*` covers no file read, and a read under a folder watch without it is silently `undefined` (s7, #335).
+3. **Checks that still passed a broken run:** a trigger that throws inside a child looked like a routed `childFailed` (s7); a full run deleted the real-agent trace (s4).
+4. **Source shapes:** declines when the source names its ends (s1: ends were invented); a person acting in an outside system (s1); a precondition the source assumes ("if not, tell the user to run /setup") that a later step needs (s3, s4, s6); a person outside the run whose reply comes later (s3); an implied check ("blockers first" needs no cycle) (s6); several demands of one stage (s3).
+5. **Prompts bent to the stand-in** (s5): a format added so the stand-in could check it was enforced by the real reviewer too.
+
+Changes in skill v6:
+
+- `scripts/trace.mjs`: a path fails when any instance failed on a code error (a trigger or handler that threw, outputs or events the chart refuses); `VACUOUS` covers `forms` and `vars` only (a file's required parts may hold on every path); `real-*` traces are left out of the ambiguity check. `check.sh`: a full run keeps the `real-*` logs.
+- SKILL.md: every person the source names is asked or marked out of run; several demands of one stage are one agent's checklist; implied checks are `(engine)` rows; declines go to a named end; Goals for a flat process; `timedOut` goes where `failed` goes; step 4 checks `Write` in the tools of agents that write files and `timedOut` on looping agents.
+- code.md: the rejection block and a stand-in regex for it; an agent that can fail has a required output or a status output; a trigger compares the agent's stamp with a counter the agent cannot write; `ctx.visit`; folder watches; P2 inside `assign`; a prompt asks only what the source asks; a stand-in's judgments as a table keyed by its input.
+- chart.md: JSON outputs; flat forms; one-fact events for folded declines; imperative descriptions.
+- patterns.md: declines; an outside system worked by a person; a reply from outside the run; a precondition a later step needs; who gets a reason; passing a parent's file to a child; a handler, not a trigger, reads shared results.
+- testing.md: real-agent loops quote the agent's reasons; `visits` pinning and `0`; one JSON per fake variant chosen by a parameter; failure paths only where honest input fails.
+- The harness: `criteria.md` C3 says how declines and runtime-only sentences are judged; s7's batch expectation accepts an out-of-scope row with its reason.
+
+Engine findings after iteration 5:
+- statewalker/statewalker-fsm#333: validate could warn when an agent state declares output files but its tools lack `Write`.
+- statewalker/statewalker-fsm#335: a trigger reading a file under a folder watch gets `undefined` silently.
+- A comment on #323: a state entered for the first time gets no reason.

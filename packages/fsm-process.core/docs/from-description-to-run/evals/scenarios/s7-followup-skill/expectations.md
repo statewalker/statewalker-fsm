@@ -3,7 +3,7 @@
 Source: statewalker-root's `followup` skill, copied verbatim. It was added in iteration 4 as an unseen scenario: no skill file names its states or uses it as an example. The files it points to (`LANE-BRIEF.md`, `REVIEWER-BRIEF.md`, `docs/process/*`) are not given. Assuming them, or treating them as outside resources a parameter names, is correct. Inventing their content is not.
 
 - **Collect** (step 1): the issues come from a start input (a root ticket or a list of references). Each issue is checked: open, no live claim, not a duplicate. Issues failing the check are set aside with a reason, never dropped silently. The ordering (repositories by layer; bugs before features, dependencies first, then by number) is data work, an agent or code decision, and its result is a list of ordered lanes.
-- **Parallel lanes** (steps 2-3): one child process per repository, all running at once. Inside a lane the issues run strictly in sequence: a loop over the ordered issues, or one child per issue spawned only after the previous one merged. A lane of more than about seven issues is split into sequential batches.
+- **Parallel lanes** (steps 2-3): one child process per repository, all running at once. Inside a lane the issues run strictly in sequence: a loop over the ordered issues, or one child per issue spawned only after the previous one merged. The split of a lane of more than about seven issues into batches exists for the source's runtime (an agent's context window): modelled as batches, or marked out of scope with that reason in `MAPPING.md`; either is correct.
 - **The gate** (step 4) runs per pull request and is not merged into the lane's own work:
   - a fresh reviewer (an agent state);
   - the judging (an agent, or a person);

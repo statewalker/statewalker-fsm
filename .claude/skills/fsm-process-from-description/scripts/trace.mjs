@@ -42,6 +42,19 @@ function record(home, out, fixtures) {
     vars: {},
     instances: {},
     forms: [],
+    errors: [],
+  };
+  // A failed step from a code error (a trigger or handler that threw, outputs or events the chart
+  // does not allow): never a way a path is meant to go.
+  const BUGS = ["error", "outputs", "events", "inputs", "ask", "show", "spawn"];
+  const bug = (instance, e) => {
+    if (e.event === "failed" && BUGS.includes(e.facts?.check))
+      trace.errors.push({
+        instance,
+        state: (e.from ?? []).at(-1),
+        check: e.facts.check,
+        message: e.facts.message ?? "",
+      });
   };
   const form = (instance, e) =>
     trace.forms.push({
@@ -54,6 +67,7 @@ function record(home, out, fixtures) {
   if (existsSync(snapshot)) trace.vars = read(snapshot).variables ?? {};
   for (const e of lines(join(run, "instances", "root", "log"))) {
     if (e.type === "step") {
+      bug("root", e);
       const entered = Object.keys(e.visits ?? {});
       trace.steps.push({ entered, event: e.event, from: e.from ?? [] });
       for (const s of entered) trace.visits[s] = (trace.visits[s] ?? 0) + 1;
@@ -67,6 +81,7 @@ function record(home, out, fixtures) {
     trace.instances[id] = lines(join(run, "instances", id, "log"))
       .filter((e) => {
         if (e.type === "request") form(id, e);
+        if (e.type === "step") bug(id, e);
         return e.type === "step";
       })
       .map((e) => ({ entered: Object.keys(e.visits ?? {}), event: e.event, from: e.from ?? [] }));
@@ -107,6 +122,8 @@ const known = (() => {
 // Returns the list of checks that fail (empty when the path matches the trace).
 function mismatches(path, trace) {
   const out = [];
+  for (const e of trace.errors ?? [])
+    out.push(`${e.instance}/${e.state} failed on a code error (${e.check}): ${e.message}`);
   if (known) {
     const names = [
       ...(path.route ?? []).map(
@@ -227,7 +244,7 @@ if (command === "record") {
   process.exit(bad.length ? 1 : 0);
 } else if (command === "ambiguous") {
   const names = readdirSync(a)
-    .filter((f) => f.endsWith(".trace.json"))
+    .filter((f) => f.endsWith(".trace.json") && !f.startsWith("real-"))
     .map((f) => basename(f, ".trace.json"));
   const paths = Object.fromEntries(
     names.map((n) => [
@@ -248,7 +265,7 @@ if (command === "record") {
         break;
       }
     }
-  // A data check (files, forms, vars) that also holds on every other path with the same end tells nothing.
+  // A data check (forms, vars) that also holds on every other path with the same end tells nothing.
   for (const n of names) {
     const { path } = paths[n];
     const others = names.filter(
@@ -258,7 +275,7 @@ if (command === "record") {
         paths[m].trace.end === paths[n].trace.end,
     );
     if (others.length < 2) continue;
-    for (const kind of ["files", "forms", "vars"])
+    for (const kind of ["forms", "vars"]) // a file's required parts may hold on every path
       for (const [key, value] of Object.entries(path[kind] ?? {})) {
         const one = { [kind]: { [key]: value } };
         if (others.every((m) => mismatches(one, paths[m].trace).length === 0))
