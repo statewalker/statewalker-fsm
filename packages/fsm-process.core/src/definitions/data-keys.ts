@@ -118,14 +118,20 @@ export function affects(changed: DataKey, watch: DataKey): boolean {
   return related(changed, watch);
 }
 
-/** Whether a read of `key` is inside `watches`: the key or a path below it, or its kind. */
+/**
+ * Whether a read of `key` is inside `watches`: the key, a path below a watched value
+ * (`var:order.total` below `var:order`), or its kind. A file below a watched `file:` or `shared:`
+ * key is another file, never read for the trigger: not covered, as with a folder pattern
+ * (statewalker-fsm#335).
+ */
 export function covers(key: DataKey, watches: readonly DataKey[]): boolean {
   if (key.startsWith("state:")) return true;
+  const isFile = key.startsWith("file:") || key.startsWith("shared:");
   for (const w of watches) {
     if (w === key) return true;
     if (w.endsWith(":*")) {
       if (key.startsWith(w.slice(0, -1))) return true;
-    } else if (!w.endsWith("/*") && key.length > w.length && key.startsWith(w)) {
+    } else if (!isFile && !w.endsWith("/*") && key.length > w.length && key.startsWith(w)) {
       const next = key.charAt(w.length);
       if (next === "." || next === "/") return true;
     }

@@ -79,7 +79,9 @@ action's run are data the trigger reads; the step it proposes assigns what it ne
   `shared:/<path>`, `form:<id>`, `job:<key>`, `child:<instance>`, folder patterns
   `file:/<folder>/*`, kinds `var:*`, `form:*`, `job:*`, `child:*`, and `clock`). A read outside
   it throws and fails the visit. `state:enteredAt`, `state:visit` and `state:key` are always
-  readable.
+  readable. Below a watched `var:` key a trigger reads paths (`var:order.total`), but a file is
+  read only when its own key is watched: neither `shared:/gate` nor `shared:/gate/*` lets it read
+  `shared:/gate/<name>.json`. Read a file whose name is computed in a handler.
 - Triggers are synchronous and pure; a trigger exported as a function is a build error (P8).
 
 ## Jobs and children

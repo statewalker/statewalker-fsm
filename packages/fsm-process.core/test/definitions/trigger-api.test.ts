@@ -59,6 +59,18 @@ describe("observe", () => {
     );
   });
 
+  it("throws on a read of a file below a watched folder key, as with folder/* (#335)", () => {
+    for (const watch of ["shared:/gate", "shared:/gate/*"]) {
+      const t = observe({ watch: [watch] }, (d) =>
+        d.get(`shared:/gate/${"round-1"}.json`) ? "open" : undefined,
+      );
+      const values = { "shared:/gate": undefined };
+      expect(() => evaluateTrigger(t, input({ values })), watch).toThrow(
+        /shared:\/gate\/round-1\.json outside the declared watches/,
+      );
+    }
+  });
+
   it("reads its visit's state data without declaring it", () => {
     const t = observe({ watch: [] }, (d) => (d.get("state:visit") === 1 ? "first" : undefined));
     expect(evaluateTrigger(t, input()).proposal).toEqual({ event: "first" });
