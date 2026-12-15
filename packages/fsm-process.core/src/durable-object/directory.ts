@@ -50,7 +50,7 @@ import {
   type RunIndexEntry,
   readIndexEntry,
 } from "../history/index.ts";
-import { runObjectApi } from "./run-calls.ts";
+import { restartAcrossObjects, runObjectApi } from "./run-calls.ts";
 import type { WebSocketPairLike } from "./run-object.ts";
 import { type SqlRunStore, sqlRunStore } from "./sql-store.ts";
 import type { DurableObjectStateLike, HibernatableWebSocketLike } from "./types.ts";
@@ -170,6 +170,7 @@ export class RunDirectory {
     this.api = federatedEngineApi({
       directory,
       runOf: (run) => runObjectApi(options.runObject(run), run, options.actorHeaders),
+      restart: restartAcrossObjects(options.runObject, options.actorHeaders),
     });
     this.explorer = createExplorer({
       api: this.api,

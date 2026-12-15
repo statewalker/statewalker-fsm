@@ -8,14 +8,37 @@
 //                                             as an Error with the same name, message and fields
 //   200 application/x-ndjson                  `watch`: one event per line, until the run ends
 //
+// Restart from here across objects (debug's restart-across.ts) takes two more calls:
+//
+//   POST …/<run>/bundle                       the original's object: a copy of its run
+//                                             (application/octet-stream, below)
+//   POST …/<alt>/restart  x-restart: {"run", "at", "agents"?, "jobs"?, "paused"?}, the copy as
+//                                             the body: the alternative's object unbundles it and
+//                                             makes the alternative; 200 {"value": RunInfo}
+//
+// A copy of a run (debug's `RunCopy`) is one line of JSON, {"bundle": <bytes>, "files":
+// [[<path>, <bytes>], …]}, then the bundle's bytes, then each working file's, in that order.
+//
 // Arguments and results are JSON; an argument left out (undefined) travels as null and is
 // undefined again when served.
-import { type Actor, utf8Lines } from "../core/index.ts";
-import { ENGINE_API_METHODS, type EngineApi, type EngineApiEvent } from "../debug/index.ts";
+import { type Actor, utf8Decode, utf8Lines } from "../core/index.ts";
+import {
+  ENGINE_API_METHODS,
+  type EngineApi,
+  type EngineApiEvent,
+  type RestartRequest,
+  type RunCopy,
+  type RunInfo,
+  restartAcross,
+} from "../debug/index.ts";
 import type { FetcherLike } from "./directory.ts";
 
 /** The action of a run object's path the calls go to: `…/<run>/api`. */
 export const RUN_CALLS = "api";
+/** The actions of Restart from here across objects: `…/<run>/bundle`, `…/<alt>/restart`. */
+export const RUN_BUNDLE = "bundle";
+export const RUN_RESTART = "restart";
+const RESTART_HEADER = "x-restart";
 
 const METHODS = new Set<string>(ENGINE_API_METHODS);
 const NDJSON = "application/x-ndjson";
@@ -177,4 +200,136 @@ export function runObjectApi(
     throw new Error("a run object's API is bound to an actor by the federation, not here");
   };
   return api as EngineApi;
+}
+
+/** A run copy as one body: its manifest line, the bundle, then the working files. */
+export function encodeRunCopy(copy: RunCopy): Uint8Array<ArrayBuffer> {
+  const manifest = encoder.encode(
+    `${JSON.stringify({
+      bundle: copy.bundle.length,
+      files: copy.working.map(({ path, content }) => [path, content.length]),
+    })}\n`,
+  );
+  const parts = [manifest, copy.bundle, ...copy.working.map((f) => f.content)];
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
+
+/** The run copy of a body {@link encodeRunCopy} wrote; throws when it is not one. */
+export function decodeRunCopy(bytes: Uint8Array): RunCopy {
+  const end = bytes.indexOf(10);
+  if (end < 0) throw new RangeError("a run copy starts with its manifest line");
+  const manifest = JSON.parse(utf8Decode(bytes.subarray(0, end))) as {
+    bundle?: unknown;
+    files?: unknown;
+  };
+  const files = manifest.files;
+  if (
+    typeof manifest.bundle !== "number" ||
+    !Array.isArray(files) ||
+    !files.every((f) => Array.isArray(f) && typeof f[0] === "string" && typeof f[1] === "number")
+  ) {
+    throw new RangeError("not a run copy's manifest");
+  }
+  let at = end + 1;
+  const take = (size: number) => {
+    if (at + size > bytes.length) throw new RangeError("a run copy shorter than its manifest");
+    const part = bytes.slice(at, at + size);
+    at += size;
+    return part;
+  };
+  const bundle = take(manifest.bundle);
+  const working = (files as Array<[string, number]>).map(([path, size]) => {
+    if (path.split("/").some((part) => part === ".." || part === "")) {
+      throw new RangeError(`a run copy's file ${JSON.stringify(path)} leaves its folder`);
+    }
+    return { path, content: take(size) };
+  });
+  return { bundle, working };
+}
+
+/** Answers `…/<run>/bundle` with a copy of the run (`copy()`), or its refusal. */
+export async function serveRunBundle(copy: () => Promise<RunCopy>): Promise<Response> {
+  try {
+    return new Response(encodeRunCopy(await copy()), {
+      headers: { "content-type": "application/octet-stream" },
+    });
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Answers `…/<alt>/restart`: the original's run and the request from its header, the bundle. */
+export async function serveRunRestart(
+  request: Request,
+  restart: (
+    run: string,
+    copy: RunCopy,
+    restartRequest: RestartRequest & { runId: string },
+  ) => Promise<RunInfo>,
+  alt: string,
+): Promise<Response> {
+  let asked: RestartRequest & { run?: unknown };
+  try {
+    asked = JSON.parse(request.headers.get(RESTART_HEADER) ?? "") as typeof asked;
+  } catch {
+    return failure(new RangeError(`a restart says what in ${RESTART_HEADER}`));
+  }
+  const { run, ...rest } = asked;
+  if (typeof run !== "string") return failure(new RangeError("a restart names its run"));
+  try {
+    const copy = decodeRunCopy(new Uint8Array(await request.arrayBuffer()));
+    return answer({ value: await restart(run, copy, { ...rest, runId: alt }) });
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/**
+ * The federation's Restart from here over run objects (`objectOf(run)`: a run's object stub): the
+ * original's object bundles the run, the alternative's object restarts from the bundle.
+ */
+export function restartAcrossObjects(
+  objectOf: (run: string) => FetcherLike,
+  actorHeaders: (actor: Actor) => Record<string, string>,
+) {
+  const path = (run: string, action: string) =>
+    `https://run-object/runs/${encodeURIComponent(run)}/${action}`;
+  return restartAcross({
+    async bundle(actor, run) {
+      const response = await objectOf(run).fetch(path(run, RUN_BUNDLE), {
+        method: "POST",
+        headers: actorHeaders(actor),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as { error?: unknown };
+        throw decodeError(body.error ?? { message: `bundle: ${response.status}` });
+      }
+      return decodeRunCopy(new Uint8Array(await response.arrayBuffer()));
+    },
+    async restart(actor, run, copy, { runId, ...request }) {
+      const response = await objectOf(runId).fetch(path(runId, RUN_RESTART), {
+        method: "POST",
+        headers: {
+          "content-type": "application/octet-stream",
+          [RESTART_HEADER]: JSON.stringify({ ...request, run }),
+          ...actorHeaders(actor),
+        },
+        body: encodeRunCopy(copy),
+      });
+      const body = (await response.json().catch(() => ({}))) as {
+        value?: RunInfo;
+        error?: unknown;
+      };
+      if (!response.ok || body.error !== undefined || !body.value) {
+        throw decodeError(body.error ?? { message: `restart: ${response.status}` });
+      }
+      return body.value;
+    },
+  });
 }

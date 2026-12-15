@@ -8,6 +8,7 @@ import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
 import { buildLibrary, connectEngineApi, type ProcessBundle } from "../../src/index.ts";
 import { type Connection, connectChannels, nodeBundler } from "../../src/node/index.ts";
 import { ClientStub } from "../../src/view-objects/index.ts";
+import { answerForm } from "./answer-form.ts";
 import { startWorkerd, type Workerd, webSocketTo } from "./harness.ts";
 
 const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
@@ -132,6 +133,46 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
       workerd.call(`/runs/${runId("p3")}/start`, { process: "Nap", paused: "yes" }),
     ).rejects.toThrow(/400/);
     await connection.close();
+  });
+
+  it("restarts a run from a step into an object of its own; the original is unchanged", async () => {
+    const connection = await connect();
+    const api = connectEngineApi(await connection.open("api"));
+    const original = runId("r1");
+    await api.start({ process: "Expense", runId: original });
+    // The original's object, over its own connection: its views are its own.
+    const own = connectChannels(await webSocketTo(workerd, `/runs/${original}/connect`));
+    await answerForm(own, original, "details", { title: "Taxi", amount: 12 });
+    expect(
+      await until(async () => (await api.instances(original))[0].machine.path.includes("Review")),
+    ).toBe(true);
+    const entries = (await api.history(original)).entries;
+    const before = entries.length;
+    // The step into Review: the alternative waits there for the review, as the original does.
+    const into = entries.filter((e) => e.type === "step").at(-1)?.stamp as string;
+    const alt = runId("r1-alt");
+    const restarted = await api.restartFrom(original, { at: into, runId: alt });
+    expect(restarted).toMatchObject({ run: alt, alternativeOf: { run: original }, live: true });
+    // Its own object holds it; the original's object, its own run, unchanged.
+    expect((await workerd.call<{ status: string }>(`/runs/${alt}/status`)).status).toBe("running");
+    expect((await api.history(original)).entries.length).toBe(before);
+    // The alternative goes on alone, across an eviction of its object (which keeps the copy of
+    // its original beside it).
+    await workerd.evict("RUN", alt);
+    const altViews = connectChannels(await webSocketTo(workerd, `/runs/${alt}/connect`));
+    await answerForm(altViews, alt, "ok", { decision: "approve" });
+    expect(await until(async () => (await api.run(alt)).status === "completed")).toBe(true);
+    expect((await api.run(original)).status).toBe("running");
+    // Restarted paused: it waits for a debugger.
+    const paused = runId("r1-paused");
+    await api.restartFrom(original, { at: into, runId: paused, paused: true });
+    expect((await api.control(paused)).status).toBe("paused");
+    // A taken id is refused.
+    await expect(api.restartFrom(original, { at: into, runId: alt })).rejects.toMatchObject({
+      name: "RunIdError",
+    });
+    await Promise.all([api.cancel(original), api.cancel(paused)]);
+    await Promise.all([own.close(), altViews.close(), connection.close()]);
   });
 
   it("refreshes the explorer when a run object tells the directory its run changed", async () => {

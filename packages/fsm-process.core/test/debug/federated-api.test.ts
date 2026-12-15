@@ -44,20 +44,6 @@ const NOT_FEDERATED: Record<string, string> = {
     "restarts a host over the same run store",
   "Host start: resumeRunning opens every running run it does not advance, skipping locked ones":
     "restarts a host over the same run store",
-  "Restart from here: an alternative continues from a step; the original is unchanged":
-    "Restart from here across objects comes with the host's restart",
-  "Restart from here: a point inside a step's work branches from that step":
-    "Restart from here across objects comes with the host's restart",
-  "Restart from here: with recorded agents nothing is called; with live agents, the agents":
-    "Restart from here across objects comes with the host's restart",
-  "Restart from here: it needs run.restore, and a refusal is audited":
-    "Restart from here across objects comes with the host's restart",
-  "Restart from here: an alternative started paused waits for a debugger":
-    "Restart from here across objects comes with the host's restart",
-  "Restart from here: the jobs of a kind are copied when asked, or run again":
-    "Restart from here across objects comes with the host's restart",
-  "Debug session over webrun-rpc: each connection's actor has its own sessions":
-    "Restart from here across objects comes with the host's restart",
   "migration: a live run whose migration fails to apply is resumed unchanged":
     "drives the setup's engine and history",
   "migration: a restore inside a migration's writes reads the run once migrated":
@@ -68,8 +54,6 @@ const NOT_FEDERATED: Record<string, string> = {
     "drafts through the setup's engine",
   "migration: an open request whose draft the new schema refuses is withdrawn and asked again":
     "drafts through the setup's engine",
-  "migration: undo is Restart from here at the step before it":
-    "Restart from here across objects comes with the host's restart",
   "migration: an agent-written script applies only after a person approves it":
     "drives the setup's engine",
 };
