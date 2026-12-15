@@ -1178,13 +1178,15 @@ await engine.start({ process, actor, agents: { default: "claude", states: { Revi
   - the state's description and outcome;
   - its declared inputs, with whether each file is present and each variable's value;
   - its declared outputs;
-  - the reason the state's previous visit was rejected;
+  - how the state's previous visit ended, when it was left with a reason;
   - `prompts/<State>.md`.
 
   `prompts/_system.md` is passed as `system`.
-- **The previous rejection reason** is the latest reason since the state's previous visit ended. A
-  reason is a step's `facts.reason`, or a failed check's message. Handlers and triggers read it as
-  `ctx.previousReason`.
+- **The previous visit's reason** is the latest reason since the state's previous visit ended. A
+  reason is a step's `facts.reason`, or a failed check's message. The prompt gives it under "How
+  the previous visit ended", not as a rejection: a reason can be about the inputs (a later state
+  sending a person's answer back) rather than the agent's work (statewalker-fsm#323). Handlers and
+  triggers read it as `ctx.previousReason`.
 
 **The port** (`AgentAdapter`): `run(call, { signal })` streams `text`, `tool` and `usage` events,
 ending with one `result` (`outputs`, `summary`, `usage`). `resumes: true` declares that the adapter
