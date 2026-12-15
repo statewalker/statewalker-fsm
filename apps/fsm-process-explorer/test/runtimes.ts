@@ -22,57 +22,32 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 import { createAgents, scriptedAdapter, singleUserPolicy } from "@statewalker/fsm-process.core";
 import { createNodeHost, serveEngine } from "@statewalker/fsm-process.core/node";
-import { build as esbuild } from "esbuild";
 import { Miniflare, Response as MiniflareResponse } from "miniflare";
 import type { Browser, BrowserContext } from "playwright";
+import { inject } from "vitest";
 import { WebSocketServer } from "ws";
 // @ts-expect-error: a plain ES module without declarations
 import { serve } from "../build.mjs";
 import { decodeLibrary, LIBRARY_FILE } from "../src/library-file.ts";
-import { buildCellbProject, cellbEntry, prepareServedCellb, servedCellb } from "./cellb.ts";
+import {
+  buildCellbProject,
+  cachedCellbProject,
+  cellbEntry,
+  prepareServedCellb,
+  servedCellb,
+} from "./cellb.ts";
 import { buildTab, hostedSite, prepareHostedSite } from "./cellb-browser.ts";
+import { bundleHost } from "./host-bundle.ts";
+import type { RuntimeName } from "./runtime-names.ts";
 
-export type RuntimeName = "browser" | "node" | "workerd" | "cellb" | "cellb-browser";
-
-const ALL: RuntimeName[] = ["browser", "node", "workerd", "cellb", "cellb-browser"];
-
-/** The runtimes that run on CellB: there only where CellB is. */
-const ON_CELLB: RuntimeName[] = ["cellb", "cellb-browser"];
-
-/**
- * The runtimes named in `spec` (`FSM_RUNTIMES`: comma-separated, unknown names left out), or every
- * runtime there is: CellB's only where CellB is (`cellb`), and refused when named without it.
- */
-export function selectRuntimes(spec: string | undefined, cellb: boolean): RuntimeName[] {
-  if (!spec) return ALL.filter((r) => cellb || !ON_CELLB.includes(r));
-  const named = spec
-    .split(",")
-    .map((s) => s.trim())
-    .filter((r): r is RuntimeName => ALL.includes(r as RuntimeName));
-  const missing = named.filter((r) => ON_CELLB.includes(r));
-  if (missing.length && !cellb) {
-    throw new Error(
-      `FSM_RUNTIMES names ${missing.join(", ")}, but CellB is not there: set FSM_CELLB to the module of its Node entry (@statewalker/cellb/node, built), or install @statewalker/cellb`,
-    );
-  }
-  return named;
-}
-
-/**
- * The runtime whose scale sizes and targets (`APP_SCALE`, fsm-process.core's budgets) a runtime is
- * measured with: CellB's run workerd's host, so they have workerd's.
- */
-export const scaleRuntimeOf = (name: RuntimeName): "browser" | "node" | "workerd" =>
-  ON_CELLB.includes(name) ? "workerd" : (name as "browser" | "node" | "workerd");
-
-/** The runtimes to test: `FSM_RUNTIMES`, or all there are. */
-export const RUNTIMES: RuntimeName[] = selectRuntimes(
-  process.env.FSM_RUNTIMES,
-  cellbEntry() !== undefined,
-);
+export {
+  RUNTIMES,
+  type RuntimeName,
+  scaleRuntimeOf,
+  selectRuntimes,
+} from "./runtime-names.ts";
 
 /** An engine on a runtime, serving the built app at `url`. */
 export type Runtime = {
@@ -203,33 +178,24 @@ function assetsOf(app: string) {
   };
 }
 
-const hostWorkers = new Map<string, Promise<string>>();
-const HOST = fileURLToPath(new URL("../workerd/host.ts", import.meta.url));
+/** The run's cache of CellB builds (cellb-prebuild.ts), where the run's global setup made one. */
+const cellbCache = (): string | undefined => inject("cellbCache");
 
-/** The apps' workerd host (or `entry`) as one ES module (the engine read from its sources). */
-function bundleHost(entry = HOST): Promise<string> {
-  const known = hostWorkers.get(entry);
-  if (known) return known;
-  const bundled = esbuild({
-    entryPoints: [entry],
-    bundle: true,
-    write: false,
-    format: "esm",
-    platform: "neutral",
-    target: "es2022",
-    conditions: ["source", "worker", "browser"],
-    mainFields: ["module", "main"],
-    external: ["cloudflare:*"],
-    logLevel: "silent",
-  }).then((result) => result.outputFiles[0].text);
-  hostWorkers.set(entry, bundled);
-  return bundled;
+/** The apps' host (or `entry`) bundled: once for the run where there is a cache of it. */
+const hostScript = (entry?: string) => bundleHost(entry, cellbCache());
+
+/** The host's project over `app` built by CellB: in the run's cache when there is one. */
+function cellbProjectOf(entry: string, app: string, script: string): Promise<string> {
+  const cache = cellbCache();
+  return cache
+    ? cachedCellbProject(cache, entry, app, script)
+    : buildCellbProject(entry, app, script);
 }
 
 /** The workerd runtime: the host Worker in Miniflare, its Durable Objects in their own folder. */
 async function workerdRuntime(app: string, options: RuntimeOptions = {}): Promise<Runtime> {
   const persist = await mkdtemp(join(tmpdir(), "fsm-app-workerd-"));
-  const script = await bundleHost(options.workerdHost);
+  const script = await hostScript(options.workerdHost);
   let mf: Miniflare | undefined;
   let port = 0;
   let url = "";
@@ -270,7 +236,7 @@ async function workerdRuntime(app: string, options: RuntimeOptions = {}): Promis
 async function cellbBuilt(app: string, options: RuntimeOptions) {
   const entry = cellbEntry();
   if (!entry) throw new Error("cellb: CellB is not there (FSM_CELLB)");
-  const project = await buildCellbProject(entry, app, await bundleHost(options.workerdHost));
+  const project = await cellbProjectOf(entry, app, await hostScript(options.workerdHost));
   return { entry, project };
 }
 
@@ -296,7 +262,7 @@ async function cellbBrowserSite(app: string, options: RuntimeOptions) {
   const { browser } = options;
   if (!browser) throw new Error("cellb-browser: the runtime runs in the test's browser");
   const [project, tab] = await Promise.all([
-    buildCellbProject(entry, app, await bundleHost(options.workerdHost)),
+    cellbProjectOf(entry, app, await hostScript(options.workerdHost)),
     buildTab(entry),
   ]);
   return { browser, site: { tab, project } };
