@@ -320,7 +320,7 @@ export const agentScenarios: Scenario[] = [
     },
   },
   {
-    name: "agents: the previous rejection reason goes into the next prompt",
+    name: "agents: how the previous visit ended goes into the next prompt",
     replay: true,
     async run(host) {
       const { s, run } = await start(host, {
@@ -342,9 +342,10 @@ export const agentScenarios: Scenario[] = [
       await run.finished;
       const drafts = (await agentEntries(s)).filter((e) => e.state === "Draft");
       check(drafts.length === 2, `Draft is called twice: ${json(drafts)}`);
-      check(!drafts[0].prompt.includes("rejected"), "the first prompt has no rejection");
+      check(!drafts[0].prompt.includes("previous visit"), "the first prompt has no previous visit");
       check(
-        drafts[1].prompt.includes("## Your previous attempt was rejected\n\ntoo short\n"),
+        drafts[1].prompt.includes("## How the previous visit ended\n\ntoo short\n") &&
+          !drafts[1].prompt.includes("rejected"),
         `the second prompt says why:\n${drafts[1].prompt}`,
       );
     },

@@ -79,8 +79,9 @@ export type StateContext = {
   /** The visit of this state: 1 on the first entry, counted per instance. */
   readonly visit: number;
   /**
-   * Why this state's previous visit was left, when it was left with a reason (a proposal's
-   * `facts.reason`, or a failed check's message): what a retry should fix.
+   * How this state's previous visit ended, when it was left with a reason (a proposal's
+   * `facts.reason`, or a failed check's message). It may be about the visit's own work or about
+   * its inputs (a later state sent a person's answer back): not always something to fix.
    */
   readonly previousReason?: string;
   /** The instance's own files. */
