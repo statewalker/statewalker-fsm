@@ -7,7 +7,11 @@ import {
   type Runtime,
   startRuntime,
 } from "@statewalker/fsm-process-explorer/test/runtimes.ts";
-import { connectBrowser, STEP_MS } from "@statewalker/fsm-process-explorer/test/shared-browser.ts";
+import {
+  connectBrowser,
+  STEP_MS,
+  stepRetry,
+} from "@statewalker/fsm-process-explorer/test/shared-browser.ts";
 import {
   expectDarkTheme,
   expectLightTheme,
@@ -104,7 +108,8 @@ async function start(process: string, paused: boolean) {
   await soon.text(toolbar(), /live|finished/);
 }
 
-describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
+// Each test starts clean (its own runtime and page): a step that timed out is retried once.
+describe.each(RUNTIMES)("the debugger, its engine on %s", { retry: stepRetry }, (name) => {
   beforeAll(() => prepareRuntime(name, outdir, { browser }));
 
   beforeEach(async () => {

@@ -6,14 +6,12 @@
 // Start. Commands at the live edge drive Run control; behind it, or in a finished run, they move
 // the cursor (time travel only reads).
 
-import { type Actor, type InstanceSnapshot, ROOT_INSTANCE } from "../core/index.ts";
-import { isStamp } from "../history/index.ts";
+import type { Actor } from "../core/index.ts";
 import { SURFACE_ROOT } from "../hitl/index.ts";
 import {
   bind,
   defineViewType,
   type FieldSchema,
-  type JsonObject,
   type Port,
   serve,
   ui,
@@ -21,42 +19,26 @@ import {
   ViewObject,
   type ViewType,
 } from "../view-objects/index.ts";
-import { compileCel } from "./cel.ts";
-import { cursorBack, cursorForward, lastEntry, type PageReader } from "./cursor-commands.ts";
 import {
   DEBUGGER_ACTIONS as A,
-  type BreakpointsInput,
   CONTEXT_FIELD,
-  type ConsoleResult,
   DEBUGGER_FIELDS,
   DEBUGGER_PANEL_NAMES,
   DEBUGGER_PANELS,
   type DebuggerContext,
-  type DebuggerInstance,
   type DebuggerModels,
   type DebuggerPanel,
   type DebuggerTarget,
   debuggerFieldPath,
-  type ExpandInput,
-  type ForceInput,
-  type PickInput,
-  type QueryInput,
-  type ReleaseInput,
-  type RestartInput,
-  type SeekInput,
-  type StartInput,
-  type StepInput,
-  type WatchesInput,
-  type WindowInput,
 } from "./debugger-contract.ts";
-import type { EngineApi } from "./engine-api.ts";
-import { type InstanceInfo, runTree } from "./run-tree.ts";
 import {
-  celContextOf,
-  type DebugSessionView,
-  focusedProcess,
-  type SessionChanges,
-} from "./sessions.ts";
+  applyDebuggerEffect,
+  type DebuggerShared,
+  debuggerAction,
+  readDebugger,
+  readTimeline,
+} from "./debugger-projection.ts";
+import { type ActorApi, bindActor, type EngineApi } from "./engine-api.ts";
 
 export type DebuggerViewsOptions = {
   /** At most this many instance tracks in the timeline; more are summed up per group (50). */
@@ -123,42 +105,25 @@ function viewType(panel: DebuggerPanel): ViewType<Panel> {
 const message = (error: unknown) =>
   error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 
-const inputOf = <T>(input: Record<string, unknown>): Partial<T> =>
-  (typeof input.value === "object" && input.value !== null ? input.value : {}) as Partial<T>;
-
-const instanceOf = (s: InstanceInfo): DebuggerInstance => ({
-  instance: s.instance,
-  process: s.process,
-  hash: s.hash,
-  status: s.status,
-  path: [...s.machine.path],
-  ...(s.parent ? { parent: s.parent } : {}),
-});
-
 /** What the connections of one Debug session share beside the session itself. */
-type Shared = {
+type Shared = DebuggerShared & {
   connections: Set<Connection>;
   /** Whether these views attached the session (then they detach it with its last connection). */
   attached: boolean;
-  /** The groups the run tree expands, with the member each page starts after. */
-  expanded: Map<string, string | undefined>;
-  results: ConsoleResult[];
-  /** The run a Start (of a definition) or a Restart from here (of a run) created. */
-  started: string | null;
 };
 
 class Connection {
   readonly hub: ViewHub;
-  private readonly charts = new Map<string, JsonObject>();
+  private readonly api: ActorApi;
+  private readonly charts = new Map<string, unknown>();
   private running?: Promise<void>;
   private dirty = false;
   closed = false;
   private problem: string | undefined;
   private live = false;
-  private process = "";
 
   constructor(
-    private readonly api: EngineApi,
+    api: EngineApi,
     readonly actor: Actor,
     readonly target: DebuggerTarget,
     readonly session: string | undefined,
@@ -166,6 +131,8 @@ class Connection {
     private readonly options: Required<DebuggerViewsOptions>,
     private readonly onSessionChange: () => void,
   ) {
+    // Through `api` itself: a host may wrap its operations (statewalker-fsm#246's test does).
+    this.api = bindActor(api, actor);
     const types = Object.fromEntries(DEBUGGER_PANEL_NAMES.map((p) => [panelType(p), viewType(p)]));
     this.hub = new ViewHub(types, {
       access: { canWrite: (by) => by === ENGINE },
@@ -177,22 +144,29 @@ class Connection {
       for (const [field, kind] of Object.entries(DEBUGGER_FIELDS[panel])) {
         object.project(field, SCHEMAS[kind], kind === "array" ? [] : null);
       }
-      for (const action of Object.values(A[panel])) object.defineAction(action);
+      for (const action of Object.values(A[panel])) {
+        object.defineAction(action);
+        this.handle(panel, action);
+      }
       this.hub.publish(object);
     }
-    this.handlers();
-  }
-
-  private get run(): string | undefined {
-    return "run" in this.target ? this.target.run : undefined;
   }
 
   // ── actions ──────────────────────────────────────────────────────────────────────────────
 
-  private handle<T>(panel: DebuggerPanel, action: string, work: (input: Partial<T>) => unknown) {
+  /** Each action does its work (debugger-projection.ts), then the session's views re-read. */
+  private handle(panel: DebuggerPanel, action: string) {
     this.hub.handle(panelType(panel), action, async ({ input }) => {
       try {
-        await work(inputOf<T>(input as Record<string, unknown>));
+        const place = { target: this.target, session: this.session, live: this.live };
+        const effect = await debuggerAction(
+          this.api,
+          place,
+          panel,
+          action,
+          input as Record<string, unknown>,
+        );
+        if (applyDebuggerEffect(this.shared, effect)) this.onSessionChange();
         this.problem = undefined;
       } catch (error) {
         this.problem = message(error);
@@ -201,207 +175,6 @@ class Connection {
       }
       await this.refresh();
       return undefined;
-    });
-  }
-
-  /** The run this connection debugs (refused for a definition). */
-  private needRun(): string {
-    const run = this.run;
-    if (!run || !this.session) throw new Error("no run: start the definition first");
-    return run;
-  }
-
-  private sessionId(): string {
-    this.needRun();
-    return this.session as string;
-  }
-
-  /** Refused unless the run is live. */
-  private async needLive(): Promise<{ run: string }> {
-    const run = this.needRun();
-    if (!this.live) throw new Error("the run is not live: it is read-only");
-    return { run };
-  }
-
-  private async changeSession(changes: SessionChanges) {
-    await this.api.updateSession(this.actor, this.sessionId(), changes);
-    this.onSessionChange();
-  }
-
-  private reader(): PageReader {
-    const run = this.needRun();
-    return (query) => this.api.history(this.actor, run, query);
-  }
-
-  /** The instance commands focus on: the picked one, the focus, or the root. */
-  private focusOf(view: DebugSessionView) {
-    const instance =
-      view.picked?.instance ??
-      (view.focus && focusedProcess(view.focus) === undefined ? view.focus : ROOT_INSTANCE);
-    const path = view.instances.find((i) => i.instance === instance)?.machine.path ?? [];
-    return { instance, path: [...path] };
-  }
-
-  private handlers() {
-    const T = A.toolbar;
-    this.handle<StepInput>("toolbar", T.step, async ({ kind }) => {
-      const run = this.needRun();
-      const view = await this.api.session(this.actor, this.session as string);
-      if (view.cursor === undefined && this.live) {
-        const { instance } = this.focusOf(view);
-        await this.api.step(this.actor, run, {
-          ...(kind ? { kind } : {}),
-          ...(kind && kind !== "into" ? { instance } : {}),
-        });
-        return;
-      }
-      const to = await cursorForward(this.reader(), view.cursor ?? view.stamp, {
-        ...(kind ? { kind } : {}),
-        ...this.focusOf(view),
-      });
-      // Past the last step: the live edge of a live run; a finished run stays at its end.
-      if (to === undefined && !this.live) return;
-      await this.changeSession({ cursor: to ?? null });
-    });
-    this.handle<StepInput>("toolbar", T.back, async ({ kind }) => {
-      this.needRun();
-      const view = await this.api.session(this.actor, this.session as string);
-      const to = await cursorBack(this.reader(), view.cursor, {
-        ...(kind ? { kind } : {}),
-        ...this.focusOf(view),
-      });
-      if (to !== undefined) await this.changeSession({ cursor: to });
-    });
-    this.handle("toolbar", T.continue, async () => {
-      const run = this.needRun();
-      const view = await this.api.session(this.actor, this.session as string);
-      if (view.cursor !== undefined) {
-        // Behind the live edge: to it (the end of a finished run), firing nothing.
-        await this.changeSession({ cursor: null });
-        return;
-      }
-      if (!this.live) throw new Error("the run is not live: it is read-only");
-      await this.api.continue(this.actor, run);
-    });
-    this.handle("toolbar", T.pause, async () => {
-      const { run } = await this.needLive();
-      await this.api.pause(this.actor, run);
-    });
-    this.handle("toolbar", T.cancel, async () => {
-      const { run } = await this.needLive();
-      await this.api.cancel(this.actor, run);
-    });
-    this.handle("toolbar", T.terminate, async () => {
-      const { run } = await this.needLive();
-      await this.api.terminate(this.actor, run);
-    });
-    this.handle<RestartInput>("toolbar", T.restart, async ({ runId }) => {
-      const run = this.needRun();
-      const view = await this.api.session(this.actor, this.session as string);
-      // At the live edge: the run's last entry.
-      const at = view.cursor ?? view.stamp ?? (await lastEntry(this.reader()));
-      if (!at) throw new Error("the run has no history yet");
-      const alternative = await this.api.restartFrom(this.actor, run, {
-        at,
-        ...(typeof runId === "string" ? { runId } : {}),
-      });
-      this.shared.started = alternative.run;
-    });
-    this.handle<StartInput>("toolbar", T.start, async ({ paused, parameters }) => {
-      if (!("process" in this.target)) throw new Error("only a definition starts");
-      const info = await this.api.start(this.actor, {
-        process: this.target.process,
-        ...(paused ? { paused: true } : {}),
-        ...(parameters ? { parameters } : {}),
-      });
-      this.shared.started = info.run;
-    });
-
-    const seek = async ({ stamp }: Partial<SeekInput>) => {
-      if (stamp !== null && !isStamp(stamp)) throw new RangeError("not a stamp");
-      await this.changeSession({ cursor: stamp ?? null });
-    };
-    const pick = async ({ instance, state }: Partial<PickInput>) => {
-      if (typeof instance !== "string") throw new RangeError("pick an instance");
-      const view = await this.api.session(this.actor, this.sessionId());
-      // An instance out of the session's view (another's focus, past its page) from the index.
-      const snapshot =
-        view.instances.find((i) => i.instance === instance) ??
-        (await this.api.instanceIndex(this.actor, this.needRun())).find(
-          (i) => i.instance === instance,
-        );
-      if (!snapshot) throw new RangeError(`no instance ${instance}`);
-      // Its innermost active state; an ended instance's own (its process's root state).
-      const path = snapshot.machine.path;
-      const picked = state ?? path[path.length - 1] ?? snapshot.process;
-      await this.changeSession({ picked: { instance, state: picked } });
-    };
-    this.handle<SeekInput>("timeline", A.timeline.seek, seek);
-    this.handle<PickInput>("timeline", A.timeline.pick, pick);
-    this.handle<SeekInput>("history", A.history.seek, seek);
-    this.handle<WindowInput>("history", A.history.window, async (window) => {
-      await this.changeSession({ window: window as WindowInput });
-    });
-    this.handle<PickInput>("tree", A.tree.pick, pick);
-    this.handle<PickInput>("chart", A.chart.pick, pick);
-    this.handle<ExpandInput>("tree", A.tree.expand, async ({ group, after }) => {
-      if (typeof group !== "string") throw new RangeError("name a group");
-      this.shared.expanded.set(group, typeof after === "string" ? after : undefined);
-      this.onSessionChange();
-    });
-    this.handle<ExpandInput>("tree", A.tree.collapse, async ({ group }) => {
-      if (typeof group === "string") this.shared.expanded.delete(group);
-      this.onSessionChange();
-    });
-    this.handle<WatchesInput>("watches", A.watches.set, async ({ watches }) => {
-      if (!Array.isArray(watches) || !watches.every((w) => typeof w === "string")) {
-        throw new RangeError("not a list of expressions");
-      }
-      await this.changeSession({ watches });
-    });
-    this.handle<BreakpointsInput>("breakpoints", A.breakpoints.set, async ({ breakpoints }) => {
-      const { run } = await this.needLive();
-      await this.api.setBreakpoints(this.actor, run, breakpoints ?? []);
-    });
-    this.handle<ReleaseInput>("held", A.held.release, async ({ instance }) => {
-      const { run } = await this.needLive();
-      await this.api.step(this.actor, run, {
-        ...(typeof instance === "string" ? { instance } : {}),
-      });
-    });
-    this.handle<ForceInput>("held", A.held.force, async ({ event, instance }) => {
-      const { run } = await this.needLive();
-      if (typeof event !== "string" || !event) throw new RangeError("name an event");
-      await this.api.force(this.actor, run, {
-        event,
-        ...(typeof instance === "string" ? { instance } : {}),
-      });
-    });
-    this.handle<QueryInput>("console", A.console.query, async ({ expression }) => {
-      if (typeof expression !== "string") throw new RangeError("not an expression");
-      const view = await this.api.session(this.actor, this.sessionId());
-      let result: ConsoleResult;
-      try {
-        const program = compileCel(expression);
-        result = {
-          expression,
-          values: view.instances.map((i) => {
-            try {
-              return { instance: i.instance, value: program(celContextOf(i)) };
-            } catch (error) {
-              return { instance: i.instance, error: message(error) };
-            }
-          }),
-        };
-      } catch (error) {
-        result = { expression, error: message(error) };
-      }
-      this.shared.results.push(result);
-      this.onSessionChange();
-    });
-    this.handle("console", A.console.clear, async () => {
-      this.shared.results.length = 0;
-      this.onSessionChange();
     });
   }
 
@@ -418,19 +191,6 @@ class Connection {
     for (const field of Object.keys(DEBUGGER_FIELDS[panel])) {
       this.write(panel, field, (values as Record<string, unknown>)[field]);
     }
-  }
-
-  private async chartsOf(hashes: Iterable<string>, run?: string) {
-    for (const hash of hashes) {
-      if (this.charts.has(hash)) continue;
-      const def = await this.api
-        .definition(this.actor, hash, run ? { run } : {})
-        .catch(() => undefined);
-      if (def) this.charts.set(hash, def.chart as unknown as JsonObject);
-    }
-    return Object.fromEntries(
-      [...new Set(hashes)].flatMap((h) => (this.charts.has(h) ? [[h, this.charts.get(h)]] : [])),
-    ) as Record<string, unknown>;
   }
 
   /** Re-reads everything; refreshes asked while one runs coalesce into one more. */
@@ -469,70 +229,23 @@ class Connection {
   }
 
   private async load() {
-    if ("process" in this.target) return this.loadDefinition(this.target.process);
-    const run = this.target.run;
-    const id = this.session as string;
-    const info = await this.api.run(this.actor, run);
-    this.live = info.live;
-    this.process = info.process;
-    const view = await this.api.session(this.actor, id);
-    const control = info.live ? await this.api.control(this.actor, run).catch(() => null) : null;
-    const behind = view.cursor !== undefined;
-    this.writeContext({
-      mode: info.live && !behind ? "live" : "recorded",
-      process: info.process,
-      run,
-      session: id,
-      live: info.live,
-      ...(view.cursor !== undefined ? { cursor: view.cursor } : { cursor: undefined }),
-      ...(view.stamp !== undefined ? { stamp: view.stamp } : { stamp: undefined }),
-      focus: view.focus,
-      picked: view.picked,
-    });
-    const page = await this.api.historyWindow(this.actor, id);
-    const expand = [...this.shared.expanded.keys()];
-    const after = Object.fromEntries(
-      [...this.shared.expanded].flatMap(([k, v]) => (v === undefined ? [] : [[k, v]])),
+    const read = await readDebugger(
+      this.api,
+      this.target,
+      this.session,
+      this.shared,
+      { groupPage: this.options.groupPage },
+      this.charts,
     );
-    const treeOptions = { expand, after, limit: this.options.groupPage };
-    // Every instance's place, without its data (#279): the tree, and the chart's tokens.
-    const index = await this.api.instanceIndex(
-      this.actor,
-      run,
-      behind && view.cursor !== undefined ? { at: view.cursor } : {},
-    );
-    const tree = runTree(index, treeOptions);
-    const pickedInstance = view.picked?.instance ?? ROOT_INSTANCE;
-    // The chart draws the picked instance's process, a token per instance at its active state:
-    // the root, the picked one and those with an active path.
-    const instances = index
-      .filter(
-        (i) =>
-          i.instance === ROOT_INSTANCE || i.instance === pickedInstance || i.machine.path.length,
-      )
-      .map(instanceOf);
-    const charts = await this.chartsOf(
-      instances.map((i) => i.hash),
-      run,
-    );
-    const picked = view.instances.find((i) => i.instance === pickedInstance);
-    this.model("toolbar", { control, started: this.shared.started });
-    this.model("history", { entries: page.entries, window: view.window, next: page.next ?? null });
-    this.model("tree", { tree, expanded: expand });
-    this.model("chart", { instances, charts });
-    this.model("data", {
-      instance: picked ? { ...instanceOf(picked), variables: picked.variables } : null,
-    });
-    this.model("watches", {
-      watches: view.watches,
-      page: { shown: view.instances.length, total: view.total },
-    });
-    this.model("breakpoints", { breakpoints: control?.breakpoints ?? [] });
-    this.model("held", { held: control?.held ?? [] });
-    this.model("console", { results: [...this.shared.results] });
+    this.live = read.live;
+    this.writeContext(read.context);
+    for (const panel of DEBUGGER_PANEL_NAMES) {
+      const values = read.models[panel];
+      if (values) this.model(panel, values);
+    }
     // The timeline last, apart: folding the visits open at the window's start can take seconds on
     // a run's first open (statewalker-fsm#246), and the other panels do not wait for it.
-    this.readTimeline(id);
+    if (this.session !== undefined && "run" in this.target) this.readTimeline(this.session);
   }
 
   private timelineRunning = false;
@@ -552,9 +265,8 @@ class Connection {
       do {
         this.timelineDirty = false;
         try {
-          const options = { maxTracks: this.options.maxTracks };
-          const timeline = await this.api.timeline(this.actor, id, options);
-          if (!this.closed) this.model("timeline", { timeline });
+          const timeline = await readTimeline(this.api, id, { maxTracks: this.options.maxTracks });
+          if (!this.closed) this.model("timeline", timeline);
         } catch (error) {
           if (!this.closed) {
             this.problem = message(error);
@@ -564,19 +276,6 @@ class Connection {
       } while (this.timelineDirty && !this.closed);
       this.timelineRunning = false;
     })();
-  }
-
-  private async loadDefinition(process: string) {
-    const def = await this.api.definition(this.actor, process);
-    this.process = def.name;
-    this.writeContext({ mode: "definition", process: def.name, live: false });
-    this.charts.set(def.hash, def.chart as unknown as JsonObject);
-    this.model("toolbar", {
-      control: null,
-      started: this.shared.started,
-      parameters: (def.parameters ?? null) as unknown as JsonObject | null,
-    });
-    this.model("chart", { instances: [], charts: { [def.hash]: def.chart } });
   }
 }
 

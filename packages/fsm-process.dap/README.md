@@ -88,7 +88,9 @@ connection's (`connectEngineApi(port)`).
 - **A thin adapter, not a second debugger.** The engine's debug operations are named after DAP
   where DAP has the concept (ADR `engine-api-and-ui-projection`), so each request maps to the
   engine API's calls; Run control is shared, so the adapter's breakpoints are merged with other
-  debuggers' (its ids start with `dap-<session tag>-`) and every debugger sees its steps.
+  debuggers' (its ids start with `dap-<session tag>-`) and every debugger sees its steps. Setting
+  the list again keeps each unchanged breakpoint's id, so the engine keeps its hit count, and
+  other debuggers' (statewalker-fsm#352).
 - **Hand-written protocol, no `@vscode/debugadapter`.** The adapter needs a few dozen lines of
   framing; the package depends only on the engine.
 - **Launches start paused.** Otherwise the run's first steps commit before the IDE sends its
@@ -102,6 +104,3 @@ connection's (`connectEngineApi(port)`).
   no arithmetic.
 - **A stop is told from the previous one by Run control's `stopped`** (reason, instance, time): a
   change of the held proposals alone does not report a new stop.
-- **Setting breakpoints resets every breakpoint's hit count**, other debuggers' too: the engine
-  API's `setBreakpoints` replaces the whole list and counts from zero, so a hit condition counts
-  again from the adapter's last change (statewalker/statewalker-fsm#352).

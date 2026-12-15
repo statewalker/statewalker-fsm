@@ -2,7 +2,8 @@
 // every 100 ms under it, so a step costs about what the page takes (statewalker/statewalker-fsm#329).
 import { type Browser, expect as baseExpect } from "playwright/test";
 import { afterAll, beforeAll, expect as check, describe, inject, it } from "vitest";
-import { connectBrowser, STEP_MS } from "./shared-browser.ts";
+import { overBudget } from "../../../vitest.test-budget.check.ts";
+import { connectBrowser, STEP_MS, stepRetry } from "./shared-browser.ts";
 
 const expect = baseExpect.configure({ timeout: STEP_MS });
 
@@ -46,5 +47,49 @@ describe("a step of the apps' e2e tests", () => {
     } finally {
       await context.close();
     }
+  });
+});
+
+describe("the retry of the apps' e2e tests (stepRetry)", () => {
+  /** The error a failing `step` throws, as Vitest would see it. */
+  async function errorOf(step: (page: import("playwright").Page) => Promise<unknown>) {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await page.setContent("<main></main>");
+      await step(page);
+    } catch (error) {
+      return error as Error;
+    } finally {
+      await context.close();
+    }
+    throw new Error("the step did not fail");
+  }
+  const retried = (error: Error) => stepRetry.condition.test(error.message);
+
+  it("retries a step that timed out once: an assertion or an action (statewalker/statewalker-fsm#373)", async () => {
+    const assertion = await errorOf((page) =>
+      expect(page.getByRole("button")).toBeVisible({ timeout: 50 }),
+    );
+    const action = await errorOf((page) => page.getByRole("button").click({ timeout: 50 }));
+    // An element there in another state: Playwright aligns Expected and Received ("Timeout:  50ms").
+    const aligned = await errorOf(async (page) => {
+      await page.setContent('<p data-testid="status">starting</p>');
+      await expect(page.getByTestId("status")).toHaveText("running", { timeout: 50 });
+    });
+    check(aligned.message).toMatch(/Timeout: {2}\d+ms/);
+    check(retried(aligned)).toBe(true);
+    check(retried(assertion)).toBe(true);
+    check(retried(action)).toBe(true);
+    check(stepRetry.count).toBe(1);
+  });
+
+  it("retries an attempt over the time budget, as every config does", () => {
+    check(retried(overBudget(4_000) as Error)).toBe(true);
+  });
+
+  it("does not retry a failed assertion that waited for nothing", async () => {
+    const wrong = await errorOf(async (page) => check(await page.title()).toBe("a title"));
+    check(retried(wrong)).toBe(false);
   });
 });
