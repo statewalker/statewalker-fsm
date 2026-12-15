@@ -1,7 +1,8 @@
 import { validate as validateChart } from "@statewalker/fsm-validator";
 import {
   agentBlockOf,
-  FILE_WRITING_TOOLS,
+  FILE_WRITING_TOOL,
+  INDIRECT_WRITING_TOOLS,
   indexStates,
   normalizeChart,
   toValidatorConfig,
@@ -24,6 +25,7 @@ import {
   surfaceStateOf,
 } from "./source-layout.ts";
 import {
+  assignedVariables,
   exportNames,
   inputReads,
   literalPaths,
@@ -228,6 +230,7 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
     const triggers = new Map<string, string>();
     const handled = new Set<string>(Object.keys(prompts).filter((k) => !k.startsWith("_")));
     const triggerEvents = new Map<string, Set<string>>();
+    const triggerAssigns = new Map<string, Set<string>>();
     const standInReads = new Map<string, { path: string; names: Set<string> }>();
     for (const [path, text] of Object.entries(sources)) {
       const folder = folderOf(path);
@@ -279,6 +282,7 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
       }
       if (folder === "triggers") {
         for (const [fn, events] of proposedEvents(text)) triggerEvents.set(fn, events);
+        for (const [fn, names] of assignedVariables(text)) triggerAssigns.set(fn, names);
         // P8: a trigger is a declaration, not a function.
         const functions = [
           /^export\s+(?:async\s+)?function\s*\*?\s*(\w+)/gm,
@@ -336,16 +340,34 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
             );
           }
         }
-        // A1: an agent state can write its file outputs.
+        // A1: an agent state can write its file outputs (Write, statewalker-fsm#333).
         if (prompts[c.key] !== undefined && c.outputs?.files?.length) {
           const tools = agentBlockOf([...node.ancestors].reverse().concat(c)).tools;
           const listed = Array.isArray(tools) ? tools : [];
-          if (!FILE_WRITING_TOOLS.some((t) => listed.includes(t))) {
+          if (!listed.includes(FILE_WRITING_TOOL)) {
+            const indirect = INDIRECT_WRITING_TOOLS.filter((t) => listed.includes(t));
             add(
               "A1",
               name,
               node.path,
-              `agent state "${c.key}" declares file outputs, but its agent.tools lists no tool that writes files (${FILE_WRITING_TOOLS.join(", ")}): a CLI agent cannot write them`,
+              indirect.length
+                ? `agent state "${c.key}" declares file outputs, but its agent.tools lists ${indirect.join(", ")} but not ${FILE_WRITING_TOOL}: a CLI agent may not write them, or only through the shell; list ${FILE_WRITING_TOOL}`
+                : `agent state "${c.key}" declares file outputs, but its agent.tools lists no ${FILE_WRITING_TOOL}: a CLI agent cannot write them`,
+              "warning",
+            );
+          }
+        }
+        // A2: the agent does not get, as an output, a variable the state's trigger assigns
+        // (statewalker-fsm#324): the agent can write it, and a guard on it may never pass.
+        if (prompts[c.key] !== undefined) {
+          const assigned = triggerAssigns.get(c.key) ?? new Set<string>();
+          for (const output of c.outputs?.variables ?? []) {
+            if (!assigned.has(output.name)) continue;
+            add(
+              "A2",
+              name,
+              node.path,
+              `agent state "${c.key}" declares the output "${output.name}", which its trigger assigns: the agent can write it, so a guard on it may never pass; keep the trigger's variable undeclared`,
               "warning",
             );
           }

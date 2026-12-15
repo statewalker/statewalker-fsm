@@ -54,6 +54,29 @@ const host: ExplorerHost = {
 - The engine's side must let a run's views listen before it starts the port for file transfers
   (a port started earlier drops the client's hello): `serveViews` with `files` does.
 
+## Styles: Tailwind v4 and shadcn/ui
+
+The components draw with [shadcn/ui](https://ui.shadcn.com/) (new-york, Radix) on Tailwind CSS v4,
+as the platform's renderer does, following shadcn's rules (forms compose `Field` and `FieldSet`,
+callouts are `Alert`s, empty states `Empty`, statuses `Badge`s, semantic tokens only): the
+primitives of the shared kit, `@statewalker/ui.view.shadcn`, and, where the kit has none, the
+components in `src/ui/`, added with `shadcn add` and their imports pointed at the kit (Alert,
+Badge, Checkbox, Empty, Field, NativeSelect, RadioGroup, Spinner, Table, Toggle, ToggleGroup;
+the gaps are filed as statewalker/statewalker-platform#203–#207). No component ships CSS of its
+own: the host compiles Tailwind over this package's sources and brings the theme tokens.
+
+```css
+@import "tailwindcss";
+@import "@statewalker/fsm-process.view.react/theme.css"; /* the tokens, light and .dark; or the host's own */
+@import "@statewalker/fsm-process.view.react/styles.css"; /* @source of this package and the kit */
+```
+
+Dark mode is the `.dark` class on an ancestor (the page's `<html>`). `ThemeSelect` (System,
+Light, Dark) and `useTheme()` set it from a pick remembered in the browser, or from the system's
+colour scheme; `applyTheme(readTheme())` before the first render avoids a flash of the other
+theme. The apps (`apps/fsm-process-explorer`, `apps/fsm-process-debugger`) build their
+`src/styles.css` this way with the Tailwind CLI.
+
 ## Tests
 
 `pnpm test` (Vitest, happy-dom) drives the explorer against an engine in process: a Start form,

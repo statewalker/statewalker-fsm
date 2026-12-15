@@ -436,6 +436,8 @@ export const ENGINE_API_METHODS = [
   "history",
   "query",
   "instances",
+  "runTree",
+  "instanceIndex",
   "control",
   "pause",
   "continue",
@@ -462,6 +464,12 @@ export const ENGINE_API_METHODS = [
   "dryRunMigration",
   "migrate",
 ] as const satisfies ReadonlyArray<keyof ActorApi>;
+
+/** Fails to compile while an operation of the API is missing from {@link ENGINE_API_METHODS}. */
+const everyMethodListed: Exclude<keyof ActorApi, (typeof ENGINE_API_METHODS)[number]> extends never
+  ? true
+  : false = true;
+void everyMethodListed;
 
 function bindActor(api: EngineApi, actor: Actor): ActorApi {
   const bound: Record<string, unknown> = {};
