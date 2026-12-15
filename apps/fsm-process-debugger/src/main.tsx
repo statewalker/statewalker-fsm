@@ -34,6 +34,9 @@ import {
   NativeSelect,
   NativeSelectOptGroup,
   NativeSelectOption,
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
   Separator,
   Tabs,
   TabsContent,
@@ -214,50 +217,64 @@ function FLayout({ mirror, requests }: { mirror: SurfaceMirror; requests: ReactN
   const panel = (name: Panel) => <DebuggerPanel mirror={mirror} panel={name} />;
   if (narrow) return <NarrowLayout mirror={mirror} requests={requests} />;
   return (
-    <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)]">
-      <div className="max-h-[40dvh] overflow-auto border-b p-3">{panel("timeline")}</div>
-      <div className="grid min-h-0 grid-cols-[7fr_3fr]">
-        <Tabs
-          value={tab}
-          onValueChange={(v) => setTab(v as "states" | "log")}
-          className="flex min-h-0 flex-col border-r"
-        >
-          <div className="border-b px-3 py-2">
-            <TabsList>
-              {/* a click picks the tab too: Radix picks it on mousedown */}
-              <TabsTrigger value="states" onClick={() => setTab("states")}>
-                States
-              </TabsTrigger>
-              <TabsTrigger value="log" onClick={() => setTab("log")}>
-                Event log
-              </TabsTrigger>
-            </TabsList>
-          </div>
-          <TabsContent
-            value="states"
-            className="mt-0 grid min-h-0 flex-1 grid-cols-[2fr_3fr] gap-4 overflow-auto p-3"
-          >
-            {panel("tree")}
-            {panel("chart")}
-          </TabsContent>
-          <TabsContent value="log" className="mt-0 min-h-0 flex-1 overflow-auto p-3">
-            {panel("history")}
-          </TabsContent>
-        </Tabs>
-        <div className="flex min-h-0 flex-col gap-4 overflow-auto p-3">
-          {requests}
-          {panel("data")}
-          <Separator />
-          {panel("watches")}
-          <Separator />
-          {panel("breakpoints")}
-          <Separator />
-          {panel("held")}
-          <Separator />
-          {panel("console")}
-        </div>
-      </div>
-    </div>
+    <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
+      <ResizablePanel defaultSize="35%" minSize="80px">
+        <div className="h-full overflow-auto p-3">{panel("timeline")}</div>
+      </ResizablePanel>
+      <ResizableHandle />
+      <ResizablePanel defaultSize="65%" minSize="160px">
+        <ResizablePanelGroup orientation="horizontal">
+          <ResizablePanel defaultSize="70%" minSize="320px">
+            <Tabs
+              value={tab}
+              onValueChange={(v) => setTab(v as "states" | "log")}
+              className="flex h-full min-h-0 flex-col"
+            >
+              <div className="border-b px-3 py-2">
+                <TabsList>
+                  {/* a click picks the tab too: Radix picks it on mousedown */}
+                  <TabsTrigger value="states" onClick={() => setTab("states")}>
+                    States
+                  </TabsTrigger>
+                  <TabsTrigger value="log" onClick={() => setTab("log")}>
+                    Event log
+                  </TabsTrigger>
+                </TabsList>
+              </div>
+              <TabsContent value="states" className="mt-0 min-h-0 flex-1">
+                <ResizablePanelGroup orientation="horizontal">
+                  <ResizablePanel defaultSize="40%" minSize="160px">
+                    <div className="h-full overflow-auto p-3">{panel("tree")}</div>
+                  </ResizablePanel>
+                  <ResizableHandle />
+                  <ResizablePanel defaultSize="60%" minSize="200px">
+                    <div className="h-full overflow-auto p-3">{panel("chart")}</div>
+                  </ResizablePanel>
+                </ResizablePanelGroup>
+              </TabsContent>
+              <TabsContent value="log" className="mt-0 min-h-0 flex-1 overflow-auto p-3">
+                {panel("history")}
+              </TabsContent>
+            </Tabs>
+          </ResizablePanel>
+          <ResizableHandle />
+          <ResizablePanel defaultSize="30%" minSize="240px">
+            <div className="flex h-full min-h-0 flex-col gap-4 overflow-auto p-3">
+              {requests}
+              {panel("data")}
+              <Separator />
+              {panel("watches")}
+              <Separator />
+              {panel("breakpoints")}
+              <Separator />
+              {panel("held")}
+              <Separator />
+              {panel("console")}
+            </div>
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      </ResizablePanel>
+    </ResizablePanelGroup>
   );
 }
 

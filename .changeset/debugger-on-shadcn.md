@@ -8,3 +8,7 @@ flame chart in the theme's tokens. A panel's surface draws flat (no card in a ca
 "Nothing asked." when there are none; a busy button shows its spinner after 150 ms. The state
 charts take their colours from the shadcn tokens, so they follow light and dark (and a host's own
 tokens). `@statewalker/fsm-process.view.react/ui` exports the shadcn components the apps use.
+The debugger is built from the same components as the catalog renderer and the explorer: the
+shared Button, Input, NativeSelect, Checkbox, Tabs and so on, with `data-slot` on each, and the
+components the catalog lacks added once in `src/ui` and shared: Toolbar, Tree, ChartFrame and the
+kit's resizable split panes.

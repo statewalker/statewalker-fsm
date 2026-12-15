@@ -25,10 +25,6 @@ import {
   CardHeader,
   CardTitle,
   Separator,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
 } from "@statewalker/ui.view.shadcn";
 import {
   ArrowRightIcon,
@@ -47,6 +43,7 @@ import { Badge } from "./ui/badge.tsx";
 import { EmptyDescription, Empty as EmptyState } from "./ui/empty.tsx";
 import { StatusBadge } from "./ui/status-badge.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table.tsx";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs.tsx";
 import { bindable, type ComponentProps, ViewsSurfaces } from "./view-renderer/index.ts";
 
 type Models = ExplorerModels;

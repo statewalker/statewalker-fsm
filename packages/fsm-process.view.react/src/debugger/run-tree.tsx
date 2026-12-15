@@ -10,6 +10,7 @@ import {
 import { Button } from "@statewalker/ui.view.shadcn";
 import { ChevronDownIcon, ChevronRightIcon, ChevronsDownIcon } from "lucide-react";
 import { StatusBadge } from "../ui/status-badge.tsx";
+import { Tree, TreeGroup, TreeItem } from "../ui/tree.tsx";
 import type { ComponentProps } from "../view-renderer/index.ts";
 import { act, PanelEmpty, PanelShell, usePanelModel } from "./common.tsx";
 
@@ -25,7 +26,7 @@ function Node({
   picked: string | undefined;
 }) {
   return (
-    <li data-instance={node.instance} className="flex flex-col gap-1">
+    <TreeItem data-instance={node.instance}>
       <Button
         type="button"
         size="sm"
@@ -40,13 +41,13 @@ function Node({
         <span className="text-muted-foreground">{node.path.slice(1).join(" / ")}</span>
       </Button>
       {node.groups.length ? (
-        <ul className="flex flex-col gap-1 border-l pl-3">
+        <TreeGroup>
           {node.groups.map((g) => (
             <Group key={g.key} group={g} p={p} picked={picked} />
           ))}
-        </ul>
+        </TreeGroup>
       ) : null}
-    </li>
+    </TreeItem>
   );
 }
 
@@ -61,7 +62,7 @@ function Group({
 }) {
   const open = group.members !== undefined;
   return (
-    <li data-group={group.key} className="flex flex-col gap-1">
+    <TreeItem data-group={group.key}>
       <div className="flex flex-wrap items-center gap-2 px-3 py-1">
         <span className="font-medium">{group.label}</span>
         <span className="text-muted-foreground">in {group.state}</span>
@@ -81,12 +82,12 @@ function Group({
         </Button>
       </div>
       {open ? (
-        <ul className="flex flex-col gap-1 border-l pl-3">
+        <TreeGroup>
           {(group.members ?? []).map((m) => (
             <Node key={m.instance} node={m} p={p} picked={picked} />
           ))}
           {group.next ? (
-            <li>
+            <TreeItem>
               <Button
                 type="button"
                 size="xs"
@@ -96,11 +97,11 @@ function Group({
                 <ChevronsDownIcon data-icon="inline-start" />
                 Next members
               </Button>
-            </li>
+            </TreeItem>
           ) : null}
-        </ul>
+        </TreeGroup>
       ) : null}
-    </li>
+    </TreeItem>
   );
 }
 
@@ -109,9 +110,9 @@ export function RunTree(p: ComponentProps) {
   return (
     <PanelShell panel="tree" context={context}>
       {tree ? (
-        <ul className="flex flex-col gap-1">
+        <Tree>
           <Node node={tree} p={p} picked={context.picked?.instance} />
-        </ul>
+        </Tree>
       ) : (
         <PanelEmpty>
           {context.mode === "definition" ? `${context.process ?? ""}: no run yet` : "No run."}

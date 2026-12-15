@@ -3,7 +3,7 @@
 // definition, with an input per parameter of its schema.
 
 import { DEBUGGER_ACTIONS } from "@statewalker/fsm-process.core";
-import { Button, Input, Separator } from "@statewalker/ui.view.shadcn";
+import { Button } from "@statewalker/ui.view.shadcn";
 import {
   ArrowDownToLineIcon,
   ArrowUpFromLineIcon,
@@ -20,7 +20,9 @@ import { useContext, useEffect, useId, useState } from "react";
 import { Badge } from "../ui/badge.tsx";
 import { Checkbox } from "../ui/checkbox.tsx";
 import { Field, FieldLabel } from "../ui/field.tsx";
+import { Input } from "../ui/input.tsx";
 import { NativeSelect, NativeSelectOption } from "../ui/native-select.tsx";
+import { Toolbar, ToolbarSeparator } from "../ui/toolbar.tsx";
 import type { ComponentProps } from "../view-renderer/index.ts";
 import {
   act,
@@ -75,7 +77,7 @@ export function RunToolbar(p: ComponentProps) {
       : `live, ${text(status)}`;
   return (
     <PanelShell panel="toolbar" context={context}>
-      <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Commands">
+      <Toolbar aria-label="Commands">
         <Button
           type="button"
           size="sm"
@@ -95,7 +97,7 @@ export function RunToolbar(p: ComponentProps) {
           <PauseIcon data-icon="inline-start" />
           Pause
         </Button>
-        <Separator orientation="vertical" className="mx-1 h-6 max-md:hidden" />
+        <ToolbarSeparator />
         <Button
           type="button"
           size="sm"
@@ -132,7 +134,7 @@ export function RunToolbar(p: ComponentProps) {
           <UndoIcon data-icon="inline-start" />
           Back
         </Button>
-        <Separator orientation="vertical" className="mx-1 h-6 max-md:hidden" />
+        <ToolbarSeparator />
         <Button
           type="button"
           size="sm"
@@ -172,7 +174,7 @@ export function RunToolbar(p: ComponentProps) {
             {stopped.event ? ` (${stopped.event})` : ""}
           </Badge>
         ) : null}
-      </div>
+      </Toolbar>
     </PanelShell>
   );
 }
@@ -194,7 +196,7 @@ function StartDefinition({
   const idBase = useId();
   const { values, ready } = parametersOf(schema, typed);
   return (
-    <div className="flex flex-wrap items-end gap-3" role="toolbar" aria-label="Commands">
+    <Toolbar aria-label="Commands" className="items-end gap-3">
       <Badge variant="outline" className="self-center">
         {process}: a definition, no run yet
       </Badge>
@@ -260,6 +262,6 @@ function StartDefinition({
         <StepForwardIcon data-icon="inline-start" />
         Start paused
       </Button>
-    </div>
+    </Toolbar>
   );
 }

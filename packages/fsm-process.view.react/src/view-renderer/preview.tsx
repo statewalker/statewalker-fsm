@@ -293,6 +293,7 @@ export function FilePreview({ mirror, surfaceId }: { mirror: SurfaceMirror; surf
       <CardFooter className="gap-2 p-4 pt-0">
         {downloadUrl ? (
           <a
+            data-slot="button"
             className={buttonVariants({ variant: "outline", size: "sm" })}
             href={downloadUrl}
             download={preview.name}

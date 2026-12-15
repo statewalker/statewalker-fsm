@@ -9,12 +9,13 @@ import {
   ROOT_INSTANCE,
   type WatchView,
 } from "@statewalker/fsm-process.core";
-import { Button, cn, Input } from "@statewalker/ui.view.shadcn";
+import { Button, cn } from "@statewalker/ui.view.shadcn";
 import { EraserIcon, PlayIcon, PlusIcon, XIcon, ZapIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { Badge } from "../ui/badge.tsx";
 import { Checkbox } from "../ui/checkbox.tsx";
 import { Field, FieldLabel } from "../ui/field.tsx";
+import { Input } from "../ui/input.tsx";
 import { NativeSelect, NativeSelectOption } from "../ui/native-select.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { Table, TableBody, TableCell, TableHead, TableRow } from "../ui/table.tsx";

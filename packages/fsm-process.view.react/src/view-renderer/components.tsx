@@ -9,14 +9,7 @@ import {
   actionStatusPath,
   type JsonObject,
 } from "@statewalker/fsm-process.core/views";
-import {
-  CardContent,
-  cn,
-  Input,
-  Textarea,
-  Button as UiButton,
-  Card as UiCard,
-} from "@statewalker/ui.view.shadcn";
+import { CardContent, cn, Button as UiButton, Card as UiCard } from "@statewalker/ui.view.shadcn";
 import { CircleAlertIcon } from "lucide-react";
 import {
   createContext,
@@ -31,6 +24,7 @@ import {
 import { Alert, AlertDescription } from "../ui/alert.tsx";
 import { Checkbox } from "../ui/checkbox.tsx";
 import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from "../ui/field.tsx";
+import { Input, Textarea } from "../ui/input.tsx";
 import { RadioGroup, RadioGroupItem } from "../ui/radio-group.tsx";
 import { Spinner } from "../ui/spinner.tsx";
 import { A2uiNode, childNodes, SurfaceCtx, useClientChanges, useOutcomes } from "./node.tsx";

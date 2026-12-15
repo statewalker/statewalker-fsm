@@ -10,6 +10,7 @@ import {
   type TimelineVisit,
 } from "@statewalker/fsm-process.core";
 import { cn } from "@statewalker/ui.view.shadcn";
+import { ChartFrame } from "../ui/chart-frame.tsx";
 import type { ComponentProps } from "../view-renderer/index.ts";
 import { act, PanelEmpty, PanelShell, usePanelModel } from "./common.tsx";
 
@@ -63,110 +64,112 @@ export function FlameChart(p: ComponentProps) {
   let y = 0;
   return (
     <PanelShell panel="timeline" context={context}>
-      <svg
-        className="text-foreground tabular-nums"
-        width="100%"
-        viewBox={`0 0 ${WIDTH} ${height}`}
-        role="img"
-        aria-label="Flame chart"
-      >
-        {tracks.map((track, i) => {
-          const top = y;
-          y += heights[i];
-          if (track.kind === "group") {
-            const g = track.group;
-            const end = g.end ?? t1;
+      <ChartFrame data-chart="flame" className="p-3">
+        <svg
+          className="text-foreground tabular-nums"
+          width="100%"
+          viewBox={`0 0 ${WIDTH} ${height}`}
+          role="img"
+          aria-label="Flame chart"
+        >
+          {tracks.map((track, i) => {
+            const top = y;
+            y += heights[i];
+            if (track.kind === "group") {
+              const g = track.group;
+              const end = g.end ?? t1;
+              return (
+                <g key={`group-${g.key}`} data-group={g.key}>
+                  <text x={4} y={top + BAR - 5} fontSize={11} className="fill-current">
+                    {g.process} ×{g.instances}
+                  </text>
+                  <rect
+                    x={x(g.start)}
+                    y={top}
+                    width={Math.max(2, x(end) - x(g.start))}
+                    height={BAR - 2}
+                    className="fill-muted stroke-border"
+                  >
+                    <title>
+                      {g.process} ×{g.instances} in {g.state}: {g.visits} visits, {g.active} active
+                    </title>
+                  </rect>
+                </g>
+              );
+            }
             return (
-              <g key={`group-${g.key}`} data-group={g.key}>
+              <g key={track.instance} data-track={track.instance}>
                 <text x={4} y={top + BAR - 5} fontSize={11} className="fill-current">
-                  {g.process} ×{g.instances}
+                  {track.instance}
                 </text>
-                <rect
-                  x={x(g.start)}
-                  y={top}
-                  width={Math.max(2, x(end) - x(g.start))}
-                  height={BAR - 2}
-                  className="fill-muted stroke-border"
-                >
-                  <title>
-                    {g.process} ×{g.instances} in {g.state}: {g.visits} visits, {g.active} active
-                  </title>
-                </rect>
+                {track.visits.map((v) => {
+                  const end = v.end ?? t1;
+                  const isPicked = picked?.instance === v.instance && picked.state === v.state;
+                  return (
+                    // biome-ignore lint/a11y/useSemanticElements: an SVG bar acts as a button
+                    <g
+                      key={`${v.state}-${v.visit}`}
+                      data-visit={v.visit}
+                      data-state={v.state}
+                      data-instance={v.instance}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${v.instance} ${v.state} visit ${v.visit}`}
+                      onClick={() => void act(p, A.pick, { instance: v.instance, state: v.state })}
+                      onDoubleClick={() => void act(p, A.seek, { stamp: v.from })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter")
+                          void act(p, A.pick, { instance: v.instance, state: v.state });
+                      }}
+                    >
+                      <rect
+                        x={x(v.start)}
+                        y={top + v.depth * BAR}
+                        width={Math.max(2, x(end) - x(v.start))}
+                        height={BAR - 2}
+                        data-active={v.end === undefined || undefined}
+                        data-picked={isPicked || undefined}
+                        className={cn(
+                          "cursor-pointer",
+                          v.end === undefined ? "fill-primary" : "fill-secondary stroke-border",
+                          isPicked && "stroke-ring stroke-2",
+                        )}
+                      />
+                      <text
+                        x={x(v.start) + 3}
+                        y={top + v.depth * BAR + BAR - 6}
+                        fontSize={10}
+                        className={cn(
+                          "pointer-events-none",
+                          v.end === undefined
+                            ? "fill-primary-foreground"
+                            : "fill-secondary-foreground",
+                        )}
+                      >
+                        {v.state}
+                      </text>
+                      <title>
+                        {v.state} (visit {v.visit})
+                        {v.duration !== undefined ? `: ${v.duration} ms` : ": active"}
+                      </title>
+                    </g>
+                  );
+                })}
               </g>
             );
-          }
-          return (
-            <g key={track.instance} data-track={track.instance}>
-              <text x={4} y={top + BAR - 5} fontSize={11} className="fill-current">
-                {track.instance}
-              </text>
-              {track.visits.map((v) => {
-                const end = v.end ?? t1;
-                const isPicked = picked?.instance === v.instance && picked.state === v.state;
-                return (
-                  // biome-ignore lint/a11y/useSemanticElements: an SVG bar acts as a button
-                  <g
-                    key={`${v.state}-${v.visit}`}
-                    data-visit={v.visit}
-                    data-state={v.state}
-                    data-instance={v.instance}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`${v.instance} ${v.state} visit ${v.visit}`}
-                    onClick={() => void act(p, A.pick, { instance: v.instance, state: v.state })}
-                    onDoubleClick={() => void act(p, A.seek, { stamp: v.from })}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter")
-                        void act(p, A.pick, { instance: v.instance, state: v.state });
-                    }}
-                  >
-                    <rect
-                      x={x(v.start)}
-                      y={top + v.depth * BAR}
-                      width={Math.max(2, x(end) - x(v.start))}
-                      height={BAR - 2}
-                      data-active={v.end === undefined || undefined}
-                      data-picked={isPicked || undefined}
-                      className={cn(
-                        "cursor-pointer",
-                        v.end === undefined ? "fill-primary" : "fill-secondary stroke-border",
-                        isPicked && "stroke-ring stroke-2",
-                      )}
-                    />
-                    <text
-                      x={x(v.start) + 3}
-                      y={top + v.depth * BAR + BAR - 6}
-                      fontSize={10}
-                      className={cn(
-                        "pointer-events-none",
-                        v.end === undefined
-                          ? "fill-primary-foreground"
-                          : "fill-secondary-foreground",
-                      )}
-                    >
-                      {v.state}
-                    </text>
-                    <title>
-                      {v.state} (visit {v.visit})
-                      {v.duration !== undefined ? `: ${v.duration} ms` : ": active"}
-                    </title>
-                  </g>
-                );
-              })}
-            </g>
-          );
-        })}
-        {cursor !== undefined && cursor >= t0 ? (
-          <line
-            className="text-destructive"
-            x1={x(cursor)}
-            x2={x(cursor)}
-            y1={0}
-            y2={height}
-            stroke="currentColor"
-          />
-        ) : null}
-      </svg>
+          })}
+          {cursor !== undefined && cursor >= t0 ? (
+            <line
+              className="text-destructive"
+              x1={x(cursor)}
+              x2={x(cursor)}
+              y1={0}
+              y2={height}
+              stroke="currentColor"
+            />
+          ) : null}
+        </svg>
+      </ChartFrame>
       {groups.length ? (
         <ul
           className="flex flex-col gap-0.5 text-xs text-muted-foreground"
