@@ -23,3 +23,13 @@ Start: 01:01:25
 - 01:07:56 FRICTION: local publishing writes computed paths (.scratch/<slug>/issues/<NN>-<slug>.md); chart outputs.files only take fixed paths and the skill is silent on that. Decided: a handler writes them and records the list in output variable 'published'; paths check them with files.
 - 01:07:56 FRICTION: code.md's input() regex for stand-ins stops at ' — ', so a JSON input value (previous 'tickets') containing an em-dash would not parse. Decided: Draft prompt forbids ' — ' inside values; stand-in input() wrapped in try/catch.
 - 01:07:56 FRICTION: a data decision on a parameter that may be absent (Configure: tracker missing) never fires if it watches only var:tracker; the skill's decision example watches only the var. Decided: add 'state:visit' to the watch (as the pass-through example does).
+- 01:09:46 check.sh #2 result: real-tracker-revise PASS (published) with the real claude agent (logs/04-check-claude-real-tracker-revise.txt, logs/check/summary-claude.txt). Read the files: issues 13, 14 created with parent 12, native blockedBy [13], label ready-for-agent; 12.json byte-identical to the fake.
+- 01:09:46 FRICTION: the Stop hook asked to commit untracked files while the real-agent run was still going. Decided: pushed an interim commit of the work folder to the eval branch, then the final one.
+- 01:09:46 FRICTION: in a real run, check.sh only shows the first-round breakdown after the run is over (breakdown.md is overwritten each round). The skill does not say how to keep per-round agent files. Decided: read only the final round; the merge is visible in the 2 issues.
+- 01:09:46 Step 6: wrote RESULT.md.
+
+## Totals
+
+- validate attempts: 2 (logs/01, logs/02), plus the validate inside each check.sh run
+- check.sh attempts: 2 (1 scripted: 11/11 PASS; 1 real agent: 1/1 PASS)
+- wall time: 01:01:25 → 01:09:46 (about 8 minutes)
