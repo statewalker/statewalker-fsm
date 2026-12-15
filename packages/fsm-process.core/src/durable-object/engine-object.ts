@@ -216,7 +216,11 @@ export class EngineObject {
     switch (route.type) {
       case "a2ui":
         serveViewsChannel(this.views, route.run, actor, channel, {
-          files: { openFile: this.history.openFile, uploadFile: this.engine.uploadFile },
+          files: {
+            openFile: this.history.openFile,
+            openArchive: this.history.openArchive,
+            uploadFile: this.engine.uploadFile,
+          },
         });
         return true;
       case "api":

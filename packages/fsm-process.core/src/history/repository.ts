@@ -64,6 +64,31 @@ export type RunRepository = RunRepositoryReader & {
   storeObject(content: () => Iterable<Uint8Array> | AsyncIterable<Uint8Array>): Promise<ContentRef>;
 };
 
+/** The formats a folder downloads in (statewalker-root#649). */
+export const ARCHIVE_FORMATS = ["zip", "tar.gz"] as const;
+export type ArchiveFormat = (typeof ARCHIVE_FORMATS)[number];
+/** Each archive format's media type. */
+export const ARCHIVE_TYPES: Record<ArchiveFormat, string> = {
+  zip: "application/zip",
+  "tar.gz": "application/gzip",
+};
+
+/**
+ * A file an archive holds: its path in the archive, and its size and bytes, opened once when its
+ * entry is written; undefined when there is no such file (the archive leaves it out).
+ */
+export type ArchiveFile = {
+  path: string;
+  open(): Promise<{ size: number; content: AsyncIterable<Uint8Array> } | undefined>;
+};
+
+export type ArchiveOptions = {
+  /** The entries' time, in milliseconds (default now). */
+  time?: number;
+  /** The archive's comment (a zip's comment, a tar's pax comment): git puts the commit id there. */
+  comment?: string;
+};
+
 /**
  * The git repository of a run folder: opened for recording (created when absent) or for reading
  * (never written). A folder with a `.git` file (a linked worktree) opens the repository it names,
@@ -90,4 +115,13 @@ export type RunVcs = {
   bundle?(files: RunFiles, dir: string): Promise<Uint8Array>;
   /** Loads an archive `bundle` wrote into `dir` (empty or absent), with its working files. */
   unbundle?(files: RunFiles, dir: string, bytes: Uint8Array): Promise<string>;
+  /**
+   * Files as one archive of `format` (git archive's zip or tar.gz), streamed as it is written:
+   * neither a file above the streaming threshold nor the archive is held whole.
+   */
+  archive?(
+    format: ArchiveFormat,
+    files: AsyncIterable<ArchiveFile>,
+    options?: ArchiveOptions,
+  ): AsyncIterable<Uint8Array>;
 };

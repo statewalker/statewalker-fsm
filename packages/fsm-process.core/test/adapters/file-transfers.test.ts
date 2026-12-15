@@ -20,6 +20,7 @@ import { createHistory, type History } from "../../src/history/index.ts";
 import { createStateViews, type StateViews } from "../../src/hitl/index.ts";
 import { ClientStub } from "../../src/view-objects/index.ts";
 import { requestSurfaces } from "../../src/views/index.ts";
+import { readArchive } from "../archive-reader.ts";
 import { engineFor, library, until, user } from "../helpers.ts";
 
 const viewer: Actor = { kind: "person", id: "viewer" };
@@ -77,7 +78,11 @@ async function connect(s: Awaited<ReturnType<typeof setup>>, actor: Actor) {
   const stopFiles = serveFileTransfers(port1, {
     actor,
     run: "r1",
-    files: { openFile: s.history.openFile, uploadFile: s.engine.uploadFile },
+    files: {
+      openFile: s.history.openFile,
+      openArchive: s.history.openArchive,
+      uploadFile: s.engine.uploadFile,
+    },
     addressOf: (surface) => s.views.addressOf("r1", surface),
   });
   const client = new ClientStub(`${actor.id}-client`);
@@ -143,6 +148,44 @@ describe("transfer streams on the A2UI connection", () => {
         (f) => typeof f === "string" || (f && typeof f === "object" && !("type" in (f as object))),
       );
       expect(JSON.stringify(a2ui).length).toBeLessThan(200_000);
+    } finally {
+      c.close();
+    }
+  });
+
+  it("downloads a folder as one archive, streamed, and refuses what it may not read", async () => {
+    const s = await setup();
+    const c = await connect(s, user);
+    try {
+      await until(() => c.client.surfaceIds().some((id) => id.endsWith("/scans")));
+      const surface = c.client.surfaceIds().find((id) => id.endsWith("/scans")) as string;
+      const size = 1_500_000;
+      const meta = { surface, field: "/draft/files", type: "application/octet-stream" };
+      const a = await c.files.uploadFile({ ...meta, name: "a.bin", size }, bytes(size));
+      const b = await c.files.uploadFile({ ...meta, name: "b.bin", size: 3 }, bytes(3));
+      await c.client.write(surface, "/answer", {
+        action: "accept",
+        value: { files: [{ upload: a.upload }, { upload: b.upload }] },
+      });
+      await s.run.finished;
+      const opened = await c.files.openArchive("run:root/inputs/scans", { format: "tar.gz" });
+      expect(opened.archive).toEqual({
+        uri: "run:root/inputs/scans",
+        name: "r1-root-inputs-scans.tar.gz",
+        type: "application/gzip",
+        format: "tar.gz",
+      });
+      const files = await readArchive("tar.gz", opened.content);
+      expect([...files.keys()]).toEqual(["scans/a.bin", "scans/b.bin"]);
+      expect(files.get("scans/a.bin")?.length).toBe(size);
+      expect(files.get("scans/a.bin")?.[70_001]).toBe(70_001 & 0xff);
+      const code = (p: Promise<unknown>) =>
+        p.then(
+          () => "accepted",
+          (e) => (e instanceof FileTransferError ? e.code : String(e)),
+        );
+      expect(await code(c.files.openArchive("run:root/log", { format: "zip" }))).toBe("invalid");
+      expect(await code(c.files.openArchive("run:root/data", { format: "zip" }))).toBe("not-found");
     } finally {
       c.close();
     }
