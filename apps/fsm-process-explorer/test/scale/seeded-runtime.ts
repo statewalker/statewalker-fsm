@@ -14,7 +14,12 @@ import { nodeRunStore } from "@statewalker/fsm-process.core/node";
 import { build as esbuild } from "esbuild";
 import type { Browser } from "playwright";
 import { decodeLibrary, encodeLibrary, LIBRARY_FILE } from "../../src/library-file.ts";
-import { type RuntimeInContext, type RuntimeName, startRuntime } from "../runtimes.ts";
+import {
+  prepareRuntime,
+  type RuntimeInContext,
+  type RuntimeName,
+  startRuntime,
+} from "../runtimes.ts";
 import type { Seed } from "./seed.ts";
 import { SEED_PATH } from "./seed-route.ts";
 import { settle } from "./settle.ts";
@@ -69,6 +74,24 @@ export async function seededApp(app: string, seed: Seed): Promise<string> {
 /** The seed's files, in batches. */
 const batchesOf = (seed: Seed) => readBatches(nodeRunStore(seed.dir).files, { bytes: BATCH_BYTES });
 
+/** The seeding host Worker (exporting `FsmEngine`), in place of workerd/host.ts. */
+const SEED_HOST = here("./seed-host.ts");
+/** The runtimes whose engine is seeded through the seeding host. */
+const SEED_HOSTED: RuntimeName[] = ["workerd", "cellb", "cellb-browser"];
+
+/**
+ * Prepares `startSeededRuntime(name, app, …)` in a suite's setup (`prepareRuntime` with the
+ * seeding host), so that the suite's first test does not pay for building or starting it.
+ */
+export async function prepareSeededRuntime(
+  name: RuntimeName,
+  app: string,
+  browser: Browser,
+): Promise<void> {
+  if (SEED_HOSTED.includes(name))
+    await prepareRuntime(name, app, { workerdHost: SEED_HOST, browser });
+}
+
 /**
  * Starts `name`'s engine over the seeded app `app` (seededApp), with the seed's runs in its
  * store, and the test's context of `browser`, which the app is then opened in. The browser's runs
@@ -96,11 +119,8 @@ export async function startSeededRuntime(
       },
     });
   }
-  if (name === "workerd" || name === "cellb" || name === "cellb-browser") {
-    const runtime = await startRuntime(name, app, {
-      workerdHost: here("./seed-host.ts"),
-      browser,
-    });
+  if (SEED_HOSTED.includes(name)) {
+    const runtime = await startRuntime(name, app, { workerdHost: SEED_HOST, browser });
     // cellb-browser's host is reached from its tab only; the others' at their address.
     const post =
       runtime.post?.bind(runtime) ??

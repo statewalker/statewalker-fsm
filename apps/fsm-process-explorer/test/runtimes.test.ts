@@ -4,8 +4,9 @@
 import { describe, expect, it } from "vitest";
 import { cellbProject } from "./cellb.ts";
 import { SITE, TAB_FILES, tabPath } from "./cellb-browser/site.ts";
-import { siteFile, sparePool } from "./cellb-browser.ts";
+import { siteFile } from "./cellb-browser.ts";
 import { scaleRuntimeOf, selectRuntimes } from "./runtimes.ts";
+import { sparePool } from "./spare-pool.ts";
 
 describe("the runtimes of the apps' end-to-end tests", () => {
   it("are every runtime by default, cellb's only when CellB is there", () => {

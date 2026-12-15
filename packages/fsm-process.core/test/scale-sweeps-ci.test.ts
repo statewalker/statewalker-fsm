@@ -11,14 +11,6 @@ import { BASE_SHAPE, CI_SCALE_SWEEPS, sizeOf } from "../src/core/index.ts";
 import { nodeBundler, nodeRunStore } from "../src/node/index.ts";
 import { SCENARIO_TIMEOUT } from "./scenario-timeouts.ts";
 
-/**
- * The costs a dimension is known to grow faster than linearly, each with the issue that fixes it.
- * `waiting` answers its leaves one turn at a time: the join reads every child on each answer.
- */
-const KNOWN_SUPERLINEAR: Record<string, Record<string, string>> = {
-  waiting: { "trigger inputs handed": "statewalker-fsm#280" },
-};
-
 const dirs: string[] = [];
 afterEach(async () => {
   // A run may still write for a moment (ENOTEMPTY): retried.
@@ -43,7 +35,6 @@ describe("the sweeps at CI size", () => {
           points.push({ size: sizeOf({ ...BASE_SHAPE, ...point }, sweep.sizeOf), work: m.work });
         }
         for (const [name, cost] of Object.entries(sweepWork)) {
-          if (KNOWN_SUPERLINEAR[dimension]?.[name]) continue;
           const g = growth(points.map((p) => ({ size: p.size, cost: cost(p.work) })));
           expect(g.verdict, `${name}: ${JSON.stringify(g.steps)}`).not.toBe("superlinear");
         }

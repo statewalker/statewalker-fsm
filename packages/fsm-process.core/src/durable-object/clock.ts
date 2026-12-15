@@ -6,6 +6,11 @@ import type { DurableObjectStorageLike } from "./types.ts";
 export type AlarmClock = Clock & {
   /** Runs the alarm handlers: what the object's `alarm()` handler calls. */
   fire(): void;
+  /**
+   * Asks for an alarm now (the object's next event: the next slice of a long run,
+   * statewalker-fsm#226), keeping the engine's next timer, which is armed again once it came.
+   */
+  wakeSoon(): void;
 };
 
 /**
@@ -25,11 +30,20 @@ export function alarmClock(
   const enqueue = (task: () => Promise<void>) => {
     queue = queue.then(task).catch(onError);
   };
+  // The engine's next timer, and whether the object asked to be woken now: the alarm is the
+  // earlier of the two.
+  let timerAt: number | undefined;
+  let soon = false;
+  const arm = () => {
+    const at = soon ? now() : timerAt;
+    if (at === undefined) enqueue(() => storage.deleteAlarm());
+    else enqueue(() => storage.setAlarm(at));
+  };
   return {
     now,
     setAlarm(at) {
-      if (at === undefined) enqueue(() => storage.deleteAlarm());
-      else enqueue(() => storage.setAlarm(at));
+      timerAt = at;
+      arm();
     },
     onAlarm(handler) {
       handlers.add(handler);
@@ -37,7 +51,16 @@ export function alarmClock(
         handlers.delete(handler);
       };
     },
+    wakeSoon() {
+      if (soon) return;
+      soon = true;
+      arm();
+    },
     fire() {
+      if (soon) {
+        soon = false;
+        arm();
+      }
       for (const handler of [...handlers]) handler();
     },
   };

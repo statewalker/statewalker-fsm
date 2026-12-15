@@ -100,14 +100,13 @@ function spreadFiles(i: number): Record<string, string> {
       `}`,
       ``,
     ].join("\n"),
-    // The join an author writes: every child completed.
+    // The join an author writes: every child completed, read from the summary of Spread's
+    // children, one value however many (statewalker-fsm#280).
     [`${name}/triggers/spread.ts`]: [
       OBSERVE,
-      `export const Spread = observe({ watch: ["child:*", "var:width"] }, (d) => {`,
-      `  const kids = d.list("child:");`,
-      `  if (kids.length < (d.get("var:width") as number)) return undefined;`,
-      `  const done = kids.every((c) => (d.get("child:" + c.name) as any)?.status === "completed");`,
-      `  return done ? "joined" : undefined;`,
+      `export const Spread = observe({ watch: ["children:Spread", "var:width"] }, (d) => {`,
+      `  const children = d.get("children:Spread") as any;`,
+      `  return children.completed === d.get("var:width") ? "joined" : undefined;`,
       `});`,
       ``,
     ].join("\n"),
