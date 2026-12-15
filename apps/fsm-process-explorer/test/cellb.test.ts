@@ -19,6 +19,9 @@ import {
 import { buildTab } from "./cellb-browser.ts";
 import { prebuildCellb } from "./cellb-prebuild.ts";
 import scaleSetup from "./global-setup-scale.ts";
+import { bundleHost } from "./host-bundle.ts";
+import { RUNTIMES } from "./runtime-names.ts";
+import { SEED_HOST } from "./scale/seed-host-entry.ts";
 
 const entry = cellbEntry();
 /** A host Worker binding what the apps' host binds: "host" to a request, a socket to an upgrade. */
@@ -173,6 +176,28 @@ describe.skipIf(!entry)("the cellb runtime's process", () => {
       expect(existsSync(provided as string)).toBe(false);
     }
   });
+
+  it("finds the seeding host bundled in the run's cache (statewalker/statewalker-fsm#329)", async () => {
+    // The CI-scale suites start their runtime over it in their setup: bundling it there took
+    // 0.6 s of a 3 s limit.
+    const cache = inject("cellbCache");
+    expect(cache).toBeTypeOf("string");
+    const started = performance.now();
+    const script = await bundleHost(SEED_HOST, cache);
+    expect(performance.now() - started).toBeLessThan(100);
+    expect(script).toContain("__seed");
+  });
+
+  it.runIf(RUNTIMES.includes("cellb-browser"))(
+    "finds cellb-browser's tab files bundled in the run's cache",
+    async () => {
+      const cache = inject("cellbCache") as string;
+      const started = performance.now();
+      const tab = await buildTab(entry as string, cache);
+      expect(performance.now() - started).toBeLessThan(100);
+      expect(tab.startsWith(`${cache}/`)).toBe(true);
+    },
+  );
 
   it("builds a project into the run's cache once, reused by every later build of it", async () => {
     const cache = await folder();
