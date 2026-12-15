@@ -156,6 +156,38 @@ describe("run commits a definition asks for", () => {
     expect(labels).toEqual(["start", "step 1: again", "step 2: again", "step 3: next", "end"]);
   });
 
+  it("an end asked to commit: only the history event carries the request, not the run's result", async () => {
+    const files = library(
+      [{ key: "Work", events: { done: "Done." }, commit: "on-exit" }],
+      [
+        ["", "*", "Work"],
+        ["Work", "done", ""],
+      ],
+      {
+        "triggers/p.ts": [
+          `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+          `export const Work = observe({ watch: [] }, () => undefined);`,
+          ``,
+        ].join("\n"),
+      },
+    );
+    const env = await engineFor(files, {
+      extensions: (store) => [
+        createHistory(store, { vcs: webrunVcs({ reflog: false }) }).extension,
+      ],
+    });
+    const ends: unknown[] = [];
+    env.engine.bus.on("instance.ended", (e) => {
+      ends.push(e.commit);
+    });
+    const started = await env.engine.start({ process: env.hash, actor: user, runId: "r1" });
+    const terminated = await started.terminate({ actor: user });
+    expect(terminated).toEqual({ status: "terminated", event: "terminate" });
+    expect(await started.finished).toEqual({ status: "terminated", event: "terminate" });
+    // The history's event still carries it: Work was left as the run ended.
+    expect(ends).toEqual([true]);
+  });
+
   it("the step entry does not carry the request", async () => {
     const { history } = await run(workLibrary({ commit: "on-write" }));
     for await (const e of history.entries("r1", "root")) expect(e).not.toHaveProperty("commit");

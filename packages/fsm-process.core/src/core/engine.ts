@@ -995,7 +995,10 @@ export function createEngine(options: EngineOptions): Engine {
       }
     };
 
-    async function ended(member: Member, end: InstanceEnd) {
+    async function ended(member: Member, ended: InstanceEnd) {
+      // The run commit the chart asks for goes to the history's event only: the end itself (the
+      // run's result, a spawn job's outcome) never carries it (statewalker-fsm#381).
+      const { commit, ...end } = ended;
       const wasRunning = member.status === "running";
       member.status = "ended";
       member.end = end;
@@ -1015,6 +1018,7 @@ export function createEngine(options: EngineOptions): Engine {
         instance: member.id,
         ...end,
         ...(continuedAs ? { continuedAs } : {}),
+        ...(commit ? { commit } : {}),
       });
       if (continuedAs) {
         // A refused start (the id taken, the owner no longer allowed, a bundle missing) does not
