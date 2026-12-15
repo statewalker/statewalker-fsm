@@ -30,10 +30,10 @@ FRICTION: for the real-agent path, the answers file is fixed in advance, but the
 FRICTION: the disclaimer looks like Markdown, so a prompt that quotes it as a blockquote loses the `> `, and the real agent wrote "*This was generated…*". code.md says to give "the exact shape of any text a later step copies verbatim" but says nothing about Markdown in a prompt being rendered or read as formatting. The bounded check loop (patterns.md) caught it. Did: put the line in a code block in Compose.md and reran.
 | 01:18:07 | Full scripted rerun after the prompt fix | `check.sh <work>` → logs/07-check.txt | check #4: 37/37 PASS, clean |
 | 01:19:59 | Real agent again after the prompt fix | `check.sh <work> claude real-triage-agent` → logs/08-check-claude.txt | check #5: PASS (readyForAgent), Compose once; brief, verification, tracker item checked by hand |
-| 01:21:00 | Wrote RESULT.md (summaries, real-agent findings, resources and fakes, ambiguities, untested routes) | Write | done |
+| 01:19:50 | Wrote RESULT.md (summaries, real-agent findings, resources and fakes, ambiguities, untested routes) | Write | done |
 
 ## Totals
 
 - validate attempts: 7 (2 standalone: logs/01, logs/02; 5 inside check.sh). The first standalone run had only the expected P1 errors; the chart and code were valid from the second run on.
 - check.sh attempts: 5 (3 scripted: logs/03, 04, 07; 2 with the real agent: logs/05, 08). Scripted: 37/37 PASS on every run; the first run also had 1 AMBIGUOUS and 12 VACUOUS. Real agent: PASS on both runs.
-- Wall time: 01:01:19 → 01:21:30, about 20 minutes (the container clock; the agent's thinking between tool calls is included).
+- Wall time: 01:01:19 → 01:20:11 (first commit), about 19 minutes (the container clock; the agent's thinking between tool calls is included).
