@@ -102,8 +102,32 @@ function streamed(events: AsyncIterable<EngineApiEvent>, signal: AbortController
   return new Response(body, { headers: { "content-type": NDJSON } });
 }
 
-/** Serves one engine API call of `request` on `api`, made by `actor`. */
-export async function serveRunCall(request: Request, api: EngineApi, actor: Actor) {
+/** The calls whose first argument is not a run (they span runs, or name a Debug session). */
+const NOT_ON_A_RUN = new Set<string>([
+  "publish",
+  "processes",
+  "definition",
+  "runs",
+  "start",
+  "session",
+  "updateSession",
+  "historyWindow",
+  "timeline",
+  "detach",
+]);
+
+/** The run a call is about: its first argument, or the run a start names. */
+function runOfCall(method: string, args: unknown[]): unknown {
+  if (method === "start") return (args[0] as { runId?: unknown } | undefined)?.runId;
+  return NOT_ON_A_RUN.has(method) ? undefined : args[0];
+}
+
+/**
+ * Serves one engine API call of `request` on `api`, made by `actor`. With `run` (the run the
+ * object's path names), a call about another run, or a start of another, is refused (`RunIdError`):
+ * an object holds the run of its name only.
+ */
+export async function serveRunCall(request: Request, api: EngineApi, actor: Actor, run?: string) {
   if (request.method !== "POST")
     return answer({ error: { name: "Error", message: "POST a call" } }, 405);
   let call: { method?: unknown; args?: unknown };
@@ -117,6 +141,14 @@ export async function serveRunCall(request: Request, api: EngineApi, actor: Acto
     return failure(new RangeError(`not an engine API call: ${JSON.stringify(method)}`));
   }
   const given = args.map((arg) => (arg === null ? undefined : arg));
+  const about = runOfCall(method, given);
+  if (run !== undefined && (about !== undefined || method === "start") && about !== run) {
+    return failure(
+      Object.assign(new Error(`this object serves run ${run}, not ${JSON.stringify(about)}`), {
+        name: "RunIdError",
+      }),
+    );
+  }
   if (method === "watch") {
     const stop = new AbortController();
     const [run, options] = given as [string, { signal?: AbortSignal } | undefined];

@@ -219,6 +219,8 @@ export class RunObject {
       history: this.history,
       library: directoryLibrary(this.directory),
       start: (actor, request) => this.startRun(actor, request),
+      // Only the object's own run (or its first, an alternative restarted into it): an open or a
+      // restart of any other would put a second run in this object.
       resume: (_actor, run, { paused, prepare }) => this.resumeRun(run, paused === true, prepare),
     });
     this.connections = hibernatingConnections((channel, route, actor) =>
@@ -437,7 +439,7 @@ export class RunObject {
         return response;
       }
       case RUN_CALLS: {
-        const response = await serveRunCall(request, this.api, actor);
+        const response = await serveRunCall(request, this.api, actor, run);
         await this.quiet();
         return response;
       }
