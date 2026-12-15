@@ -13,7 +13,7 @@
 // its own); width, waiting and files are run parameters, passed down: one build serves every
 // width. Chosen over a library per shape by a prototype (statewalker-root#771).
 
-import type { RunHandle } from "../core/index.ts";
+import type { Pacer, RunHandle } from "../core/index.ts";
 import {
   BASE_SHAPE,
   DEFAULT_LIMITS,
@@ -35,6 +35,11 @@ import { check, json } from "./util.ts";
 export type ScaleHost = ScenarioHost & {
   /** The bytes the process holds now (Node: heap used plus external), sampled while it runs. */
   memory?(): number;
+  /**
+   * The pacer of the scenario's engines, where the host runs it in slices (a Durable Object: one
+   * slice per event, statewalker-fsm#295). Optional: the engines commit unpaced without it.
+   */
+  pacer?: Pacer;
 };
 
 /** What one run of the harness's scenario cost. */
@@ -51,6 +56,13 @@ export type ShapeMeasures = {
   /** The whole scenario, build excluded: wall clock and CPU time (ms). */
   wallMs: number;
   cpuMs?: number;
+  /**
+   * Where the host spread the run over events (workerd: a Durable Object's request, then one alarm
+   * per slice, statewalker-fsm#295): how many, and the most CPU time one of them took (ms). A
+   * runtime's CPU limit is per event (`RuntimeLimits.cpuMs`).
+   */
+  events?: number;
+  eventCpuMs?: number;
   /** The most memory sampled while it ran (bytes), when the host reads it. */
   peakBytes?: number;
   /** Reloading every run on another engine: wall clock and CPU time (ms). */
@@ -369,6 +381,7 @@ export async function prepareShape(
   const extra = options.bundles ?? [];
   const s = await setup(host, shapeLibrary(shape.depth), {
     limits: shapeLimits(shape),
+    ...(host.pacer ? { pacer: host.pacer } : {}),
     store: (store) => countingRunStore(store, work),
     ...(options.archive ? { archive: options.archive } : {}),
     ...(options.commitEntries ? { commitEntries: options.commitEntries } : {}),

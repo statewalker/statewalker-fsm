@@ -17,18 +17,10 @@
 // `cancel` (which names its run) carry no `base` (a base would be refused `stale` by any refresh after it); only the
 // Start form's submit, on drafts the person filled, carries the version it was filled on.
 
-import type {
-  AccessPolicy,
-  Actor,
-  Engine,
-  EngineEvents,
-  InstanceSnapshot,
-  JsonSchema,
-  RequestProperty,
-} from "../core/index.ts";
+import type { AccessPolicy, Actor, Engine, EngineEvents } from "../core/index.ts";
 import type { ActorApi, EngineApi, ProcessDefinition, RunInfo } from "../debug/index.ts";
 import type { ProcessState } from "../definitions/index.ts";
-import { SURFACE_ROOT, surfaceIdOf } from "../hitl/index.ts";
+import { SURFACE_ROOT } from "../hitl/index.ts";
 import {
   type A2uiComponent,
   type ActionHandler,
@@ -43,7 +35,6 @@ import {
   ViewObject,
   type ViewType,
 } from "../view-objects/index.ts";
-import { requestSurfaces } from "../views/index.ts";
 import {
   EXPLORER_ACTIONS as A,
   draftPath,
@@ -52,15 +43,22 @@ import {
   EXPLORER_SURFACES,
   type ExplorerModels,
   fieldPath,
-  type LibraryProcess,
-  type OpenRequest,
   type ProjectedSurface,
   RUNS_PAGE,
-  type RunInstance,
-  type RunListEntry,
-  type RunsPage,
   type StartProcess,
 } from "./contract.ts";
+import {
+  cursorOf,
+  endRun,
+  floorAfter,
+  newestFirst,
+  parametersFrom,
+  readLibrary,
+  readRun,
+  readRuns,
+  type StartParameter,
+  startForm,
+} from "./projection.ts";
 
 export type ExplorerOptions = {
   api: EngineApi;
@@ -98,13 +96,6 @@ export type Explorer = {
   close(): Promise<void>;
 };
 
-/** A run's place in the runs list (newest first, then by id): the cursor `more` names. */
-const cursorOf = (r: RunInfo) => `${String(r.startedAt ?? 0).padStart(16, "0")}:${r.run}`;
-const newestFirst = (a: RunInfo, b: RunInfo) => {
-  const [x, y] = [cursorOf(a), cursorOf(b)];
-  return x < y ? 1 : x > y ? -1 : 0;
-};
-
 /** The writer id of the explorer's own writes. */
 const ENGINE = "engine";
 
@@ -138,17 +129,11 @@ class Projection extends ViewObject {
 /** A start form: the process and the parameter each draft holds. */
 class StartForm extends Projection {
   definition!: ProcessDefinition;
-  parameters: Array<{ key: string; property: JsonSchema; field: string; json: boolean }> = [];
+  parameters: StartParameter[] = [];
 }
 
 const LIST: FieldSchema = { type: "array" };
 const OBJECT: FieldSchema = { type: "object" };
-
-/** Whether the request forms' drafts hold a parameter as it is (a scalar or an enum). */
-const isScalar = (p: JsonSchema) =>
-  p.type === "string" || p.type === "number" || p.type === "integer" || p.type === "boolean";
-
-const asProperty = (p: JsonSchema) => p as unknown as RequestProperty;
 
 const TITLES: Record<ProjectedSurface, string | undefined> = {
   library: "## Processes",
@@ -225,7 +210,7 @@ function startComponents(form: StartForm): A2uiComponent[] {
   const required = new Set(definition.parameters?.required ?? []);
   const ids: string[] = [];
   const inputs: A2uiComponent[] = [];
-  for (const { key, property, json } of form.parameters) {
+  for (const { key, property, json, schema } of form.parameters) {
     const id = ui.id(`input_${key}`);
     const path = draftPath(key);
     const label = property.title ?? key;
@@ -258,7 +243,7 @@ function startComponents(form: StartForm): A2uiComponent[] {
       inputs.push(ui.checkBox(id, path, label));
     } else {
       inputs.push(
-        ui.textField(id, path, label, requestSurfaces.draft.schema(asProperty(property)), {
+        ui.textField(id, path, label, schema, {
           required: required.has(key),
           ...(property.description ? { placeholder: property.description } : {}),
         }),
@@ -274,26 +259,6 @@ function startComponents(form: StartForm): A2uiComponent[] {
     ...ui.button("start", "Start", A.start, { primary: true }),
     ui.notice("startError", `/meta/actions/${A.start}/error`),
   ];
-}
-
-/** The parameters of a Start form, read from its drafts; undefined values are left out. */
-function parametersOf(form: StartForm): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const { key, property, field, json } of form.parameters) {
-    const raw = form.value(field);
-    let value: unknown;
-    if (json) {
-      if (typeof raw === "string" && raw.trim()) {
-        try {
-          value = JSON.parse(raw);
-        } catch {
-          throw new RangeError(`${property.title ?? key} is not JSON`);
-        }
-      }
-    } else value = requestSurfaces.draft.fromInput(asProperty(property), raw);
-    if (value !== undefined) out[key] = value;
-  }
-  return out;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -387,47 +352,19 @@ class Connection {
   }
 
   private async read() {
-    const processes: LibraryProcess[] = [];
-    for (const entry of await this.api.processes()) {
-      const newest = entry.hashes[entry.hashes.length - 1];
-      const def = await this.api.definition(newest).catch(() => undefined);
-      if (!def) continue;
-      processes.push({
-        name: entry.name,
-        hash: newest,
-        hashes: entry.hashes,
-        version: def.version,
-        description: def.description,
-      });
-    }
-    this.model("library", { processes });
-
+    this.model("library", { processes: await readLibrary(this.api) });
     await this.readRuns();
     if (this.opened) await this.readRun(this.opened);
   }
 
-  /**
-   * The `runs` surface: the newest runs, a page of them or down to where `more` reached (rows a
-   * `more` added stay while newer runs come in on top), and where they stand in every run.
-   */
+  /** The `runs` surface (`readRuns`): down to where `more` reached. */
   private async readRuns() {
-    const all = (await this.api.runs()).sort(newestFirst);
-    this.listed = all;
-    let shown = Math.min(all.length, this.runsPage);
-    const floor = this.floor;
-    if (floor !== undefined) {
-      const below = all.findIndex((r) => cursorOf(r) < floor);
-      shown = Math.max(shown, below < 0 ? all.length : below);
-    }
-    const runs: RunListEntry[] = [];
-    for (const info of all.slice(0, shown)) {
-      // Requests are read for the live runs shown only.
-      const requests = info.live ? await this.requests(info.run) : [];
-      runs.push({ ...info, requests });
-    }
-    const page: RunsPage = { total: all.length };
-    if (shown < all.length && shown > 0) page.next = cursorOf(all[shown - 1]);
-    this.model("runs", { runs, page });
+    const { listed, model } = await readRuns(this.api, {
+      runsPage: this.runsPage,
+      floor: this.floor,
+    });
+    this.listed = listed;
+    this.model("runs", model);
   }
 
   /** `more {cursor}`: adds the page of runs after the cursor. */
@@ -437,57 +374,18 @@ class Connection {
     // The list the last read saw: listing again revalidates the whole run index (#256), and the
     // refresh below lists anyway. Listed afresh only when that list has nothing past the cursor.
     let all = this.listed ?? [];
-    let after = all.findIndex((r) => cursorOf(r) < cursor);
-    if (after < 0) {
-      all = (await this.api.runs()).sort(newestFirst);
-      after = all.findIndex((r) => cursorOf(r) < cursor);
-    }
-    if (after >= 0) {
-      const floor = cursorOf(all[Math.min(after + this.runsPage, all.length) - 1]);
-      if (this.floor === undefined || floor < this.floor) this.floor = floor;
-    }
+    if (!all.some((r) => cursorOf(r) < cursor)) all = (await this.api.runs()).sort(newestFirst);
+    this.floor = floorAfter(all, cursor, this.runsPage, this.floor);
     // Through the refresh queue: a refresh in flight (which read the floor before) runs once more
     // after it, so it never writes the list over this one with an older floor or older runs.
     await this.refresh();
     return undefined;
   }
 
-  /** A live run's open requests. */
-  private async requests(run: string): Promise<OpenRequest[]> {
-    const items = await this.api.stateData(run).catch(() => []);
-    return items.flatMap(({ instance, record }) =>
-      record.type === "request" && record.request.status === "open"
-        ? [
-            {
-              instance,
-              state: record.state,
-              visit: record.visit,
-              key: record.key,
-              kind: record.request.kind,
-              message: record.request.message,
-              surface: surfaceIdOf(instance, record),
-            },
-          ]
-        : [],
-    );
-  }
-
   private async readRun(run: string) {
-    const info = await this.api.run(run);
-    const instances = (await this.api.instances(run)).map(runInstanceOf);
-    for (const hash of new Set(instances.map((i) => i.hash))) {
-      if (this.charts.has(hash)) continue;
-      const def = await this.api.definition(hash, { run }).catch(() => undefined);
-      if (def) this.charts.set(hash, def.chart);
-    }
-    const charts = Object.fromEntries(
-      [...new Set(instances.map((i) => i.hash))].flatMap((h) =>
-        this.charts.has(h) ? [[h, this.charts.get(h) as ProcessState]] : [],
-      ),
-    );
-    const requests = info.live ? await this.requests(run) : [];
+    const model = await readRun(this.api, run, this.charts);
     if (this.opened !== run) return;
-    this.model("run", { run: info, instances, requests, charts });
+    this.model("run", model);
   }
 
   /** `choose`: the Start form of a process the actor may start. */
@@ -501,20 +399,9 @@ class Connection {
     if (shown?.definition?.hash === definition.hash) return undefined;
     const form = new StartForm(EXPLORER_SURFACES.start);
     form.definition = definition;
-    const required = new Set(definition.parameters?.required ?? []);
-    for (const [key, property] of Object.entries(definition.parameters?.properties ?? {})) {
-      const field = `draft_${key}`;
-      const json = !isScalar(property);
-      const schema: FieldSchema = json
-        ? { type: "string", ...(property.title ? { title: property.title } : {}) }
-        : requestSurfaces.draft.schema(asProperty(property));
-      const initial = json
-        ? property.default === undefined
-          ? ""
-          : JSON.stringify(property.default)
-        : requestSurfaces.draft.toInput(asProperty(property), property.default);
-      form.defineDraft(field, schema, initial, required.has(key));
-      form.parameters.push({ key, property, field, json });
+    form.parameters = startForm(definition).parameters;
+    for (const { field, schema, initial, required } of form.parameters) {
+      form.defineDraft(field, schema, initial, required);
     }
     form.defineAction(A.start, "Start", { submit: true });
     form.type = `explorer.start/${definition.hash}`;
@@ -527,7 +414,7 @@ class Connection {
 
   /** `start`: starts a run from the form's drafts, then opens it. */
   private async start(form: StartForm) {
-    const parameters = parametersOf(form);
+    const parameters = parametersFrom(form.parameters, (field) => form.value(field));
     const info = await this.api.start({ process: form.definition.hash, parameters });
     await this.open({ run: info.run });
     return undefined;
@@ -565,14 +452,11 @@ class Connection {
         detail: `the run shown is ${run}, not ${String(named)}`,
       };
     }
-    const info = await this.api.run(run);
-    if (!info.live) return { refusal: "invalid" as const, detail: `run ${run} is not live` };
-    const target = { run, process: info.process };
-    if (!(await this.policy().can(this.actor, `run.${how}`, target))) {
-      await this.api[how](run);
-    }
-    const ended = this.api[how](run);
-    const after = ended.catch(() => {}).then(() => this.refresh());
+    const outcome = await endRun(this.api, how, run, (act, target) =>
+      this.policy().can(this.actor, act, target),
+    );
+    if ("refusal" in outcome) return outcome;
+    const after = outcome.ended.catch(() => {}).then(() => this.refresh());
     this.pending.add(after);
     void after.then(() => this.pending.delete(after));
     return undefined;
@@ -662,29 +546,4 @@ export function createExplorer(options: ExplorerOptions): Explorer {
   };
 }
 
-/**
- * A run's instance as the explorer shows it: its status, active path and parent, and the cleanups
- * that failed for good (statewalker-root#695), with their errors.
- */
-export function runInstanceOf(s: InstanceSnapshot): RunInstance {
-  const failed = (s.cleanups ?? []).filter((c) => c.failed);
-  return {
-    instance: s.instance,
-    process: s.process,
-    hash: s.hash,
-    status: s.status,
-    path: s.machine.path,
-    ...(s.parent ? { parent: s.parent } : {}),
-    ...(failed.length
-      ? {
-          failedCleanups: failed.map((c) => ({
-            state: c.state,
-            visit: c.visit,
-            key: c.key,
-            kind: c.kind,
-            error: c.error ?? "",
-          })),
-        }
-      : {}),
-  };
-}
+export { runInstanceOf } from "./projection.ts";
