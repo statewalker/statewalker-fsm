@@ -21,7 +21,7 @@
 //
 // Arguments and results are JSON; an argument left out (undefined) travels as null and is
 // undefined again when served.
-import { type Actor, utf8Decode, utf8Lines } from "../core/index.ts";
+import { type Actor, isRunId, utf8Decode, utf8Lines } from "../core/index.ts";
 import {
   ENGINE_API_METHODS,
   type EngineApi,
@@ -75,7 +75,8 @@ function decodeError(encoded: unknown): Error {
 const answer = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-const failure = (error: unknown) => {
+/** A refusal or failure as the wire answers it: thrown again with its name by the caller. */
+export const failure = (error: unknown) => {
   const encoded = encodeError(error);
   return answer({ error: encoded }, STATUS[encoded.name as string] ?? 500);
 };
@@ -271,13 +272,15 @@ export function decodeRunCopy(bytes: Uint8Array): RunCopy {
   let at = end + 1;
   const take = (size: number) => {
     if (at + size > bytes.length) throw new RangeError("a run copy shorter than its manifest");
+    // Copied out: the pack reader reads its buffer from the start, not a view's offset.
     const part = bytes.slice(at, at + size);
     at += size;
     return part;
   };
   const bundle = take(manifest.bundle);
   const working = (files as Array<[string, number]>).map(([path, size]) => {
-    if (path.split("/").some((part) => part === ".." || part === "")) {
+    const parts = path.split("/");
+    if (parts.some((part) => part === ".." || part === "") || parts[0] === ".git") {
       throw new RangeError(`a run copy's file ${JSON.stringify(path)} leaves its folder`);
     }
     return { path, content: take(size) };
@@ -312,8 +315,10 @@ export async function serveRunRestart(
   } catch {
     return failure(new RangeError(`a restart says what in ${RESTART_HEADER}`));
   }
-  const { run, ...rest } = asked;
-  if (typeof run !== "string") return failure(new RangeError("a restart names its run"));
+  const { run, ...rest } = (asked ?? {}) as typeof asked;
+  if (typeof run !== "string" || !isRunId(run)) {
+    return failure(new RangeError("a restart names its original's run id"));
+  }
   try {
     const copy = decodeRunCopy(new Uint8Array(await request.arrayBuffer()));
     return answer({ value: await restart(run, copy, { ...rest, runId: alt }) });
