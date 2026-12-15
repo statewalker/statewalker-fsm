@@ -149,6 +149,36 @@ describe("a scripted stand-in through an isolating loader", () => {
     await loader.close();
   });
 
+  it("passes on the warning of a stand-in that then throws, from the worker (#312)", async () => {
+    const files = oneLeafProcess("P");
+    files["P/scripted/work.ts"] =
+      "export function Work(call: any) {\n  return { outputs: { t: call.inputs.topik.trim() } };\n}\n";
+    const built = await buildLibrary(files, { bundler: nodeBundler() });
+    const bundle = built.bundles[0];
+    const loader = isolatedLoader(workerThreadRuntime, { source: async () => bundle });
+    const adapter = scriptedAdapter({ loader });
+    const base = callOf([]);
+    const call = {
+      ...base,
+      source: { ...base.source, hash: bundle.manifest.hash },
+      inputs: { topic: "c" },
+    };
+    const events: AgentEvent[] = [];
+    await expect(
+      (async () => {
+        for await (const e of adapter.run(call, { signal: new AbortController().signal }))
+          events.push(e);
+      })(),
+    ).rejects.toThrow(/trim/);
+    expect(events).toEqual([
+      {
+        type: "text",
+        text: 'warning: the stand-in of Work read the input "topik", which Work does not declare (declared: topic)',
+      },
+    ]);
+    await loader.close();
+  });
+
   it("passes on the events of a stand-in that streams them", async () => {
     const { loader, standIn } = await loadStandIn(STREAMING);
     const events = await eventsOf(standIn(callOf([]), { signal: new AbortController().signal }));

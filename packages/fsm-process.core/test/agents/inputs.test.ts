@@ -104,6 +104,27 @@ describe("a call's declared inputs", () => {
     ]);
   });
 
+  it("keep the warning when the stand-in then throws on the undefined value", async () => {
+    const events: AgentEvent[] = [];
+    const adapter = scriptedAdapter({
+      standIns: {
+        Draft: (call) => ({ outputs: { title: (call.inputs.topik as string).trim() } }),
+      },
+    });
+    const stream = adapter.run(callWith({ topic: "c" }), { signal: new AbortController().signal });
+    await expect(
+      (async () => {
+        for await (const event of stream) events.push(event);
+      })(),
+    ).rejects.toThrow(TypeError);
+    expect(events).toEqual([
+      {
+        type: "text",
+        text: 'warning: the stand-in of Draft read the input "topik", which Draft does not declare (declared: topic)',
+      },
+    ]);
+  });
+
   it("do not warn for declared names, JSON or inspection", async () => {
     const adapter = scriptedAdapter({
       standIns: {

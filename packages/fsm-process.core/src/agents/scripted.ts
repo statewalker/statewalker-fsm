@@ -60,21 +60,27 @@ export function scriptedAdapter(options: ScriptedOptions = {}): AgentAdapter {
       const guard = guardInputs(call.inputs ?? {}, call.source.state);
       const warnings = (): AgentEvent[] =>
         guard.takeWarnings().map((text) => ({ type: "text", text }));
-      const out = standIn({ ...call, inputs: guard.inputs }, { signal });
-      if (isIterable(out)) {
-        for await (const event of out as AsyncIterable<AgentEvent>) {
-          signal.throwIfAborted();
-          const pending = warnings();
-          if (replay.replaying && event.type !== "result") continue;
-          yield* pending;
-          yield event;
+      try {
+        const out = standIn({ ...call, inputs: guard.inputs }, { signal });
+        if (isIterable(out)) {
+          for await (const event of out as AsyncIterable<AgentEvent>) {
+            signal.throwIfAborted();
+            const pending = warnings();
+            if (replay.replaying && event.type !== "result") continue;
+            yield* pending;
+            yield event;
+          }
+          return;
         }
-        return;
+        const result = await out;
+        signal.throwIfAborted();
+        yield* warnings();
+        yield { type: "result", ...result };
+      } catch (error) {
+        // A stand-in that fails on the undefined it read still says which name it was.
+        yield* warnings();
+        throw error;
       }
-      const result = await out;
-      signal.throwIfAborted();
-      yield* warnings();
-      yield { type: "result", ...result };
     },
   };
 }

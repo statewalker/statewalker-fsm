@@ -477,13 +477,21 @@ export default class extends WorkerEntrypoint {
         remove: (p) => call("files.remove", p),
       },
     };
-    const out = fn(given, { signal: aborting.signal });
-    const iterable =
-      out && (typeof out[Symbol.asyncIterator] === "function" || typeof out[Symbol.iterator] === "function");
-    if (iterable) {
-      for await (const event of out) await emit(event);
-    } else {
-      await emit({ type: "result", ...(await out) });
+    try {
+      const out = fn(given, { signal: aborting.signal });
+      const iterable =
+        out && (typeof out[Symbol.asyncIterator] === "function" || typeof out[Symbol.iterator] === "function");
+      if (iterable) {
+        for await (const event of out) await emit(event);
+      } else {
+        await emit({ type: "result", ...(await out) });
+      }
+    } catch (error) {
+      // A stand-in that fails on the undefined it read still says which name it was.
+      for (const text of guard.takeWarnings()) {
+        await call("event", { type: "text", text }).catch(() => {});
+      }
+      throw error;
     }
   }
 
