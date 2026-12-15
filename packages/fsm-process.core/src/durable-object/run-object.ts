@@ -26,11 +26,13 @@ import {
   type EngineLimits,
   isRunId,
   type JobExecutor,
+  type Pacer,
   RUN_INDEX,
   RUNS_ROOT,
   type RunHandle,
   type RunLease,
   runFolder,
+  type Slice,
 } from "../core/index.ts";
 import { resumeWithRunControl } from "../debug/index.ts";
 import { createHistory, type History, type RunRecord, readRunRecord } from "../history/index.ts";
@@ -41,6 +43,7 @@ import { type FetcherLike, type RunDirectoryClient, runDirectoryClient } from ".
 import { decodeDelivery, type JobDelivery } from "./job-runner.ts";
 import { durableObjectRunLock } from "./lock.ts";
 import { mountedRunStore } from "./mounted.ts";
+import { eventPacer } from "./slice.ts";
 import { type SqlRunStore, sqlRunStore } from "./sql-store.ts";
 import type { DurableObjectStateLike, HibernatableWebSocketLike } from "./types.ts";
 import { type Channel, type HibernatingConnections, hibernatingConnections } from "./websockets.ts";
@@ -83,6 +86,11 @@ export type RunObjectOptions = {
    * in ms (default 50): the object stays in its event while the run's writes settle.
    */
   quietFor?: number;
+  /**
+   * How much of a run one event carries (`EVENT_SLICE` by default, slice.ts): once it is spent the
+   * run goes on in the object's next event, from its alarm (statewalker-fsm#226).
+   */
+  slice?: Slice;
 };
 
 const json = (value: unknown, status = 200) =>
@@ -107,6 +115,8 @@ export class RunObject {
   readonly store: SqlRunStore;
   readonly directory: RunDirectoryClient;
   readonly clock: AlarmClock;
+  /** The engine's slices: one per event of the object (slice.ts). */
+  readonly pacer: Pacer;
   readonly history: History;
   readonly views: StateViews;
   readonly engine: Engine;
@@ -127,6 +137,7 @@ export class RunObject {
     this.directory = runDirectoryClient(options.directory);
     const runStore = mountedRunStore(this.store, { [RUN_INDEX]: this.directory.indexFiles });
     this.clock = alarmClock(ctx.storage);
+    this.pacer = eventPacer(this.clock, options.slice);
     this.history = createHistory(runStore, {
       vcs: webrunVcs({ reflog: false }),
       ...(options.logTimeout !== undefined ? { logTimeout: options.logTimeout } : {}),
@@ -142,6 +153,7 @@ export class RunObject {
       }),
       policy: options.policy,
       extensions: [this.history.extension, this.views.extension],
+      pacer: this.pacer,
       ...(options.limits ? { limits: options.limits } : {}),
       ...(options.jobs ? { jobs: options.jobs } : {}),
     });
@@ -229,6 +241,7 @@ export class RunObject {
 
   async fetch(request: Request): Promise<Response> {
     await this.ready;
+    this.pacer.begin();
     const parts = new URL(request.url).pathname.split("/").filter(Boolean).map(decodeURIComponent);
     const [run, action] = parts.slice(-2);
     if (!run || !action) return text("not found", 404);
@@ -344,6 +357,7 @@ export class RunObject {
   /** The object's `alarm()`: a timer came due. */
   async alarm(): Promise<void> {
     await this.ready;
+    this.pacer.begin();
     this.lastEvent = Date.now();
     this.clock.fire();
     await this.quiet();
@@ -352,6 +366,7 @@ export class RunObject {
   /** The object's `webSocketMessage()`. */
   async webSocketMessage(ws: HibernatableWebSocketLike, message: string | ArrayBuffer) {
     await this.ready;
+    this.pacer.begin();
     this.lastEvent = Date.now();
     this.connections.message(ws, message);
     await this.quiet();

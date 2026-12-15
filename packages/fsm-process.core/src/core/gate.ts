@@ -60,6 +60,11 @@ export class Gate {
     private readonly options: {
       onDropped?(instance: string, proposal: PendingProposal): void;
       onError?(error: unknown): void;
+      /**
+       * Asked before each commit: a promise makes the commit wait for it (the engine's pacer,
+       * statewalker-fsm#226: its slice is spent until the host begins the next one).
+       */
+      pace?(): Promise<void> | undefined;
     } = {},
   ) {}
 
@@ -198,6 +203,8 @@ export class Gate {
     const { target, proposal } = item;
     this.inFlight++;
     const next = this.chain.then(async () => {
+      const paced = this.options.pace?.();
+      if (paced) await paced;
       if (!now && target.isLive(proposal)) {
         if (this.holding || this.interceptor?.(target.id, proposal)) {
           this.hold1(item);
