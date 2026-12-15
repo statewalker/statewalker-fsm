@@ -1,0 +1,75 @@
+// The alarm clock of a Durable Object (statewalker-fsm#226): the object's one storage alarm is
+// shared by the engine's timers and the object's own wake-ups (its next slice of a long run).
+import { describe, expect, it } from "vitest";
+import { alarmClock } from "../../src/durable-object/clock.ts";
+
+function fakeStorage() {
+  const calls: Array<number | "delete"> = [];
+  let alarm: number | null = null;
+  return {
+    calls,
+    alarm: () => alarm,
+    storage: {
+      async setAlarm(at: number | Date) {
+        alarm = Number(at);
+        calls.push(alarm);
+      },
+      async deleteAlarm() {
+        alarm = null;
+        calls.push("delete");
+      },
+    },
+  };
+}
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("alarmClock", () => {
+  it("wakes the object soon, before the engine's next timer, and keeps that timer", async () => {
+    const s = fakeStorage();
+    let now = 1_000;
+    const clock = alarmClock(s.storage, { now: () => now });
+    clock.setAlarm(5_000);
+    clock.wakeSoon();
+    await flush();
+    expect(s.alarm()).toBe(1_000);
+    // The wake-up's alarm comes: the engine's timer is armed again.
+    now = 1_010;
+    clock.fire();
+    await flush();
+    expect(s.alarm()).toBe(5_000);
+  });
+
+  it("lets the engine move its timer while a wake-up is pending, and clears it after", async () => {
+    const s = fakeStorage();
+    const clock = alarmClock(s.storage, { now: () => 1_000 });
+    clock.wakeSoon();
+    clock.setAlarm(3_000);
+    await flush();
+    expect(s.alarm()).toBe(1_000);
+    clock.setAlarm(undefined);
+    await flush();
+    expect(s.alarm()).toBe(1_000);
+    clock.fire();
+    await flush();
+    expect(s.alarm()).toBe(null);
+  });
+
+  it("runs the engine's alarm handlers when the alarm comes", () => {
+    const s = fakeStorage();
+    const clock = alarmClock(s.storage, { now: () => 0 });
+    let fired = 0;
+    clock.onAlarm(() => fired++);
+    clock.wakeSoon();
+    clock.fire();
+    expect(fired).toBe(1);
+  });
+
+  it("sets the engine's timers as before when nothing else wakes the object", async () => {
+    const s = fakeStorage();
+    const clock = alarmClock(s.storage, { now: () => 0 });
+    clock.setAlarm(7_000);
+    clock.setAlarm(undefined);
+    await flush();
+    expect(s.calls).toEqual([7_000, "delete"]);
+  });
+});

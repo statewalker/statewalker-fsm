@@ -80,6 +80,8 @@ export async function startWorkerd(
     pause?: string;
     /** The bundles each engine object publishes at start (`LIBRARY`). */
     library?: unknown[];
+    /** How much of a run one event of the run and engine objects carries (`SLICE`). */
+    slice?: { commits: number; ms: number };
   } = {},
 ): Promise<Workerd> {
   // Bundled once for the run by global-setup.ts; bundled here when a run has no global setup.
@@ -98,6 +100,7 @@ export async function startWorkerd(
     bindings: {
       ...(options.inject ? { INJECT_FILE: options.inject } : {}),
       ...(options.pause ? { PAUSE_RUN: options.pause } : {}),
+      ...(options.slice ? { SLICE: options.slice as unknown as string } : {}),
       // Bundles are plain JSON; Miniflare types a JSON binding narrower than `unknown[]`.
       ...(options.library ? { LIBRARY: options.library as unknown as string } : {}),
     },

@@ -66,18 +66,25 @@ const named = (label: string) =>
   new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\*?$`);
 
 /** Fills a request's form as a person would, and submits or declines it. */
-async function fill(card: Locator, write: AnswerWrite, label: Map<string, string>) {
+export async function fillRequest(card: Locator, write: AnswerWrite, label: Map<string, string>) {
   if (write.action === "decline") {
     await card.getByLabel(/Reason/).fill(write.reason);
     await card.getByRole("button", { name: "Decline" }).click();
     return;
   }
   for (const [name, value] of Object.entries(write.value)) {
-    const radio = card.locator(`input[type=radio][value="${String(value)}"]`);
-    if (typeof value === "string" && (await radio.count()) > 0) await radio.check();
-    else if (typeof value === "boolean") {
-      await card.getByRole("checkbox", { name: label.get(name) ?? name }).setChecked(value);
-    } else await card.getByLabel(named(label.get(name) ?? name)).fill(String(value));
+    const title = label.get(name) ?? name;
+    if (typeof value === "boolean") {
+      await card.getByRole("checkbox", { name: title }).setChecked(value);
+      continue;
+    }
+    // Wait for the field before deciding how to answer it: a card's controls render after the
+    // card, and a choice's fieldset can be there before its radio buttons are (#308).
+    const field = card.getByLabel(named(title));
+    await expect(field).toBeVisible();
+    if ((await field.getAttribute("role")) === "radiogroup") {
+      await field.locator(`input[type=radio][value="${String(value)}"]`).check();
+    } else await field.fill(String(value));
   }
   await card.getByRole("button", { name: "Submit" }).click();
 }
@@ -114,7 +121,7 @@ export async function answerAll(
       continue;
     }
     const card = requests.locator(`section.sw-surface[data-surface="${next.request.surface}"]`);
-    await fill(card, next.write, label);
+    await fillRequest(card, next.write, label);
     await expect(card).toHaveCount(0);
   }
 }

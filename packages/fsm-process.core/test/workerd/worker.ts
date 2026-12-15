@@ -58,6 +58,8 @@ type Env = {
   ENGINE: DurableObjectNamespaceLike;
   /** The bundles each engine object publishes at start. */
   LIBRARY?: ProcessBundle[];
+  /** How much of a run one event of the run and engine objects carries (their `slice`). */
+  SLICE?: { commits: number; ms: number };
 };
 type DurableObjectNamespaceLike = {
   idFromName(name: string): unknown;
@@ -372,6 +374,7 @@ export class FsmRun {
   }
   private create(ctx: DurableObjectStateLike, env: Env) {
     return new RunObject(ctx, {
+      ...(env.SLICE ? { slice: env.SLICE } : {}),
       policy: singleUserPolicy(me),
       loader: env.LOADER,
       directory: env.DIRECTORY.get(env.DIRECTORY.idFromName("directory")),
@@ -426,6 +429,7 @@ export class FsmEngine {
   readonly engine: EngineObject;
   constructor(ctx: DurableObjectStateLike, env: Env) {
     this.engine = new EngineObject(ctx, {
+      ...(env.SLICE ? { slice: env.SLICE } : {}),
       actor: me,
       policy: singleUserPolicy(me),
       loader: env.LOADER,
