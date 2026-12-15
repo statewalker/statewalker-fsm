@@ -3,8 +3,11 @@
 
 import { EXPLORER_SURFACES } from "@statewalker/fsm-process.core";
 import type { ClientStub } from "@statewalker/fsm-process.core/views";
+import { cn } from "@statewalker/ui.view.shadcn";
+import { useEffect, useState } from "react";
 import { type ExplorerHost, ExplorerHostContext } from "./host.ts";
 import { explorerComponents } from "./panels.tsx";
+import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group.tsx";
 import {
   type ComponentRegistry,
   createRegistry,
@@ -26,22 +29,74 @@ export type ExplorerProps = {
   registry?: ComponentRegistry;
 };
 
+/** The run surface's run id (none while no run is open). */
+const shownRun = (client: ClientStub): string | undefined => {
+  const model = client.model(EXPLORER_SURFACES.run) as { run?: { run?: unknown } } | undefined;
+  const run = model?.run?.run;
+  return typeof run === "string" ? run : undefined;
+};
+
+/**
+ * Shows the Run pane when the run surface opens another run (an Open, or a Start the engine accepted):
+ * on a narrow screen the explorer then shows it. A refused Start opens none, so its error stays in
+ * view on the Library surface.
+ */
+function useFollowRun(client: ClientStub, setPane: (pane: Pane) => void) {
+  useEffect(() => {
+    let last = shownRun(client);
+    return client.onChange((id) => {
+      if (id !== EXPLORER_SURFACES.run) return;
+      const run = shownRun(client);
+      if (run && run !== last) setPane("run");
+      last = run;
+    });
+  }, [client, setPane]);
+}
+
+/** The explorer's three surfaces, shown side by side, or one at a time below 768 px. */
+type Pane = "library" | "runs" | "run";
+const PANES: { pane: Pane; title: string }[] = [
+  { pane: "library", title: "Library" },
+  { pane: "runs", title: "Runs" },
+  { pane: "run", title: "Run" },
+];
+
 export function Explorer({ client, host, registry }: ExplorerProps) {
   const mirror = useSurfaceMirror(client, { registry: registry ?? explorerRegistry() });
+  const [pane, setPane] = useState<Pane>("library");
+  useFollowRun(client, setPane);
   if (!mirror) return null;
+  const shown = (p: Pane) => cn("min-w-0", pane !== p && "max-md:hidden");
   return (
     <ExplorerHostContext.Provider value={host}>
-      <div className="fsm-explorer">
-        <aside className="fsm-explorer-library" aria-label="Library">
-          <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.library} />
-          <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.start} />
-        </aside>
-        <section className="fsm-explorer-runs" aria-label="Runs">
-          <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.runs} />
-        </section>
-        <main className="fsm-explorer-run" aria-label="Run">
-          <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.run} />
-        </main>
+      <div className="flex min-h-0 flex-1 flex-col">
+        <nav aria-label="Explorer surfaces" className="border-b p-1.5 md:hidden">
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            className="w-full"
+            value={pane}
+            onValueChange={(v) => v && setPane(v as Pane)}
+          >
+            {PANES.map(({ pane: p, title }) => (
+              <ToggleGroupItem key={p} value={p} className="flex-1" onClick={() => setPane(p)}>
+                {title}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </nav>
+        <div className="grid flex-1 grid-cols-1 gap-4 p-4 md:grid-cols-[minmax(14rem,1fr)_minmax(20rem,2fr)] xl:grid-cols-[minmax(14rem,1fr)_minmax(24rem,2fr)_minmax(24rem,2fr)]">
+          <aside className={cn(shown("library"), "flex flex-col gap-4")} aria-label="Library">
+            <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.library} />
+            <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.start} />
+          </aside>
+          <section className={cn(shown("runs"), "overflow-x-auto")} aria-label="Runs">
+            <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.runs} />
+          </section>
+          <main className={cn(shown("run"), "md:col-span-2 xl:col-span-1")} aria-label="Run">
+            <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.run} />
+          </main>
+        </div>
       </div>
     </ExplorerHostContext.Provider>
   );
