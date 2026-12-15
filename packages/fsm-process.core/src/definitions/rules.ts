@@ -14,6 +14,8 @@ export const buildRules = {
   A1: "An agent state with file outputs lists Claude Code's Write (Bash, Edit or MultiEdit alone are not enough): a warning, since other adapters write without it",
   A2: "An agent state does not declare as an output a variable its trigger assigns (the agent could write it, and a guard on it never pass): a warning",
   H1: "A state's asks are well formed: a kind this engine runs, a message, an answer schema in the subset Claude structured outputs and MCP elicitation accept, a default that fits it, a valid addressee",
+  C1: "A chart's `continue` lists end events of its root, and only the root has one (continuation)",
+  R1: 'Run commits a chart asks for: a state\'s `commit` is "on-exit", a declared file\'s `commit` is "on-write"',
   T1: "A state's timers are well formed: after maps durations to declared events, at maps paths in the instance's variables to declared events, only a leaf has a timeout, a duration",
   H2: "Hand-written surfaces (surfaces/<State>.json) name a state, map its asks to A2UI components with a root",
   M1: "Migration steps (migrations/<from>-<to>.json, optionally with a .ts exporting a pure migrate) go forward, make one chain up to the process's version, and rename states to states of the chart",

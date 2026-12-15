@@ -28,7 +28,16 @@ export {
   taskId,
 } from "./job-runner.ts";
 export { durableObjectRunLock } from "./lock.ts";
-export { RUN_CALLS, runObjectApi, serveRunCall } from "./run-calls.ts";
+export {
+  RUN_BUNDLE,
+  RUN_CALLS,
+  RUN_RESTART,
+  restartAcrossObjects,
+  runObjectApi,
+  serveRunBundle,
+  serveRunCall,
+  serveRunRestart,
+} from "./run-calls.ts";
 export { RunObject, type RunObjectOptions, type WebSocketPairLike } from "./run-object.ts";
 export { EVENT_SLICE, eventPacer } from "./slice.ts";
 export {

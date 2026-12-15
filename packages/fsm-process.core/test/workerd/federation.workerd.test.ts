@@ -8,6 +8,7 @@ import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
 import { buildLibrary, connectEngineApi, type ProcessBundle } from "../../src/index.ts";
 import { type Connection, connectChannels, nodeBundler } from "../../src/node/index.ts";
 import { ClientStub } from "../../src/view-objects/index.ts";
+import { answerForm } from "./answer-form.ts";
 import { startWorkerd, type Workerd, webSocketTo } from "./harness.ts";
 
 const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
@@ -180,6 +181,92 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     expect((await workerd.call<{ status: string }>(`/runs/${run}/status`)).status).toBe(
       "completed",
     );
+    await connection.close();
+  });
+
+  it("restarts a run from a step into an object of its own; the original is unchanged", async () => {
+    const connection = await connect();
+    const api = connectEngineApi(await connection.open("api"));
+    const original = runId("r1");
+    await api.start({ process: "Expense", runId: original });
+    // The original's object, over its own connection: its views are its own.
+    const own = connectChannels(await webSocketTo(workerd, `/runs/${original}/connect`));
+    await answerForm(own, original, "details", { title: "Taxi", amount: 12 });
+    expect(
+      await until(async () => (await api.instances(original))[0].machine.path.includes("Review")),
+    ).toBe(true);
+    const entries = (await api.history(original)).entries;
+    const before = entries.length;
+    // The step into Review: the alternative waits there for the review, as the original does.
+    const into = entries.filter((e) => e.type === "step").at(-1)?.stamp as string;
+    const alt = runId("r1-alt");
+    const restarted = await api.restartFrom(original, { at: into, runId: alt });
+    expect(restarted).toMatchObject({ run: alt, alternativeOf: { run: original }, live: true });
+    // Its own object holds it; the original's object, its own run, unchanged.
+    expect((await workerd.call<{ status: string }>(`/runs/${alt}/status`)).status).toBe("running");
+    expect((await api.history(original)).entries.length).toBe(before);
+    // The alternative goes on alone, across an eviction of its object (which keeps the copy of
+    // its original beside it).
+    await workerd.evict("RUN", alt);
+    const altViews = connectChannels(await webSocketTo(workerd, `/runs/${alt}/connect`));
+    await answerForm(altViews, alt, "ok", { decision: "approve" });
+    expect(await until(async () => (await api.run(alt)).status === "completed")).toBe(true);
+    expect((await api.run(original)).status).toBe("running");
+    // Restarted paused: it waits for a debugger.
+    const paused = runId("r1-paused");
+    await api.restartFrom(original, { at: into, runId: paused, paused: true });
+    expect((await api.control(paused)).status).toBe("paused");
+    // A taken id is refused.
+    await expect(api.restartFrom(original, { at: into, runId: alt })).rejects.toMatchObject({
+      name: "RunIdError",
+    });
+    await Promise.all([api.cancel(original), api.cancel(paused)]);
+    await Promise.all([own.close(), altViews.close(), connection.close()]);
+  });
+
+  it("a restart that is refused leaves its target object as it was", async () => {
+    const connection = await connect();
+    const api = connectEngineApi(await connection.open("api"));
+    const original = runId("x1");
+    const other = runId("x2");
+    await api.start({ process: "Nap", runId: original });
+    await api.start({ process: "Expense", runId: other });
+    expect(await until(async () => (await api.run(original)).status === "completed")).toBe(true);
+    const at = (await api.history(original)).entries.filter((e) => e.type === "step")[0].stamp;
+    const post = (path: string, headers: Record<string, string>, body?: Uint8Array) =>
+      workerd.mf.dispatchFetch(`http://workerd/runs/${path}`, { method: "POST", headers, body });
+    const copy = new Uint8Array(await (await post(`${original}/bundle`, {})).arrayBuffer());
+    const restartInto = async (alt: string, actor: string, header: unknown) => {
+      const response = await post(
+        `${alt}/restart`,
+        { "x-actor": actor, "x-restart": JSON.stringify(header) },
+        // A body of its own each time: a sent one is not sent again whole.
+        copy.slice(),
+      );
+      await response.text();
+      return response.status;
+    };
+    // Into an object that holds a run: refused before anything is written, the run keeps loading.
+    expect(await restartInto(other, "me", { run: original, at })).toBe(409);
+    // Paused by an actor who may restore but not control; an `at` that is no stamp; an original's
+    // id that leaves its folder: refused, and the object holds no run after it loads again.
+    const fresh = runId("x3");
+    expect(await restartInto(fresh, "restorer", { run: original, at, paused: true })).toBe(403);
+    expect(await restartInto(fresh, "me", { run: original, at: "soon" })).toBe(400);
+    expect(await restartInto(fresh, "me", { run: "../x", at })).toBe(400);
+    // A stamp before the original's first step: refused once the copy is written, which goes.
+    expect(
+      await restartInto(fresh, "me", { run: original, at: "20000101T000000000Z-000000" }),
+    ).toBe(400);
+    for (const run of [other, fresh]) await workerd.evict("RUN", run);
+    expect((await api.run(other)).status).toBe("running");
+    const status = await workerd.mf.dispatchFetch(`http://workerd/runs/${fresh}/status`);
+    expect(status.status).toBe(404);
+    await status.text();
+    // The same restart allowed then makes the alternative there.
+    expect(await restartInto(fresh, "restorer", { run: original, at })).toBe(200);
+    expect((await api.run(fresh)).alternativeOf?.run).toBe(original);
+    await api.cancel(other);
     await connection.close();
   });
 

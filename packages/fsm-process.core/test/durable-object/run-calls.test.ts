@@ -102,3 +102,34 @@ describe("run object calls", () => {
     await expect(failing()).rejects.toMatchObject({ name: "UnknownRunError" });
   });
 });
+
+describe("run copies (Restart from here across objects)", () => {
+  const bytes = (s: string) => new TextEncoder().encode(s);
+  it("carry the bundle and the working files through one body", async () => {
+    const { decodeRunCopy, encodeRunCopy } = await import("../../src/durable-object/run-calls.ts");
+    const copy = {
+      bundle: bytes("# v2 git bundle\n…"),
+      working: [
+        { path: "log/root/000.jsonl", content: bytes('{"a":1}\n') },
+        { path: "run.json", content: bytes("{}") },
+      ],
+    };
+    expect(decodeRunCopy(encodeRunCopy(copy))).toEqual(copy);
+  });
+
+  it("refuses a file that leaves the run folder, and a body shorter than its manifest", async () => {
+    const { decodeRunCopy, encodeRunCopy } = await import("../../src/durable-object/run-calls.ts");
+    const leaving = encodeRunCopy({
+      bundle: bytes("b"),
+      working: [{ path: "../other/run.json", content: bytes("{}") }],
+    });
+    expect(() => decodeRunCopy(leaving)).toThrow(/leaves its folder/);
+    const intoGit = encodeRunCopy({
+      bundle: bytes("b"),
+      working: [{ path: ".git/refs/heads/main", content: bytes("x") }],
+    });
+    expect(() => decodeRunCopy(intoGit)).toThrow(/leaves its folder/);
+    const whole = encodeRunCopy({ bundle: bytes("bundle"), working: [] });
+    expect(() => decodeRunCopy(whole.subarray(0, whole.length - 2))).toThrow(/shorter/);
+  });
+});

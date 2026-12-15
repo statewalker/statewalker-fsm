@@ -34,8 +34,15 @@ import {
   RunIdError,
   type RunLease,
   type Slice,
+  utf8Text,
 } from "../core/index.ts";
-import { createEngineApi, type EngineApi, resumeWithRunControl } from "../debug/index.ts";
+import {
+  bundleRun,
+  createEngineApi,
+  type EngineApi,
+  restartFromBundle,
+  resumeWithRunControl,
+} from "../debug/index.ts";
 import { EXPLORER_EVENTS } from "../explorer/index.ts";
 import { createHistory, type History, type RunRecord, readRunRecord } from "../history/index.ts";
 import { createStateViews, type StateViews } from "../hitl/index.ts";
@@ -49,7 +56,15 @@ import {
 } from "./directory.ts";
 import { decodeDelivery, type JobDelivery } from "./job-runner.ts";
 import { durableObjectRunLock } from "./lock.ts";
-import { RUN_CALLS, serveRunCall } from "./run-calls.ts";
+import {
+  failure,
+  RUN_BUNDLE,
+  RUN_CALLS,
+  RUN_RESTART,
+  serveRunBundle,
+  serveRunCall,
+  serveRunRestart,
+} from "./run-calls.ts";
 import { eventPacer } from "./slice.ts";
 import { type SqlRunStore, sqlRunStore } from "./sql-store.ts";
 import type { DurableObjectStateLike, HibernatableWebSocketLike } from "./types.ts";
@@ -106,6 +121,13 @@ export type RunObjectOptions = {
   notifyMs?: number;
 };
 
+/**
+ * Where the object keeps its own run's id (plain text, outside the run store's layout): written
+ * when it claims a run (a start, or an alternative restarted into it), so that a copy of an
+ * original kept beside its alternative is never taken for the object's run.
+ */
+const OWN_RUN = "/object/run";
+
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
 const text = (body: string, status: number) => new Response(body, { status });
@@ -134,6 +156,8 @@ export class RunObject {
   /** The engine's slices: one per event of the object (slice.ts). */
   readonly pacer: Pacer;
   readonly history: History;
+  /** The run repository's vcs (Restart from here bundles and unbundles with it). */
+  readonly vcs = webrunVcs({ reflog: false });
   readonly views: StateViews;
   readonly engine: Engine;
   readonly connections: HibernatingConnections;
@@ -155,6 +179,8 @@ export class RunObject {
   private notifying: Promise<void> = Promise.resolve();
   /** The run the requests name (`…/<run>/…`): the object's name, the one run it may hold. */
   private addressed?: string;
+  /** A restart into this object is under way. */
+  private restarting = false;
   /** A start is under way. */
   private starting = false;
   private readonly ready: Promise<void>;
@@ -168,7 +194,7 @@ export class RunObject {
     this.clock = alarmClock(ctx.storage);
     this.pacer = eventPacer(this.clock, options.slice);
     this.history = createHistory(runStore, {
-      vcs: webrunVcs({ reflog: false }),
+      vcs: this.vcs,
       ...(options.logTimeout !== undefined ? { logTimeout: options.logTimeout } : {}),
     });
     this.views = createStateViews({ surfaces: requestSurfaces });
@@ -206,17 +232,9 @@ export class RunObject {
       history: this.history,
       library: directoryLibrary(this.directory),
       start: (actor, request) => this.startRun(actor, request),
-      // Only the object's own run: an open, or a restart, of any other would put a second run
-      // in this object (which then would not load again).
-      resume: (_actor, run, { paused, prepare }) => {
-        if (run !== this.runId) {
-          return Promise.reject(new RunIdError(run, `is not this object's run (${this.runId})`));
-        }
-        return this.advance(async () => {
-          await prepare();
-          return this.history.resume(run, { paused: paused === true });
-        });
-      },
+      // Only the object's own run (or its first, an alternative restarted into it): an open or a
+      // restart of any other would put a second run in this object.
+      resume: (_actor, run, { paused, prepare }) => this.resumeRun(run, paused === true, prepare),
     });
     this.connections = hibernatingConnections((channel, route, actor) =>
       this.serveChannel(channel, route, actor as Actor),
@@ -235,10 +253,56 @@ export class RunObject {
       if (entry.kind === "directory") runs.push(entry.name);
     }
     if (!runs.length) return;
-    if (runs.length > 1) throw new Error(`a run object holds one run, found ${runs.join(", ")}`);
-    this.runId = runs[0];
+    const marked = await this.ownRun();
+    if (marked !== undefined) {
+      // The run the object claimed; none when that claim never made its run (a refused restart
+      // whose copy was not removed is not the object's run).
+      if (!runs.includes(marked)) return;
+      this.runId = marked;
+      const claimed = await this.record();
+      if (claimed?.status === "running") await this.resume(marked);
+      return;
+    }
+    // An object from before the claim was kept: beside an alternative restarted into it, a copy
+    // of its original (the base of the alternative's history); its run is the one no other run
+    // here is the original of.
+    const originals = new Set<string>();
+    for (const run of runs) {
+      const of = (await readRunRecord(this.store.files, run))?.alternativeOf?.run;
+      if (of) originals.add(of);
+    }
+    const own = runs.filter((run) => !originals.has(run));
+    if (own.length !== 1) throw new Error(`a run object holds one run, found ${runs.join(", ")}`);
+    this.runId = own[0];
     const record = await this.record();
-    if (record?.status === "running") await this.resume(runs[0]);
+    if (record?.status === "running") await this.resume(this.runId);
+  }
+
+  /** `POST …/<alt>/restart`: the alternative `alt` restarted into this object from a copy. */
+  private restartInto(request: Request, actor: Actor, alt: string): Promise<Response> {
+    return serveRunRestart(
+      request,
+      (original, copy, restart) =>
+        restartFromBundle(
+          { engine: this.engine, vcs: this.vcs, api: this.api },
+          actor,
+          original,
+          copy,
+          restart,
+        ),
+      alt,
+    );
+  }
+
+  /** The run the object claimed (OWN_RUN), if it kept one. */
+  private async ownRun(): Promise<string | undefined> {
+    if (!(await this.store.files.exists(OWN_RUN))) return undefined;
+    return (await utf8Text(this.store.files.read(OWN_RUN))).trim();
+  }
+
+  /** Keeps `run` as the object's claimed run: the only run load() takes for its own. */
+  private async claimOwn(run: string): Promise<void> {
+    await this.store.files.write(OWN_RUN, [new TextEncoder().encode(run)]);
   }
 
   /**
@@ -312,6 +376,28 @@ export class RunObject {
   }
 
   /**
+   * Opens a run through the engine API (`open`, or Restart from here making the alternative): the
+   * object's own run, or its first (an alternative restarted into a new object).
+   */
+  private async resumeRun(run: string, paused: boolean, prepare: () => Promise<void>) {
+    if (this.runId && this.runId !== run) {
+      throw new RunIdError(run, `is not run ${this.runId}, this object's run`);
+    }
+    if (!this.runId && this.starting) throw new RunIdError(run, "waits for a start under way");
+    const claimed = !this.runId;
+    this.runId = run;
+    try {
+      return await this.advance(async () => {
+        await prepare();
+        return this.history.resume(run, { paused });
+      });
+    } catch (error) {
+      if (claimed) this.runId = undefined;
+      throw error;
+    }
+  }
+
+  /**
    * Starts the object's run (the engine API's start): refused once the object holds a run or is
    * starting one, and for a start that names no run.
    */
@@ -330,10 +416,13 @@ export class RunObject {
     if (this.addressed !== undefined && run !== this.addressed) {
       throw new RunIdError(run, `is not run ${this.addressed}, the run this object is for`);
     }
-    if (this.runId || this.starting) throw new RunIdError(run, "is taken by an existing run");
+    if (this.runId || this.starting || this.restarting) {
+      throw new RunIdError(run, "is taken by an existing run");
+    }
     this.starting = true;
     this.runId = run;
     try {
+      await this.claimOwn(run);
       return await this.advance(() =>
         this.engine.start({
           process: request.hash,
@@ -344,6 +433,7 @@ export class RunObject {
         }),
       );
     } catch (error) {
+      // The claim stays: it names a run that is not here, which load() takes for no run.
       this.runId = undefined;
       throw error;
     } finally {
@@ -386,6 +476,35 @@ export class RunObject {
         const recorded = await this.engine.deliverJob(run, delivery);
         await this.quiet();
         return json({ recorded });
+      }
+      case RUN_BUNDLE:
+        // The run's repository for Restart from here in another object (`run.restore`).
+        if (request.method !== "POST") return text("POST to bundle", 405);
+        return serveRunBundle(() => bundleRun({ engine: this.engine, vcs: this.vcs }, actor, run));
+      case RUN_RESTART: {
+        // Restart from here into this object: the original's bundle, then the alternative `run`.
+        if (request.method !== "POST") return text("POST to restart", 405);
+        // Only into an object holding no run (claimed before the first await: one at a time).
+        if (this.runId || this.starting || this.restarting) {
+          return failure(new RunIdError(run, "is taken by an existing run"));
+        }
+        this.restarting = true;
+        let response: Response;
+        try {
+          // The claim stays if the restart fails (it names a run that is not here: no run). What
+          // an earlier restart cut short left (a copy) goes first.
+          await this.claimOwn(run);
+          const left: string[] = [];
+          for await (const entry of this.store.files.list(RUNS_ROOT)) {
+            if (entry.kind === "directory") left.push(entry.path);
+          }
+          for (const path of left) await this.store.files.remove(path);
+          response = await this.restartInto(request, actor, run);
+        } finally {
+          this.restarting = false;
+        }
+        await this.quiet();
+        return response;
       }
       case RUN_CALLS: {
         const response = await serveRunCall(request, this.api, actor, run);

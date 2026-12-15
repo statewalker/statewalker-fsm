@@ -76,6 +76,12 @@ export type EngineEvents = {
     from: string[];
     to: string[];
     actor?: Actor;
+    /**
+     * The chart asks for a run commit at this step (statewalker-fsm#381): a file of the instance
+     * declared `commit: "on-write"` changed since its last step, or a state declared
+     * `commit: "on-exit"` was left. Not part of the step's history entry.
+     */
+    commit?: true;
   };
   /** An instance ended. */
   "instance.ended": {
@@ -83,6 +89,8 @@ export type EngineEvents = {
     instance: string;
     status: "completed" | "failed" | "cancelled" | "terminated";
     event: string;
+    /** The chart asks for a run commit at the end, as at a step. */
+    commit?: true;
     /** The root's, when its end continues the run: the id of the run it continues as. */
     continuedAs?: string;
   };
