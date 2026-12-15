@@ -72,6 +72,13 @@ describe("the retry of the apps' e2e tests (stepRetry)", () => {
       expect(page.getByRole("button")).toBeVisible({ timeout: 50 }),
     );
     const action = await errorOf((page) => page.getByRole("button").click({ timeout: 50 }));
+    // An element there in another state: Playwright aligns Expected and Received ("Timeout:  50ms").
+    const aligned = await errorOf(async (page) => {
+      await page.setContent('<p data-testid="status">starting</p>');
+      await expect(page.getByTestId("status")).toHaveText("running", { timeout: 50 });
+    });
+    check(aligned.message).toMatch(/Timeout: {2}\d+ms/);
+    check(retried(aligned)).toBe(true);
     check(retried(assertion)).toBe(true);
     check(retried(action)).toBe(true);
     check(stepRetry.count).toBe(1);
