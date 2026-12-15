@@ -37,7 +37,8 @@ const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
  * Paper: Draft (an agent state) writes draft.md and names a title; Review (an agent state) gives a
  * verdict: `ok` ends the run, anything else sends the paper back to Draft with its reason.
  */
-export function paperLibrary(): Record<string, string> {
+export function paperLibrary(options: { optionalDraft?: boolean } = {}): Record<string, string> {
+  const optional = options.optionalDraft ? { required: false } : {};
   return {
     "Paper/process.json": file({ name: "Paper", version: 1, description: "Draft and review." }),
     "Paper/process.fsm.json": file({
@@ -62,8 +63,8 @@ export function paperLibrary(): Record<string, string> {
           agent: { tools: ["ask", "read_data", "web_search"] },
           inputs: { variables: [{ name: "topic", required: true, description: "The topic." }] },
           outputs: {
-            files: [{ path: "draft.md", description: "The draft." }],
-            variables: [{ name: "title", description: "The title." }],
+            files: [{ path: "draft.md", description: "The draft.", ...optional }],
+            variables: [{ name: "title", description: "The title.", ...optional }],
           },
           events: { drafted: "The draft is there." },
         },
@@ -114,9 +115,10 @@ const happy: Record<string, StandIn> = {
 async function start(
   host: ScenarioHost,
   agents: AgentsOptions | undefined,
-  options: { binding?: EngineEvents["instance.started"]["agents"] } = {},
+  options: { binding?: EngineEvents["instance.started"]["agents"]; optionalDraft?: boolean } = {},
 ) {
-  const s = await setup(host, paperLibrary(), agents ? { agents: createAgents(agents) } : {});
+  const library = paperLibrary({ optionalDraft: options.optionalDraft });
+  const s = await setup(host, library, agents ? { agents: createAgents(agents) } : {});
   const run = await s.engine.start({
     process: s.hashes.get("Paper") as string,
     actor: user,
@@ -317,6 +319,64 @@ export const agentScenarios: Scenario[] = [
           `one call is recorded, with its error: ${json(entries)}`,
         );
       }
+    },
+  },
+  {
+    name: "agents: a call that produces none of its optional outputs is a failed step check",
+    replay: true,
+    async run(host) {
+      // statewalker-fsm#317: every output of Draft is optional; a call that writes nothing used to
+      // leave the state waiting forever for its trigger.
+      const expected =
+        "the agent produced none of its declared outputs (all optional): title, draft.md";
+      const { s, run } = await start(
+        host,
+        {
+          adapters: {
+            scripted: scriptedAdapter({
+              standIns: { ...happy, Draft: async () => ({ outputs: {}, summary: "gave up" }) },
+            }),
+          },
+        },
+        { optionalDraft: true },
+      );
+      const end = await run.finished;
+      check(end.event === "done", `the run ends by Failed: ${json(end)}`);
+      const failed = await failedSteps(s);
+      check(
+        json(failed.map((e) => e.facts)) === json([{ check: "agent", message: expected }]),
+        `the failed check says "${expected}": ${json(failed)}`,
+      );
+      const entries = await agentEntries(s);
+      check(
+        entries.length === 1 && entries[0].error === expected,
+        `one call is recorded, with its error: ${json(entries)}`,
+      );
+    },
+  },
+  {
+    name: "agents: a call that produces one of its optional outputs succeeds",
+    replay: true,
+    async run(host) {
+      const { run } = await start(
+        host,
+        {
+          adapters: {
+            scripted: scriptedAdapter({
+              standIns: {
+                ...happy,
+                async Draft(call) {
+                  await write(call, "/draft.md", "# Tides\n");
+                  return { outputs: {} };
+                },
+              },
+            }),
+          },
+        },
+        { optionalDraft: true },
+      );
+      const end = await run.finished;
+      check(end.event === "approved", `the run ends approved: ${json(end)}`);
     },
   },
   {
