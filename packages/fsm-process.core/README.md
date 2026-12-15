@@ -1451,6 +1451,18 @@ export class FsmRun {
   run object tells the directory its run changed (`POST …/changed`), gathered over `notifyMs`
   (100 ms) and always before its event ends, and the explorer re-reads at its own pace
   (`refreshMs`). The host forwards the directory's `webSocketMessage` and `webSocketClose`.
+- **Restart from here across objects** (`debug/restart-across.ts`): an alternative is a branch of
+  its original's run repository, and a run object holds one run, so the original's object copies
+  the run (`POST …/<run>/bundle`, `run.restore`: its repository as one git bundle and its run
+  folder's working files, the log since its last commit) and the alternative's object
+  (`POST …/<alt>/restart`) unbundles it under the original's id beside its own run, then makes the
+  alternative as one engine does. The copy is only the base of the alternative's history: the
+  object advances the alternative alone, also when it loads again (it keeps its own run's id at
+  `/object/run`). Everything that can refuse a restart is checked before the copy is written,
+  and a copy a refused restart wrote is removed. The run directory's API does this for
+  `restartFrom` (`restartAcrossObjects`). `…/bundle` and `…/restart` are calls between objects:
+  a host routes neither from outside (the apps' run-objects host routes only `…/connect`), since
+  the alternative's object takes the copy it is given as the original's history.
 - **Hibernating WebSockets** (`hibernatingConnections`): a socket carries channels through
   webrun-rpc's multiplexer, as the Node connectors do. `a2ui:<run>` (this object's run only) is an
   A2UI profile connection as the socket's actor, and `api` goes to the host's `api` handler (it is
