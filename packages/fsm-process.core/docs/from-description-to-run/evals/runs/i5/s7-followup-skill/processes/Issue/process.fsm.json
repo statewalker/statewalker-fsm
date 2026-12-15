@@ -1,0 +1,335 @@
+{
+  "key": "Issue",
+  "description": "Resolve one follow-up issue through the standard procedure.",
+  "outcome": "The issue is merged and closed with its gate record posted, or its pull request is left open with Waiting on human on the issue; the result is in shared issues/<slug>-<number>.json.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Work"
+    ],
+    [
+      "Work",
+      "handedBack",
+      "GatePr"
+    ],
+    [
+      "Work",
+      "failed",
+      "Waiting"
+    ],
+    [
+      "GatePr",
+      "gated",
+      "ReadGate"
+    ],
+    [
+      "GatePr",
+      "childFailed",
+      "Waiting"
+    ],
+    [
+      "ReadGate",
+      "pass",
+      "Merge"
+    ],
+    [
+      "ReadGate",
+      "hold",
+      "Waiting"
+    ],
+    [
+      "Merge",
+      "merged",
+      "Done"
+    ],
+    [
+      "Merge",
+      "failed",
+      "Waiting"
+    ],
+    [
+      "Waiting",
+      "waiting",
+      "Done"
+    ],
+    [
+      "Done",
+      "merged",
+      ""
+    ],
+    [
+      "Done",
+      "waitingOnHuman",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Work",
+      "description": "Claim the issue, write the failing test first, fix it, open the pull request and hand back once CI on its head is green.",
+      "outcome": "The issue is claimed; a pull request with the test first and the fix is open and green on its head; the risk the change carries is named; problems outside the issue's scope are filed as new issues.",
+      "events": {
+        "handedBack": "The pull request is green and handed back."
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "timeout": 3600000
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "issue",
+            "description": "The issue."
+          },
+          {
+            "name": "repo",
+            "description": "The repository."
+          },
+          {
+            "name": "checkout",
+            "description": "The checkout."
+          },
+          {
+            "name": "branch",
+            "description": "The lane's branch.",
+            "required": false
+          },
+          {
+            "name": "startFromMain",
+            "description": "Restart the branch from origin/main first.",
+            "required": false
+          },
+          {
+            "name": "workspace",
+            "description": "The procedure documents and LANE-BRIEF.md."
+          },
+          {
+            "name": "tracker",
+            "description": "The tracker."
+          },
+          {
+            "name": "remotes",
+            "description": "The remotes."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "pr",
+            "description": "The pull request (owner/repo#n)."
+          },
+          {
+            "name": "headSha",
+            "description": "Its head SHA with green CI."
+          },
+          {
+            "name": "risk",
+            "description": "The risk the change carries (identity and credentials, revocation, storage format, published API, release path, production deploy, or none)."
+          },
+          {
+            "name": "filedIssues",
+            "description": "Issues filed along the way (flakes, out-of-scope problems).",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "GatePr",
+      "description": "Run the merge gate on the pull request.",
+      "outcome": "The gate on the pull request ended and wrote its record.",
+      "events": {
+        "gated": "The gate ended."
+      },
+      "spawns": [
+        "Gate"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "pr",
+            "description": "The pull request."
+          },
+          {
+            "name": "headSha",
+            "description": "Its head SHA."
+          },
+          {
+            "name": "risk",
+            "description": "The risk."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "gateKey",
+            "description": "The gate's record key."
+          }
+        ]
+      }
+    },
+    {
+      "key": "ReadGate",
+      "description": "Read the gate's record.",
+      "outcome": "The gate record is known: cleared (with the head to merge) or held.",
+      "events": {
+        "pass": "The gate cleared the pull request.",
+        "hold": "The gate held the pull request."
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "gateKey",
+            "description": "The gate's record key."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "gateRecord",
+            "description": "The gate's record."
+          },
+          {
+            "name": "mergeSha",
+            "description": "The head SHA the gate cleared.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Merge",
+      "description": "Post the gate record on the pull request, merge it with expectedHeadSha and close the issue.",
+      "outcome": "The record (rows and gate line) is posted, the pull request is merged at the cleared head, the issue is closed.",
+      "events": {
+        "merged": "Merged and closed."
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "timeout": 3600000
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "issue",
+            "description": "The issue."
+          },
+          {
+            "name": "pr",
+            "description": "The pull request."
+          },
+          {
+            "name": "mergeSha",
+            "description": "The head SHA to merge (expectedHeadSha)."
+          },
+          {
+            "name": "gateRecord",
+            "description": "The gate's record."
+          },
+          {
+            "name": "tracker",
+            "description": "The tracker."
+          },
+          {
+            "name": "remotes",
+            "description": "The remotes."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "mergeCommit",
+            "description": "The merge commit."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Waiting",
+      "description": "Leave the pull request open and comment Waiting on human on the issue with the exact steps the human must take.",
+      "outcome": "The issue carries a Waiting on human comment with numbered exact steps.",
+      "events": {
+        "waiting": "The comment is posted."
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "timeout": 3600000
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "issue",
+            "description": "The issue."
+          },
+          {
+            "name": "pr",
+            "description": "The pull request, when one was opened.",
+            "required": false
+          },
+          {
+            "name": "gateRecord",
+            "description": "The gate's record, when the gate held it.",
+            "required": false
+          },
+          {
+            "name": "tracker",
+            "description": "The tracker."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "waitingSteps",
+            "description": "The comment posted, verbatim."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Done",
+      "description": "Hand the issue's result back to the lane.",
+      "outcome": "shared issues/<slug>-<number>.json holds the issue, its pull request, its status, the findings fixed and the issues filed.",
+      "events": {
+        "merged": "The issue was merged.",
+        "waitingOnHuman": "The issue waits on a human."
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "status",
+            "description": "merged or waiting."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "published",
+            "description": "The shared path written."
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,681 @@
+{
+  "key": "Lane",
+  "description": "Work one repository's issues strictly in sequence, then release it.",
+  "outcome": "Each issue of the repository is merged or waiting on human, in order, and the release is done or held; the result is in shared lanes/<slug>.json.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Next"
+    ],
+    [
+      "Next",
+      "issue",
+      "RunIssue"
+    ],
+    [
+      "Next",
+      "allDone",
+      "Release"
+    ],
+    [
+      "RunIssue",
+      "merged",
+      "Next"
+    ],
+    [
+      "RunIssue",
+      "waiting",
+      "Blocked"
+    ],
+    [
+      "RunIssue",
+      "childFailed",
+      "Report"
+    ],
+    [
+      "Blocked",
+      "askBranch",
+      "AskBranch"
+    ],
+    [
+      "Blocked",
+      "noneLeft",
+      "Release"
+    ],
+    [
+      "AskBranch",
+      "newBranch",
+      "Next"
+    ],
+    [
+      "AskBranch",
+      "stopped",
+      "Report"
+    ],
+    [
+      "Release",
+      "released",
+      "Report"
+    ],
+    [
+      "Release",
+      "held",
+      "Report"
+    ],
+    [
+      "Release",
+      "nothingToRelease",
+      "Report"
+    ],
+    [
+      "Report",
+      "handedBack",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Next",
+      "description": "Pick the next issue of the lane, in order.",
+      "outcome": "The next issue is chosen, or every issue was worked.",
+      "events": {
+        "issue": "An issue is left.",
+        "allDone": "Every issue was worked."
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "issues",
+            "description": "The ordered issues."
+          },
+          {
+            "name": "index",
+            "description": "Issues worked so far.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "description": "issue or release.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "RunIssue",
+      "description": "Work the chosen issue through claim, fix, gate and merge.",
+      "outcome": "The issue is merged and closed, or its pull request is left open with Waiting on human.",
+      "events": {
+        "merged": "The issue was merged and closed.",
+        "waiting": "The issue's pull request is left open, Waiting on human."
+      },
+      "spawns": [
+        "Issue"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "issues",
+            "description": "The ordered issues."
+          },
+          {
+            "name": "index",
+            "description": "Issues worked so far.",
+            "required": false
+          },
+          {
+            "name": "currentBranch",
+            "description": "The branch after a new name was given.",
+            "required": false
+          },
+          {
+            "name": "startFromMain",
+            "description": "Whether the branch restarts from origin/main.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "issueKey",
+            "description": "The spawn key of this issue.",
+            "required": false
+          },
+          {
+            "name": "index",
+            "description": "Issues worked so far.",
+            "required": false
+          },
+          {
+            "name": "startFromMain",
+            "description": "Whether the next issue restarts the branch from origin/main.",
+            "required": false
+          },
+          {
+            "name": "mergedIssues",
+            "description": "References merged so far.",
+            "required": false
+          },
+          {
+            "name": "openPr",
+            "description": "The issue whose pull request is left open.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Blocked",
+      "description": "Decide whether issues are left behind the open pull request.",
+      "outcome": "Issues are left (ask for another branch) or none are.",
+      "events": {
+        "askBranch": "Issues are left after the open pull request.",
+        "noneLeft": "No issue is left."
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "issues",
+            "description": "The ordered issues."
+          },
+          {
+            "name": "index",
+            "description": "Issues worked so far."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "description": "branch or release.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "AskBranch",
+      "description": "Ask the human for another branch name before starting the rest of the lane.",
+      "outcome": "A new branch name is given, or the lane stops for this repository.",
+      "events": {
+        "newBranch": "The human named another branch.",
+        "stopped": "The human declined: the lane stops here."
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "openPr",
+            "description": "The issue whose pull request blocks the branch."
+          },
+          {
+            "name": "issues",
+            "description": "The ordered issues."
+          },
+          {
+            "name": "index",
+            "description": "Issues worked so far."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "currentBranch",
+            "description": "The new branch name.",
+            "required": false
+          },
+          {
+            "name": "startFromMain",
+            "description": "The new branch starts from origin/main.",
+            "required": false
+          },
+          {
+            "name": "stopped",
+            "description": "The lane stopped.",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "branch": {
+          "kind": "questions",
+          "message": "A pull request is left open on the lane's branch. Name another branch for the rest of this lane.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "branch": {
+                "type": "string",
+                "title": "Branch",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "branch"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "Release",
+      "description": "Release the repository: gate and merge its version pull request and confirm npm serves the versions.",
+      "outcome": "The version pull request is merged and npm serves the new versions, or it is left open / failed with Waiting on human, or there is nothing to release.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "VersionPr"
+        ],
+        [
+          "VersionPr",
+          "opened",
+          "ReleaseGate"
+        ],
+        [
+          "VersionPr",
+          "nothingToRelease",
+          ""
+        ],
+        [
+          "VersionPr",
+          "failed",
+          "HoldRelease"
+        ],
+        [
+          "ReleaseGate",
+          "gated",
+          "ReadReleaseGate"
+        ],
+        [
+          "ReleaseGate",
+          "childFailed",
+          "HoldRelease"
+        ],
+        [
+          "ReadReleaseGate",
+          "pass",
+          "NewPackage"
+        ],
+        [
+          "ReadReleaseGate",
+          "hold",
+          "HoldRelease"
+        ],
+        [
+          "NewPackage",
+          "firstPublish",
+          "HoldRelease"
+        ],
+        [
+          "NewPackage",
+          "existing",
+          "Publish"
+        ],
+        [
+          "Publish",
+          "released",
+          ""
+        ],
+        [
+          "Publish",
+          "trustMissing",
+          "HoldRelease"
+        ],
+        [
+          "Publish",
+          "failed",
+          "HoldRelease"
+        ],
+        [
+          "HoldRelease",
+          "held",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "VersionPr",
+          "description": "Hand back the repository's version pull request (\"version packages\") once CI on its head is green.",
+          "outcome": "The version pull request, its head SHA and any brand-new packages are named, or nothing merged needs a release.",
+          "events": {
+            "opened": "The version pull request is green and handed back.",
+            "nothingToRelease": "Nothing merged in this lane needs a release."
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write",
+              "Bash"
+            ],
+            "timeout": 3600000
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "repo",
+                "description": "The repository."
+              },
+              {
+                "name": "checkout",
+                "description": "Its checkout."
+              },
+              {
+                "name": "release",
+                "description": "Its release mechanics.",
+                "required": false
+              },
+              {
+                "name": "mergedIssues",
+                "description": "Issues merged in this lane.",
+                "required": false
+              },
+              {
+                "name": "remotes",
+                "description": "The remotes."
+              },
+              {
+                "name": "tracker",
+                "description": "The tracker."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "releaseState",
+                "description": "opened or none."
+              },
+              {
+                "name": "versionPr",
+                "description": "The version pull request.",
+                "required": false
+              },
+              {
+                "name": "headSha",
+                "description": "Its head SHA.",
+                "required": false
+              },
+              {
+                "name": "newPackages",
+                "description": "Packages the PR would publish for the first time ([] when none).",
+                "required": false
+              }
+            ]
+          }
+        },
+        {
+          "key": "ReleaseGate",
+          "description": "Run the gate on the version pull request like any other.",
+          "outcome": "The gate on the version pull request ended and wrote its record.",
+          "events": {
+            "gated": "The gate ended."
+          },
+          "spawns": [
+            "Gate"
+          ],
+          "inputs": {
+            "variables": [
+              {
+                "name": "versionPr",
+                "description": "The version pull request."
+              },
+              {
+                "name": "headSha",
+                "description": "Its head SHA."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "gateKey",
+                "description": "The gate's record key."
+              }
+            ]
+          }
+        },
+        {
+          "key": "ReadReleaseGate",
+          "description": "Read the gate's record on the version pull request.",
+          "outcome": "The version pull request is cleared (with the head to merge) or held.",
+          "events": {
+            "pass": "The gate cleared the version pull request.",
+            "hold": "The gate held it for a human."
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "gateKey",
+                "description": "The gate's record key."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "gateRecord",
+                "description": "The gate's record."
+              },
+              {
+                "name": "headSha",
+                "description": "The head the gate cleared.",
+                "required": false
+              },
+              {
+                "name": "holdReason",
+                "description": "gate, when held.",
+                "required": false
+              }
+            ]
+          }
+        },
+        {
+          "key": "NewPackage",
+          "description": "Decide whether the version pull request would publish a brand-new package.",
+          "outcome": "A brand-new package is named, or every package exists.",
+          "events": {
+            "firstPublish": "A package is new: a human must publish it first.",
+            "existing": "Every package already exists on npm."
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "newPackages",
+                "description": "Brand-new packages.",
+                "required": false
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "holdReason",
+                "description": "firstPublish when held.",
+                "required": false
+              }
+            ]
+          }
+        },
+        {
+          "key": "Publish",
+          "description": "Merge the version pull request, wait for the publish job on the merge commit, and confirm the new versions with npm view.",
+          "outcome": "npm serves the new versions, or the publish job 404s for an existing package (no trusted publisher).",
+          "events": {
+            "released": "npm serves every new version.",
+            "trustMissing": "The publish job got a 404 for a package that already exists."
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write",
+              "Bash"
+            ],
+            "timeout": 3600000
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "repo",
+                "description": "The repository."
+              },
+              {
+                "name": "versionPr",
+                "description": "The version pull request."
+              },
+              {
+                "name": "headSha",
+                "description": "Its head SHA (expectedHeadSha)."
+              },
+              {
+                "name": "gateRecord",
+                "description": "The gate's record.",
+                "required": false
+              },
+              {
+                "name": "release",
+                "description": "Release mechanics.",
+                "required": false
+              },
+              {
+                "name": "remotes",
+                "description": "The remotes."
+              },
+              {
+                "name": "tracker",
+                "description": "The tracker."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "publish",
+                "description": "released or trust404."
+              },
+              {
+                "name": "versions",
+                "description": "package@version served by npm.",
+                "required": false
+              },
+              {
+                "name": "failedPackages",
+                "description": "Packages whose publish got a 404, and their held dependents.",
+                "required": false
+              }
+            ]
+          }
+        },
+        {
+          "key": "HoldRelease",
+          "description": "Leave the release to a human: comment Waiting on human with the repository's own steps.",
+          "outcome": "The version pull request (or the failed publish) carries a Waiting on human comment with the exact steps: first publish and trusted publisher, the npm trust github commands and re-running the failed publish job, or what the gate or the failed step needs.",
+          "events": {
+            "held": "The Waiting on human comment is posted."
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write",
+              "Bash"
+            ],
+            "timeout": 3600000
+          },
+          "inputs": {
+            "variables": [
+              {
+                "name": "repo",
+                "description": "The repository."
+              },
+              {
+                "name": "holdReason",
+                "description": "firstPublish, trust404, gate; missing when a release step failed.",
+                "required": false
+              },
+              {
+                "name": "newPackages",
+                "description": "Brand-new packages.",
+                "required": false
+              },
+              {
+                "name": "failedPackages",
+                "description": "Packages that got a 404.",
+                "required": false
+              },
+              {
+                "name": "versionPr",
+                "description": "The version pull request.",
+                "required": false
+              },
+              {
+                "name": "release",
+                "description": "Release mechanics.",
+                "required": false
+              },
+              {
+                "name": "gateRecord",
+                "description": "The gate's record.",
+                "required": false
+              },
+              {
+                "name": "tracker",
+                "description": "The tracker."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "holdComment",
+                "description": "The comment posted, verbatim."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "Report",
+      "description": "Hand the lane's result back to the session.",
+      "outcome": "shared lanes/<slug>.json holds the issues' results, the release status and the Waiting on human items.",
+      "events": {
+        "handedBack": "The lane's result is in the shared data."
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "issues",
+            "description": "The ordered issues."
+          },
+          {
+            "name": "releaseStatus",
+            "description": "The release result.",
+            "required": false
+          },
+          {
+            "name": "stopped",
+            "description": "The lane stopped.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "reported",
+            "description": "The shared path written."
+          }
+        ]
+      }
+    }
+  ]
+}
