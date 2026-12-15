@@ -114,6 +114,41 @@ export function inputReads(text: string): Map<string, Set<string>> {
   return out;
 }
 
+/**
+ * The variables each exported trigger assigns (`assign: { name: …, "other": …, short }`) within
+ * its own code, up to the next top-level `export` (A2, #324). Keys a spread adds are not seen.
+ */
+export function assignedVariables(text: string): Map<string, Set<string>> {
+  const tokens = tokenize(text);
+  const { list, partner } = tokens;
+  const is = (i: number, v: string) =>
+    list[i] !== undefined && list[i].kind !== "string" && list[i].text === v;
+  const out = new Map<string, Set<string>>();
+  for (const { name, start, end } of exportRanges(tokens)) {
+    const names = new Set<string>();
+    for (let i = start; i < end; i++) {
+      const key = list[i];
+      if (!(key.kind === "name" || (key.kind === "string" && !key.dynamic))) continue;
+      if (key.text !== "assign" || !is(i + 1, ":") || !is(i + 2, "{")) continue;
+      const close = partner[i + 2];
+      if (close < 0) continue;
+      // The object's own keys: a name or a string after `{` or `,`, before `:`, `,` or `}`.
+      for (let j = i + 3; j < close; j++) {
+        const t = list[j];
+        if (partner[j] > j) {
+          j = partner[j];
+          continue;
+        }
+        if (j - 1 !== i + 2 && !is(j - 1, ",")) continue;
+        const named = t.kind === "name" || (t.kind === "string" && !t.dynamic);
+        if (named && (is(j + 1, ":") || is(j + 1, ",") || j + 1 === close)) names.add(t.text);
+      }
+    }
+    out.set(name, names);
+  }
+  return out;
+}
+
 /** Each top-level `export [async] const|function [*] Name` and its tokens up to the next export. */
 function exportRanges({
   list,

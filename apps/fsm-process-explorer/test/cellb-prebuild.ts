@@ -2,8 +2,8 @@
 // the apps' host bundled, and `cellb build` of it over the built app, in a cache folder the test
 // processes read (`inject("cellbCache")`, runtimes.ts). A suite's setup then only starts its
 // spare process or tab: the builds took a suite's beforeAll past the 3 s limit on a GitHub runner.
-// Not in watch mode (a rerun keeps its first global setup). Builds the cache does not hold (a
-// scale test's seeding host, over its seeded app) are made there by the first test process that
+// Not in watch mode (a rerun keeps its first global setup). The scale tests' seeding host is bundled
+// there too; its project, over a suite's seeded app, is built by the first test process that
 // needs them.
 //
 // The setup also makes the run's folder (`inject("cellbRun")`), where the test processes make their
@@ -15,8 +15,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestProject } from "vitest/node";
 import { cachedCellbProject, cellbEntry } from "./cellb.ts";
+import { buildTab } from "./cellb-browser/tab-build.ts";
 import { bundleHost } from "./host-bundle.ts";
 import { RUNTIMES } from "./runtime-names.ts";
+import { SEED_HOST } from "./scale/seed-host-entry.ts";
 
 declare module "vitest" {
   export interface ProvidedContext {
@@ -64,7 +66,15 @@ export async function prebuildCellb(
   const cache = join(run, "cache");
   try {
     await mkdir(cache);
-    await cachedCellbProject(cache, entry, app, await bundleHost(undefined, cache));
+    // The seeding host too: the CI-scale suites start their runtime over it in their setup, and
+    // bundling it there took 0.6 s of their 3 s (statewalker/statewalker-fsm#329). Its project is
+    // over each suite's seeded app, so it is built there.
+    await Promise.all([
+      bundleHost(undefined, cache).then((script) => cachedCellbProject(cache, entry, app, script)),
+      bundleHost(SEED_HOST, cache),
+      // cellb-browser's tab files: each test process bundled its own in its first setup (0.5 s).
+      RUNTIMES.includes("cellb-browser") ? buildTab(entry, cache) : undefined,
+    ]);
   } catch (error) {
     await remove();
     throw error;
