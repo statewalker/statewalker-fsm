@@ -4,7 +4,7 @@
 import { EXPLORER_SURFACES } from "@statewalker/fsm-process.core";
 import type { ClientStub } from "@statewalker/fsm-process.core/views";
 import { cn } from "@statewalker/ui.view.shadcn";
-import { type MouseEvent, useState } from "react";
+import { useEffect, useState } from "react";
 import { type ExplorerHost, ExplorerHostContext } from "./host.ts";
 import { explorerComponents } from "./panels.tsx";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group.tsx";
@@ -29,6 +29,30 @@ export type ExplorerProps = {
   registry?: ComponentRegistry;
 };
 
+/** The run surface's run id (none while no run is open). */
+const shownRun = (client: ClientStub): string | undefined => {
+  const model = client.model(EXPLORER_SURFACES.run) as { run?: { run?: unknown } } | undefined;
+  const run = model?.run?.run;
+  return typeof run === "string" ? run : undefined;
+};
+
+/**
+ * Shows the Run pane when the run surface opens another run (an Open, or a Start the engine accepted):
+ * on a narrow screen the explorer then shows it. A refused Start opens none, so its error stays in
+ * view on the Library surface.
+ */
+function useFollowRun(client: ClientStub, setPane: (pane: Pane) => void) {
+  useEffect(() => {
+    let last = shownRun(client);
+    return client.onChange((id) => {
+      if (id !== EXPLORER_SURFACES.run) return;
+      const run = shownRun(client);
+      if (run && run !== last) setPane("run");
+      last = run;
+    });
+  }, [client, setPane]);
+}
+
 /** The explorer's three surfaces, shown side by side, or one at a time below 768 px. */
 type Pane = "library" | "runs" | "run";
 const PANES: { pane: Pane; title: string }[] = [
@@ -40,13 +64,8 @@ const PANES: { pane: Pane; title: string }[] = [
 export function Explorer({ client, host, registry }: ExplorerProps) {
   const mirror = useSurfaceMirror(client, { registry: registry ?? explorerRegistry() });
   const [pane, setPane] = useState<Pane>("library");
+  useFollowRun(client, setPane);
   if (!mirror) return null;
-  /** On a narrow screen, opening or starting a run shows it. */
-  const followRun = (e: MouseEvent) => {
-    const button = (e.target as HTMLElement).closest("button");
-    const label = button?.getAttribute("aria-label") ?? button?.textContent ?? "";
-    if (/^Open run |^Start( paused)?$/.test(label.trim())) setPane("run");
-  };
   const shown = (p: Pane) => cn("min-w-0", pane !== p && "max-md:hidden");
   return (
     <ExplorerHostContext.Provider value={host}>
@@ -67,19 +86,11 @@ export function Explorer({ client, host, registry }: ExplorerProps) {
           </ToggleGroup>
         </nav>
         <div className="grid flex-1 grid-cols-1 gap-4 p-4 md:grid-cols-[minmax(14rem,1fr)_minmax(20rem,2fr)] xl:grid-cols-[minmax(14rem,1fr)_minmax(24rem,2fr)_minmax(24rem,2fr)]">
-          <aside
-            className={cn(shown("library"), "flex flex-col gap-4")}
-            aria-label="Library"
-            onClickCapture={followRun}
-          >
+          <aside className={cn(shown("library"), "flex flex-col gap-4")} aria-label="Library">
             <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.library} />
             <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.start} />
           </aside>
-          <section
-            className={cn(shown("runs"), "overflow-x-auto")}
-            aria-label="Runs"
-            onClickCapture={followRun}
-          >
+          <section className={cn(shown("runs"), "overflow-x-auto")} aria-label="Runs">
             <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.runs} />
           </section>
           <main className={cn(shown("run"), "md:col-span-2 xl:col-span-1")} aria-label="Run">
