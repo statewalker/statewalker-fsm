@@ -7,6 +7,8 @@
 //   shared:/<path>        a file of the run's shared data
 //   form:<id>             a record of the visit's state data (a request, a view and its actions)
 //   child:<instance>      a child instance of this instance: running, or how it ended
+//   children:<state>      the children of the instance's latest visit of <state>, counted by
+//                         status (core/children-summary.ts; statewalker-fsm#280)
 //   job:<key>             a recorded job of the instance: pending, or its outcome
 //   state:<name>          the visit's own data (`state:enteredAt`, `state:visit`); always readable
 //   clock                 the time: `now()` and `reached(t)`
@@ -17,7 +19,16 @@
 // The functions of KEY_RULES are self-contained (no imports, no reference to anything of this
 // module, not even each other): a Worker Loader isolate gets their source (see trigger-api.ts).
 
-export type DataKind = "var" | "file" | "shared" | "form" | "child" | "job" | "state" | "clock";
+export type DataKind =
+  | "var"
+  | "file"
+  | "shared"
+  | "form"
+  | "child"
+  | "children"
+  | "job"
+  | "state"
+  | "clock";
 
 /** A data key (`var:order`, `file:/inbox/a.txt`, `clock`) or a watch pattern. */
 export type DataKey = string;
@@ -27,7 +38,7 @@ export function parseKey(key: DataKey): { kind: DataKind; path: string } {
   if (key === "clock") return { kind: "clock", path: "" };
   const i = key.indexOf(":");
   const kind = key.slice(0, i);
-  const kinds = ["var", "file", "shared", "form", "child", "job", "state"];
+  const kinds = ["var", "file", "shared", "form", "child", "children", "job", "state"];
   if (i <= 0 || kinds.indexOf(kind) < 0 || i === key.length - 1) {
     throw new Error(`not a data key: ${key}`);
   }
