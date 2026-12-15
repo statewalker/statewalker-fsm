@@ -1,0 +1,244 @@
+{
+  "key": "ToTickets",
+  "description": "Break a plan, spec or conversation into tracer-bullet tickets, each declaring its blocking edges, and publish them to the configured tracker.",
+  "outcome": "The approved tickets are published to the configured tracker in dependency order, each with its blocking edges; or the run ends saying why not (tracker not configured, breakdown declined, failed).",
+  "transitions": [
+    ["", "*", "CheckSetup"],
+    ["CheckSetup", "configured", "Gather"],
+    ["CheckSetup", "missing", "AskSetup"],
+    ["AskSetup", "configured", "Gather"],
+    ["AskSetup", "unusable", "AskSetup"],
+    ["AskSetup", "notConfigured", ""],
+    ["Gather", "gathered", "NeedExplore"],
+    ["Gather", "failed", ""],
+    ["NeedExplore", "explore", "Explore"],
+    ["NeedExplore", "skip", "Draft"],
+    ["Explore", "explored", "Draft"],
+    ["Explore", "failed", "Draft"],
+    ["Draft", "drafted", "Order"],
+    ["Draft", "failed", ""],
+    ["Order", "ordered", "Quiz"],
+    ["Order", "invalid", "Draft"],
+    ["Order", "failed", ""],
+    ["Quiz", "approved", "PublishRoute"],
+    ["Quiz", "revise", "Draft"],
+    ["Quiz", "cancelled", ""],
+    ["PublishRoute", "local", "WriteLocal"],
+    ["PublishRoute", "tracker", "PublishTracker"],
+    ["WriteLocal", "published", ""],
+    ["PublishTracker", "published", ""],
+    ["PublishTracker", "failed", ""]
+  ],
+  "states": [
+    {
+      "key": "CheckSetup",
+      "description": "Check that the issue tracker and the triage label vocabulary were provided.",
+      "outcome": "The tracker configuration is known to be given or missing.",
+      "inputs": { "variables": [{ "name": "tracker", "required": false, "description": "The configured tracker." }] },
+      "events": {
+        "configured": "A tracker configuration was given.",
+        "missing": "No tracker configuration was given."
+      },
+      "outputs": { "variables": [{ "name": "setupRoute", "required": false, "description": "configured or missing." }] }
+    },
+    {
+      "key": "AskSetup",
+      "description": "Tell the user to run /setup-matt-pocock-skills and ask for the resulting tracker configuration.",
+      "outcome": "The tracker kind is known (local files, or a tracker with its doc) and the ready label, or the user declined.",
+      "events": {
+        "configured": "The user gave a usable tracker configuration.",
+        "unusable": "The user chose a tracker but gave no tracker doc.",
+        "notConfigured": "The user declined to configure a tracker."
+      },
+      "outputs": { "variables": [{ "name": "tracker", "required": false, "description": "{ kind, doc?, readyLabel? }" }] },
+      "asks": {
+        "setup": {
+          "kind": "questions",
+          "message": "Which tracker did /setup-matt-pocock-skills configure?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "kind": { "type": "string", "title": "Tracker", "enum": ["local", "tracker"] },
+              "doc": { "type": "string", "title": "Tracker doc (path), for a real tracker" },
+              "readyLabel": { "type": "string", "title": "Ready triage label", "default": "ready-for-agent" }
+            },
+            "required": ["kind"]
+          }
+        }
+      }
+    },
+    {
+      "key": "Gather",
+      "description": "Gather the context: the conversation, and the reference when one was passed (fetch it and read its full body and comments).",
+      "outcome": "context.md holds the goal, the requirements and every constraint of the work, with the reference's body and comments when one was passed; parentIssue names the reference when it is an issue.",
+      "inputs": {
+        "variables": [
+          { "name": "context", "required": false, "description": "The conversation context." },
+          { "name": "reference", "required": false, "description": "A spec path, an issue number or URL." },
+          { "name": "repo", "required": false, "description": "The codebase (a spec path is relative to it)." },
+          { "name": "tracker", "required": false, "description": "The tracker (an issue is read through its doc)." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read", "Bash"], "timeout": 1200000 },
+      "events": { "gathered": "context.md is written." },
+      "outputs": {
+        "files": [{ "path": "context.md", "description": "The gathered context." }],
+        "variables": [{ "name": "parentIssue", "required": false, "description": "The reference's issue id, when the reference is an issue." }]
+      }
+    },
+    {
+      "key": "NeedExplore",
+      "description": "Decide whether to explore the codebase: a codebase is given and was not already explored.",
+      "outcome": "Exploring is chosen or skipped.",
+      "inputs": {
+        "variables": [
+          { "name": "repo", "required": false, "description": "The codebase." },
+          { "name": "explored", "required": false, "description": "Already explored." }
+        ]
+      },
+      "events": { "explore": "A codebase is given and not explored yet.", "skip": "No codebase, or it was already explored." },
+      "outputs": {
+        "variables": [
+          { "name": "exploreRoute", "required": false, "description": "explore or skip." },
+          { "name": "round", "required": false, "description": "The drafting round (1)." }
+        ]
+      }
+    },
+    {
+      "key": "Explore",
+      "description": "Explore the codebase to understand the current state of the code: its domain glossary, the ADRs in the area the work touches, and opportunities to prefactor.",
+      "outcome": "exploration.md lists the glossary terms the tickets must use, the ADRs that apply, and the prefactoring opportunities.",
+      "inputs": {
+        "variables": [{ "name": "repo", "description": "The codebase path." }],
+        "files": [{ "path": "context.md", "description": "The gathered context." }]
+      },
+      "agent": { "tools": ["read_data", "Read", "Bash"], "timeout": 1200000 },
+      "events": { "explored": "exploration.md is written." },
+      "outputs": { "files": [{ "path": "exploration.md", "description": "Glossary, ADRs, prefactoring." }] }
+    },
+    {
+      "key": "Draft",
+      "description": "Break the work into tracer-bullet tickets (vertical slices; expand–contract for a wide refactor), each with its blocking edges.",
+      "outcome": "tickets.json lists every ticket with id, title, slug, blockedBy, delivers and criteria; breakdown.md shows them as a numbered list with Title, Blocked by and What it delivers; featureSlug names the feature; draftedRound echoes round.",
+      "inputs": {
+        "variables": [{ "name": "round", "required": false, "description": "The drafting round to echo in draftedRound." }],
+        "files": [
+          { "path": "context.md", "description": "The gathered context." },
+          { "path": "exploration.md", "required": false, "description": "The codebase exploration, when one was done." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write"], "timeout": 1200000 },
+      "timeout": "30m",
+      "events": { "drafted": "tickets.json and breakdown.md are written for this round." },
+      "outputs": {
+        "files": [
+          { "path": "tickets.json", "required": false, "description": "The tickets as JSON." },
+          { "path": "breakdown.md", "required": false, "description": "The numbered list shown to the user." }
+        ],
+        "variables": [
+          { "name": "featureSlug", "required": false, "description": "kebab-case slug of the feature." },
+          { "name": "draftedRound", "required": false, "description": "The round this draft answers (a number)." }
+        ]
+      }
+    },
+    {
+      "key": "Order",
+      "description": "Check the blocking edges (every blocker exists, no cycle) and number the tickets from 01 in dependency order, blockers first.",
+      "outcome": "order lists the tickets in dependency order with their numbers, or the draft is sent back naming the bad edge.",
+      "inputs": { "files": [{ "path": "tickets.json", "description": "The tickets." }] },
+      "events": {
+        "ordered": "The edges are valid and the tickets are numbered.",
+        "invalid": "An edge names an unknown ticket or the edges form a cycle.",
+        "failed": "The draft was invalid three times in a row."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "orderCheck", "required": false, "description": "The check of this visit." },
+          { "name": "order", "required": false, "description": "[{ id, number, slug, title, blockedBy: [numbers] }]" },
+          { "name": "tries", "required": false, "description": "Invalid drafts since the last revise." },
+          { "name": "round", "required": false, "description": "The next drafting round." }
+        ]
+      }
+    },
+    {
+      "key": "Quiz",
+      "description": "Present the numbered breakdown and ask the user whether the granularity, the blocking edges and the split are right; iterate until approved.",
+      "outcome": "The user approved the breakdown, asked for a revision with feedback, or declined.",
+      "inputs": {
+        "files": [{ "path": "breakdown.md", "description": "The numbered list." }],
+        "variables": [{ "name": "order", "description": "The ordered tickets." }]
+      },
+      "events": {
+        "approved": "The user approved the breakdown.",
+        "revise": "The user asked for changes, with feedback.",
+        "cancelled": "The user declined the form."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "quiz", "required": false, "description": "The user's decision and feedback." },
+          { "name": "round", "required": false, "description": "The next drafting round." },
+          { "name": "tries", "required": false, "description": "Reset to 0." }
+        ]
+      },
+      "asks": {
+        "breakdown": {
+          "kind": "questions",
+          "message": "Does the granularity feel right (too coarse / too fine)? Are the blocking edges correct? Should any tickets be merged or split?",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": { "type": "string", "enum": ["approve", "revise"] },
+              "feedback": { "type": "string", "title": "What to change" }
+            },
+            "required": ["decision"]
+          }
+        }
+      }
+    },
+    {
+      "key": "PublishRoute",
+      "description": "Choose how to publish from the configured tracker's kind.",
+      "outcome": "Publishing goes to local files or to the tracker.",
+      "inputs": { "variables": [{ "name": "tracker", "description": "The configured tracker." }] },
+      "events": { "local": "The tracker is local files.", "tracker": "The tracker is a real issue tracker." },
+      "outputs": { "variables": [{ "name": "publishRoute", "required": false, "description": "local or tracker." }] }
+    },
+    {
+      "key": "WriteLocal",
+      "description": "Write one file per ticket under .scratch/<feature-slug>/issues/<NN>-<slug>.md, numbered in dependency order, from the per-ticket template.",
+      "outcome": "One file per ticket exists, each with its title, What to build, Blocked by (numbers and titles, or None), Status and acceptance criteria.",
+      "inputs": {
+        "files": [{ "path": "tickets.json", "description": "The tickets." }],
+        "variables": [
+          { "name": "order", "description": "The ordered tickets." },
+          { "name": "featureSlug", "description": "The feature slug." },
+          { "name": "tracker", "description": "The configured tracker (ready label)." }
+        ]
+      },
+      "events": { "published": "Every ticket file is written." },
+      "outputs": { "variables": [{ "name": "publishedFiles", "description": "The paths written." }] }
+    },
+    {
+      "key": "PublishTracker",
+      "description": "Publish one issue per ticket on the configured tracker, in dependency order, with native blocking links (or a Blocked by section), as sub-issues of the parent issue when there is one, with the ready triage label; never close or modify the parent.",
+      "outcome": "Every ticket is an issue on the tracker with its blocking edges and the ready label; published.md maps each ticket number to its issue id; the parent issue is unchanged.",
+      "inputs": {
+        "files": [
+          { "path": "tickets.json", "description": "The tickets." },
+          { "path": "context.md", "description": "The gathered context." }
+        ],
+        "variables": [
+          { "name": "order", "description": "The ordered tickets." },
+          { "name": "tracker", "description": "The tracker: its doc says how to create issues." },
+          { "name": "parentIssue", "required": false, "description": "The parent issue, when the source was an issue." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write", "Bash"], "timeout": 1200000 },
+      "events": { "published": "Every ticket is published." },
+      "outputs": {
+        "files": [{ "path": "published.md", "description": "One line per ticket: NN -> issue id." }],
+        "variables": [{ "name": "issueIds", "description": "The created issue ids in ticket order." }]
+      }
+    }
+  ]
+}
