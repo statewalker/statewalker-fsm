@@ -1,4 +1,5 @@
 # LOG eval i6 s7-followup-skill
+(Times marked with a round minute or ~ were written by hand, not from `date`; all others come from `date +%H:%M:%S`.)
 - 01:01:30 start; created work folder, .gitignore
 - 01:01:27 git status, read SKILL.md; cmd: `cat .claude/skills/fsm-process-from-description/SKILL.md` → skill read
 - 01:02:10 read source.md; `cat .../s7-followup-skill/source.md` → followup skill, 6 steps + along the way
@@ -21,3 +22,15 @@
 - 01:13:15 check.sh #2 started; `check.sh .` → logs/05-check.txt
 - 01:13:37 check.sh #2 done → 10/10 PASS, no AMBIGUOUS/VACUOUS (logs/05-check.txt, logs/check/summary.txt). Note: used CHECK_LIMIT=90 so a hang costs less.
 - 01:13:41 check.sh #3 (real agent) started; `CHECK_LIMIT=3600 check.sh . claude real-web7` → logs/06-check-real.txt
+- 01:21:29 check.sh #3 (real agent) done → PASS real-web7 (completed), ~6 min; real Judge took reverify once ("Pass 1 left critical findings open: R0, F1, F2.") (logs/06-check-real.txt, logs/check/summary-claude.txt)
+- 01:21:50 inspect the real run; `$FSM inspect ceb4ed62-… --home .home/real-web7 --history` → logs/07-inspect-real.txt; read fixtures copy: issue closed, session.js fixed, registry 0.9.4, report.md good
+- FRICTION: my CI fake (`node --test test/`) found no tests on Node 22, so the real agent fixed CI inside the issue's PR — against the source's "never ride along"; the skill's fake guidance doesn't say to run the fake's own CI once before a real run. Did: recorded it in RESULT.md, not changed.
+- FRICTION: check.sh's default 300 s per path means a hung path (an unanswered form after a wrong turn) costs 5 minutes; nothing in the skill says to lower CHECK_LIMIT while iterating. Did: CHECK_LIMIT=90 for scripted runs.
+- ~01:14 (approx., written while check #2 ran) wrote paths/real-web7.json and seeded a real revocation bug in acme/web (repos.json files) so the real reviewer has something to find
+- 01:22:10 wrote RESULT.md; commit + push
+
+## Totals
+- validate attempts: 3 standalone (01, 02, 04) + 3 inside check.sh
+- check.sh attempts: 3 (1 stopped on a hang, 1 scripted 10/10 PASS, 1 real agent PASS)
+- paths: 10/10 PASS scripted, real-web7 PASS
+- wall time: 01:01:27 → 01:22:10 (about 20 min)
