@@ -1,7 +1,7 @@
 // `pnpm cli` bundles the CLI into one file before each call (scripts/cli.mjs): calls made at once
 // bundle into the same file, and one must never run a file another is still writing
 // (statewalker/statewalker-fsm#303).
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -9,8 +9,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { bundleCli } from "../../scripts/cli.mjs";
 
 let dir: string;
+let entry: string;
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "fsm-cli-race-"));
+  // A large entry that bundles fast: the race is in how the bundle is written, not in what it
+  // holds, and bundling the whole CLI took most of the test's time budget (#376). A bundle of a
+  // few megabytes takes more than one write, so a reader can catch it half written.
+  entry = join(dir, "entry.mjs");
+  await writeFile(entry, `export const text = ${JSON.stringify("x".repeat(2 << 20))};\n`);
 });
 afterAll(async () => {
   await rm(dir, { recursive: true, force: true, maxRetries: 5 });
@@ -18,6 +24,13 @@ afterAll(async () => {
 
 /** Whether `text` is a whole bundle: esbuild ends it with its inline source map. */
 const whole = (text: string) => /\/\/# sourceMappingURL=data:[^\n]+\n?$/.test(text);
+
+/**
+ * Rounds of three concurrent bundles. Written straight to the file (the bug of #303), each run
+ * of 8 rounds showed 50 to 140 partly written reads; the old test, two bundles of the whole CLI,
+ * caught it about one run in three.
+ */
+const ROUNDS = 4;
 
 describe("bundleCli", { timeout: 30_000 }, () => {
   it("never leaves a partly written bundle where a concurrent call runs it", async () => {
@@ -32,7 +45,9 @@ describe("bundleCli", { timeout: 30_000 }, () => {
         await new Promise((r) => setImmediate(r));
       }
     })();
-    await Promise.all([1, 2].map(() => bundleCli(outfile)));
+    for (let round = 0; round < ROUNDS; round++) {
+      await Promise.all([1, 2, 3].map(() => bundleCli(outfile, entry)));
+    }
     done = true;
     await reader;
     expect(seen).toEqual([]);
