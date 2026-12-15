@@ -1,6 +1,6 @@
 // The prompt builder: an agent state's prompt from its description, outcome, declared inputs (with
-// whether each file is there and each variable's value), declared outputs, the previous rejection
-// reason and its prompt file; the outputs as a JSON Schema.
+// whether each file is there and each variable's value), declared outputs, how the previous visit
+// ended and its prompt file; the outputs as a JSON Schema.
 import { describe, expect, it } from "vitest";
 import { buildPrompt, outputSchema } from "../../src/agents/index.ts";
 import type { StateInfo } from "../../src/core/index.ts";
@@ -68,7 +68,7 @@ describe("buildPrompt", () => {
     );
   });
 
-  it("says what to fix when the previous visit was rejected", () => {
+  it("says how the previous visit ended, without blaming the agent (#323)", () => {
     const prompt = buildPrompt({
       state: { ...state, inputs: undefined, outputs: undefined },
       instructions: "Write it.",
@@ -88,15 +88,31 @@ describe("buildPrompt", () => {
         "",
         "Change no other file: other changes are not kept.",
         "",
-        "## Your previous attempt was rejected",
+        "## How the previous visit ended",
         "",
         "declared outputs did not change: draft.md",
         "",
-        "Fix exactly this.",
+        "This is why the process came back to this state. It may be about your earlier work, or about inputs that changed since: check the inputs before you act on it.",
         "",
         "## Instructions",
       ].join("\n"),
     );
+    expect(prompt).not.toMatch(/rejected|Fix exactly/);
+  });
+
+  it("words a send-back about the input as what the previous visit ended with (#323)", () => {
+    // LoadSpec sent the person's answer back (AskSpec): the agent did nothing wrong.
+    const prompt = buildPrompt({
+      state: { ...state, inputs: undefined, outputs: undefined },
+      instructions: "Load the spec.",
+      variables: {},
+      present: {},
+      previousReason: "design/nope.md does not exist in the repository.",
+    });
+    expect(prompt).toContain(
+      "## How the previous visit ended\n\ndesign/nope.md does not exist in the repository.\n",
+    );
+    expect(prompt).not.toMatch(/previous attempt|rejected|Fix exactly/);
   });
 });
 
