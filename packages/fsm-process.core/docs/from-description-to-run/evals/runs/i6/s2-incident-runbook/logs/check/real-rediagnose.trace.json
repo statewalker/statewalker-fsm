@@ -1,0 +1,197 @@
+{
+ "end": "resolved",
+ "steps": [
+  {
+   "entered": [
+    "Incident",
+    "Page",
+    "PageOnCall"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "acknowledged",
+   "from": [
+    "Incident",
+    "Page",
+    "PageOnCall"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "rediagnose",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Mitigate",
+    "RecordMitigation"
+   ],
+   "event": "mitigate",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "BySeverity"
+   ],
+   "event": "recorded",
+   "from": [
+    "Incident",
+    "Mitigate",
+    "RecordMitigation"
+   ]
+  },
+  {
+   "entered": [
+    "EngineerConfirm"
+   ],
+   "event": "sev2or3",
+   "from": [
+    "Incident",
+    "Mitigate",
+    "BySeverity"
+   ]
+  },
+  {
+   "entered": [
+    "Postmortem",
+    "NeedPostmortem"
+   ],
+   "event": "confirmed",
+   "from": [
+    "Incident",
+    "Mitigate",
+    "EngineerConfirm"
+   ]
+  },
+  {
+   "entered": [
+    "DraftPostmortem"
+   ],
+   "event": "needed",
+   "from": [
+    "Incident",
+    "Postmortem",
+    "NeedPostmortem"
+   ]
+  },
+  {
+   "entered": [
+    "Resolved"
+   ],
+   "event": "drafted",
+   "from": [
+    "Incident",
+    "Postmortem",
+    "DraftPostmortem"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "resolved",
+   "from": [
+    "Incident",
+    "Postmortem",
+    "Resolved"
+   ]
+  }
+ ],
+ "visits": {
+  "Incident": 1,
+  "Page": 1,
+  "PageOnCall": 1,
+  "Diagnose": 2,
+  "Decide": 2,
+  "Mitigate": 1,
+  "RecordMitigation": 1,
+  "BySeverity": 1,
+  "EngineerConfirm": 1,
+  "Postmortem": 1,
+  "NeedPostmortem": 1,
+  "DraftPostmortem": 1,
+  "Resolved": 1
+ },
+ "children": {},
+ "files": {
+  "diagnosis.md": "Probable cause: The nightly export job writes its output and logs to /var/log on batch-worker, filling the disk to 91%, so exports fail when they cannot write.\nAffected services: batch-worker, export service\nSeverity: SEV2\n\nEvidence: the alert reports /var/log at 91% on batch-worker and says the nightly export job writes there. Customers have reported failed nightly exports since 02:00, so customers notice a degraded service: that is SEV2, and the export service is affected as well as batch-worker.\n",
+  "postmortem.md": "# Postmortem: /var/log disk filled on batch-worker, nightly exports failed\n\n## Summary\n\nThe `/var/log` filesystem on batch-worker reached 91% usage. The nightly export job writes its output and logs to `/var/log`, and the probable cause of the failures is that exports could not write once the disk filled up. Customers have reported failed nightly exports since 02:00. The incident was classified **SEV2**. The engineer deleted old rotated logs, re-enabled logrotate and re-ran the nightly export.\n\nThis postmortem is blameless. It looks at systems and processes, not at individuals.\n\n## Alert\n\n> batch-worker: disk usage 91% on /var/log (nightly export job writes there)\n\n- Alert time: unknown\n- Who received it and how: unknown\n\n## Cause\n\nProbable cause (from the diagnosis): the nightly export job writes its output and logs to `/var/log` on batch-worker. This filled the disk to 91%, and exports fail when they cannot write.\n\nEvidence: the alert reports `/var/log` at 91% on batch-worker and states that the nightly export job writes there.\n\nContributing factor: the mitigation notes say logrotate had to be re-enabled, so it was not running at the time. When and why it was disabled is unknown.\n\n## Impact\n\n- **Severity:** SEV2. Customers noticed a degraded service.\n- **Affected services:** batch-worker and the export service.\n- **Customer impact:** customers have reported failed nightly exports since 02:00.\n- **Duration / end time:** unknown\n- **Number of customers or exports affected:** unknown\n- **Data loss:** unknown\n\n## Mitigation\n\nFrom the engineer's notes:\n\n1. Deleted rotated logs older than 7 days on batch-worker to free space on `/var/log`.\n2. Re-enabled logrotate.\n3. Re-ran the nightly export.\n\nWhether the re-run export succeeded, and the disk usage after cleanup: unknown.\n\n## Follow-up\n\n- [ ] Move the nightly export job's output off `/var/log` to a dedicated data volume or path, so export data does not compete with system logs for space.\n- [ ] Find out why logrotate was disabled. Add a check or alert that fires if logrotate is disabled or not running on batch-worker.\n- [ ] Add a retention policy for export output and rotated logs. Lower the disk-usage alert threshold, or add an earlier warning level, so the team gets the alert before exports start failing.\n- [ ] Have the export job fail loudly and alert on write errors, or check for free space before it runs.\n- [ ] Confirm the re-run export finished successfully and that the affected customers received their exports.\n\nOwners and due dates: unknown, to be assigned.\n"
+ },
+ "vars": {
+  "alert": "batch-worker: disk usage 91% on /var/log (nightly export job writes there)",
+  "responder": {
+   "role": "oncall",
+   "name": "Ana"
+  },
+  "round": 2,
+  "severity": "SEV2",
+  "diagnosedRound": 2,
+  "decision": "mitigate",
+  "mitigation": "Deleted rotated logs older than 7 days, re-enabled logrotate, re-ran the nightly export.",
+  "confirmer": "engineer",
+  "confirmation": {
+   "decision": "approve"
+  },
+  "postmortemNeeded": true
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "ack",
+   "message": "Alert: batch-worker: disk usage 91% on /var/log (nightly export job writes there)\nAcknowledge within 15 minutes (give your name)."
+  },
+  {
+   "instance": "root",
+   "id": "decision",
+   "message": "Ana (oncall, who acknowledged): read diagnosis.md (severity SEV3, round 1 of 3) and choose:\nmitigate (you fix it now), falseAlarm (close the incident), or rediagnose (say why the diagnosis is wrong)."
+  },
+  {
+   "instance": "root",
+   "id": "decision",
+   "message": "Ana (oncall, who acknowledged): read diagnosis.md (severity SEV2, round 2 of 3) and choose:\nmitigate (you fix it now), falseAlarm (close the incident), or rediagnose (say why the diagnosis is wrong).\nNote: Customers report failed nightly exports since 02:00, so customers notice it: this is SEV2, and the export service is affected too."
+  },
+  {
+   "instance": "root",
+   "id": "mitigation",
+   "message": "Ana (oncall, who acknowledged): record what you did to mitigate."
+  },
+  {
+   "instance": "root",
+   "id": "engineer",
+   "message": "SEV2. Ana (oncall, who acknowledged): confirm the service is back.\nYour mitigation: Deleted rotated logs older than 7 days, re-enabled logrotate, re-ran the nightly export."
+  }
+ ],
+ "errors": []
+}
