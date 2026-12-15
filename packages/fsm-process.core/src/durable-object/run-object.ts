@@ -21,6 +21,7 @@ import { type ChannelRoute, serveViewsChannel } from "../adapters/wire/index.ts"
 import {
   type AccessPolicy,
   type Actor,
+  type AgentStates,
   createEngine,
   type Engine,
   type EngineLimits,
@@ -28,6 +29,7 @@ import {
   type JobExecutor,
   mountedRunStore,
   type Pacer,
+  type ProcessLoader,
   RUN_INDEX,
   RUNS_ROOT,
   type RunHandle,
@@ -38,8 +40,12 @@ import {
 } from "../core/index.ts";
 import {
   bundleRun,
+  createDebuggerViews,
   createEngineApi,
+  type DebuggerViews,
+  type DebuggerViewsOptions,
   type EngineApi,
+  federatedEngineApi,
   restartFromBundle,
   resumeWithRunControl,
 } from "../debug/index.ts";
@@ -61,6 +67,8 @@ import {
   RUN_BUNDLE,
   RUN_CALLS,
   RUN_RESTART,
+  restartAcrossObjects,
+  runObjectApi,
   serveRunBundle,
   serveRunCall,
   serveRunRestart,
@@ -92,6 +100,24 @@ export type RunObjectOptions = {
    */
   api?(channel: Channel, actor: Actor, run: RunObject): void;
   limits?: EngineLimits;
+  /**
+   * The agent states of the engine (`createAgents`), made from the object's process loader (as
+   * `EngineObjectOptions.agents`). Without them, an agent state fails its `agent` check.
+   */
+  agents?: (loader: ProcessLoader) => AgentStates;
+  /** The debugger's options (`maxTracks`, `groupPage`) of the run's debugger (`debugger:run:<run>`). */
+  debugger?: DebuggerViewsOptions;
+  /**
+   * The other run objects (statewalker-root#770): the run's debugger works over the engine API
+   * spanning them, so its Restart from here makes the alternative in an object of its own. Without
+   * it, the debugger has the object's own API (a restart is refused: it would put two runs here).
+   */
+  federation?: {
+    /** The object of a run (its stub). */
+    runObject(run: string): FetcherLike;
+    /** The headers that make a run object's `actorOf` see `actor`. */
+    actorHeaders(actor: Actor): Record<string, string>;
+  };
   /**
    * The host's job executors, by kind (statewalker-root#696). A long job must not run inline in
    * the object: give it a `runnerExecutor`, whose runner posts the outcome to `…/<run>/deliver`.
@@ -167,6 +193,8 @@ export class RunObject {
    * nothing (the directory holds the library).
    */
   readonly api: EngineApi;
+  /** The run's debugger (`debugger:run:<run>`), over the object's engine API. */
+  readonly debuggers: DebuggerViews;
   /** The run this object holds, once started or found in its storage. */
   runId?: string;
   handle?: RunHandle;
@@ -198,19 +226,21 @@ export class RunObject {
       ...(options.logTimeout !== undefined ? { logTimeout: options.logTimeout } : {}),
     });
     this.views = createStateViews({ surfaces: requestSurfaces });
+    const loader = workerLoaderProcessLoader({
+      loader: options.loader,
+      source: (hash) => this.directory.bundle(hash),
+      ...(options.compatibilityDate ? { compatibilityDate: options.compatibilityDate } : {}),
+    });
     this.engine = createEngine({
       runStore,
       clock: this.clock,
-      loader: workerLoaderProcessLoader({
-        loader: options.loader,
-        source: (hash) => this.directory.bundle(hash),
-        ...(options.compatibilityDate ? { compatibilityDate: options.compatibilityDate } : {}),
-      }),
+      loader,
       policy: options.policy,
       extensions: [this.history.extension, this.views.extension],
       pacer: this.pacer,
       ...(options.limits ? { limits: options.limits } : {}),
       ...(options.jobs ? { jobs: options.jobs } : {}),
+      ...(options.agents ? { agents: options.agents(loader) } : {}),
     });
     for (const event of [
       "instance.started",
@@ -236,6 +266,7 @@ export class RunObject {
       // restart of any other would put a second run in this object.
       resume: (_actor, run, { paused, prepare }) => this.resumeRun(run, paused === true, prepare),
     });
+    this.debuggers = createDebuggerViews(this.spanning(), options.debugger);
     this.connections = hibernatingConnections((channel, route, actor) =>
       this.serveChannel(channel, route, actor as Actor),
     );
@@ -373,6 +404,27 @@ export class RunObject {
       }),
     );
     return this.notifying;
+  }
+
+  /**
+   * The engine API the run's debugger works over: across the run objects when the host gives
+   * them (the cross-run calls answered by this object's API, over the directory's library and run
+   * index), else this object's own.
+   */
+  private spanning(): EngineApi {
+    const { federation } = this.options;
+    const own = this.api;
+    if (!federation) {
+      return federatedEngineApi({ directory: own, runOf: () => own });
+    }
+    return federatedEngineApi({
+      directory: own,
+      runOf: (run) =>
+        run === this.runId
+          ? own
+          : runObjectApi(federation.runObject(run), run, federation.actorHeaders),
+      restart: restartAcrossObjects(federation.runObject, federation.actorHeaders),
+    });
   }
 
   /**
@@ -576,11 +628,30 @@ export class RunObject {
       this.options.api(channel, actor, this);
       return true;
     }
-    // A run object serves its own run's views and the API; the explorer and debuggers are a
-    // host's (refused here).
+    // A run object serves its own run: its views while it is live (with their file transfers),
+    // and its debugger, read-only once the run ended (statewalker-root#770). The explorer and a
+    // definition's debugger are the run directory's (refused here).
+    if (route.type === "debugger") {
+      const { target } = route;
+      if (!("run" in target) || !this.runId || target.run !== this.runId) return false;
+      this.debuggers.connect(target, actor, channel).then(
+        (stop) => {
+          if (channel.closeSignal?.aborted) stop();
+          else channel.closeSignal?.addEventListener("abort", stop);
+        },
+        () => channel.close?.(),
+      );
+      return true;
+    }
     if (route.type !== "a2ui") return false;
     if (!this.runId || route.run !== this.runId || !this.handle) return false;
-    serveViewsChannel(this.views, route.run, actor, channel);
+    serveViewsChannel(this.views, route.run, actor, channel, {
+      files: {
+        openFile: this.history.openFile,
+        openArchive: this.history.openArchive,
+        uploadFile: this.engine.uploadFile,
+      },
+    });
     return true;
   }
 

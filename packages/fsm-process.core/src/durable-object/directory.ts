@@ -41,7 +41,14 @@ import {
   utf8Text,
   writeBundle,
 } from "../core/index.ts";
-import { createEngineApi, type EngineApi, federatedEngineApi } from "../debug/index.ts";
+import {
+  createDebuggerViews,
+  createEngineApi,
+  type DebuggerViews,
+  type DebuggerViewsOptions,
+  type EngineApi,
+  federatedEngineApi,
+} from "../debug/index.ts";
 import { loadBundle, type ProcessBundle } from "../definitions/index.ts";
 import { createExplorer, type Explorer } from "../explorer/index.ts";
 import {
@@ -99,6 +106,12 @@ export type RunDirectoryOptions = {
   refreshMs?: number;
   /** Makes a WebSocket pair; the runtime's `WebSocketPair` by default. */
   webSocketPair?(): WebSocketPairLike;
+  /** The host's actor: the publisher of `bundles`. */
+  actor?: Actor;
+  /** Published at every start of the object, by `actor` (the host's library). */
+  bundles?(): Promise<ProcessBundle[]>;
+  /** The options of a definition's debugger (`debugger:process:<name>`). */
+  debugger?: DebuggerViewsOptions;
 };
 
 /**
@@ -137,6 +150,8 @@ export class RunDirectory {
   /** The engine API spanning the run objects, with the directory's options. */
   readonly api?: EngineApi;
   readonly explorer?: Explorer;
+  /** A definition's debugger (`debugger:process:<name>`): a run's is its object's. */
+  readonly debuggers?: DebuggerViews;
   readonly connections?: HibernatingConnections;
   private readonly ctx: Pick<DurableObjectStateLike, "storage"> & Partial<DurableObjectStateLike>;
   private readonly options?: RunDirectoryOptions;
@@ -172,6 +187,7 @@ export class RunDirectory {
       runOf: (run) => runObjectApi(options.runObject(run), run, options.actorHeaders),
       restart: restartAcrossObjects(options.runObject, options.actorHeaders),
     });
+    this.debuggers = createDebuggerViews(this.api, options.debugger);
     this.explorer = createExplorer({
       api: this.api,
       policy: options.policy,
@@ -182,9 +198,20 @@ export class RunDirectory {
     );
     const connections = this.connections;
     const state = ctx as DurableObjectStateLike;
+    const api = this.api;
+    const start = async () => {
+      const bundles = await options.bundles?.();
+      if (bundles?.length) {
+        if (!options.actor) throw new Error("the run directory publishes its bundles as `actor`");
+        await api.publish(options.actor, bundles);
+      }
+    };
     this.ready = state.blockConcurrencyWhile
-      ? state.blockConcurrencyWhile(async () => connections.resume(state.getWebSockets()))
-      : Promise.resolve();
+      ? state.blockConcurrencyWhile(async () => {
+          await start();
+          connections.resume(state.getWebSockets());
+        })
+      : start();
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -241,7 +268,10 @@ export class RunDirectory {
     }
   }
 
-  /** A hibernating WebSocket carrying the `explorer` and `api` channels, as the request's actor. */
+  /**
+   * A hibernating WebSocket carrying the `explorer`, `api` and `debugger:process:<name>` channels,
+   * as the request's actor.
+   */
   private async connect(request: Request): Promise<Response> {
     const { options, connections } = this;
     const state = this.ctx as DurableObjectStateLike;
@@ -258,8 +288,8 @@ export class RunDirectory {
   }
 
   /**
-   * The explorer and the engine API; a run's views and debuggers are its object's to serve (the
-   * directory refuses them).
+   * The explorer, the engine API and a definition's debugger; a run's views and debugger are its
+   * object's to serve (the directory refuses them).
    */
   private serveChannel(channel: Channel, route: ChannelRoute, actor: Actor): boolean {
     const { api, explorer } = this;
@@ -271,6 +301,17 @@ export class RunDirectory {
       case "explorer": {
         const stop = explorer.connect(actor, channel);
         channel.closeSignal?.addEventListener("abort", stop);
+        return true;
+      }
+      case "debugger": {
+        if (!("process" in route.target) || !this.debuggers) return false;
+        this.debuggers.connect(route.target, actor, channel).then(
+          (stop) => {
+            if (channel.closeSignal?.aborted) stop();
+            else channel.closeSignal?.addEventListener("abort", stop);
+          },
+          () => channel.close?.(),
+        );
         return true;
       }
       default:

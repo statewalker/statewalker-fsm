@@ -1,11 +1,18 @@
 // Which runtimes the apps' end-to-end tests run on (runtimes.ts): `FSM_RUNTIMES`, or every
-// runtime there is, CellB's only where CellB is. A module of its own, without the runtimes'
+// runtime there is, CellB's only where CellB is. `workerd-runs` is workerd with one object per run
+// beside the run directory (statewalker/statewalker-root#770). A module of its own, without the runtimes'
 // dependencies, so that the run's global setup reads it too (cellb-prebuild.ts).
 import { cellbEntry } from "./cellb.ts";
 
-export type RuntimeName = "browser" | "node" | "workerd" | "cellb" | "cellb-browser";
+export type RuntimeName =
+  | "browser"
+  | "node"
+  | "workerd"
+  | "workerd-runs"
+  | "cellb"
+  | "cellb-browser";
 
-const ALL: RuntimeName[] = ["browser", "node", "workerd", "cellb", "cellb-browser"];
+const ALL: RuntimeName[] = ["browser", "node", "workerd", "workerd-runs", "cellb", "cellb-browser"];
 
 /** The runtimes that run on CellB: there only where CellB is. */
 const ON_CELLB: RuntimeName[] = ["cellb", "cellb-browser"];
@@ -34,7 +41,9 @@ export function selectRuntimes(spec: string | undefined, cellb: boolean): Runtim
  * measured with: CellB's run workerd's host, so they have workerd's.
  */
 export const scaleRuntimeOf = (name: RuntimeName): "browser" | "node" | "workerd" =>
-  ON_CELLB.includes(name) ? "workerd" : (name as "browser" | "node" | "workerd");
+  ON_CELLB.includes(name) || name === "workerd-runs"
+    ? "workerd"
+    : (name as "browser" | "node" | "workerd");
 
 /** The runtimes to test: `FSM_RUNTIMES`, or all there are. */
 export const RUNTIMES: RuntimeName[] = selectRuntimes(

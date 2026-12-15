@@ -224,6 +224,32 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     await Promise.all([own.close(), altViews.close(), connection.close()]);
   });
 
+  it("serves a run's debugger in its object, a definition's in the directory", async () => {
+    const connection = await connect();
+    const api = connectEngineApi(await connection.open("api"));
+    const run = runId("d1");
+    await api.start({ process: "Expense", runId: run });
+    const own = connectChannels(await webSocketTo(workerd, `/runs/${run}/connect`));
+    const runDebugger = new ClientStub("debugger");
+    runDebugger.connect(await own.open(`debugger:run:${run}`));
+    const context = (client: ClientStub) =>
+      (client.model("toolbar") as { context?: { run?: string; mode?: string } }).context;
+    expect(await until(() => context(runDebugger)?.run === run)).toBe(true);
+    const definition = new ClientStub("definition");
+    definition.connect(await connection.open("debugger:process:Expense"));
+    expect(await until(() => context(definition)?.mode === "definition")).toBe(true);
+    // Each refuses what the other serves, and a run's object serves no other run.
+    const refused = [
+      await connection.open(`debugger:run:${run}`),
+      await own.open("debugger:process:Expense"),
+      await own.open(`debugger:run:${runId("other")}`),
+      await own.open("explorer"),
+    ];
+    expect(await until(() => refused.every((c) => c.closeSignal?.aborted === true))).toBe(true);
+    await api.cancel(run);
+    await Promise.all([own.close(), connection.close()]);
+  });
+
   it("a restart that is refused leaves its target object as it was", async () => {
     const connection = await connect();
     const api = connectEngineApi(await connection.open("api"));
