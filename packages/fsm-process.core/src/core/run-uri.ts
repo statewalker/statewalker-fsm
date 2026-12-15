@@ -23,6 +23,12 @@ export type RunUri = { scope: string; path: string; at?: string };
 export type FileReference = { uri: string; name: string; size: number; type: string; hash: string };
 
 /**
+ * A folder downloaded as one archive (#649): its run folder URI, the archive's file name, media
+ * type and format. Its size and hash are not known before it is written.
+ */
+export type ArchiveReference = { uri: string; name: string; type: string; format: string };
+
+/**
  * What a run URI's parser needs to know, as data (regular expressions by their source): the
  * parser is also generated into a Worker Loader isolate (context-runtime.ts).
  */
@@ -121,3 +127,42 @@ export const fileReference = (
   type: file.type,
   hash: file.hash,
 });
+
+/**
+ * A run folder URI's parts (a folder downloaded as one archive, statewalker-root#649): an
+ * instance whole (`run:<instance>`: its `data/` and `inputs/`), a folder of its data or inputs
+ * (`run:<instance>/data[/…]`, `run:<instance>/inputs[/…]`), or the run's shared data
+ * (`run:shared[/…]`). `path` is `""` for an instance whole and for the shared data's top.
+ */
+export type RunFolderUri = { scope: string; path: string; at?: string };
+
+/** The run folder URI's parts; undefined when it is not one that stays inside its run. */
+export function parseRunFolderUri(uri: string): RunFolderUri | undefined {
+  const rules = RUN_URI_RULES;
+  if (typeof uri !== "string" || !uri.startsWith(rules.prefix)) return undefined;
+  // The folder's URI with a file below it is a run URI: one parser, one set of rules.
+  const [body, ...query] = uri.slice(rules.prefix.length).split("?");
+  const area = body.includes("/") || body === rules.shared ? "" : `/${rules.areas[0]}`;
+  const parsed = parseRunUri(
+    `${rules.prefix}${body}${area}/-${query.map((q) => `?${q}`).join("")}`,
+  );
+  if (!parsed) return undefined;
+  const path = area ? "" : parsed.path.split("/").slice(0, -1).join("/");
+  return { scope: parsed.scope, path, ...(parsed.at ? { at: parsed.at } : {}) };
+}
+
+/** A run folder URI from its parts, each segment encoded. */
+export function formatRunFolderUri(uri: RunFolderUri): string {
+  const path = uri.path ? `/${uri.path.split("/").map(encodeURIComponent).join("/")}` : "";
+  return `${RUN_URI_RULES.prefix}${uri.scope}${path}${uri.at ? `?at=${uri.at}` : ""}`;
+}
+
+/**
+ * The folders of the run repository a run folder URI names (relative to the run folder): an
+ * instance's `data/` and `inputs/` for the instance whole, else the one folder.
+ */
+export function runFolderPaths(uri: RunFolderUri): string[] {
+  if (uri.scope === SHARED) return [uri.path ? sharedPath(uri.path) : SHARED];
+  if (!uri.path) return RUN_URI_RULES.areas.map((area) => instanceFilePath(uri.scope, area));
+  return [instanceFilePath(uri.scope, uri.path)];
+}
