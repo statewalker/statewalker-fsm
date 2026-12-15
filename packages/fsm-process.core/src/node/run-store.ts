@@ -231,9 +231,9 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
   const list = (path: string, options?: ListOptions) =>
     listInPathOrder(normalizePath(path), readChildren, options);
   /**
-   * A file's bytes as NodeFilesApi reads them; a small one (a record, an index entry) with
-   * synchronous calls on one descriptor: the run index's first read of 10,000 entries took 3.7 s
-   * read by read, 0.1 s so (statewalker-fsm#256). A larger one is NodeFilesApi's, chunk by chunk.
+   * A file's bytes as NodeFilesApi reads them, with synchronous calls on one descriptor, in chunks
+   * of `SMALL`: the run index's first read of 10,000 entries took 3.7 s read by read, 0.1 s so
+   * (statewalker-fsm#256).
    */
   async function* read(path: string, options?: ReadOptions): AsyncGenerator<Uint8Array> {
     // A path outside the store throws, as NodeFilesApi's does; a missing file reads nothing.
@@ -245,36 +245,33 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
       return;
     }
     if (!opened) return;
-    const { fd, parked } = opened;
-    let bytes: Uint8Array | undefined;
+    // Every size is read from the one descriptor opened: by its path again, a replace by
+    // another host could leave the file missing in between (replace.ts).
+    const { fd } = opened;
     try {
       const stat = fstatSync(fd);
       if (!stat.isFile()) return;
-      // A parked file is read here whole, whatever its size: the FilesApi reads only the file.
-      if (stat.size <= SMALL || parked) {
-        const start = options?.start ?? 0;
-        const end = Math.min(
-          options?.length !== undefined ? start + options.length : stat.size,
-          stat.size,
-        );
-        if (start >= end) return;
-        bytes = new Uint8Array(end - start);
+      const start = options?.start ?? 0;
+      const end = Math.min(
+        options?.length !== undefined ? start + options.length : stat.size,
+        stat.size,
+      );
+      for (let at = start; at < end; ) {
+        const chunk = new Uint8Array(Math.min(SMALL, end - at));
         let done = 0;
-        while (done < bytes.length) {
-          const n = readSync(fd, bytes, done, bytes.length - done, start + done);
+        while (done < chunk.length) {
+          const n = readSync(fd, chunk, done, chunk.length - done, at + done);
           if (n === 0) break;
           done += n;
         }
-        bytes = bytes.subarray(0, done);
+        if (!done) return;
+        at += done;
+        yield chunk.subarray(0, done);
+        if (done < chunk.length) return;
       }
     } finally {
       closeSync(fd);
     }
-    if (bytes) {
-      if (bytes.length) yield bytes;
-      return;
-    }
-    yield* base.read(path, options);
   }
   const exists = async (path: string) => {
     const full = onDisk(normalizePath(path));

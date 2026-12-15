@@ -121,34 +121,51 @@ describe("a small file replaced by the Node run store (statewalker-fsm#206)", ()
     expect(readdirSync(dir).sort()).toEqual(["c.txt", "m.txt"]);
   });
 
-  it("shows another reader the old or the new content while a writer replaces it, never none", async () => {
+  it("refuses to write over a folder, leaving the folder and its files in place", async () => {
     const dir = await tempDir();
     const store = nodeRunStore(dir);
-    await store.files.write("f.txt", bytes("0"));
-    const writer = new Worker(
-      `const { nodeRunStore } = await import(${JSON.stringify(new URL("../../src/node/index.ts", import.meta.url).href)});
-       const store = nodeRunStore(${JSON.stringify(dir)});
-       for (let i = 1; i <= 250; i++) await store.files.write("f.txt", [new TextEncoder().encode(String(i))]);`,
-      { eval: true, execArgv: ["--experimental-transform-types", "--no-warnings"] },
-    );
-    const done = new Promise((resolve, reject) => {
-      writer.once("exit", resolve);
-      writer.once("error", reject);
-    });
-    let finished = false;
-    void done.then(() => {
-      finished = true;
-    });
-    const seen: string[] = [];
-    while (!finished) {
-      const value = await text(store, "f.txt");
-      if (!/^\d+$/.test(value)) seen.push(value);
-      if (!(await store.files.exists("f.txt"))) seen.push("missing");
-      // The store's calls are synchronous: let the worker's exit through.
-      await new Promise((resolve) => setImmediate(resolve));
-    }
-    await done;
-    expect(seen).toEqual([]);
-    expect(readFileSync(join(dir, "f.txt"), "utf8")).toBe("250");
+    await store.files.write("d/inner.txt", bytes("kept"));
+    await expect(store.files.write("d", bytes("file"))).rejects.toThrow(/EISDIR/);
+    expect(await text(store, "d/inner.txt")).toBe("kept");
+    expect(readdirSync(dir)).toEqual(["d"]);
+    expect(readdirSync(join(dir, "d"))).toEqual(["inner.txt"]);
   });
+
+  for (const [label, size] of [
+    ["a small file", 1],
+    ["a file over the store's small size", 100 * 1024],
+  ] as const) {
+    it(`shows another reader ${label}'s old or new content while a writer replaces it, never none`, async () => {
+      const dir = await tempDir();
+      const store = nodeRunStore(dir);
+      const pad = "x".repeat(size);
+      await store.files.write("f.txt", bytes(`0${pad}`));
+      const writer = new Worker(
+        `const { nodeRunStore } = await import(${JSON.stringify(new URL("../../src/node/index.ts", import.meta.url).href)});
+         const store = nodeRunStore(${JSON.stringify(dir)});
+         const pad = "x".repeat(${size});
+         for (let i = 1; i <= 250; i++) await store.files.write("f.txt", [new TextEncoder().encode(i + pad)]);`,
+        { eval: true, execArgv: ["--experimental-transform-types", "--no-warnings"] },
+      );
+      const done = new Promise((resolve, reject) => {
+        writer.once("exit", resolve);
+        writer.once("error", reject);
+      });
+      let finished = false;
+      void done.then(() => {
+        finished = true;
+      });
+      const seen: string[] = [];
+      while (!finished) {
+        const value = await text(store, "f.txt");
+        if (!/^\d+x*$/.test(value) || !value.endsWith(pad)) seen.push(`${value.length} bytes`);
+        if (!(await store.files.exists("f.txt"))) seen.push("missing");
+        // The store's calls are synchronous: let the worker's exit through.
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      await done;
+      expect(seen).toEqual([]);
+      expect(readFileSync(join(dir, "f.txt"), "utf8")).toBe(`250${pad}`);
+    });
+  }
 });

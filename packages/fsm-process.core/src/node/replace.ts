@@ -14,7 +14,6 @@ import {
   fstatSync,
   openSync,
   renameSync,
-  rmSync,
   type Stats,
   statSync,
   unlinkSync,
@@ -54,7 +53,17 @@ export function replaceFile(full: string, tmp: string): void {
     if (!missing(error)) throw error;
   }
   renameSync(tmp, full);
-  rmSync(parked, { force: true });
+  try {
+    unlinkSync(parked);
+  } catch (error) {
+    if (missing(error)) return;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "EISDIR" && code !== "EPERM") throw error;
+    // It parked a folder: a file cannot replace one. Put the folder back, as it was.
+    renameSync(full, tmp);
+    renameSync(parked, full);
+    throw Object.assign(new Error(`EISDIR: a folder, not a file: ${full}`), { code: "EISDIR" });
+  }
 }
 
 /** Rounds of the file and its parked one before a reader takes the file as missing. */
