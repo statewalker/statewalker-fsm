@@ -17,6 +17,19 @@ export {
 } from "./history.ts";
 export { HistoryLog, type LogOptions, type LogWriter, type ReadOptions } from "./log.ts";
 export type { HistoryPage, LastPageQuery, PageQuery } from "./pages.ts";
+export {
+  HISTORY_QUERY_LIMITS,
+  HistoryQueryLimitError,
+  type HistoryQueryLimits,
+  type HistoryQueryResult,
+  type HistoryQueryRows,
+  historyFacts,
+  type NamedHistoryQuery,
+  narrowLimits,
+  OPEN,
+  positionAt,
+  queryHistory,
+} from "./queries.ts";
 export * from "./records.ts";
 export type * from "./repository.ts";
 export { ARCHIVE_FORMATS, ARCHIVE_TYPES } from "./repository.ts";
