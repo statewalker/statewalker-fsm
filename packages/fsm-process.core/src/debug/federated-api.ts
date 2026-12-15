@@ -157,6 +157,7 @@ export function federatedEngineApi(options: FederatedApiOptions): EngineApi {
       }
       return options.restart(actor, run, { ...request, runId: named(request.runId) });
     },
+    query: async (actor, run, q, limits) => objectOf(run).query(actor, run, q, limits),
     dryRunMigration: async (actor, run, r) => objectOf(run).dryRunMigration(actor, run, r),
     migrate: async (actor, run, r) => objectOf(run).migrate(actor, run, r),
   };
