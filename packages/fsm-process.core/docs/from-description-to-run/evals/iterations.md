@@ -215,3 +215,34 @@ Engine findings after iteration 5:
 - statewalker/statewalker-fsm#333: validate could warn when an agent state declares output files but its tools lack `Write`.
 - statewalker/statewalker-fsm#335: a trigger reading a file under a folder watch gets `undefined` silently.
 - A comment on #323: a state entered for the first time gets no reason.
+
+## Iteration 6 (skill v6, 2026-12-15)
+
+| Scenario | Total /24 | C9 (real agent) | Validate / check runs | Time |
+| --- | --- | --- | --- | --- |
+| s1-purchase-request | 23 | n/a | 2 / 2 | 3 min |
+| s2-incident-runbook | 23 | pass | 3 / 2 | 7 min |
+| s3-triage-skill | 21 | pass | 7 / 5 | 19 min |
+| s4-code-review-skill | 23 | pass | 5 / 3 | 8 min |
+| s5-report-generation | 24 | pass | 3 / 5 | 11 min |
+| s6-to-tickets-skill | 23 | pass | 2 / 2 | 8 min |
+| s7-followup-skill | 21 | fail (evaluator's rerun; the session's run passed) | 3 / 3 | 21 min |
+
+Total 158 (iteration 5: 154). Every scripted path passed on both evaluator copies with identical traces (C7 3 everywhere). Five of six real-agent reruns passed; s7's failed because its fake CI fails on its own `main` under Node 22, so the real agent went a different way each run. Findings:
+
+1. **Outcomes and events the trigger does not check** (s2, s4, s6, s3, s7: the C5 point lost in five scenarios): outcomes worded as "X is known" or as how the work went; a trigger checking only that the agent's file exists, then reading an unexpected severity as SEV1; an event promising "green CI" sent with `ci: "red"`.
+2. **Rule 1 against the stamp** (s5, s6, s7): rule 1 made every output of a re-visited state optional, code.md asked for one required output, and an agent's other required outputs repeating (`[]` twice) failed the state.
+3. **A reason reaches the state that sent it** (s1, s2, s5): a form showed its own send-back reason on its next visit.
+4. **Untestable failure routes** (s4): a stand-in could not fail honestly on a missing repository.
+5. **Smaller gaps:** a decline that fits no named end (s1); a data decision on an absent parameter never fires (s6); the stand-in `input()` cut JSON at " — " and a session bent a real prompt to it (s6); Markdown in a prompt read as formatting (s3); every route into an end producing that end's artefacts (s3: an override closed an item without its comment); a prompt naming a tool the agent lacks (s3); `VACUOUS` flagging checks that record an end's result (s3); `check.sh <work> <path>` read the path as the agent, and a run of some paths overwrote `summary.txt` (s5).
+
+Changes in skill v7:
+
+- SKILL.md: rule 1 keeps one required stamp on a re-visited agent state; rule 5 names the leaf `timeout` and routing in the leaf's own parent; outcomes are facts a trigger checks in a file or variable; step 1 lists what each end requires, checked on every route into it; a skill the source calls means `Skill` in the agent's tools; step 4: each outcome fact is checked by the trigger; step 5: one path per agent check failing once, unchanged-data repeats only for loops a person drives, `CHECK_LIMIT=90` while iterating, `NOTE` lines do not block.
+- code.md: a robust stand-in `input()`; a failing agent writes nothing and its stand-in throws, tested with `$FIXTURES/missing`; the trigger checks the outcome and its event's condition, sending back or failing, never defaulting; verbatim text in a fenced block, no final period, no prompt rule for the stand-in's sake; where `previousReason` is shown.
+- patterns.md: declines fitting no end; run-time addressees; "asked until given" counted as a loop; absent parameters watched with `state:visit`; who reads a reason; counters for a person's loop; a child's JSON results; an "Out of scope" section for runtime-only splits.
+- chart.md: engine events routed in the leaf's parent and again above (verified: at run time they bubble, but validate warns); the leaf `timeout` for agents.
+- testing.md: `NOTE` replaces `VACUOUS`; a reject and a decline told apart by a variable; every route into an end checks its artefacts; run the fakes' own checks before a real run, rerun the real path after changing its code; where the agent's whole result is kept.
+- `check.sh`: `check.sh <work> <path>` runs that path scripted; a run of some paths writes `summary-some.txt`.
+
+Engine note: s7's evaluator saw a real agent's progress show `Bash` on a state allowed only `read_data` and `Read`; the adapter passes `--allowedTools` with `dontAsk`, so the call was likely refused, not run (not filed).

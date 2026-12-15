@@ -7,10 +7,11 @@
 # (after the copy, fixtures/setup.sh runs in it when present: build a git repository, a fake tracker).
 # Prints one line per path (PASS, FAIL or NOT ENDED); when every path ran, also AMBIGUOUS for a path whose
 # checks pass on another path with the same end. Exits 1 when any line is not PASS.
-# Outputs: <work>/logs/check/<name>.txt (with the route taken), summary.txt (summary-<agent>.txt with an agent); run homes: <work>/.home/<name>.
+# Outputs: <work>/logs/check/<name>.txt (with the route taken), summary.txt (summary-some.txt when paths are named, summary-<agent>.txt with an agent); run homes: <work>/.home/<name>.
 # CHECK_LIMIT: seconds a path may take (300 scripted, 1200 with a real agent); FSM_CLI: the CLI, when the script is copied.
 set -u
 work=$(cd "$1" && pwd); agent=${2:-scripted}; shift; [ $# -gt 0 ] && shift
+[ -f "$work/paths/$agent.json" ] && { set -- "$agent" "$@"; agent=scripted; }   # check.sh <work> <path>: scripted
 here="$(cd "$(dirname "$0")" && pwd)"
 cli=${FSM_CLI:-"$(cd "$here/../../../.." && pwd)/packages/fsm-process.core/scripts/cli.mjs"}
 logs="$work/logs/check"; mkdir -p "$logs"; status=0; export FSM_LIBRARY="$work/processes"
@@ -23,7 +24,7 @@ rm -rf "$work/.home/_build"
 node "$cli" build "$work/processes" --home "$work/.home/_build" > "$logs/build.txt" 2>&1 || {
   echo "BUILD FAILED (logs/check/build.txt)"; tail -5 "$logs/build.txt"; exit 1; }
 echo "validate: ok; build: ok"
-summary=$([ "$agent" = scripted ] && echo summary.txt || echo "summary-$agent.txt")
+summary=$([ "$agent" != scripted ] && echo "summary-$agent.txt" || { [ $# -gt 0 ] && echo summary-some.txt || echo summary.txt; })   # a scripted run of some paths keeps the full summary
 exec > >(tee "$logs/$summary")
 if [ $# -gt 0 ]; then files=(); for n in "$@"; do files+=("$work/paths/$n.json"); done
 else files=(); for f in "$work"/paths/*.json; do case $(basename "$f") in real-*) ;; *) files+=("$f");; esac; done   # real-*: agent runs only

@@ -71,7 +71,7 @@ export const Page = observe({ watch: ["clock", "state:enteredAt", "var:ackWindow
 - A form answer is `status: "answered"` (its `answer.action` is `accept`) or `status: "declined"` (`answer.reason`).
 - P2 reads as an event every string literal after `return`, `=>`, `?` or `event:`, also inside `assign` (`{ route: big ? "finance" : "manager" }`): keep such values in constants. A trigger that returns an engine event (`failed`) declares it in its leaf's `events`.
 - A trigger or handler file exports only states (P3, P8). Keep event names in the exported triggers themselves: a helper's strings are checked as the export above it, or not at all.
-- Variables assigned with the event are written in the same step, and count for rule 1 only if their value changes. Declare each one as an output of the state (`"required": false` when not every event assigns it). On an agent state every declared output is the agent's to write, so its trigger's own counters and flags stay undeclared (an assigned variable needs no declaration; the agent's outputs already change each visit), and its trigger compares what the agent returns (a stamp such as `draftedRound`, declared) with a counter the agent cannot write (undeclared).
+- Variables assigned with the event are written in the same step, and count for rule 1 only if their value changes. Declare each one as an output of the state (`"required": false` when not every event assigns it). On an agent state every declared output is the agent's to write, so its trigger's own counters and flags stay undeclared (an assigned variable needs no declaration), only its stamp is sure to change each visit (every other output of a re-visited agent state is `"required": false`, rule 1), and its trigger compares what the agent returns (a stamp such as `draftedRound`, declared) with a counter the agent cannot write (undeclared).
 
 ## Handlers (code and people's steps)
 
@@ -104,9 +104,11 @@ export async function Publish(ctx: Ctx) {   // a child's last state: its result 
 ```ts
 type Call = { prompt: string; files: { read(p: string): AsyncIterable<Uint8Array>; write(p: string, c: Iterable<Uint8Array>): Promise<void> } };
 const text = async (chunks: AsyncIterable<Uint8Array>) => { let s = ""; const d = new TextDecoder(); for await (const c of chunks) s += d.decode(c, { stream: true }); return s; };
-const input = (prompt: string, name: string) => {
-  const m = new RegExp("variable `" + name + "` = (.*?)(?: — |$)", "m").exec(prompt);
-  return m ? JSON.parse(m[1]) : undefined;
+const input = (prompt: string, name: string) => { // "- variable `name` = <json> — <description>"
+  const line = new RegExp("^- variable `" + name + "` = (.*)$", "m").exec(prompt)?.[1] ?? "";
+  for (let end = line.length; end > 0; end = line.lastIndexOf(" — ", end - 1))
+    try { return JSON.parse(line.slice(0, end)); } catch {}
+  return undefined;
 };
 export async function Review(call: Call) {
   // A reason arrives as "## Your previous attempt was rejected\n\n<reason>\n\nFix exactly this.\n"
@@ -120,9 +122,10 @@ export async function Review(call: Call) {
 ```
 
 - A stand-in may hold its conclusions in a table keyed by what it reads (an issue's id or title in its input), standing for the judgment a real agent makes.
-- The state fails (`failed`) when the agent leaves a required output unwritten, the adapter fails, or `agent.timeout` (milliseconds) passes: so an agent state that can fail has at least one required output, and its prompt asks the real agent to write nothing when it cannot do the work (with every output optional, writing nothing sends no event and the state waits for its `timeout`: there the prompt asks for a status output, `status: "failed"`, that the trigger routes, and the stand-in returns it too). A stand-in that throws makes the state fail the same way. Steer it to throw from its inputs, as the real agent would fail (an alert with no readable text, a missing file), so the path means the same with a real agent.
+- The state fails (`failed`) when the agent leaves a required output unwritten (its stamp, rule 1), the adapter fails, or `agent.timeout` (milliseconds) passes: its prompt asks the real agent to write nothing when it cannot do the work (an outside resource missing or unreadable), and the stand-in throws in the same case, so the path means the same with a real agent. A path tests it with a parameter naming no resource (`"repo": "$FIXTURES/missing"`): the one case where the stand-in's table is keyed by a path's spelling, since the real agent finds nothing there either.
+- The trigger checks every fact of the outcome that later steps read (a heading, a value from a fixed list: `SEV1`–`SEV3`) and the condition of the event it sends (`handedBack` "with green CI" needs `ci: "green"`; a red one is another event): a value outside it sends the work back to the agent with `facts: { reason }` naming what is wrong (a loop with no person: bounded, patterns.md), or `failed`, never a default the source does not give. A path tests it with a stand-in that gets it wrong once (keyed by its input, as for any judgment).
 - A re-visited agent state must produce different outputs (rule 1): base the second answer on the rejection reason or the round, and read its previous output file (`call.files.read`) when the next round keeps earlier changes.
 - The stand-in returns every output the real agent could fill, so the scripted run meets the same trigger the real one does.
 - The prompt says what to write when an outside resource is missing or unreadable (a `failed` exit, or a named output), so a real agent ends the same way as the stand-in.
-- The prompt gives the exact shape of any text a later step copies verbatim (no headings of its own, one finding per line). Two prompts that split one subject (standards and spec) each say what belongs to the other and stays out.
-- `ctx.previousReason` is set only by a trigger's `facts.reason`, and only for a state visited before: after an agent fails, or on a first visit, there is none. A state that must show why it was reached the first time reads a variable the trigger also assigns (`assign: { why: reason }`).
+- The prompt gives the exact shape of any text a later step copies verbatim (no headings of its own, one finding per line), inside a fenced code block so Markdown in it (`> `, `*`) reaches the agent as written; a one-sentence output another sentence embeds has no final period. Never add a rule to a prompt only so the stand-in can parse the result. Two prompts that split one subject (standards and spec) each say what belongs to the other and stays out.
+- `ctx.previousReason` is set only by a trigger's `facts.reason`, and only for a state visited before: after an agent fails, or on a first visit, there is none. It reaches every state visited before, the state that sent it included: show it only in a state a send-back returns to (`Propose` above). A form whose trigger sends reasons to others shows its own re-ask message from a variable its trigger sets (`assign: { note: "No rounds left" }`, `""` on its other events), and a state that must show why it was reached the first time reads a variable the trigger also assigns (`assign: { why: reason }`).

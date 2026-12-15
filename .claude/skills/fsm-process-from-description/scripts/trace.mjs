@@ -280,7 +280,7 @@ if (command === "record") {
         const one = { [kind]: { [key]: value } };
         if (others.every((m) => mismatches(one, paths[m].trace).length === 0))
           console.log(
-            `VACUOUS    ${n}: ${kind} ${key} also holds on every other path ending ${paths[n].trace.end}`,
+            `NOTE       ${n}: ${kind} ${key} holds on every path ending ${paths[n].trace.end}: it records the end's result, it does not tell this path apart`,
           );
       }
   }
