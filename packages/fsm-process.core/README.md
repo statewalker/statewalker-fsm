@@ -1210,7 +1210,10 @@ turns a push source (a child process's output, RPC notifications) into such a st
   writes once it has ended. An adapter writes through `call.files` (a CLI adapter syncs its
   directory back through it).
 - An adapter error, a stream without a result, a missing required output, or a timeout is a failed
-  step check `agent`. There are no retries.
+  step check `agent`. So is a call that produces none of its state's outputs when every one is
+  `required: false` (it returns no declared variable and changes no declared file): nothing would
+  change for the trigger to see, and the state would wait forever (statewalker-fsm#317). There
+  are no retries.
 
 **Recording and replay.** Each call is an `agent` history entry: the prompt, the summarised events,
 the outputs kept, the usage, the adapter and the model, or the error.
