@@ -80,7 +80,7 @@ export function HistoryList(p: ComponentProps) {
               aria-current={e.stamp === at ? "step" : undefined}
               className={e.stamp === at ? "fsm-entry fsm-at" : "fsm-entry"}
             >
-              <span className="fsm-time">{stampClock(e.stamp)}</span>{" "}
+              <time className="fsm-time">{stampClock(e.stamp)}</time>{" "}
               <span className="fsm-instance">{e.instance}</span>{" "}
               <span className="fsm-summary">{summary(e)}</span>
               {path ? (
