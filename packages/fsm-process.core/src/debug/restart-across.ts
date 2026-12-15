@@ -15,6 +15,7 @@ import {
   isRunId,
   RunIdError,
   runFolder,
+  runIndexPath,
 } from "../core/index.ts";
 import { isStamp, type RunVcs, readIndexEntry } from "../history/index.ts";
 import {
@@ -121,6 +122,12 @@ export async function restartFromBundle(
     }
     return await api.restartFrom(actor, run, request);
   } catch (error) {
+    // A live alternative (a paused restart that failed after it resumed) keeps its copy: its
+    // history is a worktree of it. Otherwise nothing of a failed restart stays: an alternative
+    // it wrote (its folder, its run index entry) goes with the copy.
+    if (engine.handle(alt)) throw error;
+    await files.remove(runFolder(alt)).catch(() => false);
+    await files.remove(runIndexPath(alt)).catch(() => false);
     if (copied) await files.remove(folder).catch(() => false);
     throw error;
   }

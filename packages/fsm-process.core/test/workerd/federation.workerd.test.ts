@@ -280,6 +280,10 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     expect(await restartInto(fresh, "restorer", { run: original, at, paused: true })).toBe(403);
     expect(await restartInto(fresh, "me", { run: original, at: "soon" })).toBe(400);
     expect(await restartInto(fresh, "me", { run: "../x", at })).toBe(400);
+    // A stamp before the original's first step: refused once the copy is written, which goes.
+    expect(
+      await restartInto(fresh, "me", { run: original, at: "20000101T000000000Z-000000" }),
+    ).toBe(400);
     for (const run of [other, fresh]) await workerd.evict("RUN", run);
     expect((await api.run(other)).status).toBe("running");
     const status = await workerd.mf.dispatchFetch(`http://workerd/runs/${fresh}/status`);
