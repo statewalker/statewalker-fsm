@@ -9,8 +9,9 @@ import {
   type TimelineGroup,
   type TimelineVisit,
 } from "@statewalker/fsm-process.core";
+import { cn } from "@statewalker/ui.view.shadcn";
 import type { ComponentProps } from "../view-renderer/index.ts";
-import { act, PanelShell, usePanelModel } from "./common.tsx";
+import { act, PanelEmpty, PanelShell, usePanelModel } from "./common.tsx";
 
 const A = DEBUGGER_ACTIONS.timeline;
 const BAR = 18;
@@ -29,9 +30,9 @@ export function FlameChart(p: ComponentProps) {
   if (!visits.length && !groups.length) {
     return (
       <PanelShell panel="timeline" context={context}>
-        <p className="fsm-empty">
+        <PanelEmpty>
           {context.mode === "definition" ? "No run yet." : "Nothing in the window."}
-        </p>
+        </PanelEmpty>
       </PanelShell>
     );
   }
@@ -63,7 +64,7 @@ export function FlameChart(p: ComponentProps) {
   return (
     <PanelShell panel="timeline" context={context}>
       <svg
-        className="fsm-flame"
+        className="text-foreground tabular-nums"
         width="100%"
         viewBox={`0 0 ${WIDTH} ${height}`}
         role="img"
@@ -76,8 +77,8 @@ export function FlameChart(p: ComponentProps) {
             const g = track.group;
             const end = g.end ?? t1;
             return (
-              <g key={`group-${g.key}`} data-group={g.key} className="fsm-flame-group">
-                <text x={4} y={top + BAR - 5} fontSize={11}>
+              <g key={`group-${g.key}`} data-group={g.key}>
+                <text x={4} y={top + BAR - 5} fontSize={11} className="fill-current">
                   {g.process} ×{g.instances}
                 </text>
                 <rect
@@ -85,7 +86,7 @@ export function FlameChart(p: ComponentProps) {
                   y={top}
                   width={Math.max(2, x(end) - x(g.start))}
                   height={BAR - 2}
-                  className="fsm-flame-group-bar"
+                  className="fill-muted stroke-border"
                 >
                   <title>
                     {g.process} ×{g.instances} in {g.state}: {g.visits} visits, {g.active} active
@@ -96,7 +97,7 @@ export function FlameChart(p: ComponentProps) {
           }
           return (
             <g key={track.instance} data-track={track.instance}>
-              <text x={4} y={top + BAR - 5} fontSize={11}>
+              <text x={4} y={top + BAR - 5} fontSize={11} className="fill-current">
                 {track.instance}
               </text>
               {track.visits.map((v) => {
@@ -124,9 +125,25 @@ export function FlameChart(p: ComponentProps) {
                       y={top + v.depth * BAR}
                       width={Math.max(2, x(end) - x(v.start))}
                       height={BAR - 2}
-                      className={`fsm-flame-bar${v.end === undefined ? " fsm-active" : ""}${isPicked ? " fsm-picked" : ""}`}
+                      data-active={v.end === undefined || undefined}
+                      data-picked={isPicked || undefined}
+                      className={cn(
+                        "cursor-pointer",
+                        v.end === undefined ? "fill-primary" : "fill-secondary stroke-border",
+                        isPicked && "stroke-ring stroke-2",
+                      )}
                     />
-                    <text x={x(v.start) + 3} y={top + v.depth * BAR + BAR - 6} fontSize={10}>
+                    <text
+                      x={x(v.start) + 3}
+                      y={top + v.depth * BAR + BAR - 6}
+                      fontSize={10}
+                      className={cn(
+                        "pointer-events-none",
+                        v.end === undefined
+                          ? "fill-primary-foreground"
+                          : "fill-secondary-foreground",
+                      )}
+                    >
                       {v.state}
                     </text>
                     <title>
@@ -141,7 +158,7 @@ export function FlameChart(p: ComponentProps) {
         })}
         {cursor !== undefined && cursor >= t0 ? (
           <line
-            className="fsm-flame-cursor"
+            className="text-destructive"
             x1={x(cursor)}
             x2={x(cursor)}
             y1={0}
@@ -151,7 +168,10 @@ export function FlameChart(p: ComponentProps) {
         ) : null}
       </svg>
       {groups.length ? (
-        <ul className="fsm-flame-groups" aria-label="Grouped tracks">
+        <ul
+          className="flex flex-col gap-0.5 text-xs text-muted-foreground"
+          aria-label="Grouped tracks"
+        >
           {groups.map((g) => (
             <li key={g.key}>
               {g.process} ×{g.instances} in {g.state}: {g.visits} visits, {g.active} active

@@ -50,10 +50,11 @@ export function StateChart({ chart, path, direction = "lr", onStateClick }: Stat
     if (!path?.length || !drawn.current) return;
     return drawn.current.selectState(path);
   }, [active, config]);
-  // fsm-charts draws light states with dark labels: the chart keeps a light card in both themes.
+  // The chart's colours are the theme tokens (the package's styles.css, [data-slot=state-chart]).
   return (
     <div
-      className="max-w-full overflow-auto rounded-lg border bg-white p-2 text-neutral-900 [color-scheme:light]"
+      data-slot="state-chart"
+      className="max-w-full overflow-auto rounded-lg border bg-card p-2"
       data-path={(path ?? []).join("/")}
       ref={host}
     />

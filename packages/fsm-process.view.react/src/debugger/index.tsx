@@ -16,6 +16,7 @@ import {
   type ComponentRegistry,
   type ComponentSchema,
   createRegistry,
+  PanelSurfaces,
   type SurfaceMirror,
   useSurfaceMirror,
   ViewsSurface,
@@ -126,9 +127,17 @@ function OwnMirror({ client, panel }: { client: ClientStub; panel: Panel }) {
 
 function PanelRegion({ mirror, panel }: { mirror: SurfaceMirror; panel: Panel }) {
   return (
-    <section className="fsm-debugger-region" aria-label={PANEL_TITLES[panel]} data-panel={panel}>
-      {panel === "toolbar" ? null : <h3 className="fsm-panel-title">{PANEL_TITLES[panel]}</h3>}
-      <ViewsSurface mirror={mirror} surfaceId={panel} />
+    <section
+      className="flex min-w-0 flex-col gap-2"
+      aria-label={PANEL_TITLES[panel]}
+      data-panel={panel}
+    >
+      {panel === "toolbar" ? null : (
+        <h3 className="text-xs font-medium text-muted-foreground">{PANEL_TITLES[panel]}</h3>
+      )}
+      <PanelSurfaces>
+        <ViewsSurface mirror={mirror} surfaceId={panel} />
+      </PanelSurfaces>
     </section>
   );
 }

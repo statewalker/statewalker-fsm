@@ -1,12 +1,15 @@
 // The History list: the entries of the Debug session's window, each with the active path after
 // it and the variables it changed; a step moves the cursor there; Live returns to the live edge.
+
 import {
   DEBUGGER_ACTIONS,
   type HistoryEntry,
   type VariableChanges,
 } from "@statewalker/fsm-process.core";
+import { Button, cn } from "@statewalker/ui.view.shadcn";
+import { ChevronsDownIcon, CornerDownRightIcon, RadioIcon } from "lucide-react";
 import type { ComponentProps } from "../view-renderer/index.ts";
-import { act, listOf, PanelShell, stampClock, text, usePanelModel } from "./common.tsx";
+import { act, listOf, PanelEmpty, PanelShell, stampClock, text, usePanelModel } from "./common.tsx";
 
 const A = DEBUGGER_ACTIONS.history;
 
@@ -45,30 +48,36 @@ export function HistoryList(p: ComponentProps) {
   if (!list.length) {
     return (
       <PanelShell panel="history" context={context}>
-        <p className="fsm-empty">No history yet.</p>
+        <PanelEmpty>No history yet.</PanelEmpty>
       </PanelShell>
     );
   }
   return (
     <PanelShell panel="history" context={context}>
-      <div className="fsm-history-head">
-        <button
+      <div className="flex flex-wrap gap-2">
+        <Button
           type="button"
+          size="xs"
+          variant="outline"
           disabled={context.cursor === undefined}
           onClick={() => void act(p, A.seek, { stamp: null })}
         >
+          <RadioIcon data-icon="inline-start" />
           Live
-        </button>
+        </Button>
         {next ? (
-          <button
+          <Button
             type="button"
+            size="xs"
+            variant="outline"
             onClick={() => void act(p, A.window, { since: next, limit: list.length })}
           >
+            <ChevronsDownIcon data-icon="inline-start" />
             Later entries
-          </button>
+          </Button>
         ) : null}
       </div>
-      <ol className="fsm-history">
+      <ol className="flex flex-col">
         {list.map((e) => {
           const diff = diffOf(e);
           const path = e.type === "step" ? e.to : undefined;
@@ -78,26 +87,39 @@ export function HistoryList(p: ComponentProps) {
               data-stamp={e.stamp}
               data-type={e.type}
               aria-current={e.stamp === at ? "step" : undefined}
-              className={e.stamp === at ? "fsm-entry fsm-at" : "fsm-entry"}
+              className={cn(
+                "flex flex-wrap items-baseline gap-x-2 rounded-md px-2 py-1",
+                e.stamp === at && "bg-accent text-accent-foreground",
+              )}
             >
-              <time className="fsm-time">{stampClock(e.stamp)}</time>{" "}
-              <span className="fsm-instance">{e.instance}</span>{" "}
-              <span className="fsm-summary">{summary(e)}</span>
+              <time className="font-mono text-xs text-muted-foreground tabular-nums">
+                {stampClock(e.stamp)}
+              </time>
+              <span className="font-mono">{e.instance}</span>
+              <span>{summary(e)}</span>
               {path ? (
-                <span className="fsm-path" title="Active path">
-                  {" → "}
+                <span className="text-muted-foreground" title="Active path">
+                  {"→ "}
                   {path.join(" / ") || "(ended)"}
                 </span>
               ) : null}
-              {diff.length ? <pre className="fsm-diff">{diff.join("\n")}</pre> : null}
               {e.type === "step" ? (
-                <button
+                <Button
                   type="button"
+                  size="xs"
+                  variant="ghost"
+                  className="ml-auto"
                   aria-label={`Go to step ${text(e.step)} (${e.instance})`}
                   onClick={() => void act(p, A.seek, { stamp: e.stamp })}
                 >
+                  <CornerDownRightIcon data-icon="inline-start" />
                   Go
-                </button>
+                </Button>
+              ) : null}
+              {diff.length ? (
+                <pre className="w-full pl-4 font-mono text-xs text-muted-foreground">
+                  {diff.join("\n")}
+                </pre>
               ) : null}
             </li>
           );

@@ -8,9 +8,10 @@ import {
   ROOT_INSTANCE,
 } from "@statewalker/fsm-process.core";
 import type { FsmStateChartsConfig } from "@statewalker/fsm-viewer";
+import { Button } from "@statewalker/ui.view.shadcn";
 import { StateChart } from "../state-chart.tsx";
 import type { ComponentProps } from "../view-renderer/index.ts";
-import { act, listOf, PanelShell, usePanelModel } from "./common.tsx";
+import { act, listOf, PanelEmpty, PanelShell, usePanelModel } from "./common.tsx";
 
 const A = DEBUGGER_ACTIONS.chart;
 
@@ -25,7 +26,7 @@ export function StateChartPanel(p: ComponentProps) {
   if (!chart) {
     return (
       <PanelShell panel="chart" context={context}>
-        <p className="fsm-empty">No chart.</p>
+        <PanelEmpty>No chart.</PanelEmpty>
       </PanelShell>
     );
   }
@@ -40,10 +41,16 @@ export function StateChartPanel(p: ComponentProps) {
   const instance = picked?.instance;
   return (
     <PanelShell panel="chart" context={context}>
-      <figure className="fsm-chart" data-process={process} data-instance={instance ?? ""}>
-        <figcaption>
-          {process}
-          {instance ? ` (${instance})` : " (definition)"}
+      <figure
+        className="flex min-w-0 flex-col gap-2"
+        data-process={process}
+        data-instance={instance ?? ""}
+      >
+        <figcaption className="font-medium">
+          {process}{" "}
+          <span className="font-mono text-xs font-normal text-muted-foreground">
+            {instance ? `(${instance})` : "(definition)"}
+          </span>
         </figcaption>
         <StateChart
           chart={chart}
@@ -55,19 +62,21 @@ export function StateChartPanel(p: ComponentProps) {
           }
         />
         {byState.size ? (
-          <ul className="fsm-tokens" aria-label="Tokens">
+          <ul className="flex flex-col gap-1" aria-label="Tokens">
             {[...byState].map(([state, ids]) => (
-              <li key={state} data-state={state}>
-                <span className="fsm-token-state">{state}</span>:{" "}
+              <li key={state} data-state={state} className="flex flex-wrap items-center gap-1">
+                <span className="font-medium">{state}:</span>
                 {ids.map((id) => (
-                  <button
+                  <Button
                     key={id}
                     type="button"
-                    className={id === instance ? "fsm-token fsm-picked" : "fsm-token"}
+                    size="xs"
+                    variant={id === instance ? "secondary" : "ghost"}
+                    aria-pressed={id === instance}
                     onClick={() => void act(p, A.pick, { instance: id, state })}
                   >
                     ● {id}
-                  </button>
+                  </Button>
                 ))}
               </li>
             ))}

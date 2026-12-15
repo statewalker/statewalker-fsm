@@ -28,6 +28,18 @@ import {
   ThemeSelect,
   useDebuggerMirror,
 } from "@statewalker/fsm-process.view.react";
+import {
+  Empty,
+  EmptyDescription,
+  NativeSelect,
+  NativeSelectOptGroup,
+  NativeSelectOption,
+  Separator,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@statewalker/fsm-process.view.react/ui";
 import type { SurfaceMirror } from "@statewalker/fsm-process.view.react/views";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -80,8 +92,9 @@ function TargetSelect({
   const processes = ((explorer.model("library") as { processes?: LibraryProcess[] }).processes ??
     []) as LibraryProcess[];
   return (
-    <select
+    <NativeSelect
       aria-label="Target"
+      className="max-w-[min(32rem,100%)]"
       value={targetValue(value)}
       onChange={(e) => {
         if (e.target.value !== MORE) return onChange(targetOf(e.target.value));
@@ -91,30 +104,30 @@ function TargetSelect({
         }
       }}
     >
-      <option value="">Pick a run or a process…</option>
-      <optgroup label="Runs">
+      <NativeSelectOption value="">Pick a run or a process…</NativeSelectOption>
+      <NativeSelectOptGroup label="Runs">
         {runs.map((r) => (
-          <option key={r.run} value={targetValue({ run: r.run })}>
+          <NativeSelectOption key={r.run} value={targetValue({ run: r.run })}>
             {r.process} {r.run} ({r.status})
-          </option>
+          </NativeSelectOption>
         ))}
         {missing !== undefined ? (
-          <option value={targetValue({ run: missing })}>{missing}</option>
+          <NativeSelectOption value={targetValue({ run: missing })}>{missing}</NativeSelectOption>
         ) : null}
         {next ? (
-          <option value={MORE}>
+          <NativeSelectOption value={MORE}>
             More runs… ({runs.length} of {model.page?.total})
-          </option>
+          </NativeSelectOption>
         ) : null}
-      </optgroup>
-      <optgroup label="Process definitions">
+      </NativeSelectOptGroup>
+      <NativeSelectOptGroup label="Process definitions">
         {processes.map((p) => (
-          <option key={p.name} value={targetValue({ process: p.name })}>
+          <NativeSelectOption key={p.name} value={targetValue({ process: p.name })}>
             {p.name} (definition)
-          </option>
+          </NativeSelectOption>
         ))}
-      </optgroup>
-    </select>
+      </NativeSelectOptGroup>
+    </NativeSelect>
   );
 }
 
@@ -139,49 +152,108 @@ function useConnection(target: DebuggerTarget): ClientStub | undefined {
   return client;
 }
 
+/** Whether the page is narrower than 768 px: one surface at a time there. */
+function useNarrow(): boolean {
+  const query = "(max-width: 767px)";
+  const [narrow, setNarrow] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const media = matchMedia(query);
+    const onChange = () => setNarrow(media.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+  return narrow;
+}
+
+/** The panels below the toolbar, in the order a narrow page offers them. */
+const NARROW_PANELS: Panel[] = [
+  "tree",
+  "chart",
+  "timeline",
+  "history",
+  "data",
+  "watches",
+  "breakpoints",
+  "held",
+  "console",
+];
+
+/** One panel at a time, picked from a list (below 768 px): the requests first when there are. */
+function NarrowLayout({ mirror, requests }: { mirror: SurfaceMirror; requests: ReactNode }) {
+  const [panel, setPanel] = useState<Panel>("tree");
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="border-b p-2 [&>[data-slot=native-select-wrapper]]:w-full">
+        <NativeSelect
+          aria-label="Panel"
+          className="w-full"
+          value={panel}
+          onChange={(e) => setPanel(e.target.value as Panel)}
+        >
+          {NARROW_PANELS.map((p) => (
+            <NativeSelectOption key={p} value={p}>
+              {PANEL_TITLES[p]}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-3">
+        {requests}
+        <DebuggerPanel mirror={mirror} panel={panel} />
+      </div>
+    </div>
+  );
+}
+
 /** F's layout: the timeline on top; the run tree with the state chart, or the history, below
- * left; the data, watches, breakpoints, held events and console below right. */
+ * left; the data, watches, breakpoints, held events and console below right. Below 768 px, one
+ * panel at a time. */
 function FLayout({ mirror, requests }: { mirror: SurfaceMirror; requests: ReactNode }) {
   const [tab, setTab] = useState<"states" | "log">("states");
+  const narrow = useNarrow();
   const panel = (name: Panel) => <DebuggerPanel mirror={mirror} panel={name} />;
+  if (narrow) return <NarrowLayout mirror={mirror} requests={requests} />;
   return (
-    <div className="layout-f">
-      <div className="f-top">{panel("timeline")}</div>
-      <div className="f-bottom">
-        <div className="f-left">
-          <div role="tablist" className="f-tabs">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "states"}
-              onClick={() => setTab("states")}
-            >
-              States
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "log"}
-              onClick={() => setTab("log")}
-            >
-              Event log
-            </button>
+    <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)]">
+      <div className="max-h-[40dvh] overflow-auto border-b p-3">{panel("timeline")}</div>
+      <div className="grid min-h-0 grid-cols-[7fr_3fr]">
+        <Tabs
+          value={tab}
+          onValueChange={(v) => setTab(v as "states" | "log")}
+          className="flex min-h-0 flex-col border-r"
+        >
+          <div className="border-b px-3 py-2">
+            <TabsList>
+              {/* a click picks the tab too: Radix picks it on mousedown */}
+              <TabsTrigger value="states" onClick={() => setTab("states")}>
+                States
+              </TabsTrigger>
+              <TabsTrigger value="log" onClick={() => setTab("log")}>
+                Event log
+              </TabsTrigger>
+            </TabsList>
           </div>
-          {tab === "states" ? (
-            <div className="f-states">
-              {panel("tree")}
-              {panel("chart")}
-            </div>
-          ) : (
-            panel("history")
-          )}
-        </div>
-        <div className="f-right">
+          <TabsContent
+            value="states"
+            className="mt-0 grid min-h-0 flex-1 grid-cols-[2fr_3fr] gap-4 overflow-auto p-3"
+          >
+            {panel("tree")}
+            {panel("chart")}
+          </TabsContent>
+          <TabsContent value="log" className="mt-0 min-h-0 flex-1 overflow-auto p-3">
+            {panel("history")}
+          </TabsContent>
+        </Tabs>
+        <div className="flex min-h-0 flex-col gap-4 overflow-auto p-3">
           {requests}
           {panel("data")}
+          <Separator />
           {panel("watches")}
+          <Separator />
           {panel("breakpoints")}
+          <Separator />
           {panel("held")}
+          <Separator />
           {panel("console")}
         </div>
       </div>
@@ -225,22 +297,24 @@ function TabsLayout({ target, session }: { target: DebuggerTarget; session?: str
   // The tabs join the Debug session of the toolbar's connection (a definition has none).
   const joined: DebuggerTarget = "run" in target && session ? { run: target.run, session } : target;
   return (
-    <div className="layout-tabs">
-      <div role="tablist" className="panel-tabs">
-        {TAB_PANELS.map((p) => (
-          <button
-            key={p}
-            type="button"
-            role="tab"
-            aria-selected={tab === p}
-            onClick={() => setTab(p)}
-          >
-            {PANEL_TITLES[p]}
-          </button>
-        ))}
+    <Tabs
+      value={tab}
+      onValueChange={(v) => setTab(v as Panel)}
+      className="flex min-h-0 flex-1 flex-col"
+    >
+      <div className="overflow-x-auto border-b px-3 py-2">
+        <TabsList>
+          {TAB_PANELS.map((p) => (
+            <TabsTrigger key={p} value={p} onClick={() => setTab(p)}>
+              {PANEL_TITLES[p]}
+            </TabsTrigger>
+          ))}
+        </TabsList>
       </div>
-      <AlonePanel key={tab} target={joined} panel={tab} />
-    </div>
+      <TabsContent value={tab} className="mt-0 min-h-0 flex-1 overflow-auto p-3">
+        <AlonePanel key={tab} target={joined} panel={tab} />
+      </TabsContent>
+    </Tabs>
   );
 }
 
@@ -283,8 +357,8 @@ function DebuggerBody({
   if (!mirror) return null;
   return (
     <DebuggerHostContext.Provider value={host}>
-      <div className="debugger">
-        <div className="toolbar-row">
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="border-b px-3 py-2">
           <DebuggerPanel mirror={mirror} panel="toolbar" />
         </div>
         {layout === "f" ? (
@@ -314,21 +388,19 @@ function App() {
     [],
   );
   return (
-    <div className="app">
-      <header className="app-header">
-        <strong>FSM process debugger</strong>
+    <div className="flex h-dvh flex-col">
+      <header className="flex flex-wrap items-center gap-3 border-b px-3 py-2">
+        <strong className="font-semibold">FSM process debugger</strong>
         <TargetSelect value={place.target} onChange={(t) => go({ ...place, target: t })} />
-        <label>
-          Layout{" "}
-          <select
-            aria-label="Layout"
-            value={place.layout}
-            onChange={(e) => go({ ...place, layout: e.target.value as Layout })}
-          >
-            <option value="f">F (default)</option>
-            <option value="tabs">A panel per tab</option>
-          </select>
-        </label>
+        <NativeSelect
+          aria-label="Layout"
+          className="max-md:hidden"
+          value={place.layout}
+          onChange={(e) => go({ ...place, layout: e.target.value as Layout })}
+        >
+          <NativeSelectOption value="f">Layout F (default)</NativeSelectOption>
+          <NativeSelectOption value="tabs">A panel per tab</NativeSelectOption>
+        </NativeSelect>
         <span className="flex-1" />
         <ThemeSelect />
       </header>
@@ -340,7 +412,11 @@ function App() {
           open={open}
         />
       ) : (
-        <p className="empty">Pick a run to debug, or a process definition to explore and start.</p>
+        <Empty>
+          <EmptyDescription>
+            Pick a run to debug, or a process definition to explore and start.
+          </EmptyDescription>
+        </Empty>
       )}
     </div>
   );

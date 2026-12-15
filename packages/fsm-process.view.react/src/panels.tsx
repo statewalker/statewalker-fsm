@@ -30,6 +30,16 @@ import {
   TabsList,
   TabsTrigger,
 } from "@statewalker/ui.view.shadcn";
+import {
+  ArrowRightIcon,
+  BanIcon,
+  ChevronsDownIcon,
+  DownloadIcon,
+  ListTreeIcon,
+  OctagonXIcon,
+  PlayIcon,
+  WorkflowIcon,
+} from "lucide-react";
 import { type ReactNode, useContext, useEffect, useState } from "react";
 import { type ArchiveFormat, ExplorerHostContext } from "./host.ts";
 import { StateChart } from "./state-chart.tsx";
@@ -93,6 +103,7 @@ export function ProcessLibrary(p: ComponentProps) {
               void runAction(p, A.choose, { process: proc.name } satisfies ChooseInput)
             }
           >
+            <PlayIcon data-icon="inline-start" />
             Start {text(proc.name)}
           </Button>
         </li>
@@ -127,6 +138,7 @@ function RunsPageOf({ p, shown, page }: { p: ComponentProps; shown: number; page
           variant="outline"
           onClick={() => void runAction(p, A.more, { cursor: next } satisfies MoreInput)}
         >
+          <ChevronsDownIcon data-icon="inline-start" />
           More
         </Button>
       ) : null}
@@ -163,7 +175,7 @@ function RunTable({ p, runs }: { p: ComponentProps; runs: Models["runs"]["runs"]
               </TableCell>
               <TableCell>
                 <span
-                  className="block max-w-[9ch] truncate font-mono text-xs text-muted-foreground"
+                  className="block max-w-[9ch] truncate font-mono text-xs text-muted-foreground tabular-nums"
                   title={text(run.run)}
                 >
                   {text(run.run)}
@@ -173,7 +185,7 @@ function RunTable({ p, runs }: { p: ComponentProps; runs: Models["runs"]["runs"]
                 <StatusBadge status={text(run.status)} />
               </TableCell>
               <TableCell className="hidden 2xl:table-cell">
-                <span className="text-xs whitespace-nowrap text-muted-foreground">
+                <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
                   {time(run.startedAt)}
                 </span>
               </TableCell>
@@ -196,6 +208,7 @@ function RunTable({ p, runs }: { p: ComponentProps; runs: Models["runs"]["runs"]
                   aria-label={`Open run ${text(run.run)}`}
                   onClick={() => void runAction(p, A.open, { run: run.run } satisfies OpenInput)}
                 >
+                  <ArrowRightIcon data-icon="inline-start" />
                   Open
                 </Button>
               </TableCell>
@@ -273,6 +286,7 @@ export function InstanceDownload({ run, instance }: { run: string; instance: str
           disabled={state.busy}
           onClick={() => void download(format)}
         >
+          <DownloadIcon data-icon="inline-start" />
           Download files ({format})
         </Button>
       ))}
@@ -317,6 +331,7 @@ export function RunView(p: ComponentProps) {
               void runAction(p, A.cancel, { run: String(run.run) } satisfies CancelInput)
             }
           >
+            <BanIcon data-icon="inline-start" />
             Cancel the run
           </Button>
         ) : null}
@@ -329,6 +344,7 @@ export function RunView(p: ComponentProps) {
               void runAction(p, A.terminate, { run: String(run.run) } satisfies TerminateInput)
             }
           >
+            <OctagonXIcon data-icon="inline-start" />
             Terminate the run
           </Button>
         ) : null}
@@ -336,10 +352,12 @@ export function RunView(p: ComponentProps) {
       <Tabs value={view} onValueChange={(v) => setView(v as "process" | "graph")}>
         <TabsList>
           {/* a click picks the tab too: Radix picks it on mousedown, which a synthetic click lacks */}
-          <TabsTrigger value="process" onClick={() => setView("process")}>
+          <TabsTrigger className="gap-1.5" value="process" onClick={() => setView("process")}>
+            <ListTreeIcon data-icon="inline-start" />
             Process
           </TabsTrigger>
-          <TabsTrigger value="graph" onClick={() => setView("graph")}>
+          <TabsTrigger className="gap-1.5" value="graph" onClick={() => setView("graph")}>
+            <WorkflowIcon data-icon="inline-start" />
             Graph
           </TabsTrigger>
         </TabsList>
@@ -442,7 +460,11 @@ export function RunRequests({
     <section className="flex flex-col gap-3" aria-label="Requests">
       <h3 className="font-semibold">Requests</h3>
       {client ? (
-        <ViewsSurfaces client={client.stub} files={client.files as never} />
+        <ViewsSurfaces
+          client={client.stub}
+          files={client.files as never}
+          empty={<Empty>Nothing asked.</Empty>}
+        />
       ) : requests.length ? (
         <ul className="list-disc pl-5 text-sm">
           {requests.map((r) => (

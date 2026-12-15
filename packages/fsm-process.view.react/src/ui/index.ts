@@ -1,5 +1,24 @@
 // The shadcn/ui components this package adds over the kit (@statewalker/ui.view.shadcn), which
 // lacks them: added with the shadcn CLI (new-york, Radix), their imports pointed at the kit.
+// Exported as `@statewalker/fsm-process.view.react/ui` for the apps; the kit's own primitives
+// are re-exported beside them, so an app needs one import.
+
+export {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  cn,
+  Input,
+  Label,
+  Separator,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@statewalker/ui.view.shadcn";
 export { Alert, AlertDescription, AlertTitle } from "./alert.tsx";
 export { Badge, badgeVariants } from "./badge.tsx";
 export { Checkbox } from "./checkbox.tsx";
