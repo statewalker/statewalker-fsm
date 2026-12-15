@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 "@statewalker/fsm-process.dap": patch
 ---
 
