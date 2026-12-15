@@ -4,7 +4,12 @@
 // approves) and a required dry run; only a clean dry run applies, as one `migrate` entry per
 // instance with a full run commit. Undo is Restart from here before it.
 import { type Actor, filesProcessLibrary } from "../core/index.ts";
-import { createEngineApi, type EngineApi, type MigrationReport } from "../debug/index.ts";
+import {
+  createEngineApi,
+  ENGINE_API_METHODS,
+  type EngineApi,
+  type MigrationReport,
+} from "../debug/index.ts";
 import type { HistoryEntry, MigrateEntry, StepEntry } from "../history/index.ts";
 import { alice, apiSetup, bob, grantsPolicy, until } from "./api-scenarios.ts";
 import type { Scenario } from "./index.ts";
@@ -657,7 +662,6 @@ export const migrationScenarios: Scenario[] = [
         `both refusals audited: ${json(s.audit.refused)}`,
       );
       // Served over webrun-rpc: the operations are engine API methods.
-      const { ENGINE_API_METHODS } = await import("../debug/index.ts");
       check(
         ENGINE_API_METHODS.includes("migrate") && ENGINE_API_METHODS.includes("dryRunMigration"),
         "the migration operations are engine API methods",
