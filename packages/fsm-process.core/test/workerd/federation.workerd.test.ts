@@ -132,6 +132,9 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     await expect(
       workerd.call(`/runs/${runId("p3")}/start`, { process: "Nap", paused: "yes" }),
     ).rejects.toThrow(/400/);
+    await connection.close();
+  });
+
   it("a run object's calls are about its own run only: no start or restart of another", async () => {
     const connection = await connect();
     const api = connectEngineApi(await connection.open("api"));
