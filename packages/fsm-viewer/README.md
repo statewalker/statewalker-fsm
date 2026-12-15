@@ -119,8 +119,15 @@ document.body.append(renderStateDescription({ process, renderer }));
 
 - **Building the chart.** `newProcessCharts` calls `buildCharts` with fixed font sizes
   (12 for states, 6 for transitions), renders the panel HTML into a `<div>` with a fresh
-  id, appends `renderCss("#<id>")`, and wires a `RuntimeStatechartApi` and
+  id, appends `renderCss(":where(#<id>)")`, and wires a `RuntimeStatechartApi` and
   `StateChartIndex` to it.
+- **Theming.** The defaults sit under `:where(#<id>)`, with no specificity, so any host rule
+  setting the chart's custom properties on the chart element wins: `--state-background-color`,
+  `--state-border-color`, `--state-label-color`, `--transition-line-color`,
+  `--transition-label-color`, … and their `--state-active-*`, `--state-selected-*`,
+  `--transition-active-*` and `--transition-selected-*` forms. Point them at the page's theme
+  tokens and the chart follows a theme switch with no re-render
+  (`@statewalker/fsm-process.view.react` maps them to its shadcn tokens).
 - **Two highlight modifiers.** `selectState` marks the active stack and its enabled
   transitions (the engine's `getStateTransitions` for that stack, wildcard `"*"`
   sources included) with the `active` modifier and opens their panels. A click on a state marks

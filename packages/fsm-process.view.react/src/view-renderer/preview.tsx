@@ -13,6 +13,7 @@ import {
   CardTitle,
   cn,
 } from "@statewalker/ui.view.shadcn";
+import { DownloadIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { formatSize } from "./files.ts";
 import type { SurfaceMirror } from "./mirror.ts";
@@ -292,10 +293,12 @@ export function FilePreview({ mirror, surfaceId }: { mirror: SurfaceMirror; surf
       <CardFooter className="gap-2 p-4 pt-0">
         {downloadUrl ? (
           <a
+            data-slot="button"
             className={buttonVariants({ variant: "outline", size: "sm" })}
             href={downloadUrl}
             download={preview.name}
           >
+            <DownloadIcon data-icon="inline-start" />
             Download
           </a>
         ) : null}
@@ -305,6 +308,7 @@ export function FilePreview({ mirror, surfaceId }: { mirror: SurfaceMirror; surf
           variant="ghost"
           onClick={() => mirror.closePreview(surfaceId)}
         >
+          <XIcon data-icon="inline-start" />
           Close
         </Button>
       </CardFooter>

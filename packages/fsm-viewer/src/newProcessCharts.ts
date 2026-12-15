@@ -85,7 +85,9 @@ export function newProcessCharts({
   element.setAttribute("id", chartId);
   element.innerHTML = `${html}`;
 
-  const css = renderCss(`#${chartId}`);
+  // The chart's defaults under `:where(#id)`: no specificity, so a host's stylesheet can theme
+  // the chart by setting the `--state-*` / `--transition-*` properties on it.
+  const css = renderCss(`:where(#${chartId})`);
   element.appendChild(css);
 
   const api = new RuntimeStatechartApi({

@@ -4,6 +4,7 @@
 import { EXPLORER_SURFACES } from "@statewalker/fsm-process.core";
 import type { ClientStub } from "@statewalker/fsm-process.core/views";
 import { cn } from "@statewalker/ui.view.shadcn";
+import { ActivityIcon, LibraryIcon, ListIcon, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type ExplorerHost, ExplorerHostContext } from "./host.ts";
 import { explorerComponents } from "./panels.tsx";
@@ -11,6 +12,7 @@ import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group.tsx";
 import {
   type ComponentRegistry,
   createRegistry,
+  PanelSurfaces,
   useSurfaceMirror,
   ViewsSurface,
 } from "./view-renderer/index.ts";
@@ -55,10 +57,10 @@ function useFollowRun(client: ClientStub, setPane: (pane: Pane) => void) {
 
 /** The explorer's three surfaces, shown side by side, or one at a time below 768 px. */
 type Pane = "library" | "runs" | "run";
-const PANES: { pane: Pane; title: string }[] = [
-  { pane: "library", title: "Library" },
-  { pane: "runs", title: "Runs" },
-  { pane: "run", title: "Run" },
+const PANES: { pane: Pane; title: string; Icon: LucideIcon }[] = [
+  { pane: "library", title: "Library", Icon: LibraryIcon },
+  { pane: "runs", title: "Runs", Icon: ListIcon },
+  { pane: "run", title: "Run", Icon: ActivityIcon },
 ];
 
 export function Explorer({ client, host, registry }: ExplorerProps) {
@@ -69,35 +71,47 @@ export function Explorer({ client, host, registry }: ExplorerProps) {
   const shown = (p: Pane) => cn("min-w-0", pane !== p && "max-md:hidden");
   return (
     <ExplorerHostContext.Provider value={host}>
-      <div className="flex min-h-0 flex-1 flex-col">
-        <nav aria-label="Explorer surfaces" className="border-b p-1.5 md:hidden">
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            className="w-full"
-            value={pane}
-            onValueChange={(v) => v && setPane(v as Pane)}
-          >
-            {PANES.map(({ pane: p, title }) => (
-              <ToggleGroupItem key={p} value={p} className="flex-1" onClick={() => setPane(p)}>
-                {title}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </nav>
-        <div className="grid flex-1 grid-cols-1 gap-4 p-4 md:grid-cols-[minmax(14rem,1fr)_minmax(20rem,2fr)] xl:grid-cols-[minmax(14rem,1fr)_minmax(24rem,2fr)_minmax(24rem,2fr)]">
-          <aside className={cn(shown("library"), "flex flex-col gap-4")} aria-label="Library">
-            <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.library} />
-            <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.start} />
-          </aside>
-          <section className={cn(shown("runs"), "overflow-x-auto")} aria-label="Runs">
-            <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.runs} />
-          </section>
-          <main className={cn(shown("run"), "md:col-span-2 xl:col-span-1")} aria-label="Run">
-            <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.run} />
-          </main>
+      <PanelSurfaces>
+        <div className="flex min-h-0 flex-1 flex-col">
+          <nav aria-label="Explorer surfaces" className="border-b p-1.5 md:hidden">
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              className="w-full"
+              value={pane}
+              onValueChange={(v) => v && setPane(v as Pane)}
+            >
+              {PANES.map(({ pane: p, title, Icon }) => (
+                <ToggleGroupItem key={p} value={p} className="flex-1" onClick={() => setPane(p)}>
+                  <Icon data-icon="inline-start" />
+                  {title}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </nav>
+          <div className="grid flex-1 grid-cols-1 md:grid-cols-[minmax(14rem,1fr)_minmax(20rem,2fr)] xl:grid-cols-[minmax(14rem,1fr)_minmax(24rem,2fr)_minmax(24rem,2fr)]">
+            <aside className={cn(shown("library"), "flex flex-col gap-6 p-4")} aria-label="Library">
+              <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.library} />
+              <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.start} />
+            </aside>
+            <section
+              className={cn(shown("runs"), "overflow-x-auto p-4 md:border-l")}
+              aria-label="Runs"
+            >
+              <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.runs} />
+            </section>
+            <main
+              className={cn(
+                shown("run"),
+                "p-4 md:col-span-2 md:border-t xl:col-span-1 xl:border-t-0 xl:border-l",
+              )}
+              aria-label="Run"
+            >
+              <ViewsSurface mirror={mirror} surfaceId={EXPLORER_SURFACES.run} />
+            </main>
+          </div>
         </div>
-      </div>
+      </PanelSurfaces>
     </ExplorerHostContext.Provider>
   );
 }

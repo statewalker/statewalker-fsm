@@ -10,7 +10,10 @@ import {
   isStamp,
   stampTime,
 } from "@statewalker/fsm-process.core";
-import { createContext, useEffect, useState } from "react";
+import { CircleAlertIcon } from "lucide-react";
+import { createContext, type ReactNode, useEffect, useState } from "react";
+import { Alert, AlertDescription } from "../ui/alert.tsx";
+import { EmptyDescription, Empty as EmptyState } from "../ui/empty.tsx";
 import type { ComponentProps } from "../view-renderer/index.ts";
 
 /** What a debugger needs from its host: opening another target (the run a Start created). */
@@ -94,20 +97,31 @@ export function PanelShell({
 }: {
   panel: DebuggerPanel;
   context: Partial<DebuggerContext>;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
     <div
-      className={`fsm-debugger-panel fsm-debugger-${panel}`}
+      className="flex min-w-0 flex-col gap-3"
+      data-panel-body={panel}
       data-mode={context.mode ?? ""}
       data-picked={context.picked ? `${context.picked.instance}/${context.picked.state}` : ""}
     >
       {children}
       {context.problem ? (
-        <p className="fsm-problem" role="alert">
-          {context.problem}
-        </p>
+        <Alert variant="destructive">
+          <CircleAlertIcon />
+          <AlertDescription>{context.problem}</AlertDescription>
+        </Alert>
       ) : null}
     </div>
+  );
+}
+
+/** A panel's empty state. */
+export function PanelEmpty({ children }: { children: ReactNode }) {
+  return (
+    <EmptyState className="p-4 md:p-6">
+      <EmptyDescription>{children}</EmptyDescription>
+    </EmptyState>
   );
 }

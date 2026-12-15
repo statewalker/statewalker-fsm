@@ -3,8 +3,8 @@
 import { NodeResolver, type SurfaceModel } from "@a2ui/web_core";
 import type { ClientStub } from "@statewalker/fsm-process.core/views";
 import { Button } from "@statewalker/ui.view.shadcn";
-import { CircleAlertIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { CircleAlertIcon, XIcon } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Alert, AlertDescription } from "../ui/alert.tsx";
 import { Empty, EmptyDescription } from "../ui/empty.tsx";
 import { createRegistry } from "./components.tsx";
@@ -21,6 +21,8 @@ export interface SurfacesOptions {
   components?: ComponentMap;
   /** The host's file functions, for the profile's openFile and uploadFile (read once). */
   files?: FileFunctions;
+  /** What shows while there is no surface (default: "No views yet"; `null` for nothing). */
+  empty?: ReactNode;
 }
 
 /** A mirror of a client stub's surfaces in web_core, for as long as the calling component is
@@ -74,17 +76,19 @@ export function ViewsSurfaces(props: ViewsSurfacesProps) {
       registry={props.registry}
       components={props.components}
       files={props.files}
+      empty={props.empty}
     />
   );
 }
 
-function OwnMirror({ client, ...options }: SurfacesOptions & { client: ClientStub }) {
+function OwnMirror({ client, empty, ...options }: SurfacesOptions & { client: ClientStub }) {
   const mirror = useSurfaceMirror(client, options);
-  return mirror ? <SurfaceList mirror={mirror} /> : null;
+  return mirror ? <SurfaceList mirror={mirror} empty={empty} /> : null;
 }
 
-function SurfaceList({ mirror }: { mirror: SurfaceMirror }) {
+function SurfaceList({ mirror, empty }: { mirror: SurfaceMirror; empty?: ReactNode }) {
   const ids = useSurfaceIds(mirror);
+  if (!ids.length && empty !== undefined) return <>{empty}</>;
   if (!ids.length)
     return (
       <Empty>
@@ -142,6 +146,7 @@ function Refusal({ mirror, surfaceId }: { mirror: SurfaceMirror; surfaceId: stri
           {last.detail ? ` (${last.detail})` : ""}
         </span>
         <Button type="button" size="xs" variant="outline" onClick={() => setDismissed(last)}>
+          <XIcon data-icon="inline-start" />
           Dismiss
         </Button>
       </AlertDescription>

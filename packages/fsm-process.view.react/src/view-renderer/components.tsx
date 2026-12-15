@@ -9,19 +9,22 @@ import {
   actionStatusPath,
   type JsonObject,
 } from "@statewalker/fsm-process.core/views";
-import {
-  CardContent,
-  cn,
-  Input,
-  Textarea,
-  Button as UiButton,
-  Card as UiCard,
-} from "@statewalker/ui.view.shadcn";
+import { CardContent, cn, Button as UiButton, Card as UiCard } from "@statewalker/ui.view.shadcn";
 import { CircleAlertIcon } from "lucide-react";
-import { createElement, Fragment, type ReactNode, useContext, useId } from "react";
+import {
+  createContext,
+  createElement,
+  Fragment,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useState,
+} from "react";
 import { Alert, AlertDescription } from "../ui/alert.tsx";
 import { Checkbox } from "../ui/checkbox.tsx";
 import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from "../ui/field.tsx";
+import { Input, Textarea } from "../ui/input.tsx";
 import { RadioGroup, RadioGroupItem } from "../ui/radio-group.tsx";
 import { Spinner } from "../ui/spinner.tsx";
 import { A2uiNode, childNodes, SurfaceCtx, useClientChanges, useOutcomes } from "./node.tsx";
@@ -143,6 +146,8 @@ function Button({ props, node, client, surfaceId }: ComponentProps) {
     ? (getAt(client.model(surfaceId), actionStatusPath(event)) as ActionStatus | undefined)
     : undefined;
   const busy = status?.status === "running";
+  // shown only for a run slower than 150 ms: a spinner that flashes reads as a glitch
+  const spinner = useDelayed(busy, 150);
   const outcome = event && !busy ? mirror?.runOutcome(surfaceId, event) : undefined;
   const problem =
     status?.status === "failed" && status.error
@@ -161,7 +166,7 @@ function Button({ props, node, client, surfaceId }: ComponentProps) {
         aria-busy={busy || undefined}
         onClick={() => void (typeof props.action === "function" ? props.action() : undefined)}
       >
-        {busy ? <Spinner data-icon="inline-start" role="presentation" aria-hidden /> : null}
+        {spinner ? <Spinner data-icon="inline-start" role="presentation" aria-hidden /> : null}
         <A2uiNode node={props.child} />
       </UiButton>
       {problem ? (
@@ -282,6 +287,44 @@ const ALIGN: Record<string, string> = {
   stretch: "items-stretch",
 };
 
+/** True once `on` has held for `ms` (false again at once when it ends). */
+function useDelayed(on: boolean, ms: number): boolean {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!on) return setShown(false);
+    const t = setTimeout(() => setShown(true), ms);
+    return () => clearTimeout(t);
+  }, [on, ms]);
+  return on && shown;
+}
+
+/**
+ * How a surface's Card draws: as a card, or flat where the surface is already a panel of its
+ * own (an explorer column, a debugger region), so a panel never shows a card in a card. A flat
+ * Card's children draw as cards again.
+ */
+export const CardChrome = createContext<"card" | "flat">("card");
+
+/** Surfaces inside it draw their outer Card flat: they are panels already. */
+export function PanelSurfaces({ children }: { children: ReactNode }) {
+  return <CardChrome.Provider value="flat">{children}</CardChrome.Provider>;
+}
+
+function SurfaceCard({ props }: ComponentProps) {
+  const chrome = useContext(CardChrome);
+  const child = (
+    <CardChrome.Provider value="card">
+      <A2uiNode node={props.child} />
+    </CardChrome.Provider>
+  );
+  if (chrome === "flat") return <div className="flex min-w-0 flex-col gap-3">{child}</div>;
+  return (
+    <UiCard>
+      <CardContent className="p-4">{child}</CardContent>
+    </UiCard>
+  );
+}
+
 /** The basic components by type. */
 export const basicComponents: ComponentMap = {
   Text,
@@ -289,13 +332,7 @@ export const basicComponents: ComponentMap = {
   Button,
   ChoicePicker,
   CheckBox,
-  Card: ({ props }) => (
-    <UiCard>
-      <CardContent className="p-4">
-        <A2uiNode node={props.child} />
-      </CardContent>
-    </UiCard>
-  ),
+  Card: SurfaceCard,
   Column: ({ props }) => (
     <div className={cn("flex min-w-0 flex-col gap-3", ALIGN[str(props.align)])}>
       {childNodes(props.children)}

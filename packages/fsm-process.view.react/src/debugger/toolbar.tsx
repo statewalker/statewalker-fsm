@@ -1,8 +1,28 @@
 // The toolbar: Run control at the live edge (continue, pause, the steps), the cursor behind it
 // (the same commands move it, and Back), Restart from here, Cancel and Terminate; Start for a
 // definition, with an input per parameter of its schema.
+
 import { DEBUGGER_ACTIONS } from "@statewalker/fsm-process.core";
-import { useContext, useEffect, useState } from "react";
+import { Button } from "@statewalker/ui.view.shadcn";
+import {
+  ArrowDownToLineIcon,
+  ArrowUpFromLineIcon,
+  BanIcon,
+  OctagonXIcon,
+  PauseIcon,
+  PlayIcon,
+  RedoIcon,
+  RotateCcwIcon,
+  StepForwardIcon,
+  UndoIcon,
+} from "lucide-react";
+import { useContext, useEffect, useId, useState } from "react";
+import { Badge } from "../ui/badge.tsx";
+import { Checkbox } from "../ui/checkbox.tsx";
+import { Field, FieldLabel } from "../ui/field.tsx";
+import { Input } from "../ui/input.tsx";
+import { NativeSelect, NativeSelectOption } from "../ui/native-select.tsx";
+import { Toolbar, ToolbarSeparator } from "../ui/toolbar.tsx";
 import type { ComponentProps } from "../view-renderer/index.ts";
 import {
   act,
@@ -57,49 +77,104 @@ export function RunToolbar(p: ComponentProps) {
       : `live, ${text(status)}`;
   return (
     <PanelShell panel="toolbar" context={context}>
-      <div className="fsm-toolbar" role="toolbar" aria-label="Commands">
-        <button type="button" disabled={!behind && !live} onClick={() => void act(p, A.continue)}>
-          Continue
-        </button>
-        <button
+      <Toolbar aria-label="Commands">
+        <Button
           type="button"
+          size="sm"
+          disabled={!behind && !live}
+          onClick={() => void act(p, A.continue)}
+        >
+          <PlayIcon data-icon="inline-start" />
+          Continue
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
           disabled={!atEdge || status !== "running"}
           onClick={() => void act(p, A.pause)}
         >
+          <PauseIcon data-icon="inline-start" />
           Pause
-        </button>
-        <button type="button" onClick={() => void act(p, A.step, { kind: "into" })}>
+        </Button>
+        <ToolbarSeparator />
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => void act(p, A.step, { kind: "into" })}
+        >
+          <ArrowDownToLineIcon data-icon="inline-start" />
           Step into
-        </button>
-        <button type="button" onClick={() => void act(p, A.step, { kind: "over" })}>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => void act(p, A.step, { kind: "over" })}
+        >
+          <RedoIcon data-icon="inline-start" />
           Step over
-        </button>
-        <button type="button" onClick={() => void act(p, A.step, { kind: "out" })}>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => void act(p, A.step, { kind: "out" })}
+        >
+          <ArrowUpFromLineIcon data-icon="inline-start" />
           Step out
-        </button>
-        <button type="button" onClick={() => void act(p, A.back, { kind: "into" })}>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => void act(p, A.back, { kind: "into" })}
+        >
+          <UndoIcon data-icon="inline-start" />
           Back
-        </button>
-        <button type="button" onClick={() => void act(p, A.restart, {})}>
+        </Button>
+        <ToolbarSeparator />
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => void act(p, A.restart, {})}
+        >
+          <RotateCcwIcon data-icon="inline-start" />
           Restart from here
-        </button>
-        <button type="button" disabled={!live} onClick={() => void act(p, A.cancel)}>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={!live}
+          onClick={() => void act(p, A.cancel)}
+        >
+          <BanIcon data-icon="inline-start" />
           Cancel
-        </button>
-        <button type="button" disabled={!live} onClick={() => void act(p, A.terminate)}>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="destructive"
+          disabled={!live}
+          onClick={() => void act(p, A.terminate)}
+        >
+          <OctagonXIcon data-icon="inline-start" />
           Terminate
-        </button>
-        <span className="fsm-mode" data-testid="debugger-mode">
+        </Button>
+        <Badge variant="outline" data-testid="debugger-mode">
           {mode}
-        </span>
+        </Badge>
         {stopped && atEdge ? (
-          <span className="fsm-stopped">
+          <Badge variant="secondary">
             stopped: {stopped.reason}
             {stopped.instance ? ` in ${stopped.instance}` : ""}
             {stopped.event ? ` (${stopped.event})` : ""}
-          </span>
+          </Badge>
         ) : null}
-      </div>
+      </Toolbar>
     </PanelShell>
   );
 }
@@ -118,56 +193,75 @@ function StartDefinition({
   start(paused: boolean, values: Record<string, unknown>): void;
 }) {
   const [typed, setTyped] = useState<Typed>({});
+  const idBase = useId();
   const { values, ready } = parametersOf(schema, typed);
   return (
-    <div className="fsm-toolbar" role="toolbar" aria-label="Commands">
-      <span className="fsm-mode">{process}: a definition, no run yet</span>
+    <Toolbar aria-label="Commands" className="items-end gap-3">
+      <Badge variant="outline" className="self-center">
+        {process}: a definition, no run yet
+      </Badge>
       {parameterInputs(schema).map((input) => {
         const set = (value: string | boolean) => setTyped((t) => ({ ...t, [input.name]: value }));
+        const id = `${idBase}-${input.name}`;
         if (input.kind === "checkbox") {
           return (
-            <label key={input.name} className="fsm-parameter">
-              <input
-                type="checkbox"
+            <Field key={input.name} orientation="horizontal" className="w-auto self-center">
+              <Checkbox
+                id={id}
                 checked={typed[input.name] === true}
-                onChange={(e) => set(e.target.checked)}
+                onCheckedChange={(on) => set(on === true)}
               />
-              {input.label}
-            </label>
+              <FieldLabel htmlFor={id} className="font-normal">
+                {input.label}
+              </FieldLabel>
+            </Field>
           );
         }
         if (input.kind === "choice") {
           return (
-            <label key={input.name} className="fsm-parameter">
-              {input.label}
-              <select value={String(typed[input.name] ?? "")} onChange={(e) => set(e.target.value)}>
-                <option value="" />
+            <Field key={input.name} className="w-auto">
+              <FieldLabel htmlFor={id}>{input.label}</FieldLabel>
+              <NativeSelect
+                id={id}
+                value={String(typed[input.name] ?? "")}
+                onChange={(e) => set(e.target.value)}
+              >
+                <NativeSelectOption value="" />
                 {input.options.map((option, index) => (
-                  <option key={option} value={String(index)}>
+                  <NativeSelectOption key={option} value={String(index)}>
                     {option}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
-            </label>
+              </NativeSelect>
+            </Field>
           );
         }
         return (
-          <label key={input.name} className="fsm-parameter">
-            {input.label}
-            <input
+          <Field key={input.name} className="w-48">
+            <FieldLabel htmlFor={id}>{input.label}</FieldLabel>
+            <Input
+              id={id}
               type={input.kind === "number" ? "number" : "text"}
               value={String(typed[input.name] ?? "")}
               onChange={(e) => set(e.target.value)}
             />
-          </label>
+          </Field>
         );
       })}
-      <button type="button" disabled={!ready} onClick={() => start(false, values)}>
+      <Button type="button" size="sm" disabled={!ready} onClick={() => start(false, values)}>
+        <PlayIcon data-icon="inline-start" />
         Start
-      </button>
-      <button type="button" disabled={!ready} onClick={() => start(true, values)}>
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={!ready}
+        onClick={() => start(true, values)}
+      >
+        <StepForwardIcon data-icon="inline-start" />
         Start paused
-      </button>
-    </div>
+      </Button>
+    </Toolbar>
   );
 }

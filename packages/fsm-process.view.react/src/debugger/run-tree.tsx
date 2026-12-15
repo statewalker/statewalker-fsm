@@ -1,13 +1,18 @@
 // The Run tree: the run's instances from its root, the children one spawning state spawned of one
 // process collapsed into a group ("Leaf ×120: 97 done, 20 running, 3 failed") that expands a page
 // of members at a time; an instance picks it (the Debug session's picked state).
+
 import {
   DEBUGGER_ACTIONS,
   type RunTreeGroup,
   type RunTreeNode,
 } from "@statewalker/fsm-process.core";
+import { Button } from "@statewalker/ui.view.shadcn";
+import { ChevronDownIcon, ChevronRightIcon, ChevronsDownIcon } from "lucide-react";
+import { StatusBadge } from "../ui/status-badge.tsx";
+import { Tree, TreeGroup, TreeItem } from "../ui/tree.tsx";
 import type { ComponentProps } from "../view-renderer/index.ts";
-import { act, PanelShell, usePanelModel } from "./common.tsx";
+import { act, PanelEmpty, PanelShell, usePanelModel } from "./common.tsx";
 
 const A = DEBUGGER_ACTIONS.tree;
 
@@ -21,26 +26,28 @@ function Node({
   picked: string | undefined;
 }) {
   return (
-    <li data-instance={node.instance} className="fsm-tree-node">
-      <button
+    <TreeItem data-instance={node.instance}>
+      <Button
         type="button"
+        size="sm"
+        variant={picked === node.instance ? "secondary" : "ghost"}
         aria-pressed={picked === node.instance}
-        className={picked === node.instance ? "fsm-picked" : undefined}
+        className="h-auto min-h-8 justify-start py-1 text-left whitespace-normal"
         onClick={() => void act(p, A.pick, { instance: node.instance })}
       >
-        <span className="fsm-instance">{node.instance}</span>{" "}
-        <span className="fsm-process">{node.process}</span>{" "}
-        <span className={`fsm-status fsm-status-${node.status}`}>{node.status}</span>{" "}
-        <span className="fsm-path">{node.path.slice(1).join(" / ")}</span>
-      </button>
+        <span className="font-mono">{node.instance}</span>
+        <span>{node.process}</span>
+        <StatusBadge status={node.status} />
+        <span className="text-muted-foreground">{node.path.slice(1).join(" / ")}</span>
+      </Button>
       {node.groups.length ? (
-        <ul>
+        <TreeGroup>
           {node.groups.map((g) => (
             <Group key={g.key} group={g} p={p} picked={picked} />
           ))}
-        </ul>
+        </TreeGroup>
       ) : null}
-    </li>
+    </TreeItem>
   );
 }
 
@@ -55,34 +62,46 @@ function Group({
 }) {
   const open = group.members !== undefined;
   return (
-    <li data-group={group.key} className="fsm-tree-group">
-      <span className="fsm-group-label">{group.label}</span>{" "}
-      <span className="fsm-group-state">in {group.state}</span>{" "}
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => void act(p, open ? A.collapse : A.expand, { group: group.key })}
-      >
-        {open ? "Collapse" : "Expand"}
-      </button>
+    <TreeItem data-group={group.key}>
+      <div className="flex flex-wrap items-center gap-2 px-3 py-1">
+        <span className="font-medium">{group.label}</span>
+        <span className="text-muted-foreground">in {group.state}</span>
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          aria-expanded={open}
+          onClick={() => void act(p, open ? A.collapse : A.expand, { group: group.key })}
+        >
+          {open ? (
+            <ChevronDownIcon data-icon="inline-start" />
+          ) : (
+            <ChevronRightIcon data-icon="inline-start" />
+          )}
+          {open ? "Collapse" : "Expand"}
+        </Button>
+      </div>
       {open ? (
-        <ul>
+        <TreeGroup>
           {(group.members ?? []).map((m) => (
             <Node key={m.instance} node={m} p={p} picked={picked} />
           ))}
           {group.next ? (
-            <li>
-              <button
+            <TreeItem>
+              <Button
                 type="button"
+                size="xs"
+                variant="ghost"
                 onClick={() => void act(p, A.expand, { group: group.key, after: group.next })}
               >
+                <ChevronsDownIcon data-icon="inline-start" />
                 Next members
-              </button>
-            </li>
+              </Button>
+            </TreeItem>
           ) : null}
-        </ul>
+        </TreeGroup>
       ) : null}
-    </li>
+    </TreeItem>
   );
 }
 
@@ -91,13 +110,13 @@ export function RunTree(p: ComponentProps) {
   return (
     <PanelShell panel="tree" context={context}>
       {tree ? (
-        <ul className="fsm-run-tree">
+        <Tree>
           <Node node={tree} p={p} picked={context.picked?.instance} />
-        </ul>
+        </Tree>
       ) : (
-        <p className="fsm-empty">
+        <PanelEmpty>
           {context.mode === "definition" ? `${context.process ?? ""}: no run yet` : "No run."}
-        </p>
+        </PanelEmpty>
       )}
     </PanelShell>
   );
