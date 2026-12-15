@@ -91,6 +91,9 @@ export function proposedEvents(text: string): Map<string, Set<string>> {
 
 type FunctionBody = { start: number; end: number; expression: boolean; next: number };
 
+/** A function's own `const`/`let`/`var` bindings: each name's initializer, tokens [start, end). */
+type Locals = Map<string, { start: number; end: number }>;
+
 /** P2's walk over one file's tokens. */
 class TriggerScan {
   /** Top-level functions by name (`function h` or `const h = (…) =>`): their first token. */
@@ -165,7 +168,13 @@ class TriggerScan {
               (key.text === "added" || key.text === "removed") &&
               this.is(k + 1, ":")
             ) {
-              this.expressionEvents(k + 2, this.expressionEnd(k + 2, close), events, new Set());
+              this.expressionEvents(
+                k + 2,
+                this.expressionEnd(k + 2, close),
+                events,
+                new Set(),
+                new Map(),
+              );
             }
           }
           j = close;
@@ -244,12 +253,21 @@ class TriggerScan {
 
   /** The events a function returns, skipping the functions nested in it. */
   private functionEvents(fn: FunctionBody, out: Set<string>, seen: Set<number>): void {
+    const locals: Locals = new Map();
     if (fn.expression) {
-      this.expressionEvents(fn.start, fn.end, out, seen);
+      this.expressionEvents(fn.start, fn.end, out, seen, locals);
       return;
     }
     const { list, partner } = this.tokens;
     for (let i = fn.start; i < fn.end; ) {
+      const declares = this.is(i, "const") || this.is(i, "let") || this.is(i, "var");
+      if (declares && list[i + 1]?.kind === "name" && this.is(i + 2, "=")) {
+        // `const event = …`: a returned `event` proposes what its initializer gives.
+        const end = this.expressionEnd(i + 3, fn.end, true);
+        locals.set(list[i + 1].text, { start: i + 3, end });
+        i += 3;
+        continue;
+      }
       if (this.is(i, "=>") || this.is(i, "function")) {
         const body = this.is(i, "=>") ? i + 1 : i;
         if (this.is(body, "{")) i = this.after(body);
@@ -263,18 +281,30 @@ class TriggerScan {
         i = partner[partner[i + 1] + 1] + 1; // a method's body
       } else if (this.is(i, "return")) {
         const end = this.expressionEnd(i + 1, fn.end, true);
-        this.expressionEvents(i + 1, end, out, seen);
+        this.expressionEvents(i + 1, end, out, seen, locals);
         i = end;
       } else i++;
     }
   }
 
   /** The literals in event position in the expression of tokens [s, e). */
-  private expressionEvents(s: number, e: number, out: Set<string>, seen: Set<number>): void {
+  private expressionEvents(
+    s: number,
+    e: number,
+    out: Set<string>,
+    seen: Set<number>,
+    locals: Locals,
+  ): void {
     if (s >= e) return;
     const { list, partner } = this.tokens;
+    const local = (name: string) => {
+      const binding = locals.get(name);
+      if (!binding || seen.has(binding.start)) return;
+      seen.add(binding.start);
+      this.expressionEvents(binding.start, binding.end, out, seen, locals);
+    };
     if (this.is(s, "(") && partner[s] === e - 1) {
-      this.expressionEvents(s + 1, e - 1, out, seen);
+      this.expressionEvents(s + 1, e - 1, out, seen, locals);
       return;
     }
     let question = -1;
@@ -290,25 +320,27 @@ class TriggerScan {
         if (this.is(colon, "?")) nested++;
         else if (this.is(colon, ":") && nested-- === 0) break;
       }
-      this.expressionEvents(question + 1, colon, out, seen);
-      this.expressionEvents(colon + 1, e, out, seen);
+      this.expressionEvents(question + 1, colon, out, seen, locals);
+      this.expressionEvents(colon + 1, e, out, seen, locals);
       return;
     }
     if (logical.length) {
       [s - 1, ...logical].forEach((op, k) => {
-        this.expressionEvents(op + 1, logical[k] ?? e, out, seen);
+        this.expressionEvents(op + 1, logical[k] ?? e, out, seen, locals);
       });
       return;
     }
     if (e - s >= 3 && this.is(e - 2, "as") && list[e - 1].kind === "name") e -= 2; // `"x" as const`
     if (e - s === 1 && list[s].kind === "string" && !list[s].dynamic) {
       out.add(list[s].text);
+    } else if (e - s === 1 && list[s].kind === "name") {
+      local(list[s].text);
     } else if (this.is(s, "{") && partner[s] === e - 1) {
       for (let i = s + 1; i < e - 1; i = this.after(i)) {
         const key = (this.is(i - 1, "{") || this.is(i - 1, ",")) && list[i].text === "event";
         if (key && this.is(i + 1, ":")) {
-          this.expressionEvents(i + 2, this.expressionEnd(i + 2, e - 1), out, seen);
-        }
+          this.expressionEvents(i + 2, this.expressionEnd(i + 2, e - 1), out, seen, locals);
+        } else if (key && (this.is(i + 1, ",") || i + 1 === e - 1)) local("event"); // `{ event }`
       }
     } else if (list[s].kind === "name" && this.is(s + 1, "(") && partner[s + 1] === e - 1) {
       // A local helper's call: its returns are the trigger's.

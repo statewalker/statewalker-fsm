@@ -96,6 +96,16 @@ const CASES: Array<[string, string, Record<string, string[]>]> = [
     'import { subscribe } from "@statewalker/fsm-process.core/triggers"\nexport const S = subscribe({ watch: [] }, {\n  init: () => 0,\n  on(v: any, seen: number) {\n    const tag = seen ? "tagged" : "plain"\n    if (seen > 1) return { event: "many", seen }\n    return { seen }\n  },\n})\n',
     { S: ["many"] },
   ],
+  [
+    "an event held in a local constant (the Expense example's shape)",
+    'export const Review = observe({ watch: ["form:r"] }, (d) => {\n  const r = d.get("form:r") as any;\n  const event = r?.status === "answered" ? (r.answer.action as string) : r?.status === "declined" ? "declined" : undefined;\n  return event && { event, assign: { decision: event } };\n});\n',
+    { Review: ["declined"] },
+  ],
+  [
+    "a local returned directly, and as `event: name`",
+    'export const A = { watch: [], observe: (d: any) => { let e = d ? "declind" : undefined; return e; } };\nexport const B = { watch: [], observe: (d: any) => { const name = "picked"; return { event: name }; } };\n',
+    { A: ["declind"], B: ["picked"] },
+  ],
 ];
 
 const asLists = (map: Map<string, Set<string>>) =>
