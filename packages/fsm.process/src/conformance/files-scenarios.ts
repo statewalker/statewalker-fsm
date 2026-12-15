@@ -1,10 +1,10 @@
 // Files scenarios: uploads for a files request (accepted, refused by a limit and by the upload
 // check, expired), and reads of run files (ranged, at a stamp), through the engine API.
 
+import { ClientStub } from "@statewalker/webrun-views";
 import { fileTransfersClient, serveFileTransfers } from "../adapters/wire/index.ts";
 import { type AccessPolicy, FileTransferError, type UploadCheck, utf8Text } from "../core/index.ts";
 import type { StateViews } from "../hitl/index.ts";
-import { ClientStub } from "../view-objects/index.ts";
 import { type Setup, setup, user } from "./engine-scenarios.ts";
 import type { Scenario, ScenarioHost } from "./index.ts";
 import { check, json } from "./util.ts";

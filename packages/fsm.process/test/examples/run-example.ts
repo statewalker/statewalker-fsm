@@ -3,6 +3,7 @@
 // request answered from the example's scripted answers (`examples/answers.json`) through the
 // A2UI profile, as a person's client would. Node, the browser and workerd call it alike.
 
+import { ClientStub } from "@statewalker/webrun-views";
 import { type ExampleSpec, exampleFile } from "../../examples/catalog.ts";
 import { type ScenarioHost, setup, user } from "../../src/conformance/index.ts";
 import type { InstanceEnd } from "../../src/core/index.ts";
@@ -12,7 +13,6 @@ import {
   REQUEST_PATHS,
   surfaceIdOf,
 } from "../../src/hitl/index.ts";
-import { ClientStub } from "../../src/view-objects/index.ts";
 
 export type ExampleOutcome = {
   end: InstanceEnd;

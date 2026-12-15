@@ -15,7 +15,6 @@ import {
   type RunListEntry,
   type RunsPage,
 } from "@statewalker/fsm.process";
-import { ClientStub } from "@statewalker/fsm.process/views";
 import {
   applyTheme,
   connectionHost,
@@ -44,6 +43,7 @@ import {
   TabsTrigger,
 } from "@statewalker/fsm.process.view-shadcn/ui";
 import type { SurfaceMirror } from "@statewalker/fsm.process.view-shadcn/views";
+import { ClientStub } from "@statewalker/webrun-views";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {

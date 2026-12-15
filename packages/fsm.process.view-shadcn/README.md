@@ -34,7 +34,7 @@ contract (`EXPLORER_SURFACES`, `EXPLORER_COMPONENTS`, `EXPLORER_ACTIONS`, `Explo
 ## Usage
 
 ```tsx
-import { ClientStub } from "@statewalker/fsm.process/views";
+import { ClientStub } from "@statewalker/webrun-views";
 import { Explorer, transferFiles, type ExplorerHost } from "@statewalker/fsm.process.view-shadcn";
 
 const client = new ClientStub("page").connect(connectExplorer(worker)); // serveExplorer in the Worker
@@ -82,18 +82,21 @@ theme. The apps (`apps/fsm-process-explorer`, `apps/fsm-process-debugger`) build
 `pnpm test` (Vitest, happy-dom) drives the explorer against an engine in process: a Start form,
 an approval, an upload, a file preview, an action, and the graph view.
 
-## The renderer (`view-renderer`)
+## The renderer (`./views`)
 
-`src/view-renderer` is a local copy of statewalker-shared's `shared-views-react` (at `main`
-9dc9573, statewalker/statewalker-fsm#200): `ViewsSurfaces` / `ViewsSurface` render a client's
-surfaces on `@a2ui/web_core`, as plain elements with `sw-*` classes; `SurfaceMirror` keeps a
-client's surfaces with their file transfers and previews; `ComponentRegistry` / `createRegistry`
-and `bindable` add components. It renders the view objects of fsm.process
-(`@statewalker/fsm.process/views`). It is this package's `./views` entry
-(`@statewalker/fsm.process.view-shadcn/views`), and only that entry: the main entry does not
-re-export it, so the folder can move to a package of its own by changing only the imports of that
-subpath (statewalker/statewalker-fsm#200). Changes are made here; statewalker-shared keeps its own
-copy.
+The renderer is `@statewalker/webrun-views-react` (statewalker/statewalker-root#800), which renders
+the view objects of `@statewalker/webrun-views` on `@a2ui/web_core`. This package draws it in the
+shadcn look and registers that look through the renderer's registry: the basic components
+(`basicComponents`: Card, Column, Row, Text, TextField, ChoicePicker, CheckBox, Button) and the
+chrome, the renderer's own parts (`shadcnChrome`: the empty state, a surface's frame, a refused
+write, an unsupported component, transfers and an opened file's preview). `createRegistry(extra)`
+gives a registry with both; `CardChrome` / `PanelSurfaces` draw a surface's outer Card flat where
+the surface is already a panel.
+
+The `./views` entry (`src/view-renderer`, `@statewalker/fsm.process.view-shadcn/views`) re-exports
+webrun-views-react with these, and its `ViewsSurfaces` and `useSurfaceMirror` draw in the shadcn
+look when given no registry. The main entry does not re-export it. Changes to the renderer itself
+are made in statewalker/webrun-views.
 
 `@statewalker/fsm.process` is read, like the other workspace packages, through the `source`
 export condition by the tests (`vitest.workspace-sources.ts` at the repository root) and the type

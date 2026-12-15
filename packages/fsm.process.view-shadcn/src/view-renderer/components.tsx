@@ -1,15 +1,21 @@
 // The basic components: Card, Column, Row, Text (Markdown-lite, a notice tone), TextField,
 // ChoicePicker, CheckBox and Button, rendered from A2UI 1.0's basic catalog with shadcn/ui on
 // Tailwind v4 (the kit, @statewalker/ui.view.shadcn, and the components src/ui adds with the
-// shadcn CLI), as the platform's renderer draws them. Forms compose Field and FieldSet.
+// shadcn CLI), as the platform's renderer draws them. Forms compose Field and FieldSet. They are
+// registered with @statewalker/webrun-views-react's registry, with the shadcn chrome.
 
 import { ResolvedBinding } from "@a2ui/web_core";
-import {
-  type ActionStatus,
-  actionStatusPath,
-  type JsonObject,
-} from "@statewalker/fsm.process/views";
 import { CardContent, cn, Button as UiButton, Card as UiCard } from "@statewalker/ui.view.shadcn";
+import { type ActionStatus, actionStatusPath, type JsonObject } from "@statewalker/webrun-views";
+import {
+  A2uiNode,
+  type ComponentMap,
+  type ComponentProps,
+  ComponentRegistry,
+  childNodes,
+  useClientChanges,
+  useOutcomes,
+} from "@statewalker/webrun-views-react";
 import { CircleAlertIcon } from "lucide-react";
 import {
   createContext,
@@ -27,8 +33,7 @@ import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from "../ui/fiel
 import { Input, Textarea } from "../ui/input.tsx";
 import { RadioGroup, RadioGroupItem } from "../ui/radio-group.tsx";
 import { Spinner } from "../ui/spinner.tsx";
-import { A2uiNode, childNodes, SurfaceCtx, useClientChanges, useOutcomes } from "./node.tsx";
-import { type ComponentMap, type ComponentProps, ComponentRegistry } from "./registry.ts";
+import { shadcnChrome } from "./chrome.tsx";
 
 const str = (v: unknown) =>
   v === undefined || v === null ? "" : typeof v === "string" ? v : String(v);
@@ -134,9 +139,8 @@ const VARIANT = { primary: "default", borderless: "ghost", default: "outline" } 
  * (the version shown, as `base`) and hands it to the client stub. While the run is out it shows
  * busy; a failed run shows its error to the runner, and so does a run interrupted by a reconnection
  * (its outcome is unknown). */
-function Button({ props, node, client, surfaceId }: ComponentProps) {
+function Button({ props, node, client, mirror, surfaceId }: ComponentProps) {
   useClientChanges(client, surfaceId);
-  const mirror = useContext(SurfaceCtx)?.mirror;
   useOutcomes(mirror, surfaceId);
   const raw = client.surface(surfaceId)?.components.find((c) => c.id === node.componentId) as
     | { action?: { event?: { name?: string } } }
@@ -351,7 +355,8 @@ export const basicComponents: ComponentMap = {
   ),
 };
 
-/** A registry with the basic components and `extra` over them. */
+/** A registry with the basic components and the chrome in the shadcn look, and `extra` over
+ * them. */
 export function createRegistry(extra: ComponentMap = {}): ComponentRegistry {
-  return new ComponentRegistry(basicComponents).register(extra);
+  return new ComponentRegistry(basicComponents).registerChrome(shadcnChrome).register(extra);
 }

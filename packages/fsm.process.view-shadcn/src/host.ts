@@ -2,7 +2,7 @@
 // run's state views (to answer its requests), and the bytes of files over that connection.
 
 import { type EngineConnection, fileTransfersClient } from "@statewalker/fsm.process";
-import type { Port } from "@statewalker/fsm.process/views";
+import type { Port } from "@statewalker/webrun-views";
 import { createContext } from "react";
 import type { FileFunctions } from "./view-renderer/index.ts";
 

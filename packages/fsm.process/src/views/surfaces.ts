@@ -8,6 +8,7 @@
 // Inputs per property: a string enum is a ChoicePicker (its value a list of one string), a boolean
 // a CheckBox, a string or a number a TextField with the schema's checks.
 
+import { bind, type FieldSchema, ui } from "@statewalker/webrun-views";
 import {
   type A2uiComponent,
   type AnswerSchema,
@@ -21,7 +22,6 @@ import {
   SURFACE_ROOT,
   type Surfaces,
 } from "../hitl/index.ts";
-import { bind, type FieldSchema, ui } from "../view-objects/index.ts";
 
 /** A draft's field schema: what the renderer's input holds. */
 function draftSchema(property: RequestProperty): FieldSchema {

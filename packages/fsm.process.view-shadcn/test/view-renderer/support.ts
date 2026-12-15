@@ -1,7 +1,7 @@
 // Test support: an in-memory network with manual delivery (as shared-views' own tests use), and a
 // hub served to client stubs over it.
 
-import { ClientStub, type Port, serve, type ViewHub } from "@statewalker/fsm.process/views";
+import { ClientStub, type Port, serve, type ViewHub } from "@statewalker/webrun-views";
 import { act } from "@testing-library/react";
 
 type Listener = (event: { data: unknown }) => void;

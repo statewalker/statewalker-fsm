@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
 import { parseArgs } from "node:util";
+import { clientText, surfaceText } from "@statewalker/webrun-views";
 import { serveEngineApi } from "../adapters/wire/index.ts";
 import { createAgents, scriptedAdapter } from "../agents/index.ts";
 import {
@@ -26,7 +27,6 @@ import {
   decodeAnswerScript,
   requestAddressOf,
 } from "../hitl/index.ts";
-import { clientText, surfaceText } from "../view-objects/index.ts";
 import { cliAdapter } from "./cli-agent/adapter.ts";
 import { PRESETS, type PresetName } from "./cli-agent/presets.ts";
 import { serveConnection, stdioTransport, type Transport } from "./connectors.ts";

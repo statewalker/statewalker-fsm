@@ -1,7 +1,7 @@
 // Test fixture: a view with a file to open and a files draft to upload to, through the profile's
 // client functions openFile and uploadFile (buttons whose action is a function call).
 
-import { bind, defineViewType, ui, ViewHub, ViewObject } from "@statewalker/fsm.process/views";
+import { bind, defineViewType, ui, ViewHub, ViewObject } from "@statewalker/webrun-views";
 
 export class Attachments extends ViewObject {
   override type = "Attachments";

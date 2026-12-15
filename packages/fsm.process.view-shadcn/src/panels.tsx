@@ -16,7 +16,6 @@ import {
   type ProjectedSurface,
   type TerminateInput,
 } from "@statewalker/fsm.process";
-import { ClientStub } from "@statewalker/fsm.process/views";
 import {
   Button,
   Card,
@@ -26,6 +25,7 @@ import {
   CardTitle,
   Separator,
 } from "@statewalker/ui.view.shadcn";
+import { ClientStub } from "@statewalker/webrun-views";
 import {
   ArrowRightIcon,
   BanIcon,

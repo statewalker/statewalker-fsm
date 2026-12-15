@@ -9,7 +9,7 @@ import {
   DEBUGGER_PANELS,
   type DebuggerPanel as Panel,
 } from "@statewalker/fsm.process";
-import type { ClientStub } from "@statewalker/fsm.process/views";
+import type { ClientStub } from "@statewalker/webrun-views";
 import { useState } from "react";
 import {
   bindable,

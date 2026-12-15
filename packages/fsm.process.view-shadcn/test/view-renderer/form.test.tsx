@@ -1,4 +1,4 @@
-import { serve } from "@statewalker/fsm.process/views";
+import { serve } from "@statewalker/webrun-views";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRegistry, SurfaceMirror, ViewsSurfaces } from "../../src/view-renderer/index.ts";

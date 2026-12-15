@@ -1,8 +1,9 @@
 // Answers a run's open form over A2UI (the workerd tests): one helper, so each test answers the
 // same way.
+
+import { ClientStub } from "@statewalker/webrun-views";
 import { expect } from "vitest";
 import type { Connection } from "../../src/node/index.ts";
-import { ClientStub } from "../../src/view-objects/index.ts";
 
 const until = async (ready: () => boolean, ms: number) => {
   for (const end = Date.now() + ms; Date.now() < end; ) {

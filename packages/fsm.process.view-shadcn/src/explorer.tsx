@@ -2,8 +2,8 @@
 // engine's explorer connection rendered by the panels registered with the view renderer (src/view-renderer).
 
 import { EXPLORER_SURFACES } from "@statewalker/fsm.process";
-import type { ClientStub } from "@statewalker/fsm.process/views";
 import { cn } from "@statewalker/ui.view.shadcn";
+import type { ClientStub } from "@statewalker/webrun-views";
 import { ActivityIcon, LibraryIcon, ListIcon, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type ExplorerHost, ExplorerHostContext } from "./host.ts";
