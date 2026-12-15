@@ -38,7 +38,11 @@ const started = (async () => {
   });
   serveExplorer(requests, createExplorer({ api, engine }), me);
   serveViews(requests, views, me, {
-    files: { openFile: history.openFile, uploadFile: engine.uploadFile },
+    files: {
+      openFile: history.openFile,
+      openArchive: history.openArchive,
+      uploadFile: engine.uploadFile,
+    },
   });
   serveDebugger(requests, createDebuggerViews(api, { maxTracks: MAX_TRACKS }), me);
 })();
