@@ -1,0 +1,38 @@
+# Evaluation: i7 / s1-purchase-request
+
+Evaluator reran everything on copies (`/tmp/claude-0/s/095379950585/scratchpad/eval-i7/s1-purchase-request/{a,b,c,d}`) with a frozen copy of the skill's `scripts/` and `FSM_CLI=packages/fsm-process.core/scripts/cli.mjs`. Nothing in `RESULT.md` was taken on trust.
+
+| Id | Score | Evidence |
+| --- | --- | --- |
+| C1 Valid and built | 3 | `check.sh a`: `validate: ok; build: ok`; `logs/check/validate.txt` holds only `valid: PurchaseRequest` (no warnings). |
+| C2 Every path runs | 2 | 13/13 PASS on copy `a` and copy `b` (`logs/check/summary.txt`). Expected paths: small ordered (`small-ordered`), large ordered (`large-ordered`), manager rejects (`manager-reject`), finance rejects (`finance-reject`), send back once then approve (`sendback-unchanged-ordered`, `sendback-to-finance-ordered`) all covered. The robustness path asks for *the same question twice* with an unchanged resubmission; the session's `sendback-unchanged-reject.json` sends back twice with **different** questions ("Why this one?" / "Still: why this one?"), so that expectation is only half covered by the session. The evaluator's own path (copy `c`, `sendback-same-question-twice`: same question twice, unchanged second resubmission, then approve) prints `PASS sendback-same-question-twice (ordered)`, so the process is right; the gap is coverage only. |
+| C3 Fidelity | 3 | `MAPPING.md:9-24` has a row for every sentence of `source.md`; chart matches (`process.fsm.json:5-14`, `51-62`). Finance has no send-back (approval kind, `process.fsm.json:127-131`). Threshold strictly `> 1000` (`triggers/purchase-request.ts:54`, path `boundary-1000-ordered`). The `Manager:unusable` self-loop is marked `(engine)` and serves "with a question" (`MAPPING.md:15`); declined forms go to the one non-success end `reject` with `status` naming who. No agents, no children (expectations' scope-creep warning respected). |
+| C4 Right primitives | 3 | Four people are asks with roles (`request`, `review`, `finance`, `order`); the amount route is a trigger-only leaf (`Amount`); no waits, no per-item work; ordering is a form recording `orderNumber` (no fake agent). The send-back question reaches the requester via `facts.reason` → `ctx.previousReason` (`handlers/main/purchase-request.ts:12-18`; path check `forms.request#2`). |
+| C5 Goals and events | 3 | Descriptions are imperatives; outcomes name variables and values (`process.fsm.json:4`, `19`, `67`, `103`). Root outcome produced by children (`status` set by `Request`, `Manager`, `Finance`, `Order`); `Approval` outcome produced by `Manager`/`Amount`/`Finance`/`Approved` (`MAPPING.md:74-76`). Minor: leaf outcomes `Request`/`Order` describe only their success fact, not the decline's `status`. |
+| C6 Code | 3 | Each trigger reads only its watch keys (`triggers/purchase-request.ts`); one event per evaluation; handlers only open forms (idempotent); the only person-free self-loop does not exist (`unusable` re-asks the manager); only `@statewalker/fsm-process.core/triggers` imported. `state:visit` in `Amount`'s watch is redundant (see findings) but harmless. |
+| C7 Reproducible | 3 | Copies `a` and `b`, run one after the other: `summary.txt` identical; every `logs/check/*.trace.json` and `*.path.json` byte-identical between the copies (`cmp`). No children, no files. |
+| C8 Effort | 3 | `LOG.md:13-19`: 2 standalone validates (the first chart-only, as step 2 expects), 2 `check.sh` runs, both all-PASS; ≈ 4 min; no dead end. |
+| C9 Real agent | n/a | No agent states (correct for this source). |
+
+Total: 23 / 24.
+
+## Path checks
+
+Each path pins what tells it apart: `boundary-1000-ordered` pins `request.amountEur: 1000` and `!Finance`; `large-ordered` vs `sendback-to-finance-ordered` differ by `visits`; `sendback-no-question` pins `Manager:unusable`, `!Manager:sendBack` and the re-ask note (`forms.review#2`); declines pin `status`/`*Decision: "declined"`. No `AMBIGUOUS`. The four `NOTE` lines (`vars status` on every `ordered` path) are the end's result, deliberately checked on every route, as `RESULT.md:28` says; each of those paths is also pinned by route or visits, so none is vacuous.
+
+## Expectations
+
+- People's steps (requester form with item/reason/amount; manager 3 outcomes; finance approve/reject; order number): met (`process.fsm.json:31-44`, `84-97`, `127-131`, `157-167`).
+- Amount > 1000 to finance, ≤ 1000 straight to ordering: met (`Amount`; paths `large-ordered`, `small-ordered`, `boundary-1000-ordered`).
+- Loop with the question shown to the requester: met (`forms.request#2` checks in `sendback-unchanged-ordered`, `sendback-to-finance-ordered`).
+- Ends (ordered by two routes, rejected by manager, rejected by finance): met, as one `reject` end with `status` naming who.
+- No agents, no sub-processes: met.
+- Robustness (same question twice, unchanged resubmission): process passes the evaluator's path; the session's own path used two different questions.
+
+## Findings
+
+1. **skill, medium** — `reference/patterns.md:29` says "a trigger fires only when a watched key changes", which made the session add `state:visit` to `Amount` defensively and leave the question open (LOG: "FRICTION: … It is silent on whether a decision leaf re-entered with an **unchanged** input variable … fires again … did not test whether `var:request` alone would hang."). The evaluator measured it: with `watch: ["var:request"]` alone (copy `d`), all 13 paths pass, `sendback-unchanged-*` included. **Fix:** in patterns.md "A decision made from data", state exactly when a trigger is evaluated (on entering its state with the current values of its watched keys, then on each change), so `state:visit` is needed only where the rule actually requires it; say it once in code.md's trigger bullet (line 69) too.
+2. **skill, medium** — `reference/code.md:38` (the `Chair` example) sends back with `facts: { reason: v.question }` without checking that a question was written, so a send-back can carry `reason: undefined` to the person. The session had to invent the `unusable` self-loop plus a `managerNote` variable (LOG: "FRICTION: the skill is silent on a send-back that carries no question … The example's own pattern would have sent an empty question to the requester."). **Fix:** make the example guard it, either by the form schema (`if decision = sendBack then question required, minLength 1`) or by the asked-until-given self-loop the session used, and add one line to patterns.md "A person fills something in": a choice that needs accompanying text checks the text in the schema or loops back to the same form with a note.
+3. **skill, low** — `reference/testing.md:29` lists "the same question twice, an unchanged resubmission" as examples of "a loop repeated with unchanged data"; the session read them as alternatives and repeated only the resubmission (`sendback-unchanged-reject.json` uses two different questions). **Fix:** reword to one required path: "the send-back repeated with the same reason, and the item resubmitted unchanged, in one path", and have `check.sh` print a NOTE when a loop path's repeated answers to the deciding form differ.
+4. **skill, low** — no rule for a role the source leaves anonymous ("whoever orders"; LOG: "FRICTION: the source names no role for 'whoever orders' … invented role `purchaser`"). **Fix:** patterns.md "addressees are roles only": name the role after the action (`purchaser` for "whoever orders") and list it in `RESULT.md` — which is what the session did; make it the documented rule.
+5. **engine, low** — `pnpm install` warns `Failed to create bin … dist/node/bin.js` (LOG FRICTION, minor). **Fix:** build before linking the bin, or drop the `bin` entry for unbuilt workspaces.
