@@ -193,8 +193,10 @@ needs the CLI in a process of its own calls `bundleCli(outfile)` from that scrip
 
 ## Modules
 
-`src/` is split into modules (`definitions`, `core`, `history`, `hitl`, `agents`, `debug`,
-`views`, `explorer`, `adapters/vcs`, `adapters/wire`, the `node` and `conformance` entries). Each imports
+`src/` is split into modules (`definitions`, `core`, `datalog`, `history`, `hitl`, `agents`, `debug`,
+`views`, `explorer`, `adapters/vcs`, `adapters/wire`, the `node` and `conformance` entries).
+`datalog` is a local copy of `@statewalker/webrun-datalog` (statewalker-root#647) until that
+package is published: change it there, not here. Each imports
 another only through its `index.ts`, along the graph in [`modules.json`](modules.json), which also
 lists each module's npm dependencies. `test/module-graph.test.ts` reads every import and fails on
 anything the manifest does not list. Only `src/node` may import `node:*` (also enforced by Biome's
@@ -1030,6 +1032,34 @@ their visits; the others exit innermost first and the new ones enter); a data ed
 entries for its files, then an `edit` entry with the variables it changed; answering as someone
 else records the answerer as `actor` and the debugger as `by`.
 
+## History queries
+
+Named queries over a run's history, in Datalog (statewalker-root#647), for tools that work on runs
+(debuggers, migrations); agent states do not get them as tools. On the engine API,
+`api.query(actor, run, query, limits?)` needs `run.read`:
+
+| Query | Arguments | Rows |
+| --- | --- | --- |
+| `alive` | `at?` (a stamp; the last entry when absent) | the instances started and not ended at it: `instance`, `process`, `started` |
+| `visits` | `state`, `instance?` | each visit of the state: `instance`, `visit`, `from` and `to` (the stamps that entered and left it; no `to` while active) |
+| `lastWrite` | `instance`, `variable`, `at?` | the last change of the variable at or before the stamp: its `stamp`, and its `value` or `removed` |
+
+`history/queries.ts` derives the facts from the entries in stamp order (`historyFacts`), one table
+per entry kind, keyed by each entry's position `N`: `entry`, `start`, `child`, `life`, `ended`,
+`step`, `entered`, `visit`, `change`, `value`, `wrote`, `removed`, `request`, `answered`, `closed`,
+`agent`. A span (an instance's life, a visit, a variable's value) carries its end as a position
+too, `OPEN` while open, so "alive at" and "the last write before" need no negation, which the
+engine does not have. A migration counts as a change of the variables its snapshot changed or
+dropped. Rows carry stamps a debugger can jump to.
+
+**Limits** (statewalker-root#639: history queries run within the run limits). A query reads at
+most `maxEntries` history entries (100,000) and runs within the engine's `maxFacts` (1,000,000,
+the facts of the entries included), `maxIterations` (100) and `maxTimeMs` (2 s):
+`HISTORY_QUERY_LIMITS`. The host sets its own with `createEngineApi({ queryLimits })`; a query's
+`limits` only narrow them. Past one, the query throws a `HistoryQueryLimitError` naming it
+(`TooManyEntries`, `TooManyFacts`, `TooManyIterations`, `Timeout`). A query reads the history
+from its first entry each time; free-form rules are not offered on the API yet.
+
 ## The explorer
 
 `createExplorer({ api, engine })` (`explorer`) projects the engine API as A2UI surfaces for people
@@ -1148,13 +1178,15 @@ await engine.start({ process, actor, agents: { default: "claude", states: { Revi
   - the state's description and outcome;
   - its declared inputs, with whether each file is present and each variable's value;
   - its declared outputs;
-  - the reason the state's previous visit was rejected;
+  - how the state's previous visit ended, when it was left with a reason;
   - `prompts/<State>.md`.
 
   `prompts/_system.md` is passed as `system`.
-- **The previous rejection reason** is the latest reason since the state's previous visit ended. A
-  reason is a step's `facts.reason`, or a failed check's message. Handlers and triggers read it as
-  `ctx.previousReason`.
+- **The previous visit's reason** is the latest reason since the state's previous visit ended. A
+  reason is a step's `facts.reason`, or a failed check's message. The prompt gives it under "How
+  the previous visit ended", not as a rejection: a reason can be about the inputs (a later state
+  sending a person's answer back) rather than the agent's work (statewalker-fsm#323). Handlers and
+  triggers read it as `ctx.previousReason`.
 
 **The port** (`AgentAdapter`): `run(call, { signal })` streams `text`, `tool` and `usage` events,
 ending with one `result` (`outputs`, `summary`, `usage`). `resumes: true` declares that the adapter
@@ -1180,7 +1212,10 @@ turns a push source (a child process's output, RPC notifications) into such a st
   writes once it has ended. An adapter writes through `call.files` (a CLI adapter syncs its
   directory back through it).
 - An adapter error, a stream without a result, a missing required output, or a timeout is a failed
-  step check `agent`. There are no retries.
+  step check `agent`. So is a call that produces none of its state's outputs when every one is
+  `required: false` (it returns no declared variable and changes no declared file): nothing would
+  change for the trigger to see, and the state would wait forever (statewalker-fsm#317). There
+  are no retries.
 
 **Recording and replay.** Each call is an `agent` history entry: the prompt, the summarised events,
 the outputs kept, the usage, the adapter and the model, or the error.
@@ -1219,8 +1254,9 @@ the outputs kept, the usage, the adapter and the model, or the error.
 - the host's tools;
 - any other name, which is passed to the adapter in `ownTools`. For the `claude` preset these are
   the whole built-in set (`--tools`): a tool the chart does not list does not exist for the agent.
-  An agent state with file outputs needs a tool that writes files (`Write`); the build warns
-  without one (A1).
+  An agent state with file outputs needs `Write`; the build warns without it, also when it lists
+  only `Bash`, `Edit` or `MultiEdit` (A1). A variable the state's trigger assigns is not one of its
+  outputs: the agent could write it (A2, a warning).
 
 **Progress.** While its agent works, an agent state shows the view `agent-progress`: its latest
 lines, tool calls and running usage.

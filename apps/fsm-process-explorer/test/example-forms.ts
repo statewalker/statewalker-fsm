@@ -87,7 +87,11 @@ export async function fillRequest(card: Locator, write: AnswerWrite, label: Map<
     const field = card.getByLabel(named(title));
     await expect(field).toBeVisible();
     if ((await field.getAttribute("role")) === "radiogroup") {
-      await field.locator(`input[type=radio][value="${String(value)}"]`).check();
+      // the radio of that value: a native input or a Radix radio button (role radio, value)
+      await field
+        .getByRole("radio")
+        .and(field.locator(`[value="${String(value)}"]`))
+        .check();
     } else await field.fill(String(value));
   }
   await card.getByRole("button", { name: "Submit" }).click();
@@ -110,9 +114,9 @@ export async function answerAll(
   const player = answerScriptPlayer(script);
   while (player.remaining().length > 0) {
     // The open requests, as the panel shows them: one surface per request.
-    await expect(requests.locator("section.sw-surface[data-surface]").first()).toBeVisible();
+    await expect(requests.locator("section[data-surface]").first()).toBeVisible();
     const ids = await requests
-      .locator("section.sw-surface[data-surface]")
+      .locator("section[data-surface]")
       .evaluateAll((els) => els.map((e) => e.getAttribute("data-surface") as string));
     const open = ids.flatMap((surface) => {
       const at = parseSurfaceId(surface);
@@ -124,7 +128,7 @@ export async function answerAll(
       await page.waitForTimeout(100);
       continue;
     }
-    const card = requests.locator(`section.sw-surface[data-surface="${next.request.surface}"]`);
+    const card = requests.locator(`section[data-surface="${next.request.surface}"]`);
     await fillRequest(card, next.write, label);
     await expect(card).toHaveCount(0);
   }

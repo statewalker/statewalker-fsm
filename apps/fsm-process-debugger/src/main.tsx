@@ -17,12 +17,15 @@ import {
 } from "@statewalker/fsm-process.core";
 import { ClientStub } from "@statewalker/fsm-process.core/views";
 import {
+  applyTheme,
   connectionHost,
   DebuggerHostContext,
   DebuggerPanel,
   ExplorerHostContext,
   PANEL_TITLES,
   RunRequests,
+  readTheme,
+  ThemeSelect,
   useDebuggerMirror,
 } from "@statewalker/fsm-process.view.react";
 import type { SurfaceMirror } from "@statewalker/fsm-process.view.react/views";
@@ -326,6 +329,8 @@ function App() {
             <option value="tabs">A panel per tab</option>
           </select>
         </label>
+        <span className="flex-1" />
+        <ThemeSelect />
       </header>
       {place.target ? (
         <Debugger
@@ -342,4 +347,6 @@ function App() {
 }
 
 const root = document.getElementById("root");
+// The theme before the first paint (no flash of the other one).
+applyTheme(readTheme());
 if (root) createRoot(root).render(<App />);

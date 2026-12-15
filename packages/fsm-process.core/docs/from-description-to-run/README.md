@@ -121,7 +121,8 @@ From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler(
 | P7 | no `node:` imports |
 | P8 | triggers are declarations, not functions |
 | P9 | a scripted stand-in reads only its state's declared inputs (`call.inputs.<name>`); a warning |
-| A1 | an agent state with file outputs lists a tool that writes files (`Write`); a warning |
+| A1 | an agent state with file outputs lists `Write` (`Bash`, `Edit` or `MultiEdit` alone are not enough); a warning |
+| A2 | an agent state does not declare as an output a variable its own trigger assigns (a loop counter, a flag): the agent could write it and a guard on it never pass; a warning |
 | H1 | asks are well formed (kind, message, answer schema, default, addressee) |
 | H2 | `surfaces/<State>.json` is valid |
 | T1 | timers are well formed and their events declared |
@@ -251,7 +252,7 @@ export const Collect = observe({ watch: ["form:details"] }, (d) => {
 
 1. Write `prompts/<State>.md` and no handler: a state with a prompt is an agent state.
 2. Declare its `outputs` precisely: they become the JSON Schema the agent must fill, and only declared outputs (variables and files) are kept.
-3. Give the prompt only what the state's goal and outputs do not already say. The engine builds the full prompt from the state's `description` and `outcome`, its declared inputs with their values, its outputs, the previous rejection reason and the `.md` file; `prompts/_system.md` is the system prompt.
+3. Give the prompt only what the state's goal and outputs do not already say. The engine builds the full prompt from the state's `description` and `outcome`, its declared inputs with their values, its outputs, how its previous visit ended (the reason it was sent back) and the `.md` file; `prompts/_system.md` is the system prompt.
 4. List its tools in the chart: `"agent": { "tools": ["read_data"], "model": "…", "timeout": … }` (section 6).
 5. Write the trigger that checks the outputs and proposes the event (`drafted` once `summary.md` exists and `title` is set). A check that fails leaves the state open and the agent can be asked again, with the reason.
 
@@ -283,7 +284,7 @@ An `agent` block applies to the state and everything below it; the nearest one w
 
 **Deriving each stage's tool set from the chart.**
 
-1. Start from the state's declared `inputs` and `outputs`: `read_data` covers the inputs; `submit_outputs` (always served) covers the output variables. File outputs need `Write` (the build warns without a tool that writes files, A1); reading file inputs from the working directory needs `Read`.
+1. Start from the state's declared `inputs` and `outputs`: `read_data` covers the inputs; `submit_outputs` (always served) covers the output variables. File outputs need `Write` (the build warns without it, also when `Bash` or `Edit` is listed, A1); a variable the state's trigger assigns is not an output (A2); reading file inputs from the working directory needs `Read`.
 2. Add `ask` only where the source process lets the worker ask a person in the middle of the step.
 3. Add a host tool for each outside system the step reads or changes (a CRM lookup, a search), and only those. A tool that changes the world must be idempotent, as handlers are.
 4. Grant no CLI tool the step does not need; file tools work on a temporary copy of the run's files and only declared outputs come back.

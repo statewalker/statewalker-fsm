@@ -268,7 +268,7 @@ async function cellbBrowserSite(app: string, options: RuntimeOptions) {
   if (!browser) throw new Error("cellb-browser: the runtime runs in the test's browser");
   const [project, tab] = await Promise.all([
     cellbProjectOf(entry, app, await hostScript(options.workerdHost)),
-    buildTab(entry),
+    buildTab(entry, cellbCache()),
   ]);
   return { browser, site: { tab, project } };
 }

@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, inject, it } from "vitest";
 import { WebSocket } from "ws";
 import {
   buildCellbProject,
@@ -16,6 +16,12 @@ import {
   servedCellb,
   startCellb,
 } from "./cellb.ts";
+import { buildTab } from "./cellb-browser.ts";
+import { prebuildCellb } from "./cellb-prebuild.ts";
+import scaleSetup from "./global-setup-scale.ts";
+import { bundleHost } from "./host-bundle.ts";
+import { RUNTIMES } from "./runtime-names.ts";
+import { SEED_HOST } from "./scale/seed-host-entry.ts";
 
 const entry = cellbEntry();
 /** A host Worker binding what the apps' host binds: "host" to a request, a socket to an upgrade. */
@@ -128,6 +134,73 @@ describe.skipIf(!entry)("the cellb runtime's process", () => {
     expect(alive()).toBe(false);
     expect(existsSync(spare.data)).toBe(false);
   });
+
+  it("builds in the run's folder, which the run's global setup removes (statewalker/statewalker-fsm#322)", async () => {
+    // The global setup's teardown runs in Vitest's main process; a test process's exit hook does
+    // not run, since Vitest ends its workers by a signal.
+    const run = inject("cellbRun");
+    expect(run).toBeTypeOf("string");
+    const project = await buildCellbProject(entry as string, await folder(), HOST);
+    expect(project.startsWith(`${run}/`)).toBe(true);
+    expect((await buildTab(entry as string)).startsWith(`${run}/`)).toBe(true);
+  });
+
+  it("makes the run's folder in the global setup and removes it, with what is in it, in its teardown", async () => {
+    let provided: string | undefined;
+    const project = {
+      config: { watch: true },
+      provide: (key: string, value: string) => {
+        if (key === "cellbRun") provided = value;
+      },
+    };
+    const teardown = await prebuildCellb(project as never, await folder());
+    expect(provided && existsSync(provided)).toBe(true);
+    writeFileSync(join(provided as string, "left"), "");
+    await teardown();
+    expect(existsSync(provided as string)).toBe(false);
+  });
+
+  it("makes and removes the run's folder in the scale runs' global setup too", async () => {
+    // Both apps' vitest.scale.config.ts name it.
+    for (const setup of [scaleSetup]) {
+      let provided: string | undefined;
+      const project = {
+        config: { watch: false },
+        provide: (key: string, value: string) => {
+          if (key === "cellbRun") provided = value;
+        },
+      };
+      const teardown = await setup(project as never);
+      expect(provided && existsSync(provided)).toBe(true);
+      await teardown();
+      expect(existsSync(provided as string)).toBe(false);
+    }
+  });
+
+  // The run's cache: there only where a CellB runtime runs, out of watch mode (cellb-prebuild.ts).
+  const cache = inject("cellbCache");
+
+  it.skipIf(!cache)(
+    "finds the seeding host bundled in the run's cache (statewalker/statewalker-fsm#329)",
+    async () => {
+      // The CI-scale suites start their runtime over it in their setup: bundling it there took
+      // 0.6 s of a 3 s limit.
+      const started = performance.now();
+      const script = await bundleHost(SEED_HOST, cache);
+      expect(performance.now() - started).toBeLessThan(100);
+      expect(script).toContain("__seed");
+    },
+  );
+
+  it.runIf(cache && RUNTIMES.includes("cellb-browser"))(
+    "finds cellb-browser's tab files bundled in the run's cache",
+    async () => {
+      const started = performance.now();
+      const tab = await buildTab(entry as string, cache);
+      expect(performance.now() - started).toBeLessThan(100);
+      expect(tab.startsWith(`${cache}/`)).toBe(true);
+    },
+  );
 
   it("builds a project into the run's cache once, reused by every later build of it", async () => {
     const cache = await folder();
