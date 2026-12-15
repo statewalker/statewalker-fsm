@@ -279,7 +279,7 @@ A library holds one folder per process, `<Name>/`:
 | File | What it is |
 |---|---|
 | `process.json` | the manifest: `name` (the folder's), integer `version`, `description`, `parameters` (a JSON Schema of `type: "object"`), optional `bundleFormat`, lower `limits` (`spawnsPerState`, `instancesPerRun`, `concurrency`, `exitTimeout`) and `childIdWidth` (1–9, default 1: its children's id segments zero-padded to that width, `root.0001`, so they sort in creation order; a number past the width is written whole, `root.99` then `root.100`, statewalker-fsm#243) |
-| `process.fsm.json` | the chart: states with `transitions`, `states`, `events`, `inputs`, `outputs`, `spawns`, `asks`, `after`, `at`, `timeout` |
+| `process.fsm.json` | the chart: states with `transitions`, `states`, `events`, `inputs`, `outputs`, `spawns`, `asks`, `after`, `at`, `timeout`, `commit` |
 | `triggers/*.ts` | one trigger per leaf, a declaration (`observe`, `subscribe`) exported under the state's name |
 | `handlers/<layer>/*.ts` | state handlers by layer, exports named after states |
 | `exits/*.ts` | states' exit handlers, exports named after states |
@@ -319,6 +319,18 @@ A request may have a `deadline` (a duration from when
 it is asked) and `onExpiry`: `expire` (the default) or `default` (answered with its default, which
 it then needs).
 
+**Run commits a chart asks for** (statewalker-fsm#381, rule R1): a run commits only now and then
+(see **Run a process**, the history), so git holds the last version of a file per commit. A
+declared file (in `inputs` or `outputs`) with `"commit": "on-write"` makes the next step of its
+instance a run commit whenever the file changed (written with other text, or removed), so each of
+its versions gets its own commit: `"outputs": { "files": [{ "path": "draft.md", "commit":
+"on-write" }] }`. Declared by any state, it holds for the file wherever the instance writes it. A
+state with `"commit": "on-exit"` makes the step that leaves it a run commit, covering everything it
+changed (an agent state that edits several files). The requests of one step make one commit; an
+instance's end is a run commit too when the chart asks for one there (an `on-exit` state left as
+it ends, a marked file written by an exit handler).
+Neither declared, nothing changes. A resumed run counts each marked file's first write as a change.
+
 **Timers**: `"after": { "30m": "late" }` sends `late` 30 minutes after the state is entered;
 `"at": { "order.dueAt": "due" }` sends `due` at the time held in the instance's variables at that
 path (milliseconds or a date string; no value, no timer); a leaf's `"timeout": "5m"` sends
@@ -349,6 +361,7 @@ const bundle = await loadBundle(bundleFiles(bundles[0]), { hash: bundles[0].mani
 | F1, F2 | the manifest and the chart are well formed |
 | P1–P8 | every leaf has a trigger; only declared events are proposed; names match states; a leaf with a handler or prompt declares outputs; paths stay in the run folder; no engine or package imports (but the trigger helpers); no `node:` imports; triggers are declarations, not functions |
 | T1 | timers are well formed: `after` maps durations, `at` maps variable paths, to declared events; only a leaf has a `timeout`, a duration |
+| R1 | a state's `commit` is `"on-exit"`, a declared file's `commit` is `"on-write"` |
 | B1–B4 | spawned processes exist; parameters match the child's schema; no spawn cycles; the code bundles |
 
 A **process bundle** is `process.json` (the manifest plus `bundleFormat`, `hash`, the SHA-256 of
@@ -646,8 +659,10 @@ truth: a reader folds in the log after each snapshot's stamp, and a checkpoint t
 steps.
 
 A **run commit** (git) happens only at start, at the next leaf entry once the log timeout
-(`logTimeout`, 60 s) has passed, at each instance's end, at a cancel, a terminate and an edit, and
-where a committed file is referenced (a file block shown, a files answer). Asks and data writes do
+(`logTimeout`, 60 s) has passed, at each instance's end, at a cancel, a terminate and an edit,
+where a committed file is referenced (a file block shown, a files answer), and at a step (or an
+end) the chart asks one for (`commit` in the chart: a file declared `on-write` changed, a state
+declared `on-exit` was left; the step event's `commit`, not logged). Asks and other data writes do
 not commit. It writes a checkpoint of the instances changed since the last commit, takes it with
 the chunks and files written since, closes those chunks and rewrites the run's index entry.
 `adapters/vcs` (`webrunVcs()`) writes it through webrun-vcs's History API: only the trees on
