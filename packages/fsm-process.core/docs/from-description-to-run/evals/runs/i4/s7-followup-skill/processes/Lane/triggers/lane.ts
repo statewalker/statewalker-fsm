@@ -4,7 +4,7 @@ import { observe } from "@statewalker/fsm-process.core/triggers";
 
 type Request = { status: string; answer?: { action: string; value?: Record<string, any>; reason?: string } };
 type Issue = { ref: string };
-type Done = { ref: string; status: string };
+type Done = { ref: string; status: string; [k: string]: unknown };
 const RELEASE = "release";
 const VERSION = "version";
 const ISSUE = "issue";
@@ -17,6 +17,9 @@ const TO_MERGE = "merge";
 const SAME_BRANCH = "That branch still has the open pull request; give another branch name.";
 
 const handled = (done: Done[] | undefined) => new Set((done ?? []).map((x) => x.ref));
+// `done` is an output of Merge and Hold, so a real agent may return it already holding this entry:
+// replace any entry for the same ref instead of trusting the list.
+const withEntry = (done: Done[] | undefined, entry: Done) => [...(done ?? []).filter((x) => x.ref !== entry.ref), entry];
 
 export const NextIssue = observe({ watch: ["state:visit", "var:issues", "var:done"] }, (d) => {
   const issues = (d.get("var:issues") as Issue[] | undefined) ?? [];
@@ -33,12 +36,14 @@ export const Fix = observe({ watch: ["var:handback", "var:current"] }, (d) => {
   return h?.pr && h.issue === current?.ref ? { event: "handedBack", assign: { currentPr: h.pr } } : undefined;
 });
 
-export const Review = observe({ watch: ["var:review", "var:currentPr", "var:passes"] }, (d) => {
+// The expected pass comes from ApplyFix's stamp (fix.pass), never from `passes`: `passes` is an
+// output of Review, so the real agent may return it itself.
+export const Review = observe({ watch: ["var:review", "var:currentPr", "var:fix"] }, (d) => {
   const r = d.get("var:review") as { pr?: string; pass?: number } | undefined;
-  const passes = (d.get("var:passes") as number | undefined) ?? 0;
-  return r && r.pr === d.get("var:currentPr") && r.pass === passes + 1
-    ? { event: "reviewed", assign: { passes: r.pass } }
-    : undefined;
+  const pr = d.get("var:currentPr");
+  const f = d.get("var:fix") as { pr?: string; pass?: number } | undefined;
+  const expected = f && f.pr === pr && typeof f.pass === "number" ? f.pass + 1 : 1;
+  return r && r.pr === pr && r.pass === expected ? { event: "reviewed", assign: { passes: r.pass } } : undefined;
 });
 
 export const Judge = observe({ watch: ["var:verdict", "var:currentPr", "var:passes"] }, (d) => {
@@ -68,8 +73,8 @@ export const Merge = observe({ watch: ["var:merged", "var:current", "var:current
   const m = d.get("var:merged") as { issue?: string; pr?: string } | undefined;
   const current = d.get("var:current") as Issue | undefined;
   if (!m || m.issue !== current?.ref || m.pr !== d.get("var:currentPr")) return undefined;
-  const done = (d.get("var:done") as Done[] | undefined) ?? [];
-  return { event: "merged", assign: { done: [...done, { ref: m.issue, status: MERGED, pr: m.pr }] } };
+  const done = d.get("var:done") as Done[] | undefined;
+  return { event: "merged", assign: { done: withEntry(done, { ref: m.issue, status: MERGED, pr: m.pr } as Done) } };
 });
 
 export const VersionPr = observe({ watch: ["var:handback"] }, (d) => {
@@ -89,9 +94,9 @@ export const Release = observe({ watch: ["var:published", "var:currentPr"] }, (d
 export const Hold = observe({ watch: ["var:held", "var:current", "var:done"] }, (d) => {
   const h = d.get("var:held") as { ref?: string; pr?: string; reason?: string; steps?: string } | undefined;
   const current = d.get("var:current") as Issue | undefined;
-  const done = (d.get("var:done") as Done[] | undefined) ?? [];
-  if (!h || h.ref !== current?.ref || done.some((x) => x.ref === h.ref && x.status === WAITING)) return undefined;
-  return { event: "posted", assign: { done: [...done, { ref: h.ref, status: WAITING, pr: h.pr, reason: h.reason, steps: h.steps }] } };
+  const done = d.get("var:done") as Done[] | undefined;
+  if (!h || h.ref !== current?.ref) return undefined;
+  return { event: "posted", assign: { done: withEntry(done, { ref: h.ref, status: WAITING, pr: h.pr, reason: h.reason, steps: h.steps } as Done) } };
 });
 
 export const Remaining = observe({ watch: ["state:visit", "var:issues", "var:done", "var:prKind"] }, (d) => {
