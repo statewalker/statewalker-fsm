@@ -7,9 +7,11 @@ export { mountedRunStore } from "../core/index.ts";
 export { ATTACHMENT_VERSION, type ConnectionAttachment } from "./attachment.ts";
 export { type AlarmClock, alarmClock } from "./clock.ts";
 export {
+  directoryLibrary,
   type FetcherLike,
   RunDirectory,
   type RunDirectoryClient,
+  type RunDirectoryOptions,
   runDirectoryClient,
 } from "./directory.ts";
 export { EngineObject, type EngineObjectOptions } from "./engine-object.ts";
@@ -26,6 +28,7 @@ export {
   taskId,
 } from "./job-runner.ts";
 export { durableObjectRunLock } from "./lock.ts";
+export { RUN_CALLS, runObjectApi, serveRunCall } from "./run-calls.ts";
 export { RunObject, type RunObjectOptions, type WebSocketPairLike } from "./run-object.ts";
 export { EVENT_SLICE, eventPacer } from "./slice.ts";
 export {

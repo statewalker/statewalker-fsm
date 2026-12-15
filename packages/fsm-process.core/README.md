@@ -270,6 +270,7 @@ their own and are not read.
 | File transfer frames | `adapters/wire/file-transfers.ts` | a transfer stream's frames (a length-prefixed JSON header, then the bytes): `serveFileTransfers`, `fileTransfersClient` |
 | Agent CLI call contract (the MCP configuration, the outputs schema and the tools server's MCP messages) | `node/cli-agent/contract.ts`, `node/cli-agent/mcp.ts` | what a CLI agent call is handed (`encodeMcpConfig`, `encodeOutputsSchema`) and the MCP messages its tools server answers (`serveMcp`) |
 | Run directory HTTP API | `durable-object/directory.ts` | the run directory object's routes and their JSON bodies: `RunDirectory`, `runDirectoryClient` |
+| Run object calls | `durable-object/run-calls.ts` | the engine API between the run directory and the run objects (`POST …/<run>/api`, its answers and `watch`'s NDJSON lines): `serveRunCall`, `runObjectApi` |
 | Run object HTTP API | `durable-object/run-object.ts` | a run object's routes and their JSON bodies: `RunObject` |
 
 ## The process format
@@ -1419,8 +1420,8 @@ export class FsmRun {
 }
 ```
 
-- **`RunObject`** serves `…/<run>/start` (`POST {process, parameters?}`: a published name or
-  hash; 409 once the object holds a run or a start is under way; a run id is one path segment
+- **`RunObject`** serves `…/<run>/start` (`POST {process, parameters?, paused?}`: a published
+  name or hash, started paused when asked, which needs `run.control` too; 409 once the object holds a run or a start is under way; a run id is one path segment
   of `A-Z a-z 0-9 . _ -`, not starting with a dot, else 400), `…/<run>/status` and `…/<run>/connect` (a WebSocket).
   The runtime runs one instance of an object id, so the run's object is the run lock between
   hosts. It keeps the run repository in its own SQLite store, the run index in the run directory
@@ -1440,6 +1441,16 @@ export class FsmRun {
 - **`RunDirectory`** keeps the published bundles (by hash, with each name's index; nothing is
   removed) and the run index, in its own SQLite store, in the Node host's layout. Run objects
   reach it over `fetch` (`runDirectoryClient`).
+- **The engine API spanning objects** (statewalker/statewalker-root#770): each `RunObject` has the
+  engine API of its one run (`run.api`, served on `POST …/<run>/api`, `run-calls.ts`); its `start`
+  starts the object's run. Given `RunDirectoryOptions` (`policy`, `actorOf`, `runObject(run)`, the
+  run's object stub, and `actorHeaders(actor)`, the headers that make the run object's `actorOf`
+  see the actor), the run directory serves the explorer and the engine API (`federatedEngineApi`)
+  on `…/connect` over hibernating WebSockets: the calls spanning runs from its own storage, a
+  run's calls forwarded to its object (`runObjectApi`). There is no engine bus across objects: a
+  run object tells the directory its run changed (`POST …/changed`), gathered over `notifyMs`
+  (100 ms) and always before its event ends, and the explorer re-reads at its own pace
+  (`refreshMs`). The host forwards the directory's `webSocketMessage` and `webSocketClose`.
 - **Hibernating WebSockets** (`hibernatingConnections`): a socket carries channels through
   webrun-rpc's multiplexer, as the Node connectors do. `a2ui:<run>` (this object's run only) is an
   A2UI profile connection as the socket's actor, and `api` goes to the host's `api` handler (it is
