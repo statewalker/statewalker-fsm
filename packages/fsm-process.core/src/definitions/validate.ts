@@ -402,6 +402,20 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
         const problem = typeof spec.path === "string" ? pathProblem(spec.path) : "is not a string";
         if (problem) add("P5", name, node.path, `path ${JSON.stringify(spec.path)} ${problem}`);
       }
+      // R1: the run commits the state asks for.
+      if (c.commit !== undefined && c.commit !== "on-exit") {
+        add("R1", name, node.path, `commit ${JSON.stringify(c.commit)} is not "on-exit"`);
+      }
+      for (const spec of [...(c.inputs?.files ?? []), ...(c.outputs?.files ?? [])]) {
+        if (spec.commit !== undefined && spec.commit !== "on-write") {
+          add(
+            "R1",
+            name,
+            node.path,
+            `the commit of ${JSON.stringify(spec.path)}, ${JSON.stringify(spec.commit)}, is not "on-write"`,
+          );
+        }
+      }
       for (const s of c.spawns ?? []) spawns.push({ state: node.path, ...s });
       // T1: the state's timers.
       for (const p of timerProblems(c, node.ancestors, node.isLeaf)) add("T1", name, node.path, p);
