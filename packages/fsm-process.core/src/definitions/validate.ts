@@ -1,5 +1,11 @@
 import { validate as validateChart } from "@statewalker/fsm-validator";
-import { indexStates, normalizeChart, toValidatorConfig } from "./chart.ts";
+import {
+  agentBlockOf,
+  FILE_WRITING_TOOLS,
+  indexStates,
+  normalizeChart,
+  toValidatorConfig,
+} from "./chart.ts";
 import { BUILT_IN_CLEANUP_KINDS } from "./cleanup-kinds.ts";
 import { continuationProblems } from "./continuation.ts";
 import { manifestProblems } from "./manifest.ts";
@@ -300,6 +306,20 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
               name,
               node.path,
               `trigger "${c.key}" proposes undeclared events: ${undeclared.join(", ")}`,
+            );
+          }
+        }
+        // A1: an agent state can write its file outputs.
+        if (prompts[c.key] !== undefined && c.outputs?.files?.length) {
+          const tools = agentBlockOf([...node.ancestors].reverse().concat(c)).tools;
+          const listed = Array.isArray(tools) ? tools : [];
+          if (!FILE_WRITING_TOOLS.some((t) => listed.includes(t))) {
+            add(
+              "A1",
+              name,
+              node.path,
+              `agent state "${c.key}" declares file outputs, but its agent.tools lists no tool that writes files (${FILE_WRITING_TOOLS.join(", ")}): a CLI agent cannot write them`,
+              "warning",
             );
           }
         }

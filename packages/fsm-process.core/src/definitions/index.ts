@@ -27,7 +27,14 @@ export {
   type EsbuildApi,
   esbuildBundler,
 } from "./bundler.ts";
-export { indexStates, normalizeChart, normalizeEvent, type StateNode } from "./chart.ts";
+export {
+  agentBlockOf,
+  FILE_WRITING_TOOLS,
+  indexStates,
+  normalizeChart,
+  normalizeEvent,
+  type StateNode,
+} from "./chart.ts";
 export { BUILT_IN_CLEANUP_KINDS, BUILT_IN_CLEANUPS } from "./cleanup-kinds.ts";
 export { continuationId, continuesOn, continuingEvents } from "./continuation.ts";
 export {

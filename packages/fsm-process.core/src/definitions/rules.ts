@@ -10,6 +10,7 @@ export const buildRules = {
   P6: "Process code imports only its own files, the engine's contract types and the trigger helpers (no engine imports)",
   P7: "Process code imports no node: modules",
   P8: "Triggers are declarations (observe or subscribe over the data they watch), not functions",
+  A1: "An agent state with file outputs lists a tool that writes files (Claude Code's Write, Edit, MultiEdit or Bash): a warning, since other adapters write without one",
   H1: "A state's asks are well formed: a kind this engine runs, a message, an answer schema in the subset Claude structured outputs and MCP elicitation accept, a default that fits it, a valid addressee",
   T1: "A state's timers are well formed: after maps durations to declared events, at maps paths in the instance's variables to declared events, only a leaf has a timeout, a duration",
   H2: "Hand-written surfaces (surfaces/<State>.json) name a state, map its asks to A2UI components with a root",

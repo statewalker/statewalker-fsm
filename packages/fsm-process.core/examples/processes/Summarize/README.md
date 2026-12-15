@@ -6,6 +6,7 @@
 
 - **Paste** asks for the text and the audience.
 - **Draft** is the agent: it may read the run's data (`read_data`, over MCP), writes `summary.md`
+  (with `Write`, the one CLI tool its chart lists)
   and submits its `title`.
 - **Review** shows the summary file and asks for an approval. A rejection sends the draft back with
   the reviewer's comment as the step's reason; the engine adds it to the agent's next prompt.
