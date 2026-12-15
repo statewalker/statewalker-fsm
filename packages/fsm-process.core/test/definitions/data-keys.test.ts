@@ -119,6 +119,14 @@ describe("data keys", () => {
       expect(covers("var:other", ["var:order"])).toBe(false);
     });
 
+    it("does not cover a file below a watched file or shared key (#335)", () => {
+      // A folder watched as a key (no /*): its files are other keys, which the trigger never got.
+      expect(covers("shared:/gate/a.json", ["shared:/gate"])).toBe(false);
+      expect(covers("file:/inbox/a.txt", ["file:/inbox"])).toBe(false);
+      expect(covers("file:/inbox/a.txt", ["file:/inbox/a.txt"])).toBe(true);
+      expect(covers("shared:/gate", ["shared:/gate"])).toBe(true);
+    });
+
     it("allows every key of a watched kind", () => {
       expect(covers("child:root.1", ["child:*"])).toBe(true);
       expect(covers("var:a.b", ["var:*"])).toBe(true);

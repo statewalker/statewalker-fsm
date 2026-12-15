@@ -10,7 +10,10 @@ export type PromptInput = {
   variables: Record<string, unknown>;
   /** Whether each declared input file is there, by path. */
   present: Record<string, boolean>;
-  /** Why the state's previous visit was rejected, when it was. */
+  /**
+   * How the state's previous visit ended, when it was left with a reason: about the agent's work or
+   * about its inputs (a person's answer sent back), so the prompt blames no one (#323).
+   */
   previousReason?: string;
 };
 
@@ -65,11 +68,11 @@ export function buildPrompt(input: PromptInput): string {
 
   if (input.previousReason) {
     lines.push(
-      "## Your previous attempt was rejected",
+      "## How the previous visit ended",
       "",
       input.previousReason,
       "",
-      "Fix exactly this.",
+      "This is why the process came back to this state. It may be about your earlier work, or about inputs that changed since: check the inputs before you act on it.",
       "",
     );
   }

@@ -21,6 +21,7 @@ import {
   startRuntime,
 } from "../runtimes.ts";
 import type { Seed } from "./seed.ts";
+import { SEED_HOST, SEED_RUNS_HOST } from "./seed-host-entry.ts";
 import { SEED_PATH } from "./seed-route.ts";
 import { settle } from "./settle.ts";
 import { readBatches } from "./store-transfer.ts";
@@ -74,10 +75,6 @@ export async function seededApp(app: string, seed: Seed): Promise<string> {
 /** The seed's files, in batches. */
 const batchesOf = (seed: Seed) => readBatches(nodeRunStore(seed.dir).files, { bytes: BATCH_BYTES });
 
-/** The seeding host Worker (exporting `FsmEngine`), in place of workerd/host.ts. */
-const SEED_HOST = here("./seed-host.ts");
-/** The seeding host of one object per run, in place of workerd/runs-host.ts. */
-const SEED_RUNS_HOST = here("./seed-runs-host.ts");
 /** The runtimes whose engine is seeded through a seeding host. */
 const SEED_HOSTED: RuntimeName[] = ["workerd", "workerd-runs", "cellb", "cellb-browser"];
 /** The seeding host of a runtime. */
