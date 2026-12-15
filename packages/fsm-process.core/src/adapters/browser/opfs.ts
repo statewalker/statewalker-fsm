@@ -31,6 +31,11 @@ const NEWLINE = 10;
  * Never listed; one left by a crash stays (hidden) until its folder is removed.
  */
 const TEMP_PREFIX = ".~opfs-new-";
+/**
+ * The name suffix of the swap file Chromium keeps beside a file while a writable stream rewrites
+ * it (`<name>.crswap`, committed over the file on close). Never listed (statewalker-fsm#320).
+ */
+const SWAP_SUFFIX = ".crswap";
 const READ_ATTEMPTS = 5;
 /** Files of a folder whose sizes and times a list asks for at once. */
 const LIST_AT_ONCE = 64;
@@ -294,8 +299,12 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     if (!handle) return [];
     const children: Array<[string, FileSystemHandle]> = [];
     for await (const child of handle.entries()) {
-      // A new file being written (or left by a crash while written) is not listed.
-      if (!child[0].startsWith(TEMP_PREFIX)) children.push(child);
+      // A new file being written (or left by a crash while written) is not listed, nor the swap
+      // file of one being rewritten.
+      const [name, entry] = child;
+      if (name.startsWith(TEMP_PREFIX)) continue;
+      if (entry.kind === "file" && name.endsWith(SWAP_SUFFIX)) continue;
+      children.push(child);
     }
     // Each file's size and time, `LIST_AT_ONCE` asked at once: one by one, a folder of 1,000 took
     // 0.4 s (the run index, listed on every explorer ask: statewalker-fsm#256).
