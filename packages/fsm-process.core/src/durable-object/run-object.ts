@@ -204,11 +204,17 @@ export class RunObject {
       history: this.history,
       library: directoryLibrary(this.directory),
       start: (actor, request) => this.startRun(actor, request),
-      resume: (_actor, run, { paused, prepare }) =>
-        this.advance(async () => {
+      // Only the object's own run: an open, or a restart, of any other would put a second run
+      // in this object (which then would not load again).
+      resume: (_actor, run, { paused, prepare }) => {
+        if (run !== this.runId) {
+          return Promise.reject(new RunIdError(run, `is not this object's run (${this.runId})`));
+        }
+        return this.advance(async () => {
           await prepare();
           return this.history.resume(run, { paused: paused === true });
-        }),
+        });
+      },
     });
     this.connections = hibernatingConnections((channel, route, actor) =>
       this.serveChannel(channel, route, actor as Actor),
@@ -374,7 +380,7 @@ export class RunObject {
         return json({ recorded });
       }
       case RUN_CALLS: {
-        const response = await serveRunCall(request, this.api, actor);
+        const response = await serveRunCall(request, this.api, actor, run);
         await this.quiet();
         return response;
       }
