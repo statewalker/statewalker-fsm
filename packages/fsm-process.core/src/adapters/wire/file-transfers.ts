@@ -1,13 +1,16 @@
 // Transfer streams: the bytes of one download or one upload, on webrun-rpc beside the A2UI frames
 // of the same connection (a MessagePort, or any webrun-rpc MessageTarget). The A2UI profile's
 // client functions `openFile(uri, {range?})` and `uploadFile({surface, field, name, type, size})`
-// map onto them; engine API clients name the run and the request's address instead.
+// map onto them; engine API clients name the run and the request's address instead. A folder
+// downloads as one archive (statewalker-root#649): `openArchive(uri, {format})`, its bytes
+// streamed as the engine writes them.
 //
 // One webrun-rpc multiplexer runs over the port (`overPipe`, structured messages that A2UI's JSON
 // string frames never look like, and the other way round). Each transfer is one stream:
-//   client → server   a header (4-byte length, then JSON: `{op: "open", …}` or `{op: "upload", …}`),
-//                     then, for an upload, the bytes
-//   server → client   open: a header `{reference}`, then the bytes; upload: `{upload, name, …}`
+//   client → server   a header (4-byte length, then JSON: `{op: "open", …}`, `{op: "archive", …}`
+//                     or `{op: "upload", …}`), then, for an upload, the bytes
+//   server → client   open: a header `{reference}`, then the bytes; archive: a header `{archive}`,
+//                     then the bytes; upload: `{upload, name, …}`
 // A refusal is the stream's error, with its `code` (a TransferRefusal).
 import {
   connect,
@@ -19,6 +22,7 @@ import {
 import { utf8Decode } from "../../core/index.ts";
 import {
   type Actor,
+  type ArchiveReference,
   type DataAddress,
   draftPropertyOf,
   type FileReference,
@@ -40,7 +44,16 @@ export type FileService = {
     content: AsyncIterable<Uint8Array>,
     actor: Actor,
   ): Promise<StagedUpload>;
+  /** The history's openArchive: a folder as one archive; absent, archives are refused. */
+  openArchive?(
+    run: string,
+    uri: string,
+    options: { actor: Actor; format: ArchiveFormat },
+  ): Promise<{ archive: ArchiveReference; content: AsyncIterable<Uint8Array> }>;
 };
+
+/** The formats a folder downloads in (the history's ARCHIVE_FORMATS). */
+export type ArchiveFormat = "zip" | "tar.gz";
 
 export type ServeFileTransfersOptions = {
   files: FileService;
@@ -57,6 +70,12 @@ type OpenHeader = {
   run?: string;
   uri: string;
   range?: { start?: number; length?: number };
+};
+type ArchiveHeader = {
+  op: "archive";
+  run?: string;
+  uri: string;
+  format: ArchiveFormat;
 };
 type UploadHeader = {
   op: "upload";
@@ -142,13 +161,20 @@ export function serveFileTransfers(port: MessageTarget, options: ServeFileTransf
       const it = (input as AsyncIterable<Uint8Array>)[Symbol.asyncIterator]();
       try {
         const { header, rest } = await readHeader(it);
-        const h = header as OpenHeader | UploadHeader;
+        const h = header as OpenHeader | ArchiveHeader | UploadHeader;
         if (h?.op === "open") {
           const opened = await files.openFile(runOf(h), h.uri, {
             actor,
             ...(h.range ? { range: h.range } : {}),
           });
           yield frame({ reference: opened.reference });
+          yield* opened.content;
+          return;
+        }
+        if (h?.op === "archive") {
+          if (!files.openArchive) throw refusal("invalid", "this host makes no archives");
+          const opened = await files.openArchive(runOf(h), h.uri, { actor, format: h.format });
+          yield frame({ archive: opened.archive });
           yield* opened.content;
           return;
         }
@@ -171,7 +197,7 @@ export function serveFileTransfers(port: MessageTarget, options: ServeFileTransf
           yield frame(staged);
           return;
         }
-        throw refusal("invalid", "a transfer opens or uploads a file");
+        throw refusal("invalid", "a transfer opens a file or an archive, or uploads a file");
       } catch (error) {
         throw refusals.has(error as Error) ? error : wire(error);
       }
@@ -219,6 +245,32 @@ export function fileTransfersClient(port: MessageTarget, options: { run?: string
           }
         })();
         return { reference: (header as { reference: FileReference }).reference, content };
+      } catch (error) {
+        throw known(error);
+      }
+    },
+    /**
+     * Opens a folder by its run folder URI as one archive of `format` (zip, tar.gz): what it is,
+     * then its bytes, streamed as the engine writes them.
+     */
+    async openArchive(
+      uri: string,
+      open: { format: ArchiveFormat; run?: string },
+    ): Promise<{ archive: ArchiveReference; content: AsyncIterable<Uint8Array> }> {
+      const run = open.run ?? options.run;
+      const output = (await connection).call([
+        frame({ op: "archive", uri, format: open.format, ...(run ? { run } : {}) }),
+      ]);
+      try {
+        const { header, rest } = await readHeader(output[Symbol.asyncIterator]());
+        const content = (async function* () {
+          try {
+            yield* rest;
+          } catch (error) {
+            throw known(error);
+          }
+        })();
+        return { archive: (header as { archive: ArchiveReference }).archive, content };
       } catch (error) {
         throw known(error);
       }
