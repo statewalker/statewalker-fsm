@@ -67,6 +67,7 @@ import { type JobExecutor, Jobs, type JobView } from "./jobs.ts";
 import { dataFolder, jobStagingFolder } from "./layout.ts";
 import { nextTurn } from "./next-turn.ts";
 import {
+  absentOutputs,
   type OutputDigests,
   type OutputsBaseline,
   outputsBaseline,
@@ -2170,17 +2171,32 @@ export class Instance {
   }
 
   /**
-   * A failed check when a declared output did not change during the visit; variables the
-   * proposal assigns count as changed by it.
+   * A failed check on the declared outputs when the visit ends (statewalker-fsm#304). A state's
+   * first visit in the instance must change each one; a later visit (a loop repeating, maybe on
+   * unchanged data) must only leave each one present. A variable the proposal assigns counts as
+   * produced by it, equal to the old value or not.
    */
   private async checkOutputs(visit: Visit, assign?: Record<string, unknown>) {
     if (!visit.outputsOnEntry) return undefined;
     const after = await this.readOutputs(visit.info.outputs, assign);
-    const unchanged = unchangedOutputs(visit.outputsOnEntry, after);
-    if (!unchanged.length) return undefined;
+    // An assigned variable is produced: its key leaves the baseline.
+    const entry = { ...visit.outputsOnEntry };
+    for (const [name, value] of Object.entries(assign ?? {})) {
+      if (value !== undefined) delete entry[`variable:${name}`];
+    }
+    if (visit.number === 1) {
+      const unchanged = unchangedOutputs(entry, after);
+      if (!unchanged.length) return undefined;
+      return {
+        check: "outputs" as StepCheck,
+        message: `declared outputs did not change: ${unchanged.join(", ")}`,
+      };
+    }
+    const absent = absentOutputs(after);
+    if (!absent.length) return undefined;
     return {
       check: "outputs" as StepCheck,
-      message: `declared outputs did not change: ${unchanged.join(", ")}`,
+      message: `declared outputs are absent: ${absent.join(", ")}`,
     };
   }
 }
