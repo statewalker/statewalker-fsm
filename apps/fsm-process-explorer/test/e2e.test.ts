@@ -333,6 +333,28 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
     },
   );
 
+  browserOnly("shows one surface at a time below 768 px, and a run once it opens", async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const surfaces = page.getByRole("navigation", { name: "Explorer surfaces" });
+    const pane = (name: string) => surfaces.getByRole("radio", { name, exact: true });
+    await expect(library().getByRole("button", { name: "Start Expense" })).toBeVisible();
+    await expect(runs()).toBeHidden();
+    await expect(run()).toBeHidden();
+    await pane("Runs").click();
+    await expect(runs()).toBeVisible();
+    await expect(library()).toBeHidden();
+    // a refused Start opens no run: the Library stays, with the refusal in view
+    await pane("Library").click();
+    await library().getByRole("button", { name: "Start Expense" }).click();
+    await library().getByRole("button", { name: "Start", exact: true }).click();
+    await expect(library().getByRole("alert")).toContainText(/Employee/i);
+    await expect(run()).toBeHidden();
+    // an accepted one opens its run, which the explorer shows
+    await startExpense();
+    await expect(library()).toBeHidden();
+    await expect(pane("Run")).toHaveAttribute("aria-checked", "true");
+  });
+
   browserOnly("draws the light theme in a light colour scheme", async () => {
     await expectLightTheme(page);
   });
