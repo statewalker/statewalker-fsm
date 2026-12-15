@@ -118,6 +118,8 @@ function socketTransport(socket: BrowserWebSocketLike) {
     },
     closeSignal: closed.signal,
     close() {
+      // Once: the multiplexer's close and the connection's both close the transport.
+      if (closed.signal.aborted) return;
       end();
       socket.close();
     },
@@ -191,7 +193,7 @@ function socketChannels(url: string, socket: (url: string) => BrowserWebSocketLi
  * An engine on a host, over one WebSocket at `url` (`socket` makes it; the global class by
  * default). With `runs` (a host of one object per run, statewalker/statewalker-root#770), a run's
  * views and its debugger go over the run's own WebSocket (`runs` with the run's id for `{run}`),
- * one per run, opened with its first port.
+ * one per run, opened with its first port and closed with its last.
  */
 export function webSocketConnection(
   url: string,
@@ -199,29 +201,50 @@ export function webSocketConnection(
   runs?: string,
 ): EngineConnection {
   const engine = socketChannels(url, socket);
-  const perRun = new Map<string, ReturnType<typeof socketChannels>>();
-  const ofRun = (run: string) => {
-    if (runs === undefined) return engine;
-    let channels = perRun.get(run);
-    if (!channels) {
-      const opened = socketChannels(runSocketUrl(runs, run), socket);
+  /** Each run's socket, with its ports open: it closes with the last of them. */
+  const perRun = new Map<
+    string,
+    { channels: ReturnType<typeof socketChannels>; ports: number; closing?: boolean }
+  >();
+  /** A port of `run`'s own socket (one per run, opened with its first port). */
+  const onRun = (run: string, route: ChannelRoute): EnginePort => {
+    let entry = perRun.get(run);
+    if (!entry) {
+      const opened = {
+        channels: socketChannels(runSocketUrl(runs as string, run), socket),
+        ports: 0,
+      };
       perRun.set(run, opened);
       // A closed one is made again by the run's next port.
-      opened.closeSignal.addEventListener("abort", () => {
+      opened.channels.closeSignal.addEventListener("abort", () => {
         if (perRun.get(run) === opened) perRun.delete(run);
       });
-      channels = opened;
+      entry = opened;
     }
-    return channels;
+    const held = entry;
+    held.ports++;
+    const port = held.channels.open(route);
+    port.closeSignal.addEventListener("abort", () => {
+      // Once: the socket's own close aborts the ports still open, which come here again.
+      if (--held.ports > 0 || held.closing) return;
+      held.closing = true;
+      if (perRun.get(run) === held) perRun.delete(run);
+      held.channels.close();
+    });
+    return port;
   };
+  const ofRun = (run: string, route: ChannelRoute) =>
+    runs === undefined ? engine.open(route) : onRun(run, route);
   return {
     explorer: () => engine.open({ type: "explorer" }),
-    views: (run) => ofRun(run).open({ type: "a2ui", run }),
+    views: (run) => ofRun(run, { type: "a2ui", run }),
     debugger: (target) =>
-      ("run" in target ? ofRun(target.run) : engine).open({ type: "debugger", target }),
+      "run" in target
+        ? ofRun(target.run, { type: "debugger", target })
+        : engine.open({ type: "debugger", target }),
     close() {
       engine.close();
-      for (const channels of perRun.values()) channels.close();
+      for (const { channels } of perRun.values()) channels.close();
       perRun.clear();
     },
   };
