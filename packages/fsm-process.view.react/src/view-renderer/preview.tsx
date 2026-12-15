@@ -2,9 +2,13 @@
 // preview of an opened file (a dialog with a download link). Previews are client-side and
 // sandboxed: see `previewKind`.
 
+import { Button, buttonVariants } from "@statewalker/ui.view.shadcn";
 import { useEffect, useState } from "react";
 import { formatSize } from "./files.ts";
 import type { SurfaceMirror } from "./mirror.ts";
+
+/** A preview's frame: a bordered box of a fixed height. */
+const FRAME = "h-80 w-full rounded-md border bg-white";
 
 /** Re-renders on this mirror's transfer changes of a surface. */
 function useTransfers(mirror: SurfaceMirror, surfaceId: string): void {
@@ -24,9 +28,13 @@ export function Transfers({ mirror, surfaceId }: { mirror: SurfaceMirror; surfac
   const list = mirror.transfers(surfaceId);
   if (!list.length) return null;
   return (
-    <ul className="sw-transfers" role="status">
+    <ul className="flex flex-col gap-1 text-xs text-muted-foreground" role="status">
       {list.map((t) => (
-        <li key={t.id} className={`sw-transfer sw-transfer-${t.status}`}>
+        <li
+          key={t.id}
+          data-status={t.status}
+          className={t.status === "failed" ? "text-destructive" : undefined}
+        >
           {t.kind === "open" ? "Opening" : "Uploading"} {t.name}
           {t.status === "running" ? "…" : t.status === "done" ? ": done" : `: ${t.error}`}
         </li>
@@ -147,11 +155,18 @@ export function PreviewBody(props: {
 }) {
   const { kind, url, text, name } = props;
   if (kind === "image")
-    return url ? <img className="sw-preview-image" src={url} alt={name} /> : null;
+    return url ? (
+      <img
+        className="max-h-[60vh] max-w-full rounded-md border object-contain"
+        src={url}
+        alt={name}
+      />
+    ) : null;
   if (kind === "pdf") {
-    return url ? <iframe className="sw-preview-frame" title={name} src={url} /> : null;
+    return url ? <iframe className={FRAME} title={name} src={url} /> : null;
   }
-  if (kind === "download") return <p className="sw-preview-none">No preview for this file.</p>;
+  if (kind === "download")
+    return <p className="text-sm text-muted-foreground">No preview for this file.</p>;
   if (text === undefined) return null;
   let body: string;
   if (kind === "markdown") body = renderMarkdown(text);
@@ -162,7 +177,7 @@ export function PreviewBody(props: {
     } catch {}
     body = `<pre>${escapeHtml(shown)}</pre>`;
   } else body = `<pre>${escapeHtml(text)}</pre>`;
-  return <iframe className="sw-preview-frame" title={name} sandbox="" srcDoc={srcdoc(body)} />;
+  return <iframe className={FRAME} title={name} sandbox="" srcDoc={srcdoc(body)} />;
 }
 
 /** An object URL for a blob, revoked when the blob changes or the component goes. */
@@ -249,17 +264,32 @@ export function FilePreview({ mirror, surfaceId }: { mirror: SurfaceMirror; surf
   const typedUrl = useObjectUrl(shown?.typed);
   if (!preview) return null;
   return (
-    <div className="sw-preview" role="dialog" aria-label={`Preview of ${preview.name}`}>
-      <header>
-        <strong>{preview.name}</strong> <span>{formatSize(preview.blob.size)}</span>
+    <div
+      className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-card-foreground shadow-xs"
+      role="dialog"
+      aria-label={`Preview of ${preview.name}`}
+    >
+      <header className="flex flex-wrap items-center gap-2">
+        <strong className="min-w-0 truncate text-sm font-semibold">{preview.name}</strong>
+        <span className="text-xs text-muted-foreground">{formatSize(preview.blob.size)}</span>
+        <span className="flex-1" />
         {downloadUrl ? (
-          <a href={downloadUrl} download={preview.name}>
+          <a
+            className={buttonVariants({ variant: "outline", size: "xs" })}
+            href={downloadUrl}
+            download={preview.name}
+          >
             Download
           </a>
         ) : null}
-        <button type="button" onClick={() => mirror.closePreview(surfaceId)}>
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          onClick={() => mirror.closePreview(surfaceId)}
+        >
           Close
-        </button>
+        </Button>
       </header>
       {shown ? (
         <PreviewBody

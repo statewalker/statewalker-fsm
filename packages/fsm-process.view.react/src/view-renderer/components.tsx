@@ -1,5 +1,7 @@
 // The basic components: Card, Column, Row, Text (Markdown-lite, a notice tone), TextField,
-// ChoicePicker, CheckBox and Button, rendered from A2UI 1.0's basic catalog.
+// ChoicePicker, CheckBox and Button, rendered from A2UI 1.0's basic catalog with shadcn/ui on
+// Tailwind v4 (the kit, @statewalker/ui.view.shadcn, and this package's copies in src/ui), as
+// the platform's renderer draws them.
 
 import { ResolvedBinding } from "@a2ui/web_core";
 import {
@@ -7,7 +9,18 @@ import {
   actionStatusPath,
   type JsonObject,
 } from "@statewalker/fsm-process.core/views";
+import {
+  CardContent,
+  cn,
+  Input,
+  Label,
+  Textarea,
+  Button as UiButton,
+  Card as UiCard,
+} from "@statewalker/ui.view.shadcn";
 import { createElement, Fragment, type ReactNode, useContext, useId } from "react";
+import { Checkbox } from "../ui/checkbox.tsx";
+import { Radio } from "../ui/radio.tsx";
 import { A2uiNode, childNodes, SurfaceCtx, useClientChanges, useOutcomes } from "./node.tsx";
 import { type ComponentMap, type ComponentProps, ComponentRegistry } from "./registry.ts";
 
@@ -20,7 +33,11 @@ function markdown(text: string): ReactNode {
     const h = /^(#{1,6})\s+(.*)$/.exec(line);
     const parts = (h ? (h[2] ?? "") : line).split(/\*\*(.*?)\*\*/g);
     const inline = parts.map((p, j) => (j % 2 ? createElement("b", null, p) : p));
-    return createElement(h ? "h3" : "div", null, ...inline);
+    return createElement(
+      h ? "h3" : "div",
+      h ? { className: "text-base font-semibold tracking-tight" } : null,
+      ...inline,
+    );
   });
   return createElement(Fragment, null, ...lines);
 }
@@ -29,9 +46,17 @@ function Text({ props, hints }: ComponentProps) {
   const t = str(props.text);
   if (!t) return null;
   const error = hints.tone === "error";
-  const cls = ["sw-text", str(props.variant), error ? "sw-tone-error" : ""].filter(Boolean);
+  const caption = props.variant === "caption";
   return (
-    <div className={cls.join(" ")} role={error ? "alert" : undefined}>
+    <div
+      className={cn(
+        "whitespace-pre-wrap",
+        caption ? "text-xs text-muted-foreground" : "text-sm",
+        error && "text-destructive",
+      )}
+      data-variant={str(props.variant) || undefined}
+      role={error ? "alert" : undefined}
+    >
       {markdown(t)}
     </div>
   );
@@ -63,22 +88,31 @@ function TextField({ props, write, pathOf, client, surfaceId, readOnly }: Compon
     placeholder: str(props.placeholder) || undefined,
   };
   return (
-    <div className="sw-field">
-      <label htmlFor={id}>
+    <div className="flex min-w-[min(12rem,100%)] flex-1 flex-col gap-1.5">
+      <Label htmlFor={id} className="text-xs text-muted-foreground">
         {str(props.label)}
-        {required ? <i className="sw-required">*</i> : null}
-      </label>
+        {required ? (
+          <span aria-hidden="true" className="text-destructive">
+            *
+          </span>
+        ) : null}
+      </Label>
       {variant === "longText" ? (
-        <textarea {...common} onChange={(e) => onText(e.target.value)} />
-      ) : (
-        <input
+        <Textarea
           {...common}
+          className="min-h-24 aria-invalid:border-destructive"
+          onChange={(e) => onText(e.target.value)}
+        />
+      ) : (
+        <Input
+          {...common}
+          className="aria-invalid:border-destructive"
           type={variant === "obscured" ? "password" : "text"}
           inputMode={variant === "number" ? "decimal" : undefined}
           onChange={(e) => onText(e.target.value)}
         />
       )}
-      {invalid ? <span className="sw-error">{errors[0]}</span> : null}
+      {invalid ? <span className="text-xs text-destructive">{errors[0]}</span> : null}
     </div>
   );
 }
@@ -92,6 +126,9 @@ const getAt = (model: JsonObject, path: string): unknown =>
       (v, key) => (v && typeof v === "object" ? (v as Record<string, unknown>)[key] : undefined),
       model,
     );
+
+/** A2UI's button variants as the kit's: primary filled, borderless a ghost, the rest outlined. */
+const VARIANT = { primary: "default", borderless: "ghost", default: "outline" } as const;
 
 /** A button: pressing it runs its event through web_core, which resolves the event's context
  * (the version shown, as `base`) and hands it to the client stub. While the run is out it shows
@@ -116,19 +153,22 @@ function Button({ props, node, client, surfaceId }: ComponentProps) {
       : outcome && !outcome.accepted && "interrupted" in outcome
         ? `interrupted: ${outcome.detail}`
         : undefined;
+  const variant = VARIANT[str(props.variant) as keyof typeof VARIANT] ?? "outline";
   return (
-    <span className="sw-button">
-      <button
+    <span className="inline-flex flex-col gap-1">
+      <UiButton
         type="button"
-        className={props.variant === "primary" ? "primary" : "secondary"}
+        size="sm"
+        variant={variant}
+        className={cn(variant === "ghost" && "h-7 justify-start px-2 font-normal")}
         disabled={busy}
         aria-busy={busy || undefined}
         onClick={() => void (typeof props.action === "function" ? props.action() : undefined)}
       >
         <A2uiNode node={props.child} />
-      </button>
+      </UiButton>
       {problem ? (
-        <span className="sw-action-error" role="status">
+        <span className="max-w-64 text-xs text-destructive" role="status">
           {problem}
         </span>
       ) : null}
@@ -157,26 +197,37 @@ function ChoicePicker({ props, write, pathOf, client, surfaceId, readOnly }: Com
   };
   return (
     <fieldset
-      className="sw-field sw-choices"
+      className="flex min-w-0 flex-col gap-2"
       role={multiple ? "group" : "radiogroup"}
       aria-label={str(props.label) || undefined}
       data-pending={(path && client.hasPending(surfaceId, path)) || undefined}
     >
-      {props.label ? <legend>{str(props.label)}</legend> : null}
-      {options.map((o) => (
-        <label key={o.value} className="sw-choice">
-          <input
-            type={multiple ? "checkbox" : "radio"}
-            name={name}
-            value={o.value}
-            checked={selected.includes(o.value)}
-            disabled={disabled}
-            onChange={(e) => pick(o.value, e.target.checked)}
-          />
-          {str(o.label instanceof ResolvedBinding ? o.label.value : (o.label ?? o.value))}
-        </label>
-      ))}
-      {selected.length && errors.length ? <span className="sw-error">{errors[0]}</span> : null}
+      {props.label ? (
+        <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
+          {str(props.label)}
+        </legend>
+      ) : null}
+      {options.map((o) => {
+        const Input = multiple ? Checkbox : Radio;
+        return (
+          <label
+            key={o.value}
+            className="flex w-fit cursor-pointer items-center gap-2 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-70"
+          >
+            <Input
+              name={name}
+              value={o.value}
+              checked={selected.includes(o.value)}
+              disabled={disabled}
+              onChange={(e) => pick(o.value, e.target.checked)}
+            />
+            {str(o.label instanceof ResolvedBinding ? o.label.value : (o.label ?? o.value))}
+          </label>
+        );
+      })}
+      {selected.length && errors.length ? (
+        <span className="text-xs text-destructive">{errors[0]}</span>
+      ) : null}
     </fieldset>
   );
 }
@@ -187,11 +238,10 @@ function CheckBox({ props, write, pathOf, client, surfaceId, readOnly }: Compone
   const path = pathOf("value");
   return (
     <label
-      className="sw-field sw-checkbox"
+      className="flex w-fit cursor-pointer items-center gap-2 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-70"
       data-pending={(path && client.hasPending(surfaceId, path)) || undefined}
     >
-      <input
-        type="checkbox"
+      <Checkbox
         checked={props.value === true}
         disabled={readOnly || !path}
         onChange={(e) => void write("value", e.target.checked)}
@@ -201,6 +251,21 @@ function CheckBox({ props, write, pathOf, client, surfaceId, readOnly }: Compone
   );
 }
 
+const JUSTIFY: Record<string, string> = {
+  start: "justify-start",
+  center: "justify-center",
+  end: "justify-end",
+  spaceBetween: "justify-between",
+  spaceAround: "justify-around",
+  spaceEvenly: "justify-evenly",
+};
+const ALIGN: Record<string, string> = {
+  start: "items-start",
+  center: "items-center",
+  end: "items-end",
+  stretch: "items-stretch",
+};
+
 /** The basic components by type. */
 export const basicComponents: ComponentMap = {
   Text,
@@ -209,12 +274,28 @@ export const basicComponents: ComponentMap = {
   ChoicePicker,
   CheckBox,
   Card: ({ props }) => (
-    <div className="sw-card">
-      <A2uiNode node={props.child} />
+    <UiCard className="gap-0 py-0 shadow-xs">
+      <CardContent className="p-4">
+        <A2uiNode node={props.child} />
+      </CardContent>
+    </UiCard>
+  ),
+  Column: ({ props }) => (
+    <div className={cn("flex min-w-0 flex-col gap-3", ALIGN[str(props.align)])}>
+      {childNodes(props.children)}
     </div>
   ),
-  Column: ({ props }) => <div className="sw-column">{childNodes(props.children)}</div>,
-  Row: ({ props }) => <div className="sw-row">{childNodes(props.children)}</div>,
+  Row: ({ props }) => (
+    <div
+      className={cn(
+        "flex flex-wrap gap-2",
+        ALIGN[str(props.align)] ?? "items-center",
+        JUSTIFY[str(props.justify)],
+      )}
+    >
+      {childNodes(props.children)}
+    </div>
+  ),
 };
 
 /** A registry with the basic components and `extra` over them. */

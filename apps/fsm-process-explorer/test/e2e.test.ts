@@ -10,6 +10,7 @@ import { type Browser, expect as baseExpect, type Page } from "playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, inject, it } from "vitest";
 import { prepareRuntime, RUNTIMES, type Runtime, startRuntime } from "./runtimes.ts";
 import { connectBrowser } from "./shared-browser.ts";
+import { expectDarkTheme, expectLightTheme } from "./themes.ts";
 
 /** An archive's regular files as text, by path (zip: stored or deflated; tar.gz). */
 async function archiveFiles(format: "zip" | "tar.gz", bytes: Uint8Array) {
@@ -330,4 +331,12 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
       await expect(requests().getByLabel(/Title/)).toBeVisible();
     },
   );
+
+  browserOnly("draws the light theme in a light colour scheme", async () => {
+    await expectLightTheme(page);
+  });
+
+  browserOnly("draws the dark theme in a dark colour scheme, unless Light is picked", async () => {
+    await expectDarkTheme(page);
+  });
 });

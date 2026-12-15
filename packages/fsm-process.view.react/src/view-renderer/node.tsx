@@ -103,7 +103,11 @@ export const childNodes = (children: unknown): ReactNode =>
 /** What renders a type nobody registered: visible, never a crash. */
 export function Fallback({ node }: { node: ComponentNode }) {
   return (
-    <div className="sw-unknown" role="note" data-component={node.componentId}>
+    <div
+      className="rounded-md border border-dashed p-2 text-xs text-muted-foreground"
+      role="note"
+      data-component={node.componentId}
+    >
       Unsupported component: {node.type}
     </div>
   );
