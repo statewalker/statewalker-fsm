@@ -67,8 +67,8 @@ own: the host compiles Tailwind over this package's sources and brings the theme
 
 ```css
 @import "tailwindcss";
-@import "@statewalker/fsm-process.view.react/theme"; /* the tokens, light and .dark; or the host's own */
-@import "@statewalker/fsm-process.view.react/styles"; /* @source of this package and the kit */
+@import "@statewalker/fsm-process.view.react/theme.css"; /* the tokens, light and .dark; or the host's own */
+@import "@statewalker/fsm-process.view.react/styles.css"; /* @source of this package and the kit */
 ```
 
 Dark mode is the `.dark` class on an ancestor (the page's `<html>`). `ThemeSelect` (System,
