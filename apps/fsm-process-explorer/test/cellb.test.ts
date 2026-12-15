@@ -1,7 +1,7 @@
 // The cellb runtime's process (test/cellb.ts), where CellB is (statewalker/statewalker-root#777);
 // skipped elsewhere, as this repository's CI is.
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import { WebSocket } from "ws";
 import {
   buildCellbProject,
   type CellbProcess,
+  cachedCellbProject,
   cellbEntry,
   prepareServedCellb,
   servedCellb,
@@ -126,5 +127,18 @@ describe.skipIf(!entry)("the cellb runtime's process", () => {
     for (let i = 0; i < 50 && alive(); i++) await new Promise((r) => setTimeout(r, 20));
     expect(alive()).toBe(false);
     expect(existsSync(spare.data)).toBe(false);
+  });
+
+  it("builds a project into the run's cache once, reused by every later build of it", async () => {
+    const cache = await folder();
+    const app = await folder();
+    const built = await cachedCellbProject(cache, entry as string, app, HOST);
+    expect(built.startsWith(cache)).toBe(true);
+    writeFileSync(join(built, "seen"), "");
+    expect(await cachedCellbProject(cache, entry as string, app, HOST)).toBe(built);
+    expect(existsSync(join(built, "seen"))).toBe(true);
+    // Another host script is another project.
+    const other = await cachedCellbProject(cache, entry as string, app, `${HOST}\n// other`);
+    expect(other).not.toBe(built);
   });
 });

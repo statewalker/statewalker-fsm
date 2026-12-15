@@ -20,6 +20,7 @@ const values = {
   outputsSchema: '{"type":"object"}',
   outputsSchemaFile: "/c/outputs.schema.json",
   allowedTools: "mcp__fsm__submit_outputs,Read",
+  ownTools: "Read",
 };
 
 const claudeLines = [
@@ -157,6 +158,8 @@ describe("the claude preset", () => {
       "--mcp-config",
       "/c/mcp.json",
       "--strict-mcp-config",
+      "--tools",
+      "Read",
       "--allowedTools",
       "mcp__fsm__submit_outputs,Read",
       "--permission-mode",
@@ -172,6 +175,11 @@ describe("the claude preset", () => {
     expect(bare).not.toContain("--model");
     expect(bare).not.toContain("--append-system-prompt");
     expect(PRESETS.claude.stdin).toBe(true);
+  });
+
+  it("makes only the state's own tools available: none when it lists none (#307)", () => {
+    const none = expandTemplate(PRESETS.claude.cmd, { ...values, ownTools: "" });
+    expect(none[none.indexOf("--tools") + 1]).toBe("");
   });
 
   it("parses stream-json: text, tools with their results, usage, the final result", () => {
@@ -316,6 +324,32 @@ describe("the presets end to end, with a fake CLI printing their lines", () => {
         ),
       ),
     ).rejects.toThrow("the agent failed: Credit balance is too low");
+  });
+
+  it("claude: the CLI gets the state's own tools as its whole built-in set (#307)", async () => {
+    const adapter = cliAdapter({
+      preset: "claude",
+      cmd: [process.execPath, FAKE, ...(PRESETS.claude.cmd.slice(1) as string[][])],
+    });
+    const argsOf = async (ownTools: string[]) => {
+      const steps = [{ echoArgs: true }];
+      const events = await drain(
+        adapter.run({ ...call([]), prompt: `FAKE ${JSON.stringify(steps)}`, ownTools }, { signal }),
+      );
+      const line = events.find((e) => e.type === "text" && e.text.startsWith("args ")) as {
+        text: string;
+      };
+      const args = JSON.parse(line.text.slice(5)) as string[];
+      return {
+        tools: args[args.indexOf("--tools") + 1],
+        allowed: args[args.indexOf("--allowedTools") + 1],
+      };
+    };
+    expect(await argsOf(["Read", "Write"])).toEqual({
+      tools: "Read,Write",
+      allowed: "mcp__fsm__submit_outputs,Read,Write",
+    });
+    expect(await argsOf([])).toEqual({ tools: "", allowed: "mcp__fsm__submit_outputs" });
   });
 
   it("codex: the last message's JSON makes the outputs", async () => {

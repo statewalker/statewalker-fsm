@@ -14,6 +14,7 @@ export type {
   SurfaceComponent,
 } from "../definitions/index.ts";
 export {
+  agentBlockOf,
   answerSchemaProblems,
   type DataKey,
   type Emit,

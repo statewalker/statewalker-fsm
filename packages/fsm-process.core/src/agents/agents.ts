@@ -10,6 +10,7 @@ import {
   type AgentStates,
   type AgentUsage,
   type AgentVisit,
+  agentBlockOf,
   asksIn,
   isAgentState,
   type PendingAsk,
@@ -160,12 +161,7 @@ function pathOf(chart: ProcessState, key: string, path: string[] = []): string[]
 
 /** The state's agent options: every `agent` along its path, nearer ones winning. */
 function agentOptionsOf(chart: ProcessState, path: string[]): AgentOptions {
-  const options: AgentOptions = {};
-  for (const config of chainOf(chart, path)) {
-    const agent = config.agent;
-    if (agent && typeof agent === "object") Object.assign(options, agent);
-  }
-  return options;
+  return agentBlockOf(chainOf(chart, path)) as AgentOptions;
 }
 
 const addUsage = (sum: AgentUsage, more: AgentUsage | undefined) => {
