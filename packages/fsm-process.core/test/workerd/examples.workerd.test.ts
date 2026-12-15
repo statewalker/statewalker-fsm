@@ -11,7 +11,10 @@ const dir = fileURLToPath(new URL("../../examples/processes", import.meta.url));
 let workerd: Workerd;
 let files: Record<string, string>;
 beforeAll(async () => {
-  files = await readLibrary(dir);
+  // The library's text files: an example's screenshots and run bundle stay in Node.
+  files = Object.fromEntries(
+    Object.entries(await readLibrary(dir)).filter(([path]) => !/\.(png|bundle)$/.test(path)),
+  );
   workerd = await startWorkerd();
 });
 afterAll(() => workerd?.dispose());

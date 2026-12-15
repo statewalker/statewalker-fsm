@@ -66,6 +66,39 @@ describe("createNodeHost with agents", { timeout: 20_000 }, () => {
     expect(state.instances[0].variables).toMatchObject({ title: "Cats" });
   });
 
+  // statewalker/statewalker-fsm#356: Restart from here binds an alternative's agent states to the
+  // host's `recorded` adapter, which replays the original run's calls; the host gives it.
+  it("gives its agents a recorded adapter: Restart from here replays the agent's call", async () => {
+    let calls = 0;
+    const h = await hostWith((loader, { recorded }) =>
+      createAgents({
+        adapters: {
+          scripted: scriptedAdapter({
+            standIns: {
+              Write: () => {
+                calls++;
+                return { outputs: { title: "Cats" } };
+              },
+            },
+            loader,
+          }),
+          recorded,
+        },
+        default: "scripted",
+      }),
+    );
+    const run = await h.start("P", { runId: "r1" });
+    expect(await run.handle.finished).toMatchObject({ status: "completed" });
+    const page = await h.api.history(me, "r1");
+    const step0 = page.entries.find((e) => e.type === "step") as { stamp: string };
+    await h.api.restartFrom(me, "r1", { at: step0.stamp, runId: "r2" });
+    const alt = h.runs().find((r) => r.handle.id === "r2");
+    expect(await alt?.handle.finished).toMatchObject({ status: "completed", event: "written" });
+    const state = await h.history.restore("r2");
+    expect(state.instances[0].variables).toMatchObject({ title: "Cats" });
+    expect(calls, "the alternative replayed the recorded call").toBe(1);
+  });
+
   it("without agents, an agent state fails its agent check", async () => {
     const h = await hostWith();
     const run = await h.start("P");

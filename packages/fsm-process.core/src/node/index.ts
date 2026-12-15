@@ -46,6 +46,7 @@ export {
 } from "./engine-server.ts";
 export {
   createNodeHost,
+  type HostAgents,
   type HostedRun,
   type NodeHost,
   type NodeHostOptions,

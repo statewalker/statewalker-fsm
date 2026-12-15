@@ -30,7 +30,13 @@ import { clientText, surfaceText } from "../view-objects/index.ts";
 import { cliAdapter } from "./cli-agent/adapter.ts";
 import { PRESETS, type PresetName } from "./cli-agent/presets.ts";
 import { serveConnection, stdioTransport, type Transport } from "./connectors.ts";
-import { createNodeHost, type HostedRun, type NodeHost, RunLockedError } from "./host.ts";
+import {
+  createNodeHost,
+  type HostAgents,
+  type HostedRun,
+  type NodeHost,
+  RunLockedError,
+} from "./host.ts";
 import { readLease } from "./lease.ts";
 import { nodeBundler, readLibrary } from "./library.ts";
 import { nodeRunStore } from "./run-store.ts";
@@ -145,17 +151,22 @@ function positiveMs(text: string | undefined, what: string): number | undefined 
 }
 
 /** The agent states of the CLI's host: scripted stand-ins, and the agent `--agent` names. */
-export function cliAgents(agent: string | undefined): (loader: ProcessLoader) => AgentStates {
+export function cliAgents(
+  agent: string | undefined,
+): (loader: ProcessLoader, host: HostAgents) => AgentStates {
   const name = agent ?? "scripted";
-  return (loader) => {
+  return (loader, { recorded }) => {
     const scripted = scriptedAdapter({ loader });
-    if (name === "scripted") return createAgents({ adapters: { scripted }, default: "scripted" });
+    // `recorded`: Restart from here replays the original run's agent calls.
+    if (name === "scripted") {
+      return createAgents({ adapters: { scripted, recorded }, default: "scripted" });
+    }
     const adapter =
       name in PRESETS
         ? cliAdapter(name as PresetName)
         : cliAdapter({ cmd: name, stdin: !name.includes("{promptFile}") });
     const key = name in PRESETS ? name : "cli";
-    return createAgents({ adapters: { scripted, [key]: adapter }, default: key });
+    return createAgents({ adapters: { scripted, recorded, [key]: adapter }, default: key });
   };
 }
 

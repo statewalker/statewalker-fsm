@@ -7,6 +7,7 @@ import {
   formatDuration,
   layoutLabels,
   panned,
+  placeTicks,
   shareOf,
   zoomed,
 } from "../src/debugger/flame-chart.tsx";
@@ -101,5 +102,36 @@ describe("the flame chart's scales", () => {
     expect(formatDuration(1500)).toBe("1.5 s");
     expect(formatDuration(12_500)).toBe("12.5 s");
     expect(formatDuration(185_000)).toBe("3:05");
+  });
+});
+
+describe("placeTicks", () => {
+  const w = 9 * 0.6; // a 9 px label's character width
+  it("starts a tick's label at its tick, and ends it there near the right edge", () => {
+    const out = placeTicks(
+      [
+        { x: 10, label: "0 ms" },
+        { x: 95, label: "1:40" },
+      ],
+      100,
+      9,
+    );
+    expect(out.map((t) => t.anchor)).toEqual(["start", "end"]);
+    expect(out[0].x).toBe(13);
+    expect(out[1].x).toBe(92);
+  });
+  it("leaves out a label that would print over the one before it", () => {
+    // "366:40" starts after its tick (300 + 3) and reaches 303 + 6w; "400:00" at 330 must end at
+    // its tick near the right edge, so it would start at 327 - 6w, over the label before it
+    const out = placeTicks(
+      [
+        { x: 300, label: "366:40" },
+        { x: 330, label: "400:00" },
+      ],
+      340,
+      9,
+    );
+    expect(303 + 6 * w).toBeGreaterThan(327 - 6 * w);
+    expect(out).toEqual([{ x: 303, label: "366:40", anchor: "start" }]);
   });
 });

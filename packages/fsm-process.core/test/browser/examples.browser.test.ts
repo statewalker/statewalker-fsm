@@ -13,7 +13,7 @@ import { runExample } from "../examples/run-example.ts";
 const PREFIX = "../../examples/processes/";
 const library: Record<string, string> = Object.fromEntries(
   Object.entries(
-    import.meta.glob(["../../examples/processes/**/*", "!**/*.md"], {
+    import.meta.glob(["../../examples/processes/**/*", "!**/*.md", "!**/*.png", "!**/*.bundle"], {
       query: "?raw",
       import: "default",
       eager: true,

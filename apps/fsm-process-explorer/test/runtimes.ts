@@ -120,8 +120,13 @@ async function nodeRuntime(app: string, options: RuntimeOptions = {}): Promise<R
       actor: me,
       policy: singleUserPolicy(me),
       resumeRuns,
-      // Agent states play the processes' scripted stand-ins, as in the browser's Worker.
-      agents: (loader) => createAgents({ adapters: { scripted: scriptedAdapter({ loader }) } }),
+      // Agent states play the processes' scripted stand-ins, as in the browser's Worker; an
+      // alternative's replay the original's calls (Restart from here).
+      agents: (loader, { recorded }) =>
+        createAgents({
+          adapters: { scripted: scriptedAdapter({ loader }), recorded },
+          default: "scripted",
+        }),
     });
     await started.publish(bundles);
     const webSockets = new WebSocketServer({ noServer: true });

@@ -7,6 +7,7 @@
 //   <home>/locks/<run>.lease              run leases (lease.ts)
 import { userInfo } from "node:os";
 import { webrunVcs } from "../adapters/vcs/index.ts";
+import { type AgentAdapter, recordedAdapter } from "../agents/index.ts";
 import {
   type AccessPolicy,
   type Actor,
@@ -30,6 +31,7 @@ import {
 import {
   createEngineApi,
   type EngineApi,
+  recordedCalls,
   resumeRunning,
   resumeWithRunControl,
 } from "../debug/index.ts";
@@ -72,9 +74,17 @@ export type NodeHostOptions = {
   /**
    * The agent states of the engine (`createAgents`), made from the host's process loader, which
    * the scripted adapter takes to find a bundle's `scripted/` stand-ins. Without them, an agent
-   * state fails its `agent` check.
+   * state fails its `agent` check. `host.recorded` replays the calls of the run an alternative
+   * branched from: register it as `recorded`, the adapter Restart from here binds an
+   * alternative's agent states to (statewalker/statewalker-fsm#356).
    */
-  agents?: (loader: ProcessLoader) => AgentStates;
+  agents?: (loader: ProcessLoader, host: HostAgents) => AgentStates;
+};
+
+/** What the host gives its agents factory. */
+export type HostAgents = {
+  /** Replays the original run's agent calls in an alternative (the history's recordings). */
+  recorded: AgentAdapter;
 };
 
 /** An open request of a run, where it is. */
@@ -175,7 +185,9 @@ export async function createNodeHost(options: NodeHostOptions): Promise<NodeHost
     policy: options.policy,
     extensions: [history.extension, views.extension],
     ...(options.limits ? { limits: options.limits } : {}),
-    ...(options.agents ? { agents: options.agents(loader) } : {}),
+    ...(options.agents
+      ? { agents: options.agents(loader, { recorded: recordedAdapter(recordedCalls(history)) }) }
+      : {}),
   });
 
   /** When each run last did anything. */
