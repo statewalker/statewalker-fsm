@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 // statewalker/statewalker-fsm#200: the view objects and their React mapping are local copies
 // (src/view-objects here, src/view-renderer in fsm-process.view.react), so no package or app of this
 // workspace names statewalker-shared's view packages, which are not on npm, nor takes anything from
-// statewalker-shared by a git specifier. Packages of statewalker-shared that npm serves may come in
+// the statewalker-shared repository itself (a git, link:, file: or tarball specifier). Packages of
+// statewalker-shared that npm serves, by their @statewalker/shared-* names, may come in
 // (#200: "on npm, or dropped"): the shadcn kit, @statewalker/ui.view.shadcn, brings
 // @statewalker/shared-registry (statewalker/statewalker-fsm#363).
 const repo = new URL("../../../../", import.meta.url).pathname;
@@ -26,9 +27,7 @@ function manifests(): string[] {
 describe("no statewalker-shared view packages", () => {
   it("no manifest, tsconfig, module manifest, build script or lockfile names them", () => {
     const named = manifests().filter((file) =>
-      /@statewalker\/shared-views|statewalker\/statewalker-shared(\.git)?[#"'@ ]/.test(
-        readFileSync(join(repo, file), "utf8"),
-      ),
+      /@statewalker\/shared-views|statewalker-shared/.test(readFileSync(join(repo, file), "utf8")),
     );
     expect(named).toEqual([]);
   });
