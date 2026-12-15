@@ -11,6 +11,7 @@ import {
   type DataKey,
   type DataSpecs,
   ENGINE_EVENTS,
+  instanceFolderPath,
   instancePathProblem,
   kindOf,
   type ListEntry,
@@ -383,7 +384,7 @@ function instanceFiles(
       return removed;
     },
     async removeFolder(path) {
-      const folder = full(path.replace(/\/+$/, ""));
+      const folder = full(instanceFolderPath(path));
       if (!(await files.exists(folder))) return;
       const found: string[] = [];
       for await (const entry of files.list(folder, { recursive: true })) {

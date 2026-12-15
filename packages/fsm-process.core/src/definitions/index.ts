@@ -54,6 +54,7 @@ export {
 export { canonicalJson, sha256Hex } from "./hash.ts";
 export {
   INSTANCE_PATH_RULE,
+  instanceFolderPath,
   instancePathProblem,
   notAnInstancePath,
 } from "./instance-paths.ts";

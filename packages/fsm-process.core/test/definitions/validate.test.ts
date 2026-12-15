@@ -269,9 +269,21 @@ describe("validateLibrary", () => {
           `  ctx.show("out", { kind: "file", path: "/" + name });`,
           `  await ctx.files.write("out/draft.md", "x");`,
           `  ctx.show("out", { kind: "file", path: "draft.md" });`,
+          // removeFolder drops a trailing "/" at run time, as P5 does (gate pass 1, H1).
+          `  await ctx.files.removeFolder("drafts/");`,
         ),
       );
       expect(issues).toEqual([]);
+    });
+
+    it("leaves an agent stand-in's call.files alone, wherever it is written", () => {
+      // An agent stand-in's files take "/summary.md" (gate pass 1, H2); lib/ is shared code.
+      const files = withFile(
+        validLibrary(),
+        "Review/lib/stand-in.ts",
+        `export async function save(call: any) {\n  await call.files.write("/summary.md", "x");\n}\n`,
+      );
+      expect(p5(files)).toEqual([]);
     });
   });
 

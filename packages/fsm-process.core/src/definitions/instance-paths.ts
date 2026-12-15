@@ -24,6 +24,11 @@ export function instancePathProblem(path: string): string | undefined {
   return undefined;
 }
 
+/** A folder's path as `ctx.files.removeFolder` takes it: a trailing "/" is dropped first. */
+export function instanceFolderPath(path: string): string {
+  return path.replace(/\/+$/, "");
+}
+
 /** The error of a path that is not one in an instance's files: the path, its problem, the rule. */
 export function notAnInstancePath(path: string): RangeError {
   const problem = instancePathProblem(path) ?? "is not one";
