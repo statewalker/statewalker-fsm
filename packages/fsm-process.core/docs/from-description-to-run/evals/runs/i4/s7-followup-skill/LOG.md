@@ -22,3 +22,6 @@ Start: 23:27:14
 - 23:36:55 — check.sh attempt 2. `check.sh <work>` → 15/15 PASS, no AMBIGUOUS. Full output: logs/04-check.txt (and logs/check/).
 - 23:37:00 — started real-agent run in background: `CHECK_LIMIT=2700 check.sh <work> claude critical-reverify`.
 - 23:37:42 — checkpoint commit and push of the work folder while the real-agent run continues (a Stop hook asked for it).
+- 00:16:44 — the container restarted; the real-agent run was lost while at root.1/Review pass 1 (Scope, Collect, Prepare, Fix done by claude). Partial log kept: logs/05-run-claude-critical-reverify-lost.txt.
+- FRICTION: a real-agent path runs ~14 agent states one after another (Collect … Handoff) with no resume after a container restart; check.sh offers no way to resume a run, so the whole path starts over.
+- 00:16:44 — restarted the real-agent run in background: `CHECK_LIMIT=2700 check.sh <work> claude critical-reverify`.
