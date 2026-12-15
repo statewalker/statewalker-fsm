@@ -202,6 +202,12 @@ describe("federated engine API: where each call goes", () => {
   it("binds an actor to every call", async () => {
     const { api, calls } = setup();
     for await (const _ of api.as(alice).watch("r1")) break;
-    expect(calls).toEqual(['r1.watch(["r1",null])']);
+    await api.as(alice).runTree("r1");
+    await api.as(alice).instanceIndex("r1");
+    expect(calls).toEqual([
+      'r1.watch(["r1",null])',
+      'r1.runTree(["r1",null])',
+      'r1.instanceIndex(["r1",null])',
+    ]);
   });
 });
