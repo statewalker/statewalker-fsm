@@ -102,3 +102,6 @@ connection's (`connectEngineApi(port)`).
   no arithmetic.
 - **A stop is told from the previous one by Run control's `stopped`** (reason, instance, time): a
   change of the held proposals alone does not report a new stop.
+- **Setting breakpoints resets every breakpoint's hit count**, other debuggers' too: the engine
+  API's `setBreakpoints` replaces the whole list and counts from zero, so a hit condition counts
+  again from the adapter's last change (statewalker/statewalker-fsm#352).

@@ -9,7 +9,7 @@
 //   A run on an engine server (`serveEngine`): `engine` is its WebSocket address (`ws://…/connect`),
 //   the run reached through the engine API's `api` channel as the server's actor.
 // attach { home, run }
-//   A stopped run of a home, opened by a Node host in the adapter's process (`open`).
+//   A stopped run of a home, opened paused by a Node host in the adapter's process (`open`).
 import { resolve } from "node:path";
 import {
   type Actor,
@@ -110,7 +110,8 @@ export function nodeConnector(options: NodeConnectorOptions = {}): DapConnector 
       const h = await host(args);
       try {
         const api = h.api.as(actor);
-        await api.open(run);
+        // Paused, whatever its debugger left: its breakpoints are set before anything commits.
+        await api.open(run, { paused: true });
         return { api, run, close: () => h.close() };
       } catch (error) {
         await h.close();

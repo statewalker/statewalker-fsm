@@ -1,11 +1,12 @@
 // Attaching to a run that exists: on an engine server over its WebSocket (the engine API's `api`
 // channel), and a stopped run of a home, opened in the adapter's process (statewalker-root#646).
 
-import { buildLibrary, singleUserPolicy } from "@statewalker/fsm-process.core";
+import { buildLibrary, debugStore, singleUserPolicy } from "@statewalker/fsm-process.core";
 import {
   createNodeHost,
   type NodeHost,
   nodeBundler,
+  nodeRunStore,
   readLibrary,
   serveEngine,
 } from "@statewalker/fsm-process.core/node";
@@ -93,6 +94,29 @@ describe("attaching to a run", { timeout: 20_000 }, () => {
     await host.close();
 
     const client = await attached({ home, run: "h1" });
+    await client.request("configurationDone");
+    const stopped = await client.event("stopped");
+    const { stackFrames } = await client.request<{ stackFrames: Array<{ name: string }> }>(
+      "stackTrace",
+      { threadId: stopped.body?.threadId },
+    );
+    expect(stackFrames[0]?.name).toMatch(/^Prep/);
+  });
+
+  it("opens a stopped run that was left running paused, so nothing commits before the IDE's breakpoints", async () => {
+    const { host, home } = await hostWithSteps();
+    const api = host.api.as(me);
+    await api.start({ process: "Steps", runId: "h2", paused: true });
+    await host.close();
+    // Its debugger had let it run: its stored Run control is not paused.
+    const store = debugStore(nodeRunStore(home).files);
+    const stored = await store.readControl("h2");
+    if (!stored) throw new Error("no stored control");
+    const { layout: _, stopped: __, ...rest } = stored;
+    await store.writeControl({ ...rest, paused: false });
+
+    const client = await attached({ home, run: "h2" });
+    await new Promise((r) => setTimeout(r, 200));
     await client.request("configurationDone");
     const stopped = await client.event("stopped");
     const { stackFrames } = await client.request<{ stackFrames: Array<{ name: string }> }>(
