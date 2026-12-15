@@ -24,6 +24,7 @@ import {
   type RunVcs,
   utf8Decode,
 } from "../../history/index.ts";
+import { writeArchive } from "./archive.ts";
 import { readBundle, writeBundle } from "./bundle.ts";
 import { DEFAULT_BRANCH } from "./default-branch.ts";
 import { readWorktreeLink, writeWorktreeLink } from "./worktree-link.ts";
@@ -486,5 +487,6 @@ export function webrunVcs(options: VcsOptions = {}): RunVcs {
     worktree: (files, dir, link) => linkWorktree(options, files, dir, link),
     bundle: (files, dir) => writeBundle(files, dir),
     unbundle: (files, dir, bytes) => readBundle(files, dir, bytes),
+    archive: (format, files, archiveOptions) => writeArchive(format, files, archiveOptions),
   };
 }

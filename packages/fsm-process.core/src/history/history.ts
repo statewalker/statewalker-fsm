@@ -7,6 +7,7 @@ import {
   type Actor,
   type AgentScript,
   type AnswerWrite,
+  type ArchiveReference,
   answerRecord,
   closeRecord,
   compareInstances,
@@ -23,14 +24,17 @@ import {
   FileTransferError,
   fileNameOf,
   fileReference,
+  formatRunFolderUri,
   INSTANCES,
   type InstanceSnapshot,
   instanceOfFolder,
+  instancePath,
   instancesFolder,
   jobPath,
   keptCleanups,
   type MigrationPlan,
   mediaTypeOf,
+  parseRunFolderUri,
   parseRunPath,
   parseRunUri,
   pathOf,
@@ -46,12 +50,15 @@ import {
   recordsKey,
   runFilePath,
   runFolder,
+  runFolderPaths,
   runRelativePath,
   runUriPath,
+  SHARED,
   Sha256,
   type StateDataRecord,
   sharedPath,
   snapshotPath,
+  stampTime,
   utf8Decode,
   utf8Extents,
 } from "../core/index.ts";
@@ -77,6 +84,7 @@ import type {
   VariableChanges,
   WriteEntry,
 } from "./entries.ts";
+import { below, committedFiles, folderFiles, openFolderFile } from "./folder-files.ts";
 import { HistoryLog, type LogOptions, type LogWriter, type ReadOptions } from "./log.ts";
 import { applyMigration } from "./migration.ts";
 import { clearOutputs, dropEndedOutputs, foldOutputs, outputsEntry } from "./outputs.ts";
@@ -95,12 +103,16 @@ import {
   type RunRecord,
   type SnapshotRecord,
 } from "./records.ts";
-import type {
-  ByteRange,
-  OpenedBlob,
-  RunRepository,
-  RunRepositoryReader,
-  RunVcs,
+import {
+  ARCHIVE_FORMATS,
+  ARCHIVE_TYPES,
+  type ArchiveFile,
+  type ArchiveFormat,
+  type ByteRange,
+  type OpenedBlob,
+  type RunRepository,
+  type RunRepositoryReader,
+  type RunVcs,
 } from "./repository.ts";
 import { restoreCheckpoints } from "./restore-checkpoints.ts";
 import {
@@ -184,10 +196,18 @@ export type RunState = {
   readFile(path: string): Promise<Uint8Array | undefined>;
   /** A range of a file of the run repository at the stamp, streamed. */
   openFile(path: string, range?: ByteRange): Promise<OpenedBlob | undefined>;
+  /**
+   * The files below a folder of the run repository at the stamp (paths relative to the run
+   * folder), sorted. A file removed by then may still be listed: `openFile` finds it missing.
+   */
+  files(folder: string): Promise<string[]>;
 };
 
 /** A file opened for reading: its reference and its bytes (the range asked for). */
 export type OpenedFile = { reference: FileReference; content: AsyncIterable<Uint8Array> };
+
+/** A folder opened as one archive: what it is, and its bytes, streamed as they are written. */
+export type OpenedArchive = { archive: ArchiveReference; content: AsyncIterable<Uint8Array> };
 
 /** The bytes of a content reference's object, from a run repository. */
 const objectContent =
@@ -310,6 +330,18 @@ export type History = {
     uri: string,
     options: { actor: Actor; range?: ByteRange },
   ): Promise<OpenedFile>;
+  /**
+   * Opens a folder of a run by its run folder URI (an instance whole, a folder of its data or
+   * inputs, the shared data) as one archive of `format`, made on the fly and streamed (#649): as
+   * the run folder holds it, or with `?at=` as it was at that history entry. Needs `run.read`.
+   * Rejects with a `FileTransferError`: `invalid` (not a run folder URI, or not a format),
+   * `not-readable`, `not-found` (no file there).
+   */
+  openArchive(
+    run: string,
+    uri: string,
+    options: { actor: Actor; format: ArchiveFormat },
+  ): Promise<OpenedArchive>;
   /**
    * The text a `write` entry of `run` wrote, `null` for a removal: its own `content`, or, for a
    * large file's write (run layout 3), its object's, read whole.
@@ -1201,6 +1233,14 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         const bytes = await bytesOf(path);
         return bytes ? blobOf(bytes, range) : undefined;
       },
+      async files(folder) {
+        const logged = [...overlay.keys(), ...[...sharedOverlay.keys()].map(sharedPath)];
+        const listed = new Set([
+          ...below(logged, folder),
+          ...(await folderFiles(runStore.files, run, folder)),
+        ]);
+        return [...listed].sort();
+      },
     };
   }
 
@@ -1410,6 +1450,14 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         if (ref) return repo.openObject(ref, range);
         return blobOf(encoder.encode(logged as string), range);
       },
+      async files(folder) {
+        const logged = [...overlay.keys(), ...[...sharedOverlay.keys()].map(sharedPath)];
+        const listed = new Set([
+          ...below(logged, folder),
+          ...(await committedFiles(repo, from, folder)),
+        ]);
+        return [...listed].sort();
+      },
     };
   }
 
@@ -1458,6 +1506,72 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         hash,
       }),
       content: opened.content,
+    };
+  }
+
+  async function openArchive(
+    run: string,
+    uri: string,
+    options: { actor: Actor; format: ArchiveFormat },
+  ): Promise<OpenedArchive> {
+    const parsed = parseRunFolderUri(uri);
+    if (!parsed) throw new FileTransferError("invalid", `${uri} is not a run URI of a run folder`);
+    const { actor, format } = options;
+    if (!ARCHIVE_FORMATS.includes(format)) {
+      throw new FileTransferError("invalid", `${String(format)} is not an archive format`);
+    }
+    if (!attached) throw new Error("this history is not plugged into an engine");
+    if (!(await attached.ports.policy.can(actor, "run.read", { run }))) {
+      throw new FileTransferError("not-readable", `${actor.kind}:${actor.id} may not read ${run}`);
+    }
+    const write = vcs().archive;
+    if (!write) throw new Error("this history's vcs writes no archives");
+    const folders = runFolderPaths(parsed);
+    // The files as the run folder holds them (what openFile serves), or at the history entry.
+    let state: RunState | undefined;
+    let time = Date.now();
+    if (parsed.at) {
+      state = await restore(run, parsed.at);
+      time = stampTime(state.stamp);
+    } else {
+      await checkNotArchived(runStore, run);
+    }
+    const listed: string[] = [];
+    for (const folder of folders) {
+      listed.push(
+        ...(state ? await state.files(folder) : await folderFiles(runStore.files, run, folder)),
+      );
+    }
+    if (!listed.length) throw new FileTransferError("not-found", `no files in ${uri}`);
+    // Paths in the archive start at the folder named: `data/…` for `run:root/data`, the
+    // instance's id for an instance whole (`root/data/…`, `root/inputs/…`), `shared/…`.
+    const top = parsed.path
+      ? folders[0]
+      : parsed.scope === SHARED
+        ? SHARED
+        : instancePath(parsed.scope);
+    const cut = top.lastIndexOf("/") + 1;
+    const rename = (path: string) =>
+      parsed.path || parsed.scope === SHARED
+        ? path.slice(cut)
+        : `${parsed.scope}/${path.slice(top.length + 1)}`;
+    const files = (async function* (): AsyncGenerator<ArchiveFile> {
+      for (const path of listed) {
+        yield {
+          path: rename(path),
+          open: () => (state ? state.openFile(path) : openFolderFile(runStore.files, run, path)),
+        };
+      }
+    })();
+    const name = [run, parsed.scope, ...(parsed.path ? parsed.path.split("/") : [])].join("-");
+    return {
+      archive: {
+        uri: formatRunFolderUri(parsed),
+        name: `${name}${parsed.at ? `-${parsed.at}` : ""}.${format}`,
+        type: ARCHIVE_TYPES[format],
+        format,
+      },
+      content: write(format, files, { time }),
     };
   }
 
@@ -1946,6 +2060,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     settled,
     runs,
     openFile,
+    openArchive,
     async writeContent(run, entry) {
       const logged = loggedContent(entry);
       const repo = refOf(logged) ? await readRepo(run) : undefined;

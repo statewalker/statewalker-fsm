@@ -21,6 +21,12 @@ Requests are answered through the run's own state views: `RunView` asks the host
 connection to them (`ExplorerHost.connectRun(run)`), and renders their surfaces with
 the renderer, files included (uploads and sandboxed previews, through `transferFiles`).
 
+Each instance of a run has a download of its files (its data and inputs) as one zip or tar.gz
+archive, which the engine makes on the fly (statewalker-root#649). It shows when the host has
+`ExplorerHost.openArchive(run, uri, format)`; `connectionHost(engineConnection)` has it, over the
+transfer streams of the run's connection (`fileTransfersClient(port).openArchive`). The page
+gathers the streamed bytes into a Blob it saves.
+
 The surface ids, component names, actions and data shapes come from the engine's explorer
 contract (`EXPLORER_SURFACES`, `EXPLORER_COMPONENTS`, `EXPLORER_ACTIONS`, `ExplorerModels` in
 `@statewalker/fsm-process.core`); this package defines none of them.

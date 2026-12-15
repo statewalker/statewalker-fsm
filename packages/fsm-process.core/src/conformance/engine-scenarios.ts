@@ -14,6 +14,7 @@ import {
   importLoader,
   type JobExecutor,
   manualClock,
+  type Pacer,
   type ProcessLoader,
   type RunStore,
   singleUserPolicy,
@@ -75,6 +76,8 @@ export async function setup(
     loader?: (bundles: Map<string, ProcessBundle>) => ProcessLoader;
     /** The archive store of every history of the scenario (`history.archive`). */
     archive?: ArchiveStore;
+    /** The pacer of every engine of the scenario: their commits run in its slices. */
+    pacer?: Pacer;
     /** Entries between two run commits of every history of the scenario (`commitEntries`). */
     commitEntries?: number;
   } = {},
@@ -114,6 +117,7 @@ export async function setup(
       ...(options.fileCeilings ? { fileCeilings: options.fileCeilings } : {}),
       ...(jobs ? { jobs } : {}),
       ...(options.hotSet !== undefined ? { hotSet: options.hotSet } : {}),
+      ...(options.pacer ? { pacer: options.pacer } : {}),
     });
     return { engine, history, ...(views ? { views } : {}) };
   };

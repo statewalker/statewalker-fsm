@@ -16,9 +16,21 @@ export type RunConnection = {
   close?(): void;
 };
 
+/** A folder opened as one archive: its file name and media type, and its bytes as they come. */
+export type OpenedArchive = { name: string; type: string; content: AsyncIterable<Uint8Array> };
+
+/** The formats a folder downloads in. */
+export type ArchiveFormat = "zip" | "tar.gz";
+
 export type ExplorerHost = {
   /** Connects to a run's state views, as the explorer's actor. */
   connectRun(run: string): RunConnection;
+  /**
+   * Opens a folder of a run by its run folder URI (`run:<instance>`, `run:<instance>/data/…`,
+   * `?at=` for a history entry) as one archive, streamed (statewalker-root#649). Absent, the
+   * explorer offers no downloads.
+   */
+  openArchive?(run: string, uri: string, format: ArchiveFormat): Promise<OpenedArchive>;
 };
 
 export const ExplorerHostContext = createContext<ExplorerHost | undefined>(undefined);
@@ -59,6 +71,32 @@ export function transferFiles(port: Parameters<typeof fileTransfersClient>[0]) {
  */
 export function connectionHost(connection: EngineConnection): ExplorerHost {
   return {
+    async openArchive(run, uri, format) {
+      // A connection of its own, closed once the archive is read (or reading it stops).
+      const port = connection.views(run);
+      const client = fileTransfersClient(port);
+      const close = () => {
+        client.close();
+        port.close();
+      };
+      try {
+        const { archive, content } = await client.openArchive(uri, { format });
+        return {
+          name: archive.name,
+          type: archive.type,
+          content: (async function* () {
+            try {
+              yield* content;
+            } finally {
+              close();
+            }
+          })(),
+        };
+      } catch (error) {
+        close();
+        throw error;
+      }
+    },
     connectRun(run) {
       const port = connection.views(run);
       const transfers = transferFiles(port);
