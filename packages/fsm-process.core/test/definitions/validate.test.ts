@@ -121,6 +121,42 @@ describe("validateLibrary", () => {
     }
   });
 
+  describe("A1: an agent state can write its file outputs (#300)", () => {
+    const warnings = (files: Files) =>
+      validateLibrary(files)
+        .issues.filter((i) => i.rule === "A1")
+        .map((i) => ({ severity: i.severity, path: i.path.join("/") }));
+    const withAgent = (agent: unknown, on = "Draft") =>
+      withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, on).agent = agent;
+      });
+
+    it("warns about an agent state with file outputs and no tool that writes files", () => {
+      expect(warnings(withAgent({ tools: ["read_data"] }))).toEqual([
+        { severity: "warning", path: "Review/Draft" },
+      ]);
+      expect(warnings(validLibrary())).toEqual([{ severity: "warning", path: "Review/Draft" }]);
+    });
+
+    it("accepts a tool that writes files, also from an ancestor's agent block", () => {
+      for (const tool of ["Write", "Edit", "MultiEdit", "Bash"]) {
+        expect(warnings(withAgent({ tools: ["read_data", tool] })), tool).toEqual([]);
+      }
+      const inherited = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        c.agent = { tools: ["Write"] };
+      });
+      expect(warnings(inherited)).toEqual([]);
+    });
+
+    it("leaves states without a prompt or without file outputs alone", () => {
+      const noFiles = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Draft").outputs = { variables: [{ name: "title", description: "A title." }] };
+      });
+      expect(warnings(noFiles)).toEqual([]);
+      expect(warnings(withFile(validLibrary(), "Review/prompts/Draft.md", undefined))).toEqual([]);
+    });
+  });
+
   describe("P3: names match states", () => {
     it("fails on a trigger for no state", () => {
       const files = withFile(

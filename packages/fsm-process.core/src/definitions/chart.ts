@@ -106,6 +106,25 @@ export function normalizeChart(raw: unknown): { chart?: ProcessState; problems: 
   return { chart: walk(raw as Record<string, unknown>, []), problems };
 }
 
+/**
+ * A state's `agent` block as it applies: every `agent` along its chain (the root first), nearer
+ * ones winning key by key. The one rule the engine's agent calls and the build's checks share.
+ */
+export function agentBlockOf(chain: readonly ProcessState[]): Record<string, unknown> {
+  const options: Record<string, unknown> = {};
+  for (const config of chain) {
+    const agent = config.agent;
+    if (agent && typeof agent === "object") Object.assign(options, agent);
+  }
+  return options;
+}
+
+/**
+ * Claude Code's tools that write files: an agent state with file outputs lists one, or a CLI
+ * agent cannot write them (A1). Other adapters (Codex, scripted stand-ins) write without one.
+ */
+export const FILE_WRITING_TOOLS = ["Write", "Edit", "MultiEdit", "Bash"] as const;
+
 export type StateNode = {
   config: ProcessState;
   path: string[];
