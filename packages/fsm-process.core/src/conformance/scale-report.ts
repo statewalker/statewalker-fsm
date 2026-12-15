@@ -80,8 +80,16 @@ export function overLimits(
   measures: ShapeMeasures,
   limits: RuntimeLimits,
 ): PointFailure | undefined {
-  const { cpuMs, peakBytes } = measures;
-  if (limits.cpuMs !== undefined && cpuMs !== undefined && cpuMs > limits.cpuMs) {
+  const { cpuMs, peakBytes, events, eventCpuMs } = measures;
+  // A run spread over events is judged by its largest event; otherwise its CPU is one event's.
+  if (limits.cpuMs !== undefined && eventCpuMs !== undefined) {
+    if (eventCpuMs > limits.cpuMs) {
+      return {
+        kind: "limit",
+        message: `CPU ${s(eventCpuMs)} s in one of its ${events ?? "?"} events over the limit of ${s(limits.cpuMs)} s`,
+      };
+    }
+  } else if (limits.cpuMs !== undefined && cpuMs !== undefined && cpuMs > limits.cpuMs) {
     return { kind: "limit", message: `CPU ${s(cpuMs)} s over the limit of ${s(limits.cpuMs)} s` };
   }
   if (
@@ -140,12 +148,12 @@ export function sweepReport(
     const size = `${n(p.size)}${sweep.target !== undefined && p.size === sweep.target ? " (target)" : ""}`;
     if (!m) {
       const f = p.failure;
-      return `| ${size} | | | ${s(p.driverMs)} | | | | | | | | ${f ? `${FAILURE[f.kind]}: ${f.message}` : "no result"} |`;
+      return `| ${size} | | | ${s(p.driverMs)} | | | | | | | | | | ${f ? `${FAILURE[f.kind]}: ${f.message}` : "no result"} |`;
     }
     const calls = sweepWork["store calls"](m.work);
     const stored = sweepWork["bytes stored"](m.work);
     const gc = m.cpuMs !== undefined && m.cpuMs > 1.5 * m.wallMs ? " (CPU > wall: GC)" : "";
-    return `| ${size} | ${n(m.instances)} | ${n(m.entries)} | ${s(m.wallMs)} | ${s(m.cpuMs)} | ${mb(m.peakBytes)} | ${n(calls)} | ${mb(stored)} | ${n(m.reloadMs)} | ${n(m.firstPageMs)} | ${n(m.buildMs)} | ${p.failure ? `${FAILURE[p.failure.kind]}: ${p.failure.message}` : `ok${gc}`} |`;
+    return `| ${size} | ${n(m.instances)} | ${n(m.entries)} | ${s(m.wallMs)} | ${s(m.cpuMs)} | ${m.events === undefined ? "–" : n(m.events)} | ${s(m.eventCpuMs)} | ${mb(m.peakBytes)} | ${n(calls)} | ${mb(stored)} | ${n(m.reloadMs)} | ${n(m.firstPageMs)} | ${n(m.buildMs)} | ${p.failure ? `${FAILURE[p.failure.kind]}: ${p.failure.message}` : `ok${gc}`} |`;
   });
   const cost = (of: (m: ShapeMeasures) => number | undefined) =>
     growth(sorted.map((p) => ({ size: p.size, cost: p.measures ? of(p.measures) : undefined })));
@@ -164,8 +172,8 @@ export function sweepReport(
   const markdown = [
     `### ${dimension} (size: ${sweep.sizeOf}${sweep.target !== undefined ? `, target ${n(sweep.target)}` : ""})`,
     "",
-    "| size | instances | entries | wall s | CPU s | peak MB | store calls | MB stored | reload ms | 1st page ms | build ms | result |",
-    "|---|---|---|---|---|---|---|---|---|---|---|---|",
+    "| size | instances | entries | wall s | CPU s | events | event CPU s | peak MB | store calls | MB stored | reload ms | 1st page ms | build ms | result |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ...rows,
     "",
     ...Object.entries(grown).map(([name, g]) => `- ${name}: ${describe(g)}`),

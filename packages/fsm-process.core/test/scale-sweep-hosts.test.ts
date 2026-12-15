@@ -5,10 +5,13 @@ import { describe, expect, it } from "vitest";
 import { cpuMsOfStat, highWaterOfStatus, parentOfStat } from "./scale/sweep/proc.ts";
 import {
   decodeBundleFailure,
+  decodeEventResponse,
   decodePointRequest,
   encodeBundleFailure,
+  encodeEventResponse,
   encodePointRequest,
-  objectOfPointUrl,
+  nextEventUrl,
+  pointOfUrl,
   pointUrl,
   workerdObjectOf,
 } from "./scale/sweep/workerd-protocol.ts";
@@ -86,10 +89,16 @@ describe("the yielding run store", () => {
 });
 
 describe("the workerd sweep's protocol", () => {
-  it("routes a point to its object kind", () => {
-    expect(objectOfPointUrl(pointUrl("engine"))).toBe("engine");
-    expect(objectOfPointUrl(pointUrl("run"))).toBe("run");
-    expect(objectOfPointUrl("http://scale/other")).toBeUndefined();
+  it("routes a point to its object, by kind and name, and its next event to the same object", () => {
+    expect(pointOfUrl(pointUrl("engine", "p1"))).toEqual({
+      object: "engine",
+      id: "p1",
+      next: false,
+    });
+    expect(pointOfUrl(nextEventUrl("run", "p2"))).toEqual({ object: "run", id: "p2", next: true });
+    expect(pointOfUrl("http://scale/other/p1")).toBeUndefined();
+    expect(pointOfUrl("http://scale/engine")).toBeUndefined();
+    expect(pointOfUrl("http://scale/engine/p1/other")).toBeUndefined();
   });
 
   it("reads a point's object kind from its host, the engine object by default", () => {
@@ -98,9 +107,20 @@ describe("the workerd sweep's protocol", () => {
     expect(() => workerdObjectOf("tenant")).toThrow(/no workerd object/);
   });
 
-  it("round-trips a point's shape and a bundler's failure", () => {
+  it("round-trips a point's shape, its slice per event, and a bundler's failure", () => {
     const shape = { width: 3, depth: 1, waiting: 2 };
-    expect(decodePointRequest(encodePointRequest(shape))).toEqual(shape);
+    expect(decodePointRequest(encodePointRequest({ shape }))).toEqual({ shape });
+    const slice = { commits: 3, ms: 1_000 };
+    expect(decodePointRequest(encodePointRequest({ shape, slice }))).toEqual({ shape, slice });
     expect(decodeBundleFailure(encodeBundleFailure("no entry"))).toBe("no entry");
+  });
+
+  it("round-trips an event's outcome: its slice spent, or the point's result", () => {
+    expect(decodeEventResponse(encodeEventResponse({ spent: true }))).toEqual({ spent: true });
+    const failure = { failure: { kind: "error" as const, message: "a check failed" } };
+    expect(decodeEventResponse(encodeEventResponse(failure))).toEqual(failure);
+    expect(decodeEventResponse("garbage")).toEqual({
+      failure: { kind: "error", message: "no point result: garbage" },
+    });
   });
 });

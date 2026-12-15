@@ -6,3 +6,4 @@ export {
   type Explorer,
   type ExplorerOptions,
 } from "./explorer.ts";
+export * from "./projection.ts";
