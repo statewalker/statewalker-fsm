@@ -132,6 +132,19 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     await expect(
       workerd.call(`/runs/${runId("p3")}/start`, { process: "Nap", paused: "yes" }),
     ).rejects.toThrow(/400/);
+    // Paused needs run.control too: refused for an actor who may only start, and no run is left.
+    const startAs = (actor: string, run: string, body: unknown) =>
+      workerd.mf.dispatchFetch(`http://workerd/runs/${run}/start`, {
+        method: "POST",
+        headers: { "x-actor": actor, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const refused = await startAs("starter", runId("p4"), { process: "Nap", paused: true });
+    expect(refused.status).toBe(403);
+    await refused.text();
+    const allowed = await startAs("starter", runId("p4"), { process: "Nap" });
+    expect(allowed.status).toBe(200);
+    await allowed.text();
     await connection.close();
   });
 
