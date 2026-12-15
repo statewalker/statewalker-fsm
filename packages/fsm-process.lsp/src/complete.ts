@@ -105,20 +105,24 @@ export function completionsAt(files: LibraryFiles, file: string, offset: number)
 
   const doc = TextDocument.create(file, "json", 0, text);
   const current = location.previousNode;
-  const inString =
-    current?.type === "string" &&
-    offset > current.offset &&
-    offset < current.offset + current.length;
-  const range = inString
-    ? {
-        start: doc.positionAt(current.offset + 1),
-        end: doc.positionAt(current.offset + current.length - 1),
-      }
-    : { start: doc.positionAt(offset), end: doc.positionAt(offset) };
+  const end = current ? current.offset + current.length : -1;
+  const inString = current?.type === "string" && offset > current.offset && offset < end;
+  // A string the client did not close (no auto-closing quotes): the cursor is at its end.
+  const unterminated =
+    current?.type === "string" && offset === end && (current.length === 1 || text[end - 1] !== '"');
+  const range =
+    current && (inString || unterminated)
+      ? {
+          start: doc.positionAt(current.offset + 1),
+          end: doc.positionAt(inString ? end - 1 : end),
+        }
+      : { start: doc.positionAt(offset), end: doc.positionAt(offset) };
+  const textOf = (name: string) =>
+    inString ? name : unterminated ? `${name}"` : JSON.stringify(name);
   return names.map(({ name, kind, detail }) => ({
     label: name,
     kind,
     ...(detail ? { detail } : {}),
-    textEdit: { range, newText: inString ? name : JSON.stringify(name) },
+    textEdit: { range, newText: textOf(name) },
   }));
 }

@@ -52,6 +52,25 @@ describe("completionsAt", () => {
     expect(quoted.textEdit?.newText).toBe(`"${quoted.label}"`);
   });
 
+  it("completes inside a string the client left unterminated", () => {
+    const head = '{"key":"P","states":[{"key":"B"},{"key":"C"}],"transitions":[\n  ["';
+    const files = { "P/process.fsm.json": `${head}\n  ]\n}\n` };
+    const [item] = completionsAt(files, "P/process.fsm.json", head.length);
+    expect(item.label).toBe("B");
+    expect(item.textEdit).toEqual({
+      range: { start: { line: 1, character: 4 }, end: { line: 1, character: 4 } },
+      newText: 'B"',
+    });
+    const typed = `${head}B", "x`;
+    const files2 = { "P/process.fsm.json": `${typed}\n  ]\n}\n` };
+    const events = completionsAt(files2, "P/process.fsm.json", typed.length);
+    const failed = events.find((e) => e.label === "failed");
+    expect(failed?.textEdit).toEqual({
+      range: { start: { line: 1, character: 9 }, end: { line: 1, character: 10 } },
+      newText: 'failed"',
+    });
+  });
+
   it("offers nothing elsewhere", async () => {
     const files = await examples();
     expect(completionsAt(files, CHART, offsetOf(files[CHART], '"description"') + 3)).toEqual([]);
