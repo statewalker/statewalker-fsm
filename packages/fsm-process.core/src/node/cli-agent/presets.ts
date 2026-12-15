@@ -233,9 +233,10 @@ export const codexParser: CliParserFactory = () => {
 /** The presets: `cliAdapter("claude")`, `cliAdapter({ preset: "codex", … })`. */
 export const PRESETS = {
   /**
-   * Claude Code in print mode: the prompt on stdin, the call's MCP server only, only the call's
-   * tools allowed (`dontAsk` refuses the others without asking), structured output by the
-   * outputs' schema.
+   * Claude Code in print mode: the prompt on stdin, the call's MCP server only, the state's own
+   * tools as the whole built-in set (`--tools`: the others do not exist for the agent, #307), the
+   * call's tools allowed (`dontAsk` refuses anything else without asking), structured output by
+   * the outputs' schema.
    */
   claude: {
     cmd: [
@@ -248,6 +249,8 @@ export const PRESETS = {
       "--mcp-config",
       placeholder("mcpConfigFile"),
       "--strict-mcp-config",
+      "--tools",
+      placeholder("ownTools"),
       "--allowedTools",
       placeholder("allowedTools"),
       "--permission-mode",

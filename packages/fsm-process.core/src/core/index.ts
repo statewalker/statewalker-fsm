@@ -14,6 +14,7 @@ export type {
   SurfaceComponent,
 } from "../definitions/index.ts";
 export {
+  agentBlockOf,
   answerSchemaProblems,
   type DataKey,
   type Emit,
@@ -191,6 +192,7 @@ export {
 } from "./spawn-jobs.ts";
 export { type StagedChange, type StagedFiles, stagedFiles } from "./staged-files.ts";
 export { createStamper, isStamp, stampTime } from "./stamps.ts";
+export { type GuardedInputs, guardInputs, guardInputsSource } from "./stand-in-inputs.ts";
 export { TIMED_OUT, type Timer } from "./timers.ts";
 export {
   copyRecord,

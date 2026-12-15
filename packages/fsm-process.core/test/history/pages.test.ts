@@ -56,6 +56,32 @@ describe("history pages", () => {
     expect([...read.values()].reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(5);
   });
 
+  it("names where each unfinished instance stands when cut, and a page from there opens an instance only once its entry is due (statewalker-fsm#289)", async () => {
+    const { reader, read } = logs(all);
+    const first = await readPage(Object.keys(all), reader, { limit: 3 });
+    expect(first.ahead).toEqual(
+      new Map([
+        ["root", "a4"],
+        ["root.1", "a5"],
+        ["root.2", "a6"],
+      ]),
+    );
+    read.clear();
+    const second = await readPage(
+      Object.keys(all),
+      reader,
+      { since: first.next, limit: 1 },
+      first.ahead,
+    );
+    expect(second.entries.map((e) => e.stamp)).toEqual(["a4"]);
+    // root's entry is taken, then a5 cuts the page: root.2 (a6) is never opened.
+    expect(read.has("root.2")).toBe(false);
+    expect(second.ahead?.get("root.2")).toBe("a6");
+    const rest = await readPage(Object.keys(all), reader, { since: second.next }, second.ahead);
+    expect(rest.entries.map((e) => e.stamp)).toEqual(["a5", "a6", "a7"]);
+    expect(rest.next).toBeUndefined();
+  });
+
   it("gives an empty page for a limit of 0", async () => {
     const { reader } = logs(all);
     expect(await readPage(Object.keys(all), reader, { limit: 0 })).toEqual({ entries: [] });

@@ -14,9 +14,10 @@
 // The one place the project CellB runs is shaped: `cellbProject`.
 
 import { type ChildProcess, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { rmSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { existsSync, rmSync } from "node:fs";
+import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -109,6 +110,22 @@ const hostProcess = (command: "build" | "serve", options: object): ChildProcess 
 /** The built projects of this test process, by app and host script: each is built once. */
 const builds = new Map<string, Promise<string>>();
 
+/** `cellb build`s the host's project over `app` (the host Worker bundled as `script`) into `out`. */
+async function buildInto(entry: string, app: string, script: string, out: string) {
+  const project = await mkdtemp(join(tmpdir(), "fsm-app-cellb-project-"));
+  try {
+    await writeFile(join(project, "worker.js"), script);
+    await writeFile(
+      join(project, "wrangler.json"),
+      JSON.stringify(cellbProject({ app, main: "worker.js" }), null, 2),
+    );
+    const [code] = await once(hostProcess("build", { entry, project, out }), "exit");
+    if (code !== 0) throw new Error(`cellb: building the host ended with ${code}`);
+  } finally {
+    await removeCellbFolder(project);
+  }
+}
+
 /**
  * The host's project over `app` (the host Worker bundled as `script`), `cellb build` once for the
  * test process: a built folder loads in about 60 ms, the sources in about 250 (bundled again).
@@ -119,25 +136,44 @@ export function buildCellbProject(entry: string, app: string, script: string): P
   let built = builds.get(key);
   if (!built) {
     built = (async () => {
-      const project = await mkdtemp(join(tmpdir(), "fsm-app-cellb-project-"));
       const out = await mkdtemp(join(tmpdir(), "fsm-app-cellb-built-"));
       ownFolders.add(out);
-      try {
-        await writeFile(join(project, "worker.js"), script);
-        await writeFile(
-          join(project, "wrangler.json"),
-          JSON.stringify(cellbProject({ app, main: "worker.js" }), null, 2),
-        );
-        const [code] = await once(hostProcess("build", { entry, project, out }), "exit");
-        if (code !== 0) throw new Error(`cellb: building the host ended with ${code}`);
-        return out;
-      } finally {
-        await removeCellbFolder(project);
-      }
+      await buildInto(entry, app, script, out);
+      return out;
     })();
     builds.set(key, built);
   }
   return built;
+}
+
+/**
+ * The host's project over `app` (the host Worker bundled as `script`) in `cache`, the run's cache
+ * of CellB builds (cellb-prebuild.ts): built there once, by the run's global setup or by the first
+ * test process that needs it, and reused by every other. Resolves the built folder.
+ */
+export async function cachedCellbProject(
+  cache: string,
+  entry: string,
+  app: string,
+  script: string,
+): Promise<string> {
+  const key = createHash("sha256")
+    .update(JSON.stringify([entry, resolve(app), script]))
+    .digest("hex")
+    .slice(0, 16);
+  const dir = join(cache, `project-${key}`);
+  if (existsSync(dir)) return dir;
+  // Built beside it, then moved into place: a folder there is a whole build.
+  const out = await mkdtemp(`${dir}.building-`);
+  try {
+    await buildInto(entry, app, script, out);
+    await rename(out, dir);
+  } catch (error) {
+    if (!existsSync(dir)) throw error; // another process built it first: that one serves
+  } finally {
+    await removeCellbFolder(out);
+  }
+  return dir;
 }
 
 /** Starts the built project `project` on CellB, its cells in `data`, on `port` (0: any). */

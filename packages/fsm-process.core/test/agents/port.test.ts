@@ -23,6 +23,7 @@ const call = (state: string): AgentCall => ({
   },
   tools: [],
   ownTools: [],
+  inputs: {},
   agent: {},
   source: { run: "r", instance: "root", process: "P", hash: "h", state, visit: 1, call: 1 },
 });

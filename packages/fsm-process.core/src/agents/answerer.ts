@@ -90,6 +90,7 @@ export async function answerer(options: AnswererOptions): Promise<() => void> {
       files: noFiles,
       tools: [],
       ownTools: [],
+      inputs: {},
       agent: { ...options.agent },
       source: {
         run: options.run,

@@ -55,7 +55,7 @@ The full layout of a process folder (owned by `src/definitions/source-layout.ts`
 | `handlers/main/*.ts` | handlers, exported under the state's name |
 | `exits/*.ts`, `cleanups/*.ts` | exit handlers and cleanup kinds |
 | `prompts/<State>.md`, `prompts/_system.md` | prompts of agent states |
-| `scripted/*.ts` | scripted stand-ins for agent states (tests) |
+| `scripted/*.ts` | scripted stand-ins for agent states (tests); a stand-in reads its state's declared inputs from `call.inputs` |
 | `surfaces/<State>.json` | a hand-written A2UI form for a state |
 | `lib/` | the process's own code |
 | `migrations/<from>-<to>.json` | steps to move runs to a new version |
@@ -113,13 +113,15 @@ From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler(
 | F1 | the manifest is valid |
 | F2 | the chart parses; events and spawns are well formed |
 | P1 | every leaf has a trigger |
-| P2 | a trigger proposes only declared events |
+| P2 | a trigger proposes only declared events: literals it returns (through ternaries, `&&`, `\|\|`, `??`, and local helpers it returns the call of) or gives as `event:`; strings elsewhere (nested callbacks, arguments, comments) are not events |
 | P3 | code and prompts are named after states; one trigger per state |
 | P4 | a leaf with a handler or prompt declares at least one output |
 | P5 | paths stay in the instance's files: declared paths, and literal `ctx.files` and file `display` paths in code, are relative (`draft.md`, never `/draft.md`; trigger keys alone are `file:/draft.md`) |
 | P6 | no engine imports except the trigger helpers and `import type` |
 | P7 | no `node:` imports |
 | P8 | triggers are declarations, not functions |
+| P9 | a scripted stand-in reads only its state's declared inputs (`call.inputs.<name>`); a warning |
+| A1 | an agent state with file outputs lists a tool that writes files (`Write`); a warning |
 | H1 | asks are well formed (kind, message, answer schema, default, addressee) |
 | H2 | `surfaces/<State>.json` is valid |
 | T1 | timers are well formed and their events declared |
@@ -274,14 +276,14 @@ The engine gives each agent state its own **tool set** but generates no skills. 
 | --- | --- |
 | Engine tools `ask` (a question to a person mid-call) and `read_data` (read declared inputs) | named in `agent.tools` |
 | Host tools registered with `createAgents({ tools })` | named in `agent.tools` |
-| The CLI's own tools (any other name, e.g. `Read`, `Write`, `WebFetch`) | passed to the CLI as `--allowedTools`; engine and host tools appear as `mcp__fsm__<tool>` |
+| The CLI's own tools (any other name, e.g. `Read`, `Write`, `WebFetch`) | for Claude Code, the whole built-in set (`--tools`, also allowed by `--allowedTools`): a tool the chart does not list is not available; engine and host tools appear as `mcp__fsm__<tool>` |
 | Models | `agent.model`, with aliases from `createAgents({ models })` |
 
 An `agent` block applies to the state and everything below it; the nearest one wins, so a composite can set the tools of all its agent children.
 
 **Deriving each stage's tool set from the chart.**
 
-1. Start from the state's declared `inputs` and `outputs`: `read_data` covers the inputs; `submit_outputs` (always served) covers the outputs.
+1. Start from the state's declared `inputs` and `outputs`: `read_data` covers the inputs; `submit_outputs` (always served) covers the output variables. File outputs need `Write` (the build warns without a tool that writes files, A1); reading file inputs from the working directory needs `Read`.
 2. Add `ask` only where the source process lets the worker ask a person in the middle of the step.
 3. Add a host tool for each outside system the step reads or changes (a CRM lookup, a search), and only those. A tool that changes the world must be idempotent, as handlers are.
 4. Grant no CLI tool the step does not need; file tools work on a temporary copy of the run's files and only declared outputs come back.

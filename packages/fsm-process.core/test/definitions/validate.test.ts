@@ -121,6 +121,106 @@ describe("validateLibrary", () => {
     }
   });
 
+  it("P2: reads only literals in event position, not a nested callback's (#306)", () => {
+    const text = [
+      'import { observe } from "@statewalker/fsm-process.core/triggers";',
+      'export const Run = observe({ watch: ["var:items"] }, (d) => {',
+      '  const items = (d.get("var:items") ?? []) as Array<{ currentState?: string }>;',
+      '  const labels = items.map((item) => item.currentState ?? "unlabeled");',
+      '  return labels.length ? "done" : undefined;',
+      "});",
+      "",
+    ].join("\n");
+    expect(errorRules(withFile(validLibrary(), "Check/triggers/run.ts", text))).toEqual([]);
+  });
+
+  it("P2: follows a local helper the trigger returns through (#306)", () => {
+    const text = [
+      'function decide(ok: unknown) { return ok ? "done" : "aprove"; }',
+      'export const Run = { watch: ["var:x"], observe: (d: any) => decide(d.get("var:x")) };',
+      "",
+    ].join("\n");
+    expect(errorRules(withFile(validLibrary(), "Check/triggers/run.ts", text))).toEqual(["P2"]);
+  });
+
+  it("P3: an export inside a string literal is not an export (#306)", () => {
+    const text = [
+      'const diff = "+export function limit() {}";',
+      'export const Run = { watch: [], observe: () => "done" };',
+      "",
+    ].join("\n");
+    expect(errorRules(withFile(validLibrary(), "Check/triggers/run.ts", text))).toEqual([]);
+  });
+
+  describe("P9: a stand-in reads only its state's declared inputs (#312)", () => {
+    const p9 = (code: string) =>
+      validateLibrary(withFile(validLibrary(), "Review/scripted/draft.ts", code))
+        .issues.filter((i) => i.rule === "P9")
+        .map((i) => ({ severity: i.severity, message: i.message }));
+
+    it("warns about a name the state does not declare", () => {
+      expect(
+        p9(
+          `export function Draft(call: any) {\n  return { outputs: { t: call.inputs.dok + call.inputs["doc"] } };\n}\n`,
+        ),
+      ).toEqual([
+        {
+          severity: "warning",
+          message:
+            'the stand-in of "Draft" reads the input "dok", which "Draft" does not declare (declared: doc)',
+        },
+      ]);
+    });
+
+    it("accepts declared names, and reads only the stand-in's own code", () => {
+      const code = [
+        'const note = "call.inputs.nope";',
+        "export function Draft(call: any) {",
+        "  const { inputs } = call;",
+        "  return { outputs: { t: inputs.doc, u: call.inputs?.doc } };",
+        "}",
+        "",
+      ].join("\n");
+      expect(p9(code)).toEqual([]);
+    });
+  });
+
+  describe("A1: an agent state can write its file outputs (#300)", () => {
+    const warnings = (files: Files) =>
+      validateLibrary(files)
+        .issues.filter((i) => i.rule === "A1")
+        .map((i) => ({ severity: i.severity, path: i.path.join("/") }));
+    const withAgent = (agent: unknown, on = "Draft") =>
+      withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, on).agent = agent;
+      });
+
+    it("warns about an agent state with file outputs and no tool that writes files", () => {
+      expect(warnings(withAgent({ tools: ["read_data"] }))).toEqual([
+        { severity: "warning", path: "Review/Draft" },
+      ]);
+      expect(warnings(validLibrary())).toEqual([{ severity: "warning", path: "Review/Draft" }]);
+    });
+
+    it("accepts a tool that writes files, also from an ancestor's agent block", () => {
+      for (const tool of ["Write", "Edit", "MultiEdit", "Bash"]) {
+        expect(warnings(withAgent({ tools: ["read_data", tool] })), tool).toEqual([]);
+      }
+      const inherited = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        c.agent = { tools: ["Write"] };
+      });
+      expect(warnings(inherited)).toEqual([]);
+    });
+
+    it("leaves states without a prompt or without file outputs alone", () => {
+      const noFiles = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Draft").outputs = { variables: [{ name: "title", description: "A title." }] };
+      });
+      expect(warnings(noFiles)).toEqual([]);
+      expect(warnings(withFile(validLibrary(), "Review/prompts/Draft.md", undefined))).toEqual([]);
+    });
+  });
+
   describe("P3: names match states", () => {
     it("fails on a trigger for no state", () => {
       const files = withFile(

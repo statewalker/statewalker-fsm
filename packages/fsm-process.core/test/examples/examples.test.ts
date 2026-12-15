@@ -7,6 +7,7 @@ import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import { EXAMPLES, exampleFile, portableExamples } from "../../examples/catalog.ts";
 import { filesRunStore } from "../../src/core/index.ts";
+import { validateLibrary } from "../../src/definitions/index.ts";
 import { decodeAnswerScript } from "../../src/hitl/index.ts";
 import { nodeBundler, readLibrary } from "../../src/node/index.ts";
 import { runExample } from "./run-example.ts";
@@ -35,6 +36,11 @@ describe("the example library", () => {
         ).toBe(true);
       }
     }
+  });
+
+  it("gives every agent state the tools its file outputs need (A1, #300)", async () => {
+    const issues = validateLibrary(await readLibrary(dir)).issues.filter((i) => i.rule === "A1");
+    expect(issues).toEqual([]);
   });
 });
 

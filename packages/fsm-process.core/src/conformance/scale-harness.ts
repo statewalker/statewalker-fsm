@@ -355,6 +355,8 @@ export type PrepareOptions = {
    * again fills with runs a chunk at a time (the apps' seeds, statewalker-root#774).
    */
   firstRun?: number;
+  /** Entries between two run commits of the setup's histories (`commitEntries`). */
+  commitEntries?: number;
 };
 
 /**
@@ -382,6 +384,7 @@ export async function prepareShape(
     ...(host.pacer ? { pacer: host.pacer } : {}),
     store: (store) => countingRunStore(store, work),
     ...(options.archive ? { archive: options.archive } : {}),
+    ...(options.commitEntries ? { commitEntries: options.commitEntries } : {}),
     loader: (built) => {
       const bundles = new Map(built);
       for (const b of extra) bundles.set(b.manifest.hash, b);
@@ -435,6 +438,7 @@ export async function prepareShape(
 export async function runShape(
   host: ScaleHost,
   given: Partial<ScaleShape>,
+  options: PrepareOptions = {},
 ): Promise<ShapeMeasures> {
   const cpu = host.cpuTime;
   let peak = 0;
@@ -446,7 +450,7 @@ export async function runShape(
   const sampler = sample ? setInterval(sample, 25) : undefined;
   try {
     sample?.();
-    const prepared = await prepareShape(host, given);
+    const prepared = await prepareShape(host, given, options);
     const { shape, setup: s, runIds, handles, perRun, work, buildMs, begin, cpuBegin } = prepared;
     const startMs = prepared.startMs;
 
