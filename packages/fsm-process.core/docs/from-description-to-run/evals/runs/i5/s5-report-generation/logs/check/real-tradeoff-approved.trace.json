@@ -1,0 +1,285 @@
+{
+ "end": "approved",
+ "steps": [
+  {
+   "entered": [
+    "Report",
+    "Brief"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Outlining",
+    "Propose"
+   ],
+   "event": "briefed",
+   "from": [
+    "Report",
+    "Brief"
+   ]
+  },
+  {
+   "entered": [
+    "OutlineReview"
+   ],
+   "event": "outlined",
+   "from": [
+    "Report",
+    "Outlining",
+    "Propose"
+   ]
+  },
+  {
+   "entered": [
+    "WriteSections"
+   ],
+   "event": "outlineApproved",
+   "from": [
+    "Report",
+    "Outlining",
+    "OutlineReview"
+   ]
+  },
+  {
+   "entered": [
+    "Assembly",
+    "Collect"
+   ],
+   "event": "written",
+   "from": [
+    "Report",
+    "WriteSections"
+   ]
+  },
+  {
+   "entered": [
+    "Frame"
+   ],
+   "event": "collected",
+   "from": [
+    "Report",
+    "Assembly",
+    "Collect"
+   ]
+  },
+  {
+   "entered": [
+    "Compose"
+   ],
+   "event": "framed",
+   "from": [
+    "Report",
+    "Assembly",
+    "Frame"
+   ]
+  },
+  {
+   "entered": [
+    "FinalReview"
+   ],
+   "event": "assembled",
+   "from": [
+    "Report",
+    "Assembly",
+    "Compose"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "approved",
+   "from": [
+    "Report",
+    "FinalReview"
+   ]
+  }
+ ],
+ "visits": {
+  "Report": 1,
+  "Brief": 1,
+  "Outlining": 1,
+  "Propose": 1,
+  "OutlineReview": 1,
+  "WriteSections": 1,
+  "Assembly": 1,
+  "Collect": 1,
+  "Frame": 1,
+  "Compose": 1,
+  "FinalReview": 1
+ },
+ "children": {
+  "Section": 2
+ },
+ "files": {
+  "appendix.md": "No remaining reviewer notes.\n",
+  "body.md": "## 1. What Event Sourcing Means for Orders\n\nEvent sourcing is a way of storing data in which you record *what happened* rather than *what is true right now*. In a typical CRUD order service, each change updates a row in an `orders` table, and the previous values are lost. With event sourcing, every change becomes a fact in an append-only log, and the current order is derived from those facts.\n\n**Instead of overwriting an order row, the service appends immutable events (OrderPlaced, ItemAdded, OrderPaid, OrderShipped) to an event store as the source of truth**: Each event names a business fact in the past tense and carries the data needed to describe it, such as the order ID, the item and quantity, or the payment reference. Events are never updated or deleted; a mistake is corrected by appending a new event (for example, `ItemRemoved`). The event store keeps the events for each order in a single ordered stream, usually keyed by order ID with a version number, so the service can detect conflicting concurrent writes. Because the log is the source of truth, you get a full audit trail for free and can answer questions like \"what did this order look like before payment?\"\n\n**An order's current state is rebuilt by replaying its events in order, often sped up with snapshots**: To handle a command such as \"ship order 42\", the service loads that order's events and folds them, one by one, into an in-memory `Order` object: `OrderPlaced` creates it, each `ItemAdded` adds a line, `OrderPaid` marks it paid. The service then checks its business rules against that state (it cannot ship an unpaid order) and, if they pass, appends `OrderShipped`. Most orders have only a handful of events, so replay is cheap. For long-lived streams, the service can periodically save a snapshot of the rebuilt state and replay only the events that came after it. A snapshot is a performance cache: the events remain the source of truth.\n\n**Read models (projections) are built from the event stream to serve queries such as \"orders awaiting shipment\"**: Replaying events is fine for loading one order, but not for listing or searching across thousands. Instead, projection handlers subscribe to the event stream and keep query-friendly tables up to date: on `OrderPaid` they insert a row into an `orders_awaiting_shipment` table, and on `OrderShipped` they remove it. Each read model is shaped for one kind of query and can live in whatever store suits it, such as SQL or a search index. These models are usually updated asynchronously, so they can lag slightly behind the event store (eventual consistency). Because they are derived data, you can delete and rebuild them, or add new ones later, by replaying the history.\n\n## 2. Trade-offs Versus a CRUD Database\n\n**Gains**: In a CRUD table, an `UPDATE orders SET status = 'shipped'` overwrites what was there before. In an event store, the order is the ordered list of everything that happened to it: `OrderPlaced`, `ItemAdded`, `PaymentCaptured`, `OrderShipped`. That list is your audit log, and it cannot drift from the real data because it *is* the real data. Replaying the events up to a timestamp shows you the order as it was then, which helps with support tickets and debugging. Replaying all of them into a new projection (a piece of code that reads the events in order and builds a query-friendly table from them) gives you a read model you didn't plan for, such as \"average time from payment to shipment\", already filled with past data. And because every change is already a named event, other services (billing, shipping, notifications) can subscribe to the same stream instead of polling your tables or relying on hand-written integration messages.\n\n**Costs**: A CRUD service needs a database and an ORM. An event-sourced one needs an event store, projection workers that build query tables from the events, and often snapshots so that loading an order with thousands of events stays fast. Each piece has to be deployed, monitored and rebuilt when it breaks. Projections usually update asynchronously, so a client that writes an order and then reads the order list straight away may not see its own change yet; you have to design the UI and APIs around that delay. Finally, events are permanent. You can't run a migration that rewrites last year's `OrderPlaced` events, so every change to an event's shape needs a versioning plan, such as upcasters that convert old versions when they are read, or new event types that live alongside the old ones.\n\n**Rule of thumb**: If people regularly ask \"who changed this order, when, and why?\", if refunds and disputes depend on knowing the exact sequence of steps, or if several services react to order changes, event sourcing pays for its extra complexity. If the data is mostly forms that people fill in and edit, like a product catalogue or customer address book where only the current value matters, a CRUD table with an `updated_at` column is easier to build, run and explain. You don't have to choose one for the whole system: many teams event-source only the order aggregate, meaning the order and the items that change together with it, and keep the rest of the service as CRUD.\n",
+  "conclusion.md": "Event sourcing makes an order's history the source of truth. Current state, snapshots and query tables are all derived from that history, and you can rebuild them whenever you need to. This one change explains both sides of the trade-off. On the plus side, you get an audit trail that cannot drift from the data, you can look at any order as it was at a past point in time, you can add new read models that already contain past data, and other services can subscribe to the event stream. On the cost side, there are more components to run, reads lag slightly behind writes, and because events are permanent, every change to an event's shape needs a versioning plan.\n\nFor engineers new to the pattern, the practical lesson is to use it where the history itself has business value. That means orders whose disputes, refunds or audits depend on knowing exactly what happened, or orders that several services react to. Data where only the current value matters can stay in plain CRUD tables. The two can live in the same system: event-source the order aggregate, and keep the rest of the service as simple CRUD.\n",
+  "introduction.md": "Most backend engineers learn to store data the CRUD way: one row per order, updated in place as the order changes. Event sourcing works differently. It records every change to an order as a permanent event and works out the order's current state from that history. This report introduces the pattern through one example, an order service, and answers two questions: what is event sourcing, and what are its trade-offs compared with a CRUD database?\n\nThe report has two sections. The first explains how event sourcing works for orders: events stored in an append-only event store, current state rebuilt by replaying those events, and read models (projections) that serve queries. The second compares the pattern with CRUD. It covers what you gain and what it costs, and ends with a rule of thumb for deciding when to use it.\n",
+  "outline.md": "# Event Sourcing for an Order Service: A Practical Introduction\n\n## 1. What Event Sourcing Means for Orders\n- Instead of overwriting an order row, the service appends immutable events (OrderPlaced, ItemAdded, OrderPaid, OrderShipped) to an event store as the source of truth.\n- An order's current state is rebuilt by replaying its events in order, often sped up with snapshots.\n- Read models (projections) are built from the event stream to serve queries such as \"orders awaiting shipment\".\n\n## 2. Trade-offs Versus a CRUD Database\n- Gains: a full audit trail, the ability to rebuild past states and new read models, and a natural fit for event-driven integration with other services.\n- Costs: more moving parts (event store, projections, snapshots), eventual consistency between writes and reads, and harder event schema versioning.\n- Rule of thumb: choose it when order history and auditability matter to the business; plain CRUD stays simpler for basic data entry.\n",
+  "report.md": "# Event Sourcing for an Order Service: A Practical Introduction\n\n## Introduction\n\nMost backend engineers learn to store data the CRUD way: one row per order, updated in place as the order changes. Event sourcing works differently. It records every change to an order as a permanent event and works out the order's current state from that history. This report introduces the pattern through one example, an order service, and answers two questions: what is event sourcing, and what are its trade-offs compared with a CRUD database?\n\nThe report has two sections. The first explains how event sourcing works for orders: events stored in an append-only event store, current state rebuilt by replaying those events, and read models (projections) that serve queries. The second compares the pattern with CRUD. It covers what you gain and what it costs, and ends with a rule of thumb for deciding when to use it.\n\n## 1. What Event Sourcing Means for Orders\n\nEvent sourcing is a way of storing data in which you record *what happened* rather than *what is true right now*. In a typical CRUD order service, each change updates a row in an `orders` table, and the previous values are lost. With event sourcing, every change becomes a fact in an append-only log, and the current order is derived from those facts.\n\n**Instead of overwriting an order row, the service appends immutable events (OrderPlaced, ItemAdded, OrderPaid, OrderShipped) to an event store as the source of truth**: Each event names a business fact in the past tense and carries the data needed to describe it, such as the order ID, the item and quantity, or the payment reference. Events are never updated or deleted; a mistake is corrected by appending a new event (for example, `ItemRemoved`). The event store keeps the events for each order in a single ordered stream, usually keyed by order ID with a version number, so the service can detect conflicting concurrent writes. Because the log is the source of truth, you get a full audit trail for free and can answer questions like \"what did this order look like before payment?\"\n\n**An order's current state is rebuilt by replaying its events in order, often sped up with snapshots**: To handle a command such as \"ship order 42\", the service loads that order's events and folds them, one by one, into an in-memory `Order` object: `OrderPlaced` creates it, each `ItemAdded` adds a line, `OrderPaid` marks it paid. The service then checks its business rules against that state (it cannot ship an unpaid order) and, if they pass, appends `OrderShipped`. Most orders have only a handful of events, so replay is cheap. For long-lived streams, the service can periodically save a snapshot of the rebuilt state and replay only the events that came after it. A snapshot is a performance cache: the events remain the source of truth.\n\n**Read models (projections) are built from the event stream to serve queries such as \"orders awaiting shipment\"**: Replaying events is fine for loading one order, but not for listing or searching across thousands. Instead, projection handlers subscribe to the event stream and keep query-friendly tables up to date: on `OrderPaid` they insert a row into an `orders_awaiting_shipment` table, and on `OrderShipped` they remove it. Each read model is shaped for one kind of query and can live in whatever store suits it, such as SQL or a search index. These models are usually updated asynchronously, so they can lag slightly behind the event store (eventual consistency). Because they are derived data, you can delete and rebuild them, or add new ones later, by replaying the history.\n\n## 2. Trade-offs Versus a CRUD Database\n\n**Gains**: In a CRUD table, an `UPDATE orders SET status = 'shipped'` overwrites what was there before. In an event store, the order is the ordered list of everything that happened to it: `OrderPlaced`, `ItemAdded`, `PaymentCaptured`, `OrderShipped`. That list is your audit log, and it cannot drift from the real data because it *is* the real data. Replaying the events up to a timestamp shows you the order as it was then, which helps with support tickets and debugging. Replaying all of them into a new projection (a piece of code that reads the events in order and builds a query-friendly table from them) gives you a read model you didn't plan for, such as \"average time from payment to shipment\", already filled with past data. And because every change is already a named event, other services (billing, shipping, notifications) can subscribe to the same stream instead of polling your tables or relying on hand-written integration messages.\n\n**Costs**: A CRUD service needs a database and an ORM. An event-sourced one needs an event store, projection workers that build query tables from the events, and often snapshots so that loading an order with thousands of events stays fast. Each piece has to be deployed, monitored and rebuilt when it breaks. Projections usually update asynchronously, so a client that writes an order and then reads the order list straight away may not see its own change yet; you have to design the UI and APIs around that delay. Finally, events are permanent. You can't run a migration that rewrites last year's `OrderPlaced` events, so every change to an event's shape needs a versioning plan, such as upcasters that convert old versions when they are read, or new event types that live alongside the old ones.\n\n**Rule of thumb**: If people regularly ask \"who changed this order, when, and why?\", if refunds and disputes depend on knowing the exact sequence of steps, or if several services react to order changes, event sourcing pays for its extra complexity. If the data is mostly forms that people fill in and edit, like a product catalogue or customer address book where only the current value matters, a CRUD table with an `updated_at` column is easier to build, run and explain. You don't have to choose one for the whole system: many teams event-source only the order aggregate, meaning the order and the items that change together with it, and keep the rest of the service as CRUD.\n\n## Conclusion\n\nEvent sourcing makes an order's history the source of truth. Current state, snapshots and query tables are all derived from that history, and you can rebuild them whenever you need to. This one change explains both sides of the trade-off. On the plus side, you get an audit trail that cannot drift from the data, you can look at any order as it was at a past point in time, you can add new read models that already contain past data, and other services can subscribe to the event stream. On the cost side, there are more components to run, reads lag slightly behind writes, and because events are permanent, every change to an event's shape needs a versioning plan.\n\nFor engineers new to the pattern, the practical lesson is to use it where the history itself has business value. That means orders whose disputes, refunds or audits depend on knowing exactly what happened, or orders that several services react to. Data where only the current value matters can stay in plain CRUD tables. The two can live in the same system: event-source the order aggregate, and keep the rest of the service as simple CRUD.\n\n## Appendix: reviewer notes\n\nNo remaining reviewer notes.\n",
+  "shared/notes/1.md": "",
+  "shared/notes/2.md": "",
+  "shared/sections/1.md": "Event sourcing is a way of storing data in which you record *what happened* rather than *what is true right now*. In a typical CRUD order service, each change updates a row in an `orders` table, and the previous values are lost. With event sourcing, every change becomes a fact in an append-only log, and the current order is derived from those facts.\n\n**Instead of overwriting an order row, the service appends immutable events (OrderPlaced, ItemAdded, OrderPaid, OrderShipped) to an event store as the source of truth**: Each event names a business fact in the past tense and carries the data needed to describe it, such as the order ID, the item and quantity, or the payment reference. Events are never updated or deleted; a mistake is corrected by appending a new event (for example, `ItemRemoved`). The event store keeps the events for each order in a single ordered stream, usually keyed by order ID with a version number, so the service can detect conflicting concurrent writes. Because the log is the source of truth, you get a full audit trail for free and can answer questions like \"what did this order look like before payment?\"\n\n**An order's current state is rebuilt by replaying its events in order, often sped up with snapshots**: To handle a command such as \"ship order 42\", the service loads that order's events and folds them, one by one, into an in-memory `Order` object: `OrderPlaced` creates it, each `ItemAdded` adds a line, `OrderPaid` marks it paid. The service then checks its business rules against that state (it cannot ship an unpaid order) and, if they pass, appends `OrderShipped`. Most orders have only a handful of events, so replay is cheap. For long-lived streams, the service can periodically save a snapshot of the rebuilt state and replay only the events that came after it. A snapshot is a performance cache: the events remain the source of truth.\n\n**Read models (projections) are built from the event stream to serve queries such as \"orders awaiting shipment\"**: Replaying events is fine for loading one order, but not for listing or searching across thousands. Instead, projection handlers subscribe to the event stream and keep query-friendly tables up to date: on `OrderPaid` they insert a row into an `orders_awaiting_shipment` table, and on `OrderShipped` they remove it. Each read model is shaped for one kind of query and can live in whatever store suits it, such as SQL or a search index. These models are usually updated asynchronously, so they can lag slightly behind the event store (eventual consistency). Because they are derived data, you can delete and rebuild them, or add new ones later, by replaying the history.\n",
+  "shared/sections/2.md": "**Gains**: In a CRUD table, an `UPDATE orders SET status = 'shipped'` overwrites what was there before. In an event store, the order is the ordered list of everything that happened to it: `OrderPlaced`, `ItemAdded`, `PaymentCaptured`, `OrderShipped`. That list is your audit log, and it cannot drift from the real data because it *is* the real data. Replaying the events up to a timestamp shows you the order as it was then, which helps with support tickets and debugging. Replaying all of them into a new projection (a piece of code that reads the events in order and builds a query-friendly table from them) gives you a read model you didn't plan for, such as \"average time from payment to shipment\", already filled with past data. And because every change is already a named event, other services (billing, shipping, notifications) can subscribe to the same stream instead of polling your tables or relying on hand-written integration messages.\n\n**Costs**: A CRUD service needs a database and an ORM. An event-sourced one needs an event store, projection workers that build query tables from the events, and often snapshots so that loading an order with thousands of events stays fast. Each piece has to be deployed, monitored and rebuilt when it breaks. Projections usually update asynchronously, so a client that writes an order and then reads the order list straight away may not see its own change yet; you have to design the UI and APIs around that delay. Finally, events are permanent. You can't run a migration that rewrites last year's `OrderPlaced` events, so every change to an event's shape needs a versioning plan, such as upcasters that convert old versions when they are read, or new event types that live alongside the old ones.\n\n**Rule of thumb**: If people regularly ask \"who changed this order, when, and why?\", if refunds and disputes depend on knowing the exact sequence of steps, or if several services react to order changes, event sourcing pays for its extra complexity. If the data is mostly forms that people fill in and edit, like a product catalogue or customer address book where only the current value matters, a CRUD table with an `updated_at` column is easier to build, run and explain. You don't have to choose one for the whole system: many teams event-source only the order aggregate, meaning the order and the items that change together with it, and keep the rest of the service as CRUD.\n"
+ },
+ "vars": {
+  "brief": {
+   "subject": "Event sourcing for an order service",
+   "audience": "backend engineers new to the pattern",
+   "questions": [
+    "What is event sourcing?",
+    "What are the trade-offs of event sourcing compared with a CRUD database?"
+   ]
+  },
+  "outline": {
+   "title": "Event Sourcing for an Order Service: A Practical Introduction",
+   "sections": [
+    {
+     "heading": "What Event Sourcing Means for Orders",
+     "bullets": [
+      "Instead of overwriting an order row, the service appends immutable events (OrderPlaced, ItemAdded, OrderPaid, OrderShipped) to an event store as the source of truth.",
+      "An order's current state is rebuilt by replaying its events in order, often sped up with snapshots.",
+      "Read models (projections) are built from the event stream to serve queries such as \"orders awaiting shipment\"."
+     ]
+    },
+    {
+     "heading": "Trade-offs Versus a CRUD Database",
+     "bullets": [
+      "Gains: a full audit trail, the ability to rebuild past states and new read models, and a natural fit for event-driven integration with other services.",
+      "Costs: more moving parts (event store, projections, snapshots), eventual consistency between writes and reads, and harder event schema versioning.",
+      "Rule of thumb: choose it when order history and auditability matter to the business; plain CRUD stays simpler for basic data entry."
+     ]
+    }
+   ]
+  },
+  "outlineRound": 1,
+  "outlineDecision": {
+   "decision": "approve"
+  },
+  "pending": [
+   "section-1-r1",
+   "section-2-r1"
+  ],
+  "sectionsRound": 1,
+  "reportRound": 1,
+  "framedRound": 1,
+  "composedRound": 1,
+  "finalDecision": "approve"
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "Section",
+     "Write"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Write"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accept",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "Section",
+     "Write"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Write"
+    ]
+   },
+   {
+    "entered": [
+     "Write"
+    ],
+    "event": "fix",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Write"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accept",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "brief",
+   "message": "What should the report be about?"
+  },
+  {
+   "instance": "root",
+   "id": "outline",
+   "message": "Approve the outline, or send it back with comments?"
+  },
+  {
+   "instance": "root",
+   "id": "final",
+   "message": "Approve the report, or name the sections to change?"
+  }
+ ]
+}
