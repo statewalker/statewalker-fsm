@@ -76,6 +76,13 @@ async function open(run: string) {
   await expect(toolbar()).toContainText(/live|finished/);
 }
 
+/** Shows the timeline in real time ("time") or one step per event ("events"). */
+async function scale(to: "time" | "events") {
+  const name = to === "time" ? "Real time" : "One step per event";
+  await region("Timeline").getByRole("radio", { name }).click();
+  await expect(region("Timeline").locator("[data-axis]")).toHaveAttribute("data-axis", to);
+}
+
 /** Writes the flow's screenshot when asked to (DOCSITE_SHOTS). */
 async function shot(name: string, clip?: { x: number; y: number; width: number; height: number }) {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, ...(clip ? { clip } : {}) });
@@ -105,6 +112,9 @@ describe("DocSite's registered run in the debugger", () => {
     await expect(tree()).toContainText(/DocSection ×10: .*3 running/);
     await tree().getByRole("button", { name: "Expand" }).click();
     await expect(tree().locator("[data-group] [data-instance]")).toHaveCount(10);
+    // The scenario was branched off the recorded run hours later: in real time its recorded Plan
+    // fills the axis, one step per event shows the sections side by side.
+    await scale("events");
     // the timeline and the run tree: three sections at work, the others waiting their turn
     await shot("01-run-tree", { x: 0, y: 0, width: WIDTH, height: 820 });
     await shot("02-breakpoint");
@@ -121,10 +131,64 @@ describe("DocSite's registered run in the debugger", () => {
     await shot("04-section-data");
   });
 
+  it("zooms the timeline, and no two labels on a row overlap", async () => {
+    // The real run, in real time: its revision's short Gather and Draft are cut at full width.
+    await open("real");
+    await scale("time");
+    const timeline = region("Timeline");
+    const zoom = timeline.getByRole("toolbar", { name: "Timeline zoom" });
+    await expect(zoom.getByRole("button", { name: "Reset zoom" })).toBeDisabled();
+    // Ctrl + wheel over root.11's visits zooms around them.
+    const short = timeline.locator('[data-instance="root.11"] rect').first();
+    const at = await short.boundingBox();
+    if (!at) throw new Error("no visit of root.11");
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.keyboard.down("Control");
+    for (let i = 0; i < 5; i++) await page.mouse.wheel(0, -100);
+    await page.keyboard.up("Control");
+    await expect(timeline.locator("[data-zoom]")).not.toHaveAttribute("data-zoom", "1");
+    await expect(zoom.getByRole("button", { name: "Reset zoom" })).toBeEnabled();
+    // No two labels of a row overlap (where they would, the earlier one stays), nor on the axis.
+    const overlaps = await timeline.locator("text").evaluateAll((labels) => {
+      const boxes = labels.map((l) => ({
+        name: l.textContent,
+        r: l.getBoundingClientRect(),
+      }));
+      const out: string[] = [];
+      for (const [i, a] of boxes.entries()) {
+        for (const b of boxes.slice(i + 1)) {
+          const sameRow = Math.abs(a.r.top - b.r.top) < 2;
+          if (sameRow && a.r.left < b.r.right && b.r.left < a.r.right)
+            out.push(`${a.name} × ${b.name}`);
+        }
+      }
+      return out;
+    });
+    baseExpect(overlaps).toEqual([]);
+    await shot("12-timeline-zoomed", { x: 0, y: 0, width: WIDTH, height: 700 });
+    await zoom.getByRole("button", { name: "Reset zoom" }).click();
+    await expect(timeline.locator("[data-zoom]")).toHaveAttribute("data-zoom", "1");
+    for (let i = 0; i < 3; i++) await zoom.getByRole("button", { name: "Zoom in" }).click();
+    await expect(timeline.locator("[data-zoom]")).toHaveAttribute("data-zoom", "8");
+    // The events scale: every two neighbouring events the same distance apart. A branched
+    // scenario's sections, hours after its recorded start, get their share of the axis.
+    await open("scenario-recovery");
+    await expect(cards(/the agent failed/).first()).toBeVisible();
+    await scale("events");
+    // another run opens on its whole span
+    await expect(timeline.locator("[data-zoom]")).toHaveAttribute("data-zoom", "1");
+    await expect(timeline.locator("[data-axis] text").first()).toContainText("#");
+    await shot("13-timeline-events-scale", { x: 0, y: 0, width: WIDTH, height: 700 });
+    await scale("time");
+  });
+
   it("parks failed sections on a person, and retries them from the UI", async () => {
     await open("scenario-recovery");
     const failed = cards(/the agent failed/);
     await expect(failed.first()).toBeVisible();
+    // a branched scenario reads best one step per event (shown for the screenshots only: this
+    // test is near its time budget)
+    if (SHOTS) await scale("events");
     await tree().getByRole("button", { name: "Expand" }).click();
     await tree()
       .getByRole("button", { name: /^root\.7 / })
@@ -183,6 +247,8 @@ describe("DocSite's registered run in the debugger", () => {
     await expect(page).toHaveURL(/#run=/);
     await expect(targetSelect().locator("option:checked")).toHaveText(/DocSite .+\(/);
     await expect(toolbar()).toContainText(/live/);
+    // the new branch continues hours after the recorded run: one step per event shows both
+    await scale("events");
     await shot("09-restart-from-here");
   });
 });

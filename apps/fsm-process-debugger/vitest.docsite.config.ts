@@ -4,9 +4,10 @@ import { workspaceSources } from "../../vitest.workspace-sources.ts";
 
 // `pnpm test:docsite`: the DocSite example's debugger flows (test/docsite.test.ts) on a Node host,
 // with fsm-process.core's example processes; `pnpm test:docsite:shots` also writes the example's
-// README screenshots (DOCSITE_SHOTS).
+// README screenshots (DOCSITE_SHOTS). Like the other explicit commands, the screenshots run (at
+// twice the pixels) does not merge the CI test budget.
 export default mergeConfig(
-  mergeConfig(workspaceSources, testBudget),
+  process.env.DOCSITE_SHOTS ? workspaceSources : mergeConfig(workspaceSources, testBudget),
   defineConfig({
     test: {
       include: ["test/docsite.test.ts"],

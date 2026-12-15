@@ -144,6 +144,32 @@ export function axisTicks(
   return out;
 }
 
+/** A tick label placed on the axis: where its text is anchored, and which side of the tick. */
+export type PlacedTick = { x: number; label: string; anchor: "start" | "end" };
+
+/**
+ * Places the axis's tick labels (`x` in viewBox units, left to right): a label starts just after
+ * its tick, or ends just before it where it would run past `right`; a label that would print over
+ * the one before it is left out, so the axis never shows two labels on top of each other.
+ */
+export function placeTicks(
+  ticks: { x: number; label: string }[],
+  right: number,
+  fontSize: number,
+): PlacedTick[] {
+  const out: PlacedTick[] = [];
+  let lastEnd = Number.NEGATIVE_INFINITY;
+  for (const { x, label } of ticks) {
+    const w = label.length * charWidth(fontSize);
+    const end = x + 3 + w > right;
+    const left = end ? x - 3 - w : x + 3;
+    if (left < lastEnd + 4) continue;
+    out.push({ x: end ? x - 3 : x + 3, label, anchor: end ? "end" : "start" });
+    lastEnd = left + w;
+  }
+  return out;
+}
+
 /** A zoom window: the shares of the run's span it starts and ends at (0 ≤ from < to ≤ 1). */
 type View = { from: number; to: number };
 const FULL: View = { from: 0, to: 1 };
@@ -253,6 +279,8 @@ export function FlameChart(p: ComponentProps) {
     LABEL +
     ((shareOf(t, scale, t0, t1, events) - view.from) / (view.to - view.from)) * (RIGHT - LABEL);
   const ticks = axisTicks(scale, view, t0, t1, events);
+  const tickX = (share: number) =>
+    LABEL + ((share - view.from) / (view.to - view.from)) * (RIGHT - LABEL);
   /** A bar's visible part (within the plot), or nothing when it is out of the window. */
   const visible = (start: number, end: number) => {
     const a = Math.max(LABEL, x(start));
@@ -386,31 +414,35 @@ export function FlameChart(p: ComponentProps) {
           <g data-axis={scale} className="text-muted-foreground">
             <line x1={LABEL} x2={RIGHT} y1={AXIS - 4} y2={AXIS - 4} className="stroke-border" />
             {ticks.map((tick) => {
-              const tx =
-                LABEL + ((tick.share - view.from) / (view.to - view.from)) * (RIGHT - LABEL);
+              const tx = tickX(tick.share);
               return (
-                <g key={tick.share}>
-                  <line
-                    x1={tx}
-                    x2={tx}
-                    y1={AXIS - 8}
-                    y2={height}
-                    className="stroke-border/60"
-                    strokeDasharray="2 3"
-                  />
-                  <text
-                    // near the right edge a tick's label ends at its tick, so it is never cut
-                    x={tx + 3 + tick.label.length * charWidth(9) > WIDTH ? tx - 3 : tx + 3}
-                    textAnchor={tx + 3 + tick.label.length * charWidth(9) > WIDTH ? "end" : "start"}
-                    y={AXIS - 9}
-                    fontSize={9}
-                    className="fill-current"
-                  >
-                    {tick.label}
-                  </text>
-                </g>
+                <line
+                  key={tick.share}
+                  x1={tx}
+                  x2={tx}
+                  y1={AXIS - 8}
+                  y2={height}
+                  className="stroke-border/60"
+                  strokeDasharray="2 3"
+                />
               );
             })}
+            {placeTicks(
+              ticks.map((tick) => ({ x: tickX(tick.share), label: tick.label })),
+              WIDTH,
+              9,
+            ).map((tick) => (
+              <text
+                key={tick.label}
+                x={tick.x}
+                textAnchor={tick.anchor}
+                y={AXIS - 9}
+                fontSize={9}
+                className="fill-current"
+              >
+                {tick.label}
+              </text>
+            ))}
           </g>
           {tracks.map((track, i) => {
             const top = y;

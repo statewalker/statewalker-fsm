@@ -186,7 +186,9 @@ here in the debugger adds one more branch, replaying the same way. In a real mod
 
 Taken by `pnpm test:docsite:shots` in `apps/fsm-process-debugger` (the same flows run in CI as
 `pnpm test:docsite`), on the registered run and its scenarios; 10 and 11 were taken live, during
-the real run.
+the real run. A scenario is branched off the recorded run hours after it, so in real time its
+recorded start fills the timeline: the scenarios' screenshots show the timeline one step per event
+(the Events scale).
 
 1. [The run tree](examples/screenshots/01-run-tree.png): three section sub-processes at work, seven waiting their turn (`limits.concurrency: 3`).
 2. [A breakpoint](examples/screenshots/02-breakpoint.png): the run stopped on the first section to enter `Draft`, the other sections' events held.
@@ -199,6 +201,8 @@ the real run.
 9. [Restart from here](examples/screenshots/09-restart-from-here.png): an alternative branched at that point, replayed to the approval in a moment.
 10. [The real run's failed sections, live](examples/screenshots/10-real-failed-sections.png): three sections in `Stuck` at once on webrun-vcs.
 11. [The real run, recovered live](examples/screenshots/11-real-recovered.png): the three retried from the UI, haiku at work again.
+12. [The timeline, zoomed](examples/screenshots/12-timeline-zoomed.png): Ctrl + wheel over the real run's revision, whose short Gather and Draft now show their whole names.
+13. [The Events scale](examples/screenshots/13-timeline-events-scale.png): every two neighbouring events the same distance apart, so the recovery scenario's sections get their share of the axis.
 
 ## What the user sees
 
