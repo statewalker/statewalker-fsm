@@ -136,7 +136,7 @@ describe("a connection to a host of one object per run (statewalker/statewalker-
           for (const l of listeners.close ?? []) l();
         },
         addEventListener(type: string, listener: () => void) {
-          (listeners[type] ??= []).push(listener);
+          listeners[type] = [...(listeners[type] ?? []), listener];
         },
       } as unknown as BrowserWebSocketLike;
     };
