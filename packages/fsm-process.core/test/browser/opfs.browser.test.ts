@@ -261,6 +261,37 @@ describe("opfsRunStore writes", () => {
 });
 
 describe("opfsRunStore's list", () => {
+  it("does not list Chromium's swap file of a file being rewritten (statewalker-fsm#320)", async () => {
+    const store = await opfsRunStore({ root: await freshDir("page/list-while-rewritten") });
+    try {
+      await store.files.write("/d/f.json", [encode("{}")]);
+      let release = () => {};
+      const held = new Promise<void>((done) => {
+        release = done;
+      });
+      let started = () => {};
+      const writing = new Promise<void>((done) => {
+        started = done;
+      });
+      async function* content() {
+        yield encode('{"a":');
+        started();
+        await held;
+        yield encode("1}");
+      }
+      const rewrite = store.files.write("/d/f.json", content());
+      await writing;
+      const names: string[] = [];
+      for await (const info of store.files.list("/d")) names.push(info.name);
+      release();
+      await rewrite;
+      expect(names).toEqual(["f.json"]);
+      expect(await readText(store, "/d/f.json")).toBe('{"a":1}');
+    } finally {
+      await store.close();
+    }
+  });
+
   it("asks for its files' sizes several at once (statewalker-fsm#256)", async () => {
     // One by one, the run index of 1,000 entries took 0.4 s to list.
     let asking = 0;

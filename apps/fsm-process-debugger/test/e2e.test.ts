@@ -7,7 +7,7 @@ import {
   type Runtime,
   startRuntime,
 } from "@statewalker/fsm-process-explorer/test/runtimes.ts";
-import { connectBrowser } from "@statewalker/fsm-process-explorer/test/shared-browser.ts";
+import { connectBrowser, STEP_MS } from "@statewalker/fsm-process-explorer/test/shared-browser.ts";
 import {
   expectDarkTheme,
   expectLightTheme,
@@ -15,8 +15,8 @@ import {
 import { type Browser, expect as baseExpect, type Locator, type Page } from "playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, inject, it } from "vitest";
 
-// The first run of a context starts the engine cold (OPFS, the library's publish): room for it.
-const expect = baseExpect.configure({ timeout: 20_000 });
+// Polled every 100 ms (STEP_MS); the first run of a context starts the engine cold, within it.
+const expect = baseExpect.configure({ timeout: STEP_MS });
 
 let browser: Browser;
 let outdir: string;
@@ -112,6 +112,7 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
     const started = await startRuntime(name, outdir, { browser });
     runtime = started;
     page = await started.context.newPage();
+    page.setDefaultTimeout(STEP_MS);
     errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(runtime.url);
