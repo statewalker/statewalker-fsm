@@ -10,7 +10,11 @@
 //                                   prints `{"port":N}` once it listens, and closes on SIGTERM;
 //                                   a `restart` line on its standard input closes the project
 //                                   and loads it again from its data (its connections end, as
-//                                   in a workerd restart), then prints `{"restarted":true}`
+//                                   in a workerd restart), then prints `{"restarted":true}`;
+//                                   its standard input closed (the test process ended, however
+//                                   it ended) closes it as SIGTERM does, and removes `data`,
+//                                   which no one else will
+import { rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { isAbsolute } from "node:path";
 import { createInterface } from "node:readline";
@@ -125,7 +129,8 @@ server.on("upgrade", async (req, socket, head) => {
 await new Promise((resolve) => server.listen(options.port, "127.0.0.1", resolve));
 process.stdout.write(`${JSON.stringify({ port: server.address().port })}\n`);
 
-createInterface({ input: process.stdin }).on("line", async (line) => {
+const commands = createInterface({ input: process.stdin });
+commands.on("line", async (line) => {
   if (line.trim() !== "restart") return;
   const previous = running;
   running = (async () => {
@@ -137,10 +142,19 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   process.stdout.write(`${JSON.stringify({ restarted: true })}\n`);
 });
 
-process.once("SIGTERM", async () => {
+/** Closes the project and ends the process, once; `orphaned`: its data removed too. */
+let closing = false;
+const shutdown = async (orphaned) => {
+  if (closing) return;
+  closing = true;
   for (const client of sockets.clients) client.terminate();
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
   await (await running).close();
+  if (orphaned) rmSync(options.data, { recursive: true, force: true, maxRetries: 5 });
   process.exit(0);
-});
+};
+process.once("SIGTERM", () => shutdown(false));
+// A spare process outlives no test process, nor do its data: a test process ended by a signal
+// (as Vitest ends its workers) runs no exit hook of its own.
+commands.once("close", () => shutdown(true));

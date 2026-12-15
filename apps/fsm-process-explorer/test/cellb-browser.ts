@@ -14,7 +14,7 @@
 // project, and the app's WebSocket reaches the engine object through the ServiceWorker. Starting
 // the host tab takes about 0.7 s (most of it CellB starting the project in a fresh OPFS pool), so
 // a spare one, a context of its own on a fresh origin, is made while a test runs, for the next
-// test (`sparePool`), as Miniflare's process or CellB's isolates are kept warm. Like `cellb`, the runtime is
+// test (spare-pool.ts), as Miniflare's process or CellB's isolates are kept warm. Like `cellb`, the runtime is
 // there only where CellB is (`FSM_CELLB`, or the package installed); its browser modules are read
 // beside its Node entry.
 //
@@ -32,6 +32,7 @@ import { ENGINE_FILE } from "@statewalker/fsm-process.core";
 import { build as esbuild } from "esbuild";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { SITE, TAB_FILES, tabPath } from "./cellb-browser/site.ts";
+import { sparePool } from "./spare-pool.ts";
 
 /** Where the site's files are: the tab's (bundled once) and the built project's. */
 export type CellbSite = { tab: string; project: string };
@@ -212,46 +213,6 @@ export async function openHostTab(context: BrowserContext, url: string): Promise
         .evaluate(() => (globalThis as unknown as HostCalls).cellbHost.close())
         .catch(() => {});
       await page.close();
-    },
-  };
-}
-
-/** A pool of one spare: `take(key)` gives the spare made for `key` and makes the next one. */
-export function sparePool<T>(
-  make: (key: string) => Promise<T>,
-  discard: (made: T) => Promise<void>,
-) {
-  let spare: { key: string; made: Promise<T> } | undefined;
-  const drop = (made: Promise<T>) =>
-    void made.then(
-      (m) => discard(m).catch(() => {}),
-      () => {},
-    );
-  return {
-    async take(key: string): Promise<T> {
-      const ready = spare?.key === key ? spare.made : undefined;
-      if (spare && !ready) drop(spare.made);
-      spare = undefined;
-      // A spare that failed is no answer: a fresh one is, or its error.
-      const taken = ready ? await ready.catch(() => make(key)) : await make(key);
-      const next = make(key);
-      next.catch(() => {});
-      spare = { key, made: next };
-      return taken;
-    },
-    /** Makes the spare for `key` (and waits for it) unless there is one; a failure is the take's. */
-    async prepare(key: string): Promise<void> {
-      if (spare?.key !== key) {
-        if (spare) drop(spare.made);
-        const made = make(key);
-        made.catch(() => {});
-        spare = { key, made };
-      }
-      await spare.made.catch(() => {});
-    },
-    async close() {
-      if (spare) drop(spare.made);
-      spare = undefined;
     },
   };
 }

@@ -7,7 +7,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vi
 import { RUNTIMES, type RuntimeInContext } from "./runtimes.ts";
 import { explorerAtScale } from "./scale/explorer-scenario.ts";
 import { type Seed, seedShape } from "./scale/seed.ts";
-import { removeSeededApp, seededApp, startSeededRuntime } from "./scale/seeded-runtime.ts";
+import {
+  prepareSeededRuntime,
+  removeSeededApp,
+  seededApp,
+  startSeededRuntime,
+} from "./scale/seeded-runtime.ts";
 import { connectBrowser } from "./shared-browser.ts";
 
 let browser: Browser;
@@ -43,6 +48,7 @@ describe.each(RUNTIMES)("the explorer at CI scale, its engine on %s", (name) => 
   let app: string;
   beforeAll(async () => {
     ({ seed, app } = await seedOnce());
+    await prepareSeededRuntime(name, app, browser);
   });
 
   it("lists the runs the harness built a page at a time, and measures it", async () => {
