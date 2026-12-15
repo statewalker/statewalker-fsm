@@ -160,5 +160,7 @@ export const varKey = (name: string) => dataKey("var", name);
 export const formKey = (key: string) => dataKey("form", key);
 /** The key of a child instance. */
 export const childKey = (instance: string) => dataKey("child", instance);
+/** The key of the summary of a state's children (core/children-summary.ts). */
+export const childrenKey = (state: string) => dataKey("children", state);
 /** The key of a recorded job of the instance. */
 export const jobKey = (key: string) => dataKey("job", key);

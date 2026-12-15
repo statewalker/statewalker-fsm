@@ -78,6 +78,7 @@ export {
   stepId,
   stepsBetween,
 } from "./migrations.ts";
+export { ParametersError, startParameters } from "./parameters.ts";
 export {
   type Addressee,
   ANSWERER_KINDS,

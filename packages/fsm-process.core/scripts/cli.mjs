@@ -5,7 +5,9 @@
 // export condition, which the bundle resolves.
 // Tests that need the CLI in a process of its own call `bundleCli` (test/node/cli-from-source.test.ts).
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
+import { rename, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
@@ -18,11 +20,25 @@ const defaultOutfile = fileURLToPath(new URL("../tmp/cli/bin.mjs", import.meta.u
  * source-only packages are read from their sources (the `source` condition); esbuild stays an
  * import of this package's copy, since the CLI's builds load its native binary.
  * `from` bundles another entry the same way (scripts/example.mjs: examples/run.ts).
+ * The bundle is written to a file of its own, then renamed to `outfile`: calls made at once never
+ * run a file another call is still writing (statewalker/statewalker-fsm#303).
  * @param {string} [outfile]
  * @param {string} [from]
  * @returns {Promise<string>}
  */
 export async function bundleCli(outfile = defaultOutfile, from = entry) {
+  const written = `${outfile}.${randomUUID()}.tmp.mjs`;
+  try {
+    await bundleTo(written, from);
+    await rename(written, outfile);
+  } finally {
+    await rm(written, { force: true });
+  }
+  return outfile;
+}
+
+/** @param {string} outfile @param {string} from */
+async function bundleTo(outfile, from) {
   await build({
     entryPoints: [from],
     outfile,
@@ -48,7 +64,6 @@ export async function bundleCli(outfile = defaultOutfile, from = entry) {
     sourcemap: "inline",
     logLevel: "warning",
   });
-  return outfile;
 }
 
 const isProgram = () => {

@@ -5,8 +5,8 @@ import { continuationProblems } from "./continuation.ts";
 import { instancePathProblem } from "./instance-paths.ts";
 import { manifestProblems } from "./manifest.ts";
 import { chartKeysOf, isStepCode, readMigrationSteps } from "./migrations.ts";
+import { ParametersError, startParameters } from "./parameters.ts";
 import { normalizeAsks, type StateSurfaces, surfaceProblems } from "./requests.ts";
-import { checkSchema } from "./schema.ts";
 import {
   folderOf,
   isDefinitionFile,
@@ -405,8 +405,13 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
       const child = processes.get(s.process);
       if (!child || s.parameters === undefined) continue;
       const schema = child.manifest.parameters ?? { type: "object", additionalProperties: false };
-      for (const problem of checkSchema(schema, s.parameters, "parameters")) {
-        add("B2", name, s.state, `spawns "${s.process}": ${problem}`);
+      try {
+        startParameters(s.process, schema, s.parameters);
+      } catch (error) {
+        if (!(error instanceof ParametersError)) throw error;
+        for (const problem of error.problems) {
+          add("B2", name, s.state, `spawns "${s.process}": ${problem}`);
+        }
       }
     }
   }

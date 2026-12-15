@@ -279,6 +279,14 @@ sentence is shorthand for `{ "description": sentence }`. **Spawns**: a state lis
 it may spawn, `"spawns": ["Child", { "process": "Other", "parameters": { … } }]`; parameters
 written in the chart are checked against the child's schema at build time.
 
+**Parameters at start.** Every start, of a run (`engine.start`, and so the engine API, the CLI, the
+explorer, the debugger and the Durable Object) or of a child (`ctx.spawn`), fills in the `default`
+of each property of the process's `parameters` schema it does not give (inside given objects too),
+then checks the parameters against the schema: a run's start is refused with a `ParametersError`
+(`process`, `problems`: `parameters.who is required`), a spawn fails its step check. A required
+property with a default counts as given. A process with no `parameters` takes any; a continuation
+carries its run's variables over unchecked (statewalker-fsm#218, #309; `startParameters`).
+
 **Asks**: a state declares the input requests it may ask, `"asks": { "<id>": { kind, message,
 schema?, default?, addressee?, options?, other? } }` (rule H1). Kinds: `questions` (a `schema`),
 `approval` (its schema is `{ decision: "approve" | "reject", comment? }`), `choice` (`options`,
@@ -398,7 +406,11 @@ export const Inbox = watchFolder("/inbox", { added: "received" });
 - The view reads only what `watch` declares (a read outside it throws, and the visit fails its
   `error` check): `var:<name>[.<path>]`, `file:/<path>` (text), `shared:/<path>` (content),
   `form:<id>` (the visit's request envelope, or `{ actions }` of a view), `child:<instance>`
-  (`{ instance, process, status, event? }`), the folder patterns `file:/<folder>/*` and
+  (`{ instance, process, status, event? }`), `children:<state>` (the children of the instance's
+  latest visit of `<state>` counted by status: `{ total, waiting, running, completed, failed,
+  cancelled, terminated }`, kept by the engine as they change; a join reads it in constant time,
+  however many children: `d.get("children:Spread").completed === d.get("var:width")`; the shape
+  is `core/children-summary.ts`'s), the folder patterns `file:/<folder>/*` and
   `shared:/<folder>/*` (`d.list(folder)`: names only), the kind patterns `var:*`, `form:*`,
   `child:*` (keys with values), and `clock` (`d.now()`, `d.reached(t)`). `state:enteredAt`,
   `state:visit` and `state:key` are always readable. Keys and their matching rule are
@@ -535,7 +547,8 @@ declares in `spawns`, once per key and request however often the handler runs, a
 job (pending until the child ends, then done with `{ instance, process, status, event }`). The
 child's id is recorded in the job before the child is created, so a crash between the two creates
 that child on resume, never a second one (its recovery is `probe`). A trigger observes the job as
-`job:<key>`, or the children as `child:*`. A run loads its pinned closure at start (and at resume),
+`job:<key>`, the children as `child:*`, or their counts by status as `children:<state>` (the join
+to prefer: it reads one value per evaluation, where `child:*` hands every child). A run loads its pinned closure at start (and at resume),
 walking `spawns` from the root's hash, and loads no other bundle. Parameters are checked against
 the child's manifest; they and the item become the child's initial variables (`ctx.item` too).
 Child instance paths are the parent's, a dot and a number: `root.1`, `root.1.2`. Limits:
@@ -1327,6 +1340,14 @@ export class FsmRun {
   an eviction, or by its alarm) it resumes a running run (due timers fire) before serving anything.
   Each event it handles (a start, a message, an alarm) ends once the run has been quiet for
   `quietFor` ms (50 by default), so its writes settle inside the event.
+- **A long run spreads over events** (statewalker-fsm#226; `durable-object/slice.ts`): an event
+  carries at most one slice of the run, `EVENT_SLICE` (1,000 commits or 10 s, whichever first;
+  the `slice` option). The engine's `pacer` makes every commit over the slice wait. The object
+  then asks for its alarm now (`AlarmClock.wakeSoon`, beside the engine's timers on the one
+  alarm), and the alarm's event begins the next slice. An object evicted in between is created
+  again by that alarm and resumes the run from its storage. On workerd time passes only across
+  I/O, so the commit count bounds a slice of pure CPU. A run of 104,770 history entries takes 8
+  events of at most 9.6 s of CPU each (the limit is 30 s per event).
 - **`RunDirectory`** keeps the published bundles (by hash, with each name's index; nothing is
   removed) and the run index, in its own SQLite store, in the Node host's layout. Run objects
   reach it over `fetch` (`runDirectoryClient`).
@@ -1380,7 +1401,7 @@ of a connection: `explorer`, `debugger:run:<run>`, `debugger:process:<name>`, `a
 the run's file transfers) and `api`. Whenever it is created it publishes `bundles()` and resumes the
 runs left running (debug's `hostEngine`, the browser host's set-up too), then takes over the
 WebSockets that outlived its earlier instance. Each event ends once the engine has been quiet for
-`quietFor` ms, as the run object's do. The apps' workerd host
+`quietFor` ms, and carries at most one slice of its runs (`EVENT_SLICE`), as the run object's do. The apps' workerd host
 (`apps/fsm-process-explorer/workerd/host.ts`) is such a class, the app's build and the engine file
 beside it.
 

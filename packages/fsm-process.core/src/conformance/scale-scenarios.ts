@@ -132,12 +132,11 @@ export function scaleLibrary(size: ScaleSize): Record<string, string> {
     ].join("\n"),
     "Scale/triggers/scale.ts": [
       `import { observe } from "@statewalker/fsm-process.core/triggers";`,
-      `export const Spread = observe({ watch: ["child:*", "var:continued"] }, (d) => {`,
+      // The join reads the summary of Spread's children: one value, however many (#280).
+      `export const Spread = observe({ watch: ["children:Spread", "var:continued"] }, (d) => {`,
       `  if (d.get("var:continued")) return "joined";`,
-      `  const kids = d.list("child:");`,
-      `  if (kids.length < ${size.children}) return undefined;`,
-      `  const done = kids.every((c) => (d.get("child:" + c.name) as any)?.status === "completed");`,
-      `  return done ? "joined" : undefined;`,
+      `  const children = d.get("children:Spread") as any;`,
+      `  return children.completed === ${size.children} ? "joined" : undefined;`,
       `});`,
       `export const Loop = observe({ watch: ["var:rounds", "var:continued"] }, (d) => {`,
       `  if ((d.get("state:visit") as number) < (d.get("var:rounds") as number)) return "again";`,
