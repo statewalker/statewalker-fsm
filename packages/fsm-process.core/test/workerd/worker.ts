@@ -367,12 +367,15 @@ export class FsmDirectory {
 
 /**
  * The run objects' policy: the one person may do anything; `starter` may start a process and read
- * its run, but not control a run (a paused start needs `run.control` too).
+ * its run, but not control a run (a paused start needs `run.control` too); `restorer` may read
+ * and restart a run, but not control one.
  */
 const runPolicy: AccessPolicy = {
   can: (actor, act) =>
     actor.id === me.id ||
-    (actor.id === "starter" && (act === "process.start" || act === "run.read")),
+    (actor.id === "starter" && (act === "process.start" || act === "run.read")) ||
+    // `restorer` may restart a run from here, but not control one (a paused restart).
+    (actor.id === "restorer" && (act === "run.read" || act === "run.restore")),
   hasRole: (actor) => actor.id === me.id,
 };
 
@@ -531,7 +534,8 @@ export default {
       // The run directory's explorer and engine API, the request as it came (a WebSocket upgrade).
       return env.DIRECTORY.get(env.DIRECTORY.idFromName("directory")).fetch(request);
     }
-    const body = await request.text();
+    const bytes = await request.arrayBuffer();
+    const body = new TextDecoder().decode(bytes);
     if (url.pathname.startsWith("/bare-directory/")) {
       // The directory object called with its own paths, no host prefix.
       const stub = env.DIRECTORY.get(env.DIRECTORY.idFromName("directory"));
@@ -561,7 +565,8 @@ export default {
         new Request(request.url, {
           method: request.method,
           headers: request.headers,
-          ...(request.method === "GET" ? {} : { body }),
+          // As bytes: a run copy (Restart from here) is binary, and text would change it.
+          ...(request.method === "GET" ? {} : { body: bytes }),
         }),
       );
     }

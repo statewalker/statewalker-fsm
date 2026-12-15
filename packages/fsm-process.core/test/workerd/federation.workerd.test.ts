@@ -224,6 +224,48 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     await Promise.all([own.close(), altViews.close(), connection.close()]);
   });
 
+  it("a restart that is refused leaves its target object as it was", async () => {
+    const connection = await connect();
+    const api = connectEngineApi(await connection.open("api"));
+    const original = runId("x1");
+    const other = runId("x2");
+    await api.start({ process: "Nap", runId: original });
+    await api.start({ process: "Expense", runId: other });
+    expect(await until(async () => (await api.run(original)).status === "completed")).toBe(true);
+    const at = (await api.history(original)).entries.filter((e) => e.type === "step")[0].stamp;
+    const post = (path: string, headers: Record<string, string>, body?: Uint8Array) =>
+      workerd.mf.dispatchFetch(`http://workerd/runs/${path}`, { method: "POST", headers, body });
+    const copy = new Uint8Array(await (await post(`${original}/bundle`, {})).arrayBuffer());
+    const restartInto = async (alt: string, actor: string, header: unknown) => {
+      const response = await post(
+        `${alt}/restart`,
+        { "x-actor": actor, "x-restart": JSON.stringify(header) },
+        // A body of its own each time: a sent one is not sent again whole.
+        copy.slice(),
+      );
+      await response.text();
+      return response.status;
+    };
+    // Into an object that holds a run: refused before anything is written, the run keeps loading.
+    expect(await restartInto(other, "me", { run: original, at })).toBe(409);
+    // Paused by an actor who may restore but not control; an `at` that is no stamp; an original's
+    // id that leaves its folder: refused, and the object holds no run after it loads again.
+    const fresh = runId("x3");
+    expect(await restartInto(fresh, "restorer", { run: original, at, paused: true })).toBe(403);
+    expect(await restartInto(fresh, "me", { run: original, at: "soon" })).toBe(400);
+    expect(await restartInto(fresh, "me", { run: "../x", at })).toBe(400);
+    for (const run of [other, fresh]) await workerd.evict("RUN", run);
+    expect((await api.run(other)).status).toBe("running");
+    const status = await workerd.mf.dispatchFetch(`http://workerd/runs/${fresh}/status`);
+    expect(status.status).toBe(404);
+    await status.text();
+    // The same restart allowed then makes the alternative there.
+    expect(await restartInto(fresh, "restorer", { run: original, at })).toBe(200);
+    expect((await api.run(fresh)).alternativeOf?.run).toBe(original);
+    await api.cancel(other);
+    await connection.close();
+  });
+
   it("refreshes the explorer when a run object tells the directory its run changed", async () => {
     const connection = await connect();
     const explorer = new ClientStub("explorer");

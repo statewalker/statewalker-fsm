@@ -124,6 +124,11 @@ describe("run copies (Restart from here across objects)", () => {
       working: [{ path: "../other/run.json", content: bytes("{}") }],
     });
     expect(() => decodeRunCopy(leaving)).toThrow(/leaves its folder/);
+    const intoGit = encodeRunCopy({
+      bundle: bytes("b"),
+      working: [{ path: ".git/refs/heads/main", content: bytes("x") }],
+    });
+    expect(() => decodeRunCopy(intoGit)).toThrow(/leaves its folder/);
     const whole = encodeRunCopy({ bundle: bytes("bundle"), working: [] });
     expect(() => decodeRunCopy(whole.subarray(0, whole.length - 2))).toThrow(/shorter/);
   });

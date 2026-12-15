@@ -8,8 +8,15 @@
 // alternative there as in one engine. The original is never changed; its
 // copy in the alternative's object is only the base of the alternative's history (the object
 // advances the alternative alone).
-import { AccessDeniedError, type Actor, type Engine, runFolder } from "../core/index.ts";
-import { type RunVcs, readIndexEntry } from "../history/index.ts";
+import {
+  AccessDeniedError,
+  type Actor,
+  type Engine,
+  isRunId,
+  RunIdError,
+  runFolder,
+} from "../core/index.ts";
+import { isStamp, type RunVcs, readIndexEntry } from "../history/index.ts";
 import {
   type EngineApi,
   type RestartRequest,
@@ -71,7 +78,10 @@ export async function bundleRun(
 /**
  * Restart from here in the alternative's own object: `copy` (the original's) unbundled under the
  * original's id with its working files, unless it is there already, then the alternative made by
- * the object's engine API (`request.runId` names it).
+ * the object's engine API (`request.runId` names it). Everything that can refuse the restart is
+ * checked before the copy is written (the ids, the stamp, `run.restore` and, paused,
+ * `run.control` on the original, the alternative's id free), and a copy this call wrote is
+ * removed again when the restart fails: a refused restart leaves the object as it was.
  */
 export async function restartFromBundle(
   { engine, vcs, api }: RunBundler & { api: EngineApi },
@@ -82,12 +92,38 @@ export async function restartFromBundle(
 ): Promise<RunInfo> {
   if (!vcs.unbundle) throw new Error("this vcs unbundles no run");
   const files = engine.ports.runStore.files;
-  const folder = runFolder(run);
-  if (!(await files.exists(folder))) {
-    await vcs.unbundle(files, folder, copy.bundle);
-    for (const { path, content } of copy.working) await files.write(`${folder}/${path}`, [content]);
+  const alt = request.runId;
+  if (!isRunId(run)) throw new RangeError(`${JSON.stringify(run)} is not a run id`);
+  if (!isRunId(alt) || alt === run) throw new RunIdError(alt, "is not a valid alternative's id");
+  if (!isStamp(request.at)) throw new RangeError(`${JSON.stringify(request.at)} is not a stamp`);
+  const entry = await readIndexEntry(files, run);
+  if (!entry) throw new UnknownRunError(run);
+  const target = { run, process: entry.process };
+  const { policy } = engine.ports;
+  for (const act of request.paused
+    ? (["run.restore", "run.control"] as const)
+    : (["run.restore"] as const)) {
+    if (!(await policy.can(actor, act, target))) {
+      throw new AccessDeniedError(`${actor.kind}:${actor.id} may not ${act} on run ${run}`);
+    }
   }
-  return api.restartFrom(actor, run, request);
+  if (engine.handle(alt) || (await files.exists(runFolder(alt)))) {
+    throw new RunIdError(alt, "is taken by an existing run");
+  }
+  const folder = runFolder(run);
+  const copied = !(await files.exists(folder));
+  try {
+    if (copied) {
+      await vcs.unbundle(files, folder, copy.bundle);
+      for (const { path, content } of copy.working) {
+        await files.write(`${folder}/${path}`, [content]);
+      }
+    }
+    return await api.restartFrom(actor, run, request);
+  } catch (error) {
+    if (copied) await files.remove(folder).catch(() => false);
+    throw error;
+  }
 }
 
 /**
