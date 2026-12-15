@@ -541,6 +541,40 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     };
 
     /**
+     * Drops the run's recording once the engine let go of the run (every instance ended: children
+     * may outlive the root) and no entry of it is being written (two ends may come at once).
+     */
+    const dropSoon = (run: string, state: Recording) =>
+      setTimeout(() => {
+        if (!engine.handle(run) && !busy.has(run) && recordings.get(run) === state) {
+          recordings.delete(run);
+        }
+      }, 0);
+
+    /** Recordings being rebuilt from the run store, by run (late writes, statewalker-fsm#291). */
+    const reopening = new Map<string, Promise<Recording>>();
+    /**
+     * The recording of a run an entry comes for. A handler's write in flight when its visit was
+     * cancelled may land after the history dropped the run's recording: it goes on from the run
+     * as stored, so the entry is stamped after the run's last one and committed with its record
+     * (statewalker-fsm#291).
+     */
+    const recordingFor = async (run: string): Promise<Recording> => {
+      if (recordings.has(run) || engine.handle(run) || !options.vcs) return recording(run);
+      let next = reopening.get(run);
+      if (!next) {
+        next = (async () => {
+          const reopened = await reopenRecording(run, await restore(run), clock);
+          // A recording made meanwhile (the run resumed) wins.
+          if (!recordings.has(run)) recordings.set(run, reopened);
+          return recording(run);
+        })().finally(() => reopening.delete(run));
+        reopening.set(run, next);
+      }
+      return next;
+    };
+
+    /**
      * Writes an entry; steps and writes carry the variables changed since the last entry.
      * Returns its stamp.
      */
@@ -743,7 +777,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     });
     on("data.written", async (event) => {
       const { run, instance, path, content, shared } = event;
-      const state = recording(run);
+      const state = await recordingFor(run);
       // A large file's content is stored once, as the run's object, and logged by reference
       // (write-refs.ts); the commit finds the object there.
       let logged: LoggedContent = content;
@@ -769,7 +803,10 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       }
       // A write landing once the run ended (a handler's write in flight when its visit was
       // cancelled) is committed: no later run commit would take it (statewalker-fsm#272).
-      if (state.record && state.record.status !== "running") await commit(run, `${instance} write`);
+      if (state.record && state.record.status !== "running") {
+        await commit(run, `${instance} write`);
+        dropSoon(run, state);
+      }
     });
     // A job record is durable in the run folder already (written ahead): the next commit takes it.
     on("job.recorded", async ({ run, instance, record }) => {
@@ -938,13 +975,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       } else {
         await checkpoint(run);
       }
-      // Recording stops once the engine let go of the run (every instance ended: children may
-      // outlive the root) and no entry of it is being written (two ends may come at once).
-      setTimeout(() => {
-        if (!engine.handle(run) && !busy.has(run) && recordings.get(run) === state) {
-          recordings.delete(run);
-        }
-      }, 0);
+      dropSoon(run, state);
     });
   };
 
@@ -1623,6 +1654,36 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     else delete snapshot.stateData;
   }
 
+  /**
+   * A recording that goes on from a stored run (`restore`'s state): its stamps after the run's
+   * last one, its record as run.json holds it, and what was written after the head commit
+   * (checkpoints, log, files) is in the run folder only: the next run commit takes it, as the
+   * history that wrote it would have.
+   */
+  async function reopenRecording(
+    run: string,
+    state: RunState,
+    clock: { now(): number },
+  ): Promise<Recording> {
+    const recording = newRecording(clock, state);
+    recording.commitId = state.commit;
+    // An instance that ended and logs again (a late write): its ended line in the next commit's
+    // summary carries that entry's stamp (statewalker-fsm#291).
+    for (const s of state.instances) {
+      if (s.status !== "running") recording.endedStatus.set(s.instance, s.status);
+    }
+    const repo = await readRepo(run);
+    // The head commit's stamp is its message's (its run.json's may be older, #265).
+    const headStamp = repo ? await commitStampOf(repo, state.commit) : "";
+    if (state.stamp > headStamp) {
+      const instances = state.instances.map((s) => s.instance);
+      const { paths, changed } = await uncommitted(runStore, log, run, headStamp, instances);
+      for (const path of paths) recording.dirty.add(path);
+      for (const instance of changed) recording.changed.add(instance);
+    }
+    return recording;
+  }
+
   async function resume(run: string, resumeOptions: { paused?: boolean } = {}): Promise<RunHandle> {
     if (!attached) throw new Error("this history is not plugged into an engine");
     const state = await restore(run);
@@ -1635,20 +1696,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       await writeRunRecord(runStore.files, run, state.run);
       state.run.layout = LAYOUT_VERSION;
     }
-    const recording = newRecording(attached.ports.clock, state);
-    // What was written after the head commit (checkpoints, log, files) is in the run folder only:
-    // the next run commit takes it, as the history that wrote it would have.
-    recording.commitId = state.commit;
-    const repo = await readRepo(run);
-    // The head commit's stamp is its message's (its run.json's may be older, #265).
-    const headStamp = repo ? await commitStampOf(repo, state.commit) : "";
-    if (state.stamp > headStamp) {
-      const instances = state.instances.map((s) => s.instance);
-      const { paths, changed } = await uncommitted(runStore, log, run, headStamp, instances);
-      for (const path of paths) recording.dirty.add(path);
-      for (const instance of changed) recording.changed.add(instance);
-    }
-    recordings.set(run, recording);
+    recordings.set(run, await reopenRecording(run, state, attached.ports.clock));
     // Failed children whose parent committed no childFailed for them after their end.
     const undelivered: string[] = [];
     for (const child of state.instances) {
