@@ -252,7 +252,7 @@ export const Collect = observe({ watch: ["form:details"] }, (d) => {
 
 1. Write `prompts/<State>.md` and no handler: a state with a prompt is an agent state.
 2. Declare its `outputs` precisely: they become the JSON Schema the agent must fill, and only declared outputs (variables and files) are kept.
-3. Give the prompt only what the state's goal and outputs do not already say. The engine builds the full prompt from the state's `description` and `outcome`, its declared inputs with their values, its outputs, the previous rejection reason and the `.md` file; `prompts/_system.md` is the system prompt.
+3. Give the prompt only what the state's goal and outputs do not already say. The engine builds the full prompt from the state's `description` and `outcome`, its declared inputs with their values, its outputs, how its previous visit ended (the reason it was sent back) and the `.md` file; `prompts/_system.md` is the system prompt.
 4. List its tools in the chart: `"agent": { "tools": ["read_data"], "model": "…", "timeout": … }` (section 6).
 5. Write the trigger that checks the outputs and proposes the event (`drafted` once `summary.md` exists and `title` is set). A check that fails leaves the state open and the agent can be asked again, with the reason.
 
