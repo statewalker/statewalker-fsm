@@ -1,0 +1,3 @@
+Search the git repository at `repo` (tracked files: `git -C <repo> ls-files`) for every file that documents how code should be written: coding standards, contributing guides, style guides, lint or architecture rules written for people (for example `CODING_STANDARDS.md`, `CONTRIBUTING.md`, `docs/style*.md`, `ARCHITECTURE.md`, a `CLAUDE.md` or `AGENTS.md` with code rules). When `CODING_STANDARDS.md` or `CONTRIBUTING.md` exists, it must be on the list. Do not list the spec, the README alone, or source files.
+
+Set `standardsSources` to an array of repository-relative paths (an empty array when there is none). If the repository cannot be read, write nothing.
