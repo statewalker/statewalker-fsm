@@ -1,0 +1,41 @@
+// The shadcn/ui components this package adds over the kit (@statewalker/ui.view.shadcn), which
+// lacks them: added with the shadcn CLI (new-york, Radix), their imports pointed at the kit.
+export { Alert, AlertDescription, AlertTitle } from "./alert.tsx";
+export { Badge, badgeVariants } from "./badge.tsx";
+export { Checkbox } from "./checkbox.tsx";
+export {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "./empty.tsx";
+export {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSeparator,
+  FieldSet,
+  FieldTitle,
+} from "./field.tsx";
+export { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "./native-select.tsx";
+export { RadioGroup, RadioGroupItem } from "./radio-group.tsx";
+export { Spinner } from "./spinner.tsx";
+export { StatusBadge } from "./status-badge.tsx";
+export {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "./table.tsx";
+export { Toggle, toggleVariants } from "./toggle.tsx";
+export { ToggleGroup, ToggleGroupItem } from "./toggle-group.tsx";

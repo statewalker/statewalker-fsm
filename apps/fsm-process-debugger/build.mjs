@@ -7,7 +7,7 @@
 import { cp, mkdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { serve } from "@statewalker/fsm-process-explorer/build.mjs";
+import { buildCss, serve } from "@statewalker/fsm-process-explorer/build.mjs";
 import * as esbuild from "esbuild";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -63,7 +63,7 @@ export async function build({
     logLevel: "error",
   });
   await cp(join(here, "src", "index.html"), join(outdir, "index.html"));
-  await cp(join(here, "src", "styles.css"), join(outdir, "styles.css"));
+  await buildCss(here, join(outdir, "styles.css"), { minify });
   return outdir;
 }
 
