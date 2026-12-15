@@ -17,23 +17,32 @@ export const DOCUMENT_SELECTOR = [
  */
 export const WATCHED_FILES = "**/*.{json,ts,js,mjs,md}";
 
+/** How the extension starts the server: an executable, its arguments, and spawn options. */
+export type ServerCommand = { command: string; args: string[]; options?: { shell: true } };
+
 /**
  * The command that starts the server on stdio: the configured one when set, else the first
- * workspace folder's `node_modules/.bin/fsm-process-lsp`, else `fsm-process-lsp` on the PATH.
+ * workspace folder's `node_modules/.bin/fsm-process-lsp`, else `fsm-process-lsp` on the PATH. On
+ * Windows those are `.cmd` shims, which Node spawns only through a shell (since 20.12.2), so they
+ * run with `shell: true`, quoted for paths with spaces.
  */
 export function serverCommand(
   configured: readonly string[] | undefined,
   workspaceFolders: readonly string[],
   exists: (path: string) => boolean = existsSync,
-): { command: string; args: string[] } {
+  platform: NodeJS.Platform = process.platform,
+): ServerCommand {
   if (configured?.length) {
     const [command, ...args] = configured;
     return { command: command as string, args };
   }
-  const bin = process.platform === "win32" ? `${SERVER_BIN}.cmd` : SERVER_BIN;
-  for (const folder of workspaceFolders) {
-    const local = join(folder, "node_modules", ".bin", bin);
-    if (exists(local)) return { command: local, args: ["--stdio"] };
-  }
-  return { command: bin, args: ["--stdio"] };
+  const windows = platform === "win32";
+  const bin = windows ? `${SERVER_BIN}.cmd` : SERVER_BIN;
+  const local = workspaceFolders
+    .map((folder) => join(folder, "node_modules", ".bin", bin))
+    .find((path) => exists(path));
+  const command = local ?? bin;
+  return windows
+    ? { command: `"${command}"`, args: ["--stdio"], options: { shell: true } }
+    : { command, args: ["--stdio"] };
 }

@@ -7,11 +7,11 @@ import { DOCUMENT_SELECTOR, serverCommand, WATCHED_FILES } from "./options.ts";
 let client: LanguageClient | undefined;
 
 export async function activate(context: ExtensionContext): Promise<void> {
-  const { command, args } = serverCommand(
+  const { command, args, options } = serverCommand(
     workspace.getConfiguration("fsmProcess").get<string[]>("server.command"),
     (workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
   );
-  const run = { command, args, transport: TransportKind.stdio } as const;
+  const run = { command, args, options, transport: TransportKind.stdio } as const;
   client = new LanguageClient(
     "fsmProcess",
     "FSM process definitions",

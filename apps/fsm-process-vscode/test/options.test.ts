@@ -36,3 +36,26 @@ describe("DOCUMENT_SELECTOR", () => {
     ]);
   });
 });
+
+describe("serverCommand on Windows", () => {
+  it("starts the .cmd shim through a shell, quoted, since Node refuses to spawn it directly", () => {
+    const local = join("C:\\My Work", "node_modules", ".bin", `${SERVER_BIN}.cmd`);
+    expect(serverCommand([], ["C:\\My Work"], (p) => p === local, "win32")).toEqual({
+      command: `"${local}"`,
+      args: ["--stdio"],
+      options: { shell: true },
+    });
+    expect(serverCommand(undefined, [], () => false, "win32")).toEqual({
+      command: `"${SERVER_BIN}.cmd"`,
+      args: ["--stdio"],
+      options: { shell: true },
+    });
+  });
+
+  it("spawns a configured command directly, as elsewhere", () => {
+    expect(serverCommand(["node", "C:\\x\\bin.js"], [], () => false, "win32")).toEqual({
+      command: "node",
+      args: ["C:\\x\\bin.js"],
+    });
+  });
+});
