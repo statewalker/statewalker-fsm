@@ -31,18 +31,26 @@ import {
   RUN_INDEX,
   RUNS_ROOT,
   type RunHandle,
+  RunIdError,
   type RunLease,
   runFolder,
   type Slice,
 } from "../core/index.ts";
-import { resumeWithRunControl } from "../debug/index.ts";
+import { createEngineApi, type EngineApi, resumeWithRunControl } from "../debug/index.ts";
+import { EXPLORER_EVENTS } from "../explorer/index.ts";
 import { createHistory, type History, type RunRecord, readRunRecord } from "../history/index.ts";
 import { createStateViews, type StateViews } from "../hitl/index.ts";
 import { requestSurfaces } from "../views/index.ts";
 import { type AlarmClock, alarmClock } from "./clock.ts";
-import { type FetcherLike, type RunDirectoryClient, runDirectoryClient } from "./directory.ts";
+import {
+  directoryLibrary,
+  type FetcherLike,
+  type RunDirectoryClient,
+  runDirectoryClient,
+} from "./directory.ts";
 import { decodeDelivery, type JobDelivery } from "./job-runner.ts";
 import { durableObjectRunLock } from "./lock.ts";
+import { RUN_CALLS, serveRunCall } from "./run-calls.ts";
 import { eventPacer } from "./slice.ts";
 import { type SqlRunStore, sqlRunStore } from "./sql-store.ts";
 import type { DurableObjectStateLike, HibernatableWebSocketLike } from "./types.ts";
@@ -91,6 +99,12 @@ export type RunObjectOptions = {
    * run goes on in the object's next event, from its alarm (statewalker-fsm#226).
    */
   slice?: Slice;
+  /**
+   * How long the object gathers its run's changes before it tells the run directory of them, in
+   * ms (default 100): the directory refreshes the explorer it serves (statewalker-root#770). The
+   * changes of an event are told before the event ends.
+   */
+  notifyMs?: number;
 };
 
 const json = (value: unknown, status = 200) =>
@@ -107,7 +121,9 @@ const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * - `GET …/<run>/status`: the run's id, process and status at its last commit; 404 before start;
  * - `POST …/<run>/deliver` {@link JobDelivery}: a job's outcome from its runner (job-runner.ts);
  * - `GET …/<run>/connect` with `Upgrade: websocket`: a hibernating WebSocket carrying channels
- *   (`a2ui:<run>`, `api`).
+ *   (`a2ui:<run>`, `api`);
+ * - `POST …/<run>/api`: a call of its engine API ({@link api}), as run-calls.ts says: what the run
+ *   directory's engine API spanning objects forwards (statewalker/statewalker-root#770).
  */
 export class RunObject {
   readonly ctx: DurableObjectStateLike;
@@ -121,11 +137,22 @@ export class RunObject {
   readonly views: StateViews;
   readonly engine: Engine;
   readonly connections: HibernatingConnections;
+  /**
+   * The engine API of the object's one run: what the run directory's API spanning objects
+   * forwards to it. Its `start` starts the object's run (refused once it holds one); it publishes
+   * nothing (the directory holds the library).
+   */
+  readonly api: EngineApi;
   /** The run this object holds, once started or found in its storage. */
   runId?: string;
   handle?: RunHandle;
   private lease?: RunLease;
   private lastEvent = 0;
+  /** The run changed since the directory was last told. */
+  private changed = false;
+  private notifyTimer?: ReturnType<typeof setTimeout>;
+  /** The directory being told, once at a time. */
+  private notifying: Promise<void> = Promise.resolve();
   /** A start is under way. */
   private starting = false;
   private readonly ready: Promise<void>;
@@ -171,6 +198,18 @@ export class RunObject {
         this.lastEvent = Date.now();
       });
     }
+    for (const event of EXPLORER_EVENTS) this.engine.bus.on(event, () => this.change());
+    this.api = createEngineApi({
+      engine: this.engine,
+      history: this.history,
+      library: directoryLibrary(this.directory),
+      start: (actor, request) => this.startRun(actor, request),
+      resume: (_actor, run, { paused, prepare }) =>
+        this.advance(async () => {
+          await prepare();
+          return this.history.resume(run, { paused: paused === true });
+        }),
+    });
     this.connections = hibernatingConnections((channel, route, actor) =>
       this.serveChannel(channel, route, actor as Actor),
     );
@@ -232,11 +271,73 @@ export class RunObject {
     }
   }
 
-  /** Resolves once the run did nothing for `quietFor` ms (at most 10 s): its writes settled. */
+  /**
+   * Resolves once the run did nothing for `quietFor` ms (at most 10 s): its writes settled. The
+   * directory is told of its changes before.
+   */
   async quiet(): Promise<void> {
     const quietFor = this.options.quietFor ?? 50;
     const end = Date.now() + 10_000;
     while (Date.now() < end && Date.now() - this.lastEvent < quietFor) await tick(quietFor / 2);
+    await this.notify();
+  }
+
+  /** The run changed: the directory is told `notifyMs` later, or at the end of the event. */
+  private change() {
+    this.changed = true;
+    this.notifyTimer ??= setTimeout(() => void this.notify(), this.options.notifyMs ?? 100);
+  }
+
+  /** Tells the directory the run changed, if it did since it was last told. */
+  private notify(): Promise<void> {
+    clearTimeout(this.notifyTimer);
+    this.notifyTimer = undefined;
+    if (!this.changed || !this.runId) return this.notifying;
+    this.changed = false;
+    const run = this.runId;
+    this.notifying = this.notifying.then(() =>
+      this.directory.changed(run).catch((error) => {
+        console.warn(`run ${run}: the run directory was not told of a change`, error);
+      }),
+    );
+    return this.notifying;
+  }
+
+  /**
+   * Starts the object's run (the engine API's start): refused once the object holds a run or is
+   * starting one, and for a start that names no run.
+   */
+  private async startRun(
+    actor: Actor,
+    request: {
+      hash: string;
+      runId?: string;
+      parameters?: Record<string, unknown>;
+      paused?: boolean;
+    },
+  ): Promise<RunHandle> {
+    const run = request.runId;
+    if (!run) throw new RunIdError("", "is needed: a run object starts the run named by its path");
+    // Claimed before the first await: a second start at the same time is refused.
+    if (this.runId || this.starting) throw new RunIdError(run, "is taken by an existing run");
+    this.starting = true;
+    this.runId = run;
+    try {
+      return await this.advance(() =>
+        this.engine.start({
+          process: request.hash,
+          actor,
+          runId: run,
+          ...(request.parameters ? { parameters: request.parameters } : {}),
+          ...(request.paused ? { paused: true } : {}),
+        }),
+      );
+    } catch (error) {
+      this.runId = undefined;
+      throw error;
+    } finally {
+      this.starting = false;
+    }
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -271,6 +372,11 @@ export class RunObject {
         const recorded = await this.engine.deliverJob(run, delivery);
         await this.quiet();
         return json({ recorded });
+      }
+      case RUN_CALLS: {
+        const response = await serveRunCall(request, this.api, actor);
+        await this.quiet();
+        return response;
       }
       case "status": {
         if (!(await this.options.policy.can(actor, "run.read", { run }))) {

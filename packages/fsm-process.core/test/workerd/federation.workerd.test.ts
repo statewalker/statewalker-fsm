@@ -1,0 +1,156 @@
+// The run directory and the run objects end to end in workerd (statewalker/statewalker-root#770):
+// the directory serves the explorer and the engine API spanning the run objects over a hibernating
+// WebSocket; each run is started in, and answered by, its own object; the run objects tell the
+// directory of their changes, and the explorer re-reads without an engine bus.
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { testAttempt } from "../../../../vitest.test-budget.attempt.ts";
+import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
+import { buildLibrary, connectEngineApi, type ProcessBundle } from "../../src/index.ts";
+import { type Connection, connectChannels, nodeBundler } from "../../src/node/index.ts";
+import { ClientStub } from "../../src/view-objects/index.ts";
+import { startWorkerd, type Workerd, webSocketTo } from "./harness.ts";
+
+const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+/** Nap: its one leaf waits 300 ms (an `after` timer), then the run ends by itself. */
+const napLibrary = (): Record<string, string> => ({
+  "Nap/process.json": file({ name: "Nap", version: 1, description: "Wait a moment." }),
+  "Nap/process.fsm.json": file({
+    key: "Nap",
+    description: "Wait a moment.",
+    outcome: "Waited.",
+    transitions: [
+      ["", "*", "Wait"],
+      ["Wait", "done", ""],
+    ],
+    states: [
+      {
+        key: "Wait",
+        description: "Wait.",
+        outcome: "Waited.",
+        after: { "300ms": "done" },
+        events: { done: "The time is up." },
+      },
+    ],
+  }),
+  "Nap/triggers/wait.ts": "export const Wait = { watch: [], observe: () => undefined };\n",
+});
+
+let workerd: Workerd;
+let library: ProcessBundle[];
+beforeAll(async () => {
+  workerd = await startWorkerd();
+  const built = await buildLibrary(
+    { ...expenseLibrary(), ...napLibrary() },
+    { bundler: nodeBundler() },
+  );
+  expect(built.issues).toEqual([]);
+  library = built.bundles;
+  await workerd.call("/directory/publish", { bundles: library });
+});
+afterAll(() => workerd?.dispose());
+
+/** A run id of the test, its own on each attempt (the time budget retries a test). */
+const runId = (name: string) => (testAttempt() === 0 ? name : `${name}-${testAttempt()}`);
+
+const until = async (ready: () => boolean | Promise<boolean>, ms = 5_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; ) {
+    if (await ready()) return true;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  return ready();
+};
+
+const connect = async (w: Workerd = workerd): Promise<Connection> =>
+  connectChannels(await webSocketTo(w, "/federation/connect"));
+
+const runsOf = (client: ClientStub) =>
+  ((client.model("runs") as { runs?: Array<{ run: string; status: string }> }).runs ?? []).map(
+    (r) => `${r.run}:${r.status}`,
+  );
+
+describe("run directory and run objects in workerd", { timeout: 60_000 }, () => {
+  it("starts a run in its own object and answers its calls there", async () => {
+    const connection = await connect();
+    const api = connectEngineApi(await connection.open("api"));
+    const run = runId("f1");
+    const started = await api.start({ process: "Expense", runId: run });
+    expect(started).toMatchObject({ run, process: "Expense", status: "running", live: true });
+    // The run's object answers about its run; the directory lists it.
+    expect((await api.run(run)).live).toBe(true);
+    const [root] = await api.instances(run);
+    expect(root.instance).toBe("root");
+    expect((await api.stateData(run)).length).toBeGreaterThan(0);
+    expect((await api.runs()).some((r) => r.run === run && r.live)).toBe(true);
+    // Its own run object holds it, under its id.
+    const status = await workerd.call<{ status: string }>(`/runs/${run}/status`);
+    expect(status.status).toBe("running");
+    // A Debug session lives in the run's object: its id names the run.
+    const session = await api.attach(run);
+    expect(session.id.startsWith(`${run}:`)).toBe(true);
+    expect((await api.session(session.id)).run).toBe(run);
+    await api.detach(session.id);
+    await api.cancel(run);
+    expect((await api.run(run)).status).toBe("cancelled");
+    await connection.close();
+  });
+
+  it("refuses a second start of a run, and a start of what is not published", async () => {
+    const connection = await connect();
+    const api = connectEngineApi(await connection.open("api"));
+    const run = runId("f2");
+    await api.start({ process: "Expense", runId: run });
+    await expect(api.start({ process: "Expense", runId: run })).rejects.toMatchObject({
+      name: "RunIdError",
+    });
+    await expect(api.start({ process: "Nope", runId: runId("f2b") })).rejects.toThrow(
+      /no published process/,
+    );
+    await api.cancel(run);
+    await connection.close();
+  });
+
+  it("refreshes the explorer when a run object tells the directory its run changed", async () => {
+    const connection = await connect();
+    const explorer = new ClientStub("explorer");
+    explorer.connect(await connection.open("explorer"));
+    const names = () =>
+      ((explorer.model("library") as { processes?: Array<{ name: string }> }).processes ?? []).map(
+        (p) => p.name,
+      );
+    expect(await until(() => names().length === 2)).toBe(true);
+    const api = connectEngineApi(await connection.open("api"));
+    const run = runId("f3");
+    await api.start({ process: "Nap", runId: run });
+    expect(await until(() => runsOf(explorer).includes(`${run}:running`))).toBe(true);
+    // The run ends by its timer, in its own object: only its notification reaches the explorer.
+    expect(await until(() => runsOf(explorer).includes(`${run}:completed`), 10_000)).toBe(true);
+    await connection.close();
+  });
+});
+
+// Its own workerd: Miniflare keeps an object that called another in memory while the callee lives,
+// so the directory is evicted at once only once every run object it called is gone.
+describe("run directory and run objects in workerd, evicted", { timeout: 60_000 }, () => {
+  let own: Workerd;
+  beforeAll(async () => {
+    own = await startWorkerd();
+    await own.call("/directory/publish", { bundles: library });
+  });
+  afterAll(() => own?.dispose());
+
+  it("keeps serving the explorer across evictions of the directory and the run's object", async () => {
+    const connection = await connect(own);
+    const explorer = new ClientStub("explorer");
+    explorer.connect(await connection.open("explorer"));
+    const api = connectEngineApi(await connection.open("api"));
+    const run = runId("f4");
+    await api.start({ process: "Nap", runId: run });
+    expect(await until(() => runsOf(explorer).includes(`${run}:running`))).toBe(true);
+    // The run's alarm creates its object again; its notification, the directory.
+    await own.evict("RUN", run);
+    await own.evict("DIRECTORY", "directory");
+    expect(await until(() => runsOf(explorer).includes(`${run}:completed`), 5_000)).toBe(true);
+    await connection.close();
+  });
+});

@@ -28,6 +28,7 @@ import {
   durableObjectRunLock,
   EngineObject,
   encodeMessage,
+  type FetcherLike,
   type HibernatableWebSocketLike,
   JobRunner,
   RunDirectory,
@@ -335,14 +336,31 @@ async function sqlStoreTest(state: DurableObjectStateLike, name: string): Promis
 
 const me = { kind: "person" as const, id: "me" };
 
-/** The host's run directory: one object. */
+/**
+ * The host's run directory: one object. It serves the explorer and the engine API spanning the run
+ * objects (statewalker/statewalker-root#770), the actor of each call to a run object in `x-actor`.
+ */
 export class FsmDirectory {
   readonly directory: RunDirectory;
-  constructor(ctx: DurableObjectStateLike) {
-    this.directory = new RunDirectory(ctx);
+  constructor(ctx: DurableObjectStateLike, env: Env) {
+    this.directory = new RunDirectory(ctx, {
+      policy: singleUserPolicy(me),
+      actorOf: (request) => ({ kind: "person", id: request.headers.get("x-actor") ?? "me" }),
+      runObject: (run) => env.RUN.get(env.RUN.idFromName(run)) as FetcherLike,
+      actorHeaders: (actor) => ({ "x-actor": actor.id }),
+    });
   }
   fetch(request: Request) {
     return this.directory.fetch(request);
+  }
+  webSocketMessage(ws: HibernatableWebSocketLike, message: string | ArrayBuffer) {
+    return this.directory.webSocketMessage(ws, message);
+  }
+  webSocketClose(ws: HibernatableWebSocketLike) {
+    return this.directory.webSocketClose(ws);
+  }
+  webSocketError(ws: HibernatableWebSocketLike) {
+    return this.directory.webSocketClose(ws);
   }
 }
 
@@ -490,6 +508,10 @@ export default {
     if (tenant) {
       // A tenant's engine object, the request as it came (a WebSocket upgrade).
       return env.ENGINE.get(env.ENGINE.idFromName(decodeURIComponent(tenant[1]))).fetch(request);
+    }
+    if (url.pathname === "/federation/connect") {
+      // The run directory's explorer and engine API, the request as it came (a WebSocket upgrade).
+      return env.DIRECTORY.get(env.DIRECTORY.idFromName("directory")).fetch(request);
     }
     const body = await request.text();
     if (url.pathname.startsWith("/bare-directory/")) {
