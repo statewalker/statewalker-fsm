@@ -3,7 +3,10 @@
 import { NodeResolver, type SurfaceModel } from "@a2ui/web_core";
 import type { ClientStub } from "@statewalker/fsm-process.core/views";
 import { Button } from "@statewalker/ui.view.shadcn";
+import { CircleAlertIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Alert, AlertDescription } from "../ui/alert.tsx";
+import { Empty, EmptyDescription } from "../ui/empty.tsx";
 import { createRegistry } from "./components.tsx";
 import type { FileFunctions } from "./files.ts";
 import { SurfaceMirror } from "./mirror.ts";
@@ -82,7 +85,12 @@ function OwnMirror({ client, ...options }: SurfacesOptions & { client: ClientStu
 
 function SurfaceList({ mirror }: { mirror: SurfaceMirror }) {
   const ids = useSurfaceIds(mirror);
-  if (!ids.length) return <p className="p-4 text-sm text-muted-foreground">No views yet</p>;
+  if (!ids.length)
+    return (
+      <Empty>
+        <EmptyDescription>No views yet</EmptyDescription>
+      </Empty>
+    );
   return (
     <>
       {ids.map((id) => (
@@ -126,18 +134,18 @@ function Refusal({ mirror, surfaceId }: { mirror: SurfaceMirror; surfaceId: stri
   const [dismissed, setDismissed] = useState<unknown>();
   if (!last || dismissed === last) return null;
   return (
-    <div
-      className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
-      role="alert"
-    >
-      <span className="min-w-0 flex-1">
-        Write to {last.path} refused: {last.refusal}
-        {last.detail ? ` (${last.detail})` : ""}
-      </span>
-      <Button type="button" size="xs" variant="ghost" onClick={() => setDismissed(last)}>
-        Dismiss
-      </Button>
-    </div>
+    <Alert variant="destructive">
+      <CircleAlertIcon />
+      <AlertDescription className="flex flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1">
+          Write to {last.path} refused: {last.refusal}
+          {last.detail ? ` (${last.detail})` : ""}
+        </span>
+        <Button type="button" size="xs" variant="outline" onClick={() => setDismissed(last)}>
+          Dismiss
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 }
 

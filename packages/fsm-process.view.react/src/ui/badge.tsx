@@ -1,51 +1,48 @@
-// shadcn/ui's Badge (new-york, Tailwind v4), copied: the kit (@statewalker/ui.view.shadcn) has
-// none. The variants are a plain map (the kit keeps class-variance-authority to itself).
+// shadcn/ui's badge (new-york, Radix), added with `shadcn add badge`: the kit
+// (@statewalker/ui.view.shadcn) has none. Imports point at the kit (cn, Label, Separator).
+
 import { cn } from "@statewalker/ui.view.shadcn";
+import { cva, type VariantProps } from "class-variance-authority";
+import { Slot } from "radix-ui";
 import type * as React from "react";
 
-const VARIANTS = {
-  default: "border-transparent bg-primary text-primary-foreground",
-  secondary: "border-transparent bg-secondary text-secondary-foreground",
-  destructive: "border-transparent bg-destructive text-white dark:bg-destructive/60",
-  outline: "text-foreground",
-} as const;
+const badgeVariants = cva(
+  "inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-full border border-transparent px-2 py-0.5 text-xs font-medium whitespace-nowrap transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&>svg]:pointer-events-none [&>svg]:size-3",
+  {
+    variants: {
+      variant: {
+        default: "bg-primary text-primary-foreground [a&]:hover:bg-primary/90",
+        secondary: "bg-secondary text-secondary-foreground [a&]:hover:bg-secondary/90",
+        destructive:
+          "bg-destructive text-white focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40 [a&]:hover:bg-destructive/90",
+        outline:
+          "border-border text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
+        ghost: "[a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
+        link: "text-primary underline-offset-4 [a&]:hover:underline",
+      },
+    },
+    defaultVariants: {
+      variant: "default",
+    },
+  },
+);
 
-export type BadgeVariant = keyof typeof VARIANTS;
-
-export function Badge({
+function Badge({
   className,
   variant = "default",
+  asChild = false,
   ...props
-}: React.ComponentProps<"span"> & { variant?: BadgeVariant }) {
+}: React.ComponentProps<"span"> & VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
+  const Comp = asChild ? Slot.Root : "span";
+
   return (
-    <span
+    <Comp
       data-slot="badge"
-      className={cn(
-        "inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap",
-        VARIANTS[variant],
-        className,
-      )}
+      data-variant={variant}
+      className={cn(badgeVariants({ variant }), className)}
       {...props}
     />
   );
 }
 
-/** A run's or an instance's status as a badge: failures stand out, the running ones are filled. */
-export function StatusBadge({
-  status,
-  ...props
-}: { status: string } & React.ComponentProps<"span">) {
-  const variant: BadgeVariant =
-    status === "failed" || status === "terminated"
-      ? "destructive"
-      : status === "running" || status === "paused"
-        ? "default"
-        : status === "completed"
-          ? "secondary"
-          : "outline";
-  return (
-    <Badge variant={variant} data-status={status} {...props}>
-      {status}
-    </Badge>
-  );
-}
+export { Badge, badgeVariants };

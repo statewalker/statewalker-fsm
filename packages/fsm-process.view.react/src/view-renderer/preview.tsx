@@ -2,13 +2,23 @@
 // preview of an opened file (a dialog with a download link). Previews are client-side and
 // sandboxed: see `previewKind`.
 
-import { Button, buttonVariants } from "@statewalker/ui.view.shadcn";
+import {
+  Button,
+  buttonVariants,
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+  cn,
+} from "@statewalker/ui.view.shadcn";
 import { useEffect, useState } from "react";
 import { formatSize } from "./files.ts";
 import type { SurfaceMirror } from "./mirror.ts";
 
 /** A preview's frame: a bordered box of a fixed height. */
-const FRAME = "h-80 w-full rounded-md border bg-white";
+const FRAME = "h-80 w-full rounded-md border";
 
 /** Re-renders on this mirror's transfer changes of a surface. */
 function useTransfers(mirror: SurfaceMirror, surfaceId: string): void {
@@ -33,7 +43,7 @@ export function Transfers({ mirror, surfaceId }: { mirror: SurfaceMirror; surfac
         <li
           key={t.id}
           data-status={t.status}
-          className={t.status === "failed" ? "text-destructive" : undefined}
+          className={cn(t.status === "failed" && "text-destructive")}
         >
           {t.kind === "open" ? "Opening" : "Uploading"} {t.name}
           {t.status === "running" ? "…" : t.status === "done" ? ": done" : `: ${t.error}`}
@@ -264,18 +274,25 @@ export function FilePreview({ mirror, surfaceId }: { mirror: SurfaceMirror; surf
   const typedUrl = useObjectUrl(shown?.typed);
   if (!preview) return null;
   return (
-    <div
-      className="flex flex-col gap-2 rounded-lg border bg-card p-3 text-card-foreground shadow-xs"
-      role="dialog"
-      aria-label={`Preview of ${preview.name}`}
-    >
-      <header className="flex flex-wrap items-center gap-2">
-        <strong className="min-w-0 truncate text-sm font-semibold">{preview.name}</strong>
-        <span className="text-xs text-muted-foreground">{formatSize(preview.blob.size)}</span>
-        <span className="flex-1" />
+    <Card role="dialog" aria-label={`Preview of ${preview.name}`}>
+      <CardHeader className="p-4">
+        <CardTitle className="truncate">{preview.name}</CardTitle>
+        <CardDescription>{formatSize(preview.blob.size)}</CardDescription>
+      </CardHeader>
+      <CardContent className="p-4 pt-0">
+        {shown ? (
+          <PreviewBody
+            kind={shown.kind}
+            url={shown.dataUrl ?? typedUrl}
+            text={shown.text}
+            name={preview.name}
+          />
+        ) : null}
+      </CardContent>
+      <CardFooter className="gap-2 p-4 pt-0">
         {downloadUrl ? (
           <a
-            className={buttonVariants({ variant: "outline", size: "xs" })}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
             href={downloadUrl}
             download={preview.name}
           >
@@ -284,21 +301,13 @@ export function FilePreview({ mirror, surfaceId }: { mirror: SurfaceMirror; surf
         ) : null}
         <Button
           type="button"
-          size="xs"
+          size="sm"
           variant="ghost"
           onClick={() => mirror.closePreview(surfaceId)}
         >
           Close
         </Button>
-      </header>
-      {shown ? (
-        <PreviewBody
-          kind={shown.kind}
-          url={shown.dataUrl ?? typedUrl}
-          text={shown.text}
-          name={preview.name}
-        />
-      ) : null}
-    </div>
+      </CardFooter>
+    </Card>
   );
 }

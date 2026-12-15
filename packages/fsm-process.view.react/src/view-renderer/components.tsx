@@ -1,7 +1,7 @@
 // The basic components: Card, Column, Row, Text (Markdown-lite, a notice tone), TextField,
 // ChoicePicker, CheckBox and Button, rendered from A2UI 1.0's basic catalog with shadcn/ui on
-// Tailwind v4 (the kit, @statewalker/ui.view.shadcn, and this package's copies in src/ui), as
-// the platform's renderer draws them.
+// Tailwind v4 (the kit, @statewalker/ui.view.shadcn, and the components src/ui adds with the
+// shadcn CLI), as the platform's renderer draws them. Forms compose Field and FieldSet.
 
 import { ResolvedBinding } from "@a2ui/web_core";
 import {
@@ -13,14 +13,17 @@ import {
   CardContent,
   cn,
   Input,
-  Label,
   Textarea,
   Button as UiButton,
   Card as UiCard,
 } from "@statewalker/ui.view.shadcn";
+import { CircleAlertIcon } from "lucide-react";
 import { createElement, Fragment, type ReactNode, useContext, useId } from "react";
+import { Alert, AlertDescription } from "../ui/alert.tsx";
 import { Checkbox } from "../ui/checkbox.tsx";
-import { Radio } from "../ui/radio.tsx";
+import { Field, FieldError, FieldLabel, FieldLegend, FieldSet } from "../ui/field.tsx";
+import { RadioGroup, RadioGroupItem } from "../ui/radio-group.tsx";
+import { Spinner } from "../ui/spinner.tsx";
 import { A2uiNode, childNodes, SurfaceCtx, useClientChanges, useOutcomes } from "./node.tsx";
 import { type ComponentMap, type ComponentProps, ComponentRegistry } from "./registry.ts";
 
@@ -33,11 +36,7 @@ function markdown(text: string): ReactNode {
     const h = /^(#{1,6})\s+(.*)$/.exec(line);
     const parts = (h ? (h[2] ?? "") : line).split(/\*\*(.*?)\*\*/g);
     const inline = parts.map((p, j) => (j % 2 ? createElement("b", null, p) : p));
-    return createElement(
-      h ? "h3" : "div",
-      h ? { className: "text-base font-semibold tracking-tight" } : null,
-      ...inline,
-    );
+    return createElement(h ? "h3" : "div", h ? { className: "font-semibold" } : null, ...inline);
   });
   return createElement(Fragment, null, ...lines);
 }
@@ -45,17 +44,20 @@ function markdown(text: string): ReactNode {
 function Text({ props, hints }: ComponentProps) {
   const t = str(props.text);
   if (!t) return null;
-  const error = hints.tone === "error";
+  // An error notice is a callout: an Alert (its role is alert).
+  if (hints.tone === "error") {
+    return (
+      <Alert variant="destructive">
+        <CircleAlertIcon />
+        <AlertDescription className="whitespace-pre-wrap">{markdown(t)}</AlertDescription>
+      </Alert>
+    );
+  }
   const caption = props.variant === "caption";
   return (
     <div
-      className={cn(
-        "whitespace-pre-wrap",
-        caption ? "text-xs text-muted-foreground" : "text-sm",
-        error && "text-destructive",
-      )}
+      className={cn("whitespace-pre-wrap", caption && "text-xs text-muted-foreground")}
       data-variant={str(props.variant) || undefined}
-      role={error ? "alert" : undefined}
     >
       {markdown(t)}
     </div>
@@ -88,32 +90,27 @@ function TextField({ props, write, pathOf, client, surfaceId, readOnly }: Compon
     placeholder: str(props.placeholder) || undefined,
   };
   return (
-    <div className="flex min-w-[min(12rem,100%)] flex-1 flex-col gap-1.5">
-      <Label htmlFor={id} className="text-xs text-muted-foreground">
+    <Field
+      data-invalid={invalid || undefined}
+      data-disabled={common.disabled || undefined}
+      className="min-w-[min(12rem,100%)] flex-1"
+    >
+      <FieldLabel htmlFor={id}>
         {str(props.label)}
-        {required ? (
-          <span aria-hidden="true" className="text-destructive">
-            *
-          </span>
-        ) : null}
-      </Label>
+        {required ? "*" : ""}
+      </FieldLabel>
       {variant === "longText" ? (
-        <Textarea
-          {...common}
-          className="min-h-24 aria-invalid:border-destructive"
-          onChange={(e) => onText(e.target.value)}
-        />
+        <Textarea {...common} onChange={(e) => onText(e.target.value)} />
       ) : (
         <Input
           {...common}
-          className="aria-invalid:border-destructive"
           type={variant === "obscured" ? "password" : "text"}
           inputMode={variant === "number" ? "decimal" : undefined}
           onChange={(e) => onText(e.target.value)}
         />
       )}
-      {invalid ? <span className="text-xs text-destructive">{errors[0]}</span> : null}
-    </div>
+      {invalid ? <FieldError role="status">{errors[0]}</FieldError> : null}
+    </Field>
   );
 }
 
@@ -160,17 +157,17 @@ function Button({ props, node, client, surfaceId }: ComponentProps) {
         type="button"
         size="sm"
         variant={variant}
-        className={cn(variant === "ghost" && "h-7 justify-start px-2 font-normal")}
         disabled={busy}
         aria-busy={busy || undefined}
         onClick={() => void (typeof props.action === "function" ? props.action() : undefined)}
       >
+        {busy ? <Spinner data-icon="inline-start" role="presentation" aria-hidden /> : null}
         <A2uiNode node={props.child} />
       </UiButton>
       {problem ? (
-        <span className="max-w-64 text-xs text-destructive" role="status">
+        <FieldError role="status" className="max-w-64">
           {problem}
-        </span>
+        </FieldError>
       ) : null}
     </span>
   );
@@ -196,58 +193,77 @@ function ChoicePicker({ props, write, pathOf, client, surfaceId, readOnly }: Com
     void write("value", !multiple ? [value] : on ? [...rest, value] : rest);
   };
   return (
-    <fieldset
-      className="flex min-w-0 flex-col gap-2"
-      role={multiple ? "group" : "radiogroup"}
-      aria-label={str(props.label) || undefined}
+    <FieldSet
+      className="min-w-0 gap-3"
+      aria-label={multiple ? str(props.label) || undefined : undefined}
       data-pending={(path && client.hasPending(surfaceId, path)) || undefined}
+      data-disabled={disabled || undefined}
     >
-      {props.label ? (
-        <legend className="mb-1.5 text-xs font-medium text-muted-foreground">
-          {str(props.label)}
-        </legend>
-      ) : null}
-      {options.map((o) => {
-        const Input = multiple ? Checkbox : Radio;
-        return (
-          <label
-            key={o.value}
-            className="flex w-fit cursor-pointer items-center gap-2 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-70"
-          >
-            <Input
-              name={name}
-              value={o.value}
-              checked={selected.includes(o.value)}
-              disabled={disabled}
-              onChange={(e) => pick(o.value, e.target.checked)}
-            />
-            {str(o.label instanceof ResolvedBinding ? o.label.value : (o.label ?? o.value))}
-          </label>
-        );
-      })}
-      {selected.length && errors.length ? (
-        <span className="text-xs text-destructive">{errors[0]}</span>
-      ) : null}
-    </fieldset>
+      {props.label ? <FieldLegend variant="label">{str(props.label)}</FieldLegend> : null}
+      {multiple ? (
+        <div data-slot="checkbox-group" className="flex flex-col gap-3">
+          {options.map((o) => (
+            <Field key={o.value} orientation="horizontal" data-disabled={disabled || undefined}>
+              <Checkbox
+                id={`${name}-${o.value}`}
+                value={o.value}
+                checked={selected.includes(o.value)}
+                disabled={disabled}
+                onCheckedChange={(on) => pick(o.value, on === true)}
+              />
+              <FieldLabel htmlFor={`${name}-${o.value}`} className="font-normal">
+                {optionLabel(o)}
+              </FieldLabel>
+            </Field>
+          ))}
+        </div>
+      ) : (
+        <RadioGroup
+          aria-label={str(props.label) || undefined}
+          value={selected[0] ?? ""}
+          disabled={disabled}
+          onValueChange={(value) => pick(value, true)}
+        >
+          {options.map((o) => (
+            <Field key={o.value} orientation="horizontal" data-disabled={disabled || undefined}>
+              <RadioGroupItem id={`${name}-${o.value}`} value={o.value} />
+              <FieldLabel htmlFor={`${name}-${o.value}`} className="font-normal">
+                {optionLabel(o)}
+              </FieldLabel>
+            </Field>
+          ))}
+        </RadioGroup>
+      )}
+      {selected.length && errors.length ? <FieldError role="status">{errors[0]}</FieldError> : null}
+    </FieldSet>
   );
 }
+
+const optionLabel = (o: { label?: unknown; value: string }) =>
+  str(o.label instanceof ResolvedBinding ? o.label.value : (o.label ?? o.value));
 
 /** A CheckBox: its value is a boolean. */
 function CheckBox({ props, write, pathOf, client, surfaceId, readOnly }: ComponentProps) {
   useClientChanges(client, surfaceId);
+  const id = useId();
   const path = pathOf("value");
+  const disabled = readOnly || !path;
   return (
-    <label
-      className="flex w-fit cursor-pointer items-center gap-2 text-sm has-disabled:cursor-not-allowed has-disabled:opacity-70"
+    <Field
+      orientation="horizontal"
       data-pending={(path && client.hasPending(surfaceId, path)) || undefined}
+      data-disabled={disabled || undefined}
     >
       <Checkbox
+        id={id}
         checked={props.value === true}
-        disabled={readOnly || !path}
-        onChange={(e) => void write("value", e.target.checked)}
+        disabled={disabled}
+        onCheckedChange={(on) => void write("value", on === true)}
       />
-      {str(props.label)}
-    </label>
+      <FieldLabel htmlFor={id} className="font-normal">
+        {str(props.label)}
+      </FieldLabel>
+    </Field>
   );
 }
 
@@ -274,7 +290,7 @@ export const basicComponents: ComponentMap = {
   ChoicePicker,
   CheckBox,
   Card: ({ props }) => (
-    <UiCard className="gap-0 py-0 shadow-xs">
+    <UiCard>
       <CardContent className="p-4">
         <A2uiNode node={props.child} />
       </CardContent>

@@ -1,35 +1,29 @@
-// shadcn/ui's Checkbox (new-york, Tailwind v4), copied over a native <input type="checkbox">: the
-// kit (@statewalker/ui.view.shadcn) has none, and a native input keeps form data and the role.
+// shadcn/ui's checkbox (new-york, Radix), added with `shadcn add checkbox`: the kit
+// (@statewalker/ui.view.shadcn) has none. Imports point at the kit (cn, Label, Separator).
+
 import { cn } from "@statewalker/ui.view.shadcn";
+import { CheckIcon } from "lucide-react";
+import { Checkbox as CheckboxPrimitive } from "radix-ui";
 import type * as React from "react";
 
-export function Checkbox({ className, ...props }: Omit<React.ComponentProps<"input">, "type">) {
+function Checkbox({ className, ...props }: React.ComponentProps<typeof CheckboxPrimitive.Root>) {
   return (
-    <span data-slot="checkbox" className="relative inline-flex size-4 shrink-0">
-      <input
-        type="checkbox"
-        className={cn(
-          "peer size-4 shrink-0 cursor-pointer appearance-none rounded-[4px] border border-input bg-transparent shadow-xs transition-shadow outline-none dark:bg-input/30",
-          "checked:border-primary checked:bg-primary dark:checked:bg-primary",
-          "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
-          "disabled:cursor-not-allowed disabled:opacity-50",
-          "aria-invalid:border-destructive aria-invalid:ring-destructive/20",
-          className,
-        )}
-        {...props}
-      />
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="pointer-events-none absolute inset-0 m-auto hidden size-3.5 text-primary-foreground peer-checked:block"
+    <CheckboxPrimitive.Root
+      data-slot="checkbox"
+      className={cn(
+        "peer size-4 shrink-0 rounded-[4px] border border-input shadow-xs transition-shadow outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground dark:bg-input/30 dark:aria-invalid:ring-destructive/40 dark:data-[state=checked]:bg-primary",
+        className,
+      )}
+      {...props}
+    >
+      <CheckboxPrimitive.Indicator
+        data-slot="checkbox-indicator"
+        className="grid place-content-center text-current transition-none"
       >
-        <path d="M20 6 9 17l-5-5" />
-      </svg>
-    </span>
+        <CheckIcon className="size-3.5" />
+      </CheckboxPrimitive.Indicator>
+    </CheckboxPrimitive.Root>
   );
 }
+
+export { Checkbox };

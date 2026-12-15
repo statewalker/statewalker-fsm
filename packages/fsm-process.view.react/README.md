@@ -56,11 +56,14 @@ const host: ExplorerHost = {
 
 ## Styles: Tailwind v4 and shadcn/ui
 
-The components draw with [shadcn/ui](https://ui.shadcn.com/) (new-york) on Tailwind CSS v4, as
-the platform's renderer does: the primitives of the shared kit, `@statewalker/ui.view.shadcn`,
-and, where the kit has none, shadcn copies in `src/ui/` (Checkbox and Radio over native inputs,
-NativeSelect, Table, Badge). No component ships CSS of its own: the host compiles Tailwind over
-this package's sources and brings the theme tokens.
+The components draw with [shadcn/ui](https://ui.shadcn.com/) (new-york, Radix) on Tailwind CSS v4,
+as the platform's renderer does, following shadcn's rules (forms compose `Field` and `FieldSet`,
+callouts are `Alert`s, empty states `Empty`, statuses `Badge`s, semantic tokens only): the
+primitives of the shared kit, `@statewalker/ui.view.shadcn`, and, where the kit has none, the
+components in `src/ui/`, added with `shadcn add` and their imports pointed at the kit (Alert,
+Badge, Checkbox, Empty, Field, NativeSelect, RadioGroup, Spinner, Table, Toggle, ToggleGroup;
+the gaps are filed as statewalker/statewalker-platform#203–#207). No component ships CSS of its
+own: the host compiles Tailwind over this package's sources and brings the theme tokens.
 
 ```css
 @import "tailwindcss";

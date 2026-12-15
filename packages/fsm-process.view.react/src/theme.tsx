@@ -2,7 +2,7 @@
 // convention), following the system's colour scheme unless the person picked one. The pick is
 // remembered in this browser only.
 import { useEffect, useState } from "react";
-import { NativeSelect } from "./ui/native-select.tsx";
+import { NativeSelect, NativeSelectOption } from "./ui/native-select.tsx";
 
 export type ThemeChoice = "system" | "light" | "dark";
 
@@ -55,9 +55,9 @@ export function ThemeSelect() {
       value={choice}
       onChange={(e) => setChoice(e.target.value as ThemeChoice)}
     >
-      <option value="system">System theme</option>
-      <option value="light">Light</option>
-      <option value="dark">Dark</option>
+      <NativeSelectOption value="system">System theme</NativeSelectOption>
+      <NativeSelectOption value="light">Light</NativeSelectOption>
+      <NativeSelectOption value="dark">Dark</NativeSelectOption>
     </NativeSelect>
   );
 }

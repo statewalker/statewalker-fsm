@@ -22,6 +22,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { Alert, AlertDescription } from "../ui/alert.tsx";
 import type { SurfaceMirror } from "./mirror.ts";
 import type { ComponentRegistry } from "./registry.ts";
 
@@ -103,13 +104,9 @@ export const childNodes = (children: unknown): ReactNode =>
 /** What renders a type nobody registered: visible, never a crash. */
 export function Fallback({ node }: { node: ComponentNode }) {
   return (
-    <div
-      className="rounded-md border border-dashed p-2 text-xs text-muted-foreground"
-      role="note"
-      data-component={node.componentId}
-    >
-      Unsupported component: {node.type}
-    </div>
+    <Alert role="note" data-component={node.componentId}>
+      <AlertDescription>Unsupported component: {node.type}</AlertDescription>
+    </Alert>
   );
 }
 
