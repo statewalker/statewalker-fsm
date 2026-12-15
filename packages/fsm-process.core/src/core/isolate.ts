@@ -43,6 +43,7 @@ import type {
 } from "./context.ts";
 import { CONTEXT_DATA, type ContextData, contextRuntimeSource } from "./context-runtime.ts";
 import type { ProcessModule, RunFiles } from "./ports.ts";
+import { guardInputsSource } from "./stand-in-inputs.ts";
 import { invalidTrigger, type LoadedTrigger } from "./triggers.ts";
 
 /** A trigger export as the shim describes it: its watches and kind, or nothing (not a trigger). */
@@ -113,9 +114,11 @@ type StandInCall = {
 };
 
 /** A stand-in's call as it crosses to the worker: its tools by name and schema, no files. */
-function standInData({ tools, files: _files, ...rest }: StandInCall) {
+function standInData({ tools, files: _files, inputs, ...rest }: StandInCall) {
   return {
     ...rest,
+    // A plain copy: the worker guards the inputs itself (stand-in-inputs.ts).
+    inputs: { ...(inputs as Record<string, unknown> | undefined) },
     tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
   };
 }
@@ -389,6 +392,8 @@ const functionsOf = (o) => Object.keys(o).filter((k) => typeof o[k] === "functio
 ${triggerRuntimeSource()}
 // The engine's answers of form, action, job and spawn, generated from its own source.
 ${contextRuntimeSource()}
+// A stand-in's guarded inputs (#312), generated from the engine's own source.
+${guardInputsSource()}
 // What changed in the variables since the last call: top-level keys set or deleted.
 function differ(vars) {
   const base = {};
@@ -451,8 +456,14 @@ export default class extends WorkerEntrypoint {
         const { name: errorName, message, ...props } = r.error;
         throw Object.assign(new Error(message), { name: errorName }, props);
       });
+    const guard = guardInputs(d.inputs ?? {}, state);
+    const emit = async (event) => {
+      for (const text of guard.takeWarnings()) await call("event", { type: "text", text });
+      await call("event", event);
+    };
     const given = {
       ...d,
+      inputs: guard.inputs,
       tools: d.tools.map((t) => ({ ...t, run: (input) => call("tool", t.name, input) })),
       files: {
         read: (p, o) => (async function* () { yield await call("files.read", p, o); })(),
@@ -466,13 +477,21 @@ export default class extends WorkerEntrypoint {
         remove: (p) => call("files.remove", p),
       },
     };
-    const out = fn(given, { signal: aborting.signal });
-    const iterable =
-      out && (typeof out[Symbol.asyncIterator] === "function" || typeof out[Symbol.iterator] === "function");
-    if (iterable) {
-      for await (const event of out) await call("event", event);
-    } else {
-      await call("event", { type: "result", ...(await out) });
+    try {
+      const out = fn(given, { signal: aborting.signal });
+      const iterable =
+        out && (typeof out[Symbol.asyncIterator] === "function" || typeof out[Symbol.iterator] === "function");
+      if (iterable) {
+        for await (const event of out) await emit(event);
+      } else {
+        await emit({ type: "result", ...(await out) });
+      }
+    } catch (error) {
+      // A stand-in that fails on the undefined it read still says which name it was.
+      for (const text of guard.takeWarnings()) {
+        await call("event", { type: "text", text }).catch(() => {});
+      }
+      throw error;
     }
   }
 

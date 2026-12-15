@@ -1195,7 +1195,10 @@ lines, tool calls and running usage.
 
 **Scripted stand-ins.** `scriptedAdapter({ standIns, loader })` plays calls with functions keyed by
 `<Process>/<State>` or `<State>`. With a `loader`, it also uses the bundle's `scripted/` exports. A
-stand-in returns a result, or yields events, and may use `call.files` and `call.tools`. Through an
+stand-in returns a result, or yields events, and may use `call.files` and `call.tools`. It reads
+the state's declared input variables from `call.inputs` (every call carries them); reading a name
+the state does not declare gives `undefined` and a warning in the call's events, and the build
+warns about it too (P9). Through an
 isolating loader (the Worker Loader, worker threads, Web Workers) the stand-in runs in the loaded
 worker: its call's tools and files are reached back in the engine, and its events come back when it
 ends. The scripted

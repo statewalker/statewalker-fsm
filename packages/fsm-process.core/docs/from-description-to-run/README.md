@@ -55,7 +55,7 @@ The full layout of a process folder (owned by `src/definitions/source-layout.ts`
 | `handlers/main/*.ts` | handlers, exported under the state's name |
 | `exits/*.ts`, `cleanups/*.ts` | exit handlers and cleanup kinds |
 | `prompts/<State>.md`, `prompts/_system.md` | prompts of agent states |
-| `scripted/*.ts` | scripted stand-ins for agent states (tests) |
+| `scripted/*.ts` | scripted stand-ins for agent states (tests); a stand-in reads its state's declared inputs from `call.inputs` |
 | `surfaces/<State>.json` | a hand-written A2UI form for a state |
 | `lib/` | the process's own code |
 | `migrations/<from>-<to>.json` | steps to move runs to a new version |
@@ -120,6 +120,7 @@ From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler(
 | P6 | no engine imports except the trigger helpers and `import type` |
 | P7 | no `node:` imports |
 | P8 | triggers are declarations, not functions |
+| P9 | a scripted stand-in reads only its state's declared inputs (`call.inputs.<name>`); a warning |
 | A1 | an agent state with file outputs lists a tool that writes files (`Write`); a warning |
 | H1 | asks are well formed (kind, message, answer schema, default, addressee) |
 | H2 | `surfaces/<State>.json` is valid |
