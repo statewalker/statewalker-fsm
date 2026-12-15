@@ -12,6 +12,7 @@ import {
   type AgentVisit,
   agentBlockOf,
   asksIn,
+  type DataSpecs,
   isAgentState,
   type PendingAsk,
   type ProcessState,
@@ -433,10 +434,12 @@ export function createAgents(options: AgentsOptions): AgentStates {
       // Files the call changed: declared outputs are recorded, every other change is undone.
       tracked.close();
       const outputPaths = (state.outputs?.files ?? []).map((f) => f.path);
+      let wroteOutput = false;
       for (const [path, was] of tracked.touched) {
         const now = await textOf(store, path);
         if (was === now) continue;
         if (declaredPath(outputPaths, path)) {
+          wroteOutput = true;
           await visit.wrote(path, now ?? null);
         } else {
           await restoreFile(store, path, was);
@@ -462,7 +465,14 @@ export function createAgents(options: AgentsOptions): AgentStates {
           }
         }
         if (missing.length) error = `the agent left outputs missing: ${missing.join(", ")}`;
-        else Object.assign(ctx.variables, structuredClone(kept));
+        else if (allOptional(state.outputs) && !wroteOutput && !Object.keys(kept).length) {
+          // Nothing would change for the state's trigger to see: the call failed (#317).
+          const names = [
+            ...declared.map((v) => v.name),
+            ...(state.outputs?.files ?? []).map((f) => f.path),
+          ];
+          error = `the agent produced none of its declared outputs (all optional): ${names.join(", ")}`;
+        } else Object.assign(ctx.variables, structuredClone(kept));
       }
 
       // The usage of every turn: a result's `usage` is its own turn's (it replaces that turn's sum).
@@ -489,6 +499,12 @@ export function createAgents(options: AgentsOptions): AgentStates {
       return error ? { failure: error } : undefined;
     },
   };
+}
+
+/** Whether a state declares outputs and every one of them is optional. */
+function allOptional(outputs: DataSpecs | undefined): boolean {
+  const all = [...(outputs?.files ?? []), ...(outputs?.variables ?? [])];
+  return all.length > 0 && all.every((o) => o.required === false);
 }
 
 /**
