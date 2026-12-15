@@ -200,4 +200,12 @@ describe("the limits found per runtime (statewalker-root#773)", () => {
       expect(workerd.EngineObject?.limits[dimension], dimension).toBeDefined();
     }
   });
+
+  it("meet every target on workerd, measured per event (statewalker-fsm#295)", () => {
+    for (const [host, found] of Object.entries(SCALE_LIMITS.workerd ?? {})) {
+      for (const [dimension, limit] of Object.entries(found.limits)) {
+        expect(limit.gap, `${host} ${dimension}`).toBeUndefined();
+      }
+    }
+  });
 });
