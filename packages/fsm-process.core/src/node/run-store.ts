@@ -9,13 +9,12 @@ import {
   openSync,
   readdirSync,
   readSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
   writeSync,
 } from "node:fs";
-import { mkdir, open, rename, rm } from "node:fs/promises";
+import { mkdir, open, rm } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import {
   type FileInfo,
@@ -27,6 +26,7 @@ import {
 } from "@statewalker/webrun-files";
 import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import type { RunStore } from "../core/index.ts";
+import { fileExists, openFile, parkedFileOf, replaceFile, settle, statFile } from "./replace.ts";
 
 /**
  * The run store of a Node host: run repositories in the folder `rootDir`, through the Node
@@ -90,7 +90,8 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
 
   /**
    * An atomic write in fewer calls than the FilesApi's: a temporary file beside the target, then
-   * a rename over the target; the folder is made only when missing. Run store files are plain
+   * a replace of the target that parks it instead of renaming over it (replace.ts,
+   * statewalker-fsm#206); the folder is made only when missing. Run store files are plain
    * files: no symbolic links or modes to keep. A small file given whole (a record, a snapshot, a
    * data file) is written with synchronous calls: microseconds each, against a thread-pool round
    * trip per call for the asynchronous ones. Anything larger, or streamed, stays asynchronous.
@@ -105,7 +106,7 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
     if (whole && whole.reduce((n, c) => n + c.length, 0) <= SMALL) {
       const tmp = createSmall(full, joined(whole));
       try {
-        renameSync(tmp, full);
+        replaceFile(full, tmp);
       } catch (error) {
         rmSync(tmp, { force: true });
         throw error;
@@ -119,7 +120,7 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
       } finally {
         await handle.close();
       }
-      await rename(tmp, full);
+      replaceFile(full, tmp);
     } catch (error) {
       await rm(tmp, { force: true }).catch(() => {});
       throw error;
@@ -179,7 +180,7 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
   const lazyFile = (name: string, path: string): FileInfo => {
     let stat: ReturnType<typeof statSync> | null | undefined = null;
     const stated = () => {
-      if (stat === null) stat = statSync(onDisk(path), { throwIfNoEntry: false });
+      if (stat === null) stat = statFile(onDisk(path));
       return stat;
     };
     const info = { name, path, kind: "file" } as FileInfo;
@@ -197,6 +198,8 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
       return [];
     }
     const infos: FileInfo[] = [];
+    // A parked file stands for its file only while the file is missing (replace.ts).
+    let named: Set<string> | undefined;
     for (let i = 0; i < entries.length; i++) {
       if (i && i % STAT_BATCH === 0) await new Promise((r) => setImmediate(r));
       const entry = entries[i];
@@ -205,6 +208,12 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
         infos.push({ name: entry.name, path, kind: "directory" });
       } else if (entry.isFile()) {
         if (TMP_NAME.test(entry.name)) continue;
+        const file = parkedFileOf(entry.name);
+        if (file !== undefined) {
+          named ??= new Set(entries.map((e) => e.name));
+          if (!named.has(file)) infos.push(lazyFile(file, joinPath(dir, file)));
+          continue;
+        }
         infos.push(lazyFile(entry.name, path));
       } else {
         // A link (or anything else): followed now, as NodeFilesApi does.
@@ -229,17 +238,20 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
   async function* read(path: string, options?: ReadOptions): AsyncGenerator<Uint8Array> {
     // A path outside the store throws, as NodeFilesApi's does; a missing file reads nothing.
     const full = onDisk(normalizePath(path));
-    let fd: number;
+    let opened: ReturnType<typeof openFile>;
     try {
-      fd = openSync(full, "r");
+      opened = openFile(full);
     } catch {
       return;
     }
+    if (!opened) return;
+    const { fd, parked } = opened;
     let bytes: Uint8Array | undefined;
     try {
       const stat = fstatSync(fd);
       if (!stat.isFile()) return;
-      if (stat.size <= SMALL) {
+      // A parked file is read here whole, whatever its size: the FilesApi reads only the file.
+      if (stat.size <= SMALL || parked) {
         const start = options?.start ?? 0;
         const end = Math.min(
           options?.length !== undefined ? start + options.length : stat.size,
@@ -270,11 +282,18 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
       accessSync(full);
       return true;
     } catch {
-      return false;
+      return fileExists(full);
     }
   };
+  const stats = async (path: string) => {
+    const stat = statFile(onDisk(normalizePath(path)));
+    if (!stat) return undefined;
+    return stat.isDirectory()
+      ? ({ kind: "directory" } as const)
+      : ({ kind: "file", size: stat.size, lastModified: stat.mtimeMs } as const);
+  };
   // The Node FilesApi with that write; what changes a path closes its appending handles first.
-  const touching = new Set(["remove", "move", "copy"]);
+  const touching = new Set(["remove", "move", "copy", "createExclusive"]);
   const files = new Proxy(base, {
     get(target, property) {
       if (property === "write") {
@@ -290,11 +309,17 @@ export function nodeRunStore(rootDir: string): RunStore & { readonly rootDir: st
       if (property === "list") return list;
       if (property === "read") return read;
       if (property === "exists") return exists;
+      if (property === "stats") return stats;
       const value = Reflect.get(target, property, target);
       if (typeof value !== "function") return value;
       if (!touching.has(property as string)) return value.bind(target);
       return async (...args: string[]) => {
-        for (const path of args.slice(0, 2)) if (typeof path === "string") await closeBelow(path);
+        for (const path of args.slice(0, 2)) {
+          if (typeof path !== "string") continue;
+          await closeBelow(path);
+          // A parked file becomes its file again, or goes, before the path changes (replace.ts).
+          settle(onDisk(normalizePath(path)));
+        }
         return value.apply(target, args);
       };
     },
