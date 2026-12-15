@@ -15,12 +15,12 @@ import {
   type TimelineVisit,
 } from "@statewalker/fsm.process";
 import { Button, cn } from "@statewalker/ui.view.shadcn";
+import type { ComponentProps } from "@statewalker/webrun-views-react";
 import { RotateCcwIcon, ZoomInIcon, ZoomOutIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ChartFrame } from "../ui/chart-frame.tsx";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group.tsx";
 import { Toolbar } from "../ui/toolbar.tsx";
-import type { ComponentProps } from "../view-renderer/index.ts";
 import { act, PanelEmpty, PanelShell, usePanelModel } from "./common.tsx";
 
 const A = DEBUGGER_ACTIONS.timeline;

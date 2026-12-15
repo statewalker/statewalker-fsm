@@ -3,8 +3,8 @@
 
 import { type EngineConnection, fileTransfersClient } from "@statewalker/fsm.process";
 import type { Port } from "@statewalker/webrun-views";
+import type { FileFunctions } from "@statewalker/webrun-views-react";
 import { createContext } from "react";
-import type { FileFunctions } from "./view-renderer/index.ts";
 
 /** A connection to one run's state views. */
 export type RunConnection = {

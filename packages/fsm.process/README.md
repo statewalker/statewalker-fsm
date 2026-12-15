@@ -1601,7 +1601,7 @@ are `@statewalker/webrun-views` (statewalker/statewalker-root#800), which replac
 of statewalker-shared's `shared-views` that `src/view-objects` held (statewalker/statewalker-fsm#200).
 The engine's modules import it by that name, and the main entry does not re-export it: an app
 imports the view objects from `@statewalker/webrun-views` and their React renderer from
-`@statewalker/webrun-views-react` (or, in the shadcn look, `@statewalker/fsm.process.view-shadcn/views`).
+`@statewalker/webrun-views-react`, which draws them with shadcn/ui.
 Changes to the view layer are made in statewalker/webrun-views.
 
 ## Sources in tests

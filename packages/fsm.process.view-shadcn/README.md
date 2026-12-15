@@ -1,7 +1,7 @@
 # @statewalker/fsm.process.view-shadcn
 
 React views of the FSM process engine (`@statewalker/fsm.process`): the explorer's panels,
-registered with its React renderer of view-object surfaces (`view-renderer`). Specified in
+registered with the React renderer of view-object surfaces (`@statewalker/webrun-views-react`). Specified in
 [statewalker-root#650](https://github.com/statewalker/statewalker-root/issues/650) and built in
 [#667](https://github.com/statewalker/statewalker-root/issues/667).
 
@@ -82,21 +82,15 @@ theme. The apps (`apps/fsm-process-explorer`, `apps/fsm-process-debugger`) build
 `pnpm test` (Vitest, happy-dom) drives the explorer against an engine in process: a Start form,
 an approval, an upload, a file preview, an action, and the graph view.
 
-## The renderer (`./views`)
+## The renderer
 
-The renderer is `@statewalker/webrun-views-react` (statewalker/statewalker-root#800), which renders
-the view objects of `@statewalker/webrun-views` on `@a2ui/web_core`. This package draws it in the
-shadcn look and registers that look through the renderer's registry: the basic components
-(`basicComponents`: Card, Column, Row, Text, TextField, ChoicePicker, CheckBox, Button) and the
-chrome, the renderer's own parts (`shadcnChrome`: the empty state, a surface's frame, a refused
-write, an unsupported component, transfers and an opened file's preview). `createRegistry(extra)`
-gives a registry with both; `CardChrome` / `PanelSurfaces` draw a surface's outer Card flat where
-the surface is already a panel.
-
-The `./views` entry (`src/view-renderer`, `@statewalker/fsm.process.view-shadcn/views`) re-exports
-webrun-views-react with these, and its `ViewsSurfaces` and `useSurfaceMirror` draw in the shadcn
-look when given no registry. The main entry does not re-export it. Changes to the renderer itself
-are made in statewalker/webrun-views.
+The surfaces are drawn by `@statewalker/webrun-views-react` (statewalker/statewalker-root#800),
+which renders the view objects of `@statewalker/webrun-views` on `@a2ui/web_core` with shadcn/ui,
+the same look as this package. The explorer's and the debugger's panels are components registered
+with its registry (`explorerRegistry()`, `debuggerRegistry()` over `createRegistry()`); `PanelSurfaces`
+draws a surface's outer Card flat where the surface is already a panel. This package has no
+renderer of its own: changes to it are made in statewalker/webrun-views. Its sources are among
+the Tailwind `@source`s of `styles.css`.
 
 `@statewalker/fsm.process` is read, like the other workspace packages, through the `source`
 export condition by the tests (`vitest.workspace-sources.ts` at the repository root) and the type

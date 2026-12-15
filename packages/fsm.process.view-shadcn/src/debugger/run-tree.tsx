@@ -4,10 +4,10 @@
 
 import { DEBUGGER_ACTIONS, type RunTreeGroup, type RunTreeNode } from "@statewalker/fsm.process";
 import { Button } from "@statewalker/ui.view.shadcn";
+import type { ComponentProps } from "@statewalker/webrun-views-react";
 import { ChevronDownIcon, ChevronRightIcon, ChevronsDownIcon } from "lucide-react";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { Tree, TreeGroup, TreeItem } from "../ui/tree.tsx";
-import type { ComponentProps } from "../view-renderer/index.ts";
 import { act, PanelEmpty, PanelShell, usePanelModel } from "./common.tsx";
 
 const A = DEBUGGER_ACTIONS.tree;

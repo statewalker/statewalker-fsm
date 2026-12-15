@@ -26,6 +26,7 @@ import {
   Separator,
 } from "@statewalker/ui.view.shadcn";
 import { ClientStub } from "@statewalker/webrun-views";
+import { bindable, type ComponentProps, ViewsSurfaces } from "@statewalker/webrun-views-react";
 import {
   ArrowRightIcon,
   BanIcon,
@@ -44,7 +45,6 @@ import { EmptyDescription, Empty as EmptyState } from "./ui/empty.tsx";
 import { StatusBadge } from "./ui/status-badge.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs.tsx";
-import { bindable, type ComponentProps, ViewsSurfaces } from "./view-renderer/index.ts";
 
 type Models = ExplorerModels;
 /** A projected surface's model as its component's props carry it (each field possibly absent). */

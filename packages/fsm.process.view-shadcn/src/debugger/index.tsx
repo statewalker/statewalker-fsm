@@ -10,7 +10,6 @@ import {
   type DebuggerPanel as Panel,
 } from "@statewalker/fsm.process";
 import type { ClientStub } from "@statewalker/webrun-views";
-import { useState } from "react";
 import {
   bindable,
   type ComponentRegistry,
@@ -20,7 +19,8 @@ import {
   type SurfaceMirror,
   useSurfaceMirror,
   ViewsSurface,
-} from "../view-renderer/index.ts";
+} from "@statewalker/webrun-views-react";
+import { useState } from "react";
 import { PANEL_TITLES } from "./common.tsx";
 import { FlameChart } from "./flame-chart.tsx";
 import { HistoryList } from "./history-list.tsx";
