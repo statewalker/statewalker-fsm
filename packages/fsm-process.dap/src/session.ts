@@ -576,7 +576,15 @@ export class DapSession {
     return [...this.functionBreakpoints, ...this.dataBreakpoints, ...this.checkBreakpoints];
   }
 
-  private newSlot(engine: Breakpoint, reason: string): BreakpointSlot {
+  /**
+   * The slot of a breakpoint: the one of `previous` that is the same breakpoint (taken from it), so
+   * it keeps its id and the engine keeps its hits (DAP resends the whole list on each edit), else
+   * a new one.
+   */
+  private newSlot(engine: Breakpoint, reason: string, previous: BreakpointSlot[]): BreakpointSlot {
+    const same = json(engine);
+    const at = previous.findIndex(({ engine: { id: _, ...rest } }) => json(rest) === same);
+    if (at >= 0) return previous.splice(at, 1)[0] as BreakpointSlot;
     const dap = this.nextBreakpoint++;
     return { dap, engine: { ...engine, id: `dap-${this.tag}-${dap}` }, reason };
   }
@@ -608,6 +616,7 @@ export class DapSession {
     const specs = (args.breakpoints as Array<Record<string, unknown>>) ?? [];
     const answers: Array<Record<string, unknown>> = [];
     const slots: BreakpointSlot[] = [];
+    const previous = [...this.functionBreakpoints];
     for (const spec of specs) {
       const parsed = parseFunctionBreakpoint(String(spec.name ?? ""));
       const { condition, hitCondition, problem } = this.readSpec(spec);
@@ -625,6 +634,7 @@ export class DapSession {
           ...(hitCondition ? { hitCondition } : {}),
         },
         parsed.kind === "check" ? "exception" : "function breakpoint",
+        previous,
       );
       slots.push(slot);
       answers.push({ id: slot.dap, verified: true });
@@ -643,6 +653,7 @@ export class DapSession {
     ].filter((o) => o.filterId === CHECK_FILTER);
     const answers: Array<Record<string, unknown>> = [];
     const slots: BreakpointSlot[] = [];
+    const previous = [...this.checkBreakpoints];
     for (const option of wanted) {
       const { condition, problem } = this.readSpec(option);
       if (problem) {
@@ -652,6 +663,7 @@ export class DapSession {
       const slot = this.newSlot(
         { kind: "check", ...(condition ? { condition } : {}) },
         "exception",
+        previous,
       );
       slots.push(slot);
       answers.push({ id: slot.dap, verified: true });
@@ -687,6 +699,7 @@ export class DapSession {
     const specs = (args.breakpoints as Array<Record<string, unknown>>) ?? [];
     const answers: Array<Record<string, unknown>> = [];
     const slots: BreakpointSlot[] = [];
+    const previous = [...this.dataBreakpoints];
     for (const spec of specs) {
       let id: { process?: string; key?: string } = {};
       try {
@@ -708,6 +721,7 @@ export class DapSession {
           ...(hitCondition ? { hitCondition } : {}),
         },
         "data breakpoint",
+        previous,
       );
       slots.push(slot);
       answers.push({ id: slot.dap, verified: true });

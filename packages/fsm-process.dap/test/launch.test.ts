@@ -122,6 +122,30 @@ describe("launching a run", { timeout: 20_000 }, () => {
     expect(breakpoints[3]?.message).toMatch(/kind/);
   });
 
+  it("keeps a breakpoint's id and hit count when the IDE sends the list again (#352)", async () => {
+    const client = await launched(countProcess(5), "Count", { breakpoints: ["state:Loop"] });
+    const entry = await client.event("stopped");
+    let from = client.events.length;
+    await client.request("continue", { threadId: entry.body?.threadId });
+    await nextStop(client, from);
+    type Control = { breakpoints: Array<{ id: string; hits: number }> };
+    const before = (await client.request<Control>("fsm/runControl")).breakpoints;
+    expect(before.map((b) => b.hits)).toEqual([1]);
+    // An edit in the IDE: the whole list again, with one more.
+    const { breakpoints } = await client.request<{ breakpoints: Array<{ id: number }> }>(
+      "setFunctionBreakpoints",
+      { breakpoints: [{ name: "state:Loop" }, { name: "event:done" }] },
+    );
+    const after = (await client.request<Control>("fsm/runControl")).breakpoints;
+    expect(after[0]).toMatchObject({ id: before[0]?.id, hits: 1 });
+    expect(after[1]?.hits).toBe(0);
+    from = client.events.length;
+    await client.request("continue", { threadId: entry.body?.threadId });
+    const stopped = await nextStop(client, from);
+    expect(stopped.body?.hitBreakpointIds).toEqual([breakpoints[0]?.id]);
+    expect((await client.request<Control>("fsm/runControl")).breakpoints[0]?.hits).toBe(2);
+  });
+
   it("shows the instance's variables, and stops when one changes (a data breakpoint)", async () => {
     const client = await launched(countProcess(4), "Count");
     const entry = await client.event("stopped");

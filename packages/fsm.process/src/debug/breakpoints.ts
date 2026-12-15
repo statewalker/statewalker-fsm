@@ -92,6 +92,24 @@ function hitTest(hitCondition: string | undefined): (hits: number) => boolean {
   }
 }
 
+/** The fields that decide what a breakpoint matches and when it stops: not `enabled`. */
+const IDENTITY = [
+  "kind",
+  "process",
+  "state",
+  "event",
+  "child",
+  "key",
+  "check",
+  "condition",
+  "hitCondition",
+] as const satisfies ReadonlyArray<keyof Breakpoint>;
+
+/** Whether a breakpoint given again is the one set before (its hits then carry over). */
+function sameBreakpoint(before: Breakpoint, given: Breakpoint): boolean {
+  return IDENTITY.every((field) => before[field] === given[field]);
+}
+
 type Armed = { state: BreakpointState; condition?: CelProgram; hitOk(hits: number): boolean };
 
 /** What a breakpoint is tested against. */
@@ -142,8 +160,15 @@ export class RunBreakpoints {
     return this.armed.map((a) => ({ ...a.state }));
   }
 
-  /** Replaces every breakpoint (as DAP's setBreakpoints does). Throws, setting nothing, on a bad one. */
+  /**
+   * Replaces every breakpoint (as DAP's setBreakpoints does). Throws, setting nothing, on a bad one.
+   * A breakpoint given again with its id, kind, scope, filter, condition and hit condition
+   * unchanged keeps its hits and its condition's last error (enabling or disabling it too): a
+   * debugger resending the whole list, or editing another debugger's breakpoints beside it, does
+   * not count their hits again (statewalker-fsm#352).
+   */
   set(breakpoints: Breakpoint[]): BreakpointState[] {
+    const before = new Map(this.armed.map((a) => [a.state.id, a.state]));
     const armed: Armed[] = breakpoints.map((given) => {
       if (!KINDS.includes(given?.kind)) {
         throw new BreakpointError(`kind ${JSON.stringify(given?.kind)}: use ${KINDS.join(", ")}`);
@@ -155,8 +180,15 @@ export class RunBreakpoints {
       const condition = given.condition !== undefined ? compileCel(given.condition) : undefined;
       const hitOk = hitTest(given.hitCondition);
       const id = given.id ?? `bp${++this.seq}`;
+      const kept = before.get(id);
+      const same = kept !== undefined && sameBreakpoint(kept, given);
       return {
-        state: { ...structuredClone(given), id, hits: 0 },
+        state: {
+          ...structuredClone(given),
+          id,
+          hits: same ? kept.hits : 0,
+          ...(same && kept.error !== undefined ? { error: kept.error } : {}),
+        },
         ...(condition ? { condition } : {}),
         hitOk,
       };
