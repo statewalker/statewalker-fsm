@@ -2,6 +2,8 @@
 // workerd, CellD or CellB adds to the portable engine. It imports nothing from Cloudflare: the
 // runtime's objects are passed in, typed by ./types.ts.
 
+/** Moved to core (statewalker/statewalker-root#770); kept here for the hosts that import it. */
+export { mountedRunStore } from "../core/index.ts";
 export { ATTACHMENT_VERSION, type ConnectionAttachment } from "./attachment.ts";
 export { type AlarmClock, alarmClock } from "./clock.ts";
 export {
@@ -24,7 +26,6 @@ export {
   taskId,
 } from "./job-runner.ts";
 export { durableObjectRunLock } from "./lock.ts";
-export { mountedRunStore } from "./mounted.ts";
 export { RunObject, type RunObjectOptions, type WebSocketPairLike } from "./run-object.ts";
 export { EVENT_SLICE, eventPacer } from "./slice.ts";
 export {
