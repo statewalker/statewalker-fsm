@@ -13,6 +13,7 @@ import {
   scenarios,
 } from "../../src/conformance/index.ts";
 import {
+  type AccessPolicy,
   CI_SCALE,
   dataFolder,
   type RunStore,
@@ -364,6 +365,17 @@ export class FsmDirectory {
   }
 }
 
+/**
+ * The run objects' policy: the one person may do anything; `starter` may start a process and read
+ * its run, but not control a run (a paused start needs `run.control` too).
+ */
+const runPolicy: AccessPolicy = {
+  can: (actor, act) =>
+    actor.id === me.id ||
+    (actor.id === "starter" && (act === "process.start" || act === "run.read")),
+  hasRole: (actor) => actor.id === me.id,
+};
+
 /** A run's object: the test host's class, forwarding to RunObject. */
 export class FsmRun {
   run!: RunObject;
@@ -393,7 +405,7 @@ export class FsmRun {
   private create(ctx: DurableObjectStateLike, env: Env) {
     return new RunObject(ctx, {
       ...(env.SLICE ? { slice: env.SLICE } : {}),
-      policy: singleUserPolicy(me),
+      policy: runPolicy,
       loader: env.LOADER,
       directory: env.DIRECTORY.get(env.DIRECTORY.idFromName("directory")),
       actorOf: (request) => {

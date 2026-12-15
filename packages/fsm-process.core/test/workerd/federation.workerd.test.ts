@@ -110,6 +110,43 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     await connection.close();
   });
 
+  it("starts a run paused in its object, through its path or the engine API", async () => {
+    const connection = await connect();
+    const api = connectEngineApi(await connection.open("api"));
+    const byPath = runId("p1");
+    await workerd.call(`/runs/${byPath}/start`, { process: "Nap", paused: true });
+    const byApi = runId("p2");
+    expect(await api.start({ process: "Nap", runId: byApi, paused: true })).toMatchObject({
+      run: byApi,
+      live: true,
+    });
+    for (const run of [byPath, byApi]) {
+      // Its first proposal waits for a debugger: past the Nap's timer, it still runs.
+      expect((await api.control(run)).status).toBe("paused");
+      await new Promise((r) => setTimeout(r, 400));
+      expect((await api.run(run)).status).toBe("running");
+      await api.continue(run);
+      expect(await until(async () => (await api.run(run)).status === "completed")).toBe(true);
+    }
+    await expect(
+      workerd.call(`/runs/${runId("p3")}/start`, { process: "Nap", paused: "yes" }),
+    ).rejects.toThrow(/400/);
+    // Paused needs run.control too: refused for an actor who may only start, and no run is left.
+    const startAs = (actor: string, run: string, body: unknown) =>
+      workerd.mf.dispatchFetch(`http://workerd/runs/${run}/start`, {
+        method: "POST",
+        headers: { "x-actor": actor, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const refused = await startAs("starter", runId("p4"), { process: "Nap", paused: true });
+    expect(refused.status).toBe(403);
+    await refused.text();
+    const allowed = await startAs("starter", runId("p4"), { process: "Nap" });
+    expect(allowed.status).toBe(200);
+    await allowed.text();
+    await connection.close();
+  });
+
   it("a run object's calls are about its own run only: no start or restart of another", async () => {
     const connection = await connect();
     const api = connectEngineApi(await connection.open("api"));
