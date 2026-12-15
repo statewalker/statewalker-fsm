@@ -33,7 +33,6 @@ import {
   type RunHandle,
   RunIdError,
   type RunLease,
-  runFolder,
   type Slice,
 } from "../core/index.ts";
 import { createEngineApi, type EngineApi, resumeWithRunControl } from "../debug/index.ts";
@@ -116,8 +115,9 @@ const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * The run object. Its `fetch` serves, for the run named by the path's segment before the last
  * (`…/<run>/<action>`):
  *
- * - `POST …/<run>/start` `{process, parameters?}`: starts a published process (by name or hash)
- *   as the run; 409 when the object already holds a run;
+ * - `POST …/<run>/start` `{process, parameters?, paused?}`: starts a published process (by name
+ *   or hash) as the run, paused when asked (`run.control` too); 409 when the object already holds
+ *   a run;
  * - `GET …/<run>/status`: the run's id, process and status at its last commit; 404 before start;
  * - `POST …/<run>/deliver` {@link JobDelivery}: a job's outcome from its runner (job-runner.ts);
  * - `GET …/<run>/connect` with `Upgrade: websocket`: a hibernating WebSocket carrying channels
@@ -403,43 +403,34 @@ export class RunObject {
     }
   }
 
+  /**
+   * `POST …/<run>/start` `{process, parameters?, paused?}`: starts the object's run through its
+   * engine API (`paused` needs `run.control` too: the run's proposals wait for a debugger).
+   */
   private async start(run: string, actor: Actor, request: Request): Promise<Response> {
-    // Claimed before the first await: a second start at the same time is refused, never lets go
-    // of the run this one starts.
-    if (this.runId || this.starting)
+    if (this.runId || this.starting) {
       return text(`run ${this.runId ?? run} is already started`, 409);
-    this.starting = true;
-    try {
-      return await this.startClaimed(run, actor, request);
-    } finally {
-      this.starting = false;
-    }
-  }
-
-  private async startClaimed(run: string, actor: Actor, request: Request): Promise<Response> {
-    if (await this.store.files.exists(runFolder(run))) {
-      return text(`run ${run} is already in this object`, 409);
     }
     const body = (await request.json().catch(() => undefined)) as
-      | { process?: unknown; parameters?: Record<string, unknown> }
+      | { process?: unknown; parameters?: Record<string, unknown>; paused?: unknown }
       | undefined;
     if (typeof body?.process !== "string") return text("start needs {process}", 400);
+    if (body.paused !== undefined && typeof body.paused !== "boolean") {
+      return text("paused is true or false", 400);
+    }
     const hash = await this.directory.resolve(body.process);
     if (!hash) return text(`no published process "${body.process}"`, 404);
-    this.runId = run;
     try {
-      await this.advance(() =>
-        this.engine.start({
-          process: hash,
-          actor,
-          runId: run,
-          ...(body.parameters ? { parameters: body.parameters } : {}),
-        }),
-      );
+      await this.api.start(actor, {
+        process: hash,
+        runId: run,
+        ...(body.parameters ? { parameters: body.parameters } : {}),
+        ...(body.paused ? { paused: true } : {}),
+      });
     } catch (error) {
-      this.runId = undefined;
       const message = (error as Error)?.message ?? String(error);
-      const status = (error as Error)?.name === "AccessDeniedError" ? 403 : 400;
+      const name = (error as Error)?.name;
+      const status = name === "AccessDeniedError" ? 403 : name === "RunIdError" ? 409 : 400;
       return text(message, status);
     }
     await this.quiet();

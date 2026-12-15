@@ -110,6 +110,30 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     await connection.close();
   });
 
+  it("starts a run paused in its object, through its path or the engine API", async () => {
+    const connection = await connect();
+    const api = connectEngineApi(await connection.open("api"));
+    const byPath = runId("p1");
+    await workerd.call(`/runs/${byPath}/start`, { process: "Nap", paused: true });
+    const byApi = runId("p2");
+    expect(await api.start({ process: "Nap", runId: byApi, paused: true })).toMatchObject({
+      run: byApi,
+      live: true,
+    });
+    for (const run of [byPath, byApi]) {
+      // Its first proposal waits for a debugger: past the Nap's timer, it still runs.
+      expect((await api.control(run)).status).toBe("paused");
+      await new Promise((r) => setTimeout(r, 400));
+      expect((await api.run(run)).status).toBe("running");
+      await api.continue(run);
+      expect(await until(async () => (await api.run(run)).status === "completed")).toBe(true);
+    }
+    await expect(
+      workerd.call(`/runs/${runId("p3")}/start`, { process: "Nap", paused: "yes" }),
+    ).rejects.toThrow(/400/);
+    await connection.close();
+  });
+
   it("refreshes the explorer when a run object tells the directory its run changed", async () => {
     const connection = await connect();
     const explorer = new ClientStub("explorer");
