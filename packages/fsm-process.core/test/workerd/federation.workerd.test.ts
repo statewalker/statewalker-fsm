@@ -110,6 +110,33 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     await connection.close();
   });
 
+  it("a run object's calls are about its own run only: no start or restart of another", async () => {
+    const connection = await connect();
+    const api = connectEngineApi(await connection.open("api"));
+    const run = runId("o1");
+    await api.start({ process: "Nap", runId: run });
+    expect(await until(async () => (await api.run(run)).status === "completed")).toBe(true);
+    const call = (path: string, method: string, args: unknown[]) =>
+      workerd.mf.dispatchFetch(`http://workerd/runs/${path}/api`, {
+        method: "POST",
+        body: JSON.stringify({ method, args }),
+      });
+    // Restart from here into the original's object: refused, its object still holds one run.
+    const stamp = (await api.history(run)).entries[1].stamp;
+    const restart = await call(run, "restartFrom", [run, { at: stamp, runId: runId("o1-alt") }]);
+    expect(restart.status).toBe(409);
+    expect(await restart.text()).toContain("RunIdError");
+    // A start naming another run than the object's.
+    const other = await call(runId("o2"), "start", [{ process: "Nap", runId: runId("o3") }]);
+    expect(other.status).toBe(409);
+    await other.text();
+    await workerd.evict("RUN", run);
+    expect((await workerd.call<{ status: string }>(`/runs/${run}/status`)).status).toBe(
+      "completed",
+    );
+    await connection.close();
+  });
+
   it("refreshes the explorer when a run object tells the directory its run changed", async () => {
     const connection = await connect();
     const explorer = new ClientStub("explorer");
