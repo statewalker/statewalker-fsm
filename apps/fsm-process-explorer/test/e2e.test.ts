@@ -7,8 +7,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, inject, it } from
 import { prepareRuntime, RUNTIMES, type Runtime, startRuntime } from "./runtimes.ts";
 import { connectBrowser } from "./shared-browser.ts";
 
-// The first run of a context starts the engine cold (OPFS, the library's publish): room for it.
-const expect = baseExpect.configure({ timeout: 15_000 });
+// Under 2.5 s, Playwright polls an assertion's or an action's locator every 100 ms; from 2.5 s on,
+// every 500 ms after its first 270 ms, so a step ready at 300 ms took 770 ms, and the CellB runtimes'
+// slower steps pushed a test over the 3 s limit (statewalker/statewalker-fsm#329). A step that
+// needs longer leaves its test over that limit anyway (vitest.test-budget.ts).
+const STEP_MS = 2_400;
+const expect = baseExpect.configure({ timeout: STEP_MS });
 
 let browser: Browser;
 let outdir: string;
@@ -61,6 +65,7 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
     const started = await startRuntime(name, outdir, { browser });
     runtime = started;
     page = await started.context.newPage();
+    page.setDefaultTimeout(STEP_MS);
     errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(runtime.url);

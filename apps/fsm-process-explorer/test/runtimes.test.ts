@@ -128,6 +128,44 @@ describe("the spare host of the cellb-browser runtime", () => {
     );
   });
 
+  it("gives a spare once it has settled (the engine started), while a prepare waits only for it to be made", async () => {
+    const log: string[] = [];
+    const settled = new Map<string, () => void>();
+    let n = 0;
+    const pool = sparePool(
+      async (key: string) => `${key}#${++n}`,
+      async () => {},
+      (host: string) =>
+        new Promise<void>((done) =>
+          settled.set(host, () => {
+            log.push(`settled ${host}`);
+            done();
+          }),
+        ),
+    );
+    await pool.prepare("a");
+    // Settling starts once the spare is made, ahead of the take.
+    expect([...settled.keys()]).toEqual(["a#1"]);
+    expect(log).toEqual([]);
+    const taken = pool.take("a").then((host) => log.push(`taken ${host}`));
+    await new Promise((done) => setTimeout(done, 10));
+    expect(log).toEqual([]);
+    settled.get("a#1")?.();
+    await taken;
+    expect(log).toEqual(["settled a#1", "taken a#1"]);
+  });
+
+  it("gives a spare whose settling failed: the test meets the failure, not the pool", async () => {
+    const pool = sparePool(
+      async (key: string) => key,
+      async () => {},
+      async () => {
+        throw new Error("the engine did not start");
+      },
+    );
+    await expect(pool.take("a")).resolves.toBe("a");
+  });
+
   it("starts afresh when the spare failed, and fails when a fresh one fails", async () => {
     const { pool } = made([2, 4]);
     expect(await pool.take("a")).toBe("a#1");
