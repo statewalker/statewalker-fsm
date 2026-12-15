@@ -120,10 +120,15 @@ export function agentBlockOf(chain: readonly ProcessState[]): Record<string, unk
 }
 
 /**
- * Claude Code's tools that write files: an agent state with file outputs lists one, or a CLI
- * agent cannot write them (A1). Other adapters (Codex, scripted stand-ins) write without one.
+ * Claude Code's tool that writes files: an agent state with file outputs lists it (A1). Without
+ * it a CLI agent cannot write them, or writes them only through the shell (`Bash`) or an edit
+ * (`Edit`, `MultiEdit`), which a real agent may not do (statewalker-fsm#333). Other adapters
+ * (Codex, scripted stand-ins) write without it.
  */
-export const FILE_WRITING_TOOLS = ["Write", "Edit", "MultiEdit", "Bash"] as const;
+export const FILE_WRITING_TOOL = "Write";
+
+/** Claude Code's other tools that can change files, named in A1's warning. */
+export const INDIRECT_WRITING_TOOLS = ["Bash", "Edit", "MultiEdit"] as const;
 
 export type StateNode = {
   config: ProcessState;

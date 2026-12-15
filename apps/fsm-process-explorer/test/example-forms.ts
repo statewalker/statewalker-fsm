@@ -83,7 +83,11 @@ export async function fillRequest(card: Locator, write: AnswerWrite, label: Map<
     const field = card.getByLabel(named(title));
     await expect(field).toBeVisible();
     if ((await field.getAttribute("role")) === "radiogroup") {
-      await field.locator(`input[type=radio][value="${String(value)}"]`).check();
+      // the radio of that value: a native input or a Radix radio button (role radio, value)
+      await field
+        .getByRole("radio")
+        .and(field.locator(`[value="${String(value)}"]`))
+        .check();
     } else await field.fill(String(value));
   }
   await card.getByRole("button", { name: "Submit" }).click();
