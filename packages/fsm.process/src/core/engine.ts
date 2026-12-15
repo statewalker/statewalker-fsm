@@ -369,6 +369,13 @@ export type Engine = {
    */
   waitingForData(run: string): string[];
   /**
+   * The instances of a run this engine advances that have work in flight and do not wait for a
+   * person: a handler or an agent call running, a trigger being evaluated, a job being started, an
+   * instance waking (statewalker-fsm#361). An instance whose call waits for one of its forms to
+   * close is not at work; one merely having a form open beside its work is. Empty for another run.
+   */
+  working(run: string): string[];
+  /**
    * Whether the engine is at work on a run between its rests: a commit, a cancel, a child being
    * entered, or a job being started (a child being created). False for another run.
    */
@@ -516,6 +523,7 @@ export function createEngine(options: EngineOptions): Engine {
   const wakers = new Map<string, <T>(instance: string, act: () => Promise<T>) => Promise<T>>();
   /** The runs this engine advances: their instances waiting for their data or the clock. */
   const waiting = new Map<string, () => string[]>();
+  const workingOf = new Map<string, () => string[]>();
   /** The runs this engine advances: the job table of each of their running instances. */
   const jobTables = new Map<string, (instance: string) => Jobs | undefined>();
   /** The runs this engine advances: whether it is at work on them (see Engine.isBusy). */
@@ -1608,7 +1616,17 @@ export function createEngine(options: EngineOptions): Engine {
     timerRuns.add(timers);
     /** Lets go of the run: what it ended, or `release` dropped it (one list for both). */
     const forget = () => {
-      for (const map of [live, heldOf, oneOf, wakers, restsOf, waiting, busyRuns, jobTables]) {
+      for (const map of [
+        live,
+        heldOf,
+        oneOf,
+        wakers,
+        restsOf,
+        waiting,
+        workingOf,
+        busyRuns,
+        jobTables,
+      ]) {
         map.delete(run);
       }
       runData.delete(run);
@@ -1694,6 +1712,22 @@ export function createEngine(options: EngineOptions): Engine {
         [...members.values()].some(
           (m) => !!m.waking || (m.status === "running" && !m.parked && !!m.instance.jobs?.starting),
         ),
+    );
+    workingOf.set(run, () =>
+      [...members.values()]
+        .filter(
+          (m) =>
+            m.status === "running" &&
+            !m.parked &&
+            (m.waking ||
+              m.instance.jobs?.starting ||
+              m.instance.jobs?.inFlightCount ||
+              m.instance.busy) &&
+            // Blocked on a person: a call waits for one of its forms to close. A form merely open
+            // beside the work (an action offered, a form the call does not wait for) is not.
+            !m.instance.data.awaiting,
+        )
+        .map((m) => m.id),
     );
     waiting.set(run, () =>
       // A cancel the engine started (a spawning state's exit, a run's cancel) is not waiting.
@@ -2034,6 +2068,7 @@ export function createEngine(options: EngineOptions): Engine {
     instance: (run, instance) => oneOf.get(run)?.(instance),
     rests: (run) => restsOf.get(run)?.() ?? true,
     waitingForData: (run) => waiting.get(run)?.() ?? [],
+    working: (run) => workingOf.get(run)?.() ?? [],
     isBusy: (run) => busyRuns.get(run)?.() ?? false,
     async deliverJob(run, delivery) {
       const deliver = async () => {

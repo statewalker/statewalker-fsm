@@ -337,6 +337,14 @@ export class Jobs {
     return this.startingCount;
   }
 
+  /**
+   * The number of effects this table started that are still being started or awaited in-host (an
+   * agent call at work); a handed-over one counts only until it is handed over.
+   */
+  get inFlightCount(): number {
+    return this.inFlight.size;
+  }
+
   /** Resolves when no effect this table started is still being started or awaited in-host. */
   async idle(): Promise<void> {
     while (this.inFlight.size) await Promise.all([...this.inFlight.values()]);
