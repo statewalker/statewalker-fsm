@@ -9,7 +9,11 @@ export function nodeBundler(): Bundler {
   return esbuildBundler(esbuild);
 }
 
-const SKIPPED = new Set(["node_modules", ".git"]);
+/**
+ * Folders that are never part of a process: `node_modules`, and every folder whose name starts
+ * with `.` (`.git`, a run home kept in the library: statewalker-fsm#302).
+ */
+const isSkipped = (name: string) => name === "node_modules" || name.startsWith(".");
 
 /** Reads a process library folder (`processes/`) into the files the build takes. */
 export async function readLibrary(dir: string): Promise<LibraryFiles> {
@@ -20,7 +24,7 @@ export async function readLibrary(dir: string): Promise<LibraryFiles> {
     )) {
       const full = join(current, entry.name);
       if (entry.isDirectory()) {
-        if (!SKIPPED.has(entry.name)) await walk(full);
+        if (!isSkipped(entry.name)) await walk(full);
       } else if (entry.isFile()) {
         files[relative(dir, full).split("\\").join("/")] = await readFile(full, "utf8");
       }
