@@ -1,0 +1,113 @@
+# Writes paths/*.json (one per end, loop, decline and agent check of MAPPING.md).
+import json, os
+here = os.path.dirname(os.path.abspath(__file__))
+A1 = "checkout-service is down: 100% of requests fail since 14:02"
+A2 = "payments-api error rate above 5% for 10 minutes"
+A3 = "reports-worker disk usage at 85% on node r-3"
+AI = "search-api intermittent timeouts reported by synthetic checks"
+AX = "#### ####"
+ack = lambda n="Ana": {"request": "ack", "value": {"name": n}}
+back = lambda n="Bo": {"request": "backupAck", "value": {"name": n}}
+dec = lambda d, r=None: {"request": "decide", "value": {"decision": d, **({"reason": r} if r else {})}}
+mit = lambda a: {"request": "mitigation", "value": {"actions": a}}
+ic = lambda d, c=None: {"request": "commander", "value": {"decision": d, **({"comment": c} if c else {})}}
+eng = lambda d, c=None: {"request": "engineerConfirm", "value": {"decision": d, **({"comment": c} if c else {})}}
+decl = lambda r, why="Not me": {"request": r, "decline": why}
+P = {
+ "resolved-sev1": {"expect": "resolved", "params": {"alert": A1},
+   "route": ["Page:acknowledged", "Diagnose:diagnosed", "Decide:mitigate", "BySeverity:sev1", "CommanderConfirm:confirmed", "NeedsPostmortem:needed", "DraftPostmortem:drafted", "!PageBackup", "!EngineerConfirm"],
+   "visits": {"Diagnose": 1, "Decide": 1, "RecordMitigation": 1, "CommanderConfirm": 1},
+   "files": {"diagnosis.md": "Severity: SEV1", "postmortem.md": "Rolled back release 4.2", "!escalation.md": ""},
+   "vars": {"severity": "SEV1", "confirmedBy": "incidentCommander", "acknowledgedBy.role": "onCall"},
+   "answers": [ack(), dec("mitigate"), mit("Rolled back release 4.2"), ic("approve")]},
+ "resolved-sev2-backup": {"expect": "resolved", "params": {"alert": A2, "ackWindowMs": 1000},
+   "route": ["Page:notAcknowledged", "PageBackup:acknowledged", "BySeverity:sev2or3", "EngineerConfirm:confirmed", "DraftPostmortem:drafted", "!CommanderConfirm"],
+   "visits": {"Diagnose": 1, "Decide": 1, "RecordMitigation": 1, "EngineerConfirm": 1},
+   "files": {"diagnosis.md": "Severity: SEV2", "postmortem.md": "## Mitigation"},
+   "vars": {"onCallPage": "expired", "acknowledgedBy.role": "backup", "confirmedBy": "engineer", "severity": "SEV2"},
+   "forms": {"decide": "Bo (who acknowledged"},
+   "answers": [back(), dec("mitigate"), mit("Raised the payments-api connection pool"), eng("approve")]},
+ "resolved-sev3": {"expect": "resolved", "params": {"alert": A3},
+   "route": ["BySeverity:sev2or3", "EngineerConfirm:confirmed", "NeedsPostmortem:notNeeded", "!DraftPostmortem"],
+   "visits": {"Diagnose": 1, "Decide": 1, "RecordMitigation": 1, "EngineerConfirm": 1},
+   "files": {"diagnosis.md": "Severity: SEV3", "!postmortem.md": ""},
+   "vars": {"severity": "SEV3", "postmortem": "notNeeded"},
+   "answers": [ack(), dec("mitigate"), mit("Deleted old report archives"), eng("approve")]},
+ "false-alarm": {"expect": "falseAlarm", "params": {"alert": A2},
+   "route": ["Decide:falseAlarm", "!RecordMitigation"],
+   "visits": {"Diagnose": 1, "Decide": 1},
+   "files": {"!postmortem.md": "", "!escalation.md": ""},
+   "answers": [ack(), dec("falseAlarm")]},
+ "rediagnose-twice-limit": {"expect": "falseAlarm", "params": {"alert": A1},
+   "route": ["Decide:rediagnose", "Diagnose:diagnosed", "Decide:rediagnose", "Diagnose:diagnosed", "Decide:unusable", "Decide:falseAlarm"],
+   "visits": {"Diagnose": 3, "Decide": 4},
+   "files": {"diagnosis.md": "Not checkout, the database"},
+   "forms": {"decide#4": "No rediagnoses left", "decide#3": "rediagnoses left: 0"},
+   "answers": [ack(), dec("rediagnose", "Not checkout, the database"), dec("rediagnose", "Not checkout, the database"),
+               dec("rediagnose", "Not checkout, the database"), dec("falseAlarm")]},
+ "rediagnose-no-reason": {"expect": "falseAlarm", "params": {"alert": A2},
+   "route": ["Decide:unusable", "Decide:rediagnose", "Diagnose:diagnosed", "Decide:falseAlarm"],
+   "visits": {"Diagnose": 2, "Decide": 3},
+   "forms": {"decide#2": "Rediagnose needs a reason"},
+   "files": {"diagnosis.md": "The deploy at 13:55"},
+   "answers": [ack(), dec("rediagnose"), dec("rediagnose", "The deploy at 13:55 changed the API timeout"), dec("falseAlarm")]},
+ "diagnose-incomplete-once": {"expect": "falseAlarm", "params": {"alert": AI},
+   "route": ["Diagnose:incomplete", "Diagnose:diagnosed", "Decide:falseAlarm", "!Decide:unusable"],
+   "visits": {"Diagnose": 2, "Decide": 1},
+   "files": {"diagnosis.md": "Severity: SEV3"},
+   "answers": [ack(), dec("falseAlarm")]},
+ "mitigation-loop-unchanged": {"expect": "resolved", "params": {"alert": A1},
+   "route": ["CommanderConfirm:notRestored", "RecordMitigation:recorded", "CommanderConfirm:confirmed"],
+   "visits": {"Diagnose": 1, "Decide": 1, "RecordMitigation": 2, "CommanderConfirm": 2},
+   "forms": {"mitigation#2": "Still 500s"},
+   "vars": {"confirmAnswer": "approved", "mitigation": "Restarted checkout-service pods"},
+   "answers": [ack(), dec("mitigate"), mit("Restarted checkout-service pods"), ic("reject", "Still 500s on /pay"),
+               mit("Restarted checkout-service pods"), ic("approve")]},
+ "commander-declines": {"expect": "resolved", "params": {"alert": A1},
+   "route": ["CommanderConfirm:notRestored", "CommanderConfirm:confirmed"],
+   "visits": {"Diagnose": 1, "Decide": 1, "RecordMitigation": 2, "CommanderConfirm": 2},
+   "forms": {"mitigation#2": "Rolled back release 4.2"},
+   "files": {"postmortem.md": "failed over to region B"},
+   "answers": [ack(), dec("mitigate"), mit("Rolled back release 4.2"), decl("commander", "Busy"),
+               mit("Rolled back release 4.2; failed over to region B"), ic("approve")]},
+ "engineer-confirm-declined": {"expect": "resolved", "params": {"alert": A2},
+   "route": ["EngineerConfirm:notRestored", "RecordMitigation:recorded", "EngineerConfirm:confirmed"],
+   "visits": {"Diagnose": 1, "Decide": 1, "RecordMitigation": 2, "EngineerConfirm": 2},
+   "forms": {"mitigation#2": "did not confirm"},
+   "files": {"postmortem.md": "Scaled payments-api"},
+   "answers": [ack(), dec("mitigate"), mit("Restarted payments-api"), decl("engineerConfirm", "Not sure yet"),
+               mit("Restarted payments-api; Scaled payments-api to 6 pods"), eng("approve")]},
+ "escalated-no-ack": {"expect": "escalated", "params": {"alert": A1, "ackWindowMs": 1000},
+   "route": ["Page:notAcknowledged", "PageBackup:notAcknowledged", "!Diagnose"],
+   "files": {"escalation.md": "Neither the on-call engineer nor the backup"},
+   "vars": {"onCallPage": "expired", "backupPage": "expired"},
+   "answers": []},
+ "escalated-pages-declined": {"expect": "escalated", "params": {"alert": A1},
+   "route": ["Page:notAcknowledged", "PageBackup:notAcknowledged", "!Diagnose"],
+   "files": {"escalation.md": "checkout-service is down"},
+   "vars": {"onCallPage": "declined", "backupPage": "declined"},
+   "answers": [decl("ack"), decl("backupAck")]},
+ "escalated-decide-declined": {"expect": "escalated", "params": {"alert": A2},
+   "route": ["Decide:declined", "!RecordMitigation"],
+   "visits": {"Diagnose": 1, "Decide": 1},
+   "files": {"escalation.md": "declined to decide"},
+   "answers": [ack(), decl("decide", "Out of my depth")]},
+ "escalated-mitigation-declined": {"expect": "escalated", "params": {"alert": A2},
+   "route": ["Decide:mitigate", "RecordMitigation:abandoned"],
+   "visits": {"Diagnose": 1, "Decide": 1, "RecordMitigation": 1},
+   "files": {"escalation.md": "declined to record a mitigation"},
+   "answers": [ack(), dec("mitigate"), decl("mitigation", "Cannot fix it")]},
+ "escalated-diagnosis-failed": {"expect": "escalated", "params": {"alert": AX},
+   "route": ["Diagnose:failed", "!Decide"],
+   "files": {"escalation.md": "could not diagnose"},
+   "answers": [ack()]},
+ "postmortem-failed": {"expect": "failed", "params": {"alert": A2},
+   "route": ["EngineerConfirm:confirmed", "DraftPostmortem:failed"],
+   "visits": {"Diagnose": 1, "Decide": 1, "RecordMitigation": 1},
+   "files": {"postmortem.md": "## Alert"},
+   "answers": [ack(), dec("mitigate"), mit("Nothing: it recovered by itself"), eng("approve")]},
+}
+os.makedirs(os.path.join(here, "paths"), exist_ok=True)
+for name, p in P.items():
+    json.dump({"process": "Incident", **p}, open(os.path.join(here, "paths", name + ".json"), "w"), indent=2)
+print(len(P), "paths")
