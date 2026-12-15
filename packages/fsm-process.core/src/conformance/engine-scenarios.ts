@@ -75,6 +75,8 @@ export async function setup(
     loader?: (bundles: Map<string, ProcessBundle>) => ProcessLoader;
     /** The archive store of every history of the scenario (`history.archive`). */
     archive?: ArchiveStore;
+    /** Entries between two run commits of every history of the scenario (`commitEntries`). */
+    commitEntries?: number;
   } = {},
 ): Promise<Setup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
@@ -97,6 +99,7 @@ export async function setup(
     const history = createHistory(runStore, {
       vcs: webrunVcs({ reflog: false }),
       ...(options.archive ? { archive: options.archive } : {}),
+      ...(options.commitEntries ? { commitEntries: options.commitEntries } : {}),
     });
     const views = options.views ? createStateViews({ surfaces: requestSurfaces }) : undefined;
     const engine = createEngine({

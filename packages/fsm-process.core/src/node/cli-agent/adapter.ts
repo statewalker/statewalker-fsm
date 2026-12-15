@@ -209,6 +209,7 @@ export function cliAdapter(options: CliAdapterOptions | PresetName): AgentAdapte
         outputsSchema: schema,
         outputsSchemaFile: await control.write("outputsSchema", schema),
         allowedTools: [...tools.map((t) => mcpToolName(t.name)), ...call.ownTools].join(","),
+        ownTools: call.ownTools.join(","),
       });
       signal.throwIfAborted();
 

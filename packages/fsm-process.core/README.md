@@ -1185,14 +1185,20 @@ the outputs kept, the usage, the adapter and the model, or the error.
 - engine tools: `ask` publishes an input request on the state (`agent-ask-<n>`), and gives its
   answer (ending the call's turn while it is open, for adapters that resume); `read_data` reads the instance's variables and files and the run's shared data;
 - the host's tools;
-- any other name, which is passed to the adapter in `ownTools`.
+- any other name, which is passed to the adapter in `ownTools`. For the `claude` preset these are
+  the whole built-in set (`--tools`): a tool the chart does not list does not exist for the agent.
+  An agent state with file outputs needs a tool that writes files (`Write`); the build warns
+  without one (A1).
 
 **Progress.** While its agent works, an agent state shows the view `agent-progress`: its latest
 lines, tool calls and running usage.
 
 **Scripted stand-ins.** `scriptedAdapter({ standIns, loader })` plays calls with functions keyed by
 `<Process>/<State>` or `<State>`. With a `loader`, it also uses the bundle's `scripted/` exports. A
-stand-in returns a result, or yields events, and may use `call.files` and `call.tools`. Through an
+stand-in returns a result, or yields events, and may use `call.files` and `call.tools`. It reads
+the state's declared input variables from `call.inputs` (every call carries them); reading a name
+the state does not declare gives `undefined` and a warning in the call's events, and the build
+warns about it too (P9). Through an
 isolating loader (the Worker Loader, worker threads, Web Workers) the stand-in runs in the loaded
 worker: its call's tools and files are reached back in the engine, and its events come back when it
 ends. The scripted
@@ -1431,7 +1437,8 @@ const agents = createAgents({
 - **The command** is a `cmd:` template: argv, or a string split on spaces. Placeholders fill one
   argument each: `{prompt}`, `{promptFile}`, `{system}`, `{systemFile}`, `{model}`, `{dir}`,
   `{mcpUrl}`, `{mcpConfigFile}` (Claude's format), `{outputsSchema}`, `{outputsSchemaFile}`,
-  `{allowedTools}` (`mcp__fsm__<tool>` for the served tools, then `ownTools`, comma-separated). A
+  `{allowedTools}` (`mcp__fsm__<tool>` for the served tools, then `ownTools`, comma-separated),
+  `{ownTools}` (the state's own tools alone, comma-separated, empty for none). A
   nested array is a group, dropped when one of its placeholders has no value. Without a
   `{system}` placeholder, the system prompt opens the prompt.
 - **The prompt** goes by file (`{promptFile}`) or on stdin (`stdin: true`). It ends with how to
@@ -1452,7 +1459,7 @@ const agents = createAgents({
 
 | Preset | Command |
 |---|---|
-| `claude` | `claude -p --output-format stream-json --verbose --no-session-persistence --mcp-config {mcpConfigFile} --strict-mcp-config --allowedTools {allowedTools} --permission-mode dontAsk [--model] [--append-system-prompt] --json-schema {outputsSchema}`, prompt on stdin, `MCP_TOOL_TIMEOUT` of a day |
+| `claude` | `claude -p --output-format stream-json --verbose --no-session-persistence --mcp-config {mcpConfigFile} --strict-mcp-config --tools {ownTools} --allowedTools {allowedTools} --permission-mode dontAsk [--model] [--append-system-prompt] --json-schema {outputsSchema}`, prompt on stdin, `MCP_TOOL_TIMEOUT` of a day |
 | `codex` | `codex exec --json --skip-git-repo-check --ephemeral --sandbox workspace-write -C {dir} [-m] --output-schema {outputsSchemaFile}`, `approval_policy="never"`, the `fsm` server by `-c mcp_servers.fsm.*` (`url`, `bearer_token_env_var`, `tool_timeout_sec`, `default_tools_approval_mode="approve"`), prompt on stdin (`-`) |
 
 The names agents depend on (the server `fsm`, `submit_outputs`, the `FSM_*` variables, the

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { TestProject } from "vitest/node";
+import { prebuildCellb } from "./cellb-prebuild.ts";
 
 declare module "vitest" {
   export interface ProvidedContext {
@@ -31,6 +32,14 @@ export function buildAppOnce(library?: string) {
       },
     );
     project.provide("builtApp", outdir);
-    return () => rm(outdir, { recursive: true, force: true });
+    // The CellB runtimes' builds over it, once for the run (cellb-prebuild.ts).
+    const removeCellb = await prebuildCellb(project, outdir).catch(async (error) => {
+      await rm(outdir, { recursive: true, force: true });
+      throw error;
+    });
+    return async () => {
+      await removeCellb();
+      await rm(outdir, { recursive: true, force: true });
+    };
   };
 }

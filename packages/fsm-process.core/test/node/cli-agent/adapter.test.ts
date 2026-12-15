@@ -33,6 +33,7 @@ function call(steps: unknown[], more: Partial<AgentCall> = {}): AgentCall {
     files: memFiles(),
     tools: [],
     ownTools: [],
+    inputs: {},
     agent: {},
     source: { run: "r", instance: "root", process: "P", hash: "h", state: "S", visit: 1, call: 1 },
     ...more,
