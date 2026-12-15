@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it } from "vitest";
-import { EXAMPLES } from "../../examples/catalog.ts";
+import { EXAMPLES, runsOn } from "../../examples/catalog.ts";
 import { exampleCommand } from "../../examples/run.ts";
 import { singleUserPolicy } from "../../src/core/index.ts";
 import { createNodeHost } from "../../src/node/index.ts";
@@ -62,7 +62,7 @@ describe("pnpm example <Name>", { timeout: 60_000 }, () => {
     });
   }
 
-  for (const spec of EXAMPLES.filter((e) => e.kind === "agents")) {
+  for (const spec of EXAMPLES.filter((e) => e.kind === "agents" && runsOn(e, "fake-cli"))) {
     for (const cli of ["claude", "codex"] as const) {
       it(`${spec.name} runs its agent states through ${cli}'s CLI (the fake)`, async () => {
         const dir = await home();

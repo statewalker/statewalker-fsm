@@ -24,13 +24,14 @@ export type ExampleSpec = {
   /** The processes of the library it spawns (not examples of their own). */
   children?: string[];
   /**
-   * The apps' runtimes (their test/runtimes.ts names) on which its whole run takes longer than a CI test's time budget
-   * (statewalker-root#775): the apps' examples tests run it there only with `FSM_E2E_FULL`.
+   * The runtimes (the apps' test/runtimes.ts names, or `fake-cli`: the fake agent CLI of
+   * test/examples/command.test.ts) on which its whole run takes longer than a CI test's time budget
+   * (statewalker-root#775): the tests run it there only with `FSM_E2E_FULL`.
    */
   overBudgetOn?: string[];
 };
 
-/** Whether the apps' examples tests run `spec` on `runtime` (see `overBudgetOn`). */
+/** Whether the examples tests run `spec` on `runtime` (see `overBudgetOn`). */
 export const runsOn = (spec: ExampleSpec, runtime: string) =>
   !spec.overBudgetOn?.includes(runtime) || !!process.env.FSM_E2E_FULL;
 
@@ -80,9 +81,10 @@ export const EXAMPLES: ExampleSpec[] = [
     kind: "agents",
     children: ["DocSection"],
     parameters: { source: "/tmp/webrun-vcs", project: "webrun-vcs" },
-    // 11 sub-processes in a tab's Worker on OPFS: about 4 s (its debugger flows run on Node in
-    // CI: apps/fsm-process-debugger's `pnpm test:docsite`).
-    overBudgetOn: ["browser", "cellb-browser"],
+    // 11 sub-processes in a tab's Worker on OPFS: about 4 s; through the fake agent CLI, about
+    // 30 agent processes: over 3 s on CI's runners. Its debugger flows run on Node in CI
+    // (apps/fsm-process-debugger's `pnpm test:docsite`), its stand-ins in test/examples.
+    overBudgetOn: ["browser", "cellb-browser", "fake-cli"],
     ends: { status: "completed", event: "approve" },
     variables: { round: 1, revised: { "tutorial-first-repo": "written" } },
   },
