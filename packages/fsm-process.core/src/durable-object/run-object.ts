@@ -300,10 +300,9 @@ export class RunObject {
     return (await utf8Text(this.store.files.read(OWN_RUN))).trim();
   }
 
-  /** Keeps `run` as the object's claimed run, or forgets the claim. */
-  private async claimOwn(run: string | undefined): Promise<void> {
-    if (run === undefined) await this.store.files.remove(OWN_RUN);
-    else await this.store.files.write(OWN_RUN, [new TextEncoder().encode(run)]);
+  /** Keeps `run` as the object's claimed run: the only run load() takes for its own. */
+  private async claimOwn(run: string): Promise<void> {
+    await this.store.files.write(OWN_RUN, [new TextEncoder().encode(run)]);
   }
 
   /**
@@ -434,8 +433,8 @@ export class RunObject {
         }),
       );
     } catch (error) {
+      // The claim stays: it names a run that is not here, which load() takes for no run.
       this.runId = undefined;
-      await this.claimOwn(undefined).catch(() => false);
       throw error;
     } finally {
       this.starting = false;
@@ -492,12 +491,18 @@ export class RunObject {
         this.restarting = true;
         let response: Response;
         try {
+          // The claim stays if the restart fails (it names a run that is not here: no run). What
+          // an earlier restart cut short left (a copy) goes first.
           await this.claimOwn(run);
+          const left: string[] = [];
+          for await (const entry of this.store.files.list(RUNS_ROOT)) {
+            if (entry.kind === "directory") left.push(entry.path);
+          }
+          for (const path of left) await this.store.files.remove(path);
           response = await this.restartInto(request, actor, run);
         } finally {
           this.restarting = false;
         }
-        if (!this.runId) await this.claimOwn(undefined).catch(() => false);
         await this.quiet();
         return response;
       }
