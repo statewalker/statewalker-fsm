@@ -143,6 +143,38 @@ export const runStoreSuite: PortSuite<RunStoreSubject> = {
       },
     },
     {
+      // A reader seeing a file mid-creation parsed "" (statewalker/statewalker-fsm#267).
+      name: "run store: a file being written for the first time is absent until its write completes",
+      async run({ runStore }) {
+        const path = "/r1/root/jobs/new.json";
+        let release: () => void = () => {};
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let started: () => void = () => {};
+        const consumed = new Promise<void>((resolve) => {
+          started = resolve;
+        });
+        // The write's source yields once it is being consumed, then waits: the write is open.
+        const writing = runStore.files.write(
+          path,
+          (async function* () {
+            started();
+            await held;
+            yield text.encode('{"a":1}');
+          })(),
+        );
+        await consumed;
+        const seen = await runStore.files.exists(path);
+        const read = await readAll(runStore, path);
+        release();
+        await writing;
+        check(!seen, "the file does not exist while its first write is open");
+        check(read === "", `nothing reads while its first write is open: ${json(read)}`);
+        check((await readAll(runStore, path)) === '{"a":1}', "the file reads once written");
+      },
+    },
+    {
       name: "run store: append, when the adapter has it, adds bytes to the end of a file",
       async run({ runStore }) {
         if (!runStore.append) return;
