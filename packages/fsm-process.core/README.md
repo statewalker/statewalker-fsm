@@ -279,6 +279,14 @@ sentence is shorthand for `{ "description": sentence }`. **Spawns**: a state lis
 it may spawn, `"spawns": ["Child", { "process": "Other", "parameters": { … } }]`; parameters
 written in the chart are checked against the child's schema at build time.
 
+**Parameters at start.** Every start, of a run (`engine.start`, and so the engine API, the CLI, the
+explorer, the debugger and the Durable Object) or of a child (`ctx.spawn`), fills in the `default`
+of each property of the process's `parameters` schema it does not give (inside given objects too),
+then checks the parameters against the schema: a run's start is refused with a `ParametersError`
+(`process`, `problems`: `parameters.who is required`), a spawn fails its step check. A required
+property with a default counts as given. A process with no `parameters` takes any; a continuation
+carries its run's variables over unchecked (statewalker-fsm#218, #309; `startParameters`).
+
 **Asks**: a state declares the input requests it may ask, `"asks": { "<id>": { kind, message,
 schema?, default?, addressee?, options?, other? } }` (rule H1). Kinds: `questions` (a `schema`),
 `approval` (its schema is `{ decision: "approve" | "reject", comment? }`), `choice` (`options`,
