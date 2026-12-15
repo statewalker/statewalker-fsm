@@ -1,4 +1,4 @@
-# @statewalker/fsm-process.lsp
+# @statewalker/fsm.process-lsp
 
 A Language Server Protocol server for FSM process definitions (the process libraries of
 `@statewalker/fsm.process`). Decided and built in
@@ -21,7 +21,7 @@ statewalker-root#648).
 ## Usage
 
 ```sh
-npm install -g @statewalker/fsm-process.lsp
+npm install -g @statewalker/fsm.process-lsp
 fsm-process-lsp --stdio
 ```
 
@@ -39,8 +39,8 @@ a `process.json` or `process.fsm.json` is the process folder, and its parent is 
 In code (any LSP connection, any place the library lives):
 
 ```ts
-import { startServer } from "@statewalker/fsm-process.lsp";
-import { nodeHost } from "@statewalker/fsm-process.lsp/node";
+import { startServer } from "@statewalker/fsm.process-lsp";
+import { nodeHost } from "@statewalker/fsm.process-lsp/node";
 
 startServer(connection, nodeHost()); // then connection.listen()
 ```

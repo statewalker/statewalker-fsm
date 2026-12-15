@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.dap": minor
+"@statewalker/fsm.process-dap": minor
 ---
 
 A new package: a Debug Adapter Protocol adapter over the FSM process engine API

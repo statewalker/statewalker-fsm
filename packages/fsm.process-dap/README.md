@@ -1,4 +1,4 @@
-# @statewalker/fsm-process.dap
+# @statewalker/fsm.process-dap
 
 A [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/) adapter over the
 FSM process engine API (`@statewalker/fsm.process`), so that VS Code and the other DAP clients
@@ -10,8 +10,8 @@ every request is one or a few engine API calls, as the engine's own debugger mak
 
 | Entry | Holds | Runs on |
 |---|---|---|
-| `@statewalker/fsm-process.dap` | `DapSession` (one session over one run, transport-free), `serveDap(input, output, connector)` (a session over two byte streams), the framing (`encodeMessage`, `readMessages`), the breakpoint names (`parseFunctionBreakpoint`) | every runtime |
-| `@statewalker/fsm-process.dap/node` | `nodeConnector()`: what `launch` and `attach` open | Node |
+| `@statewalker/fsm.process-dap` | `DapSession` (one session over one run, transport-free), `serveDap(input, output, connector)` (a session over two byte streams), the framing (`encodeMessage`, `readMessages`), the breakpoint names (`parseFunctionBreakpoint`) | every runtime |
+| `@statewalker/fsm.process-dap/node` | `nodeConnector()`: what `launch` and `attach` open | Node |
 | bin `fsm-process-dap` | the stdio adapter: DAP on stdin and stdout, diagnostics on stderr | Node |
 
 ## How the engine shows in DAP
@@ -73,8 +73,8 @@ continues the run if it is paused, unless `suspendDebuggee: true`.
 From a program, without stdio:
 
 ```ts
-import { serveDap } from "@statewalker/fsm-process.dap";
-import { nodeConnector } from "@statewalker/fsm-process.dap/node";
+import { serveDap } from "@statewalker/fsm.process-dap";
+import { nodeConnector } from "@statewalker/fsm.process-dap/node";
 
 serveDap(socket, socket, nodeConnector({ actor: { kind: "person", id: "me" } }));
 ```

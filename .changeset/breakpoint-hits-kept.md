@@ -1,6 +1,6 @@
 ---
 "@statewalker/fsm.process": patch
-"@statewalker/fsm-process.dap": patch
+"@statewalker/fsm.process-dap": patch
 ---
 
 Setting a run's breakpoints again keeps the hits of the ones it keeps unchanged

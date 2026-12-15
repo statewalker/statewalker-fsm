@@ -1,4 +1,4 @@
-// The Node connector (`@statewalker/fsm-process.dap/node`): what `launch` and `attach` open.
+// The Node connector (`@statewalker/fsm.process-dap/node`): what `launch` and `attach` open.
 //
 // launch { home?, library?, process, parameters?, runId?, stopOnEntry? }
 //   A Node host over `home` (default `./.fsm-process`, the CLI's) in the adapter's own process:
