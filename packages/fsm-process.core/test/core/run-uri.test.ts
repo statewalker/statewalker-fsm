@@ -1,7 +1,14 @@
 // Run URIs: `run:<instance path>/<file path>[?at=<stamp>]` names a file of a run, and nothing
 // outside it.
 import { describe, expect, it } from "vitest";
-import { formatRunUri, parseRunUri, runUriPath } from "../../src/core/index.ts";
+import {
+  formatRunFolderUri,
+  formatRunUri,
+  parseRunFolderUri,
+  parseRunUri,
+  runFolderPaths,
+  runUriPath,
+} from "../../src/core/index.ts";
 
 describe("run URIs", () => {
   it("name an instance's own files and its inputs, or the run's shared data", () => {
@@ -65,5 +72,51 @@ describe("run URIs", () => {
     ["bad encoding", "run:root/data/%zz"],
   ])("refuse %s", (_name, uri) => {
     expect(parseRunUri(uri)).toBeUndefined();
+  });
+});
+
+// Run folder URIs (statewalker-root#649): a folder downloaded as one archive.
+describe("run folder URIs", () => {
+  const at = "20260101T000000000Z-000001";
+  it.each([
+    [
+      "an instance whole",
+      "run:root",
+      { scope: "root", path: "" },
+      ["instances/root/data", "instances/root/inputs"],
+    ],
+    ["its data", "run:root.2/data", { scope: "root.2", path: "data" }, ["instances/root.2/data"]],
+    [
+      "a folder of its data",
+      "run:root/data/a%20b/c",
+      { scope: "root", path: "data/a b/c" },
+      ["instances/root/data/a b/c"],
+    ],
+    ["its inputs", "run:root/inputs", { scope: "root", path: "inputs" }, ["instances/root/inputs"]],
+    ["the shared data", "run:shared", { scope: "shared", path: "" }, ["shared"]],
+    ["a shared folder", "run:shared/x", { scope: "shared", path: "x" }, ["shared/x"]],
+    [
+      "an instance at a stamp",
+      `run:root?at=${at}`,
+      { scope: "root", path: "", at },
+      ["instances/root/data", "instances/root/inputs"],
+    ],
+  ])("name %s", (_name, uri, parsed, paths) => {
+    expect(parseRunFolderUri(uri)).toEqual(parsed);
+    expect(runFolderPaths(parsed)).toEqual(paths);
+    expect(formatRunFolderUri(parsed)).toBe(uri);
+  });
+
+  it.each([
+    ["the run's log", "run:root/log"],
+    ["a parent folder", "run:root/data/.."],
+    ["not an instance", "run:evil"],
+    ["a trailing slash", "run:root/"],
+    ["a bad stamp", "run:root?at=yesterday"],
+    ["a fragment", "run:root#x"],
+    ["git's folder", "run:shared/../.git"],
+    ["another scheme", "file:root"],
+  ])("refuse %s", (_name, uri) => {
+    expect(parseRunFolderUri(uri)).toBeUndefined();
   });
 });
