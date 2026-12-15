@@ -641,7 +641,11 @@ export class RunObject {
     if (route.type !== "a2ui") return false;
     if (!this.runId || route.run !== this.runId || !this.handle) return false;
     serveViewsChannel(this.views, route.run, actor, channel, {
-      files: { openFile: this.history.openFile, uploadFile: this.engine.uploadFile },
+      files: {
+        openFile: this.history.openFile,
+        openArchive: this.history.openArchive,
+        uploadFile: this.engine.uploadFile,
+      },
     });
     return true;
   }
