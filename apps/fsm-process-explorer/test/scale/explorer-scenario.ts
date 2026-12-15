@@ -22,7 +22,7 @@ export async function explorerAtScale(
     value,
   });
   const region = page.getByRole("region", { name: "Runs" });
-  const rows = region.locator("tr.fsm-run");
+  const rows = region.locator("tr[data-run]");
   const begin = performance.now();
   const first = await timeTo(() => page.goto(url), rows.first(), timeout);
   const shown = Math.min(runs, RUNS_PAGE);
