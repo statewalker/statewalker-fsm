@@ -1,0 +1,888 @@
+{
+  "key": "Lane",
+  "description": "Work one repository's issues strictly in sequence through the merge gate, then release the repository.",
+  "outcome": "Each issue is merged with its record posted and closed, or left open with Waiting on human; the repository is released or its blocker is commented; the lane's summary is in the shared data.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Prepare"
+    ],
+    [
+      "Prepare",
+      "prepared",
+      "NextItem"
+    ],
+    [
+      "Prepare",
+      "failed",
+      "Report"
+    ],
+    [
+      "Prepare",
+      "timedOut",
+      "Report"
+    ],
+    [
+      "NextItem",
+      "nextIssue",
+      "Work"
+    ],
+    [
+      "NextItem",
+      "nextRelease",
+      "Work"
+    ],
+    [
+      "NextItem",
+      "finished",
+      "Report"
+    ],
+    [
+      "Work",
+      "handedBack",
+      "Review"
+    ],
+    [
+      "Work",
+      "failed",
+      "Park"
+    ],
+    [
+      "Work",
+      "timedOut",
+      "Park"
+    ],
+    [
+      "Review",
+      "reviewed",
+      "Judge"
+    ],
+    [
+      "Review",
+      "failed",
+      "Park"
+    ],
+    [
+      "Review",
+      "timedOut",
+      "Park"
+    ],
+    [
+      "Judge",
+      "merge",
+      "MergeKind"
+    ],
+    [
+      "Judge",
+      "reverify",
+      "FixFindings"
+    ],
+    [
+      "Judge",
+      "waitingOnHuman",
+      "Park"
+    ],
+    [
+      "Judge",
+      "failed",
+      "Park"
+    ],
+    [
+      "Judge",
+      "timedOut",
+      "Park"
+    ],
+    [
+      "FixFindings",
+      "fixed",
+      "Review"
+    ],
+    [
+      "FixFindings",
+      "failed",
+      "Park"
+    ],
+    [
+      "FixFindings",
+      "timedOut",
+      "Park"
+    ],
+    [
+      "MergeKind",
+      "issueMerge",
+      "Land"
+    ],
+    [
+      "MergeKind",
+      "releaseMerge",
+      "Publish"
+    ],
+    [
+      "Land",
+      "landed",
+      "NextItem"
+    ],
+    [
+      "Land",
+      "failed",
+      "Park"
+    ],
+    [
+      "Land",
+      "timedOut",
+      "Park"
+    ],
+    [
+      "Publish",
+      "released",
+      "Report"
+    ],
+    [
+      "Publish",
+      "firstPublish",
+      "Report"
+    ],
+    [
+      "Publish",
+      "trustMissing",
+      "Report"
+    ],
+    [
+      "Publish",
+      "failed",
+      "Park"
+    ],
+    [
+      "Publish",
+      "timedOut",
+      "Park"
+    ],
+    [
+      "Park",
+      "parked",
+      "AfterPark"
+    ],
+    [
+      "Park",
+      "failed",
+      "Report"
+    ],
+    [
+      "Park",
+      "timedOut",
+      "Report"
+    ],
+    [
+      "AfterPark",
+      "askBranch",
+      "AskBranch"
+    ],
+    [
+      "AfterPark",
+      "goOn",
+      "NextItem"
+    ],
+    [
+      "AskBranch",
+      "branchGiven",
+      "NextItem"
+    ],
+    [
+      "AskBranch",
+      "unusable",
+      "AskBranch"
+    ],
+    [
+      "AskBranch",
+      "declined",
+      "Report"
+    ],
+    [
+      "Report",
+      "laneDone",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Prepare",
+      "description": "Clone the repository, list its deferred bugs and note its release mechanics from its own PUBLISHING.md or ci.yml.",
+      "outcome": "The repository is cloned; deferredBugs lists its deferred bugs; releaseMechanics names the version pull request, the publish job, how a first publish works, and which packages were never published.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "owner/name of the repository."
+          },
+          {
+            "name": "reposDir",
+            "description": "Folder holding the repositories (by name)."
+          },
+          {
+            "name": "tracker",
+            "description": "The issue tracker's folder."
+          },
+          {
+            "name": "registry",
+            "description": "The npm registry's package list."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "timeout": 1800000
+      },
+      "events": {
+        "prepared": "The repository is ready and its release mechanics are known."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "deferredBugs",
+            "description": "[{ ref, title }] of the repository's deferred bugs (may be empty)."
+          },
+          {
+            "name": "releaseMechanics",
+            "description": "{ versionPr, publishJob, firstPublish, packages: [{ name, published }] }."
+          }
+        ]
+      }
+    },
+    {
+      "key": "NextItem",
+      "description": "Pick the lane's next item: the first issue not yet settled, else the release once a pull request merged, else finish.",
+      "outcome": "item names the next issue or the release, or the lane has nothing left.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "issues",
+            "description": "The ordered issues."
+          },
+          {
+            "name": "settled",
+            "description": "What became of each item so far."
+          }
+        ]
+      },
+      "events": {
+        "nextIssue": "An issue of the lane is not settled yet.",
+        "nextRelease": "Every issue is settled, at least one merged, and the release is not settled.",
+        "finished": "Nothing is left to do in the lane."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "item",
+            "description": "{ kind: issue | release, ref, title, kind of issue }.",
+            "required": false
+          },
+          {
+            "name": "cursor",
+            "description": "The item and gate pass this round works on: \"<ref> pass <n>\".",
+            "required": false
+          },
+          {
+            "name": "pass",
+            "description": "The gate pass, from 1.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Work",
+      "description": "Work the item on the session branch, following LANE-BRIEF.md: for an issue, write the failing test first, fix it and open its pull request; for the release, open or find the version pull request. Hand back once CI on the head is green.",
+      "outcome": "handback names the repository, the pull request, its head SHA and the ticket, with CI green on that head; any problem outside the item's scope is filed as a new issue.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "owner/name."
+          },
+          {
+            "name": "item",
+            "description": "The issue, or the release."
+          },
+          {
+            "name": "cursor",
+            "description": "The round's stamp; return it as workedOf."
+          },
+          {
+            "name": "branch",
+            "description": "The session branch."
+          },
+          {
+            "name": "settled",
+            "description": "The earlier items' results (the previous pull request and whether it merged)."
+          },
+          {
+            "name": "releaseMechanics",
+            "description": "How the repository releases."
+          },
+          {
+            "name": "reposDir",
+            "description": "Folder of the repositories."
+          },
+          {
+            "name": "tracker",
+            "description": "The issue tracker's folder."
+          },
+          {
+            "name": "docsDir",
+            "description": "The process docs and LANE-BRIEF.md."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "timeout": 3600000
+      },
+      "timeout": "2h",
+      "events": {
+        "handedBack": "A pull request with green CI is handed back for the gate."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "workedOf",
+            "description": "The cursor this round worked."
+          },
+          {
+            "name": "handback",
+            "description": "{ repo, pr, headSha, ticket }."
+          },
+          {
+            "name": "filed",
+            "description": "[{ ref, title }] issues filed along the way.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Review",
+      "description": "As a fresh reviewer, following REVIEWER-BRIEF.md, try to break the change: its named risk (identity and credentials, revocation, storage formats, published APIs, the release path, production deploys). On a re-verification pass, review only the fix diff since the last reviewed commit, with the earlier records.",
+      "outcome": "findings lists every finding with its proposed severity and evidence (empty when none); problems outside the change's scope are filed as new issues.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "owner/name."
+          },
+          {
+            "name": "item",
+            "description": "The issue, or the release."
+          },
+          {
+            "name": "cursor",
+            "description": "The round's stamp; return it as reviewedOf."
+          },
+          {
+            "name": "handback",
+            "description": "The pull request and head SHA to review."
+          },
+          {
+            "name": "verdict",
+            "description": "The previous pass's verdict (re-verification only)."
+          },
+          {
+            "name": "reposDir",
+            "description": "Folder of the repositories."
+          },
+          {
+            "name": "tracker",
+            "description": "The issue tracker's folder."
+          },
+          {
+            "name": "docsDir",
+            "description": "The process docs and REVIEWER-BRIEF.md."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ],
+        "timeout": 3600000
+      },
+      "timeout": "2h",
+      "events": {
+        "reviewed": "The reviewer returned its findings."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "reviewedOf",
+            "description": "The cursor this review covered."
+          },
+          {
+            "name": "findings",
+            "description": "[{ id, title, severity, failOpen, evidence }].",
+            "required": false
+          },
+          {
+            "name": "filed",
+            "description": "[{ ref, title }] issues filed along the way.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Judge",
+      "description": "Judge every finding by the rubric in merging.md and decide: merge after a fix, re-verify after a critical fix, or Waiting on human.",
+      "outcome": "verdict gives each finding its judged severity and reason, for each fix the exact record row and the gate line, and the decision.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "item",
+            "description": "The issue, or the release."
+          },
+          {
+            "name": "cursor",
+            "description": "The round's stamp; return it as judgedOf."
+          },
+          {
+            "name": "pass",
+            "description": "The gate pass (at most three)."
+          },
+          {
+            "name": "findings",
+            "description": "The reviewer's findings."
+          },
+          {
+            "name": "handback",
+            "description": "The pull request."
+          },
+          {
+            "name": "docsDir",
+            "description": "The process docs (merging.md holds the rubric)."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read"
+        ],
+        "timeout": 1800000
+      },
+      "timeout": "1h",
+      "events": {
+        "merge": "No critical finding is open: merge, after the listed fixes.",
+        "reverify": "A critical finding needs a fix and another pass.",
+        "waitingOnHuman": "The pull request needs a human (judged so, or a critical finding still open after three passes)."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "judgedOf",
+            "description": "The cursor this verdict covers."
+          },
+          {
+            "name": "verdict",
+            "description": "{ decision: merge | reverify | waitingOnHuman, findings: [{ id, severity, reason, fix }], records: [row], gateLine, steps }.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "FixFindings",
+      "description": "Fix the findings the verdict lists on the same branch, push, and hand back once CI is green.",
+      "outcome": "handback names the new head SHA, with CI green and every listed fix in it.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "owner/name."
+          },
+          {
+            "name": "item",
+            "description": "The issue, or the release."
+          },
+          {
+            "name": "cursor",
+            "description": "The round's stamp; return it as fixedOf."
+          },
+          {
+            "name": "verdict",
+            "description": "The findings to fix."
+          },
+          {
+            "name": "handback",
+            "description": "The pull request."
+          },
+          {
+            "name": "branch",
+            "description": "The session branch."
+          },
+          {
+            "name": "reposDir",
+            "description": "Folder of the repositories."
+          },
+          {
+            "name": "docsDir",
+            "description": "The process docs."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "timeout": 3600000
+      },
+      "timeout": "2h",
+      "events": {
+        "fixed": "The fixes are pushed and CI is green."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "fixedOf",
+            "description": "The cursor this fix answers."
+          },
+          {
+            "name": "handback",
+            "description": "{ repo, pr, headSha, ticket } with the new head."
+          },
+          {
+            "name": "filed",
+            "description": "[{ ref, title }] issues filed along the way.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "MergeKind",
+      "description": "Route the merge by item: an issue's pull request is landed by the lane, the version pull request is released.",
+      "outcome": "The merge goes to Land or Publish.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "item",
+            "description": "The issue, or the release."
+          }
+        ]
+      },
+      "events": {
+        "issueMerge": "The item is an issue.",
+        "releaseMerge": "The item is the release."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "mergeRoute",
+            "description": "land or publish.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Land",
+      "description": "Apply the ride-along fixes, post the gate record, merge with expectedHeadSha, close the issue.",
+      "outcome": "The pull request is merged at the reviewed head with its record and gate line posted, and the issue is closed.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "owner/name."
+          },
+          {
+            "name": "item",
+            "description": "The issue."
+          },
+          {
+            "name": "cursor",
+            "description": "The round's stamp; return it as landedOf."
+          },
+          {
+            "name": "verdict",
+            "description": "The verdict, with records and gate line."
+          },
+          {
+            "name": "handback",
+            "description": "The pull request and its head SHA."
+          },
+          {
+            "name": "reposDir",
+            "description": "Folder of the repositories."
+          },
+          {
+            "name": "tracker",
+            "description": "The issue tracker's folder."
+          },
+          {
+            "name": "docsDir",
+            "description": "The process docs."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "timeout": 1800000
+      },
+      "timeout": "1h",
+      "events": {
+        "landed": "Merged, recorded and closed."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "landedOf",
+            "description": "The cursor this merge closes."
+          },
+          {
+            "name": "landed",
+            "description": "{ pr, mergedSha, record }."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Release the repository: for a never-published package leave the version pull request open and comment the first-publish steps; otherwise merge it, wait for the publish job on the merge commit and confirm the versions with npm view; on a 404 for an existing package comment the npm trust commands.",
+      "outcome": "release says released (npm serves the new versions), firstPublish or trustMissing (the version pull request carries a Waiting on human comment with the exact steps).",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "owner/name."
+          },
+          {
+            "name": "cursor",
+            "description": "The round's stamp; return it as publishedOf."
+          },
+          {
+            "name": "handback",
+            "description": "The version pull request."
+          },
+          {
+            "name": "releaseMechanics",
+            "description": "How the repository releases."
+          },
+          {
+            "name": "registry",
+            "description": "The npm registry's package list."
+          },
+          {
+            "name": "tracker",
+            "description": "The issue tracker's folder."
+          },
+          {
+            "name": "reposDir",
+            "description": "Folder of the repositories."
+          },
+          {
+            "name": "docsDir",
+            "description": "The process docs."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "timeout": 3600000
+      },
+      "events": {
+        "released": "npm serves the new versions.",
+        "firstPublish": "A package was never published: a human must publish it first.",
+        "trustMissing": "npm answered 404 for an existing package: no trusted publisher."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "publishedOf",
+            "description": "The cursor of the release."
+          },
+          {
+            "name": "release",
+            "description": "{ status: released | firstPublish | trustMissing, versions, steps }."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Park",
+      "description": "Leave the item's pull request open and comment Waiting on human on its issue with the exact steps the human must take.",
+      "outcome": "waiting names the item, whether its pull request stays open, and the exact steps; the issue (or version pull request) carries the Waiting on human comment.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "owner/name."
+          },
+          {
+            "name": "item",
+            "description": "The issue, or the release."
+          },
+          {
+            "name": "cursor",
+            "description": "The round's stamp; return it as parkedOf."
+          },
+          {
+            "name": "handback",
+            "description": "The pull request, if one was opened."
+          },
+          {
+            "name": "verdict",
+            "description": "The last verdict, if any."
+          },
+          {
+            "name": "tracker",
+            "description": "The issue tracker's folder."
+          },
+          {
+            "name": "docsDir",
+            "description": "The process docs."
+          },
+          {
+            "name": "why",
+            "description": "Why the item is parked, when the gate decided it."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "timeout": 1800000
+      },
+      "timeout": "1h",
+      "events": {
+        "parked": "The Waiting on human comment is posted."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "parkedOf",
+            "description": "The cursor parked."
+          },
+          {
+            "name": "waiting",
+            "description": "{ ref, pr, prOpen, steps }."
+          }
+        ]
+      }
+    },
+    {
+      "key": "AfterPark",
+      "description": "Route after parking: ask the human for another branch when a pull request is left open and issues remain; otherwise go on.",
+      "outcome": "The lane asks for a branch or picks its next item.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "settled",
+            "description": "What became of each item."
+          },
+          {
+            "name": "issues",
+            "description": "The ordered issues."
+          }
+        ]
+      },
+      "events": {
+        "askBranch": "An open pull request blocks the branch and issues remain.",
+        "goOn": "The branch is not blocked, or nothing remains."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "parkRoute",
+            "description": "ask or go on.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "AskBranch",
+      "description": "Ask the human for another branch name before starting the rest of the lane; never restart the branch over an open pull request.",
+      "outcome": "branch names a new branch, or the human declined and the lane stops.",
+      "events": {
+        "branchGiven": "The human gave a branch that no open pull request blocks.",
+        "unusable": "The branch named is empty or blocked by an open pull request.",
+        "declined": "The human declined to give a branch."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "branch",
+            "description": "The branch for the rest of the lane.",
+            "required": false
+          },
+          {
+            "name": "stopped",
+            "description": "True when the human declined and the lane stops.",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "branch": {
+          "kind": "questions",
+          "message": "A pull request left open blocks the session branch. Give another branch name to continue the rest of this lane.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "branch": {
+                "type": "string",
+                "title": "Branch name",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "branch"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "Report",
+      "description": "Write the lane's summary to the shared data: each item's result, the issues filed, the Waiting on human entries and how the lane ended.",
+      "outcome": "shared lanes/<repo>.json holds the lane summary and laneStatus says how the lane ended.",
+      "events": {
+        "laneDone": "The lane's summary is written."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laneStatus",
+            "description": "released, firstPublish, trustMissing, stopped, notPrepared, waitingOnHuman or nothingToRelease."
+          }
+        ]
+      }
+    }
+  ]
+}

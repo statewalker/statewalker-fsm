@@ -1,0 +1,133 @@
+{
+  "repos": {
+    "acme/core": {
+      "packages": [
+        {
+          "name": "@acme/core",
+          "version": "1.4.0",
+          "published": true,
+          "trusted": true
+        }
+      ],
+      "deferredBugs": [
+        {
+          "ref": "acme/core#40",
+          "title": "Slow start on Windows"
+        }
+      ]
+    },
+    "acme/auth": {
+      "packages": [
+        {
+          "name": "@acme/auth",
+          "version": "2.0.1",
+          "published": true,
+          "trusted": true
+        }
+      ],
+      "deferredBugs": []
+    },
+    "acme/web": {
+      "packages": [
+        {
+          "name": "@acme/web",
+          "version": "0.9.3",
+          "published": true,
+          "trusted": true
+        }
+      ],
+      "deferredBugs": [],
+      "files": {
+        "src/session.js": "// Sessions: tokens are issued, validated on every request, refreshed, and revoked.\nconst revoked = new Set();\nconst live = new Map();\nexport function issue(user) { const t = `${user}.${Math.random().toString(36).slice(2)}`; live.set(t, user); return t; }\nexport function revoke(token) { revoked.add(token); }\nexport function validate(token) { return live.has(token) ? live.get(token) : null; }\nexport function refresh(token) { const user = live.get(token); if (!user) return null; return issue(user); }\n",
+        "src/server.js": "// The HTTP transport: GET /me validates, POST /refresh refreshes, POST /logout revokes.\nimport http from \"node:http\";\nimport { validate, refresh, revoke } from \"./session.js\";\nexport function createServer() {\n  return http.createServer((req, res) => {\n    const token = (req.headers.authorization ?? \"\").replace(/^Bearer /, \"\");\n    if (req.url === \"/me\") { const u = validate(token); res.writeHead(u ? 200 : 401).end(u ?? \"\"); return; }\n    if (req.url === \"/refresh\" && req.method === \"POST\") { const t = refresh(token); res.writeHead(t ? 200 : 401).end(t ?? \"\"); return; }\n    if (req.url === \"/logout\" && req.method === \"POST\") { revoke(token); res.writeHead(204).end(); return; }\n    res.writeHead(404).end();\n  });\n}\n"
+      }
+    },
+    "acme/legacy": {
+      "packages": [
+        {
+          "name": "@acme/legacy",
+          "version": "3.1.0",
+          "published": true,
+          "trusted": false
+        }
+      ],
+      "deferredBugs": []
+    },
+    "acme/newkit": {
+      "packages": [
+        {
+          "name": "@acme/newkit",
+          "version": "0.0.0",
+          "published": false,
+          "trusted": false
+        }
+      ],
+      "deferredBugs": []
+    }
+  },
+  "reviews": {
+    "acme/web#7": [
+      [
+        {
+          "id": "F1",
+          "title": "A revoked token still refreshes through /refresh",
+          "severity": "critical",
+          "failOpen": true,
+          "evidence": "POST /refresh with a revoked token returns 200 through the real HTTP transport."
+        }
+      ],
+      []
+    ],
+    "acme/web#9": [
+      [
+        {
+          "id": "F1",
+          "title": "An unreadable theme cookie falls back to the admin palette",
+          "severity": "below the gate",
+          "failOpen": true,
+          "evidence": "A malformed cookie selects the admin palette."
+        }
+      ]
+    ],
+    "acme/auth#3": [
+      [
+        {
+          "id": "F1",
+          "title": "Anonymous requests still reach /admin through the legacy router",
+          "severity": "critical",
+          "failOpen": true,
+          "evidence": "GET /v1/admin without a session returns 200."
+        }
+      ],
+      [
+        {
+          "id": "F1",
+          "title": "Anonymous requests still reach /admin through the legacy router",
+          "severity": "critical",
+          "failOpen": true,
+          "evidence": "GET /v1/admin without a session returns 200."
+        }
+      ],
+      [
+        {
+          "id": "F1",
+          "title": "Anonymous requests still reach /admin through the legacy router",
+          "severity": "critical",
+          "failOpen": true,
+          "evidence": "GET /v1/admin without a session returns 200."
+        }
+      ]
+    ]
+  },
+  "filed": {
+    "acme/web#7": [
+      {
+        "ref": "acme/web#31",
+        "title": "/refresh has no rate limit"
+      }
+    ]
+  },
+  "cannotFix": {
+    "acme/core#20": "The failure only reproduces against the production bucket; no test can reach it without production credentials."
+  }
+}
