@@ -17,7 +17,7 @@ afterAll(async () => {
 });
 
 describe("a step of the apps' e2e tests", () => {
-  it("sees a button shown at 300 ms well before Playwright's 770 ms poll", async () => {
+  it("sees a button shown at 300 ms before Playwright's 770 ms poll", async () => {
     const context = await browser.newContext();
     try {
       const page = await context.newPage();
@@ -40,8 +40,9 @@ describe("a step of the apps' e2e tests", () => {
       const started = performance.now();
       await expect(page.getByRole("button")).toContainText("running");
       // With a timeout of 2.5 s or more, the assertion's polls fall at 0, 20, 70, 170, 270 and
-      // 770 ms: it would see the button at about 770 ms.
-      check(performance.now() - started).toBeLessThan(600);
+      // 770 ms: it would see the button at about 770 ms (measured: 960 ms), under STEP_MS at about
+      // 400 ms (measured: 550 ms). The bound sits between, with room for a busy runner.
+      check(performance.now() - started).toBeLessThan(750);
     } finally {
       await context.close();
     }
