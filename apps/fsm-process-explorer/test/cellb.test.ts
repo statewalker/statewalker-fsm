@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, inject, it } from "vitest";
 import { WebSocket } from "ws";
 import {
   buildCellbProject,
@@ -16,6 +16,8 @@ import {
   servedCellb,
   startCellb,
 } from "./cellb.ts";
+import { buildTab } from "./cellb-browser.ts";
+import { prebuildCellb } from "./cellb-prebuild.ts";
 
 const entry = cellbEntry();
 /** A host Worker binding what the apps' host binds: "host" to a request, a socket to an upgrade. */
@@ -127,6 +129,31 @@ describe.skipIf(!entry)("the cellb runtime's process", () => {
     for (let i = 0; i < 50 && alive(); i++) await new Promise((r) => setTimeout(r, 20));
     expect(alive()).toBe(false);
     expect(existsSync(spare.data)).toBe(false);
+  });
+
+  it("builds in the run's folder, which the run's global setup removes (statewalker/statewalker-fsm#322)", async () => {
+    // The global setup's teardown runs in Vitest's main process; a test process's exit hook does
+    // not run, since Vitest ends its workers by a signal.
+    const run = inject("cellbRun");
+    expect(run).toBeTypeOf("string");
+    const project = await buildCellbProject(entry as string, await folder(), HOST);
+    expect(project.startsWith(`${run}/`)).toBe(true);
+    expect((await buildTab(entry as string)).startsWith(`${run}/`)).toBe(true);
+  });
+
+  it("makes the run's folder in the global setup and removes it, with what is in it, in its teardown", async () => {
+    let provided: string | undefined;
+    const project = {
+      config: { watch: true },
+      provide: (key: string, value: string) => {
+        if (key === "cellbRun") provided = value;
+      },
+    };
+    const teardown = await prebuildCellb(project as never, await folder());
+    expect(provided && existsSync(provided)).toBe(true);
+    writeFileSync(join(provided as string, "left"), "");
+    await teardown();
+    expect(existsSync(provided as string)).toBe(false);
   });
 
   it("builds a project into the run's cache once, reused by every later build of it", async () => {

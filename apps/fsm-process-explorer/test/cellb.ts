@@ -23,6 +23,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { inject } from "vitest";
 import { sparePool } from "./spare-pool.ts";
 
 /** CellB's Node entry as a package, when it is installed. */
@@ -89,13 +90,39 @@ const PROCESS_MS = 30_000;
 const nodeFlags = () =>
   Number(process.versions.node.split(".")[0]) < 24 ? ["--experimental-async-context-frame"] : [];
 
-/** The host processes still running, and the folders to remove, when this process ends. */
+/**
+ * The host processes still running, and the folders to remove, when this process ends. Vitest ends
+ * its test processes by a signal, where this hook does not run: there the run's folder holds what
+ * a test process keeps (`cellbFolder`).
+ */
 const running = new Set<ChildProcess>();
 const ownFolders = new Set<string>();
 process.once("exit", () => {
   for (const child of running) child.kill("SIGKILL");
   for (const dir of ownFolders) rmSync(dir, { recursive: true, force: true });
 });
+
+/** The run's folder (cellb-prebuild.ts), when this process runs tests under its global setup. */
+function runFolder(): string | undefined {
+  try {
+    return inject("cellbRun");
+  } catch {
+    return undefined; // not in a test process: the global setup, or a plain Node process
+  }
+}
+
+/**
+ * A new folder for what this test process keeps until it ends (a built project, the tab's
+ * files): in the run's folder, which the run's global setup removes; else in the system's temp
+ * folder, removed when this process exits.
+ */
+export async function cellbFolder(prefix: string): Promise<string> {
+  const run = runFolder();
+  if (run) return mkdtemp(join(run, prefix));
+  const dir = await mkdtemp(join(tmpdir(), prefix));
+  ownFolders.add(dir);
+  return dir;
+}
 
 /** Runs the host script's `command` with `options` in a Node process of its own. */
 const hostProcess = (command: "build" | "serve", options: object): ChildProcess => {
@@ -136,8 +163,7 @@ export function buildCellbProject(entry: string, app: string, script: string): P
   let built = builds.get(key);
   if (!built) {
     built = (async () => {
-      const out = await mkdtemp(join(tmpdir(), "fsm-app-cellb-built-"));
-      ownFolders.add(out);
+      const out = await cellbFolder("fsm-app-cellb-built-");
       await buildInto(entry, app, script, out);
       return out;
     })();
