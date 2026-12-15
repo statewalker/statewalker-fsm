@@ -107,11 +107,31 @@ function textOf(value: unknown): string {
   return typeof value === "string" ? `"${value}"` : String(value);
 }
 
-/** The variable changes an entry carries: a start's variables are all set. */
-function changesOf(entry: HistoryEntry): VariableChanges | undefined {
-  if (entry.type === "start") return { set: entry.variables };
-  if ("variables" in entry && entry.variables) return entry.variables as VariableChanges;
-  return undefined;
+/**
+ * The variable changes each entry made, by position: a start's variables are all set; an entry
+ * with `variables` carries its own; a migration (statewalker-root#663) changed those its snapshot
+ * holds with another value and removed those it no longer holds, found against each instance's
+ * variables as folded so far.
+ */
+function variableChanges(entries: readonly HistoryEntry[]): (VariableChanges | undefined)[] {
+  const now = new Map<string, Map<string, string>>();
+  return entries.map((entry) => {
+    const vars = now.get(entry.instance) ?? new Map<string, string>();
+    now.set(entry.instance, vars);
+    let change: VariableChanges | undefined;
+    if (entry.type === "start") change = { set: entry.variables };
+    else if (entry.type === "migrate") {
+      const after = entry.snapshot.variables ?? {};
+      const set: Record<string, unknown> = {};
+      for (const [name, value] of Object.entries(after))
+        if (vars.get(name) !== textOf(value)) set[name] = value;
+      const unset = [...vars.keys()].filter((name) => !Object.hasOwn(after, name));
+      change = { set, unset };
+    } else if ("variables" in entry && entry.variables) change = entry.variables as VariableChanges;
+    for (const name of change?.unset ?? []) vars.delete(name);
+    for (const [name, value] of Object.entries(change?.set ?? {})) vars.set(name, textOf(value));
+    return change;
+  });
 }
 
 /**
@@ -151,12 +171,13 @@ export function historyFacts(
   /** The last change of each instance's variable, by instance and variable. */
   const lastChange = new Map<string, (typeof changes)[number]>();
   const visits = new VisitFold();
+  const variables = variableChanges(entries);
 
   entries.forEach((entry, n) => {
     const { instance } = entry;
     db.add("entry", n, entry.stamp, instance, entry.type);
     visits.add(entry);
-    const change = changesOf(entry);
+    const change = variables[n];
     if (change) {
       const touched = [...Object.keys(change.set ?? {}), ...(change.unset ?? [])];
       for (const variable of touched) {
@@ -329,7 +350,7 @@ function namedRows(
           params: { instance: query.instance, variable: query.variable, at },
         })
         .map(([n]) => {
-          const set = changesOf(entries[n as number])?.set ?? {};
+          const set = variableChanges(entries)[n as number]?.set ?? {};
           const stamp = stampOf(n) as string;
           const base = { instance: query.instance, variable: query.variable, stamp };
           return query.variable in set

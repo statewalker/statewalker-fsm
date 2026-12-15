@@ -1021,7 +1021,8 @@ per entry kind, keyed by each entry's position `N`: `entry`, `start`, `child`, `
 `step`, `entered`, `visit`, `change`, `value`, `wrote`, `removed`, `request`, `answered`, `closed`,
 `agent`. A span (an instance's life, a visit, a variable's value) carries its end as a position
 too, `OPEN` while open, so "alive at" and "the last write before" need no negation, which the
-engine does not have. Rows carry stamps a debugger can jump to.
+engine does not have. A migration counts as a change of the variables its snapshot changed or
+dropped. Rows carry stamps a debugger can jump to.
 
 **Limits** (statewalker-root#639: history queries run within the run limits). A query reads at
 most `maxEntries` history entries (100,000) and runs within the engine's `maxFacts` (1,000,000,

@@ -5,7 +5,7 @@ import {
   createStamper,
   HISTORY_QUERY_LIMITS,
   type HistoryEntry,
-  HistoryQueryLimitError,
+  type HistoryQueryLimitError,
   historyFacts,
   narrowLimits,
   OPEN,
@@ -236,5 +236,39 @@ describe("a named query's arguments", () => {
     expect(bad({ name: "visits" })).toThrow(/state is required/);
     expect(bad({ name: "visits", state: 1 })).toThrow(/state is not a string/);
     expect(bad({ name: "alive", rules: "x" })).toThrow(/no argument rules/);
+  });
+});
+
+describe("a migration", () => {
+  it("is a change of the variables its snapshot changed or dropped", () => {
+    let t = Date.UTC(2026, 11, 15);
+    const stamp = createStamper({ now: () => t++ });
+    const start = {
+      type: "start",
+      stamp: stamp(),
+      instance: "root",
+      process: "Main",
+      hash: "h1",
+      variables: { x: 1, y: "keep", z: true },
+      actor,
+    };
+    const migrate = {
+      type: "migrate",
+      stamp: stamp(),
+      instance: "root",
+      snapshot: { variables: { x: 2, y: "keep" }, machine: { path: [] }, visits: {} },
+    };
+    const entries = [start, migrate] as unknown as HistoryEntry[];
+    const last = (variable: string) =>
+      queryHistory(entries, { name: "lastWrite", instance: "root", variable }).rows;
+    expect(last("x")).toEqual([
+      { instance: "root", variable: "x", stamp: migrate.stamp, value: 2 },
+    ]);
+    expect(last("y")).toEqual([
+      { instance: "root", variable: "y", stamp: start.stamp, value: "keep" },
+    ]);
+    expect(last("z")).toEqual([
+      { instance: "root", variable: "z", stamp: migrate.stamp, removed: true },
+    ]);
   });
 });
