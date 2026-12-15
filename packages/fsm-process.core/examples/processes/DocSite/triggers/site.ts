@@ -60,12 +60,12 @@ export const Review = observe({ watch: ["var:review", "var:sendBack", "var:round
   return {
     event: "revise",
     facts: { reason: items.map((s) => `${s.id}: ${s.reason}`).join("\n") },
-    assign: { round: round + 1, sendBack: items },
+    assign: { round: round + 1, toRevise: items },
   };
 });
 
-export const Revise = observe({ watch: ["job:*", "var:sendBack", "var:round"] }, (d) => {
-  const items = (d.get("var:sendBack") as { id: string }[] | undefined) ?? [];
+export const Revise = observe({ watch: ["job:*", "var:toRevise", "var:round"] }, (d) => {
+  const items = (d.get("var:toRevise") as { id: string }[] | undefined) ?? [];
   const round = d.get("var:round") as number;
   const revised = ends(
     d,

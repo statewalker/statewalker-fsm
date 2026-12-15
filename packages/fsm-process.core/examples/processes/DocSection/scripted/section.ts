@@ -21,7 +21,7 @@ export function Gather(call: Call) {
 
 export async function Draft(call: Call) {
   const section = call.inputs.section as Section;
-  const retried = call.prompt.includes("Your previous attempt was rejected");
+  const retried = call.prompt.includes("## How the previous visit ended");
   if (section.id === FLAKY_SECTION && !retried) {
     throw new Error("the agent stopped before writing section.md (a scripted failure)");
   }

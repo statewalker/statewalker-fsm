@@ -15,7 +15,7 @@ type Context = {
     source?: string;
     project?: string;
     inventory?: string[];
-    sendBack?: { id: string; reason: string }[];
+    toRevise?: { id: string; reason: string }[];
     round?: number;
   };
   files: Files;
@@ -40,8 +40,8 @@ export function Sections(ctx: Context) {
 }
 
 export async function Revise(ctx: Context) {
-  const { toc = [], sendBack = [], round = 1, source, project } = ctx.variables;
-  for (const { id, reason } of sendBack) {
+  const { toc = [], toRevise = [], round = 1, source, project } = ctx.variables;
+  for (const { id, reason } of toRevise) {
     const section = toc.find((s) => s.id === id);
     if (!section) continue;
     const previous = (await ctx.shared.read(sharedPath(id, "md")))?.content;

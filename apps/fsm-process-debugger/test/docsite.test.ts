@@ -68,7 +68,7 @@ const button = (name: string) => toolbar().getByRole("button", { name, exact: tr
 const targetSelect = () => page.getByRole("combobox", { name: "Target", exact: true });
 const tree = () => region("Run tree");
 const cards = (text: RegExp) =>
-  region("Requests").locator("section.sw-surface[data-surface]").filter({ hasText: text });
+  region("Requests").locator("section[data-surface]").filter({ hasText: text });
 
 /** Opens a run of the seeded home in the debugger. */
 async function open(run: string) {
@@ -117,6 +117,7 @@ describe("DocSite's registered run in the debugger", () => {
       .click();
     await expect(region("Data")).toContainText("root.1 (DocSection)");
     await expect(region("Data")).toContainText("notes");
+    await region("Data").getByText("notes", { exact: true }).scrollIntoViewIfNeeded();
     await shot("04-section-data");
   });
 
@@ -147,7 +148,7 @@ describe("DocSite's registered run in the debugger", () => {
     const approval = cards(/Publish the webrun-vcs documentation site/);
     await expect(approval).toHaveCount(1);
     await approval.getByLabel(/^Comment/).fill("Reviewed: 11 pages, links checked.");
-    await approval.locator('input[type=radio][value="approve"]').check();
+    await approval.getByRole("radio").and(approval.locator('[value="approve"]')).check();
     await tree().getByRole("button", { name: "Expand" }).first().click();
     await shot("06-hitl-approval");
     await approval.getByRole("button", { name: "Submit" }).click();
