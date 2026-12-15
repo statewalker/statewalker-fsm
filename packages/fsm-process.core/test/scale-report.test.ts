@@ -45,6 +45,28 @@ describe("the point result line", () => {
   });
 });
 
+describe("sweepReport's events (statewalker-fsm#295)", () => {
+  const sweep: ScaleSweep = { sizeOf: "entries", target: 100_000, points: [] };
+  const at = (entries: number, m: ShapeMeasures): SweepPoint => ({
+    dimension: "length",
+    size: entries,
+    shape: { ...BASE_SHAPE, entries },
+    driverMs: 1,
+    measures: m,
+  });
+
+  it("tables the events a point's run took and the most CPU one of them took", () => {
+    const report = sweepReport("length", sweep, [
+      at(100_000, { ...measures(10, 57_800), events: 7, eventCpuMs: 9_460 }),
+      at(10, measures(1, 5)),
+    ]);
+    expect(report.markdown).toMatch(/\| events \| event CPU s \|/);
+    expect(report.markdown).toMatch(/\| 57\.8 \| 7 \| 9\.5 \|/);
+    // A point not spread over events has neither.
+    expect(report.markdown).toMatch(/\| 0\.0 \| – \| – \|/);
+  });
+});
+
 describe("sweepReport", () => {
   const sweep: ScaleSweep = {
     sizeOf: "subProcesses",
@@ -185,6 +207,15 @@ describe("a point over its runtime's limits (statewalker-root#773)", () => {
     expect(overLimits(measures(200, 1_000), limits)).toEqual({
       kind: "limit",
       message: "peak memory 200 MB over the limit of 128 MB",
+    });
+  });
+
+  it("judges a run spread over events by its largest event's CPU, not its total (statewalker-fsm#295)", () => {
+    const spread = { ...measures(10, 60_000), events: 7, eventCpuMs: 9_500 };
+    expect(overLimits(spread, limits)).toBeUndefined();
+    expect(overLimits({ ...spread, eventCpuMs: 31_000 }, limits)).toEqual({
+      kind: "limit",
+      message: "CPU 31.0 s in one of its 7 events over the limit of 30.0 s",
     });
   });
 

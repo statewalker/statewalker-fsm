@@ -69,6 +69,21 @@ a shared file, a trigger with hidden memory, a trigger that writes (through a ha
 kept; workerd's isolates refuse that write themselves), an exit handler that counts its runs, a
 cleanup that appends to a file.
 
+## The explorer's projection
+
+`createExplorer` serves the explorer's surfaces (`explorer/contract.ts`) over its own view hub,
+one per connection. A host that has its own view objects, such as the platform's FSM fragment
+(statewalker/statewalker-root#785), calls the same projection as plain functions over an actor's
+API (`api.as(actor)`). They are in `src/explorer/projection.ts` and exported from the main entry:
+
+| Function | Surface or action |
+|---|---|
+| `readLibrary(api)` | `library`: the processes the actor may start |
+| `readRuns(api, { runsPage, floor })`, `floorAfter(listed, cursor, runsPage, floor)` | `runs`, and `more` |
+| `readRun(api, run, charts?)`, `openRequests(api, run)` | `run` |
+| `startForm(definition)`, `parametersFrom(parameters, value)` | `choose` (the Start form's drafts) and `start` |
+| `endRun(api, how, run, can)` | `cancel` and `terminate` |
+
 ## Run lock
 
 The optional `RunLock` port decides which host advances a run: `acquire(run)` gives a `RunLease`
