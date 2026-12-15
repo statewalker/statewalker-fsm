@@ -1,5 +1,5 @@
 // A run store over several stores: each mount serves the paths under its prefix.
-import type { RunFiles, RunStore } from "../core/index.ts";
+import type { RunFiles, RunStore } from "./ports.ts";
 
 /** The rest of a FilesApi (`@statewalker/webrun-files`), which webrun-vcs uses. */
 type MoreFiles = {

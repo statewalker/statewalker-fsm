@@ -173,6 +173,7 @@ export {
   writeBundle,
 } from "./library-layout.ts";
 export * from "./migration.ts";
+export * from "./mounted-store.ts";
 export {
   type OutputDigests,
   type OutputsBaseline,

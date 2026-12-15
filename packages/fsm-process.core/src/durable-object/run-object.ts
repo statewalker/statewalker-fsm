@@ -26,6 +26,7 @@ import {
   type EngineLimits,
   isRunId,
   type JobExecutor,
+  mountedRunStore,
   type Pacer,
   RUN_INDEX,
   RUNS_ROOT,
@@ -42,7 +43,6 @@ import { type AlarmClock, alarmClock } from "./clock.ts";
 import { type FetcherLike, type RunDirectoryClient, runDirectoryClient } from "./directory.ts";
 import { decodeDelivery, type JobDelivery } from "./job-runner.ts";
 import { durableObjectRunLock } from "./lock.ts";
-import { mountedRunStore } from "./mounted.ts";
 import { eventPacer } from "./slice.ts";
 import { type SqlRunStore, sqlRunStore } from "./sql-store.ts";
 import type { DurableObjectStateLike, HibernatableWebSocketLike } from "./types.ts";

@@ -27,6 +27,7 @@ import { buildLibrary, type ProcessBundle } from "../definitions/index.ts";
 import { createHistory, type History } from "../history/index.ts";
 import { chartLibrary, stepsLibrary } from "./control-scenarios.ts";
 import { linearLibrary } from "./engine-scenarios.ts";
+import { localFederation } from "./federation.ts";
 import type { Scenario, ScenarioHost } from "./index.ts";
 import { fanLibrary } from "./spawn-scenarios.ts";
 import { check, json } from "./util.ts";
@@ -123,6 +124,17 @@ export async function apiSetup(
     return { engine: madeEngine, history: made };
   };
   const { engine, history } = engines(runStore, clock, true);
+  if (host.federated) {
+    // The setup's engine is the directory's; each run gets an engine of its own (federation.ts).
+    const { api } = localFederation({
+      directory: { engine, history },
+      library,
+      runStore: host.runStore,
+      engineOf: (store) => engines(store, clock, true),
+      ...(options.resume ? { resume: options.resume } : {}),
+    });
+    return { api, engine, runStore, history, bundles: built.bundles, versions, clock, audit };
+  }
   // Checked in the replay-everything mode when the host asks (as `setup` does).
   host.replay?.attach(engine, {
     runStore,

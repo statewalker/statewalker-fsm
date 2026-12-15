@@ -165,6 +165,13 @@ export type ScenarioHost = {
    */
   replay?: Replay;
   /**
+   * The engine-API scenarios run over a federation (statewalker/statewalker-root#770): each run in
+   * an engine of its own over its own run store, beside a run directory's engine holding the
+   * library and the run index, joined by debug's `federatedEngineApi`, as run objects are. Only
+   * the scenarios of `federatedScenarios` pass in this mode.
+   */
+  federated?: boolean;
+  /**
    * The CPU time this process has used so far, in ms, where the runtime can measure it (Node:
    * `process.cpuUsage()`); the scale scenario measures its CPU time with it. Optional.
    */
