@@ -1,0 +1,4 @@
+- labels: #43 set to `type: enhancement`, `status: needs info` (removed `status: needs triage`)
+- comment: posted triage notes (comment.md) as triage-bot on 2026-12-15
+- left open
+- repo: no change (no out-of-scope entry)
