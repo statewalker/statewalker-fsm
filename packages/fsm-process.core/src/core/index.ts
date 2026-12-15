@@ -175,6 +175,7 @@ export {
   type OutputsBaseline,
   outputsBaseline,
 } from "./outputs.ts";
+export { Pacer, type PacerOptions, type Slice } from "./pacer.ts";
 export * from "./ports.ts";
 export * from "./run-uri.ts";
 export { Sha256 } from "./sha256.ts";
