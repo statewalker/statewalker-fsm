@@ -11,6 +11,7 @@ export {
   createHistory,
   type History,
   type HistoryOptions,
+  type OpenedArchive,
   type OpenedFile,
   type RunState,
 } from "./history.ts";
@@ -18,6 +19,7 @@ export { HistoryLog, type LogOptions, type LogWriter, type ReadOptions } from ".
 export type { HistoryPage, LastPageQuery, PageQuery } from "./pages.ts";
 export * from "./records.ts";
 export type * from "./repository.ts";
+export { ARCHIVE_FORMATS, ARCHIVE_TYPES } from "./repository.ts";
 export { listIndexedRuns, readIndexEntry, readRunRecord } from "./run-files.ts";
 export type { VisitCheckpoint } from "./visit-checkpoints.ts";
 export { byStart, type TimelineVisit, VisitFold } from "./visits.ts";
