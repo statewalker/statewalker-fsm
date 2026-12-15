@@ -21,16 +21,15 @@
 // The one place the site's layout is decided: cellb-browser/site.ts, which `siteFile`, the bundle
 // of the tab's files and the tab's scripts all read.
 
-import { rmSync } from "node:fs";
-import { copyFile, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { copyFile, readFile, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { dirname, extname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ENGINE_FILE } from "@statewalker/fsm-process.core";
 import { build as esbuild } from "esbuild";
 import type { Browser, BrowserContext, Page } from "playwright";
+import { cellbFolder } from "./cellb.ts";
 import { SITE, TAB_FILES, tabPath } from "./cellb-browser/site.ts";
 import { sparePool } from "./spare-pool.ts";
 
@@ -122,23 +121,18 @@ const HOST_PAGE = `<!doctype html>
 `;
 
 const tabs = new Map<string, Promise<string>>();
-const tabFolders: string[] = [];
-process.once("exit", () => {
-  for (const dir of tabFolders) rmSync(dir, { recursive: true, force: true });
-});
 
 /**
  * The tab's files for CellB at `entry`, bundled once for the test process: the ServiceWorker, the
  * host page and its script, the shard and isolate workers, SQLite's WebAssembly, CellB's page
- * script. Resolves their folder.
+ * script, in the run's folder (`cellbFolder`). Resolves their folder.
  */
 export function buildTab(entry: string): Promise<string> {
   let built = tabs.get(entry);
   if (!built) {
     built = (async () => {
       const { alias, nodePaths, pageScript, sqliteWasm } = browserModules(entry);
-      const out = await mkdtemp(join(tmpdir(), "fsm-app-cellb-tab-"));
-      tabFolders.push(out);
+      const out = await cellbFolder("fsm-app-cellb-tab-");
       await esbuild({
         entryPoints: {
           [entryOf(TAB_FILES.serviceWorker)]: here("./cellb-browser/sw.mjs"),
