@@ -121,6 +121,37 @@ describe("validateLibrary", () => {
     }
   });
 
+  it("P2: reads only literals in event position, not a nested callback's (#306)", () => {
+    const text = [
+      'import { observe } from "@statewalker/fsm-process.core/triggers";',
+      'export const Run = observe({ watch: ["var:items"] }, (d) => {',
+      '  const items = (d.get("var:items") ?? []) as Array<{ currentState?: string }>;',
+      '  const labels = items.map((item) => item.currentState ?? "unlabeled");',
+      '  return labels.length ? "done" : undefined;',
+      "});",
+      "",
+    ].join("\n");
+    expect(errorRules(withFile(validLibrary(), "Check/triggers/run.ts", text))).toEqual([]);
+  });
+
+  it("P2: follows a local helper the trigger returns through (#306)", () => {
+    const text = [
+      'function decide(ok: unknown) { return ok ? "done" : "aprove"; }',
+      'export const Run = { watch: ["var:x"], observe: (d: any) => decide(d.get("var:x")) };',
+      "",
+    ].join("\n");
+    expect(errorRules(withFile(validLibrary(), "Check/triggers/run.ts", text))).toEqual(["P2"]);
+  });
+
+  it("P3: an export inside a string literal is not an export (#306)", () => {
+    const text = [
+      'const diff = "+export function limit() {}";',
+      'export const Run = { watch: [], observe: () => "done" };',
+      "",
+    ].join("\n");
+    expect(errorRules(withFile(validLibrary(), "Check/triggers/run.ts", text))).toEqual([]);
+  });
+
   describe("P3: names match states", () => {
     it("fails on a trigger for no state", () => {
       const files = withFile(

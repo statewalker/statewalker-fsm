@@ -113,7 +113,7 @@ From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler(
 | F1 | the manifest is valid |
 | F2 | the chart parses; events and spawns are well formed |
 | P1 | every leaf has a trigger |
-| P2 | a trigger proposes only declared events |
+| P2 | a trigger proposes only declared events: literals it returns (through ternaries, `&&`, `||`, `??`, and local helpers it returns the call of) or gives as `event:`; strings elsewhere (nested callbacks, arguments, comments) are not events |
 | P3 | code and prompts are named after states; one trigger per state |
 | P4 | a leaf with a handler or prompt declares at least one output |
 | P5 | declared paths stay in the run folder |
