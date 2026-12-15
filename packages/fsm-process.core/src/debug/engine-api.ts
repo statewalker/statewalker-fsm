@@ -47,9 +47,15 @@ import {
 } from "../core/index.ts";
 import {
   type AlternativeOf,
+  HISTORY_QUERY_LIMITS,
   type History,
   type HistoryEntry,
+  type HistoryQueryLimits,
+  type HistoryQueryResult,
   isStamp,
+  type NamedHistoryQuery,
+  narrowLimits,
+  queryHistory,
   type RunIndexEntry,
   type RunStatus,
   readIndexEntry,
@@ -208,6 +214,8 @@ export type EngineApiOptions = {
   history: History;
   /** The process library: publish and start by name need it. */
   library?: ProcessLibrary;
+  /** The host's limits of a history query (`HISTORY_QUERY_LIMITS` for the ones not given). */
+  queryLimits?: Partial<HistoryQueryLimits>;
   /**
    * How the host starts a run (taking its lease, hosting it); `engine.start` when absent. It must
    * end in `engine.start`, which checks the act.
@@ -252,6 +260,18 @@ export type EngineApi = {
   open(actor: Actor, run: string, options?: { paused?: boolean }): Promise<RunInfo>;
   /** A run's history entries after a stamp, in a window (`run.read`). */
   history(actor: Actor, run: string, query?: HistoryQuery): Promise<HistoryPage>;
+  /**
+   * A named query over a run's history (`run.read`, statewalker-root#647): the instances alive at
+   * a stamp, the visits of a state, the last write of a variable. It runs within the host's
+   * history query limits, which `limits` may narrow; past one it throws a
+   * `HistoryQueryLimitError`.
+   */
+  query<Q extends NamedHistoryQuery>(
+    actor: Actor,
+    run: string,
+    query: Q,
+    limits?: Partial<HistoryQueryLimits>,
+  ): Promise<HistoryQueryResult<Q>>;
   /** A run's instances: live, as they are now; else at the run's last entry (`run.read`). */
   instances(actor: Actor, run: string): Promise<InstanceSnapshot[]>;
   /**
@@ -414,6 +434,7 @@ export const ENGINE_API_METHODS = [
   "run",
   "open",
   "history",
+  "query",
   "instances",
   "control",
   "pause",
@@ -1043,6 +1064,14 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
         ...(query.since !== undefined ? { since: query.since } : {}),
         ...(query.limit !== undefined ? { limit: query.limit } : {}),
       });
+    },
+    async query(actor, run, query, limits) {
+      await onRun(actor, "run.read", run);
+      if ("instance" in query && query.instance !== undefined) checkInstance(query.instance);
+      const bound = narrowLimits({ ...HISTORY_QUERY_LIMITS, ...options.queryLimits }, limits);
+      // One entry past the limit tells a history too long from one that fits.
+      const page = await history.page(run, { limit: bound.maxEntries + 1 });
+      return queryHistory(page.entries, query, bound);
     },
     async instances(actor, run) {
       return structuredClone(await instancesNow(actor, run));
