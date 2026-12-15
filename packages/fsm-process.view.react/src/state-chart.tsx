@@ -2,6 +2,7 @@
 import { type FsmStateChartsConfig, newProcessCharts } from "@statewalker/fsm-viewer";
 import * as lodash from "lodash-es";
 import { useEffect, useRef } from "react";
+import { ChartFrame } from "./ui/chart-frame.tsx";
 
 export type StateChartProps = {
   /** A process chart (`process.fsm.json`): `{ key, transitions, states }`. */
@@ -50,5 +51,6 @@ export function StateChart({ chart, path, direction = "lr", onStateClick }: Stat
     if (!path?.length || !drawn.current) return;
     return drawn.current.selectState(path);
   }, [active, config]);
-  return <div className="fsm-state-chart" data-path={(path ?? []).join("/")} ref={host} />;
+  // The chart's colours are the theme tokens (the package's styles.css, [data-slot=state-chart]).
+  return <ChartFrame data-chart="state" data-path={(path ?? []).join("/")} ref={host} />;
 }

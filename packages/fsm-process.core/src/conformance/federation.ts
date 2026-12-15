@@ -2,8 +2,11 @@
 // directory are on workerd, without their transport. The directory's engine holds the library and
 // the run index and runs nothing; each run has an engine of its own over a run store of its own,
 // the run index mounted from the directory's store (as a run object mounts the directory's). The
-// engine API over them is debug's `federatedEngineApi`: the engine-API scenarios run on it
-// (`ScenarioHost.federated`) to show it behaves as the in-process one.
+// engine API over them is debug's `federatedEngineApi`, Restart from here bundling the original
+// in its engine and unbundling it in the alternative's (debug's restart-across.ts): the engine-API
+// scenarios run on it (`ScenarioHost.federated`) to show it behaves as the in-process one.
+
+import { webrunVcs } from "../adapters/vcs/index.ts";
 import {
   type Engine,
   mountedRunStore,
@@ -13,11 +16,14 @@ import {
   type RunStore,
 } from "../core/index.ts";
 import {
+  bundleRun,
   createEngineApi,
   ENGINE_API_METHODS,
   type EngineApi,
   type EngineApiOptions,
   federatedEngineApi,
+  restartAcross,
+  restartFromBundle,
 } from "../debug/index.ts";
 import type { History } from "../history/index.ts";
 
@@ -109,5 +115,19 @@ export function localFederation(options: LocalFederationOptions): LocalFederatio
     }
     return api;
   };
-  return { api: federatedEngineApi({ directory: directoryApi, runOf }), runs };
+  // Restart from here across engines: the original's bundle, unbundled in the alternative's.
+  const vcs = webrunVcs({ reflog: false });
+  const restart = restartAcross({
+    bundle: async (actor, run) =>
+      bundleRun({ engine: (await engineOf(run)).engine, vcs }, actor, run),
+    restart: async (actor, run, copy, request) =>
+      restartFromBundle(
+        { engine: (await engineOf(request.runId)).engine, vcs, api: runOf(request.runId) },
+        actor,
+        run,
+        copy,
+        request,
+      ),
+  });
+  return { api: federatedEngineApi({ directory: directoryApi, runOf, restart }), runs };
 }

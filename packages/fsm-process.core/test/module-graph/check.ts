@@ -16,7 +16,15 @@ export type ModuleSpec = {
 export type ModuleManifest = { modules: Record<string, ModuleSpec> };
 
 export type GraphIssue = {
-  kind: "edge" | "index" | "dependency" | "package" | "node" | "unlisted" | "unresolved";
+  kind:
+    | "edge"
+    | "index"
+    | "dependency"
+    | "package"
+    | "node"
+    | "unlisted"
+    | "unresolved"
+    | "dynamic";
   file: string;
   specifier?: string;
   message: string;
@@ -77,8 +85,10 @@ function indexOf(spec: ModuleSpec): string {
 /**
  * Checks every import of the given sources against the module manifest: edges between modules
  * (only listed ones, only through the imported module's index), outside npm dependencies (only
- * the module's listed ones, and only those package.json declares) and `node:*` imports (only in
- * node modules).
+ * the module's listed ones, and only those package.json declares), `node:*` imports (only in
+ * node modules), and no dynamic import of the package's own files: the bundler would cut the
+ * imported module into a chunk of its own that imports back from the chunks holding its
+ * dependencies, and the built package throws at load (statewalker-fsm#339).
  */
 export function checkModuleGraph(
   manifest: ModuleManifest,
@@ -97,7 +107,7 @@ export function checkModuleGraph(
       continue;
     }
     const spec = manifest.modules[from];
-    for (const specifier of importsOf(text)) {
+    for (const { specifier, dynamic } of scanImports(text)) {
       if (specifier.startsWith("node:")) {
         if (!spec.node) {
           issues.push({
@@ -110,6 +120,14 @@ export function checkModuleGraph(
         continue;
       }
       if (specifier.startsWith(".")) {
+        if (dynamic) {
+          issues.push({
+            kind: "dynamic",
+            file,
+            specifier,
+            message: `${file} imports ${specifier} dynamically: import the package's own modules statically`,
+          });
+        }
         const target = posix.normalize(posix.join(posix.dirname(file), specifier));
         const to = moduleOf(manifest, target);
         if (!to) {

@@ -15,7 +15,17 @@ export type ChartEvent = {
   condition?: string;
 };
 
-export type FileSpec = { path: string; required?: boolean; description?: string };
+export type FileSpec = {
+  path: string;
+  required?: boolean;
+  description?: string;
+  /**
+   * `on-write`: the next step of the instance is a run commit whenever the file changed, so each
+   * version of it gets its own commit (statewalker-fsm#381). Declared by any state of the chart,
+   * it holds for the file wherever it is written.
+   */
+  commit?: "on-write";
+};
 export type VariableSpec = { name: string; required?: boolean; description?: string };
 export type DataSpecs = { files?: FileSpec[]; variables?: VariableSpec[] };
 
@@ -35,6 +45,8 @@ export type ProcessState = {
   spawns?: SpawnSpec[];
   /** The input requests the state may ask, by id. */
   asks?: Record<string, AskSpec>;
+  /** `on-exit`: the step that leaves the state is a run commit (statewalker-fsm#381). */
+  commit?: "on-exit";
 } & Record<string, unknown>;
 
 export type ProcessLimits = {

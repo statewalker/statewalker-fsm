@@ -49,7 +49,11 @@ root `package.json` (`packageManager`).
 4. `pnpm test` - runs vitest in every package. Tests read the workspace packages from their
    sources (the `source` export condition, `vitest.workspace-sources.ts`), so `pnpm test` needs
    no build first.
-5. `pnpm lint:check` and `pnpm format:check` - the same Biome checks CI runs.
+5. `pnpm test:dist` - after `pnpm build`: imports every built `exports` entry of every public
+   package in a fresh Node process and runs every bin with `--help`
+   (`scripts/check-dist-load.mjs`). The tests read sources, so only this sees what the bundler
+   made of them.
+6. `pnpm lint:check` and `pnpm format:check` - the same Biome checks CI runs.
 
 One package only: `pnpm --filter @statewalker/fsm test`.
 
@@ -94,6 +98,7 @@ publishes them. Record a change with `pnpm changeset`, which writes a Markdown f
 | --- | --- |
 | `pnpm build` | `pnpm -r run build` |
 | `pnpm test` | `pnpm -r run test` (vitest) |
+| `pnpm test:dist` | `node scripts/check-dist-load.mjs [package…]`: every built entry and bin loads in plain Node (after `pnpm build`) |
 | `pnpm typecheck` | `pnpm -r run typecheck` (`tsc --noEmit` in each package, sources and tests; run after `pnpm build`) |
 | `pnpm lint` | `biome check --write .` |
 | `pnpm lint:check` | `biome check .` |
@@ -105,7 +110,7 @@ publishes them. Record a change with `pnpm changeset`, which writes a Markdown f
 `.github/workflows/ci.yml` calls a shared reusable workflow that runs: a gitleaks secret
 scan, frozen install, the release-path and dependency-reference checks, the required
 `library` baseline (every required root script exists, every test file is typechecked),
-lint, format, build, typecheck, test, export, dist-import and pack checks, publint and
+lint, format, build, typecheck, test (then `pnpm test:dist`, this repository's `test-command`), export, dist-import and pack checks, publint and
 attw on the packed packages, and the API diff against npm.
 
 ### Files

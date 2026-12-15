@@ -7,6 +7,10 @@
 //   workerd   the apps' workerd host (workerd/host.ts) in Miniflare: the app from its assets, the
 //             engine file, and the engine object (one Durable Object hosting the whole engine);
 //             fresh storage per test
+//   workerd-runs
+//             the apps' workerd host of one object per run (workerd/runs-host.ts) in Miniflare:
+//             the run directory serves the explorer and the engine API spanning the run objects,
+//             each run's object its views and debugger (statewalker/statewalker-root#770)
 //   cellb     the same host on CellB (test/cellb.ts), in a Node process of its own, started ahead
 //             of the test; only where CellB is (`FSM_CELLB`, or the package installed):
 //             cellb.dev's CI runs it
@@ -22,6 +26,7 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createAgents, scriptedAdapter, singleUserPolicy } from "@statewalker/fsm-process.core";
 import { createNodeHost, serveEngine } from "@statewalker/fsm-process.core/node";
 import { Miniflare, Response as MiniflareResponse } from "miniflare";
@@ -197,10 +202,28 @@ function cellbProjectOf(entry: string, app: string, script: string): Promise<str
     : buildCellbProject(entry, app, script);
 }
 
+/** The apps' workerd host of one object per run. */
+const RUNS_HOST = fileURLToPath(new URL("../workerd/runs-host.ts", import.meta.url));
+
+/** The Durable Objects of each workerd host: one engine object, or the run objects. */
+const DURABLE_OBJECTS = {
+  workerd: { ENGINE: { className: "FsmEngine", useSQLite: true } },
+  "workerd-runs": {
+    DIRECTORY: { className: "FsmDirectory", useSQLite: true },
+    RUN: { className: "FsmRun", useSQLite: true },
+  },
+};
+
 /** The workerd runtime: the host Worker in Miniflare, its Durable Objects in their own folder. */
-async function workerdRuntime(app: string, options: RuntimeOptions = {}): Promise<Runtime> {
+async function workerdRuntime(
+  app: string,
+  options: RuntimeOptions = {},
+  name: "workerd" | "workerd-runs" = "workerd",
+): Promise<Runtime> {
   const persist = await mkdtemp(join(tmpdir(), "fsm-app-workerd-"));
-  const script = await hostScript(options.workerdHost);
+  const script = await hostScript(
+    options.workerdHost ?? (name === "workerd-runs" ? RUNS_HOST : undefined),
+  );
   let mf: Miniflare | undefined;
   let port = 0;
   let url = "";
@@ -209,7 +232,7 @@ async function workerdRuntime(app: string, options: RuntimeOptions = {}): Promis
       name: "fsm-process-apps",
       modules: [{ type: "ESModule", path: "host.js", contents: script }],
       compatibilityDate: "2025-09-01",
-      durableObjects: { ENGINE: { className: "FsmEngine", useSQLite: true } },
+      durableObjects: DURABLE_OBJECTS[name],
       durableObjectsPersist: persist,
       workerLoaders: { LOADER: {} },
       serviceBindings: { ASSETS: assetsOf(app) },
@@ -222,7 +245,7 @@ async function workerdRuntime(app: string, options: RuntimeOptions = {}): Promis
   };
   await start();
   return {
-    name: "workerd",
+    name,
     get url() {
       return url;
     },
@@ -355,7 +378,7 @@ export async function startRuntime(
 /** Starts `name`'s engine over the built app in `app` (any runtime but cellb-browser). */
 function startEngine(name: RuntimeName, app: string, options: RuntimeOptions): Promise<Runtime> {
   if (name === "node") return nodeRuntime(app, options);
-  if (name === "workerd") return workerdRuntime(app, options);
+  if (name === "workerd" || name === "workerd-runs") return workerdRuntime(app, options, name);
   if (name === "cellb") return cellbRuntime(app, options);
   return browserRuntime(app);
 }

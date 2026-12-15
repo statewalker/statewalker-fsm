@@ -1,5 +1,5 @@
 export { BASIC_COMPONENT_TYPES, bindable, type ComponentSchema, viewsCatalog } from "./catalog.ts";
-export { basicComponents, createRegistry } from "./components.tsx";
+export { basicComponents, CardChrome, createRegistry, PanelSurfaces } from "./components.tsx";
 export {
   accepts,
   browserPickFiles,

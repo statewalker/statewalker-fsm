@@ -32,6 +32,7 @@ import { pendingOf } from "./agent-transcript.ts";
 import { checkedBlocks, resolveBlocks } from "./blocks.ts";
 import { type BudgetCall, budgetFacts } from "./budget-records.ts";
 import { isStepBudgetError, type StepBudgetError } from "./budgets.ts";
+import { CommitRequests } from "./commit-requests.ts";
 import type {
   ExitContext,
   Proposal,
@@ -188,11 +189,19 @@ export type CommittedStep = {
   from: string[];
   to: string[];
   actor?: Actor;
+  /**
+   * The chart asks for a run commit at this step (commit-requests.ts): a file declared
+   * `commit: "on-write"` changed since the instance's last step, or a state declared
+   * `commit: "on-exit"` was left.
+   */
+  commit?: true;
 };
 
 export type InstanceEnd = {
   status: "completed" | "failed" | "cancelled" | "terminated";
   event: string;
+  /** The chart asks for a run commit at the end, as at a step ({@link CommittedStep.commit}). */
+  commit?: true;
 };
 
 /**
@@ -463,14 +472,18 @@ export class Instance {
   private graceUntil: number | undefined;
   /** The states entered by the dispatch in progress. */
   private entering: { visits: Record<string, number>; started: Visit[] } | undefined;
+  /** The run commits the chart asks for since the last step (statewalker-fsm#381). */
+  private readonly commits: CommitRequests;
 
   constructor(options: InstanceOptions) {
     this.options = options;
     this.id = options.id;
+    this.commits = new CommitRequests(options.process.bundle.chart);
     this.files = instanceFiles(
       options.files,
       dataFolder(options.run, options.id),
       async (path, content) => {
+        this.commits.wrote(path, content);
         // The triggers read the file only once it and its entry are stored.
         await options.onWrite(path, content);
         this.written([fileKey(path)]);
@@ -801,6 +814,7 @@ export class Instance {
       from,
       to: this.activePath(),
       ...(actor ? { actor } : {}),
+      ...this.commitRequest(),
     });
     this.variablesChanged();
     this.options.onTimers?.();
@@ -919,6 +933,11 @@ export class Instance {
     this.options.onTimers?.();
   }
 
+  /** The run commit the chart asked for since the last step, taken (commit-requests.ts). */
+  private commitRequest(): { commit?: true } {
+    return this.commits.take() ? { commit: true } : {};
+  }
+
   /** Forgets the firings of a visit's timers (it exited). */
   private dropFirings(state: string) {
     for (const id of [...this.firing]) if (id.startsWith(`${state}/`)) this.firing.delete(id);
@@ -934,7 +953,7 @@ export class Instance {
     this.options.onTimers?.();
     const status = event === FAILED ? "failed" : this.cancelRecord ? "cancelled" : "completed";
     this.endStatus = status;
-    await this.options.onEnd({ status, event });
+    await this.options.onEnd({ status, event, ...this.commitRequest() });
   }
 
   /**
@@ -1033,7 +1052,7 @@ export class Instance {
     await this.retryCleanups(true);
     this.transition = undefined;
     this.endStatus = "terminated";
-    await this.options.onEnd({ status: "terminated", event: TERMINATE });
+    await this.options.onEnd({ status: "terminated", event: TERMINATE, ...this.commitRequest() });
   }
 
   /**
@@ -1142,6 +1161,7 @@ export class Instance {
       from: t.from,
       to: this.activePath(),
       ...(t.actor ? { actor: t.actor } : {}),
+      ...this.commitRequest(),
     });
     this.run([...kept.filter((v) => restored.includes(v)), ...started]);
     // A cleanup a failed attempt left pending is retried after the step, as after a commit's.
@@ -1293,6 +1313,7 @@ export class Instance {
     } finally {
       visit.cleaning = false;
     }
+    this.commits.exited(visit.chain[visit.chain.length - 1]);
     // The stored transition moves on: this exit is done (a checkpoint follows).
     const t = this.transition;
     if (t && exitsOf(t)[t.done] === visit.info.key) {

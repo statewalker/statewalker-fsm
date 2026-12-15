@@ -9,9 +9,18 @@ import {
   ROOT_INSTANCE,
   type WatchView,
 } from "@statewalker/fsm-process.core";
-import { useState } from "react";
+import { Button, cn } from "@statewalker/ui.view.shadcn";
+import { EraserIcon, PlayIcon, PlusIcon, XIcon, ZapIcon } from "lucide-react";
+import { useId, useState } from "react";
+import { Badge } from "../ui/badge.tsx";
+import { Checkbox } from "../ui/checkbox.tsx";
+import { Field, FieldLabel } from "../ui/field.tsx";
+import { Input } from "../ui/input.tsx";
+import { NativeSelect, NativeSelectOption } from "../ui/native-select.tsx";
+import { StatusBadge } from "../ui/status-badge.tsx";
+import { Table, TableBody, TableCell, TableHead, TableRow } from "../ui/table.tsx";
 import type { ComponentProps } from "../view-renderer/index.ts";
-import { act, isLive, listOf, PanelShell, text, usePanelModel } from "./common.tsx";
+import { act, isLive, listOf, PanelEmpty, PanelShell, text, usePanelModel } from "./common.tsx";
 
 const A = DEBUGGER_ACTIONS;
 
@@ -21,47 +30,49 @@ export function DataPanel(p: ComponentProps) {
   if (!instance) {
     return (
       <PanelShell panel="data" context={context}>
-        <p className="fsm-empty">No instance.</p>
+        <PanelEmpty>No instance.</PanelEmpty>
       </PanelShell>
     );
   }
   const variables = Object.entries(instance.variables ?? {});
   return (
     <PanelShell panel="data" context={context}>
-      <dl className="fsm-data" data-instance={instance.instance}>
-        <dt>Instance</dt>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1" data-instance={instance.instance}>
+        <dt className="text-muted-foreground">Instance</dt>
         <dd>
-          {instance.instance} ({instance.process})
+          <span className="font-mono">{instance.instance}</span> ({instance.process})
         </dd>
-        <dt>Status</dt>
-        <dd>{instance.status}</dd>
-        <dt>Active path</dt>
+        <dt className="text-muted-foreground">Status</dt>
+        <dd>
+          <StatusBadge status={instance.status} />
+        </dd>
+        <dt className="text-muted-foreground">Active path</dt>
         <dd>{instance.path.join(" / ") || "(ended)"}</dd>
         {context.picked?.instance === instance.instance ? (
           <>
-            <dt>Picked state</dt>
+            <dt className="text-muted-foreground">Picked state</dt>
             <dd>{context.picked.state}</dd>
           </>
         ) : null}
       </dl>
-      <table className="fsm-variables" aria-label="Variables">
-        <tbody>
+      <Table aria-label="Variables">
+        <TableBody>
           {variables.length ? (
             variables.map(([name, value]) => (
-              <tr key={name}>
-                <th scope="row">{name}</th>
-                <td>
-                  <code>{JSON.stringify(value)}</code>
-                </td>
-              </tr>
+              <TableRow key={name}>
+                <TableHead scope="row">{name}</TableHead>
+                <TableCell>
+                  <code className="font-mono">{JSON.stringify(value)}</code>
+                </TableCell>
+              </TableRow>
             ))
           ) : (
-            <tr>
-              <td>No variables.</td>
-            </tr>
+            <TableRow>
+              <TableCell>No variables.</TableCell>
+            </TableRow>
           )}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </PanelShell>
   );
 }
@@ -77,9 +88,9 @@ function ExpressionForm({
   onSubmit(expression: string): void;
 }) {
   const [value, setValue] = useState("");
+  const id = useId();
   return (
     <form
-      className="fsm-expression"
       onSubmit={(e) => {
         e.preventDefault();
         if (!value.trim()) return;
@@ -87,18 +98,27 @@ function ExpressionForm({
         setValue("");
       }}
     >
-      <label>
-        Expression{" "}
-        <input
-          aria-label="Expression"
+      <Field orientation="horizontal" data-disabled={disabled || undefined}>
+        <FieldLabel htmlFor={id} className="sr-only">
+          Expression
+        </FieldLabel>
+        <Input
+          id={id}
+          placeholder="Expression"
+          className="font-mono"
           value={value}
           disabled={disabled}
           onChange={(e) => setValue(e.target.value)}
         />
-      </label>
-      <button type="submit" disabled={disabled}>
-        {label}
-      </button>
+        <Button type="submit" size="sm" variant="outline" disabled={disabled}>
+          {label === "Run" ? (
+            <PlayIcon data-icon="inline-start" />
+          ) : (
+            <PlusIcon data-icon="inline-start" />
+          )}
+          {label}
+        </Button>
+      </Field>
     </form>
   );
 }
@@ -116,25 +136,30 @@ export function WatchesPanel(p: ComponentProps) {
   return (
     <PanelShell panel="watches" context={context}>
       {paged ? (
-        <p className="fsm-note">
+        <p className="text-muted-foreground">
           Evaluated over the first {paged.shown} of {paged.total} instances in focus.
         </p>
       ) : null}
-      <ul className="fsm-watches">
+      <ul className="flex flex-col gap-2">
         {list.map((w) => (
-          <li key={w.expression}>
-            <code>{w.expression}</code>
-            <button
-              type="button"
-              aria-label={`Remove ${w.expression}`}
-              onClick={() => set(expressions.filter((e) => e !== w.expression))}
-            >
-              ×
-            </button>
-            <ul>
+          <li key={w.expression} className="flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <code className="font-mono font-medium">{w.expression}</code>
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={`Remove ${w.expression}`}
+                onClick={() => set(expressions.filter((e) => e !== w.expression))}
+              >
+                <XIcon />
+              </Button>
+            </div>
+            <ul className="flex flex-col gap-0.5 pl-4">
               {w.values.map((v) => (
-                <li key={v.instance}>
-                  {v.instance}: <code>{valueText(v)}</code>
+                <li key={v.instance} className={cn(v.error !== undefined && "text-destructive")}>
+                  <span className="text-muted-foreground">{v.instance}:</span>{" "}
+                  <code className="font-mono">{valueText(v)}</code>
                 </li>
               ))}
             </ul>
@@ -172,47 +197,54 @@ export function BreakpointsPanel(p: ComponentProps) {
   const [target, setTarget] = useState("");
   const [process, setProcess] = useState("");
   const [condition, setCondition] = useState("");
+  const idBase = useId();
   const set = (next: Breakpoint[]) => void act(p, A.breakpoints.set, { breakpoints: next });
   const strip = ({ hits: _h, error: _e, ...b }: BreakpointState): Breakpoint => b;
   return (
     <PanelShell panel="breakpoints" context={context}>
       {list.length ? (
-        <ul className="fsm-breakpoints">
+        <ul className="flex flex-col gap-1">
           {list.map((b) => (
-            <li key={b.id} data-breakpoint={b.id}>
-              <label>
-                <input
-                  type="checkbox"
+            <li key={b.id} data-breakpoint={b.id} className="flex flex-wrap items-center gap-2">
+              <Field orientation="horizontal" className="w-auto" data-disabled={!live || undefined}>
+                <Checkbox
+                  id={`${idBase}-${b.id}`}
                   checked={b.enabled !== false}
                   disabled={!live}
-                  onChange={(e) =>
+                  onCheckedChange={(on) =>
                     set(
                       list.map((o) =>
-                        o.id === b.id ? { ...strip(o), enabled: e.target.checked } : strip(o),
+                        o.id === b.id ? { ...strip(o), enabled: on === true } : strip(o),
                       ),
                     )
                   }
-                />{" "}
-                {describe(b)}
-              </label>{" "}
-              <span className="fsm-hits">{b.hits} hits</span>
-              {b.error ? <span className="fsm-error"> {b.error}</span> : null}
-              <button
+                />
+                <FieldLabel htmlFor={`${idBase}-${b.id}`} className="font-normal">
+                  {describe(b)}
+                </FieldLabel>
+              </Field>
+              <Badge variant="secondary" className="tabular-nums">
+                {b.hits} hits
+              </Badge>
+              {b.error ? <span className="text-destructive">{b.error}</span> : null}
+              <Button
                 type="button"
+                size="icon-xs"
+                variant="ghost"
                 disabled={!live}
                 aria-label={`Remove ${describe(b)}`}
                 onClick={() => set(list.filter((o) => o.id !== b.id).map(strip))}
               >
-                ×
-              </button>
+                <XIcon />
+              </Button>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="fsm-empty">No breakpoints.</p>
+        <PanelEmpty>No breakpoints.</PanelEmpty>
       )}
       <form
-        className="fsm-breakpoint-form"
+        className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           const added: Breakpoint = {
@@ -226,42 +258,46 @@ export function BreakpointsPanel(p: ComponentProps) {
           setCondition("");
         }}
       >
-        <select
+        <NativeSelect
           aria-label="Kind"
           value={kind}
           disabled={!live}
           onChange={(e) => setKind(e.target.value as BreakpointKind)}
         >
           {KINDS.map((k) => (
-            <option key={k} value={k}>
+            <NativeSelectOption key={k} value={k}>
               {k}
-            </option>
+            </NativeSelectOption>
           ))}
-        </select>
-        <input
+        </NativeSelect>
+        <Input
+          className="h-8 w-32"
           aria-label="Target"
           placeholder={TARGET[kind]}
           value={target}
           disabled={!live}
           onChange={(e) => setTarget(e.target.value)}
         />
-        <input
+        <Input
+          className="h-8 w-32"
           aria-label="Process"
           placeholder="process"
           value={process}
           disabled={!live}
           onChange={(e) => setProcess(e.target.value)}
         />
-        <input
+        <Input
+          className="h-8 w-40 font-mono"
           aria-label="Condition"
           placeholder="condition"
           value={condition}
           disabled={!live}
           onChange={(e) => setCondition(e.target.value)}
         />
-        <button type="submit" disabled={!live}>
+        <Button type="submit" size="sm" variant="outline" disabled={!live}>
+          <PlusIcon data-icon="inline-start" />
           Add
-        </button>
+        </Button>
       </form>
     </PanelShell>
   );
@@ -277,25 +313,31 @@ export function HeldEventsPanel(p: ComponentProps) {
   return (
     <PanelShell panel="held" context={context}>
       {list.length ? (
-        <ul className="fsm-held">
+        <ul className="flex flex-col gap-1">
           {list.map((h) => (
-            <li key={h.id} data-instance={h.instance}>
-              <code>{h.event}</code> in {h.instance} ({h.source})
-              <button
+            <li key={h.id} data-instance={h.instance} className="flex flex-wrap items-center gap-2">
+              <code className="font-mono font-medium">{h.event}</code>
+              <span className="text-muted-foreground">
+                in <span className="font-mono">{h.instance}</span> ({h.source})
+              </span>
+              <Button
                 type="button"
+                size="xs"
+                variant="outline"
                 disabled={!live}
                 onClick={() => void act(p, A.held.release, { instance: h.instance })}
               >
+                <PlayIcon data-icon="inline-start" />
                 Release
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="fsm-empty">Nothing held.</p>
+        <PanelEmpty>Nothing held.</PanelEmpty>
       )}
       <form
-        className="fsm-force"
+        className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           if (!event) return;
@@ -304,23 +346,26 @@ export function HeldEventsPanel(p: ComponentProps) {
           setEvent("");
         }}
       >
-        <input
+        <Input
+          className="h-8 w-32 font-mono"
           aria-label="Event"
           placeholder="event"
           value={event}
           disabled={!live}
           onChange={(e) => setEvent(e.target.value)}
         />
-        <input
+        <Input
+          className="h-8 w-32 font-mono"
           aria-label="Instance"
           placeholder={context.picked?.instance ?? ROOT_INSTANCE}
           value={instance}
           disabled={!live}
           onChange={(e) => setInstance(e.target.value)}
         />
-        <button type="submit" disabled={!live}>
+        <Button type="submit" size="sm" variant="outline" disabled={!live}>
+          <ZapIcon data-icon="inline-start" />
           Force
-        </button>
+        </Button>
       </form>
     </PanelShell>
   );
@@ -332,21 +377,22 @@ export function QueryConsole(p: ComponentProps) {
   const list = listOf<ConsoleResult>(results);
   return (
     <PanelShell panel="console" context={context}>
-      <p className="fsm-note">
+      <p className="text-muted-foreground">
         CEL expressions over the instances at the cursor. Datalog queries over the history come
         later.
       </p>
-      <ol className="fsm-console">
+      <ol className="flex flex-col gap-2">
         {list.map((r, i) => (
-          <li key={i}>
-            <code>{r.expression}</code>
+          <li key={i} className="flex flex-col gap-0.5">
+            <code className="font-mono font-medium">{r.expression}</code>
             {r.error !== undefined ? (
-              <span className="fsm-error"> {r.error}</span>
+              <span className="pl-4 text-destructive">{r.error}</span>
             ) : (
-              <ul>
+              <ul className="flex flex-col gap-0.5 pl-4">
                 {(r.values ?? []).map((v) => (
                   <li key={v.instance}>
-                    {v.instance}: <code>{valueText(v)}</code>
+                    <span className="text-muted-foreground">{v.instance}:</span>{" "}
+                    <code className="font-mono">{valueText(v)}</code>
                   </li>
                 ))}
               </ul>
@@ -359,9 +405,16 @@ export function QueryConsole(p: ComponentProps) {
         disabled={context.mode === "definition"}
         onSubmit={(expression) => void act(p, A.console.query, { expression })}
       />
-      <button type="button" onClick={() => void act(p, A.console.clear)}>
+      <Button
+        type="button"
+        size="xs"
+        variant="ghost"
+        className="self-start"
+        onClick={() => void act(p, A.console.clear)}
+      >
+        <EraserIcon data-icon="inline-start" />
         Clear
-      </button>
+      </Button>
     </PanelShell>
   );
 }

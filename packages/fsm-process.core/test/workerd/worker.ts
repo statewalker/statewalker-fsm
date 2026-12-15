@@ -13,6 +13,7 @@ import {
   scenarios,
 } from "../../src/conformance/index.ts";
 import {
+  type AccessPolicy,
   CI_SCALE,
   dataFolder,
   type RunStore,
@@ -28,6 +29,7 @@ import {
   durableObjectRunLock,
   EngineObject,
   encodeMessage,
+  type FetcherLike,
   type HibernatableWebSocketLike,
   JobRunner,
   RunDirectory,
@@ -335,16 +337,47 @@ async function sqlStoreTest(state: DurableObjectStateLike, name: string): Promis
 
 const me = { kind: "person" as const, id: "me" };
 
-/** The host's run directory: one object. */
+/**
+ * The host's run directory: one object. It serves the explorer and the engine API spanning the run
+ * objects (statewalker/statewalker-root#770), the actor of each call to a run object in `x-actor`.
+ */
 export class FsmDirectory {
   readonly directory: RunDirectory;
-  constructor(ctx: DurableObjectStateLike) {
-    this.directory = new RunDirectory(ctx);
+  constructor(ctx: DurableObjectStateLike, env: Env) {
+    this.directory = new RunDirectory(ctx, {
+      policy: singleUserPolicy(me),
+      actorOf: (request) => ({ kind: "person", id: request.headers.get("x-actor") ?? "me" }),
+      runObject: (run) => env.RUN.get(env.RUN.idFromName(run)) as FetcherLike,
+      actorHeaders: (actor) => ({ "x-actor": actor.id }),
+    });
   }
   fetch(request: Request) {
     return this.directory.fetch(request);
   }
+  webSocketMessage(ws: HibernatableWebSocketLike, message: string | ArrayBuffer) {
+    return this.directory.webSocketMessage(ws, message);
+  }
+  webSocketClose(ws: HibernatableWebSocketLike) {
+    return this.directory.webSocketClose(ws);
+  }
+  webSocketError(ws: HibernatableWebSocketLike) {
+    return this.directory.webSocketClose(ws);
+  }
 }
+
+/**
+ * The run objects' policy: the one person may do anything; `starter` may start a process and read
+ * its run, but not control a run (a paused start needs `run.control` too); `restorer` may read
+ * and restart a run, but not control one.
+ */
+const runPolicy: AccessPolicy = {
+  can: (actor, act) =>
+    actor.id === me.id ||
+    (actor.id === "starter" && (act === "process.start" || act === "run.read")) ||
+    // `restorer` may restart a run from here, but not control one (a paused restart).
+    (actor.id === "restorer" && (act === "run.read" || act === "run.restore")),
+  hasRole: (actor) => actor.id === me.id,
+};
 
 /** A run's object: the test host's class, forwarding to RunObject. */
 export class FsmRun {
@@ -375,16 +408,22 @@ export class FsmRun {
   private create(ctx: DurableObjectStateLike, env: Env) {
     return new RunObject(ctx, {
       ...(env.SLICE ? { slice: env.SLICE } : {}),
-      policy: singleUserPolicy(me),
+      policy: runPolicy,
       loader: env.LOADER,
       directory: env.DIRECTORY.get(env.DIRECTORY.idFromName("directory")),
       actorOf: (request) => {
         const id = request.headers.get("x-actor") ?? "me";
         return { kind: "person", id };
       },
-      api(channel, actor) {
+      api(channel, actor, run) {
         channel.addEventListener("message", (event) => {
-          channel.postMessage({ echo: event.data, actor: actor.id });
+          // `{start}`: a start through the run's engine API, as a host serving it here would.
+          const start = (event.data as { start?: { process: string; runId?: string } }).start;
+          if (!start) return channel.postMessage({ echo: event.data, actor: actor.id });
+          run.api.start(actor, start).then(
+            (info) => channel.postMessage({ started: info.run }),
+            (error: Error) => channel.postMessage({ refused: error.name }),
+          );
         });
       },
       // Jobs of kind `slow` run in the runner object, never in this one.
@@ -491,7 +530,12 @@ export default {
       // A tenant's engine object, the request as it came (a WebSocket upgrade).
       return env.ENGINE.get(env.ENGINE.idFromName(decodeURIComponent(tenant[1]))).fetch(request);
     }
-    const body = await request.text();
+    if (url.pathname === "/federation/connect") {
+      // The run directory's explorer and engine API, the request as it came (a WebSocket upgrade).
+      return env.DIRECTORY.get(env.DIRECTORY.idFromName("directory")).fetch(request);
+    }
+    const bytes = await request.arrayBuffer();
+    const body = new TextDecoder().decode(bytes);
     if (url.pathname.startsWith("/bare-directory/")) {
       // The directory object called with its own paths, no host prefix.
       const stub = env.DIRECTORY.get(env.DIRECTORY.idFromName("directory"));
@@ -521,7 +565,8 @@ export default {
         new Request(request.url, {
           method: request.method,
           headers: request.headers,
-          ...(request.method === "GET" ? {} : { body }),
+          // As bytes: a run copy (Restart from here) is binary, and text would change it.
+          ...(request.method === "GET" ? {} : { body: bytes }),
         }),
       );
     }

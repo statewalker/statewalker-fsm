@@ -89,6 +89,21 @@ describe("module graph", () => {
     expect(issues).toEqual([expect.objectContaining({ kind: "node", specifier: "node:path" })]);
   });
 
+  // A dynamic import of one of the package's own modules makes the bundler cut that module into a
+  // chunk of its own, which then imports back from the chunks that hold its dependencies: the
+  // built package threw at load (statewalker-fsm#339). Import it statically instead.
+  it("fails on a dynamic import of the package's own modules", () => {
+    const issues = checkModuleGraph(fixtureManifest, {
+      "src/low/index.ts": `export const y = 1;`,
+      "src/low/impl.ts": `export const run = async () => (await import("./index.ts")).y;`,
+      "src/high/index.ts": `export const z = async () => (await import("../low/index.ts")).y;`,
+    });
+    expect(issues.map((i) => [i.kind, i.file, i.specifier])).toEqual([
+      ["dynamic", "src/low/impl.ts", "./index.ts"],
+      ["dynamic", "src/high/index.ts", "../low/index.ts"],
+    ]);
+  });
+
   it("ignores import-like text inside strings", () => {
     const issues = checkModuleGraph(fixtureManifest, {
       "src/low/index.ts": 'const text = `import * as m from "lodash"`;\nexport { text };',

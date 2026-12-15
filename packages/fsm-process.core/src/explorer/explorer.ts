@@ -17,7 +17,7 @@
 // `cancel` (which names its run) carry no `base` (a base would be refused `stale` by any refresh after it); only the
 // Start form's submit, on drafts the person filled, carries the version it was filled on.
 
-import type { Actor, Engine, EngineEvents } from "../core/index.ts";
+import type { AccessPolicy, Actor, Engine, EngineEvents } from "../core/index.ts";
 import type { ActorApi, EngineApi, ProcessDefinition, RunInfo } from "../debug/index.ts";
 import type { ProcessState } from "../definitions/index.ts";
 import { SURFACE_ROOT } from "../hitl/index.ts";
@@ -62,8 +62,14 @@ import {
 
 export type ExplorerOptions = {
   api: EngineApi;
-  /** The engine whose events refresh the surfaces. */
-  engine: Engine;
+  /**
+   * The engine whose events refresh the surfaces, and whose policy prechecks the actions. Without
+   * it (an API spanning objects, statewalker/statewalker-root#770), give `policy`, and tell the
+   * explorer of changes with `changed()`.
+   */
+  engine?: Engine;
+  /** The access policy the actions are prechecked with; the engine's when absent. */
+  policy?: AccessPolicy;
   /** Runs the `runs` surface lists at first and adds per `more` ({@link RUNS_PAGE}). */
   runsPage?: number;
   /**
@@ -81,6 +87,11 @@ export type Explorer = {
   connect(actor: Actor, port: Port): () => void;
   /** Re-reads everything for every connection (after a publish, say). */
   refresh(): void;
+  /**
+   * Something the connections show may have changed (an engine event elsewhere): they re-read as
+   * after an engine event, the first at once, those after it together `refreshMs` later.
+   */
+  changed(): void;
   /** Stops every connection; resolves once their reads in flight are done. */
   close(): Promise<void>;
 };
@@ -88,8 +99,11 @@ export type Explorer = {
 /** The writer id of the explorer's own writes. */
 const ENGINE = "engine";
 
-/** The engine events after which what a connection shows may have changed. */
-const REFRESHING = [
+/**
+ * The engine events after which what an explorer shows may have changed: a run object tells its
+ * run directory of them (statewalker/statewalker-root#770).
+ */
+export const EXPLORER_EVENTS = [
   "instance.started",
   "instance.ended",
   "step",
@@ -274,7 +288,7 @@ class Connection {
 
   constructor(
     api: EngineApi,
-    private readonly engine: Engine,
+    private readonly policy: () => AccessPolicy,
     readonly actor: Actor,
     private readonly runsPage: number = RUNS_PAGE,
   ) {
@@ -439,7 +453,7 @@ class Connection {
       };
     }
     const outcome = await endRun(this.api, how, run, (act, target) =>
-      this.engine.ports.policy.can(this.actor, act, target),
+      this.policy().can(this.actor, act, target),
     );
     if ("refusal" in outcome) return outcome;
     const after = outcome.ended.catch(() => {}).then(() => this.refresh());
@@ -497,10 +511,14 @@ export function createExplorer(options: ExplorerOptions): Explorer {
   };
   /** An engine event: the first at once, those after it together `refreshMs` after the reads end. */
   const changed = () => schedule(Math.max(0, last + refreshMs - performance.now()));
-  const offs = REFRESHING.map((name) => options.engine.bus.on(name, () => changed()));
+  const { engine } = options;
+  if (!options.policy && !engine) throw new Error("the explorer needs an engine or a policy");
+  /** The policy the actions are prechecked with, read when an action needs it. */
+  const policy = () => options.policy ?? (engine as Engine).ports.policy;
+  const offs = engine ? EXPLORER_EVENTS.map((name) => engine.bus.on(name, () => changed())) : [];
   return {
     connect(actor, port) {
-      const connection = new Connection(options.api, options.engine, actor, options.runsPage);
+      const connection = new Connection(options.api, policy, actor, options.runsPage);
       const stopServing = serve(connection.hub, port);
       const entry = {
         connection,
@@ -517,6 +535,7 @@ export function createExplorer(options: ExplorerOptions): Explorer {
       return entry.stop;
     },
     refresh: refreshAll,
+    changed,
     async close() {
       closed = true;
       for (const off of offs) off();

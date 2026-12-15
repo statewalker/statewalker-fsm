@@ -391,6 +391,22 @@ describe("validateLibrary", () => {
     }
   });
 
+  it('R1: a state commits "on-exit", a declared file "on-write" (statewalker-fsm#381)', () => {
+    const good = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+      stateOf(c, "Draft").commit = "on-exit";
+      stateOf(c, "Draft").outputs.files[0].commit = "on-write";
+    });
+    expect(errorRules(good)).toEqual([]);
+    const badState = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+      stateOf(c, "Draft").commit = "always";
+    });
+    expect(errorRules(badState)).toEqual(["R1"]);
+    const badFile = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+      stateOf(c, "Draft").outputs.files[0].commit = "on-exit";
+    });
+    expect(errorRules(badFile)).toEqual(["R1"]);
+  });
+
   describe("P5: literal paths in process code stay in the instance's files (statewalker-fsm#305)", () => {
     const handler = (...body: string[]) =>
       withFile(

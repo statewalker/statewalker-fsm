@@ -10,11 +10,17 @@ import { sparePool } from "./spare-pool.ts";
 
 describe("the runtimes of the apps' end-to-end tests", () => {
   it("are every runtime by default, cellb's only when CellB is there", () => {
-    expect(selectRuntimes(undefined, false)).toEqual(["browser", "node", "workerd"]);
+    expect(selectRuntimes(undefined, false)).toEqual([
+      "browser",
+      "node",
+      "workerd",
+      "workerd-runs",
+    ]);
     expect(selectRuntimes(undefined, true)).toEqual([
       "browser",
       "node",
       "workerd",
+      "workerd-runs",
       "cellb",
       "cellb-browser",
     ]);
@@ -37,6 +43,7 @@ describe("the scale sizes of a runtime", () => {
     expect(scaleRuntimeOf("browser")).toBe("browser");
     expect(scaleRuntimeOf("node")).toBe("node");
     expect(scaleRuntimeOf("workerd")).toBe("workerd");
+    expect(scaleRuntimeOf("workerd-runs")).toBe("workerd");
     expect(scaleRuntimeOf("cellb")).toBe("workerd");
     expect(scaleRuntimeOf("cellb-browser")).toBe("workerd");
   });

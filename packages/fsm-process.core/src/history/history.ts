@@ -976,13 +976,18 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       // A checkpoint before the first exit and after each one (statewalker-root#695).
       await checkpoint(run);
     });
-    on("step", async ({ run, ...rest }) => {
+    on("step", async ({ run, commit: asked, ...rest }) => {
       await record(run, { type: "step", ...rest });
-      // Every leaf entry is a checkpoint; a run commit once the log timeout passed. Awaited: the
-      // visits it entered start only once it is written.
+      // Every leaf entry is a checkpoint; a run commit once the log timeout passed, or when the
+      // chart asks for one (statewalker-fsm#381: a file declared to commit on write changed, a
+      // state declared to commit on exit was left). Awaited: the visits it entered start only
+      // once it is written.
       const state = recording(run);
       const due = clock.now() - state.lastCommit >= logTimeout || state.logged >= commitEntries;
-      if (due && state.logged >= COMMIT_ENTRIES_PER_INSTANCE * (state.changed.size - 1)) {
+      if (
+        asked ||
+        (due && state.logged >= COMMIT_ENTRIES_PER_INSTANCE * (state.changed.size - 1))
+      ) {
         await commit(run, rest.step === 0 ? "entered" : `step ${rest.step}: ${rest.event}`);
       } else {
         await checkpoint(run);
@@ -1004,7 +1009,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       await record(run, { type: "terminate", instance: ROOT_INSTANCE, ...rest });
       await commit(run, "terminate");
     });
-    on("instance.ended", async ({ run, continuedAs, ...rest }) => {
+    on("instance.ended", async ({ run, continuedAs, commit: asked, ...rest }) => {
       await record(run, { type: "end", ...rest });
       const state = recording(run);
       if (rest.instance === ROOT_INSTANCE && state.record) {
@@ -1017,7 +1022,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       // end while the root runs is a checkpoint (its snapshot is frozen from there), committed with
       // the next run commit (statewalker-root#664: a commit per child end rewrote the run's
       // instances tree once per child).
-      if (rest.instance === ROOT_INSTANCE || state.record?.status !== "running") {
+      // A child's end the chart asks a run commit for (statewalker-fsm#381) is one as well.
+      if (asked || rest.instance === ROOT_INSTANCE || state.record?.status !== "running") {
         await commit(run, `${rest.instance} ${rest.status}`);
       } else {
         await checkpoint(run);
