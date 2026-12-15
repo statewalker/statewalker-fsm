@@ -116,7 +116,7 @@ From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler(
 | P2 | a trigger proposes only declared events |
 | P3 | code and prompts are named after states; one trigger per state |
 | P4 | a leaf with a handler or prompt declares at least one output |
-| P5 | declared paths stay in the run folder |
+| P5 | paths stay in the instance's files: declared paths, and literal `ctx.files` and file `display` paths in code, are relative (`draft.md`, never `/draft.md`; trigger keys alone are `file:/draft.md`) |
 | P6 | no engine imports except the trigger helpers and `import type` |
 | P7 | no `node:` imports |
 | P8 | triggers are declarations, not functions |
