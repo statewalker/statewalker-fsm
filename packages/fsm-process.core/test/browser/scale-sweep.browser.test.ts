@@ -26,14 +26,18 @@ function memoBundler(bundler: Bundler): Bundler {
 let worker: Worker;
 let bundle: Bundler;
 beforeAll(async () => {
+  // Loading the Worker's modules (the dev server compiles them, about 1 s) is not the point's.
+  // It runs while esbuild starts and builds: one after the other, the file's hooks took 2.9 s on
+  // a GitHub runner, close to the 3 s limit, and over it under load.
+  const ready = workerReady(
+    new Worker(new URL("../scale/sweep/browser-worker.ts", import.meta.url), { type: "module" }),
+  );
+  ready.catch(() => {});
   await esbuild.initialize({ wasmURL, worker: false });
   // Building the point's library is the bundler's work, not the Worker's: done once here.
   bundle = memoBundler(esbuildBundler(esbuild));
   await buildLibrary(shapeLibrary(shape.depth), { bundler: bundle });
-  // Loading the Worker's modules (the dev server compiles them) is not the point's.
-  worker = await workerReady(
-    new Worker(new URL("../scale/sweep/browser-worker.ts", import.meta.url), { type: "module" }),
-  );
+  worker = await ready;
 });
 afterAll(() => worker?.terminate());
 
