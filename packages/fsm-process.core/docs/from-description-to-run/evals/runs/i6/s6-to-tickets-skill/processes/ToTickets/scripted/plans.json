@@ -1,0 +1,43 @@
+{
+  "slugs": {
+    "CSV statement export": "csv-statement-export",
+    "Statements as CSV": "csv-statement-export",
+    "Audit log": "audit-log",
+    "Rename entry.amount to entry.amount_cents": "rename-amount-cents",
+    "Two-way bank sync": "two-way-bank-sync"
+  },
+  "plans": {
+    "CSV statement export": {
+      "tickets": [
+        { "n": 1, "title": "Separate entry querying from statement formatting", "kind": "prefactor", "blockedBy": [], "delivers": "Statement PDFs come out exactly as before, built from a query step and a formatting step.", "criteria": ["Existing PDF statements are unchanged", "The formatting step can be swapped without touching the query"] },
+        { "n": 2, "title": "Download a statement as CSV", "kind": "slice", "blockedBy": [1], "delivers": "A customer clicks Download CSV on the statement page and gets one row per entry, exported in the background.", "criteria": ["One row per entry: date, description, amount with two decimals", "The export runs as a background job (ADR 0003)"] },
+        { "n": 3, "title": "Pick the statement period before the CSV download", "kind": "slice", "blockedBy": [2], "delivers": "The customer chooses the period and the CSV holds only that period's entries.", "criteria": ["The CSV holds only entries inside the chosen period"] }
+      ]
+    },
+    "Audit log": {
+      "firstDraft": [
+        { "n": 1, "title": "Admins see a ledger's audit view", "kind": "slice", "blockedBy": [2], "delivers": "An admin opens a ledger's audit view and sees who changed what, and when.", "criteria": ["Every change shows who, when, what"] },
+        { "n": 2, "title": "Record every entry change", "kind": "slice", "blockedBy": [], "delivers": "Creating, editing or deleting an entry leaves a change record.", "criteria": ["Create, edit and delete each leave one record"] }
+      ],
+      "tickets": [
+        { "n": 1, "title": "Record every entry change", "kind": "slice", "blockedBy": [], "delivers": "Creating, editing or deleting an entry leaves a change record an admin can query.", "criteria": ["Create, edit and delete each leave one record"] },
+        { "n": 2, "title": "Admins see a ledger's audit view", "kind": "slice", "blockedBy": [1], "delivers": "An admin opens a ledger's audit view and sees who changed what, and when.", "criteria": ["Every change shows who, when, what"] }
+      ]
+    },
+    "Rename entry.amount to entry.amount_cents": {
+      "tickets": [
+        { "n": 1, "title": "Expand: add amount_cents beside amount", "kind": "expand", "blockedBy": [], "delivers": "Entries carry amount_cents, kept equal to amount; nothing breaks.", "criteria": ["Both fields hold the same value on every write", "CI is green"] },
+        { "n": 2, "title": "Migrate the api to amount_cents", "kind": "migrate", "blockedBy": [1], "delivers": "The api reads and writes only amount_cents.", "criteria": ["No api code reads amount", "CI is green"] },
+        { "n": 3, "title": "Migrate the workers to amount_cents", "kind": "migrate", "blockedBy": [1], "delivers": "The workers read and write only amount_cents.", "criteria": ["No worker code reads amount", "CI is green"] },
+        { "n": 4, "title": "Migrate the web app to amount_cents", "kind": "migrate", "blockedBy": [1], "delivers": "The web app reads only amount_cents.", "criteria": ["No web app code reads amount", "CI is green"] },
+        { "n": 5, "title": "Contract: remove amount", "kind": "contract", "blockedBy": [2, 3, 4], "delivers": "The old amount field is gone; amount_cents is the only form.", "criteria": ["The column and the type field amount no longer exist", "CI is green"] }
+      ]
+    },
+    "Two-way bank sync": {
+      "tickets": [
+        { "n": 1, "title": "Import bank transactions", "kind": "slice", "blockedBy": [2], "delivers": "The bank's transactions appear in the ledger.", "criteria": ["Imported entries match pushed ids"] },
+        { "n": 2, "title": "Push ledger entries to the bank", "kind": "slice", "blockedBy": [1], "delivers": "Reconciled entries reach the bank.", "criteria": ["Only reconciled entries are pushed"] }
+      ]
+    }
+  }
+}
