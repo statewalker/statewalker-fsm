@@ -371,8 +371,8 @@ export type Engine = {
   /**
    * The instances of a run this engine advances that have work in flight and do not wait for a
    * person: a handler or an agent call running, a trigger being evaluated, a job being started, an
-   * instance waking (statewalker-fsm#361). An instance waiting for an answer to its open request
-   * is not at work, even while a handler awaits it. Empty for another run.
+   * instance waking (statewalker-fsm#361). An instance whose call waits for one of its forms to
+   * close is not at work; one merely having a form open beside its work is. Empty for another run.
    */
   working(run: string): string[];
   /**
@@ -1723,7 +1723,9 @@ export function createEngine(options: EngineOptions): Engine {
               m.instance.jobs?.starting ||
               m.instance.jobs?.inFlightCount ||
               m.instance.busy) &&
-            !waitsForPerson(m),
+            // Blocked on a person: a call waits for one of its forms to close. A form merely open
+            // beside the work (an action offered, a form the call does not wait for) is not.
+            !m.instance.data.awaiting,
         )
         .map((m) => m.id),
     );

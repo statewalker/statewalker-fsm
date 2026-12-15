@@ -21,9 +21,10 @@ const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 /**
  * `Root` spawns a `Slow` child and opens the form `ok` at once; it ends once the child completed
- * and the form is answered. `Slow` is an agent state whose call sets `done`.
+ * and the form is answered. `Slow` is an agent state whose call sets `done`; with `childForm`, its
+ * handler opens a form `note` first, which no one answers.
  */
-function library() {
+function library(childForm = false) {
   return {
     "Root/process.json": json({
       name: "Root",
@@ -84,10 +85,21 @@ function library() {
           outcome: "Thought.",
           outputs: { variables: [{ name: "done" }] },
           events: { done: "Thought." },
+          ...(childForm ? { asks: { note: { kind: "approval", message: "Note?" } } } : {}),
         },
       ],
     }),
     "Slow/prompts/Think.md": "Think.\n",
+    ...(childForm
+      ? {
+          "Slow/handlers/main/think.ts": [
+            `export async function Think(ctx: any) {`,
+            `  ctx.form("note");`,
+            `}`,
+            ``,
+          ].join("\n"),
+        }
+      : {}),
     "Slow/triggers/think.ts": [
       `import { observe } from "@statewalker/fsm-process.core/triggers";`,
       `export const Think = observe({ watch: ["var:done"] }, (d) => (d.get("var:done") ? "done" : undefined));`,
@@ -97,7 +109,10 @@ function library() {
 }
 
 describe("a hosted run's settle (statewalker-fsm#361)", { timeout: 20_000 }, () => {
-  it("is not waiting while a child's agent call is at work, though a request is open", async () => {
+  it.each([
+    ["a request is open", false],
+    ["the child itself has a form open that its call does not wait for", true],
+  ])("is not waiting while a child's agent call is at work, though %s", async (_, childForm) => {
     let release = () => {};
     const released = new Promise<void>((resolve) => {
       release = resolve;
@@ -110,7 +125,7 @@ describe("a hosted run's settle (statewalker-fsm#361)", { timeout: 20_000 }, () 
         visit.ctx.variables.done = true;
       },
     };
-    const built = await buildLibrary(library(), { bundler: nodeBundler() });
+    const built = await buildLibrary(library(childForm), { bundler: nodeBundler() });
     expect(built.issues.filter((i) => i.severity === "error")).toEqual([]);
     const dir = await mkdtemp(join(tmpdir(), "fsm-settle-"));
     roots.push(dir);
@@ -131,7 +146,7 @@ describe("a hosted run's settle (statewalker-fsm#361)", { timeout: 20_000 }, () 
       new Promise((resolve) => setTimeout(() => resolve("still at work"), 1_000)),
     ]);
     expect(calls).toBe(1);
-    expect(run.openRequests().map((r) => r.key)).toEqual(["ok"]);
+    expect(run.openRequests().map((r) => r.key)).toEqual(childForm ? ["ok", "note"] : ["ok"]);
     // The form has been open for ten idle periods, but the child's call is still running.
     expect(early).toBe("still at work");
 

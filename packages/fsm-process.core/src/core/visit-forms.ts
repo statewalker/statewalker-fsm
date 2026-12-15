@@ -233,6 +233,11 @@ export class VisitForms {
    * resolves with its answer once a person answered it, or rejects once it closed unanswered or
    * its visit ended.
    */
+  /** Whether a call waits for one of these forms to close (`ask`, `whenClosed`). */
+  get awaiting(): boolean {
+    return this.waiting.size > 0;
+  }
+
   async ask(state: string, visit: number, request: InputRequest): Promise<Answer> {
     const { change } = this.records.open(state, visit, request.id, () => structuredClone(request));
     if (change) await this.publish(change);
