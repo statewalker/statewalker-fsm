@@ -18,6 +18,7 @@ import {
 } from "./cellb.ts";
 import { buildTab } from "./cellb-browser.ts";
 import { prebuildCellb } from "./cellb-prebuild.ts";
+import scaleSetup from "./global-setup-scale.ts";
 
 const entry = cellbEntry();
 /** A host Worker binding what the apps' host binds: "host" to a request, a socket to an upgrade. */
@@ -154,6 +155,23 @@ describe.skipIf(!entry)("the cellb runtime's process", () => {
     writeFileSync(join(provided as string, "left"), "");
     await teardown();
     expect(existsSync(provided as string)).toBe(false);
+  });
+
+  it("makes and removes the run's folder in the scale runs' global setup too", async () => {
+    // Both apps' vitest.scale.config.ts name it.
+    for (const setup of [scaleSetup]) {
+      let provided: string | undefined;
+      const project = {
+        config: { watch: false },
+        provide: (key: string, value: string) => {
+          if (key === "cellbRun") provided = value;
+        },
+      };
+      const teardown = await setup(project as never);
+      expect(provided && existsSync(provided)).toBe(true);
+      await teardown();
+      expect(existsSync(provided as string)).toBe(false);
+    }
   });
 
   it("builds a project into the run's cache once, reused by every later build of it", async () => {

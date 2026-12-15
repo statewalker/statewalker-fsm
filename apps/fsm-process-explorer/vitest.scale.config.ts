@@ -8,6 +8,8 @@ export default mergeConfig(
   defineConfig({
     test: {
       include: ["test/scale/**/*.scale.ts"],
+      // The run's folder for the CellB runtimes' folders, removed with the run.
+      globalSetup: ["test/global-setup-scale.ts"],
       testTimeout: 4 * 60 * 60_000,
       hookTimeout: 10 * 60_000,
       fileParallelism: false,

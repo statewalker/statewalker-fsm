@@ -27,20 +27,36 @@ declare module "vitest" {
   }
 }
 
+type SetupProject = Pick<TestProject, "provide"> & { config: { watch: boolean } };
+
+/** Makes the run's folder and provides it (`cellbRun`); resolves it and its removal. */
+async function makeCellbRun(project: SetupProject) {
+  const run = await mkdtemp(join(tmpdir(), "fsm-app-cellb-run-"));
+  project.provide("cellbRun", run);
+  return { run, remove: () => rm(run, { recursive: true, force: true, maxRetries: 5 }) };
+}
+
+/**
+ * A global setup's step for a run that builds nothing ahead (the scale runs): where CellB is,
+ * makes the run's folder and provides it. Resolves its removal.
+ */
+export async function cellbRunFolder(project: SetupProject): Promise<() => Promise<void>> {
+  if (!cellbEntry()) return async () => {};
+  return (await makeCellbRun(project)).remove;
+}
+
 /**
  * A global setup's step: where CellB is, makes the run's folder and provides it; where a CellB
  * runtime runs, also builds the host's project over the built app `app` into the run's cache and
  * provides it. Resolves the run folder's removal.
  */
 export async function prebuildCellb(
-  project: Pick<TestProject, "provide"> & { config: { watch: boolean } },
+  project: SetupProject,
   app: string,
 ): Promise<() => Promise<void>> {
   const entry = cellbEntry();
   if (!entry) return async () => {};
-  const run = await mkdtemp(join(tmpdir(), "fsm-app-cellb-run-"));
-  const remove = () => rm(run, { recursive: true, force: true, maxRetries: 5 });
-  project.provide("cellbRun", run);
+  const { run, remove } = await makeCellbRun(project);
   // Watch mode reruns without its global setup: a cache would keep the host bundled at the
   // start after its sources changed. There each test process bundles and builds its own.
   if (project.config.watch || !RUNTIMES.some((r) => r === "cellb" || r === "cellb-browser"))
