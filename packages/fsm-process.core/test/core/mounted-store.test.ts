@@ -2,8 +2,7 @@
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
 import { runStoreSuite } from "../../src/conformance/index.ts";
-import { filesRunStore } from "../../src/core/index.ts";
-import { mountedRunStore } from "../../src/durable-object/index.ts";
+import { filesRunStore, mountedRunStore } from "../../src/core/index.ts";
 
 const text = (s: string) => [new TextEncoder().encode(s)];
 async function read(files: MemFilesApi, path: string) {
