@@ -135,9 +135,18 @@ describe("DocSite's registered run in the debugger", () => {
     // Each failed section is retried; its recorded calls replay until the site asks to publish.
     const publish = cards(/Publish the webrun-vcs documentation site/);
     while ((await publish.count()) === 0) {
-      if ((await failed.count()) > 0) {
-        await fillRequest(failed.first(), { action: "accept", value: { choice: "retry" } }, label);
-      } else await page.waitForTimeout(50);
+      // One card at a time, by its surface: a card being answered disappears.
+      const id = await failed
+        .first()
+        .getAttribute("data-surface", { timeout: 200 })
+        .catch(() => null);
+      if (!id) {
+        await page.waitForTimeout(50);
+        continue;
+      }
+      const card = region("Requests").locator(`section[data-surface="${id}"]`);
+      await fillRequest(card, { action: "accept", value: { choice: "retry" } }, label);
+      await expect(card).toHaveCount(0);
     }
     await expect(tree()).toContainText(/DocSection ×10: 10 done/);
     await shot("08-recovered");
