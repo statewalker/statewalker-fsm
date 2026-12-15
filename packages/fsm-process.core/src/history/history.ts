@@ -146,13 +146,16 @@ export type HistoryOptions = LogOptions & {
   archive?: ArchiveStore;
   /**
    * A run commit happens at the next leaf entry once this many ms passed since the last (60 s);
-   * the leaf entries before it are working checkpoints, not commits.
+   * the leaf entries before it are working checkpoints, not commits. In a run whose instances
+   * log at once, it waits for 4 entries per instance it takes beyond the first
+   * (statewalker-fsm#289).
    */
   logTimeout?: number;
   /**
    * A run commit happens at the next leaf entry once this many entries were logged since the
-   * last, as well (10,000): a fast run's restore at a stamp folds at most about that many
-   * (statewalker-fsm#245).
+   * last, as well (10,000): a fast run's restore at a stamp folds at most about that many per
+   * instance (statewalker-fsm#245). In a run whose instances log at once, it waits for 4 entries
+   * per instance it takes beyond the first (statewalker-fsm#289).
    */
   commitEntries?: number;
   /**
@@ -316,8 +319,19 @@ export type History = {
 
 const encoder = new TextEncoder();
 const DEFAULT_LOG_TIMEOUT = 60_000;
-/** Entries logged between two run commits at most, as well as the time (#245). */
+/**
+ * Entries logged between two run commits, as well as the time (#245); more in a run whose
+ * instances log at once ({@link COMMIT_ENTRIES_PER_INSTANCE}).
+ */
 const DEFAULT_COMMIT_ENTRIES = 10_000;
+/**
+ * A run commit takes every instance that logged since the last one (its snapshot, its log chunk,
+ * its subtree): one is due (by time or by entries) only once the entries since then are this many
+ * per instance it takes beyond the first. A wide run's interleaved children were otherwise each
+ * taken by nearly every commit while they ran, and its store calls bent upwards with their number
+ * (statewalker-fsm#289). A run of one instance at a time commits as before.
+ */
+const COMMIT_ENTRIES_PER_INSTANCE = 4;
 
 /** What changed between two variable sets, compared as JSON. */
 function variableChanges(
@@ -898,7 +912,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       // Every leaf entry is a checkpoint; a run commit once the log timeout passed. Awaited: the
       // visits it entered start only once it is written.
       const state = recording(run);
-      if (clock.now() - state.lastCommit >= logTimeout || state.logged >= commitEntries) {
+      const due = clock.now() - state.lastCommit >= logTimeout || state.logged >= commitEntries;
+      if (due && state.logged >= COMMIT_ENTRIES_PER_INSTANCE * (state.changed.size - 1)) {
         await commit(run, rest.step === 0 ? "entered" : `step ${rest.step}: ${rest.event}`);
       } else {
         await checkpoint(run);
@@ -1743,15 +1758,28 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     return out.sort(compareInstances);
   }
 
+  /**
+   * Where the last pages cut stood, by run and `next` stamp: each instance with entries left, by
+   * its next entry's stamp. A page from that `next` opens such an instance only once its entry is
+   * due, so paging through a run reads each log about once, not once per page
+   * (statewalker-fsm#289). Still true when the run logged more since (from this engine or another):
+   * stamps only grow, and a logged entry stays. Instances not named are opened as before. A few
+   * kept, the oldest dropped.
+   */
+  const cursors = new Map<string, Map<string, string>>();
+  const CURSORS = 8;
+  const cursorKey = (run: string, next: string) => `${run}\n${next}`;
+
   async function page(run: string, query: PageQuery = {}): Promise<HistoryPage> {
     const ended = endsOf(run);
     const since = query.since;
     const known = ended;
+    const ahead = since !== undefined ? cursors.get(cursorKey(run, since)) : undefined;
     const instances = (query.instances ?? (await instanceFolders(run))).filter((instance) => {
       const last = known.get(instance);
       return since === undefined || last === undefined || last > since;
     });
-    return readPage(
+    const { ahead: left, ...page } = await readPage(
       instances,
       async function* (instance, after) {
         for await (const entry of log.entries(run, instance, after)) {
@@ -1760,7 +1788,13 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         }
       },
       query,
+      ahead,
     );
+    if (left && page.next !== undefined) {
+      cursors.set(cursorKey(run, page.next), left);
+      if (cursors.size > CURSORS) cursors.delete(cursors.keys().next().value as string);
+    }
+    return page;
   }
 
   async function lastPage(

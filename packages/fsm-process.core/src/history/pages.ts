@@ -19,8 +19,6 @@ export type PageQuery = {
   instances?: string[];
 };
 
-type Head = { entry: HistoryEntry; rest: AsyncIterator<HistoryEntry> };
-
 /** A binary heap of items by a stamp: the first in `before`'s order on top. */
 class Heap<T> {
   private readonly items: T[] = [];
@@ -71,40 +69,68 @@ class Heap<T> {
   }
 }
 
-/** A min-heap of instance heads by the stamp of their next entry. */
-const ascending = () =>
-  new Heap<Head>(
-    (h) => h.entry.stamp,
-    (a, b) => a < b,
-  );
+/**
+ * A forward head: an instance's next entry not taken yet, or only a lower bound on its stamp (not
+ * read yet).
+ */
+type Head =
+  | { stamp: string; entry: HistoryEntry; rest: AsyncIterator<HistoryEntry> }
+  | { stamp: string; instance: string; entry?: undefined };
+
+/** A page, and where each instance it did not finish stands: a bound for the next page. */
+export type PageRead = HistoryPage & {
+  /**
+   * When the page was cut: each instance with entries left, by the stamp of its next entry (or a
+   * lower bound on it). A page from `next` can take it as `bounds` (statewalker-fsm#289).
+   */
+  ahead?: Map<string, string>;
+};
 
 /**
  * A page of the entries `read` gives for each of `instances` after `since`, merged by stamp.
- * `read(instance, since)` reads one instance's entries after a stamp, in order.
+ * `read(instance, since)` reads one instance's entries after a stamp, in order. An instance with a
+ * lower bound on its next entry's stamp (`bounds`, after `since`) is read only once the page
+ * reaches that stamp.
  */
 export async function readPage(
   instances: string[],
   read: (instance: string, since?: string) => AsyncIterable<HistoryEntry>,
   query: Omit<PageQuery, "instances"> = {},
-): Promise<HistoryPage> {
+  bounds?: ReadonlyMap<string, string>,
+): Promise<PageRead> {
   const limit = query.limit ?? Number.POSITIVE_INFINITY;
   if (limit <= 0) return { entries: [] };
-  const heads = ascending();
+  const heads = new Heap<Head>(
+    (h) => h.stamp,
+    (a, b) => a < b,
+  );
   const next = async (rest: AsyncIterator<HistoryEntry>) => {
     const step = await rest.next();
-    if (!step.done) heads.push({ entry: step.value, rest });
+    if (!step.done) heads.push({ stamp: step.value.stamp, entry: step.value, rest });
   };
-  await Promise.all(
-    instances.map((instance) => next(read(instance, query.since)[Symbol.asyncIterator]())),
-  );
+  const open = (instance: string) => next(read(instance, query.since)[Symbol.asyncIterator]());
+  const unknown: string[] = [];
+  for (const instance of instances) {
+    const bound = bounds?.get(instance);
+    if (bound === undefined) unknown.push(instance);
+    else heads.push({ stamp: bound, instance });
+  }
+  await Promise.all(unknown.map(open));
   const entries: HistoryEntry[] = [];
   while (heads.size) {
     const head = heads.pop() as Head;
     if (entries.length >= limit) {
-      // One more entry exists: the page was cut. Stop the readers still open.
-      await head.rest.return?.();
-      for (let h = heads.pop(); h; h = heads.pop()) await h.rest.return?.();
-      return { entries, next: entries[entries.length - 1].stamp };
+      // One more entry may exist: the page was cut. Stop the readers still open.
+      const ahead = new Map<string, string>();
+      for (let h: Head | undefined = head; h; h = heads.pop()) {
+        ahead.set(h.entry ? h.entry.instance : h.instance, h.stamp);
+        if (h.entry) await h.rest.return?.();
+      }
+      return { entries, next: entries[entries.length - 1].stamp, ahead };
+    }
+    if (!head.entry) {
+      await open(head.instance);
+      continue;
     }
     entries.push(head.entry);
     await next(head.rest);
