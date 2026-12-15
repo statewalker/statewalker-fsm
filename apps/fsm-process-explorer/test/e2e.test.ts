@@ -114,12 +114,10 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
     // an empty required parameter is refused
     await library().getByRole("button", { name: "Start Expense" }).click();
     await library().getByRole("button", { name: "Start", exact: true }).click();
-    await expect(
-      library().getByRole("alert").or(library().locator(".sw-tone-error")),
-    ).toContainText(/Employee/i);
+    await expect(library().getByRole("alert")).toContainText(/Employee/i);
     await startExpense();
     // the runs list shows it with its open request
-    const row = runs().locator("tr.fsm-run");
+    const row = runs().locator("tr[data-run]");
     await expect(row).toHaveCount(1);
     await expect(row).toContainText("running");
     await expect(row).toContainText("Describe the expense");
@@ -170,9 +168,7 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
     await expect(preview).toBeVisible();
     const frame = preview.locator("iframe");
     await expect(frame).toHaveAttribute("sandbox", "");
-    await expect(page.frameLocator(".sw-preview iframe").locator("h1")).toHaveText(
-      "Train to Basel",
-    );
+    await expect(preview.frameLocator("iframe").locator("h1")).toHaveText("Train to Basel");
     await expect(preview.getByRole("link", { name: "Download" })).toHaveAttribute(
       "download",
       "summary.md",
@@ -183,7 +179,7 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
     await requests().getByRole("radio", { name: "approve" }).check();
     await requests().getByRole("button", { name: "Submit" }).click();
     await expect(run().getByTestId("run-status")).toHaveText("completed");
-    await expect(runs().locator("tr.fsm-run")).toContainText("completed");
+    await expect(runs().locator("tr[data-run]")).toContainText("completed");
 
     // the instance's files download as one archive the engine makes on the fly (#649)
     const root = process.getByTestId("instance-download").first();
@@ -219,13 +215,13 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
     await library().getByRole("button", { name: "Start", exact: true }).click();
     await expect(run().getByTestId("run-status")).toHaveText("running");
     const process = run().getByRole("tabpanel", { name: "Process" });
-    await expect(process.locator(".fsm-instance")).toHaveCount(3);
-    await expect(process.locator(".fsm-instance[data-instance^='root.']")).toHaveCount(2);
+    await expect(process.locator("[data-instance]")).toHaveCount(3);
+    await expect(process.locator("[data-instance^='root.']")).toHaveCount(2);
     await expect(requests().getByText("Say hello?")).toHaveCount(2);
     await requests().getByRole("checkbox", { name: "Loud" }).first().check();
     await requests().getByRole("button", { name: "Submit" }).first().click();
     await expect(requests().getByText("Say hello?")).toHaveCount(1);
-    await expect(process.locator(".fsm-instance .fsm-status-completed")).toHaveCount(1);
+    await expect(process.locator("[data-instance] [data-status='completed']")).toHaveCount(1);
   });
 
   it("shows a run in the graph view, its active state highlighted", async () => {
@@ -272,7 +268,7 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
     await run().getByRole("button", { name: "Terminate the run" }).click();
     await expect(run().getByTestId("run-status")).toHaveText("terminated");
     await expect(run().getByRole("button", { name: "Terminate the run" })).toHaveCount(0);
-    await expect(runs().locator("tr.fsm-run")).toContainText("terminated");
+    await expect(runs().locator("tr[data-run]")).toContainText("terminated");
   });
 
   it("keeps its runs across a reload", async () => {
@@ -280,7 +276,7 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
     await run().getByRole("button", { name: "Cancel the run" }).click();
     await expect(run().getByTestId("run-status")).toHaveText("cancelled");
     await page.reload();
-    await expect(runs().locator("tr.fsm-run")).toContainText("cancelled");
+    await expect(runs().locator("tr[data-run]")).toContainText("cancelled");
   });
 
   it("resumes the runs left running by a restart, so their requests can be answered", async () => {
@@ -288,7 +284,7 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
     // The browser's engine restarts with the page; a host's engine restarts on its own.
     await runtime.restart();
     await page.reload();
-    const row = runs().locator("tr.fsm-run");
+    const row = runs().locator("tr[data-run]");
     await expect(row).toContainText("running");
     await row.getByRole("button", { name: /^Open run/ }).click();
     // The engine resumed it at start: it is live again, its open request answerable.
@@ -312,7 +308,7 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
       other.on("pageerror", (e) => errors.push(e.message));
       await other.goto(runtime.url);
       const otherRun = () => other.getByRole("main", { name: "Run" });
-      const otherRow = other.getByRole("region", { name: "Runs" }).locator("tr.fsm-run");
+      const otherRow = other.getByRole("region", { name: "Runs" }).locator("tr[data-run]");
       await expect(otherRow).toContainText("running");
       await otherRow.getByRole("button", { name: /^Open run/ }).click();
       await expect(otherRun().getByTestId("run-status")).toHaveText("running");
@@ -327,7 +323,7 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", (name) => {
       page = other;
       await page.reload();
       await runs()
-        .locator("tr.fsm-run")
+        .locator("tr[data-run]")
         .getByRole("button", { name: /^Open run/ })
         .click();
       await expect(run().getByRole("button", { name: "Cancel the run" })).toBeVisible();
