@@ -9,6 +9,7 @@ import {
   type ExampleSpec,
   exampleBundles,
   parameterTitle,
+  runsOn,
 } from "@statewalker/fsm-process-explorer/test/example-forms.ts";
 import {
   RUNTIMES,
@@ -70,13 +71,16 @@ describe.each(RUNTIMES)("the examples in the debugger, its engine on %s", (name)
   });
 
   for (const spec of EXAMPLES) {
-    it(`${spec.name} (${spec.kind}) runs to its end, answered in the Requests panel`, async () => {
-      await start(spec);
-      const requests = page.getByRole("region", { name: "Requests" });
-      await answerAll(page, requests, spec.name, bundles);
-      await expect(toolbar()).toContainText("finished: read-only");
-      await expect(targetSelect().locator("option:checked")).toContainText(spec.ends.status);
-      baseExpect(errors).toEqual([]);
-    });
+    (runsOn(spec, name) ? it : it.skip)(
+      `${spec.name} (${spec.kind}) runs to its end, answered in the Requests panel`,
+      async () => {
+        await start(spec);
+        const requests = page.getByRole("region", { name: "Requests" });
+        await answerAll(page, requests, spec.name, bundles);
+        await expect(toolbar()).toContainText("finished: read-only");
+        await expect(targetSelect().locator("option:checked")).toContainText(spec.ends.status);
+        baseExpect(errors).toEqual([]);
+      },
+    );
   }
 });

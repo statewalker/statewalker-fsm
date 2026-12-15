@@ -16,7 +16,11 @@ import { expect as baseExpect, type Locator, type Page } from "playwright/test";
 import { exampleFile } from "../../../packages/fsm-process.core/examples/catalog.ts";
 import { EXAMPLES_LIBRARY } from "./examples-library.ts";
 
-export { EXAMPLES, type ExampleSpec } from "../../../packages/fsm-process.core/examples/catalog.ts";
+export {
+  EXAMPLES,
+  type ExampleSpec,
+  runsOn,
+} from "../../../packages/fsm-process.core/examples/catalog.ts";
 export { EXAMPLES_LIBRARY };
 
 const expect = baseExpect.configure({ timeout: 20_000 });

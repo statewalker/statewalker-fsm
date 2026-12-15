@@ -12,6 +12,7 @@ import {
   type ExampleSpec,
   exampleBundles,
   parameterTitle,
+  runsOn,
 } from "./example-forms.ts";
 import { RUNTIMES, type Runtime, startRuntime } from "./runtimes.ts";
 
@@ -62,13 +63,16 @@ describe.each(RUNTIMES)("the examples in the explorer, its engine on %s", (name)
   });
 
   for (const spec of EXAMPLES) {
-    it(`${spec.name} (${spec.kind}) runs to its end, answered in the Requests panel`, async () => {
-      await start(page, spec);
-      const run = page.getByRole("main", { name: "Run" });
-      await expect(run.getByTestId("run-status")).toHaveText("running");
-      await answerAll(page, run.getByRole("region", { name: "Requests" }), spec.name, bundles);
-      await expect(run.getByTestId("run-status")).toHaveText(spec.ends.status);
-      baseExpect(errors).toEqual([]);
-    });
+    (runsOn(spec, name) ? it : it.skip)(
+      `${spec.name} (${spec.kind}) runs to its end, answered in the Requests panel`,
+      async () => {
+        await start(page, spec);
+        const run = page.getByRole("main", { name: "Run" });
+        await expect(run.getByTestId("run-status")).toHaveText("running");
+        await answerAll(page, run.getByRole("region", { name: "Requests" }), spec.name, bundles);
+        await expect(run.getByTestId("run-status")).toHaveText(spec.ends.status);
+        baseExpect(errors).toEqual([]);
+      },
+    );
   }
 });
