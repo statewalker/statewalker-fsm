@@ -323,7 +323,7 @@ class Connection {
 
   constructor(
     api: EngineApi,
-    private readonly policy: AccessPolicy,
+    private readonly policy: () => AccessPolicy,
     readonly actor: Actor,
     private readonly runsPage: number = RUNS_PAGE,
   ) {
@@ -568,7 +568,7 @@ class Connection {
     const info = await this.api.run(run);
     if (!info.live) return { refusal: "invalid" as const, detail: `run ${run} is not live` };
     const target = { run, process: info.process };
-    if (!(await this.policy.can(this.actor, `run.${how}`, target))) {
+    if (!(await this.policy().can(this.actor, `run.${how}`, target))) {
       await this.api[how](run);
     }
     const ended = this.api[how](run);
@@ -628,8 +628,9 @@ export function createExplorer(options: ExplorerOptions): Explorer {
   /** An engine event: the first at once, those after it together `refreshMs` after the reads end. */
   const changed = () => schedule(Math.max(0, last + refreshMs - performance.now()));
   const { engine } = options;
-  const policy = options.policy ?? engine?.ports.policy;
-  if (!policy) throw new Error("the explorer needs an engine or a policy");
+  if (!options.policy && !engine) throw new Error("the explorer needs an engine or a policy");
+  /** The policy the actions are prechecked with, read when an action needs it. */
+  const policy = () => options.policy ?? (engine as Engine).ports.policy;
   const offs = engine ? EXPLORER_EVENTS.map((name) => engine.bus.on(name, () => changed())) : [];
   return {
     connect(actor, port) {

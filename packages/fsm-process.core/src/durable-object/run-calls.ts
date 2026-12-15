@@ -10,7 +10,7 @@
 //
 // Arguments and results are JSON; an argument left out (undefined) travels as null and is
 // undefined again when served.
-import type { Actor } from "../core/index.ts";
+import { type Actor, utf8Lines } from "../core/index.ts";
 import { ENGINE_API_METHODS, type EngineApi, type EngineApiEvent } from "../debug/index.ts";
 import type { FetcherLike } from "./directory.ts";
 
@@ -116,21 +116,15 @@ export async function serveRunCall(request: Request, api: EngineApi, actor: Acto
 /** The lines of an NDJSON body, parsed. */
 async function* lines(body: ReadableStream<Uint8Array>): AsyncGenerator<unknown> {
   const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffered = "";
-  try {
+  async function* chunks() {
     for (;;) {
       const { value, done } = await reader.read();
-      buffered += decoder.decode(value, { stream: !done });
-      let end = buffered.indexOf("\n");
-      while (end >= 0) {
-        const line = buffered.slice(0, end);
-        buffered = buffered.slice(end + 1);
-        if (line) yield JSON.parse(line);
-        end = buffered.indexOf("\n");
-      }
       if (done) return;
+      yield value;
     }
+  }
+  try {
+    for await (const line of utf8Lines(chunks())) if (line) yield JSON.parse(line);
   } finally {
     void reader.cancel().catch(() => {});
   }
