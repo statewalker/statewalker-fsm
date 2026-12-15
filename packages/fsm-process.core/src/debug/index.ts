@@ -7,6 +7,7 @@ export * from "./cursor-commands.ts";
 export * from "./debug-store.ts";
 export * from "./debug-views.ts";
 export * from "./debugger-contract.ts";
+export * from "./debugger-projection.ts";
 export * from "./debugger-views.ts";
 export * from "./ended-runs.ts";
 export * from "./engine-api.ts";
