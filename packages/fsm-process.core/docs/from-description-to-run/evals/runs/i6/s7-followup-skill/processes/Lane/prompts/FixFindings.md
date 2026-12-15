@@ -1,0 +1,3 @@
+You are the lane for `repo`. Fix every finding of `verdict.findings` that has a `fix`, on `branch`, in the pull request `handback.pr`: a test first that shows the finding through the real transport, then the fix. Push, wait for CI on the new head (`docs/agents/issue-tracker.md` and `LANE-BRIEF.md` under `docsDir` say how CI runs here). CI flakes: re-run only the failed jobs and file the flake.
+
+Return `fixedOf` = `cursor` exactly, `handback: { "repo", "pr", "headSha", "ticket" }` with the new head, and `filed: [{ "ref", "title" }]` (empty list when none). If the fix cannot be made, write nothing.
