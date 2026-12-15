@@ -11,6 +11,7 @@ import {
   createStateViews,
   filesProcessLibrary,
   filesRunStore,
+  fileTransfersClient,
   requestSurfaces,
   serveFileTransfers,
   singleUserPolicy,
@@ -154,7 +155,11 @@ export async function setup(picked: File[] = [], options: { runsPage?: number } 
       const stopViews = views.connect(run, me, channel.port1);
       const stopFiles = stopViews.then(() =>
         serveFileTransfers(channel.port1, {
-          files: { openFile: history.openFile, uploadFile: engine.uploadFile },
+          files: {
+            openFile: history.openFile,
+            openArchive: history.openArchive,
+            uploadFile: engine.uploadFile,
+          },
           actor: me,
           run,
           addressOf: (surface) => views.addressOf(run, surface),
@@ -171,6 +176,27 @@ export async function setup(picked: File[] = [], options: { runsPage?: number } 
       closers.push(close);
       const files = { ...transfers.files, pickFiles: async () => picked };
       return { port: channel.port2, files, close };
+    },
+    async openArchive(run, uri, format) {
+      const channel = new MessageChannel();
+      const stopFiles = serveFileTransfers(channel.port1, {
+        files: {
+          openFile: history.openFile,
+          openArchive: history.openArchive,
+          uploadFile: engine.uploadFile,
+        },
+        actor: me,
+        run,
+      });
+      const client = fileTransfersClient(channel.port2);
+      closers.push(() => {
+        stopFiles();
+        client.close();
+        channel.port1.close();
+        channel.port2.close();
+      });
+      const { archive, content } = await client.openArchive(uri, { format });
+      return { name: archive.name, type: archive.type, content };
     },
   };
   return {

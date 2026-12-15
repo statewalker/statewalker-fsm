@@ -89,6 +89,32 @@ describe("the explorer", () => {
       () => expect(screen.getByTestId("run-status").textContent).toBe("completed"),
       opts,
     );
+
+    // the instance's files download as one archive, made by the engine on the fly (#649)
+    const saved: { blob: Blob; name: string }[] = [];
+    const createObjectURL = URL.createObjectURL;
+    const click = HTMLAnchorElement.prototype.click;
+    URL.createObjectURL = (blob: Blob) => {
+      saved.push({ blob, name: "" });
+      return "blob:archive";
+    };
+    HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+      const last = saved[saved.length - 1];
+      if (last) last.name = this.download;
+    };
+    try {
+      const root = screen.getAllByTestId("instance-download")[0];
+      fireEvent.click(within(root).getByRole("button", { name: "Download files (zip)" }));
+      await waitFor(() => expect(saved[0]?.name).toBe(`${runId}-root.zip`), opts);
+      const bytes = new Uint8Array(await saved[0].blob.arrayBuffer());
+      expect(String.fromCharCode(bytes[0], bytes[1])).toBe("PK");
+      const names = new TextDecoder().decode(bytes);
+      expect(names).toContain("root/inputs/card/card.txt");
+      expect(names).toContain("root/data/greeting.md");
+    } finally {
+      URL.createObjectURL = createObjectURL;
+      HTMLAnchorElement.prototype.click = click;
+    }
   });
 
   it("shows a run's charts in the graph view, the active state highlighted", async () => {

@@ -848,6 +848,18 @@ size, type, hash }` (`hash`: SHA-256, hex), never bytes.
   those no answer named within 24 h.
 - `history.openFile(run, uri, { actor, range? })` gives `{ reference, content }`; it needs
   `run.read`.
+- **Folder downloads** (statewalker-root#649): `history.openArchive(run, uri, { actor, format })`
+  gives `{ archive, content }`, a folder as one archive of `format` (`"zip"` or `"tar.gz"`,
+  `ARCHIVE_FORMATS`). `uri` is a **run folder URI**: `run:<instance>` (the instance whole: its
+  `data/` and `inputs/`), `run:<instance>/data[/<folder>]`, `run:<instance>/inputs[/<folder>]` or
+  `run:shared[/<folder>]`, with `?at=<stamp>` for the folder as it was at that history entry
+  (`parseRunFolderUri`, `formatRunFolderUri`). The archive is made on the fly by webrun-vcs's
+  `git archive` writers (the vcs layer's `archive`) and streamed as it is written: a file above
+  1 MiB goes in streamed from the run folder or its LFS object, and the writer waits while its
+  reader lags, so neither a file nor the archive is held whole. Its paths start at the folder
+  named (`root/data/…` for `run:root`, `data/…` for `run:root/data`). `archive` is `{ uri, name,
+  type, format }`: no size or hash, which are known only once it is written. It needs `run.read`;
+  refusals are `FileTransferError`s (`invalid`, `not-readable`, `not-found` for no file there).
 - **LFS:** `webrunVcs()` commits files above 1 MiB (`LFS_THRESHOLD`) as Git LFS pointers. The
   content goes to `.git/lfs/objects/<aa>/<bb>/<oid>` and an anchored `.gitattributes` line marks
   each pointer path, because git-lfs smudges only marked paths. A path that shrinks or is removed
@@ -856,8 +868,9 @@ size, type, hash }` (`hash`: SHA-256, hex), never bytes.
   history.openFile, uploadFile: engine.uploadFile }, actor, run?, addressOf? })` serves the bytes
   of downloads and uploads over webrun-rpc on the same port as `views.connect` (A2UI frames are
   JSON strings, webrun-rpc's are structured messages, and each side ignores the other's).
-  `fileTransfersClient(port)` gives a client `openFile(uri, { range? })` and `uploadFile({ surface,
-  field, name, type, size }, bytes)`, as the profile's client functions name them. Engine API
+  `fileTransfersClient(port)` gives a client `openFile(uri, { range? })`, `openArchive(uri, {
+  format })` (served when `files` has `openArchive: history.openArchive`) and `uploadFile({
+  surface, field, name, type, size }, bytes)`, as the profile's client functions name them. Engine API
   clients name `run` and `address` instead of `surface`. A refusal reaches the client as a
   `FileTransferError` with its code.
 
