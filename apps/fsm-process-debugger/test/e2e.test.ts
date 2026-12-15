@@ -326,20 +326,50 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
     await expect(region("State chart").locator("[data-process='Item']")).toBeVisible();
   });
 
-  it("builds every control from the shared components, a definition's and a run's", async () => {
-    // a definition: the Start form with its parameters
+  it("builds every control from the shared components: a definition's Start form", async () => {
+    // Hello's parameters: a text, a boolean and a choice
     await soon.count(page.getByRole("option", { name: "Hello (definition)" }), 1);
     await targetSelect().selectOption({ label: "Hello (definition)" });
     await soon.text(toolbar(), /no run yet/);
+    await expect(toolbar().getByRole("checkbox", { name: "Loud" })).toBeVisible();
+    await expect(toolbar().getByRole("combobox", { name: "Greeting" })).toBeVisible();
     expect(await foreignControls(page)).toEqual([]);
-    // a paused run: every panel of layout F, then a panel per tab
+  });
+
+  it("builds every control from the shared components: a paused run's panels, filled", async () => {
     await start("Steps", true);
     await soon.text(region("Run tree"), /root/);
+    // a watch, a breakpoint and a query: their rows have controls of their own
+    const watches = region("Watches");
+    await watches.getByLabel("Expression").fill("state");
+    await watches.getByRole("button", { name: "Add" }).click();
+    await expect(watches.getByRole("button", { name: "Remove state" })).toBeVisible();
+    const bps = region("Breakpoints");
+    await bps.getByLabel("Target").fill("B");
+    await bps.getByRole("button", { name: "Add" }).click();
+    await expect(bps.getByRole("checkbox")).toBeVisible();
+    const query = region("Query console");
+    await query.getByLabel("Expression").fill("size(path)");
+    await query.getByRole("button", { name: "Run" }).click();
+    await soon.text(query, /size\(path\)/);
     expect(await foreignControls(page)).toEqual([]);
     await page.getByRole("tab", { name: "Event log" }).click();
     expect(await foreignControls(page)).toEqual([]);
     await page.getByLabel("Layout").selectOption("tabs");
     await page.getByRole("tab", { name: "Breakpoints" }).click();
+    expect(await foreignControls(page)).toEqual([]);
+  });
+
+  it("builds every control from the shared components: a grouped run, and a narrow page", async () => {
+    await start("Crowd", false);
+    const tree = region("Run tree");
+    await soon.text(tree, /Item ×24: 24 done/);
+    await tree.locator("[data-group]").getByRole("button", { name: "Expand" }).click();
+    await soon.count(tree.locator("[data-group] [data-instance]"), 24);
+    expect(await foreignControls(page)).toEqual([]);
+    // below 768 px: one panel at a time, picked from a list
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole("combobox", { name: "Panel" })).toBeVisible();
     expect(await foreignControls(page)).toEqual([]);
   });
 
