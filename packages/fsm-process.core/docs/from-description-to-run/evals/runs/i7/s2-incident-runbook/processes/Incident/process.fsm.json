@@ -1,0 +1,770 @@
+{
+  "key": "Incident",
+  "description": "Run the on-call runbook for one monitoring alert.",
+  "outcome": "The incident ends resolved (mitigation recorded, service confirmed back, postmortem.md for SEV1/SEV2), as a false alarm, or escalated to the engineering manager (escalation.md).",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Page"
+    ],
+    [
+      "Page",
+      "acknowledged",
+      "Diagnose"
+    ],
+    [
+      "Page",
+      "notAcknowledged",
+      "PageBackup"
+    ],
+    [
+      "PageBackup",
+      "acknowledged",
+      "Diagnose"
+    ],
+    [
+      "PageBackup",
+      "notAcknowledged",
+      "Escalate"
+    ],
+    [
+      "Diagnose",
+      "diagnosed",
+      "Decide"
+    ],
+    [
+      "Diagnose",
+      "incomplete",
+      "Diagnose"
+    ],
+    [
+      "Diagnose",
+      "failed",
+      "Escalate"
+    ],
+    [
+      "Diagnose",
+      "timedOut",
+      "Escalate"
+    ],
+    [
+      "Decide",
+      "mitigate",
+      "Mitigate"
+    ],
+    [
+      "Decide",
+      "falseAlarm",
+      ""
+    ],
+    [
+      "Decide",
+      "rediagnose",
+      "Diagnose"
+    ],
+    [
+      "Decide",
+      "unusable",
+      "Decide"
+    ],
+    [
+      "Decide",
+      "declined",
+      "Escalate"
+    ],
+    [
+      "Mitigate",
+      "restored",
+      "NeedsPostmortem"
+    ],
+    [
+      "Mitigate",
+      "abandoned",
+      "Escalate"
+    ],
+    [
+      "NeedsPostmortem",
+      "needed",
+      "DraftPostmortem"
+    ],
+    [
+      "NeedsPostmortem",
+      "notNeeded",
+      "Resolved"
+    ],
+    [
+      "DraftPostmortem",
+      "drafted",
+      "Resolved"
+    ],
+    [
+      "DraftPostmortem",
+      "failed",
+      ""
+    ],
+    [
+      "DraftPostmortem",
+      "timedOut",
+      ""
+    ],
+    [
+      "Resolved",
+      "resolved",
+      ""
+    ],
+    [
+      "Escalate",
+      "escalated",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Page",
+      "description": "Page the on-call engineer and wait for an acknowledgement (15 minutes).",
+      "outcome": "The on-call engineer acknowledged (acknowledgedBy names them), or the window passed or they declined.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "alert"
+          },
+          {
+            "name": "ackWindowMs",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "acknowledged": "The on-call engineer acknowledged in time.",
+        "notAcknowledged": "The on-call engineer did not acknowledge in time (the window passed or they declined the page)."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "acknowledgedBy",
+            "required": false,
+            "description": "Who acknowledged: their name and role."
+          },
+          {
+            "name": "onCallPage",
+            "required": false,
+            "description": "How the page ended: acknowledged, expired or declined."
+          },
+          {
+            "name": "round",
+            "required": false,
+            "description": "The diagnosis round: 1."
+          },
+          {
+            "name": "attempt",
+            "required": false,
+            "description": "The diagnosis attempt: 1."
+          },
+          {
+            "name": "tries",
+            "required": false,
+            "description": "Failed checks of the current diagnosis round: 0."
+          }
+        ]
+      },
+      "asks": {
+        "ack": {
+          "kind": "questions",
+          "message": "Incident alert: acknowledge within 15 minutes.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "onCall"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Your name"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "PageBackup",
+      "description": "Page the backup engineer and wait for an acknowledgement (15 minutes).",
+      "outcome": "The backup engineer acknowledged (acknowledgedBy names them), or the window passed or they declined.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "alert"
+          },
+          {
+            "name": "ackWindowMs",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "acknowledged": "The backup engineer acknowledged in time.",
+        "notAcknowledged": "The backup engineer did not acknowledge in time (the window passed or they declined the page)."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "acknowledgedBy",
+            "required": false
+          },
+          {
+            "name": "backupPage",
+            "required": false,
+            "description": "How the page ended: acknowledged, expired or declined."
+          },
+          {
+            "name": "why",
+            "required": false,
+            "description": "Why the incident is escalated."
+          },
+          {
+            "name": "round",
+            "required": false
+          },
+          {
+            "name": "attempt",
+            "required": false
+          },
+          {
+            "name": "tries",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "backupAck": {
+          "kind": "questions",
+          "message": "Incident alert (the on-call engineer did not acknowledge): acknowledge within 15 minutes.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "backup"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Your name"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "Diagnose",
+      "description": "Read the alert and write diagnosis.md: the probable cause, the affected services and a severity from SEV1 to SEV3.",
+      "outcome": "diagnosis.md names a severity (SEV1 to SEV3) on its Severity line, a probable cause and at least one affected service; severity holds the same value.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "alert",
+            "description": "The monitoring alert's text."
+          },
+          {
+            "name": "attempt",
+            "description": "The attempt number to echo as diagnosedAttempt."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ]
+      },
+      "timeout": "30m",
+      "events": {
+        "diagnosed": "diagnosis.md names a cause, the affected services and a severity SEV1 to SEV3.",
+        "incomplete": "diagnosis.md lacks a part or names no severity SEV1 to SEV3 (fewer than three tries).",
+        "failed": "The diagnosis is still incomplete after three tries, or the assistant could not read the alert."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "diagnosis.md",
+            "required": false,
+            "description": "The diagnosis."
+          }
+        ],
+        "variables": [
+          {
+            "name": "severity",
+            "required": false,
+            "description": "SEV1, SEV2 or SEV3."
+          },
+          {
+            "name": "diagnosedAttempt",
+            "description": "The attempt this diagnosis answers (the input attempt)."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Decide",
+      "description": "Ask the engineer who acknowledged to read the diagnosis and choose: mitigate, false alarm, or rediagnose with a reason.",
+      "outcome": "decision is mitigate, falseAlarm or rediagnose (with a reason, at most twice), or the engineer declined.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "acknowledgedBy"
+          },
+          {
+            "name": "severity"
+          },
+          {
+            "name": "round"
+          }
+        ],
+        "files": [
+          {
+            "path": "diagnosis.md"
+          }
+        ]
+      },
+      "events": {
+        "mitigate": "The engineer will fix it now.",
+        "falseAlarm": "The engineer closed the incident as a false alarm.",
+        "rediagnose": "The engineer says the diagnosis is wrong, and why.",
+        "unusable": "The engineer asked to rediagnose without a reason, or after the two allowed rediagnoses.",
+        "declined": "The engineer declined to decide."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "decision",
+            "required": false,
+            "description": "mitigate, falseAlarm or rediagnose."
+          },
+          {
+            "name": "note",
+            "required": false,
+            "description": "Why the form is asked again."
+          },
+          {
+            "name": "why",
+            "required": false
+          },
+          {
+            "name": "round",
+            "required": false
+          },
+          {
+            "name": "attempt",
+            "required": false
+          },
+          {
+            "name": "tries",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "decide": {
+          "kind": "questions",
+          "message": "Read diagnosis.md and choose.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "onCall",
+              "backup"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "mitigate",
+                  "falseAlarm",
+                  "rediagnose"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "title": "Why the diagnosis is wrong (rediagnose only)"
+              }
+            },
+            "required": [
+              "decision"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "Mitigate",
+      "description": "Record the mitigation and get the confirmation the severity needs.",
+      "outcome": "mitigation holds what the engineer did, and the service is confirmed back by the incident commander (SEV1) or the engineer (SEV2, SEV3), or the engineer abandoned.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "RecordMitigation"
+        ],
+        [
+          "RecordMitigation",
+          "recorded",
+          "BySeverity"
+        ],
+        [
+          "RecordMitigation",
+          "abandoned",
+          ""
+        ],
+        [
+          "BySeverity",
+          "sev1",
+          "CommanderConfirm"
+        ],
+        [
+          "BySeverity",
+          "sev2or3",
+          "EngineerConfirm"
+        ],
+        [
+          "CommanderConfirm",
+          "confirmed",
+          "Restored"
+        ],
+        [
+          "CommanderConfirm",
+          "notRestored",
+          "RecordMitigation"
+        ],
+        [
+          "EngineerConfirm",
+          "confirmed",
+          "Restored"
+        ],
+        [
+          "EngineerConfirm",
+          "notRestored",
+          "RecordMitigation"
+        ],
+        [
+          "Restored",
+          "restored",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "RecordMitigation",
+          "description": "Ask the engineer who acknowledged to record what they did.",
+          "outcome": "mitigation holds the engineer's notes, or the engineer declined.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "acknowledgedBy"
+              }
+            ]
+          },
+          "events": {
+            "recorded": "The engineer recorded what they did.",
+            "abandoned": "The engineer declined to record a mitigation."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "mitigation",
+                "required": false,
+                "description": "What the engineer did."
+              },
+              {
+                "name": "why",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "mitigation": {
+              "kind": "questions",
+              "message": "Record what you did to mitigate.",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "onCall",
+                  "backup"
+                ]
+              },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "actions": {
+                    "type": "string",
+                    "minLength": 1,
+                    "title": "What you did"
+                  }
+                },
+                "required": [
+                  "actions"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "BySeverity",
+          "description": "Route by severity: the incident commander confirms SEV1, the engineer SEV2 and SEV3.",
+          "outcome": "confirmBy names who must confirm.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "severity"
+              }
+            ]
+          },
+          "events": {
+            "sev1": "The severity is SEV1.",
+            "sev2or3": "The severity is SEV2 or SEV3."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "confirmBy",
+                "required": false,
+                "description": "incidentCommander or engineer."
+              }
+            ]
+          }
+        },
+        {
+          "key": "CommanderConfirm",
+          "description": "Ask the incident commander to confirm the service is back.",
+          "outcome": "The incident commander confirmed the service is back, or did not (a reason goes back to the engineer).",
+          "inputs": {
+            "variables": [
+              {
+                "name": "mitigation"
+              },
+              {
+                "name": "severity"
+              }
+            ]
+          },
+          "events": {
+            "confirmed": "The incident commander confirmed the service is back.",
+            "notRestored": "The incident commander did not confirm."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "confirmedBy",
+                "required": false,
+                "description": "Who confirmed."
+              },
+              {
+                "name": "confirmAnswer",
+                "required": false,
+                "description": "approved, rejected or declined."
+              }
+            ]
+          },
+          "asks": {
+            "commander": {
+              "kind": "approval",
+              "message": "SEV1: is the service back?",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "incidentCommander"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "EngineerConfirm",
+          "description": "Ask the engineer who acknowledged to confirm the service is back.",
+          "outcome": "The engineer confirmed the service is back, or did not (a reason goes back to the mitigation).",
+          "inputs": {
+            "variables": [
+              {
+                "name": "mitigation"
+              },
+              {
+                "name": "severity"
+              },
+              {
+                "name": "acknowledgedBy"
+              }
+            ]
+          },
+          "events": {
+            "confirmed": "The engineer confirmed the service is back.",
+            "notRestored": "The engineer did not confirm."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "confirmedBy",
+                "required": false
+              },
+              {
+                "name": "confirmAnswer",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "engineerConfirm": {
+              "kind": "approval",
+              "message": "Is the service back?",
+              "addressee": {
+                "kinds": [
+                  "person"
+                ],
+                "roles": [
+                  "onCall",
+                  "backup"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "Restored",
+          "description": "Leave the mitigation: the service is confirmed back.",
+          "outcome": "The service is confirmed back.",
+          "events": {
+            "restored": "The service is confirmed back."
+          }
+        }
+      ]
+    },
+    {
+      "key": "NeedsPostmortem",
+      "description": "Route by severity: SEV1 and SEV2 need a postmortem, SEV3 does not.",
+      "outcome": "postmortem says whether a postmortem is needed.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "severity"
+          }
+        ]
+      },
+      "events": {
+        "needed": "The severity is SEV1 or SEV2.",
+        "notNeeded": "The severity is SEV3."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "postmortem",
+            "required": false,
+            "description": "needed or notNeeded."
+          }
+        ]
+      }
+    },
+    {
+      "key": "DraftPostmortem",
+      "description": "Draft postmortem.md from the alert, the diagnosis and the mitigation notes.",
+      "outcome": "postmortem.md has the sections Alert, Diagnosis (cause, affected services, severity) and Mitigation.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "alert"
+          },
+          {
+            "name": "mitigation"
+          },
+          {
+            "name": "severity"
+          }
+        ],
+        "files": [
+          {
+            "path": "diagnosis.md"
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ]
+      },
+      "timeout": "30m",
+      "events": {
+        "drafted": "postmortem.md has its three sections.",
+        "failed": "postmortem.md lacks a section, or was not written."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "postmortem.md",
+            "description": "The postmortem draft."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Resolved",
+      "description": "End the incident as resolved.",
+      "outcome": "The incident is resolved.",
+      "events": {
+        "resolved": "The service is back and the postmortem, when needed, is drafted."
+      }
+    },
+    {
+      "key": "Escalate",
+      "description": "Escalate the incident to the engineering manager: write escalation.md with the alert and why.",
+      "outcome": "escalation.md names the alert and why the incident is escalated.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "alert"
+          },
+          {
+            "name": "why",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "escalated": "escalation.md is written for the engineering manager."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "escalation.md",
+            "description": "The escalation note for the engineering manager."
+          }
+        ]
+      }
+    }
+  ]
+}
