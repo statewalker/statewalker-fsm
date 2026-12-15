@@ -283,6 +283,40 @@ export const breakpointScenarios: Scenario[] = [
     },
   },
   {
+    name: "breakpoints: setting the list again keeps the hits of the breakpoints it keeps unchanged (statewalker-fsm#352)",
+    replay: true,
+    async run(host) {
+      const { api, bundles } = await apiSetup(host, loopLibrary());
+      await api.publish(alice, bundles);
+      await api.start(alice, { process: "Loop", runId: "r1", paused: true });
+      await heldIn(api, alice, "r1");
+      await api.setBreakpoints(alice, "r1", [
+        { id: "count", kind: "state", state: "Count" },
+        { id: "toggled", kind: "state", state: "Count", hitCondition: "== 99" },
+        { id: "changed", kind: "state", state: "Count", condition: "true" },
+      ]);
+      await api.continue(alice, "r1");
+      const stopped = await heldIn(api, alice, "r1");
+      check(
+        stopped.stopped?.breakpoint === "count" && stopped.breakpoints.every((b) => b.hits === 1),
+        `stopped on the second entry of Count, each breakpoint hit once: ${json(stopped)}`,
+      );
+      // Another debugger's edit: the list again, one disabled, one with a new condition, one new.
+      const set = await api.setBreakpoints(alice, "r1", [
+        { id: "count", kind: "state", state: "Count" },
+        { id: "toggled", kind: "state", state: "Count", hitCondition: "== 99", enabled: false },
+        { id: "changed", kind: "state", state: "Count", condition: "false" },
+        { id: "new", kind: "state", state: "Count" },
+      ]);
+      const hits = Object.fromEntries(set.map((b) => [b.id, b.hits]));
+      check(
+        json(hits) === json({ count: 1, toggled: 1, changed: 0, new: 0 }),
+        `unchanged and toggled keep their hits; changed and new start at 0: ${json(set)}`,
+      );
+      await finish(api, "r1");
+    },
+  },
+  {
     name: "breakpoints: continuing from an event breakpoint commits the event it stopped at",
     replay: true,
     async run(host) {
