@@ -197,6 +197,47 @@ describe("step checks", () => {
     expect(await run.finished).toEqual({ status: "failed", event: "failed" });
     expect(steps[0].facts).toEqual({ check: "error", message: "a handler failed: boom" });
   });
+
+  it("fail a state whose handler names a file with a leading slash, naming the path and the rule", async () => {
+    // statewalker-fsm#305: built at run time, so the build's P5 cannot see it.
+    const files = library(
+      [{ key: "Write", outputs: { files: [{ path: "x.md" }] }, events: { done: "Done." } }],
+      [
+        ["", "*", "Write"],
+        ["Write", "done", ""],
+      ],
+      {
+        "handlers/actions/write.ts": `export async function Write(ctx: any) {\n  const at = "/";\n  await ctx.files.write(at + "x.md", "x");\n}\n`,
+        "triggers/write.ts": `export const Write = { watch: [], observe: () => "done" };\n`,
+      },
+    );
+    const { engine, hash, steps } = await engineFor(files);
+    const run = await engine.start({ process: hash, actor: user });
+    expect(await run.finished).toEqual({ status: "failed", event: "failed" });
+    expect(steps[0].facts).toEqual({
+      check: "error",
+      message: `a handler failed: "/x.md" is not a path inside the instance's files: it starts with "/": write "x.md" (rule P5: a path in the instance's files is relative to its folder)`,
+    });
+  });
+
+  it("fail a state that shows a file block with a leading slash, naming the path", async () => {
+    const files = library(
+      [{ key: "Show", outputs: { files: [{ path: "x.md" }] }, events: { done: "Done." } }],
+      [
+        ["", "*", "Show"],
+        ["Show", "done", ""],
+      ],
+      {
+        "handlers/actions/show.ts": `export async function Show(ctx: any) {\n  await ctx.files.write("x.md", "x");\n  const at = "/";\n  ctx.show("out", { kind: "file", path: at + "x.md" });\n}\n`,
+        "triggers/show.ts": `export const Show = { watch: [], observe: () => "done" };\n`,
+      },
+    );
+    const { engine, hash, steps } = await engineFor(files);
+    const run = await engine.start({ process: hash, actor: user });
+    expect(await run.finished).toEqual({ status: "failed", event: "failed" });
+    const message = String((steps[0].facts as { message?: string }).message);
+    expect(message).toContain(`a file block's path "/x.md" starts with "/": write "x.md"`);
+  });
 });
 
 describe("the state context", () => {
