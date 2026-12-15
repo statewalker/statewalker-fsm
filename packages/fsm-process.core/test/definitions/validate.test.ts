@@ -185,7 +185,7 @@ describe("validateLibrary", () => {
     });
   });
 
-  describe("A1: an agent state can write its file outputs (#300)", () => {
+  describe("A1: an agent state can write its file outputs (#300, #333)", () => {
     const warnings = (files: Files) =>
       validateLibrary(files)
         .issues.filter((i) => i.rule === "A1")
@@ -202,10 +202,21 @@ describe("validateLibrary", () => {
       expect(warnings(validLibrary())).toEqual([{ severity: "warning", path: "Review/Draft" }]);
     });
 
-    it("accepts a tool that writes files, also from an ancestor's agent block", () => {
-      for (const tool of ["Write", "Edit", "MultiEdit", "Bash"]) {
-        expect(warnings(withAgent({ tools: ["read_data", tool] })), tool).toEqual([]);
+    it("warns when the tools write only through Bash or an edit, without Write (#333)", () => {
+      for (const tool of ["Bash", "Edit", "MultiEdit"]) {
+        expect(warnings(withAgent({ tools: ["read_data", "Read", tool] })), tool).toEqual([
+          { severity: "warning", path: "Review/Draft" },
+        ]);
       }
+      const message = validateLibrary(withAgent({ tools: ["Read", "Bash"] })).issues.find(
+        (i) => i.rule === "A1",
+      )?.message;
+      expect(message).toMatch(/lists Bash but not Write/);
+    });
+
+    it("accepts Write, also from an ancestor's agent block", () => {
+      expect(warnings(withAgent({ tools: ["read_data", "Write"] }))).toEqual([]);
+      expect(warnings(withAgent({ tools: ["Read", "Bash", "Write"] }))).toEqual([]);
       const inherited = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
         c.agent = { tools: ["Write"] };
       });
@@ -218,6 +229,68 @@ describe("validateLibrary", () => {
       });
       expect(warnings(noFiles)).toEqual([]);
       expect(warnings(withFile(validLibrary(), "Review/prompts/Draft.md", undefined))).toEqual([]);
+    });
+  });
+
+  describe("A2: an agent state does not declare as an output a variable its trigger assigns (#324)", () => {
+    const warnings = (files: Files) =>
+      validateLibrary(files)
+        .issues.filter((i) => i.rule === "A2")
+        .map((i) => ({ severity: i.severity, path: i.path.join("/"), message: i.message }));
+    /** Draft, an agent state, declares `outputs` and its trigger is `trigger`. */
+    const library = (outputs: string[], trigger: string[], prompt = true) => {
+      let files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        const draft = stateOf(c, "Draft");
+        draft.agent = { tools: ["Write"] };
+        draft.outputs.variables = outputs.map((name) => ({ name, description: `The ${name}.` }));
+      });
+      files = withFile(
+        files,
+        "Review/triggers/review.ts",
+        [
+          `import { observe } from "@statewalker/fsm-process.core/triggers";`,
+          ``,
+          ...trigger,
+          ``,
+          `export const Checking = observe({ watch: [] }, () => ({ event: "checked" }));`,
+          ``,
+        ].join("\n"),
+      );
+      return prompt ? files : withFile(files, "Review/prompts/Draft.md", undefined);
+    };
+    const counting = [
+      `export const Draft = observe({ watch: ["var:fixes", "var:checkedRound", "file:/draft.md"] }, (d) => {`,
+      `  const fixes = (d.get("var:fixes") ?? 0) as number;`,
+      `  if (d.get("var:checkedRound") === fixes) return undefined;`,
+      `  return { event: "drafted", assign: { fixes: fixes + 1, "keepNotes": true, checkedRound: fixes } };`,
+      `});`,
+    ];
+
+    it("warns about an output the state's trigger also assigns", () => {
+      expect(warnings(library(["fixes", "title"], counting))).toEqual([
+        {
+          severity: "warning",
+          path: "Review/Draft",
+          message: expect.stringMatching(/"fixes".*the agent can write it/),
+        },
+      ]);
+      expect(warnings(library(["keepNotes", "checkedRound"], counting)).length).toBe(2);
+    });
+
+    it("reads assign written shorthand, and not what a spread adds", () => {
+      const shorthand = [
+        `export const Draft = observe({ watch: ["var:round"] }, (d) => {`,
+        `  const round = ((d.get("var:round") ?? 0) as number) + 1;`,
+        `  return { event: "drafted", assign: { round, ...{ other: 1 } } };`,
+        `});`,
+      ];
+      expect(warnings(library(["round"], shorthand)).length).toBe(1);
+      expect(warnings(library(["other"], shorthand))).toEqual([]);
+    });
+
+    it("leaves alone outputs the trigger does not assign, and states without a prompt", () => {
+      expect(warnings(library(["title"], counting))).toEqual([]);
+      expect(warnings(library(["fixes"], counting, false))).toEqual([]);
     });
   });
 

@@ -29,7 +29,8 @@ export {
 } from "./bundler.ts";
 export {
   agentBlockOf,
-  FILE_WRITING_TOOLS,
+  FILE_WRITING_TOOL,
+  INDIRECT_WRITING_TOOLS,
   indexStates,
   normalizeChart,
   normalizeEvent,

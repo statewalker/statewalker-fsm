@@ -270,6 +270,7 @@ their own and are not read.
 | File transfer frames | `adapters/wire/file-transfers.ts` | a transfer stream's frames (a length-prefixed JSON header, then the bytes): `serveFileTransfers`, `fileTransfersClient` |
 | Agent CLI call contract (the MCP configuration, the outputs schema and the tools server's MCP messages) | `node/cli-agent/contract.ts`, `node/cli-agent/mcp.ts` | what a CLI agent call is handed (`encodeMcpConfig`, `encodeOutputsSchema`) and the MCP messages its tools server answers (`serveMcp`) |
 | Run directory HTTP API | `durable-object/directory.ts` | the run directory object's routes and their JSON bodies: `RunDirectory`, `runDirectoryClient` |
+| Run object calls | `durable-object/run-calls.ts` | the engine API between the run directory and the run objects (`POST …/<run>/api`, its answers and `watch`'s NDJSON lines): `serveRunCall`, `runObjectApi` |
 | Run object HTTP API | `durable-object/run-object.ts` | a run object's routes and their JSON bodies: `RunObject` |
 
 ## The process format
@@ -1178,13 +1179,15 @@ await engine.start({ process, actor, agents: { default: "claude", states: { Revi
   - the state's description and outcome;
   - its declared inputs, with whether each file is present and each variable's value;
   - its declared outputs;
-  - the reason the state's previous visit was rejected;
+  - how the state's previous visit ended, when it was left with a reason;
   - `prompts/<State>.md`.
 
   `prompts/_system.md` is passed as `system`.
-- **The previous rejection reason** is the latest reason since the state's previous visit ended. A
-  reason is a step's `facts.reason`, or a failed check's message. Handlers and triggers read it as
-  `ctx.previousReason`.
+- **The previous visit's reason** is the latest reason since the state's previous visit ended. A
+  reason is a step's `facts.reason`, or a failed check's message. The prompt gives it under "How
+  the previous visit ended", not as a rejection: a reason can be about the inputs (a later state
+  sending a person's answer back) rather than the agent's work (statewalker-fsm#323). Handlers and
+  triggers read it as `ctx.previousReason`.
 
 **The port** (`AgentAdapter`): `run(call, { signal })` streams `text`, `tool` and `usage` events,
 ending with one `result` (`outputs`, `summary`, `usage`). `resumes: true` declares that the adapter
@@ -1210,7 +1213,10 @@ turns a push source (a child process's output, RPC notifications) into such a st
   writes once it has ended. An adapter writes through `call.files` (a CLI adapter syncs its
   directory back through it).
 - An adapter error, a stream without a result, a missing required output, or a timeout is a failed
-  step check `agent`. There are no retries.
+  step check `agent`. So is a call that produces none of its state's outputs when every one is
+  `required: false` (it returns no declared variable and changes no declared file): nothing would
+  change for the trigger to see, and the state would wait forever (statewalker-fsm#317). There
+  are no retries.
 
 **Recording and replay.** Each call is an `agent` history entry: the prompt, the summarised events,
 the outputs kept, the usage, the adapter and the model, or the error.
@@ -1249,8 +1255,9 @@ the outputs kept, the usage, the adapter and the model, or the error.
 - the host's tools;
 - any other name, which is passed to the adapter in `ownTools`. For the `claude` preset these are
   the whole built-in set (`--tools`): a tool the chart does not list does not exist for the agent.
-  An agent state with file outputs needs a tool that writes files (`Write`); the build warns
-  without one (A1).
+  An agent state with file outputs needs `Write`; the build warns without it, also when it lists
+  only `Bash`, `Edit` or `MultiEdit` (A1). A variable the state's trigger assigns is not one of its
+  outputs: the agent could write it (A2, a warning).
 
 **Progress.** While its agent works, an agent state shows the view `agent-progress`: its latest
 lines, tool calls and running usage.
@@ -1398,8 +1405,8 @@ export class FsmRun {
 }
 ```
 
-- **`RunObject`** serves `…/<run>/start` (`POST {process, parameters?}`: a published name or
-  hash; 409 once the object holds a run or a start is under way; a run id is one path segment
+- **`RunObject`** serves `…/<run>/start` (`POST {process, parameters?, paused?}`: a published
+  name or hash, started paused when asked, which needs `run.control` too; 409 once the object holds a run or a start is under way; a run id is one path segment
   of `A-Z a-z 0-9 . _ -`, not starting with a dot, else 400), `…/<run>/status` and `…/<run>/connect` (a WebSocket).
   The runtime runs one instance of an object id, so the run's object is the run lock between
   hosts. It keeps the run repository in its own SQLite store, the run index in the run directory
@@ -1419,6 +1426,16 @@ export class FsmRun {
 - **`RunDirectory`** keeps the published bundles (by hash, with each name's index; nothing is
   removed) and the run index, in its own SQLite store, in the Node host's layout. Run objects
   reach it over `fetch` (`runDirectoryClient`).
+- **The engine API spanning objects** (statewalker/statewalker-root#770): each `RunObject` has the
+  engine API of its one run (`run.api`, served on `POST …/<run>/api`, `run-calls.ts`); its `start`
+  starts the object's run. Given `RunDirectoryOptions` (`policy`, `actorOf`, `runObject(run)`, the
+  run's object stub, and `actorHeaders(actor)`, the headers that make the run object's `actorOf`
+  see the actor), the run directory serves the explorer and the engine API (`federatedEngineApi`)
+  on `…/connect` over hibernating WebSockets: the calls spanning runs from its own storage, a
+  run's calls forwarded to its object (`runObjectApi`). There is no engine bus across objects: a
+  run object tells the directory its run changed (`POST …/changed`), gathered over `notifyMs`
+  (100 ms) and always before its event ends, and the explorer re-reads at its own pace
+  (`refreshMs`). The host forwards the directory's `webSocketMessage` and `webSocketClose`.
 - **Hibernating WebSockets** (`hibernatingConnections`): a socket carries channels through
   webrun-rpc's multiplexer, as the Node connectors do. `a2ui:<run>` (this object's run only) is an
   A2UI profile connection as the socket's actor, and `api` goes to the host's `api` handler (it is
