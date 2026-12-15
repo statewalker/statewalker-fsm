@@ -21,17 +21,14 @@
 // The one place the site's layout is decided: cellb-browser/site.ts, which `siteFile`, the bundle
 // of the tab's files and the tab's scripts all read.
 
-import { copyFile, readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
-import { createRequire } from "node:module";
-import { dirname, extname, isAbsolute, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { ENGINE_FILE } from "@statewalker/fsm-process.core";
-import { build as esbuild } from "esbuild";
+import { extname, join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { cellbFolder } from "./cellb.ts";
-import { SITE, TAB_FILES, tabPath } from "./cellb-browser/site.ts";
+import { SITE, TAB_FILES } from "./cellb-browser/site.ts";
 import { sparePool } from "./spare-pool.ts";
+
+export { buildTab } from "./cellb-browser/tab-build.ts";
 
 /** Where the site's files are: the tab's (bundled once) and the built project's. */
 export type CellbSite = { tab: string; project: string };
@@ -84,79 +81,6 @@ export function serveSite(site: CellbSite): Promise<{ url: string; close(): void
       });
     });
   });
-}
-
-const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
-
-/**
- * CellB's browser modules beside its Node entry `entry` (a path, or the installed package's
- * `@statewalker/cellb/node`), and its own dependencies (SQLite WASM, webrun-http-browser).
- */
-function browserModules(entry: string) {
-  const file = isAbsolute(entry) ? entry : fileURLToPath(import.meta.resolve(entry));
-  const dist = dirname(file);
-  const ext = extname(file);
-  return {
-    alias: {
-      "@statewalker/cellb/tabs": join(dist, `tabs${ext}`),
-      "@statewalker/cellb/browser": join(dist, `browser${ext}`),
-      "@statewalker/cellb/isolate-worker": join(dist, "isolate", `isolate-worker${ext}`),
-    },
-    nodePaths: [join(dirname(dist), "node_modules")],
-    pageScript: join(dist, "page-websocket.global.js"),
-    sqliteWasm: join(
-      dirname(createRequire(file).resolve("@sqlite.org/sqlite-wasm")),
-      "sqlite3.wasm",
-    ),
-  };
-}
-
-/** esbuild's entry name of a bundled tab file (`host.js` → `host`). */
-const entryOf = (file: string) => file.replace(/\.js$/, "");
-
-const HOST_PAGE = `<!doctype html>
-<meta charset="utf-8">
-<title>FSM apps on CellB</title>
-<body data-ready-path="/${ENGINE_FILE}">The FSM apps' host runs on CellB in this tab.<script type="module" src="${tabPath(TAB_FILES.host)}"></script></body>
-`;
-
-const tabs = new Map<string, Promise<string>>();
-
-/**
- * The tab's files for CellB at `entry`, bundled once for the test process: the ServiceWorker, the
- * host page and its script, the shard and isolate workers, SQLite's WebAssembly, CellB's page
- * script, in the run's folder (`cellbFolder`). Resolves their folder.
- */
-export function buildTab(entry: string): Promise<string> {
-  let built = tabs.get(entry);
-  if (!built) {
-    built = (async () => {
-      const { alias, nodePaths, pageScript, sqliteWasm } = browserModules(entry);
-      const out = await cellbFolder("fsm-app-cellb-tab-");
-      await esbuild({
-        entryPoints: {
-          [entryOf(TAB_FILES.serviceWorker)]: here("./cellb-browser/sw.mjs"),
-          [entryOf(TAB_FILES.host)]: here("./cellb-browser/host.mjs"),
-          [entryOf(TAB_FILES.shard)]: here("./cellb-browser/shard.mjs"),
-          [entryOf(TAB_FILES.isolate)]: here("./cellb-browser/isolate.mjs"),
-        },
-        outdir: out,
-        bundle: true,
-        format: "esm",
-        platform: "browser",
-        target: "es2022",
-        alias,
-        nodePaths,
-        logLevel: "error",
-      });
-      await writeFile(join(out, TAB_FILES.page), HOST_PAGE);
-      await copyFile(sqliteWasm, join(out, TAB_FILES.sqliteWasm));
-      await copyFile(pageScript, join(out, TAB_FILES.pageScript));
-      return out;
-    })();
-    tabs.set(entry, built);
-  }
-  return built;
 }
 
 /** How long the host tab may take to run the project (ms). */
