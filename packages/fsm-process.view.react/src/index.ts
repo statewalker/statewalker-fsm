@@ -39,3 +39,10 @@ export {
   RunView,
 } from "./panels.tsx";
 export { StateChart, type StateChartProps } from "./state-chart.tsx";
+export {
+  applyTheme,
+  readTheme,
+  type ThemeChoice,
+  ThemeSelect,
+  useTheme,
+} from "./theme.tsx";
