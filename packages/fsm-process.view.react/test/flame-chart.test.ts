@@ -121,16 +121,17 @@ describe("placeTicks", () => {
     expect(out[1].x).toBe(92);
   });
   it("leaves out a label that would print over the one before it", () => {
-    // "366:40" from 300 reaches 300 + 3 + 6w; "400:00" at 330 ends at 327 and starts before that
+    // "366:40" starts after its tick (300 + 3) and reaches 303 + 6w; "400:00" at 330 must end at
+    // its tick near the right edge, so it would start at 327 - 6w, over the label before it
     const out = placeTicks(
       [
         { x: 300, label: "366:40" },
         { x: 330, label: "400:00" },
       ],
-      332,
+      340,
       9,
     );
-    expect(out.map((t) => t.label)).toEqual(["366:40"]);
-    expect(300 + 3 + 6 * w).toBeGreaterThan(330 - 3 - 6 * w);
+    expect(303 + 6 * w).toBeGreaterThan(327 - 6 * w);
+    expect(out).toEqual([{ x: 303, label: "366:40", anchor: "start" }]);
   });
 });

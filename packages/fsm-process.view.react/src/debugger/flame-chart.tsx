@@ -433,7 +433,7 @@ export function FlameChart(p: ComponentProps) {
               9,
             ).map((tick) => (
               <text
-                key={tick.label}
+                key={tick.x}
                 x={tick.x}
                 textAnchor={tick.anchor}
                 y={AXIS - 9}
