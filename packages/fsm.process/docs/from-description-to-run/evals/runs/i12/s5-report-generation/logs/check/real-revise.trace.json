@@ -1,0 +1,410 @@
+{
+ "end": "approved",
+ "steps": [
+  {
+   "entered": [
+    "Report",
+    "Brief"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "DraftOutline"
+   ],
+   "event": "submitted",
+   "from": [
+    "Report",
+    "Brief"
+   ]
+  },
+  {
+   "entered": [
+    "ApproveOutline"
+   ],
+   "event": "drafted",
+   "from": [
+    "Report",
+    "DraftOutline"
+   ]
+  },
+  {
+   "entered": [
+    "DraftOutline"
+   ],
+   "event": "sendBack",
+   "from": [
+    "Report",
+    "ApproveOutline"
+   ]
+  },
+  {
+   "entered": [
+    "ApproveOutline"
+   ],
+   "event": "drafted",
+   "from": [
+    "Report",
+    "DraftOutline"
+   ]
+  },
+  {
+   "entered": [
+    "Sections"
+   ],
+   "event": "approve",
+   "from": [
+    "Report",
+    "ApproveOutline"
+   ]
+  },
+  {
+   "entered": [
+    "Collect"
+   ],
+   "event": "written",
+   "from": [
+    "Report",
+    "Sections"
+   ]
+  },
+  {
+   "entered": [
+    "WriteFrame"
+   ],
+   "event": "collected",
+   "from": [
+    "Report",
+    "Collect"
+   ]
+  },
+  {
+   "entered": [
+    "Assemble"
+   ],
+   "event": "framed",
+   "from": [
+    "Report",
+    "WriteFrame"
+   ]
+  },
+  {
+   "entered": [
+    "FinalApproval"
+   ],
+   "event": "assembled",
+   "from": [
+    "Report",
+    "Assemble"
+   ]
+  },
+  {
+   "entered": [
+    "Sections"
+   ],
+   "event": "revise",
+   "from": [
+    "Report",
+    "FinalApproval"
+   ]
+  },
+  {
+   "entered": [
+    "Collect"
+   ],
+   "event": "written",
+   "from": [
+    "Report",
+    "Sections"
+   ]
+  },
+  {
+   "entered": [
+    "WriteFrame"
+   ],
+   "event": "collected",
+   "from": [
+    "Report",
+    "Collect"
+   ]
+  },
+  {
+   "entered": [
+    "Assemble"
+   ],
+   "event": "framed",
+   "from": [
+    "Report",
+    "WriteFrame"
+   ]
+  },
+  {
+   "entered": [
+    "FinalApproval"
+   ],
+   "event": "assembled",
+   "from": [
+    "Report",
+    "Assemble"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "approved",
+   "from": [
+    "Report",
+    "FinalApproval"
+   ]
+  }
+ ],
+ "visits": {
+  "Report": 1,
+  "Brief": 1,
+  "DraftOutline": 2,
+  "ApproveOutline": 2,
+  "Sections": 2,
+  "Collect": 2,
+  "WriteFrame": 2,
+  "Assemble": 2,
+  "FinalApproval": 2
+ },
+ "children": {
+  "Section": 3
+ },
+ "files": {
+  "body.md": "## 1. Scope and Purpose of Gateway Caching\n\nOur API gateway can answer some requests itself, from a cache of earlier responses, without passing them to a backend service. It only does this for idempotent requests, meaning `GET` and `HEAD`, where repeating the call never changes anything on the server. The response also needs a cacheable status code. In practice that means successful responses like `200 OK`, plus a few stable ones such as `301 Moved Permanently` and `404 Not Found`. Each stored response is filed under a **cache key**. The key is built from the HTTP method, the request path, the query string, and a small set of headers that change what the response contains. Two common examples are `Accept`, because a JSON response and a CSV response for the same path are different, and the caller's auth scope, so that a client with broader permissions never gets a response built for a narrower one, or the other way around. If two requests have the same key, the gateway treats them as the same request and can return the same stored response to both.\n\nFor example, take this request from a client whose token has the `orders:read` scope:\n\n```http\nGET /v1/orders?status=open&page=2\nAccept: application/json\nAuthorization: Bearer <token with scope orders:read>\n```\n\nThe gateway combines the parts that matter into a key, shown here in simplified form:\n\n```text\nGET | /v1/orders | status=open&page=2 | accept=application/json | scope=orders:read\n```\n\nThe same request with `Accept: text/csv`, with `page=3`, or from a token with a different scope produces a different key, so it gets its own cache entry. Headers that are not part of the key, such as `User-Agent`, do not affect it.\n\nSome responses are kept out of the cache on purpose. Responses tied to a particular user or an authenticated session are not cached by default. A backend service has to opt in explicitly for each route, usually by adding the auth scope or user identity to the cache key, because otherwise one user's data could be served to another. Mutating requests (`POST`, `PUT`, `PATCH`, `DELETE`) are never cached, since each one is meant to reach the backend and do its work. The gateway also follows the backend's own instructions: a response with `Cache-Control: no-store` or `Cache-Control: private` is never stored, whatever the route configuration says.\n\nWe cache at the gateway for three reasons. Clients get faster responses, because a cache hit is answered at the edge and skips the trip to the backend. Backend services get less load, because they no longer recompute the same answer for every caller. And when traffic suddenly spikes, for example after a release, a marketing push or a client retry storm, the cache absorbs much of the repeated traffic before it reaches services that might not cope with it. The cost is freshness. A cached response can be a little out of date, up to its configured lifetime, so a client may briefly see data the backend has already changed. When you decide whether to cache a route and for how long, you are deciding how much staleness that route can tolerate.\n\n## 2. Expiry and Invalidation Mechanisms\n\nEvery cached response has a lifetime, and the gateway decides that lifetime mostly from what your service tells it. When a backend returns a response, the gateway reads its `Cache-Control` header first: `max-age` (or `s-maxage`, which applies only to shared caches like the gateway and overrides `max-age` there) sets the time-to-live (TTL) in seconds. If there is no `Cache-Control`, the gateway falls back to the older `Expires` header, which gives an absolute expiry date. Directives such as `no-store` or `private` tell the gateway not to cache the response at all. When a cacheable response carries none of these headers, the gateway applies its own default TTL, and it also enforces an upper limit, so even a service that asks for a very long `max-age` will see its entries expire at the gateway's ceiling. Treat both values as configuration owned by the platform team. Rely on your own headers, not on the defaults.\n\nExpiry isn't the only way an entry stops being used. When a cached entry goes stale, the gateway doesn't always fetch the whole response again. If the original response carried an `ETag` (a version identifier for the content) or a `Last-Modified` timestamp, the gateway sends a conditional request to your service with `If-None-Match` or `If-Modified-Since`. If nothing has changed, your service can answer `304 Not Modified` with no body, and the gateway refreshes the entry's TTL and keeps serving the copy it already has. This is cheap for both sides, but only if your service really checks the validator instead of rebuilding the full response and throwing it away. For changes that can't wait for a TTL to run out, the gateway supports explicit purges. A purge-by-key removes the single entry for a specific request (usually method plus URL plus any varying headers). A purge-by-tag removes every entry labelled with a given tag, which your service attaches to responses (for example, tagging every response that includes customer 42 with `customer-42`). The usual pattern is to trigger the purge from the write path: when a `POST`, `PUT`, `PATCH` or `DELETE` changes data, the service (or an event it publishes) purges the affected keys or tags so the next read goes to the backend.\n\nIn practice, as a service owner:\n\n- **Choose headers deliberately.** Set `Cache-Control` explicitly on every response, including `no-store` on anything user-specific or sensitive. Pick a TTL based on how stale the data may be, not on how much traffic you'd like to save. Seconds to a minute suits frequently changing data, and hours suit reference data that rarely changes. Add an `ETag` or `Last-Modified` wherever you can compute one cheaply, and tag responses if you plan to purge by tag.\n- **Check what actually happened.** Look at the response headers the gateway adds: the standard `Age` header shows how many seconds the entry has been in the cache, and the gateway's cache-status header reports whether the request was a hit, a miss or a revalidation. Use these in local testing and when debugging reports of \"old\" data, before assuming your service returned the wrong thing.\n- **Watch for stale reads after writes.** The most common surprise is a client that writes data and then immediately reads it back, only to get the cached pre-write version. Purge the relevant keys or tags as part of the write, and keep TTLs short where purging isn't practical. Other common pitfalls are forgetting `Vary` when a response depends on a header such as `Accept-Language` or `Authorization`, which can serve one user's variant to another, and caching error responses for longer than intended.\n",
+  "conclusion.md": "Together, the two sections describe one arrangement. The gateway caches only safe, repeatable reads: `GET` and `HEAD` requests with cacheable status codes, filed under a key made from the method, path, query and the headers that change the response. For example, a request for `/v1/orders?status=open&page=2` with `Accept: application/json` and the `orders:read` scope gets its own entry, separate from the CSV version, from page 3, and from callers with other scopes. The gateway caches to cut latency, reduce backend load and absorb traffic spikes. The price is that clients may sometimes see slightly stale data, and invalidation is how we keep that staleness within limits. TTLs from `Cache-Control` or `Expires` set the outer limit, with gateway defaults and a ceiling behind them. Conditional revalidation keeps an unchanged entry in use cheaply. Purges by key or tag, triggered from the write path, remove entries as soon as the underlying data changes.\n\nYour service controls most of this through the headers it sends. Mark user-specific or sensitive responses `no-store` or `private`. Choose each TTL according to how much staleness the data can tolerate, not how much traffic you would like to save. Provide validators where they are cheap to compute, set `Vary` correctly, and purge on writes so that clients do not read their own data back stale. When something looks out of date, check the `Age` and cache-status headers before you debug the service itself.\n",
+  "intro.md": "This report explains how our API gateway caches HTTP responses. It is written for backend engineers who are new to the team and who will own services behind the gateway. It assumes you know HTTP basics but not how our gateway handles caching. It answers two questions, in order.\n\nThe first section, *Scope and Purpose of Gateway Caching*, answers **what we cache at the gateway and why**. It covers which requests and responses are eligible, how the cache key is built (with a worked example that turns a sample request into its key), what is kept out of the cache on purpose, and the trade-off between speed and freshness. The second section, *Expiry and Invalidation Mechanisms*, answers **how a cached response is invalidated**. It covers time-based expiry driven by your response headers, revalidation with `ETag` and `Last-Modified`, explicit purges by key or tag, and practical advice for service owners.\n",
+  "outline.md": "# Caching, plainly\n\n## 1. Scope and Purpose of Gateway Caching\n_Answers: What do we cache at the gateway and why?_\n\n- Which responses are cached: idempotent GET/HEAD requests with cacheable status codes, and how the cache key is built from method, path, query and selected headers (e.g. Accept, auth scope).\n- What is deliberately not cached: per-user or authenticated responses without explicit opt-in, mutating requests, and responses marked no-store or private.\n- Why we cache at the gateway: lower latency for clients, less load on backend services, and absorbing traffic spikes, along with the trade-off of serving slightly stale data.\n\n## 2. Expiry and Invalidation Mechanisms\n_Answers: How is a cached response invalidated?_\n\n- Time-based expiry: how TTLs come from Cache-Control/Expires headers set by backend services, with gateway defaults and upper limits when headers are missing.\n- Revalidation and explicit purges: conditional requests with ETag/Last-Modified, and purge-by-key or purge-by-tag triggered when data changes through writes.\n- Practical guidance for service owners: choosing the right headers and TTLs, checking whether a response was served from cache, and common pitfalls such as stale reads after writes.\n",
+  "report.md": "# Caching, plainly\n\n## Introduction\n\nThis report explains how our API gateway caches HTTP responses. It is written for backend engineers who are new to the team and who will own services behind the gateway. It assumes you know HTTP basics but not how our gateway handles caching. It answers two questions, in order.\n\nThe first section, *Scope and Purpose of Gateway Caching*, answers **what we cache at the gateway and why**. It covers which requests and responses are eligible, how the cache key is built (with a worked example that turns a sample request into its key), what is kept out of the cache on purpose, and the trade-off between speed and freshness. The second section, *Expiry and Invalidation Mechanisms*, answers **how a cached response is invalidated**. It covers time-based expiry driven by your response headers, revalidation with `ETag` and `Last-Modified`, explicit purges by key or tag, and practical advice for service owners.\n\n## 1. Scope and Purpose of Gateway Caching\n\nOur API gateway can answer some requests itself, from a cache of earlier responses, without passing them to a backend service. It only does this for idempotent requests, meaning `GET` and `HEAD`, where repeating the call never changes anything on the server. The response also needs a cacheable status code. In practice that means successful responses like `200 OK`, plus a few stable ones such as `301 Moved Permanently` and `404 Not Found`. Each stored response is filed under a **cache key**. The key is built from the HTTP method, the request path, the query string, and a small set of headers that change what the response contains. Two common examples are `Accept`, because a JSON response and a CSV response for the same path are different, and the caller's auth scope, so that a client with broader permissions never gets a response built for a narrower one, or the other way around. If two requests have the same key, the gateway treats them as the same request and can return the same stored response to both.\n\nFor example, take this request from a client whose token has the `orders:read` scope:\n\n```http\nGET /v1/orders?status=open&page=2\nAccept: application/json\nAuthorization: Bearer <token with scope orders:read>\n```\n\nThe gateway combines the parts that matter into a key, shown here in simplified form:\n\n```text\nGET | /v1/orders | status=open&page=2 | accept=application/json | scope=orders:read\n```\n\nThe same request with `Accept: text/csv`, with `page=3`, or from a token with a different scope produces a different key, so it gets its own cache entry. Headers that are not part of the key, such as `User-Agent`, do not affect it.\n\nSome responses are kept out of the cache on purpose. Responses tied to a particular user or an authenticated session are not cached by default. A backend service has to opt in explicitly for each route, usually by adding the auth scope or user identity to the cache key, because otherwise one user's data could be served to another. Mutating requests (`POST`, `PUT`, `PATCH`, `DELETE`) are never cached, since each one is meant to reach the backend and do its work. The gateway also follows the backend's own instructions: a response with `Cache-Control: no-store` or `Cache-Control: private` is never stored, whatever the route configuration says.\n\nWe cache at the gateway for three reasons. Clients get faster responses, because a cache hit is answered at the edge and skips the trip to the backend. Backend services get less load, because they no longer recompute the same answer for every caller. And when traffic suddenly spikes, for example after a release, a marketing push or a client retry storm, the cache absorbs much of the repeated traffic before it reaches services that might not cope with it. The cost is freshness. A cached response can be a little out of date, up to its configured lifetime, so a client may briefly see data the backend has already changed. When you decide whether to cache a route and for how long, you are deciding how much staleness that route can tolerate.\n\n## 2. Expiry and Invalidation Mechanisms\n\nEvery cached response has a lifetime, and the gateway decides that lifetime mostly from what your service tells it. When a backend returns a response, the gateway reads its `Cache-Control` header first: `max-age` (or `s-maxage`, which applies only to shared caches like the gateway and overrides `max-age` there) sets the time-to-live (TTL) in seconds. If there is no `Cache-Control`, the gateway falls back to the older `Expires` header, which gives an absolute expiry date. Directives such as `no-store` or `private` tell the gateway not to cache the response at all. When a cacheable response carries none of these headers, the gateway applies its own default TTL, and it also enforces an upper limit, so even a service that asks for a very long `max-age` will see its entries expire at the gateway's ceiling. Treat both values as configuration owned by the platform team. Rely on your own headers, not on the defaults.\n\nExpiry isn't the only way an entry stops being used. When a cached entry goes stale, the gateway doesn't always fetch the whole response again. If the original response carried an `ETag` (a version identifier for the content) or a `Last-Modified` timestamp, the gateway sends a conditional request to your service with `If-None-Match` or `If-Modified-Since`. If nothing has changed, your service can answer `304 Not Modified` with no body, and the gateway refreshes the entry's TTL and keeps serving the copy it already has. This is cheap for both sides, but only if your service really checks the validator instead of rebuilding the full response and throwing it away. For changes that can't wait for a TTL to run out, the gateway supports explicit purges. A purge-by-key removes the single entry for a specific request (usually method plus URL plus any varying headers). A purge-by-tag removes every entry labelled with a given tag, which your service attaches to responses (for example, tagging every response that includes customer 42 with `customer-42`). The usual pattern is to trigger the purge from the write path: when a `POST`, `PUT`, `PATCH` or `DELETE` changes data, the service (or an event it publishes) purges the affected keys or tags so the next read goes to the backend.\n\nIn practice, as a service owner:\n\n- **Choose headers deliberately.** Set `Cache-Control` explicitly on every response, including `no-store` on anything user-specific or sensitive. Pick a TTL based on how stale the data may be, not on how much traffic you'd like to save. Seconds to a minute suits frequently changing data, and hours suit reference data that rarely changes. Add an `ETag` or `Last-Modified` wherever you can compute one cheaply, and tag responses if you plan to purge by tag.\n- **Check what actually happened.** Look at the response headers the gateway adds: the standard `Age` header shows how many seconds the entry has been in the cache, and the gateway's cache-status header reports whether the request was a hit, a miss or a revalidation. Use these in local testing and when debugging reports of \"old\" data, before assuming your service returned the wrong thing.\n- **Watch for stale reads after writes.** The most common surprise is a client that writes data and then immediately reads it back, only to get the cached pre-write version. Purge the relevant keys or tags as part of the write, and keep TTLs short where purging isn't practical. Other common pitfalls are forgetting `Vary` when a response depends on a header such as `Accept-Language` or `Authorization`, which can serve one user's variant to another, and caching error responses for longer than intended.\n\n## Conclusion\n\nTogether, the two sections describe one arrangement. The gateway caches only safe, repeatable reads: `GET` and `HEAD` requests with cacheable status codes, filed under a key made from the method, path, query and the headers that change the response. For example, a request for `/v1/orders?status=open&page=2` with `Accept: application/json` and the `orders:read` scope gets its own entry, separate from the CSV version, from page 3, and from callers with other scopes. The gateway caches to cut latency, reduce backend load and absorb traffic spikes. The price is that clients may sometimes see slightly stale data, and invalidation is how we keep that staleness within limits. TTLs from `Cache-Control` or `Expires` set the outer limit, with gateway defaults and a ceiling behind them. Conditional revalidation keeps an unchanged entry in use cheaply. Purges by key or tag, triggered from the write path, remove entries as soon as the underlying data changes.\n\nYour service controls most of this through the headers it sends. Mark user-specific or sensitive responses `no-store` or `private`. Choose each TTL according to how much staleness the data can tolerate, not how much traffic you would like to save. Provide validators where they are cheap to compute, set `Vary` correctly, and purge on writes so that clients do not read their own data back stale. When something looks out of date, check the `Age` and cache-status headers before you debug the service itself.\n",
+  "root.1/section.md": "Our API gateway can answer some requests itself, from a cache of earlier responses, without passing them to a backend service. It only does this for idempotent requests, meaning `GET` and `HEAD`, where repeating the call never changes anything on the server. The response also needs a cacheable status code. In practice that means successful responses like `200 OK`, plus a few stable ones such as `301 Moved Permanently` and `404 Not Found`. Each stored response is filed under a **cache key**. The key is built from the HTTP method, the request path, the query string, and a small set of headers that change what the response contains. Two common examples are `Accept`, because a JSON response and a CSV response for the same path are different, and the caller's auth scope, so that a client with broader permissions never gets a response built for a narrower one, or the other way around. If two requests have the same key, the gateway treats them as the same request and can return the same stored response to both.\n\nSome responses are kept out of the cache on purpose. Responses tied to a particular user or an authenticated session are not cached by default. A backend service has to opt in explicitly for each route, usually by adding the auth scope or user identity to the cache key, because otherwise one user's data could be served to another. Mutating requests (`POST`, `PUT`, `PATCH`, `DELETE`) are never cached, since each one is meant to reach the backend and do its work. The gateway also follows the backend's own instructions: a response with `Cache-Control: no-store` or `Cache-Control: private` is never stored, whatever the route configuration says.\n\nWe cache at the gateway for three reasons. Clients get faster responses, because a cache hit is answered at the edge and skips the trip to the backend. Backend services get less load, because they no longer recompute the same answer for every caller. And when traffic suddenly spikes, for example after a release, a marketing push or a client retry storm, the cache absorbs much of the repeated traffic before it reaches services that might not cope with it. The cost is freshness. A cached response can be a little out of date, up to its configured lifetime, so a client may briefly see data the backend has already changed. When you decide whether to cache a route and for how long, you are deciding how much staleness that route can tolerate.\n",
+  "root.2/section.md": "Every cached response has a lifetime, and the gateway decides that lifetime mostly from what your service tells it. When a backend returns a response, the gateway reads its `Cache-Control` header first: `max-age` (or `s-maxage`, which applies only to shared caches like the gateway and overrides `max-age` there) sets the time-to-live (TTL) in seconds. If there is no `Cache-Control`, the gateway falls back to the older `Expires` header, which gives an absolute expiry date. Directives such as `no-store` or `private` tell the gateway not to cache the response at all. When a cacheable response carries none of these headers, the gateway applies its own default TTL, and it also enforces an upper limit, so even a service that asks for a very long `max-age` will see its entries expire at the gateway's ceiling. Treat both values as configuration owned by the platform team. Rely on your own headers, not on the defaults.\n\nExpiry isn't the only way an entry stops being used. When a cached entry goes stale, the gateway doesn't always fetch the whole response again. If the original response carried an `ETag` (a version identifier for the content) or a `Last-Modified` timestamp, the gateway sends a conditional request to your service with `If-None-Match` or `If-Modified-Since`. If nothing has changed, your service can answer `304 Not Modified` with no body, and the gateway refreshes the entry's TTL and keeps serving the copy it already has. This is cheap for both sides, but only if your service really checks the validator instead of rebuilding the full response and throwing it away. For changes that can't wait for a TTL to run out, the gateway supports explicit purges. A purge-by-key removes the single entry for a specific request (usually method plus URL plus any varying headers). A purge-by-tag removes every entry labelled with a given tag, which your service attaches to responses (for example, tagging every response that includes customer 42 with `customer-42`). The usual pattern is to trigger the purge from the write path: when a `POST`, `PUT`, `PATCH` or `DELETE` changes data, the service (or an event it publishes) purges the affected keys or tags so the next read goes to the backend.\n\nIn practice, as a service owner:\n\n- **Choose headers deliberately.** Set `Cache-Control` explicitly on every response, including `no-store` on anything user-specific or sensitive. Pick a TTL based on how stale the data may be, not on how much traffic you'd like to save. Seconds to a minute suits frequently changing data, and hours suit reference data that rarely changes. Add an `ETag` or `Last-Modified` wherever you can compute one cheaply, and tag responses if you plan to purge by tag.\n- **Check what actually happened.** Look at the response headers the gateway adds: the standard `Age` header shows how many seconds the entry has been in the cache, and the gateway's cache-status header reports whether the request was a hit, a miss or a revalidation. Use these in local testing and when debugging reports of \"old\" data, before assuming your service returned the wrong thing.\n- **Watch for stale reads after writes.** The most common surprise is a client that writes data and then immediately reads it back, only to get the cached pre-write version. Purge the relevant keys or tags as part of the write, and keep TTLs short where purging isn't practical. Other common pitfalls are forgetting `Vary` when a response depends on a header such as `Accept-Language` or `Authorization`, which can serve one user's variant to another, and caching error responses for longer than intended.\n",
+  "root.3/section.md": "Our API gateway can answer some requests itself, from a cache of earlier responses, without passing them to a backend service. It only does this for idempotent requests, meaning `GET` and `HEAD`, where repeating the call never changes anything on the server. The response also needs a cacheable status code. In practice that means successful responses like `200 OK`, plus a few stable ones such as `301 Moved Permanently` and `404 Not Found`. Each stored response is filed under a **cache key**. The key is built from the HTTP method, the request path, the query string, and a small set of headers that change what the response contains. Two common examples are `Accept`, because a JSON response and a CSV response for the same path are different, and the caller's auth scope, so that a client with broader permissions never gets a response built for a narrower one, or the other way around. If two requests have the same key, the gateway treats them as the same request and can return the same stored response to both.\n\nFor example, take this request from a client whose token has the `orders:read` scope:\n\n```http\nGET /v1/orders?status=open&page=2\nAccept: application/json\nAuthorization: Bearer <token with scope orders:read>\n```\n\nThe gateway combines the parts that matter into a key, shown here in simplified form:\n\n```text\nGET | /v1/orders | status=open&page=2 | accept=application/json | scope=orders:read\n```\n\nThe same request with `Accept: text/csv`, with `page=3`, or from a token with a different scope produces a different key, so it gets its own cache entry. Headers that are not part of the key, such as `User-Agent`, do not affect it.\n\nSome responses are kept out of the cache on purpose. Responses tied to a particular user or an authenticated session are not cached by default. A backend service has to opt in explicitly for each route, usually by adding the auth scope or user identity to the cache key, because otherwise one user's data could be served to another. Mutating requests (`POST`, `PUT`, `PATCH`, `DELETE`) are never cached, since each one is meant to reach the backend and do its work. The gateway also follows the backend's own instructions: a response with `Cache-Control: no-store` or `Cache-Control: private` is never stored, whatever the route configuration says.\n\nWe cache at the gateway for three reasons. Clients get faster responses, because a cache hit is answered at the edge and skips the trip to the backend. Backend services get less load, because they no longer recompute the same answer for every caller. And when traffic suddenly spikes, for example after a release, a marketing push or a client retry storm, the cache absorbs much of the repeated traffic before it reaches services that might not cope with it. The cost is freshness. A cached response can be a little out of date, up to its configured lifetime, so a client may briefly see data the backend has already changed. When you decide whether to cache a route and for how long, you are deciding how much staleness that route can tolerate.\n",
+  "shared/sections/1.json": "{\"index\":1,\"heading\":\"Scope and Purpose of Gateway Caching\",\"notes\":\"\"}",
+  "shared/sections/1.md": "Our API gateway can answer some requests itself, from a cache of earlier responses, without passing them to a backend service. It only does this for idempotent requests, meaning `GET` and `HEAD`, where repeating the call never changes anything on the server. The response also needs a cacheable status code. In practice that means successful responses like `200 OK`, plus a few stable ones such as `301 Moved Permanently` and `404 Not Found`. Each stored response is filed under a **cache key**. The key is built from the HTTP method, the request path, the query string, and a small set of headers that change what the response contains. Two common examples are `Accept`, because a JSON response and a CSV response for the same path are different, and the caller's auth scope, so that a client with broader permissions never gets a response built for a narrower one, or the other way around. If two requests have the same key, the gateway treats them as the same request and can return the same stored response to both.\n\nFor example, take this request from a client whose token has the `orders:read` scope:\n\n```http\nGET /v1/orders?status=open&page=2\nAccept: application/json\nAuthorization: Bearer <token with scope orders:read>\n```\n\nThe gateway combines the parts that matter into a key, shown here in simplified form:\n\n```text\nGET | /v1/orders | status=open&page=2 | accept=application/json | scope=orders:read\n```\n\nThe same request with `Accept: text/csv`, with `page=3`, or from a token with a different scope produces a different key, so it gets its own cache entry. Headers that are not part of the key, such as `User-Agent`, do not affect it.\n\nSome responses are kept out of the cache on purpose. Responses tied to a particular user or an authenticated session are not cached by default. A backend service has to opt in explicitly for each route, usually by adding the auth scope or user identity to the cache key, because otherwise one user's data could be served to another. Mutating requests (`POST`, `PUT`, `PATCH`, `DELETE`) are never cached, since each one is meant to reach the backend and do its work. The gateway also follows the backend's own instructions: a response with `Cache-Control: no-store` or `Cache-Control: private` is never stored, whatever the route configuration says.\n\nWe cache at the gateway for three reasons. Clients get faster responses, because a cache hit is answered at the edge and skips the trip to the backend. Backend services get less load, because they no longer recompute the same answer for every caller. And when traffic suddenly spikes, for example after a release, a marketing push or a client retry storm, the cache absorbs much of the repeated traffic before it reaches services that might not cope with it. The cost is freshness. A cached response can be a little out of date, up to its configured lifetime, so a client may briefly see data the backend has already changed. When you decide whether to cache a route and for how long, you are deciding how much staleness that route can tolerate.\n",
+  "shared/sections/2.json": "{\"index\":2,\"heading\":\"Expiry and Invalidation Mechanisms\",\"notes\":\"\"}",
+  "shared/sections/2.md": "Every cached response has a lifetime, and the gateway decides that lifetime mostly from what your service tells it. When a backend returns a response, the gateway reads its `Cache-Control` header first: `max-age` (or `s-maxage`, which applies only to shared caches like the gateway and overrides `max-age` there) sets the time-to-live (TTL) in seconds. If there is no `Cache-Control`, the gateway falls back to the older `Expires` header, which gives an absolute expiry date. Directives such as `no-store` or `private` tell the gateway not to cache the response at all. When a cacheable response carries none of these headers, the gateway applies its own default TTL, and it also enforces an upper limit, so even a service that asks for a very long `max-age` will see its entries expire at the gateway's ceiling. Treat both values as configuration owned by the platform team. Rely on your own headers, not on the defaults.\n\nExpiry isn't the only way an entry stops being used. When a cached entry goes stale, the gateway doesn't always fetch the whole response again. If the original response carried an `ETag` (a version identifier for the content) or a `Last-Modified` timestamp, the gateway sends a conditional request to your service with `If-None-Match` or `If-Modified-Since`. If nothing has changed, your service can answer `304 Not Modified` with no body, and the gateway refreshes the entry's TTL and keeps serving the copy it already has. This is cheap for both sides, but only if your service really checks the validator instead of rebuilding the full response and throwing it away. For changes that can't wait for a TTL to run out, the gateway supports explicit purges. A purge-by-key removes the single entry for a specific request (usually method plus URL plus any varying headers). A purge-by-tag removes every entry labelled with a given tag, which your service attaches to responses (for example, tagging every response that includes customer 42 with `customer-42`). The usual pattern is to trigger the purge from the write path: when a `POST`, `PUT`, `PATCH` or `DELETE` changes data, the service (or an event it publishes) purges the affected keys or tags so the next read goes to the backend.\n\nIn practice, as a service owner:\n\n- **Choose headers deliberately.** Set `Cache-Control` explicitly on every response, including `no-store` on anything user-specific or sensitive. Pick a TTL based on how stale the data may be, not on how much traffic you'd like to save. Seconds to a minute suits frequently changing data, and hours suit reference data that rarely changes. Add an `ETag` or `Last-Modified` wherever you can compute one cheaply, and tag responses if you plan to purge by tag.\n- **Check what actually happened.** Look at the response headers the gateway adds: the standard `Age` header shows how many seconds the entry has been in the cache, and the gateway's cache-status header reports whether the request was a hit, a miss or a revalidation. Use these in local testing and when debugging reports of \"old\" data, before assuming your service returned the wrong thing.\n- **Watch for stale reads after writes.** The most common surprise is a client that writes data and then immediately reads it back, only to get the cached pre-write version. Purge the relevant keys or tags as part of the write, and keep TTLs short where purging isn't practical. Other common pitfalls are forgetting `Vary` when a response depends on a header such as `Accept-Language` or `Authorization`, which can serve one user's variant to another, and caching error responses for longer than intended.\n"
+ },
+ "vars": {
+  "brief": {
+   "subject": "HTTP response caching in our API gateway",
+   "audience": "backend engineers new to the team",
+   "questions": [
+    "What do we cache at the gateway and why?",
+    "How is a cached response invalidated?"
+   ]
+  },
+  "briefNote": "",
+  "outlineTries": 0,
+  "outline": {
+   "title": "Caching, plainly",
+   "sections": [
+    {
+     "question": "What do we cache at the gateway and why?",
+     "heading": "Scope and Purpose of Gateway Caching",
+     "bullets": [
+      "Which responses are cached: idempotent GET/HEAD requests with cacheable status codes, and how the cache key is built from method, path, query and selected headers (e.g. Accept, auth scope).",
+      "What is deliberately not cached: per-user or authenticated responses without explicit opt-in, mutating requests, and responses marked no-store or private.",
+      "Why we cache at the gateway: lower latency for clients, less load on backend services, and absorbing traffic spikes, along with the trade-off of serving slightly stale data."
+     ]
+    },
+    {
+     "question": "How is a cached response invalidated?",
+     "heading": "Expiry and Invalidation Mechanisms",
+     "bullets": [
+      "Time-based expiry: how TTLs come from Cache-Control/Expires headers set by backend services, with gateway defaults and upper limits when headers are missing.",
+      "Revalidation and explicit purges: conditional requests with ETag/Last-Modified, and purge-by-key or purge-by-tag triggered when data changes through writes.",
+      "Practical guidance for service owners: choosing the right headers and TTLs, checking whether a response was served from cache, and common pitfalls such as stale reads after writes."
+     ]
+    }
+   ]
+  },
+  "plan": {
+   "title": "Caching, plainly",
+   "sections": [
+    {
+     "question": "What do we cache at the gateway and why?",
+     "heading": "Scope and Purpose of Gateway Caching",
+     "bullets": [
+      "Which responses are cached: idempotent GET/HEAD requests with cacheable status codes, and how the cache key is built from method, path, query and selected headers (e.g. Accept, auth scope).",
+      "What is deliberately not cached: per-user or authenticated responses without explicit opt-in, mutating requests, and responses marked no-store or private.",
+      "Why we cache at the gateway: lower latency for clients, less load on backend services, and absorbing traffic spikes, along with the trade-off of serving slightly stale data."
+     ]
+    },
+    {
+     "question": "How is a cached response invalidated?",
+     "heading": "Expiry and Invalidation Mechanisms",
+     "bullets": [
+      "Time-based expiry: how TTLs come from Cache-Control/Expires headers set by backend services, with gateway defaults and upper limits when headers are missing.",
+      "Revalidation and explicit purges: conditional requests with ETag/Last-Modified, and purge-by-key or purge-by-tag triggered when data changes through writes.",
+      "Practical guidance for service owners: choosing the right headers and TTLs, checking whether a response was served from cache, and common pitfalls such as stale reads after writes."
+     ]
+    }
+   ]
+  },
+  "outlineReview": {
+   "decision": "approve"
+  },
+  "feedback": "",
+  "outlineNote": "",
+  "pending": [
+   "section-1-r2"
+  ],
+  "reviewNotes": [],
+  "assembled": 2,
+  "finalReview": {
+   "decision": "approve"
+  },
+  "redo": [
+   1
+  ],
+  "requested": "Add a short concrete example of how a cache key is built from a request.",
+  "finalNote": "",
+  "status": "approved"
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ],
+  "root.3": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "brief",
+   "message": "What should the report be about? Give the subject, the audience and up to eight questions, one per line."
+  },
+  {
+   "instance": "root",
+   "id": "outlineReview",
+   "message": "Approve this outline, or send it back with comments."
+  },
+  {
+   "instance": "root",
+   "id": "outlineReview",
+   "message": "Approve this outline, or send it back with comments."
+  },
+  {
+   "instance": "root",
+   "id": "final",
+   "message": "Approve the report, or ask for changes to named sections."
+  },
+  {
+   "instance": "root",
+   "id": "final",
+   "message": "Approve the report, or ask for changes to named sections."
+  }
+ ],
+ "errors": []
+}

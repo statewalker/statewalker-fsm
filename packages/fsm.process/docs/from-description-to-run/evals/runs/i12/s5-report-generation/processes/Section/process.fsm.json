@@ -1,0 +1,90 @@
+{
+  "key": "Section",
+  "description": "Write one section of the report and get it accepted by the reviewer.",
+  "outcome": "Shared sections/<index>.md holds the accepted section text and sections/<index>.json the reviewer's remaining notes.",
+  "transitions": [
+    ["", "*", "Draft"],
+    ["Draft", "drafted", "Review"],
+    ["Draft", "failed", ""],
+    ["Draft", "timedOut", "Fail"],
+    ["Review", "accepted", "Publish"],
+    ["Review", "fix", "Draft"],
+    ["Review", "unclear", "Review"],
+    ["Review", "failed", ""],
+    ["Review", "timedOut", "Fail"],
+    ["Publish", "published", ""],
+    ["Fail", "failed", ""]
+  ],
+  "states": [
+    {
+      "key": "Draft",
+      "description": "Write the section's text from its heading and bullet points for the audience, revising it after the reviewer's fixes or the requester's changes.",
+      "outcome": "section.md holds the section's text, without a heading, covering every bullet point.",
+      "inputs": {
+        "variables": [
+          { "name": "heading", "description": "The section's heading." },
+          { "name": "bullets", "description": "The two or three points the section must say." },
+          { "name": "subject", "description": "The report's subject." },
+          { "name": "audience", "description": "Who reads the report." },
+          { "name": "title", "description": "The report's title." },
+          { "name": "changes", "required": false, "description": "The changes the requester asked for this section at the final approval." },
+          { "name": "previous", "required": false, "description": "The section's text before the requester's changes." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write"], "timeout": 600000 },
+      "timeout": "15m",
+      "events": { "drafted": "section.md is written." },
+      "outputs": {
+        "files": [{ "path": "section.md", "description": "The section's text in Markdown, without its heading." }]
+      }
+    },
+    {
+      "key": "Review",
+      "description": "Check the section against its bullet points and the audience: accept it or list what to fix.",
+      "outcome": "verdict is accept or fix, and notes lists what to fix when the verdict is fix.",
+      "inputs": {
+        "variables": [
+          { "name": "heading", "description": "The section's heading." },
+          { "name": "bullets", "description": "The points the section must say." },
+          { "name": "audience", "description": "Who reads the report." }
+        ],
+        "files": [{ "path": "section.md", "description": "The section's text." }]
+      },
+      "agent": { "tools": ["read_data", "Read"], "timeout": 600000 },
+      "timeout": "15m",
+      "events": {
+        "accepted": "The reviewer accepted the section, or two rounds of fixes are spent and the section is accepted as it is.",
+        "fix": "The reviewer listed what to fix and a round of fixes is left.",
+        "unclear": "The verdict is neither accept nor fix, or fix without notes, and a round is left."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "verdict", "description": "accept or fix." },
+          { "name": "notes", "required": false, "description": "What to fix, one item per line." }
+        ]
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Share the accepted section and its remaining notes with the report.",
+      "outcome": "Shared sections/<index>.md holds section.md and sections/<index>.json the remaining notes.",
+      "inputs": {
+        "variables": [
+          { "name": "index", "description": "The section's place in the outline." },
+          { "name": "remainingNotes", "required": false, "description": "The reviewer's notes left when the section was accepted as it is." }
+        ],
+        "files": [{ "path": "section.md", "description": "The accepted section." }]
+      },
+      "events": { "published": "The section is shared." },
+      "outputs": {
+        "variables": [{ "name": "published", "description": "The shared path and the visit." }]
+      }
+    },
+    {
+      "key": "Fail",
+      "description": "Fail the section after an agent timed out, so the report sees it.",
+      "outcome": "The section ended failed.",
+      "events": { "failed": "The section failed." }
+    }
+  ]
+}
