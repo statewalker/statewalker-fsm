@@ -272,6 +272,12 @@ export const sharedFolder = (run: string) => `${runFolder(run)}/${SHARED}`;
  */
 export const archivePath = (run: string) => `${RUNS_ROOT}/${run}.bundle`;
 
+/**
+ * The folder of an archived run's LFS objects in the archive store, beside its bundle
+ * (statewalker-fsm#411): one file per object, named by its oid.
+ */
+export const archiveLfsFolder = (run: string) => `${RUNS_ROOT}/${run}.lfs`;
+
 /** The folder of the run index. */
 export const RUN_INDEX = "/index/runs";
 

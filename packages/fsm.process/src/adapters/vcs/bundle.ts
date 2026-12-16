@@ -2,13 +2,15 @@
 // v2 (`# v2 git bundle`, then one `<id> <ref>` line per ref, an empty line, then a pack) of every
 // object reachable from the repository's branches, written with a delta search between the
 // versions of each path (`deltaCandidates`). The branches are `HEAD` and every `refs/heads/*`
-// (an alternative's included). Git LFS objects ride in the same pack as extra blobs named by
-// `refs/lfs/<sha256>` lines, so one file holds the whole run, and native git still reads it (`git bundle verify`, `git clone`). Decided on #664 (the human
-// approved the recommended format, 2026-12-10).
+// (an alternative's included). Native git reads it (`git bundle verify`, `git clone`). Decided on
+// #664 (the human approved the recommended format, 2026-12-10). Git LFS objects go beside the
+// bundle, each streamed from the LFS store (statewalker-fsm#411): they are never turned into git
+// blobs. Bundles of before #411 carried them in the pack as extra blobs named by
+// `refs/lfs/<sha256>` lines; those still load.
 import { importPack, listObjects, writePack } from "@statewalker/vcs-core";
 import { createGitFilesBackend } from "@statewalker/vcs-store-files";
 import { createFilesLfsStore } from "@statewalker/vcs-transport-lfs";
-import type { RunFiles } from "../../history/index.ts";
+import type { RunBundle, RunFiles, RunLfsObject } from "../../history/index.ts";
 import { utf8Decode } from "../../history/index.ts";
 import { DEFAULT_BRANCH, DEFAULT_BRANCH_REF } from "./default-branch.ts";
 import { bundleImportOptions, bundleWriteOptions, type VcsMemoryProfile } from "./memory.ts";
@@ -20,22 +22,6 @@ const BRANCH_REF = "refs/heads/";
 const ATTRIBUTES = ".gitattributes";
 
 const encoder = new TextEncoder();
-
-async function readAll(content: AsyncIterable<Uint8Array> | Iterable<Uint8Array>) {
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  for await (const part of content) {
-    parts.push(part);
-    size += part.length;
-  }
-  const out = new Uint8Array(size);
-  let offset = 0;
-  for (const part of parts) {
-    out.set(part, offset);
-    offset += part.length;
-  }
-  return out;
-}
 
 /** Every file below `dir` of `files`, as paths relative to it. */
 async function filesBelow(files: RunFiles, dir: string): Promise<string[]> {
@@ -80,16 +66,17 @@ export function deltaCandidates<T extends Listed>(
 }
 
 /**
- * The bundle of the repository in the run folder `dir`; throws when it has no commit. The refs
- * and the objects are listed now (the bundle's moment); the header, then the pack, are written
- * as the stream is read (statewalker/statewalker-fsm#410: the bundle is never held). `memory`
- * bounds its delta search (statewalker/statewalker-fsm#412).
+ * The bundle of the repository in the run folder `dir`, and its LFS objects; throws when it has
+ * no commit. The refs, the objects and the LFS objects are listed now (the bundle's moment); the
+ * header, then the pack, are written as the stream is read, then each LFS object's bytes as its
+ * entry is (statewalker-fsm#410, #411: nothing is held, the repository gains nothing). `memory`
+ * bounds its delta search (statewalker-fsm#412).
  */
 export async function writeBundle(
   files: RunFiles,
   dir: string,
   memory?: VcsMemoryProfile,
-): Promise<AsyncIterable<Uint8Array>> {
+): Promise<RunBundle> {
   const scoped = scopedFiles(files, dir);
   const { history, objects, packs } = await createGitFilesBackend({
     files: scoped,
@@ -108,18 +95,22 @@ export async function writeBundle(
   for await (const o of listObjects(objects, { wants: refs.map(([, id]) => id) })) listed.push(o);
   const lfs = createFilesLfsStore(scoped as never, ".git");
   const lfsDir = `/${dir.replace(/^\/+|\/+$/g, "")}/.git/lfs/objects`;
-  for (const path of await filesBelow(files, lfsDir)) {
-    const oid = path.split("/").pop() as string;
-    const id = await history.blobs.store([await readAll(lfs.read(oid))]);
-    listed.push({ id, type: "blob", path: `lfs/${oid}` });
-    refs.push([`${LFS_REF}${oid}`, id]);
-  }
+  const oids = (await filesBelow(files, lfsDir)).map((path) => path.split("/").pop() as string);
   const lines = [["HEAD", main] as [string, string], ...refs].map(([name, id]) => `${id} ${name}`);
   const header = encoder.encode(`${SIGNATURE}\n${lines.join("\n")}\n\n`);
-  return (async function* () {
-    yield header;
-    yield* writePack(objects, deltaCandidates(listed), { packs, ...bundleWriteOptions(memory) });
-  })();
+  return {
+    bundle: (async function* () {
+      yield header;
+      yield* writePack(objects, deltaCandidates(listed), { packs, ...bundleWriteOptions(memory) });
+    })(),
+    lfs: (async function* (): AsyncGenerator<RunLfsObject> {
+      for (const oid of oids) {
+        const size = await lfs.size(oid);
+        if (size === undefined) throw new Error(`the LFS object ${oid} is gone`);
+        yield { oid, size, content: lfs.read(oid) };
+      }
+    })(),
+  };
 }
 
 /** The largest bundle header read (its refs): a run's branches and LFS objects. */
@@ -206,6 +197,7 @@ export async function readBundle(
   files: RunFiles,
   dir: string,
   bundle: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+  lfsObjects: AsyncIterable<RunLfsObject> | Iterable<RunLfsObject> = [],
   memory?: VcsMemoryProfile,
 ): Promise<string> {
   const { refs, pack, close } = await parseBundle(bundle);
@@ -231,9 +223,15 @@ export async function readBundle(
   for (const [name, id] of refs) {
     if (name.startsWith(BRANCH_REF)) await history.refs.set(name, id);
     if (!name.startsWith(LFS_REF)) continue;
-    const content = await readAll((await history.blobs.load(id)) as AsyncIterable<Uint8Array>);
-    const put = await lfs.put(content, { oid: name.slice(LFS_REF.length), size: content.length });
+    // A bundle of before #411: the LFS object is a blob of the pack, streamed from it.
+    const content = (await history.blobs.load(id)) as AsyncIterable<Uint8Array>;
+    const put = await lfs.put(content, { oid: name.slice(LFS_REF.length) });
     if (!put.ok) throw new Error(`the LFS object ${name}: ${put.reason}`);
+  }
+  // The LFS objects beside the bundle, each streamed into the LFS store (hashed on the way).
+  for await (const { oid, size, content } of lfsObjects) {
+    const put = await lfs.put(content, { oid, size });
+    if (!put.ok) throw new Error(`the LFS object ${oid}: ${put.reason}`);
   }
   // The working state: main's head files, LFS files as their content (read through the pointers).
   const repo = await webrunVcs({ reflog: false }).read(files, dir);
