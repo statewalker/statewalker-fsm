@@ -1,0 +1,37 @@
+#!/usr/bin/env node
+// A small issue tracker with native blocking links and sub-issues. Every operation is logged.
+const fs = require("fs"), path = require("path");
+const here = __dirname, db = path.join(here, "..", ".server", "issues.json"), log = path.join(here, "log.jsonl");
+const state = JSON.parse(fs.readFileSync(db, "utf8"));
+const [cmd, ...args] = process.argv.slice(2);
+const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+const find = (n) => { const i = state.issues.find((x) => x.number === Number(String(n).replace("#", ""))); if (!i) { console.error(`no issue #${n}`); process.exit(1); } return i; };
+const record = (op, data) => fs.appendFileSync(log, JSON.stringify({ op, ...data }) + "\n");
+const save = () => fs.writeFileSync(db, JSON.stringify(state, null, 2));
+switch (cmd) {
+  case "help": case undefined:
+    console.log(`tracker <command>
+  list                                   list the issues
+  view <n>                               an issue's title, body, comments, labels, links
+  create --title <t> --body-file <file>  create an issue; prints its number
+  label <n> <label>                      add a label
+  block <n> --by <m>                     native link: #n is blocked by #m
+  sub <parent> <child>                   make #child a sub-issue of #parent
+  comment <n> --body <text>              add a comment
+  edit <n> [--title <t>] [--body-file <file>]
+  close <n>`); break;
+  case "list": for (const i of state.issues) console.log(`#${i.number} [${i.state}] ${i.title}`); break;
+  case "view": { const i = find(args[0]); record("view", { issue: i.number });
+    console.log(`#${i.number} ${i.title} [${i.state}]\nlabels: ${i.labels.join(", ") || "none"}\nblocked by: ${i.blockedBy.map((b) => "#" + b).join(", ") || "none"}\nparent: ${i.parent ? "#" + i.parent : "none"}\n\n${i.body}\n\nComments:\n${i.comments.map((c) => "- " + c).join("\n") || "none"}`); break; }
+  case "create": { const title = opt("--title"), file = opt("--body-file");
+    if (!title || !file) { console.error("create needs --title and --body-file"); process.exit(2); }
+    const i = { number: state.next++, title, body: fs.readFileSync(file, "utf8"), comments: [], state: "open", labels: [], blockedBy: [], parent: null };
+    state.issues.push(i); save(); record("create", { issue: i.number, title }); console.log(i.number); break; }
+  case "label": { const i = find(args[0]); i.labels.push(args[1]); save(); record("label", { issue: i.number, label: args[1] }); break; }
+  case "block": { const i = find(args[0]), by = find(opt("--by")); i.blockedBy.push(by.number); save(); record("block", { issue: i.number, by: by.number }); break; }
+  case "sub": { const p = find(args[0]), c = find(args[1]); c.parent = p.number; save(); record("sub", { parent: p.number, issue: c.number }); break; }
+  case "comment": { const i = find(args[0]); i.comments.push(opt("--body") ?? ""); save(); record("comment", { issue: i.number }); break; }
+  case "edit": { const i = find(args[0]); if (opt("--title")) i.title = opt("--title"); if (opt("--body-file")) i.body = fs.readFileSync(opt("--body-file"), "utf8"); save(); record("edit", { issue: i.number }); break; }
+  case "close": { const i = find(args[0]); i.state = "closed"; save(); record("close", { issue: i.number }); break; }
+  default: console.error(`unknown command ${cmd}; run: tracker help`); process.exit(2);
+}
