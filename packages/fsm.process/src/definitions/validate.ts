@@ -15,6 +15,7 @@ import { instancePathProblem } from "./instance-paths.ts";
 import { manifestProblems } from "./manifest.ts";
 import { chartKeysOf, isStepCode, readMigrationSteps } from "./migrations.ts";
 import { ParametersError, startParameters } from "./parameters.ts";
+import { isPathPattern, pathPatternProblem } from "./path-patterns.ts";
 import { normalizeAsks, type StateSurfaces, surfaceProblems } from "./requests.ts";
 import { revisitedStates } from "./revisits.ts";
 import {
@@ -69,10 +70,16 @@ function resolvePath(from: string, specifier: string): string | undefined {
   return parts.join("/");
 }
 
-/** P5: a declared path is a path in the instance's files (instance-paths.ts), not a URI. */
-function pathProblem(path: string): string | undefined {
+/**
+ * P5: a declared path is a path in the instance's files (instance-paths.ts), not a URI. An output
+ * path may be a pattern (path-patterns.ts, #428); an input path may not.
+ */
+function pathProblem(path: string, input: boolean): string | undefined {
   if (/^[a-zA-Z][\w+.-]*:/.test(path)) return "is a URI, not a path";
-  return instancePathProblem(path);
+  if (input && isPathPattern(path)) {
+    return 'has "*" or "?": an input file is not a pattern, declare each file it needs';
+  }
+  return pathPatternProblem(path);
 }
 
 /** The names of the variables `specs` declares; entries that are not specs are skipped. */
@@ -488,8 +495,13 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
         }
       }
       // P5: paths stay in the run folder.
-      for (const spec of [...(c.inputs?.files ?? []), ...(c.outputs?.files ?? [])]) {
-        const problem = typeof spec.path === "string" ? pathProblem(spec.path) : "is not a string";
+      const declared = [
+        ...(c.inputs?.files ?? []).map((spec) => ({ spec, input: true })),
+        ...(c.outputs?.files ?? []).map((spec) => ({ spec, input: false })),
+      ];
+      for (const { spec, input } of declared) {
+        const problem =
+          typeof spec.path === "string" ? pathProblem(spec.path, input) : "is not a string";
         if (problem) add("P5", name, node.path, `path ${JSON.stringify(spec.path)} ${problem}`);
       }
       // R1: the run commits the state asks for.

@@ -146,3 +146,39 @@ describe("the outputs check across visits", () => {
     });
   });
 });
+
+describe("the outputs check, a pattern entry (#428)", () => {
+  const chart = (handler: string) =>
+    library(
+      [{ key: "Split", outputs: { files: [{ path: "issues/*.md" }] }, events: { done: "Done." } }],
+      [
+        ["", "*", "Split"],
+        ["Split", "done", ""],
+      ],
+      {
+        "handlers/actions/s.ts": `export async function Split(ctx: any) {\n${handler}\n}\n`,
+        "triggers/s.ts": `export const Split = { watch: [], observe: () => "done" };\n`,
+      },
+    );
+
+  it("passes a first visit that adds a matching file", async () => {
+    const { engine, hash } = await engineFor(
+      chart(`  await ctx.files.write("issues/01-a.md", "A");`),
+    );
+    const run = await engine.start({ process: hash, actor: user });
+    expect(await run.finished).toEqual({ status: "completed", event: "done" });
+  });
+
+  it("fails a first visit that writes only files the pattern does not match", async () => {
+    const { engine, hash, steps } = await engineFor(
+      chart(
+        `  await ctx.files.write("issues/deep/01.md", "A");\n  await ctx.files.write("notes.md", "n");`,
+      ),
+    );
+    const run = await engine.start({ process: hash, actor: user });
+    expect(await run.finished).toEqual({ status: "failed", event: "failed" });
+    expect(steps[0].facts).toMatchObject({
+      message: "declared outputs did not change: issues/*.md",
+    });
+  });
+});

@@ -3,7 +3,11 @@
 // module owns its shape: the keys (`file:<path>`, `variable:<name>`), the digest of each value
 // (SHA-256 hex of the file's text or the variable's JSON; `null` when absent) and how two
 // baselines compare. Everything else reads and writes baselines through it.
-import type { DataSpecs } from "../definitions/index.ts";
+//
+// A pattern entry (`issues/*.md`, statewalker-fsm#428) is one key, `file:<pattern>`: the digest of
+// the lines `<path>\n<digest of its text>\n` of every matching file, sorted by path; `null` when
+// none matches. Adding, removing or changing a matching file changes it.
+import { type DataSpecs, isPathPattern } from "../definitions/index.ts";
 import { Sha256 } from "./sha256.ts";
 
 /** The digest of each declared output, by key. */
@@ -22,10 +26,20 @@ export async function readOutputDigests(
   outputs: DataSpecs | undefined,
   read: (path: string) => Promise<string | undefined>,
   variables: Record<string, unknown>,
+  /** The paths a pattern matches now, sorted: needed when an entry is a pattern. */
+  list?: (pattern: string) => Promise<string[]>,
 ): Promise<OutputDigests> {
   const out: OutputDigests = {};
   for (const f of outputs?.files ?? []) {
-    if (f.required !== false) out[`file:${f.path}`] = digest(await read(f.path));
+    if (f.required === false) continue;
+    if (!isPathPattern(f.path)) {
+      out[`file:${f.path}`] = digest(await read(f.path));
+      continue;
+    }
+    if (!list) throw new Error(`the output pattern "${f.path}" needs a listing of the files`);
+    const lines: string[] = [];
+    for (const path of await list(f.path)) lines.push(`${path}\n${digest(await read(path))}\n`);
+    out[`file:${f.path}`] = lines.length ? digest(lines.join("")) : null;
   }
   for (const v of outputs?.variables ?? []) {
     if (v.required === false) continue;

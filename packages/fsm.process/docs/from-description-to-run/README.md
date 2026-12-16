@@ -26,7 +26,7 @@ The output of this step is one process folder: `process.json` (the manifest) and
    - `["", "*", "First"]` enters the first child (every composite needs one, S1);
    - `["Review", "approve", ""]` leaves the parent (an exit);
    - `"*"` matches any state or any event; an event a state does not handle bubbles up to its parent.
-6. **Declare the data.** For each state, `inputs` and `outputs`: `files` (`{path, required?, description?}`) and `variables` (`{name, required?, description?}`). An agent state gets exactly its declared outputs back, nothing else.
+6. **Declare the data.** For each state, `inputs` and `outputs`: `files` (`{path, required?, description?}`) and `variables` (`{name, required?, description?}`). An agent state gets exactly its declared outputs back, nothing else. When the source names output files by a pattern (`issues/<NN>-<slug>.md`, `docs/adr/NNNN-<slug>.md`), declare an output path with a glob (`{ "path": "issues/*.md" }`, `docs/adr/**`). Every matching file the agent writes is kept, and `required` means at least one. Input paths stay exact.
 7. **Mark the people.** Where the source says someone approves, fills in or chooses, add an `asks` entry on that state (section 7).
 8. **Mark the sub-processes.** A stage that runs as its own process, once or per item, goes in `spawns` (`["Ballot"]` or `{"process": "Other", "parameters": {…}}`); the child is its own process folder.
 9. **Mark the waits.** A stage that ends at a time gets `after` (`{"30m": "late"}`), `at` (`{"order.dueAt": "due"}`) or a leaf `timeout` (sends `timedOut`).

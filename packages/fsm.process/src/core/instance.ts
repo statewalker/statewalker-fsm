@@ -15,6 +15,7 @@ import {
   instancePathProblem,
   kindOf,
   type ListEntry,
+  listMatching,
   notAnInstancePath,
   type ProcessState,
   parseDuration,
@@ -2368,7 +2369,13 @@ export class Instance {
   /** The current value of each declared output: file text, or a variable's JSON. */
   private readOutputs(outputs: DataSpecs | undefined, assign?: Record<string, unknown>) {
     const variables = assign ? { ...this.options.variables, ...assign } : this.options.variables;
-    return readOutputDigests(outputs, (path) => this.files.read(path), variables);
+    const folder = dataFolder(this.options.run, this.options.id);
+    return readOutputDigests(
+      outputs,
+      (path) => this.files.read(path),
+      variables,
+      (pattern) => listMatching(this.options.files, folder, pattern),
+    );
   }
 
   /** A failed check when `event` is not declared on the path or leads nowhere. */
