@@ -1,0 +1,37 @@
+# Evaluation: i12, s3-triage-skill
+
+Evaluator rerun on copies `/tmp/claude-0/s/095379950585/scratchpad/eval-i12/s3-triage-skill/{a,b}` with a frozen copy of `scripts/` and `FSM_CLI=packages/fsm.process/scripts/cli.mjs`.
+
+| Id | Score | Evidence |
+| --- | --- | --- |
+| C1 Valid and built | 3 | `cli validate a/processes` → `valid: IssueTriage` (no warnings); check.sh: `validate: ok; build: ok` on both copies. |
+| C2 Every path runs | 3 | `check.sh a` and `check.sh b`: 21/21 PASS, exit 0, no `AMBIGUOUS` line. Every end in expectations.md covered: `readyForAgent` (triage-ready-for-agent, with brief: `comment.md` has `## Summary`, `## Acceptance criteria`), `readyForHuman` (triage-grill-ready-for-human, pr-ready-for-human), `wontfix` (3 paths, one per reason), `needsInfo` (triage-needs-info); the needs-info loop is a resumed run (attention-pick-resume, item #40 with prior notes). |
+| C3 Fidelity | 2 | MAPPING.md maps all 31 source passages; roles are ends/decisions, not a copy of the label list (expectation 1 met). Disclaimer checked in `Draft` (`draftProblems`, triggers/issue-triage.ts). PR variant is a branch on `kind` with a PR fixture (`pr/7`, path pr-ready-for-human). Outside tracker faked (`fixtures/tracker/bin/tracker.mjs`), gaps recorded in RESULT.md ("Outside resources and their fakes"). −1: "The maintainer can override at any time; flag transitions that look unusual and ask before proceeding" is applied only in `Override/Unusual`; in `TriageItem` the `decide` form offers every state whatever the item's current state (an item in `needs-info` can go straight to `wontfix` unflagged) — RESULT.md argues "the maintainer picks the state in the form, which is the asking", but the source asks for a flag. New ends `unclear` and `cancelled` are justified and recorded. |
+| C4 Right primitives | 3 | 8 forms (`asks`) for the maintainer; data decisions `CheckLabels`, `Route`, `Unusual`, `Compose` are triggers; 9 agent states with prompts, stand-ins (`scripted/issue-triage.ts`) and `Write` where they write files; `Grill` has `ask` and `Skill`; reporter out of run (run ends at `needsInfo`). No per-item parallel work in the source, so no children needed. |
+| C5 Goals and events | 3 | Descriptions imperative ("Gather context: …", "Route by …"); outcomes checkable (headings, value sets); MAPPING.md "Goals" maps each composite's outcome to its children. Minor: a few events state two facts (`wontfix`: "in wontfix and closed"). |
+| C6 Code | 3 | Only `@statewalker/fsm.process/triggers` imported; every trigger reads only its `watch` keys (checked each `d.get`); one event per return; the only loop without a person (`Draft`) is bounded at 3 (`tries >= 3` → `checkFailed`), `tries` reset in `Compose`; handlers only call `ctx.form`. |
+| C7 Reproducible | 3 | Two fresh runs (a, b): identical PASS lines; for every path the end, route, visits, children and vars (paths normalised) are identical, and each `world/` (tracker log, repo) and set of data file names compare equal. |
+| C8 Effort | 3 | LOG.md: 3 standalone validates (the first deliberately chart-only, 21×P1), 2 check.sh runs both passing at the first attempt (+ the validates inside them, which the session counts to 5), ~18 min, no dead end. |
+| C9 Real agent | pass | `check.sh a claude real-triage-ready-for-agent` → `PASS (readyForAgent)` in 82 s; 6 agent states run by claude (Interpret, Gather, Recommend, Verify, Draft, Post). Files read: `verify.md` starts `Verification: confirmed` (run in a scratch clone; repo `git status` clean); `recommendation.md` bug / ready-for-agent with code path `src/export/report.js:3`; `comment.md` first line is the disclaimer, brief sections present; tracker `log.jsonl`: `label` (add `type: bug`, `agent-ready`, remove `triage`) then `comment`, no `close`; `posted.md` agrees. Not exercised by a real agent: Query, Plan, Grill. |
+
+**Total: 23 / 24.**
+
+## Path checks
+
+Each path pins what makes it distinct: wontfix paths pin `action` (`implemented` / `rejectBug` / `rejectEnhancement`) and `postResult.outOfScope`; triage-ready-for-agent pins `!Grill`, `!AskConflict`, `visits.Draft: 1`; direction-declined pins `action: labels`, `!comment.md`, `postResult.commented: false`; override-brief pins `Unusual:usual`, `writeBrief`. No `AMBIGUOUS` line. Untested but listed in RESULT.md: `decide`/`confirm`/`brief` declines, `Post`'s `checkFailed`, `timedOut`, fail-at-once agent checks other than Gather's.
+
+## Expectations
+
+- Roles as ends/decisions: yes (ends `readyForAgent`, `readyForHuman`, `needsInfo`, `wontfix`, `needsTriage`; no label-list states).
+- Agent work (categorise, verify, brief) and people (maintainer forms; reporter's needs-info loop as a resumed run): yes.
+- Outside systems: tracker fake CLI used by the `Post` agent, disclaimer checked in `comment.md`, gap recorded: yes.
+- PR branch: yes (`kind: pr`, PR #7 checked out and tested in `Verify`).
+- Ends ready-for-agent (with brief), ready-for-human, wontfix, needs-info: all present and passing.
+
+## Findings
+
+1. **skill, high** — Declines where every non-success source end is an outside effect. FRICTION: "Every non-success end of this source (needs-info, wontfix, needs-triage) is a write on the tracker, and the source itself forbids acting in one case … The skill is silent on a decline whose only source ends are outside effects." Fix: in `reference/patterns.md` "Declines", add: when the source's non-success ends all act on an outside system (or the source forbids acting before the answer), a decline goes to one new `cancelled` end that does nothing, with a status variable.
+2. **skill, medium** — "At any time" rules applied in one route only. The unusual-transition flag exists only in the override route; the triage route's `decide` form can choose an unusual move unflagged (C3 −1). Fix: in `reference/patterns.md`, add a rule that a check the source places "at any time" / on every transition is a data decision after every state that sets the value (here after `Decide` as well as in `Override`), with one path through each.
+3. **skill, medium** — A2 renames and their knock-on edits. FRICTION: "every normalised value needs a second name (`itemRef`, `targetRole`, `recCategory`, …), and downstream inputs must be renamed by hand; the skill shows one example (`ticketList`) but not the knock-on edits". Fix: in `reference/code.md` (the `ticketList` paragraph), state the convention up front (agent outputs raw names, trigger assigns `<name>` normalised under a fixed prefix, later states' `inputs` and prompts use the new name) and have `validate` name the downstream input that still reads the raw output.
+4. **skill, low** — `reference/testing.md`: the ">3 agent checks" allowance names only wrong-once paths; FRICTION asks whether it covers fail-at-once checks too. Fix: extend the sentence to "wrong-once or failing paths". Also say how a stand-in for a multi-round `ask` agent (Grill) should behave and how a path answers an open number of `agent-ask-n` (FRICTION "stand-in for a multi-round `ask` agent").
+5. **skill, low** — Computed paths in the user's repository (`.out-of-scope/<slug>.md`, ADRs). FRICTION: "Neither rule says which wins for a file in the user's repository (an outside resource given as a parameter)." Fix: in `reference/code.md`, say that a write into an outside resource given as a parameter is an outside effect of an agent (drafted as an output file, checked, then written), not an output file at its project path.
