@@ -411,6 +411,89 @@ export const agentScenarios: Scenario[] = [
     },
   },
   {
+    name: "agents: a state entered for the first time by a step with a reason gets it (#342)",
+    replay: true,
+    async run(host) {
+      const library: Record<string, string> = {
+        "Spec/process.json": file({ name: "Spec", version: 1, description: "Find or ask a spec." }),
+        "Spec/process.fsm.json": file({
+          key: "Spec",
+          description: "Get the spec.",
+          outcome: "spec.md holds the spec.",
+          transitions: [
+            ["", "*", "Find"],
+            ["Find", "notFound", "Ask"],
+            ["Ask", "asked", ""],
+          ],
+          states: [
+            { key: "Find", description: "Look for it.", events: { notFound: "No spec." } },
+            {
+              key: "Ask",
+              description: "Ask for it.",
+              outputs: {
+                files: [{ path: "spec.md", description: "The spec." }],
+                // Written by the state's handler, from its ctx: the agent leaves it alone.
+                variables: [
+                  { name: "why", required: false, description: "Why the state was entered." },
+                ],
+              },
+              events: { asked: "The spec is there." },
+            },
+          ],
+        }),
+        "Spec/prompts/Ask.md": "Ask for the spec.\n",
+        "Spec/handlers/actions/ask.ts": [
+          `export function Ask(ctx: any) {`,
+          `  ctx.variables.why = ctx.enteredReason ?? null;`,
+          `}`,
+          ``,
+        ].join("\n"),
+        "Spec/triggers/spec.ts": [
+          `import { observe } from "@statewalker/fsm.process/triggers";`,
+          `export const Find = observe({ watch: [] }, () => ({ event: "notFound", facts: { reason: "no spec under docs/" } }));`,
+          `export const Ask = observe({ watch: ["file:/spec.md"], }, (d) =>`,
+          `  d.get("file:/spec.md") !== undefined ? "asked" : undefined,`,
+          `);`,
+          ``,
+        ].join("\n"),
+      };
+      const agents = createAgents({
+        adapters: {
+          scripted: scriptedAdapter({
+            standIns: {
+              async Ask(call) {
+                await write(call, "/spec.md", "# Spec\n");
+                return { outputs: {} };
+              },
+            },
+          }),
+        },
+      });
+      const s = await setup(host, library, { agents });
+      const run = await s.engine.start({
+        process: s.hashes.get("Spec") as string,
+        actor: user,
+        runId: "r1",
+      });
+      const end = await run.finished;
+      check(end.event === "asked", `the run ends asked: ${json(end)}`);
+      const [ask] = (await agentEntries(s)).filter((e) => e.state === "Ask");
+      check(
+        ask?.prompt.includes("## Why the process came here\n\nno spec under docs/\n") &&
+          !ask.prompt.includes("previous visit"),
+        `the first visit's prompt says why it came here:\n${ask?.prompt}`,
+      );
+      const why = (await readEntries(s.history, "r1")).flatMap((e) => {
+        const set = (e as { variables?: { set?: Record<string, unknown> } }).variables?.set;
+        return set && "why" in set ? [set.why] : [];
+      });
+      check(
+        json(why) === json(["no spec under docs/"]),
+        `the handler's ctx.enteredReason is the reason: ${json(why)}`,
+      );
+    },
+  },
+  {
     name: "agents: each call gets its tool set; ask publishes an input request, read_data reads",
     replay: true,
     async run(host) {

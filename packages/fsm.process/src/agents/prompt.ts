@@ -15,6 +15,8 @@ export type PromptInput = {
    * about its inputs (a person's answer sent back), so the prompt blames no one (#323).
    */
   previousReason?: string;
+  /** On a first visit, the reason the step that entered the state gave (#342). */
+  enteredReason?: string;
 };
 
 /** The state's declared input variables with their values (copies): a call's `inputs`. */
@@ -73,6 +75,16 @@ export function buildPrompt(input: PromptInput): string {
       input.previousReason,
       "",
       "This is why the process came back to this state. It may be about your earlier work, or about inputs that changed since: check the inputs before you act on it.",
+      "",
+    );
+  }
+  if (input.enteredReason) {
+    lines.push(
+      "## Why the process came here",
+      "",
+      input.enteredReason,
+      "",
+      "This is the reason the step that entered this state gave.",
       "",
     );
   }

@@ -119,6 +119,67 @@ describe("agent states", () => {
     expect(reasons).toEqual([undefined, "too short"]);
   });
 
+  it("give a state entered for the first time the reason of the step that entered it (#342)", async () => {
+    const files = library(
+      [
+        { key: "Find", events: { notFound: "No spec." } },
+        {
+          key: "Ask",
+          outputs: { files: [{ path: "spec.md" }] },
+          events: { asked: "The spec is there." },
+        },
+      ],
+      [
+        ["", "*", "Find"],
+        ["Find", "notFound", "Ask"],
+        ["Ask", "asked", ""],
+      ],
+      {
+        "prompts/Ask.md": "Ask for the spec.\n",
+        "triggers/t.ts": [
+          `export const Find = { watch: [], observe: () => ({ event: "notFound", facts: { reason: "no spec under docs/" } }) };`,
+          `export const Ask = { watch: ["file:/spec.md"], observe: (d: any) => (d.get("file:/spec.md") !== undefined ? "asked" : undefined) };`,
+          ``,
+        ].join("\n"),
+      },
+    );
+    const seen: Array<{ entered?: string; previous?: string }> = [];
+    const agents: AgentStates = {
+      async run(visit) {
+        seen.push({ entered: visit.ctx.enteredReason, previous: visit.ctx.previousReason });
+        await visit.ctx.files.write("spec.md", "# Spec\n");
+      },
+    };
+    const { engine, hash } = await engineFor(files, { agents });
+    const run = await engine.start({ process: hash, actor: user });
+    expect(await run.finished).toEqual({ status: "completed", event: "asked" });
+    expect(seen).toEqual([{ entered: "no spec under docs/", previous: undefined }]);
+  });
+
+  it("give a revisit its previous reason, and no entered reason", async () => {
+    const files = draftLibrary({
+      "triggers/draft.ts": [
+        `export const Draft = { watch: [], observe: (d: any) =>`,
+        `  d.get("state:visit") === 1 ? { event: "retry", facts: { reason: "too short" } } : "drafted" };`,
+        ``,
+      ].join("\n"),
+    });
+    const seen: Array<{ entered?: string; previous?: string }> = [];
+    const agents: AgentStates = {
+      async run(visit) {
+        seen.push({ entered: visit.ctx.enteredReason, previous: visit.ctx.previousReason });
+        await visit.ctx.files.write("draft.md", `# Draft ${visit.ctx.visit}\n`);
+      },
+    };
+    const { engine, hash } = await engineFor(files, { agents });
+    const run = await engine.start({ process: hash, actor: user });
+    expect(await run.finished).toEqual({ status: "completed", event: "drafted" });
+    expect(seen).toEqual([
+      { entered: undefined, previous: undefined },
+      { entered: undefined, previous: "too short" },
+    ]);
+  });
+
   it("record each call; a resumed visit gets its agent job's outcome and is not called again", async () => {
     const files = draftLibrary({
       // The trigger never fires, so the run can stop after the call.
