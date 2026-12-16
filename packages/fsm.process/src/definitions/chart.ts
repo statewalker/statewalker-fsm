@@ -127,6 +127,12 @@ export function agentBlockOf(chain: readonly ProcessState[]): Record<string, unk
  */
 export const FILE_WRITING_TOOL = "Write";
 
+/**
+ * Claude Code's tool that reads a file: its Write refuses to overwrite a file the agent has not
+ * read in the session (A4).
+ */
+export const FILE_READING_TOOL = "Read";
+
 /** Claude Code's other tools that can change files, named in A1's warning. */
 export const INDIRECT_WRITING_TOOLS = ["Bash", "Edit", "MultiEdit"] as const;
 

@@ -29,6 +29,7 @@ export {
 } from "./bundler.ts";
 export {
   agentBlockOf,
+  FILE_READING_TOOL,
   FILE_WRITING_TOOL,
   INDIRECT_WRITING_TOOLS,
   indexStates,
