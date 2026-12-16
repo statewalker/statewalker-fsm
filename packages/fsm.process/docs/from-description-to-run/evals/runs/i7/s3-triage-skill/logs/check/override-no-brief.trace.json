@@ -1,0 +1,163 @@
+{
+ "end": "readyForAgent",
+ "steps": [
+  {
+   "entered": [
+    "Triage",
+    "CheckSetup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Interpret"
+   ],
+   "event": "configured",
+   "from": [
+    "Triage",
+    "CheckSetup"
+   ]
+  },
+  {
+   "entered": [
+    "Route"
+   ],
+   "event": "interpreted",
+   "from": [
+    "Triage",
+    "Interpret"
+   ]
+  },
+  {
+   "entered": [
+    "Override",
+    "Plan"
+   ],
+   "event": "override",
+   "from": [
+    "Triage",
+    "Route"
+   ]
+  },
+  {
+   "entered": [
+    "ConfirmOverride"
+   ],
+   "event": "planned",
+   "from": [
+    "Triage",
+    "Override",
+    "Plan"
+   ]
+  },
+  {
+   "entered": [
+    "Apply"
+   ],
+   "event": "confirmed",
+   "from": [
+    "Triage",
+    "Override",
+    "ConfirmOverride"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "readyForAgent",
+   "from": [
+    "Triage",
+    "Apply"
+   ]
+  }
+ ],
+ "visits": {
+  "Triage": 1,
+  "CheckSetup": 1,
+  "Interpret": 1,
+  "Route": 1,
+  "Override": 1,
+  "Plan": 1,
+  "ConfirmOverride": 1,
+  "Apply": 1
+ },
+ "children": {},
+ "files": {
+  "plan.md": "## Role changes\n\nRemove triage: needs-triage; add triage: ready-for-agent and type: bug.\n\n## Comment\n\nNone, unless a brief is asked for.\n\n## Close\n\nNo.\n",
+  "fixtures/repo/.out-of-scope/themes.md": "# Themes\nCustom themes (dark mode, custom colours) are out of scope: the app follows the system's appearance only.\nAsked for in: #3.\n",
+  "fixtures/repo/GLOSSARY.md": "# Glossary\n- **Note**: a titled text the user writes.\n- **Tag**: a label a note carries; tags are compared exactly.\n- **Report**: the monthly summary of notes.\n- **Export**: writing a report to a file (CSV).\n",
+  "fixtures/repo/README.md": "# Notes app (fake project for the triage eval)\nRun the tests with `sh test.sh`.\n",
+  "fixtures/repo/docs/adr/0001-undo-instead-of-confirm.md": "# ADR 0001: undo instead of confirmation\nDeleting a note asks no confirmation; every deletion can be undone for 30 seconds (src/notes.js deleteNote/undoDelete). Confirmation dialogs are not used.\n",
+  "fixtures/repo/package.json": "{\"type\":\"module\"}\n",
+  "fixtures/repo/src/export/csv.js": "// Export the monthly report as CSV (a spreadsheet file).\nexport function reportToCsv(rows) {\n  return [\"title,words\", ...rows.map((r) => `${JSON.stringify(r.title)},${r.words}`)].join(\"\\n\");\n}\n",
+  "fixtures/repo/src/notes.js": "export function slugify(title) {\n  const words = title.trim().split(/\\s+/).filter(Boolean);\n  return words[0].toUpperCase() + words.slice(1).join(\"-\");\n}\nexport function saveNote(store, note) {\n  const id = slugify(note.title);\n  store.set(id, note);\n  return id;\n}\nlet lastDeleted;\nexport function deleteNote(store, id) { lastDeleted = [id, store.get(id)]; store.delete(id); }\nexport function undoDelete(store) { if (lastDeleted) store.set(...lastDeleted); lastDeleted = undefined; }\n",
+  "fixtures/repo/src/parser.js": "export function parse(text) {\n  if (text.includes(\"}}\")) throw new Error(\"Unexpeted token at \" + text.indexOf(\"}}\"));\n  return { text };\n}\n",
+  "fixtures/repo/src/search.js": "export function search(notes, q) { return notes.filter((n) => n.text.includes(q)); }\n",
+  "fixtures/repo/src/tags.js": "export function addTag(tags, tag) { return tags.includes(tag) ? tags : [...tags, tag]; }\n",
+  "fixtures/repo/test/notes.test.js": "import { test } from \"node:test\";\nimport assert from \"node:assert\";\nimport { saveNote } from \"../src/notes.js\";\ntest(\"saves a titled note\", () => { const s = new Map(); assert.equal(saveNote(s, { title: \"hello world\" }), \"HELLOworld\"); });\n",
+  "fixtures/repo/test/parser.test.js": "import { test } from \"node:test\";\nimport assert from \"node:assert\";\nimport { parse } from \"../src/parser.js\";\ntest(\"reports a token error\", () => assert.throws(() => parse(\"a}}\"), /token/));\n",
+  "fixtures/repo/test.sh": "node --test test/*.test.js\n",
+  "fixtures/setup.sh": "# Builds the fakes in the fresh copy: the git repository (main, branches pr-15 and pr-19) and the\n# tracker folder, written from processes/Triage/scripted/tracker.json (the stand-ins' copy).\nset -e\ncd repo\ngit init -q -b main . && git -c user.email=t@example.com -c user.name=t add -A && git -c user.email=t@example.com -c user.name=t commit -qm \"initial\"\ngit checkout -qb pr-15\nsed -i 's/Unexpeted/Unexpected/' src/parser.js\nprintf 'import { test } from \"node:test\";\\nimport assert from \"node:assert\";\\nimport { parse } from \"../src/parser.js\";\\ntest(\"spells the error\", () => assert.throws(() => parse(\"}}\"), /Unexpected token/));\\n' > test/spelling.test.js\ngit -c user.email=jo@example.com -c user.name=jo commit -qam \"Fix typo\" && git add -A && git -c user.email=jo@example.com -c user.name=jo commit -qm \"Add test\" || true\ngit checkout -q main && git checkout -qb pr-19 && echo \"// adapters\" >> src/notes.js && git -c user.email=m@example.com -c user.name=maya commit -qam \"Refactor storage\" && git checkout -q main\ncd ..\nnode -e '\nconst fs = require(\"fs\"); const t = require(process.argv[1]);\nfs.mkdirSync(\"tracker/items\", { recursive: true });\nfs.writeFileSync(\"tracker/config.json\", JSON.stringify(t.config, null, 2));\nfor (const [n, i] of Object.entries(t.items)) fs.writeFileSync(`tracker/items/${n}.json`, JSON.stringify({ number: Number(n), ...i }, null, 2));\n' \"$WORK/processes/Triage/scripted/tracker.json\"\n",
+  "fixtures/tracker/config.json": "{\n  \"prsInScope\": true,\n  \"collaborators\": [\n    \"maya\",\n    \"tom\"\n  ],\n  \"note\": \"Issues and PRs share one numbering: #<n> is items/<n>.json; its kind says which.\"\n}",
+  "fixtures/tracker/items/10.json": "{\n  \"number\": 10,\n  \"kind\": \"issue\",\n  \"title\": \"Export the report as CSV\",\n  \"author\": \"lena\",\n  \"created\": \"2026-10-01\",\n  \"state\": \"open\",\n  \"labels\": [],\n  \"body\": \"It would be great to download the monthly report as a spreadsheet file.\",\n  \"comments\": []\n}",
+  "fixtures/tracker/items/11.json": "{\n  \"number\": 11,\n  \"kind\": \"issue\",\n  \"title\": \"Crash when saving a note with an empty title\",\n  \"author\": \"sam\",\n  \"created\": \"2026-10-05\",\n  \"state\": \"open\",\n  \"labels\": [\n    \"triage: needs-triage\"\n  ],\n  \"body\": \"Steps: 1. create a note, 2. clear its title, 3. save. The app crashes with `TypeError: Cannot read properties of undefined (reading 'toUpperCase')` in slugify.\",\n  \"comments\": []\n}",
+  "fixtures/tracker/items/12.json": "{\n  \"number\": 12,\n  \"kind\": \"issue\",\n  \"title\": \"Add dark mode\",\n  \"author\": \"kim\",\n  \"created\": \"2026-10-08\",\n  \"state\": \"open\",\n  \"labels\": [],\n  \"body\": \"Please add a dark theme for the editor.\",\n  \"comments\": []\n}",
+  "fixtures/tracker/items/13.json": "{\n  \"number\": 13,\n  \"kind\": \"issue\",\n  \"title\": \"Login is slow sometimes\",\n  \"author\": \"ola\",\n  \"created\": \"2026-10-10\",\n  \"state\": \"open\",\n  \"labels\": [\n    \"type: bug\",\n    \"triage: needs-triage\"\n  ],\n  \"body\": \"Sometimes logging in takes a long time.\",\n  \"comments\": []\n}",
+  "fixtures/tracker/items/14.json": "{\n  \"number\": 14,\n  \"kind\": \"issue\",\n  \"title\": \"Search ignores accents\",\n  \"author\": \"ana\",\n  \"created\": \"2026-10-12\",\n  \"state\": \"open\",\n  \"labels\": [\n    \"type: bug\",\n    \"triage: needs-triage\",\n    \"triage: needs-info\"\n  ],\n  \"body\": \"Searching for 'cafe' does not find notes containing 'café'.\",\n  \"comments\": []\n}",
+  "fixtures/tracker/items/15.json": "{\n  \"number\": 15,\n  \"kind\": \"pr\",\n  \"title\": \"Fix typo in parser error message\",\n  \"author\": \"jo\",\n  \"created\": \"2026-10-15\",\n  \"state\": \"open\",\n  \"labels\": [],\n  \"branch\": \"pr-15\",\n  \"body\": \"The parser says 'Unexpeted token'. This fixes the spelling and adds a test.\",\n  \"comments\": []\n}",
+  "fixtures/tracker/items/16.json": "{\n  \"number\": 16,\n  \"kind\": \"issue\",\n  \"title\": \"Tags should be case-insensitive\",\n  \"author\": \"raj\",\n  \"created\": \"2026-09-20\",\n  \"state\": \"open\",\n  \"labels\": [\n    \"type: enhancement\",\n    \"triage: needs-info\"\n  ],\n  \"body\": \"Tagging a note 'Work' and another 'work' creates two tags.\",\n  \"comments\": [\n    {\n      \"author\": \"triage-bot\",\n      \"date\": \"2026-09-22\",\n      \"body\": \"> *This was generated by AI during triage.*\\n\\n## Triage Notes\\n\\n**What we've established so far:**\\n\\n- tags are compared exactly (src/tags.js)\\n\\n**What we still need from you (@raj):**\\n\\n- Should existing tags that differ only by case be merged?\"\n    },\n    {\n      \"author\": \"raj\",\n      \"date\": \"2026-09-25\",\n      \"body\": \"Yes, merge them.\"\n    }\n  ]\n}",
+  "fixtures/tracker/items/17.json": "{\n  \"number\": 17,\n  \"kind\": \"issue\",\n  \"title\": \"Pin notes to the top\",\n  \"author\": \"eve\",\n  \"created\": \"2026-09-01\",\n  \"state\": \"open\",\n  \"labels\": [\n    \"type: enhancement\",\n    \"triage: ready-for-agent\"\n  ],\n  \"body\": \"Let me pin a note so it stays first in the list.\",\n  \"comments\": []\n}",
+  "fixtures/tracker/items/18.json": "{\n  \"number\": 18,\n  \"kind\": \"issue\",\n  \"title\": \"Deleting a note does not ask for confirmation\",\n  \"author\": \"li\",\n  \"created\": \"2026-10-18\",\n  \"state\": \"open\",\n  \"labels\": [],\n  \"body\": \"I deleted a note by accident: there was no confirmation dialog. This is a bug.\",\n  \"comments\": []\n}",
+  "fixtures/tracker/items/19.json": "{\n  \"number\": 19,\n  \"kind\": \"pr\",\n  \"title\": \"Refactor the storage layer\",\n  \"author\": \"maya\",\n  \"created\": \"2026-10-20\",\n  \"state\": \"open\",\n  \"labels\": [],\n  \"branch\": \"pr-19\",\n  \"body\": \"Split storage into adapters.\",\n  \"comments\": []\n}"
+ },
+ "vars": {
+  "request": "Move #11 to ready-for-agent",
+  "tracker": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i7/s3-triage-skill/.home/override-no-brief/fixtures/tracker",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i7/s3-triage-skill/.home/override-no-brief/fixtures/repo",
+  "labels": {
+   "bug": "type: bug",
+   "enhancement": "type: enhancement",
+   "needsTriage": "triage: needs-triage",
+   "needsInfo": "triage: needs-info",
+   "readyForAgent": "triage: ready-for-agent",
+   "readyForHuman": "triage: ready-for-human",
+   "wontfix": "triage: wontfix"
+  },
+  "setup": "given",
+  "mode": "override",
+  "item": "#11",
+  "overrideTo": "ready-for-agent",
+  "route": "override",
+  "kind": "issue",
+  "currentState": "needs-triage",
+  "currentCategory": "bug",
+  "unusualNote": "",
+  "stateRole": "ready-for-agent",
+  "categoryRole": "bug",
+  "writeBrief": false,
+  "wontfixReason": "",
+  "confirmNote": "",
+  "confirmAnswer": "proceed",
+  "applyTurn": 1,
+  "appliedRound": 1,
+  "labelsApplied": [
+   "type: bug",
+   "triage: ready-for-agent"
+  ],
+  "closed": false,
+  "outOfScopeFile": ""
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "confirm",
+   "message": "Move #11 to ready-for-agent as planned? There was no grilling session: write an agent brief?",
+   "default": {
+    "decision": "proceed",
+    "writeBrief": false
+   }
+  }
+ ],
+ "errors": []
+}
