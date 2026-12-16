@@ -1,0 +1,197 @@
+{
+ "end": "resolved",
+ "steps": [
+  {
+   "entered": [
+    "Incident",
+    "PageOnCall"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "acknowledged",
+   "from": [
+    "Incident",
+    "PageOnCall"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "rediagnose",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Mitigate"
+   ],
+   "event": "mitigate",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "ConfirmBy"
+   ],
+   "event": "recorded",
+   "from": [
+    "Incident",
+    "Mitigate"
+   ]
+  },
+  {
+   "entered": [
+    "CommanderConfirm"
+   ],
+   "event": "sev1",
+   "from": [
+    "Incident",
+    "ConfirmBy"
+   ]
+  },
+  {
+   "entered": [
+    "PostmortemNeeded"
+   ],
+   "event": "restored",
+   "from": [
+    "Incident",
+    "CommanderConfirm"
+   ]
+  },
+  {
+   "entered": [
+    "Postmortem"
+   ],
+   "event": "needed",
+   "from": [
+    "Incident",
+    "PostmortemNeeded"
+   ]
+  },
+  {
+   "entered": [
+    "Resolve"
+   ],
+   "event": "drafted",
+   "from": [
+    "Incident",
+    "Postmortem"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "resolved",
+   "from": [
+    "Incident",
+    "Resolve"
+   ]
+  }
+ ],
+ "visits": {
+  "Incident": 1,
+  "PageOnCall": 1,
+  "Diagnose": 2,
+  "Decide": 2,
+  "Mitigate": 1,
+  "ConfirmBy": 1,
+  "CommanderConfirm": 1,
+  "PostmortemNeeded": 1,
+  "Postmortem": 1,
+  "Resolve": 1
+ },
+ "children": {},
+ "files": {
+  "diagnosis.md": "# Diagnosis\n\nSeverity: SEV1\n\n## Probable cause\n\nThe external payment provider is having a major outage, and checkout-api is failing because it depends on it. The alert shows a 98% HTTP 5xx rate in every region at the same time for 10 minutes, with no orders completing. A failure this complete and global points to a shared external dependency, not our own infrastructure. The engineer confirmed that no deploy ran today, which rules out a bad release, and the provider's status page reports a major outage. checkout-api is most likely passing on the provider's errors or timeouts as 5xx responses. Next steps: confirm this in the checkout-api logs (provider error codes or timeouts). Then fail over to a backup payment provider if there is one, or turn on graceful degradation (a clear customer message, queued or retried payments, circuit breaker). Track the provider's status page for recovery.\n\n## Affected services\n\n- Payment provider (external): major outage, so payment authorization requests are failing.\n- checkout-api: 98% of requests fail with 5xx in all regions because payment calls fail. The service is effectively unusable.\n- Order placement / checkout flow: no orders are completing, so every customer trying to buy is affected and revenue is being lost.\n",
+  "postmortem.md": "# Postmortem: checkout-api outage caused by external payment provider failure\n\nSeverity: SEV1\n\n## Summary\n\ncheckout-api returned HTTP 5xx errors for 98% of requests in all regions for 10 minutes, and no orders completed during that time. Every customer who tried to check out was affected, and revenue was lost. The probable trigger was a major outage at the external payment provider that checkout-api depends on.\n\n## Root cause\n\nThe probable cause is a major outage at the external payment provider. Payment authorization requests failed, and checkout-api passed the provider's errors or timeouts on to callers as 5xx responses. The failure was near-total and hit every region at once, which points to a shared external dependency rather than our own infrastructure. No deploy ran that day, which rules out a bad release, and the provider's status page reported a major outage. This should still be confirmed in the checkout-api logs (provider error codes or timeouts).\n\nContributing factor: checkout-api had no automatic failover or graceful degradation for payment provider failures, so a single provider outage took down the whole checkout flow.\n\n## Mitigation\n\nThe engineer switched checkout to the backup payment provider. After the switch, the 5xx rate dropped back to 0.2%.\n\n## Follow-up actions\n\n- Confirm the root cause in the checkout-api logs (provider error codes or timeouts during the incident window).\n- Add automatic failover to the backup payment provider, triggered by provider error or timeout rates, so the switch doesn't need a person to do it.\n- Add a circuit breaker and graceful degradation to payment calls (a clear customer message, queued or retried payments) so a provider outage doesn't show up as widespread 5xx errors.\n- Add monitoring and alerting on payment provider error rates and latency, separate from checkout-api's own 5xx rate, so provider problems are identified faster.\n- Track the primary provider's status page for recovery and define the criteria and procedure for switching back from the backup provider.\n"
+ },
+ "vars": {
+  "alert": "checkout-api: HTTP 5xx rate 98% in all regions for 10 minutes; no orders are completing.",
+  "ackWindowMs": 900000,
+  "responder": "onCall",
+  "rediagnoses": 1,
+  "tries": 0,
+  "severity": "SEV1",
+  "severityLevel": "SEV1",
+  "lastDiagnosis": "# Diagnosis\n\nSeverity: SEV1\n\n## Probable cause\n\nThe external payment provider is having a major outage, and checkout-api is failing because it depends on it. The alert shows a 98% HTTP 5xx rate in every region at the same time for 10 minutes, with no orders completing. A failure this complete and global points to a shared external dependency, not our own infrastructure. The engineer confirmed that no deploy ran today, which rules out a bad release, and the provider's status page reports a major outage. checkout-api is most likely passing on the provider's errors or timeouts as 5xx responses. Next steps: confirm this in the checkout-api logs (provider error codes or timeouts). Then fail over to a backup payment provider if there is one, or turn on graceful degradation (a clear customer message, queued or retried payments, circuit breaker). Track the provider's status page for recovery.\n\n## Affected services\n\n- Payment provider (external): major outage, so payment authorization requests are failing.\n- checkout-api: 98% of requests fail with 5xx in all regions because payment calls fail. The service is effectively unusable.\n- Order placement / checkout flow: no orders are completing, so every customer trying to buy is affected and revenue is being lost.\n",
+  "decision": "mitigate",
+  "rediagnoseReason": "No deploy ran today; the payment provider's status page shows a major outage.",
+  "decideNote": "",
+  "mitigation": {
+   "actions": "Switched checkout to the backup payment provider; 5xx rate back to 0.2%."
+  },
+  "mitigateNote": "",
+  "confirmRoute": "commander",
+  "confirmation": {
+   "by": "incidentCommander",
+   "decision": "approve"
+  },
+  "postmortemRoute": "needed",
+  "pmTries": 0,
+  "postmortemOk": true,
+  "resolution": {
+   "severity": "SEV1",
+   "postmortem": "written",
+   "confirmedBy": "incidentCommander"
+  }
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "ackOnCall",
+   "message": "Incident alert, acknowledge within 15 minutes:\n\ncheckout-api: HTTP 5xx rate 98% in all regions for 10 minutes; no orders are completing."
+  },
+  {
+   "instance": "root",
+   "id": "decision",
+   "message": "On-call engineer (who acknowledged): read the diagnosis and choose mitigate, false alarm, or rediagnose (say why)."
+  },
+  {
+   "instance": "root",
+   "id": "decision",
+   "message": "On-call engineer (who acknowledged): read the diagnosis and choose mitigate, false alarm, or rediagnose (say why)."
+  },
+  {
+   "instance": "root",
+   "id": "mitigation",
+   "message": "On-call engineer (who acknowledged): fix the incident now, then record what you did."
+  },
+  {
+   "instance": "root",
+   "id": "commanderOk",
+   "message": "SEV1. Incident commander: confirm the service is back.\n\nWhat the engineer did: Switched checkout to the backup payment provider; 5xx rate back to 0.2%."
+  }
+ ],
+ "errors": []
+}
