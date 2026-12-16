@@ -6,8 +6,6 @@
 // Start. Commands at the live edge drive Run control; behind it, or in a finished run, they move
 // the cursor (time travel only reads).
 
-import type { Actor } from "../core/index.ts";
-import { SURFACE_ROOT } from "../hitl/index.ts";
 import {
   bind,
   defineViewType,
@@ -18,7 +16,9 @@ import {
   ViewHub,
   ViewObject,
   type ViewType,
-} from "../view-objects/index.ts";
+} from "@statewalker/webrun-views";
+import type { Actor } from "../core/index.ts";
+import { SURFACE_ROOT } from "../hitl/index.ts";
 import {
   DEBUGGER_ACTIONS as A,
   CONTEXT_FIELD,

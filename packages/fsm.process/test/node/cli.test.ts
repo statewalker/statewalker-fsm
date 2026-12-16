@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
+import { ClientStub } from "@statewalker/webrun-views";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../../src/node/bin.ts";
 import { connectChannels, nodeRunStore, runCli, stdioTransport } from "../../src/node/index.ts";
 import { readLease } from "../../src/node/lease.ts";
-import { ClientStub } from "../../src/view-objects/index.ts";
 
 const sample = fileURLToPath(new URL("../../examples/processes", import.meta.url));
 const dirs: string[] = [];

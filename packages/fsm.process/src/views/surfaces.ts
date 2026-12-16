@@ -5,135 +5,36 @@
 //   /decline/reason             a decline's reason
 //   /answer                     the answer write (agents write it whole)
 //   /blocks/<n>/text            a view's Markdown blocks
-// Inputs per property: a string enum is a ChoicePicker (its value a list of one string), a boolean
-// a CheckBox, a string or a number a TextField with the schema's checks.
+// The inputs are webrun-views' schema form (`formFromSchema`): this module adds only the request's
+// envelope around them, the view's blocks, and the engine's paths.
 
 import {
+  bind,
+  formFromSchema,
+  fromInput,
+  inputSchema,
+  toInput,
+  ui,
+} from "@statewalker/webrun-views";
+import {
   type A2uiComponent,
-  type AnswerSchema,
   BLOCKS_PATH,
   type DisplayBlock,
   type InputRequest,
   REQUEST_PATHS,
-  type RequestProperty,
-  requestDraftPath,
   type StateViewRecord,
   SURFACE_ROOT,
   type Surfaces,
 } from "../hitl/index.ts";
-import { bind, type FieldSchema, ui } from "../view-objects/index.ts";
 
-/** A draft's field schema: what the renderer's input holds. */
-function draftSchema(property: RequestProperty): FieldSchema {
-  if (property.type === "array") {
-    return { type: "array", ...(property.title ? { title: property.title } : {}) };
-  }
-  if (property.enum) return { type: "array", ...(property.title ? { title: property.title } : {}) };
-  const { type, title, minimum, maximum, minLength, maxLength } = property;
-  return {
-    type,
-    ...(title !== undefined ? { title } : {}),
-    ...(minimum !== undefined ? { minimum } : {}),
-    ...(maximum !== undefined ? { maximum } : {}),
-    ...(minLength !== undefined ? { minLength } : {}),
-    ...(maxLength !== undefined ? { maxLength } : {}),
-  };
-}
-
-/** A value as the renderer's input of its property holds it. */
-function toInput(property: RequestProperty, value: unknown): unknown {
-  if (property.type === "array") return Array.isArray(value) ? value : [];
-  if (property.enum) return value === undefined || value === null ? [] : [String(value)];
-  if (property.type === "boolean") return value === true;
-  return value === undefined || value === null ? "" : value;
-}
-
-/** An input's value as the answer's: a ChoicePicker's list as its item, a number input's text as
- * a number; an empty input is absent. */
-function fromInput(property: RequestProperty, raw: unknown): unknown {
-  if (raw === undefined || raw === null) return undefined;
-  if (property.type === "array") {
-    // The staged uploads (`{upload, name, size, type}`, as uploadFile gave them): the answer names them.
-    if (!Array.isArray(raw) || !raw.length) return undefined;
-    return raw.map((f) =>
-      typeof f === "string" ? { upload: f } : { upload: (f as { upload?: unknown })?.upload },
-    );
-  }
-  if (property.enum) return Array.isArray(raw) ? raw[0] : raw === "" ? undefined : raw;
-  if (property.type === "number" || property.type === "integer") {
-    if (typeof raw === "number") return raw;
-    if (typeof raw === "string" && raw.trim() !== "") {
-      const n = Number(raw);
-      return Number.isFinite(n) ? n : raw;
-    }
-    return undefined;
-  }
-  if (property.type === "boolean") return raw === true || raw === "true";
-  return raw === "" ? undefined : raw;
-}
-
-/** A button whose action is one of the profile's client functions (openFile, uploadFile). */
-function callButton(buttonId: string, label: string, call: string, args: Record<string, unknown>) {
-  const labelId = ui.id(`${ui.id(buttonId)}Label`);
-  return [
-    {
-      id: ui.id(buttonId),
-      component: "Button",
-      child: labelId,
-      action: { functionCall: { call, args } },
-    },
-    ui.text(labelId, label),
-  ] as A2uiComponent[];
-}
-
+/** A request's inputs: webrun-views' schema form over its answer schema, bound to its draft. */
 function inputs(request: InputRequest, labels: Record<string, string>) {
-  const schema: AnswerSchema = request.schema;
-  const ids: string[] = [];
-  const components: A2uiComponent[] = [];
-  const required = new Set(schema.required ?? []);
-  for (const [key, property] of Object.entries(schema.properties)) {
-    const id = ui.id(`input_${key}`);
-    const path = requestDraftPath(key);
-    const label = property.title ?? key;
-    ids.push(id);
-    if (property.type === "array") {
-      // A files request: the renderer's uploadFile stages files and writes them to the draft.
-      const limits = request.files ?? {};
-      components.push(
-        ...callButton(`input_${key}`, `Upload ${label.toLowerCase()}`, "uploadFile", {
-          field: path,
-          ...(limits.maxFiles !== undefined ? { maxFiles: limits.maxFiles } : {}),
-          ...(limits.maxSize !== undefined ? { maxSize: limits.maxSize } : {}),
-          ...(limits.accept ? { accept: limits.accept } : {}),
-        }),
-      );
-    } else if (property.enum) {
-      const requiredCheck = {
-        condition: { "@call": "required", args: { value: bind(path) } },
-        message: `${label} is required`,
-      };
-      components.push({
-        id,
-        component: "ChoicePicker",
-        label,
-        variant: "mutuallyExclusive",
-        options: property.enum.map((value) => ({ label: labels[value] ?? value, value })),
-        value: bind(path),
-        ...(required.has(key) ? { checks: [requiredCheck] } : {}),
-      });
-    } else if (property.type === "boolean") {
-      components.push({ id, component: "CheckBox", label, value: bind(path) });
-    } else {
-      components.push(
-        ui.textField(id, path, label, draftSchema(property), {
-          required: required.has(key),
-          long: request.kind === "edit-document",
-          ...(property.description ? { placeholder: property.description } : {}),
-        }),
-      );
-    }
-  }
-  return { ids, components };
+  return formFromSchema(request.schema, {
+    path: REQUEST_PATHS.draft,
+    labels,
+    long: request.kind === "edit-document",
+    ...(request.files ? { files: request.files } : {}),
+  });
 }
 
 /** The generated form of a request: its message, display blocks, an input per property, a reason,
@@ -190,7 +91,7 @@ function blockComponents(blocks: DisplayBlock[], at: string, prefix: string) {
     ids.push(text.id);
     components.push(text);
     if (block.kind === "file") {
-      const buttons = callButton(
+      const buttons = ui.callButton(
         `open${prefix === "block" ? "" : `_${prefix}`}_${i}`,
         "Open",
         "openFile",
@@ -225,5 +126,5 @@ function viewComponents(record: StateViewRecord): A2uiComponent[] {
 export const requestSurfaces: Surfaces = {
   request: requestComponents,
   view: viewComponents,
-  draft: { schema: draftSchema, toInput, fromInput },
+  draft: { schema: inputSchema, toInput, fromInput },
 };

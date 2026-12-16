@@ -6,6 +6,7 @@
 //   <home>/index/processes/<name>.json    {"name", "hashes": [oldest … newest]}
 //   <home>/locks/<run>.lease              run leases (lease.ts)
 import { userInfo } from "node:os";
+import { ClientStub, type WriteOutcome } from "@statewalker/webrun-views";
 import { webrunVcs } from "../adapters/vcs/index.ts";
 import { type AgentAdapter, recordedAdapter } from "../agents/index.ts";
 import {
@@ -44,7 +45,6 @@ import {
   type StateViews,
   surfaceIdOf,
 } from "../hitl/index.ts";
-import { ClientStub, type WriteOutcome } from "../view-objects/index.ts";
 import { requestSurfaces } from "../views/index.ts";
 import { abandonLease, type LeaseOptions, leaseRunLock } from "./lease.ts";
 import { nodeRunStore } from "./run-store.ts";

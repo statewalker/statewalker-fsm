@@ -13,9 +13,6 @@
 // The `control` object:  /control  Run control's state (null once the run is not live)
 //                        actions pause, continue, step {value: StepRequest}
 
-import type { Actor } from "../core/index.ts";
-import { isStamp } from "../history/index.ts";
-import { ENGINE_WRITER, SURFACE_ROOT } from "../hitl/index.ts";
 import {
   type A2uiComponent,
   type ActionRefusal,
@@ -30,7 +27,10 @@ import {
   ViewHub,
   ViewObject,
   type ViewType,
-} from "../view-objects/index.ts";
+} from "@statewalker/webrun-views";
+import type { Actor } from "../core/index.ts";
+import { isStamp } from "../history/index.ts";
+import { ENGINE_WRITER, SURFACE_ROOT } from "../hitl/index.ts";
 import type { EngineApi, RestartRequest } from "./engine-api.ts";
 import type { StepRequest } from "./run-control.ts";
 import type { SessionChanges } from "./sessions.ts";

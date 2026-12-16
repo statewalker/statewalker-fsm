@@ -2,13 +2,13 @@
 // ended run's first attach reads the snapshots of that page (and of the picked instance) only,
 // not every instance's; `total` is how many are in focus.
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { ClientStub } from "@statewalker/webrun-views";
 import { describe, expect, it } from "vitest";
 import { until } from "../../src/conformance/api-scenarios.ts";
 import { prepareShape, user } from "../../src/conformance/index.ts";
 import { compareInstances, filesRunStore, type RunStore } from "../../src/core/index.ts";
 import { createDebuggerViews, createEngineApi, runTree } from "../../src/debug/index.ts";
 import { nodeBundler } from "../../src/node/index.ts";
-import { ClientStub } from "../../src/view-objects/index.ts";
 
 function countSnapshots(files: MemFilesApi) {
   const read = new Set<string>();

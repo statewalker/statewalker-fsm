@@ -3,6 +3,7 @@
 // back-to-back reloads of every panel, each reading every instance's last page, slowed the run
 // they watched (24 children on OPFS: about half of its time).
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { ClientStub } from "@statewalker/webrun-views";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { alice, apiSetup, grantsPolicy, until } from "../../src/conformance/api-scenarios.ts";
 import { chartLibrary } from "../../src/conformance/control-scenarios.ts";
@@ -10,7 +11,6 @@ import { filesRunStore } from "../../src/core/index.ts";
 import { type ActorApi, createDebuggerViews, type EngineApi } from "../../src/debug/index.ts";
 import { createExplorer } from "../../src/explorer/index.ts";
 import { nodeBundler } from "../../src/node/index.ts";
-import { ClientStub } from "../../src/view-objects/index.ts";
 
 /** `Crowd` spawns 24 `Item`s that end at once, then rests. */
 function crowdLibrary() {

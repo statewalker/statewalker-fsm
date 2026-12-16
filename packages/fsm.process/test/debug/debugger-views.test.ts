@@ -5,6 +5,7 @@
 // @a2ui/web_core's schemas (the custom components are rendered by fsm.process.view-shadcn's tests).
 
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { ClientStub } from "@statewalker/webrun-views";
 import { describe, expect, it } from "vitest";
 import { alice, apiSetup, grantsPolicy, until } from "../../src/conformance/api-scenarios.ts";
 import { chartLibrary, heldIn, stepsLibrary } from "../../src/conformance/control-scenarios.ts";
@@ -21,7 +22,6 @@ import {
   type DebuggerViews,
 } from "../../src/debug/index.ts";
 import { nodeBundler } from "../../src/node/index.ts";
-import { ClientStub } from "../../src/view-objects/index.ts";
 import { frameProblem } from "../hitl/support.ts";
 
 const carol: Actor = { kind: "person", id: "carol" };

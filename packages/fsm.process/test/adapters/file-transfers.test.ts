@@ -3,6 +3,7 @@
 // A2UI with the upload, and opens the committed file by its run URI.
 
 import { multiplexPort } from "@statewalker/webrun-rpc";
+import { ClientStub } from "@statewalker/webrun-views";
 import { describe, expect, it } from "vitest";
 import { webrunVcs } from "../../src/adapters/vcs/index.ts";
 import {
@@ -18,7 +19,6 @@ import {
 import { type AccessPolicy, type Actor, FileTransferError } from "../../src/core/index.ts";
 import { createHistory, type History } from "../../src/history/index.ts";
 import { createStateViews, type StateViews } from "../../src/hitl/index.ts";
-import { ClientStub } from "../../src/view-objects/index.ts";
 import { requestSurfaces } from "../../src/views/index.ts";
 import { readArchive } from "../archive-reader.ts";
 import { engineFor, library, until, user } from "../helpers.ts";
