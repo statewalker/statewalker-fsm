@@ -1,0 +1,73 @@
+# LOG — eval i10 s2-incident-runbook
+
+Start: 11:38:12
+
+- 11:38:12 — pnpm install at repo root
+  - cmd: `pnpm install`
+  - result: done in 4.6s (2 bin-link warnings for apps/, unrelated)
+- 11:38:30 — read SKILL.md, reference/{chart,code,patterns,testing}.md, check.sh, source.md
+  - cmd: `cat …`
+  - result: read; source has 5 steps, 3 ends (resolved, false alarm, escalated)
+- 11:39:30 — read examples/processes/Summarize (agent + send-back) for file layout
+  - cmd: `cat examples/processes/Summarize/...`
+  - result: layout clear
+- 11:41:13 — wrote MAPPING.md (step 1): 14 rows, 3 ends, 7 loops, declines, people, goals
+  - cmd: `Write MAPPING.md`
+  - result: done
+- 11:41:13 — FRICTION: skill step 1 says nothing on whether a rediagnose (person sends agent back) 'at most twice' means 2 rediagnoses or 2 diagnoses total
+  - cmd: `-`
+  - result: decided: at most 2 rediagnoses (3 Diagnose visits); a 3rd rediagnose is refused back to Decide (limitReached)
+- 11:41:13 — FRICTION: source is silent on what happens when the assistant cannot diagnose (agent failed) and on refusals of the service-back confirmation
+  - cmd: `-`
+  - result: Diagnose failed/timedOut/checkFailed → escalated (the end that hands work on); confirm reject/decline → back to Mitigate
+- 11:42:38 — wrote processes/Incident/process.json + process.fsm.json (step 2): 12 leaves, flat chart
+  - cmd: `Write`
+  - result: done
+- 11:42:38 — validate #1 (chart only)
+  - cmd: `$FSM validate processes > logs/01-validate-chart.txt`
+  - result: 12 errors, all P1 (no trigger) — as step 2 expects
+- 11:42:38 — Goals section in MAPPING.md (step 3): 7 facts, each with its states
+  - cmd: `Write MAPPING.md`
+  - result: every state serves a fact
+- 11:43:53 — wrote triggers/incident.ts, handlers/main/incident.ts, prompts/{Diagnose,Postmortem}.md, scripted/incident.ts (step 4); added Escalate/Resolve inputs to chart
+  - cmd: `Write`
+  - result: done
+- 11:43:53 — validate #2
+  - cmd: `$FSM validate processes > logs/02-validate.txt`
+  - result: valid: Incident (no warnings) on first try
+- 11:44:45 — wrote 14 scripted paths + paths/real-sev1-rediagnose.json (step 5)
+  - cmd: `python3 (generator, scratch)`
+  - result: 15 files
+- 11:44:45 — check.sh #1 (all scripted paths)
+  - cmd: `CHECK_LIMIT=90 check.sh . > logs/03-check.txt`
+  - result: 14/14 PASS, no AMBIGUOUS, 39s
+- 11:44:45 — read logs/check/rediagnose-limit.txt and escalated-no-ack escalation.md
+  - cmd: `tail/cat`
+  - result: routes, visits and form messages as intended
+- 11:48:03 — check.sh real agent #1 (step 5b)
+  - cmd: `check.sh . claude real-sev1-rediagnose > logs/04-run-real.txt`
+  - result: PASS (resolved) in 32s; real agent picked SEV1 both times, revised the cause to the payment provider after the rediagnose, postmortem has all 4 sections
+- 11:48:03 — read real job files + diagnosis.md + postmortem.md
+  - cmd: `node/cat .home/real-sev1-rediagnose/...`
+  - result: outputs meet outcomes; first diagnosis replaced by the revision
+- 11:48:03 — FRICTION: check.sh/job files do not say which adapter ran (no agent name in agent.*.json); a 32s real run looked like the stand-in
+  - cmd: `-`
+  - result: confirmed by reading the files: wording is not the stand-in's (no 'Revision 1')
+- 11:48:03 — FRICTION: SKILL.md step 5 asks for a path 'per agent check the stand-in gets wrong once' but Diagnose has 5 checks (severity set, file/var match, cause, services, unchanged after rediagnose); unclear whether one wrong-once path per check is required
+  - cmd: `-`
+  - result: one wrong-once + one bound path per agent state, the rest listed untested in RESULT.md (as the 'many checks' clause allows)
+- 11:48:03 — FRICTION: the skill's own reference uses this very scenario (process.json example 'Incident' with ackWindowMs, code.md 'Page' trigger, outcome 'diagnosis.md names a severity, SEV1 to SEV3')
+  - cmd: `-`
+  - result: noted; followed it — it made the wait and severity rows trivial, which may flatter this eval
+- 11:48:03 — FRICTION: ask ids must differ per page form for answers to play in order (testing.md: 'each to the next open request it names'), not stated for timed forms
+  - cmd: `-`
+  - result: used ackOnCall / ackBackup
+- 11:48:08 — wrote RESULT.md (step 6)
+  - cmd: `Write RESULT.md`
+  - result: done
+
+## Totals
+
+- validate attempts: 2 standalone (01: P1 only, as expected; 02: valid, no warnings) + 2 inside check.sh = 4
+- check.sh attempts: 2 (1 scripted: 14/14 PASS first try; 1 real agent: 1/1 PASS)
+- wall time: 11:38:12 → 11:48:30, about 10 minutes
