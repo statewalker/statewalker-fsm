@@ -30,8 +30,12 @@ export type RunBundler = { engine: Engine; vcs: RunVcs };
 
 /** A run copied for Restart from here elsewhere: its repository and its working files. */
 export type RunCopy = {
-  /** The run repository as one git bundle (`RunVcs.bundle`). */
-  bundle: Uint8Array;
+  /**
+   * The run repository as one git bundle (`RunVcs.bundle`), streamed as it is written
+   * (statewalker/statewalker-fsm#410: never held whole). Read once, before `working`: the files
+   * skip what of it is left unread.
+   */
+  bundle: AsyncIterable<Uint8Array>;
   /**
    * The run folder's files outside `.git`, by path in the folder, each read as it is asked for
    * (statewalker/statewalker-fsm#388: no file is held whole). Read once, in order: a file's

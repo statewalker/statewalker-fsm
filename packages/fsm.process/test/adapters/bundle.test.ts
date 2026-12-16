@@ -48,11 +48,22 @@ describe("the delta candidates of a run archive", () => {
         time: Date.UTC(2026, 0, 1) + c * 1000,
       });
     }
-    const bytes = await writeBundle(files as never, "/runs/r1");
+    const parts: Uint8Array[] = [];
+    for await (const part of await writeBundle(files as never, "/runs/r1")) parts.push(part);
+    const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const part of parts) {
+      bytes.set(part, at);
+      at += part.length;
+    }
     // Ten versions of a ~180 KB file: whole, they would take several times the last one.
     expect(bytes.length).toBeLessThan(text.length);
     const into = new MemFilesApi();
-    await readBundle(into as never, "/runs/r1", bytes);
+    // Read back in small pieces: the header split across them, the pack streamed.
+    const pieces = (async function* () {
+      for (let i = 0; i < bytes.length; i += 1000) yield bytes.subarray(i, i + 1000);
+    })();
+    await readBundle(into as never, "/runs/r1", pieces);
     let back = "";
     const decoder = new TextDecoder();
     for await (const part of into.read("/runs/r1/instances/root/log/a.jsonl")) {
