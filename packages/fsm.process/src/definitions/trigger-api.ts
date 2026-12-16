@@ -15,7 +15,8 @@
 // and a Worker Loader isolate gets the evaluator (`evaluateWith`) and the key rules it is given,
 // as triggerRuntimeSource(). Both are generated from these functions' own source, so each one must
 // be self-contained whatever a host's build does to the engine (keepNames, minify, a target down to
-// ES2018: test/core/isolate-kept-names.test.ts builds it those ways, statewalker-fsm#368):
+// ES2018; below it the evaluator is refused, shipped-source.ts, and the helpers still run:
+// test/core/isolate-kept-names.test.ts and shipped-source-floor.test.ts, statewalker-fsm#368, #423):
 //   - no imports, and no reference to anything at module scope, not even another helper;
 //   - closures over parameters only; no `this`, no reliance on `fn.name`;
 //   - no arrow or function expression bound to a name or a property (keepNames wraps those in its
@@ -23,6 +24,7 @@
 //   - nothing that needs a runtime helper (decorators, class fields, async generators);
 //   - results are plain data that crosses RPC.
 import { type DataKey, isWatch, KEY_RULES, type KeyRules } from "./data-keys.ts";
+import { checkShippedSource } from "./shipped-source.ts";
 
 /**
  * An event a trigger proposes: its name, the facts that support it, and the variables it sets,
@@ -282,6 +284,7 @@ export function triggersModuleSource(): string {
  * `evaluateTrigger(decl, input)`.
  */
 export function triggerRuntimeSource(): string {
+  checkShippedSource();
   return (
     Object.entries(KEY_RULES)
       .map(([name, fn]) => defined(`__${name}`, fn))
