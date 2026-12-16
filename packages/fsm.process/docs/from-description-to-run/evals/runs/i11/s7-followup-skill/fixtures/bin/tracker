@@ -1,0 +1,27 @@
+#!/usr/bin/env node
+// Fake issue tracker for the runs. Usage:
+//   tracker show <owner/repo#n>              → JSON of the issue or ticket (state, labels, comments, claim)
+//   tracker list                             → one line per issue
+//   tracker claim <ref> <session>            → comments "Claimed by <session>"
+//   tracker comment <ref> <text...>          → posts a comment
+//   tracker label <ref> <label>              → adds a label
+//   tracker close <ref>                      → closes the issue
+//   tracker file <owner/repo> <title...>     → files a new issue, prints its ref
+const fs = require("fs"), path = require("path");
+const dir = process.env.TRACKER || path.resolve(__dirname, "../tracker"), file = path.join(dir, "issues.json");
+if (!fs.existsSync(file)) { console.error(`no tracker at ${dir}`); process.exit(1); }
+const all = JSON.parse(fs.readFileSync(file, "utf8")); const save = () => fs.writeFileSync(file, JSON.stringify(all, null, 2));
+const [cmd, ref, ...rest] = process.argv.slice(2);
+fs.appendFileSync(path.join(dir, "log.jsonl"), JSON.stringify({ op: cmd, issue: ref, args: rest }) + "\n");
+const get = () => { const i = all.find((x) => x.ref === ref); if (!i) { console.error(`no issue ${ref}`); process.exit(1); } return i; };
+switch (cmd) {
+  case "show": console.log(JSON.stringify(get(), null, 2)); break;
+  case "list": all.forEach((i) => console.log(`${i.ref}\t${i.state}\t${i.title}`)); break;
+  case "claim": { const i = get(); if (i.claim) { console.error(`live claim: ${i.claim}`); process.exit(1); } i.claim = `claimed by ${rest[0]}`; i.comments.push({ author: rest[0], body: `Claimed by ${rest[0]}` }); save(); console.log("claimed"); break; }
+  case "comment": get().comments.push({ author: "session", body: rest.join(" ") }); save(); console.log("commented"); break;
+  case "label": get().labels.push(rest[0]); save(); console.log("labelled"); break;
+  case "close": get().state = "closed"; save(); console.log("closed"); break;
+  case "file": { const repoIssues = all.filter((x) => x.ref.startsWith(`${ref}#`)); const n = Math.max(0, ...repoIssues.map((x) => Number(x.ref.split("#")[1]))) + 1;
+    all.push({ ref: `${ref}#${n}`, title: rest.join(" "), kind: "bug", state: "open", buildsOn: [], comments: [], labels: [] }); save(); console.log(`${ref}#${n}`); break; }
+  default: console.error("usage: see the header of this script"); process.exit(2);
+}
