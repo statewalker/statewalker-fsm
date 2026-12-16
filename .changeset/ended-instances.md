@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 A run's commits sum up the instances that ended (statewalker/statewalker-fsm#247): one file per

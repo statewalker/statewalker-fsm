@@ -1,11 +1,11 @@
 ---
 name: fsm-process-from-description
-description: Turn a written process (a procedure, checklist, runbook or agent skill such as a SKILL.md) into a running @statewalker/fsm-process.core process library, validated, built and run on every path. Use when asked to formalize, model or automate a process as an FSM process, or to convert a skill into a process.
+description: Turn a written process (a procedure, checklist, runbook or agent skill such as a SKILL.md) into a running @statewalker/fsm.process process library, validated, built and run on every path. Use when asked to formalize, model or automate a process as an FSM process, or to convert a skill into a process.
 ---
 
 # From a process description to a running FSM process
 
-You turn a **source** (any written process) into a **process library**: one folder per process, each with a chart, triggers, handlers, prompts and scripted stand-ins, that validates, builds and runs to every end the source names. The engine's full method is `packages/fsm-process.core/docs/from-description-to-run/README.md`; complete working processes are in `packages/fsm-process.core/examples/processes/` (Expense: forms; Summarize: an agent and a send-back loop; TeamPoll: children per item; Trip: two different children at once); `example/` is a small work folder with path files that `check.sh example` passes.
+You turn a **source** (any written process) into a **process library**: one folder per process, each with a chart, triggers, handlers, prompts and scripted stand-ins, that validates, builds and runs to every end the source names. The engine's full method is `packages/fsm.process/docs/from-description-to-run/README.md`; complete working processes are in `packages/fsm.process/examples/processes/` (Expense: forms; Summarize: an agent and a send-back loop; TeamPoll: children per item; Trip: two different children at once); `example/` is a small work folder with path files that `check.sh example` passes.
 
 Work in a **work folder** you are given (default `./fsm-work`):
 
@@ -20,7 +20,7 @@ Work in a **work folder** you are given (default `./fsm-work`):
 Two commands do all the checking (`<skill>` is this skill's folder):
 
 ```sh
-FSM="node <repo>/packages/fsm-process.core/scripts/cli.mjs"
+FSM="node <repo>/packages/fsm.process/scripts/cli.mjs"
 $FSM validate <work>/processes        # the chart and code rules
 <skill>/scripts/check.sh <work>       # validate, build, then run every path one at a time: PASS / FAIL / AMBIGUOUS (and NOTE lines)
 <skill>/scripts/check.sh <work> claude real-<path>   # one path (paths/real-<path>.json) with the real CLI agent

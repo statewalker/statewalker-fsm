@@ -2,8 +2,11 @@
 // built by the scale harness, on each runtime; checks what each panel shows and that each measure
 // is taken. One runtime and page per run, shared by its suite's tests: opening, then the
 // interactions. The full sizes run only explicitly: `pnpm test:scale` (test/scale/debugger.scale.ts).
-import { CI_APP_SCALE } from "@statewalker/fsm-process.core";
-import { RUNTIMES, type Runtime } from "@statewalker/fsm-process-explorer/test/runtimes.ts";
+import { CI_APP_SCALE } from "@statewalker/fsm.process";
+import {
+  RUNTIMES,
+  type RuntimeInContext,
+} from "@statewalker/fsm-process-explorer/test/runtimes.ts";
 import type { AppMeasure } from "@statewalker/fsm-process-explorer/test/scale/measure.ts";
 import { type Seed, seedShape } from "@statewalker/fsm-process-explorer/test/scale/seed.ts";
 import {
@@ -12,7 +15,7 @@ import {
   startSeededRuntime,
 } from "@statewalker/fsm-process-explorer/test/scale/seeded-runtime.ts";
 import { connectBrowser } from "@statewalker/fsm-process-explorer/test/shared-browser.ts";
-import type { Browser, BrowserContext, Page } from "playwright";
+import type { Browser, Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   expandDebuggerTree,
@@ -52,15 +55,13 @@ afterAll(async () => {
 
 /** A seeded runtime and a page for one suite, opened in its beforeAll. */
 function opened(name: (typeof RUNTIMES)[number], kind: Kind) {
-  const state = {} as { context: BrowserContext; runtime: Runtime; page: Page };
+  const state = {} as { runtime: RuntimeInContext; page: Page };
   beforeAll(async () => {
     const { seed, app } = await seedOf(kind);
-    state.context = await browser.newContext();
-    state.runtime = await startSeededRuntime(name, app, seed, state.context);
-    state.page = await state.context.newPage();
+    state.runtime = await startSeededRuntime(name, app, seed, browser);
+    state.page = await state.runtime.context.newPage();
   });
   afterAll(async () => {
-    await state.context?.close();
     await state.runtime?.close();
   });
   return state;
@@ -72,7 +73,7 @@ const taken = (measures: AppMeasure[], count: number) => {
 };
 
 describe.each(RUNTIMES)("the debugger at CI scale, its engine on %s", (name) => {
-  const options = (state: { runtime: Runtime }, size: string) => ({
+  const options = (state: { runtime: RuntimeInContext }, size: string) => ({
     url: state.runtime.url,
     runtime: name,
     size,

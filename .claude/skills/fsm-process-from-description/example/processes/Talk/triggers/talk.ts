@@ -1,4 +1,4 @@
-import { observe } from "@statewalker/fsm-process.core/triggers";
+import { observe } from "@statewalker/fsm.process/triggers";
 
 type Request = { status: string; answer?: { action: string; value?: any; reason?: string } };
 

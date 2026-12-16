@@ -4,11 +4,22 @@
 //   browser   the page's own Worker (OPFS, Web Locks): a static server, nothing else
 //   node      a Node host (`createNodeHost`) behind the Node engine server (`serveEngine`), which
 //             serves the app, the engine file and the engine's WebSocket; a fresh home per test
-//   workerd   the apps' workerd host (workerd/host.ts) in Miniflare: the app from its assets, the
-//             engine file, and the engine object (one Durable Object hosting the whole engine);
+//   workerd-runs
+//             the apps' default workerd host, of one object per run (workerd/runs-host.ts), in
+//             Miniflare: the app from its assets, the engine file, the run directory serving the
+//             explorer and the engine API spanning the run objects, each run's object its views
+//             and debugger (statewalker/statewalker-root#770, statewalker/statewalker-fsm#392);
 //             fresh storage per test
-//   cellb     the same host on CellB (test/cellb.ts), in a Node process of its own; only where CellB
-//             is (`FSM_CELLB`, or the package installed): cellb.dev's CI runs it
+//   workerd   the apps' second workerd host, of one engine object (workerd/host.ts), in
+//             Miniflare: one Durable Object hosting the whole engine (`EngineObject`); fresh
+//             storage per test
+//   cellb     the engine object's host (workerd/host.ts) on CellB (test/cellb.ts), in a Node process of its own, started ahead
+//             of the test; only where CellB is (`FSM_CELLB`, or the package installed):
+//             cellb.dev's CI runs it
+//   cellb-browser
+//             the same host on CellB in a tab of the test's browser context (test/cellb-browser.ts):
+//             the engine object in a cell on OPFS, reached through CellB's ServiceWorker; only
+//             where CellB is, as cellb
 //
 // `FSM_RUNTIMES` (comma-separated) picks some; all there are by default. The debugger's tests use
 // this too.
@@ -17,51 +28,32 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
-import { createAgents, scriptedAdapter, singleUserPolicy } from "@statewalker/fsm-process.core";
-import { createNodeHost, serveEngine } from "@statewalker/fsm-process.core/node";
-import { build as esbuild } from "esbuild";
+import { createAgents, scriptedAdapter, singleUserPolicy } from "@statewalker/fsm.process";
+import { createNodeHost, serveEngine } from "@statewalker/fsm.process/node";
 import { Miniflare, Response as MiniflareResponse } from "miniflare";
+import type { Browser, BrowserContext } from "playwright";
+import { inject } from "vitest";
 import { WebSocketServer } from "ws";
 // @ts-expect-error: a plain ES module without declarations
 import { serve } from "../build.mjs";
 import { decodeLibrary, LIBRARY_FILE } from "../src/library-file.ts";
-import { buildCellbProject, cellbEntry, removeCellbFolder, startCellb } from "./cellb.ts";
+import {
+  buildCellbProject,
+  cachedCellbProject,
+  cellbEntry,
+  prepareServedCellb,
+  servedCellb,
+} from "./cellb.ts";
+import { buildTab, hostedSite, prepareHostedSite } from "./cellb-browser.ts";
+import { bundleHost, ENGINE_HOST, RUNS_HOST } from "./host-bundle.ts";
+import type { RuntimeName } from "./runtime-names.ts";
 
-export type RuntimeName = "browser" | "node" | "workerd" | "cellb";
-
-const ALL: RuntimeName[] = ["browser", "node", "workerd", "cellb"];
-
-/**
- * The runtimes named in `spec` (`FSM_RUNTIMES`: comma-separated, unknown names left out), or every
- * runtime there is: `cellb` only where CellB is (`cellb`), and refused when named without it.
- */
-export function selectRuntimes(spec: string | undefined, cellb: boolean): RuntimeName[] {
-  if (!spec) return ALL.filter((r) => r !== "cellb" || cellb);
-  const named = spec
-    .split(",")
-    .map((s) => s.trim())
-    .filter((r): r is RuntimeName => ALL.includes(r as RuntimeName));
-  if (named.includes("cellb") && !cellb) {
-    throw new Error(
-      "FSM_RUNTIMES names cellb, but CellB is not there: set FSM_CELLB to the module of its Node entry (@statewalker/cellb/node, built), or install @statewalker/cellb",
-    );
-  }
-  return named;
-}
-
-/**
- * The runtime whose scale sizes and targets (`APP_SCALE`, fsm-process.core's budgets) a runtime is
- * measured with: cellb runs workerd's host, so it has workerd's.
- */
-export const scaleRuntimeOf = (name: RuntimeName): Exclude<RuntimeName, "cellb"> =>
-  name === "cellb" ? "workerd" : name;
-
-/** The runtimes to test: `FSM_RUNTIMES`, or all there are. */
-export const RUNTIMES: RuntimeName[] = selectRuntimes(
-  process.env.FSM_RUNTIMES,
-  cellbEntry() !== undefined,
-);
+export {
+  RUNTIMES,
+  type RuntimeName,
+  scaleRuntimeOf,
+  selectRuntimes,
+} from "./runtime-names.ts";
 
 /** An engine on a runtime, serving the built app at `url`. */
 export type Runtime = {
@@ -69,18 +61,37 @@ export type Runtime = {
   readonly url: string;
   /** Stops the engine and starts it again on the same state, at the same address. */
   restart(): Promise<void>;
+  /**
+   * Posts `body` to `path` of the host from where it is reached (cellb-browser: from its tab, since
+   * its project answers no request from outside the browser); the others are reached at `url`.
+   */
+  post?(path: string, body: string): Promise<{ status: number; text: string }>;
+  /** The test's browser context, when the test gave its browser (`RuntimeOptions.browser`). */
+  readonly context?: BrowserContext;
   close(): Promise<void>;
 };
 
+/** A runtime with the test's browser context. */
+export type RuntimeInContext = Runtime & { readonly context: BrowserContext };
+
 /** What a test may give a runtime before its engine starts (the scale tests' seeds). */
 export type RuntimeOptions = {
+  /**
+   * The browser the test opens the app in: the runtime then makes the test's browser context
+   * (`context`), and closes it with the engine. cellb-browser runs its engine in a tab of that
+   * context, and needs it.
+   */
+  browser?: Browser;
   /** Node: fills the host's home (its run store) before the host first starts. */
   home?(home: string): Promise<void>;
   /**
-   * workerd and cellb: the host Worker's entry, in place of workerd/host.ts (exporting its
-   * `FsmEngine`).
+   * workerd, workerd-runs and the CellB runtimes: the host Worker's entry, in place of the
+   * runtime's own (workerd/host.ts exporting `FsmEngine`, or workerd/runs-host.ts exporting
+   * `FsmDirectory` and `FsmRun`).
    */
   workerdHost?: string;
+  /** workerd: opens the isolates' V8 inspector on this port (a scale test samples the heap). */
+  inspectorPort?: number;
 };
 
 /** The one person of a local engine, as the apps' Workers have it. */
@@ -113,8 +124,13 @@ async function nodeRuntime(app: string, options: RuntimeOptions = {}): Promise<R
       actor: me,
       policy: singleUserPolicy(me),
       resumeRuns,
-      // Agent states play the processes' scripted stand-ins, as in the browser's Worker.
-      agents: (loader) => createAgents({ adapters: { scripted: scriptedAdapter({ loader }) } }),
+      // Agent states play the processes' scripted stand-ins, as in the browser's Worker; an
+      // alternative's replay the original's calls (Restart from here).
+      agents: (loader, { recorded }) =>
+        createAgents({
+          adapters: { scripted: scriptedAdapter({ loader }), recorded },
+          default: "scripted",
+        }),
     });
     await started.publish(bundles);
     const webSockets = new WebSocketServer({ noServer: true });
@@ -176,33 +192,40 @@ function assetsOf(app: string) {
   };
 }
 
-const hostWorkers = new Map<string, Promise<string>>();
-const HOST = fileURLToPath(new URL("../workerd/host.ts", import.meta.url));
+/** The run's cache of CellB builds (cellb-prebuild.ts), where the run's global setup made one. */
+const cellbCache = (): string | undefined => inject("cellbCache");
 
-/** The apps' workerd host (or `entry`) as one ES module (the engine read from its sources). */
-function bundleHost(entry = HOST): Promise<string> {
-  const known = hostWorkers.get(entry);
-  if (known) return known;
-  const bundled = esbuild({
-    entryPoints: [entry],
-    bundle: true,
-    write: false,
-    format: "esm",
-    platform: "neutral",
-    target: "es2022",
-    conditions: ["source", "worker", "browser"],
-    mainFields: ["module", "main"],
-    external: ["cloudflare:*"],
-    logLevel: "silent",
-  }).then((result) => result.outputFiles[0].text);
-  hostWorkers.set(entry, bundled);
-  return bundled;
+/** The apps' host `entry` bundled: once for the run where there is a cache of it. */
+const hostScript = (entry: string) => bundleHost(entry, cellbCache());
+
+/** The host's project over `app` built by CellB: in the run's cache when there is one. */
+function cellbProjectOf(entry: string, app: string, script: string): Promise<string> {
+  const cache = cellbCache();
+  return cache
+    ? cachedCellbProject(cache, entry, app, script)
+    : buildCellbProject(entry, app, script);
 }
 
+/** The Durable Objects of each workerd host: the run objects (the default), or one engine object. */
+const DURABLE_OBJECTS = {
+  "workerd-runs": {
+    DIRECTORY: { className: "FsmDirectory", useSQLite: true },
+    RUN: { className: "FsmRun", useSQLite: true },
+  },
+  workerd: { ENGINE: { className: "FsmEngine", useSQLite: true } },
+};
+
+/** The host each workerd runtime runs: run objects (the apps' default), or the engine object. */
+const WORKERD_HOSTS = { "workerd-runs": RUNS_HOST, workerd: ENGINE_HOST };
+
 /** The workerd runtime: the host Worker in Miniflare, its Durable Objects in their own folder. */
-async function workerdRuntime(app: string, options: RuntimeOptions = {}): Promise<Runtime> {
+async function workerdRuntime(
+  app: string,
+  options: RuntimeOptions = {},
+  name: "workerd-runs" | "workerd" = "workerd-runs",
+): Promise<Runtime> {
   const persist = await mkdtemp(join(tmpdir(), "fsm-app-workerd-"));
-  const script = await bundleHost(options.workerdHost);
+  const script = await hostScript(options.workerdHost ?? WORKERD_HOSTS[name]);
   let mf: Miniflare | undefined;
   let port = 0;
   let url = "";
@@ -211,10 +234,11 @@ async function workerdRuntime(app: string, options: RuntimeOptions = {}): Promis
       name: "fsm-process-apps",
       modules: [{ type: "ESModule", path: "host.js", contents: script }],
       compatibilityDate: "2025-09-01",
-      durableObjects: { ENGINE: { className: "FsmEngine", useSQLite: true } },
+      durableObjects: DURABLE_OBJECTS[name],
       durableObjectsPersist: persist,
       workerLoaders: { LOADER: {} },
       serviceBindings: { ASSETS: assetsOf(app) },
+      ...(options.inspectorPort ? { inspectorPort: options.inspectorPort } : {}),
       port,
     });
     const ready = await started.ready;
@@ -224,7 +248,7 @@ async function workerdRuntime(app: string, options: RuntimeOptions = {}): Promis
   };
   await start();
   return {
-    name: "workerd",
+    name,
     get url() {
       return url;
     },
@@ -239,35 +263,132 @@ async function workerdRuntime(app: string, options: RuntimeOptions = {}): Promis
   };
 }
 
-/** The cellb runtime: the host Worker on CellB in its own process, its cells in their own folder. */
-async function cellbRuntime(app: string, options: RuntimeOptions = {}): Promise<Runtime> {
+/**
+ * CellB's entry and the built project of the engine object's host (CellB's shape), or of
+ * `options.workerdHost`, over `app`.
+ */
+async function cellbBuilt(app: string, options: RuntimeOptions) {
   const entry = cellbEntry();
   if (!entry) throw new Error("cellb: CellB is not there (FSM_CELLB)");
-  const project = await buildCellbProject(entry, app, await bundleHost(options.workerdHost));
-  const data = await mkdtemp(join(tmpdir(), "fsm-app-cellb-"));
-  const cellb = await startCellb({ entry, project, data, port: 0 });
-  const port = cellb.port;
+  const project = await cellbProjectOf(
+    entry,
+    app,
+    await hostScript(options.workerdHost ?? ENGINE_HOST),
+  );
+  return { entry, project };
+}
+
+/**
+ * The cellb runtime: the host Worker on CellB in its own process (the spare one started for it),
+ * its cells in their own folder.
+ */
+async function cellbRuntime(app: string, options: RuntimeOptions = {}): Promise<Runtime> {
+  const { entry, project } = await cellbBuilt(app, options);
+  const cellb = await servedCellb(entry, project);
   return {
     name: "cellb",
-    url: `http://localhost:${port}/`,
-    async restart() {
-      await cellb.restart();
+    url: `http://localhost:${cellb.port}/`,
+    restart: () => cellb.restart(),
+    close: () => cellb.close(),
+  };
+}
+
+/** cellb-browser's site over `app` (its tab's files and the built host), and the test's browser. */
+async function cellbBrowserSite(app: string, options: RuntimeOptions) {
+  const entry = cellbEntry();
+  if (!entry) throw new Error("cellb-browser: CellB is not there (FSM_CELLB)");
+  const { browser } = options;
+  if (!browser) throw new Error("cellb-browser: the runtime runs in the test's browser");
+  const [project, tab] = await Promise.all([
+    cellbProjectOf(entry, app, await hostScript(options.workerdHost ?? ENGINE_HOST)),
+    buildTab(entry, cellbCache()),
+  ]);
+  return { browser, site: { tab, project } };
+}
+
+/**
+ * Prepares `name`'s first start over `app` in a suite's setup, so that its first test does not
+ * pay for it: cellb builds its project and starts a spare process, cellb-browser builds its site
+ * and starts a spare host tab; the others need nothing.
+ */
+export async function prepareRuntime(
+  name: RuntimeName,
+  app: string,
+  options: RuntimeOptions & { browser: Browser },
+): Promise<void> {
+  if (name === "cellb") {
+    const { entry, project } = await cellbBuilt(app, options);
+    await prepareServedCellb(entry, project);
+    return;
+  }
+  if (name !== "cellb-browser") return;
+  const { browser, site } = await cellbBrowserSite(app, options);
+  await prepareHostedSite(browser, site);
+}
+
+/**
+ * The cellb-browser runtime: the host Worker on CellB in a tab of the test's browser context,
+ * served with its built project from a static server of its own.
+ */
+async function cellbBrowserRuntime(app: string, options: RuntimeOptions = {}): Promise<Runtime> {
+  const { browser, site } = await cellbBrowserSite(app, options);
+  const hosted = await hostedSite(browser, site);
+  return {
+    name: "cellb-browser",
+    url: hosted.url,
+    context: hosted.context,
+    restart: () => hosted.host.restart(),
+    post: (path, body) => hosted.host.post(path, body),
+    close: () => hosted.close(),
+  };
+}
+
+/** `runtime` with a new context of `browser`, closed with it. */
+async function inNewContext(runtime: Runtime, browser: Browser): Promise<RuntimeInContext> {
+  const context = await browser.newContext();
+  return {
+    name: runtime.name,
+    get url() {
+      return runtime.url;
     },
+    restart: () => runtime.restart(),
+    ...(runtime.post ? { post: runtime.post.bind(runtime) } : {}),
+    context,
     async close() {
-      await cellb.close();
-      await removeCellbFolder(data);
+      await context.close().catch(() => {});
+      await runtime.close();
     },
   };
 }
 
-/** Starts `name`'s engine over the built app in `app`. */
+/**
+ * Starts `name`'s engine over the built app in `app`; with `options.browser`, with the test's
+ * browser context too.
+ */
 export function startRuntime(
+  name: RuntimeName,
+  app: string,
+  options: RuntimeOptions & { browser: Browser },
+): Promise<RuntimeInContext>;
+export function startRuntime(
+  name: RuntimeName,
+  app: string,
+  options?: RuntimeOptions,
+): Promise<Runtime>;
+export async function startRuntime(
   name: RuntimeName,
   app: string,
   options: RuntimeOptions = {},
 ): Promise<Runtime> {
+  if (name === "cellb-browser") return cellbBrowserRuntime(app, options);
+  const runtime = await startEngine(name, app, options);
+  return options.browser ? inNewContext(runtime, options.browser) : runtime;
+}
+
+/** Starts `name`'s engine over the built app in `app` (any runtime but cellb-browser). */
+function startEngine(name: RuntimeName, app: string, options: RuntimeOptions): Promise<Runtime> {
   if (name === "node") return nodeRuntime(app, options);
-  if (name === "workerd") return workerdRuntime(app, options);
+  if (name === "workerd-runs" || name === "workerd") return workerdRuntime(app, options, name);
   if (name === "cellb") return cellbRuntime(app, options);
   return browserRuntime(app);
 }

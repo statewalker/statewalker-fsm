@@ -1,12 +1,13 @@
-// The apps' workerd host lets only its own pages connect (statewalker/statewalker-root#768): a page
-// of another site, and one reaching it under another host name (DNS rebinding), are refused.
+// The apps' workerd hosts (run objects, the default, and the engine object) let only their own
+// pages connect (statewalker/statewalker-root#768): a page of another site, and one reaching a
+// host under another host name (DNS rebinding), are refused.
 import { describe, expect, it } from "vitest";
-import { mayConnect } from "../workerd/host.ts";
+import { mayConnect } from "../workerd/connect.ts";
 
 const upgrade = (url: string, origin?: string) =>
   new Request(url, { headers: { upgrade: "websocket", ...(origin ? { origin } : {}) } });
 
-describe("the workerd host", () => {
+describe("the workerd hosts", () => {
   it("lets its own pages and programs without an Origin connect, on a local name", () => {
     expect(mayConnect(upgrade("http://localhost:8787/connect", "http://localhost:8787"))).toBe(
       true,

@@ -1,13 +1,18 @@
 // The explorer at scale, CI size (statewalker-root#774): `CI_APP_SCALE`'s runs, built by the scale
 // harness, on each runtime; checks every run is listed and that each measure is taken. The full
 // sizes run only explicitly: `pnpm test:scale` (test/scale/explorer.scale.ts).
-import { CI_APP_SCALE } from "@statewalker/fsm-process.core";
-import type { Browser, BrowserContext } from "playwright";
+import { CI_APP_SCALE } from "@statewalker/fsm.process";
+import type { Browser } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vitest";
-import { RUNTIMES, type Runtime } from "./runtimes.ts";
+import { RUNTIMES, type RuntimeInContext } from "./runtimes.ts";
 import { explorerAtScale } from "./scale/explorer-scenario.ts";
 import { type Seed, seedShape } from "./scale/seed.ts";
-import { removeSeededApp, seededApp, startSeededRuntime } from "./scale/seeded-runtime.ts";
+import {
+  prepareSeededRuntime,
+  removeSeededApp,
+  seededApp,
+  startSeededRuntime,
+} from "./scale/seeded-runtime.ts";
 import { connectBrowser } from "./shared-browser.ts";
 
 let browser: Browser;
@@ -33,10 +38,8 @@ afterAll(async () => {
   if (seeded) await removeSeededApp((await seeded).app);
 });
 
-let context: BrowserContext | undefined;
-let runtime: Runtime | undefined;
+let runtime: RuntimeInContext | undefined;
 afterEach(async () => {
-  await context?.close();
   await runtime?.close();
 });
 
@@ -45,12 +48,12 @@ describe.each(RUNTIMES)("the explorer at CI scale, its engine on %s", (name) => 
   let app: string;
   beforeAll(async () => {
     ({ seed, app } = await seedOnce());
+    await prepareSeededRuntime(name, app, browser);
   });
 
   it("lists the runs the harness built a page at a time, and measures it", async () => {
-    context = await browser.newContext();
-    runtime = await startSeededRuntime(name, app, seed, context);
-    const page = await context.newPage();
+    runtime = await startSeededRuntime(name, app, seed, browser);
+    const page = await runtime.context.newPage();
     const runs = CI_APP_SCALE.runs.runs as number;
     const measures = await explorerAtScale(page, {
       url: runtime.url,

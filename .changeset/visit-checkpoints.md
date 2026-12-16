@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 A run's commits keep each instance's open visits (statewalker/statewalker-fsm#246): one file per

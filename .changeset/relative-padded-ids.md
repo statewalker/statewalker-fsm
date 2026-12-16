@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": minor
+"@statewalker/fsm.process": minor
 ---
 
 Run repository layout 2 (statewalker-fsm#243): files store no instance id their folder already

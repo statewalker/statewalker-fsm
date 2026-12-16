@@ -3,7 +3,7 @@
 // listed (the newest `RUNS_PAGE` runs, with how many there are), More (the next page) when there
 // are more runs than a page, a scroll to the last row listed, and the page's heap. Checks the
 // count of all runs and the rows of each page. The same at CI size and at full size.
-import { RUNS_PAGE } from "@statewalker/fsm-process.core";
+import { RUNS_PAGE } from "@statewalker/fsm.process";
 import type { Page } from "playwright";
 import { type AppMeasure, pageHeap, timeTo } from "./measure.ts";
 
@@ -22,7 +22,7 @@ export async function explorerAtScale(
     value,
   });
   const region = page.getByRole("region", { name: "Runs" });
-  const rows = region.locator("tr.fsm-run");
+  const rows = region.locator("tr[data-run]");
   const begin = performance.now();
   const first = await timeTo(() => page.goto(url), rows.first(), timeout);
   const shown = Math.min(runs, RUNS_PAGE);

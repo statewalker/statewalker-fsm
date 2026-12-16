@@ -2,16 +2,25 @@
 // test/runtimes.ts): the page's Worker on OPFS, or a Node host over a WebSocket. Each test has its
 // own browser context (its own OPFS) and its own engine.
 import {
+  prepareRuntime,
   RUNTIMES,
   type Runtime,
   startRuntime,
 } from "@statewalker/fsm-process-explorer/test/runtimes.ts";
-import { connectBrowser } from "@statewalker/fsm-process-explorer/test/shared-browser.ts";
+import {
+  connectBrowser,
+  STEP_MS,
+  stepRetry,
+} from "@statewalker/fsm-process-explorer/test/shared-browser.ts";
+import {
+  expectDarkTheme,
+  expectLightTheme,
+} from "@statewalker/fsm-process-explorer/test/themes.ts";
 import { type Browser, expect as baseExpect, type Locator, type Page } from "playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, inject, it } from "vitest";
 
-// The first run of a context starts the engine cold (OPFS, the library's publish): room for it.
-const expect = baseExpect.configure({ timeout: 20_000 });
+// Polled every 100 ms (STEP_MS); the first run of a context starts the engine cold, within it.
+const expect = baseExpect.configure({ timeout: STEP_MS });
 
 let browser: Browser;
 let outdir: string;
@@ -55,6 +64,40 @@ const soon = {
     expect.poll(() => locator.count(), { intervals: [50] }).toBe(count),
 };
 
+/** The shared components' slots a control may carry: the catalog's (Button, TextField, the
+ * ChoicePicker's radios and checkboxes, CheckBox) and the components added beside them (#363). */
+const SHARED_SLOTS = [
+  "button",
+  "input",
+  "textarea",
+  "native-select",
+  "checkbox",
+  "radio-group-item",
+  "tabs-trigger",
+  "toggle-group-item",
+  "resizable-handle",
+];
+
+/**
+ * The page's controls that do not come from a shared component: every element a person can act
+ * on (by tag or role), outside the charts (which keep their own SVG) and the hidden ones, whose
+ * `data-slot` is not a shared component's. Described by tag, role, slot and accessible text.
+ */
+function foreignControls(page: Page): Promise<string[]> {
+  return page.evaluate((slots) => {
+    const controls = document.querySelectorAll(
+      'button, input, select, textarea, a[href], [role="button"], [role="checkbox"], [role="radio"], [role="tab"], [role="combobox"], [role="switch"], [role="slider"], [role="menuitem"], [role="separator"][tabindex]',
+    );
+    return [...controls]
+      .filter((el) => !el.closest('[data-slot="chart-frame"], [aria-hidden="true"]'))
+      .filter((el) => !slots.includes(el.getAttribute("data-slot") ?? ""))
+      .map(
+        (el) =>
+          `${el.tagName.toLowerCase()}[role=${el.getAttribute("role") ?? ""}][data-slot=${el.getAttribute("data-slot") ?? ""}] ${(el.textContent ?? el.getAttribute("aria-label") ?? "").trim().slice(0, 40)}`,
+      );
+  }, SHARED_SLOTS);
+}
+
 /** Opens a process definition and starts it, paused or not; resolves once the run is open. */
 async function start(process: string, paused: boolean) {
   await soon.count(page.getByRole("option", { name: `${process} (definition)` }), 1);
@@ -65,10 +108,16 @@ async function start(process: string, paused: boolean) {
   await soon.text(toolbar(), /live|finished/);
 }
 
-describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
+// Each test starts clean (its own runtime and page): a step that timed out is retried once.
+describe.each(RUNTIMES)("the debugger, its engine on %s", { retry: stepRetry }, (name) => {
+  beforeAll(() => prepareRuntime(name, outdir, { browser }));
+
   beforeEach(async () => {
-    runtime = await startRuntime(name, outdir);
-    page = await (await browser.newContext()).newPage();
+    // The runtime makes the test's browser context: cellb-browser runs the engine in a tab of it.
+    const started = await startRuntime(name, outdir, { browser });
+    runtime = started;
+    page = await started.context.newPage();
+    page.setDefaultTimeout(STEP_MS);
     errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(runtime.url);
@@ -245,7 +294,7 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
 
   // Big numbers (120 items, 6 s in the browser) run only when asked (`FSM_E2E_FULL=1`,
   // `pnpm test:e2e:full`): CI keeps each test within its time budget (statewalker-root#775);
-  // the test above groups a smaller run, and the paging itself is unit-tested in fsm-process.core
+  // the test above groups a smaller run, and the paging itself is unit-tested in fsm.process
   // (test/debug/run-tree.test.ts).
   const atScale = process.env.FSM_E2E_FULL ? it : it.skip;
 
@@ -280,5 +329,63 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", (name) => {
     await expect(region("Data")).toContainText("root.2 (Item)");
     await page.getByRole("tab", { name: "State chart" }).click();
     await expect(region("State chart").locator("[data-process='Item']")).toBeVisible();
+  });
+
+  it("builds every control from the shared components: a definition's Start form", async () => {
+    // Hello's parameters: a text, a boolean and a choice
+    await soon.count(page.getByRole("option", { name: "Hello (definition)" }), 1);
+    await targetSelect().selectOption({ label: "Hello (definition)" });
+    await soon.text(toolbar(), /no run yet/);
+    await expect(toolbar().getByRole("checkbox", { name: "Loud" })).toBeVisible();
+    await expect(toolbar().getByRole("combobox", { name: "Greeting" })).toBeVisible();
+    expect(await foreignControls(page)).toEqual([]);
+  });
+
+  it("builds every control from the shared components: a paused run's panels, filled", async () => {
+    await start("Steps", true);
+    await soon.text(region("Run tree"), /root/);
+    // a watch, a breakpoint and a query: their rows have controls of their own
+    const watches = region("Watches");
+    await watches.getByLabel("Expression").fill("state");
+    await watches.getByRole("button", { name: "Add" }).click();
+    await expect(watches.getByRole("button", { name: "Remove state" })).toBeVisible();
+    const bps = region("Breakpoints");
+    await bps.getByLabel("Target").fill("B");
+    await bps.getByRole("button", { name: "Add" }).click();
+    await expect(bps.getByRole("checkbox")).toBeVisible();
+    const query = region("Query console");
+    await query.getByLabel("Expression").fill("size(path)");
+    await query.getByRole("button", { name: "Run" }).click();
+    await soon.text(query, /size\(path\)/);
+    expect(await foreignControls(page)).toEqual([]);
+    await page.getByRole("tab", { name: "Event log" }).click();
+    expect(await foreignControls(page)).toEqual([]);
+    await page.getByLabel("Layout").selectOption("tabs");
+    await page.getByRole("tab", { name: "Breakpoints" }).click();
+    expect(await foreignControls(page)).toEqual([]);
+  });
+
+  it("builds every control from the shared components: a grouped run, and a narrow page", async () => {
+    await start("Crowd", false);
+    const tree = region("Run tree");
+    await soon.text(tree, /Item ×24: 24 done/);
+    await tree.locator("[data-group]").getByRole("button", { name: "Expand" }).click();
+    await soon.count(tree.locator("[data-group] [data-instance]"), 24);
+    expect(await foreignControls(page)).toEqual([]);
+    // below 768 px: one panel at a time, picked from a list
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole("combobox", { name: "Panel" })).toBeVisible();
+    expect(await foreignControls(page)).toEqual([]);
+  });
+
+  // The themes do not depend on the engine: one runtime shows them.
+  const browserOnly = name === "browser" ? it : it.skip;
+
+  browserOnly("draws the light theme in a light colour scheme", async () => {
+    await expectLightTheme(page);
+  });
+
+  browserOnly("draws the dark theme in a dark colour scheme, unless Light is picked", async () => {
+    await expectDarkTheme(page);
   });
 });

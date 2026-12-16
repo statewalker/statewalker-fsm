@@ -13,7 +13,7 @@ import {
   scriptedAdapter,
   serveExplorer,
   serveViews,
-} from "@statewalker/fsm-process.core";
+} from "@statewalker/fsm.process";
 import { bufferedSource } from "./buffered-source.ts";
 import { fetchLibrary } from "./library-file.ts";
 
@@ -32,7 +32,11 @@ const started = (async () => {
   });
   serveExplorer(requests, createExplorer({ api, engine }), me);
   serveViews(requests, views, me, {
-    files: { openFile: history.openFile, uploadFile: engine.uploadFile },
+    files: {
+      openFile: history.openFile,
+      openArchive: history.openArchive,
+      uploadFile: engine.uploadFile,
+    },
   });
 })();
 started.catch((error) => console.error("the engine did not start", error));

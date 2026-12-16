@@ -1,7 +1,7 @@
 // What the debugger can open, and where the page keeps it: a run or a process definition, in the
 // address's hash (`#run=<id>` or `#process=<name>`, with `&layout=tabs`). Read and written only
 // here.
-import type { DebuggerTarget } from "@statewalker/fsm-process.core";
+import type { DebuggerTarget } from "@statewalker/fsm.process";
 
 export type Layout = "f" | "tabs";
 

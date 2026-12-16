@@ -1,0 +1,127 @@
+// The git layer of a run repository, as history needs it. A run folder of the run store is a git
+// repository; `adapters/vcs` implements this on webrun-vcs. Paths are relative to the run folder.
+import type { RunFiles } from "../core/index.ts";
+import type { ContentRef } from "./write-refs.ts";
+
+export type { RunFiles };
+
+/** A run commit, as a log lists it. `time` is in milliseconds (git keeps seconds). */
+export type RunCommitInfo = { id: string; parents: string[]; message: string; time: number };
+
+export type CommitOptions = {
+  /** The paths whose current content in the run folder the commit takes; a missing one is removed. */
+  paths: Iterable<string>;
+  message: string;
+  /** Milliseconds since the epoch: the author and committer time. */
+  time: number;
+  /** The branch the commit moves (default `main`). */
+  branch?: string;
+  /** The parent commit; the branch's head when absent (a new branch starts from it). */
+  parent?: string;
+};
+
+/** A byte range: from `start` (0), `length` bytes (to the end). */
+export type ByteRange = { start?: number; length?: number };
+
+/** A file opened at a commit: its whole size, its SHA-256 when known (an LFS file's oid), and
+ * the bytes of the range asked for. */
+export type OpenedBlob = { size: number; sha256?: string; content: AsyncIterable<Uint8Array> };
+
+/** A run repository opened for reading: nothing it does writes to the run store. */
+export type RunRepositoryReader = {
+  /** The branch this run folder commits to: `main`, or a linked worktree's (an alternative's). */
+  readonly branch: string;
+  /** The run folder whose `.git` holds the repository (another run's, for an alternative). */
+  readonly folder: string;
+  /** The branch's last commit, if any. */
+  head(branch?: string): Promise<string | undefined>;
+  /** The commits of a branch (or from a commit), newest first, following first parents. */
+  log(from?: string): AsyncIterable<RunCommitInfo>;
+  /** A file's content at a commit (an LFS file's, through its pointer); undefined when absent. */
+  read(commit: string, path: string): Promise<Uint8Array | undefined>;
+  /** A range of a file at a commit, streamed (an LFS file's from its object, not read whole). */
+  open(commit: string, path: string, range?: ByteRange): Promise<OpenedBlob | undefined>;
+  /** The entry names of a folder at a commit (`""`: the run folder), sorted. */
+  list(commit: string, path: string): Promise<string[]>;
+  /** The tree id of a folder at a commit, if there is one. */
+  treeId(commit: string, path: string): Promise<string | undefined>;
+  /**
+   * A range of the run's object of a content reference (a large write's, write-refs.ts),
+   * streamed; undefined when the repository holds no such object.
+   */
+  openObject(ref: ContentRef, range?: ByteRange): Promise<OpenedBlob | undefined>;
+};
+
+/** A run repository opened for recording: a reader that also commits. */
+export type RunRepository = RunRepositoryReader & {
+  /** Commits `paths` on top of the parent's tree, rewriting only the trees on their way. */
+  commit(options: CommitOptions): Promise<string>;
+  /**
+   * Stores `content` as the run's object of its bytes and gives its reference. `content` gives the
+   * bytes afresh at each call (they are read twice: hashed, then stored, never held whole);
+   * nothing is written when the object is there already.
+   */
+  storeObject(content: () => Iterable<Uint8Array> | AsyncIterable<Uint8Array>): Promise<ContentRef>;
+};
+
+/** The formats a folder downloads in (statewalker-root#649). */
+export const ARCHIVE_FORMATS = ["zip", "tar.gz"] as const;
+export type ArchiveFormat = (typeof ARCHIVE_FORMATS)[number];
+/** Each archive format's media type. */
+export const ARCHIVE_TYPES: Record<ArchiveFormat, string> = {
+  zip: "application/zip",
+  "tar.gz": "application/gzip",
+};
+
+/**
+ * A file an archive holds: its path in the archive, and its size and bytes, opened once when its
+ * entry is written; undefined when there is no such file (the archive leaves it out).
+ */
+export type ArchiveFile = {
+  path: string;
+  open(): Promise<{ size: number; content: AsyncIterable<Uint8Array> } | undefined>;
+};
+
+export type ArchiveOptions = {
+  /** The entries' time, in milliseconds (default now). */
+  time?: number;
+  /** The archive's comment (a zip's comment, a tar's pax comment): git puts the commit id there. */
+  comment?: string;
+};
+
+/**
+ * The git repository of a run folder: opened for recording (created when absent) or for reading
+ * (never written). A folder with a `.git` file (a linked worktree) opens the repository it names,
+ * on its branch.
+ */
+export type RunVcs = {
+  /** Opens the repository of `dir` to record into it, creating it when absent. */
+  open(files: RunFiles, dir: string): Promise<RunRepository>;
+  /**
+   * Opens the existing repository of `dir` to read it, writing nothing to `files` (it works on a
+   * read-only store); undefined when `dir` holds no repository.
+   */
+  read(files: RunFiles, dir: string): Promise<RunRepositoryReader | undefined>;
+  /**
+   * Links `dir` to the repository of the run folder `repo` as a linked worktree on `branch`
+   * (born by its first commit), named `name` in `<repo>/.git/worktrees/`.
+   */
+  worktree?(
+    files: RunFiles,
+    dir: string,
+    options: { repo: string; branch: string; name: string },
+  ): Promise<RunRepository>;
+  /** The repository of `dir` as one archive file (a git bundle with its LFS objects). */
+  bundle?(files: RunFiles, dir: string): Promise<Uint8Array>;
+  /** Loads an archive `bundle` wrote into `dir` (empty or absent), with its working files. */
+  unbundle?(files: RunFiles, dir: string, bytes: Uint8Array): Promise<string>;
+  /**
+   * Files as one archive of `format` (git archive's zip or tar.gz), streamed as it is written:
+   * neither a file above the streaming threshold nor the archive is held whole.
+   */
+  archive?(
+    format: ArchiveFormat,
+    files: AsyncIterable<ArchiveFile>,
+    options?: ArchiveOptions,
+  ): AsyncIterable<Uint8Array>;
+};

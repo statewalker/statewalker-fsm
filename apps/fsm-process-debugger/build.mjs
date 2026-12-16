@@ -1,5 +1,5 @@
 // Builds the debugger into dist/ (or `--outdir`): the library's file (the sample library
-// processes/, or `--library <dir>`, e.g. fsm-process.core's examples), the page and the
+// processes/, or `--library <dir>`, e.g. fsm.process's examples), the page and the
 // engine's Worker bundled by esbuild, every workspace package read from
 // its sources (the `source` export condition). The library file's build and the static server
 // are the explorer's (apps/fsm-process-explorer): one owner each. `--serve [port]` then serves it
@@ -7,7 +7,7 @@
 import { cp, mkdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { serve } from "@statewalker/fsm-process-explorer/build.mjs";
+import { buildCss, serve } from "@statewalker/fsm-process-explorer/build.mjs";
 import * as esbuild from "esbuild";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -63,7 +63,7 @@ export async function build({
     logLevel: "error",
   });
   await cp(join(here, "src", "index.html"), join(outdir, "index.html"));
-  await cp(join(here, "src", "styles.css"), join(outdir, "styles.css"));
+  await buildCss(here, join(outdir, "styles.css"), { minify });
   return outdir;
 }
 

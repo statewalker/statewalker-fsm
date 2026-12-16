@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 The Durable Object's hibernating WebSockets go through each shape's owner (statewalker/statewalker-fsm#180):

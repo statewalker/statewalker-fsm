@@ -1,5 +1,5 @@
 // The app, built once per test run by the Vitest config's globalSetup (global-setup.ts, or
-// global-setup-examples.ts with fsm-process.core's example processes), not once per test file: the
+// global-setup-examples.ts with fsm.process's example processes), not once per test file: the
 // files read its folder with `inject("builtApp")`. The build runs in a Node process of its own:
 // build.mjs needs plain Node (Vitest's module runner has no import.meta.resolve).
 import { execFile } from "node:child_process";
@@ -7,6 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { prebuildCellb } from "@statewalker/fsm-process-explorer/test/cellb-prebuild.ts";
 import type { TestProject } from "vitest/node";
 
 declare module "vitest" {
@@ -31,6 +32,14 @@ export function buildAppOnce(library?: string) {
       },
     );
     project.provide("builtApp", outdir);
-    return () => rm(outdir, { recursive: true, force: true });
+    // The CellB runtimes' builds over it, once for the run (cellb-prebuild.ts).
+    const removeCellb = await prebuildCellb(project, outdir).catch(async (error) => {
+      await rm(outdir, { recursive: true, force: true });
+      throw error;
+    });
+    return async () => {
+      await removeCellb();
+      await rm(outdir, { recursive: true, force: true });
+    };
   };
 }

@@ -5,7 +5,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { APP_SCALE, type ScaleShape, subProcessesOf } from "@statewalker/fsm-process.core";
+import { APP_SCALE, type ScaleShape, subProcessesOf } from "@statewalker/fsm.process";
 import {
   RUNTIMES,
   type RuntimeName,
@@ -58,14 +58,14 @@ async function measured(
   const seed = await seedShape(shape);
   console.log(`seed of ${JSON.stringify(shape)}: ${Math.round(seed.ms)} ms`);
   const app = await seededApp(built, seed);
-  const context = await browser.newContext();
   const loadBegin = performance.now();
-  const runtime = await startSeededRuntime(name, app, seed, context, { settle: true });
+  const runtime = await startSeededRuntime(name, app, seed, browser, { settle: true });
   console.log(`loaded into ${name}: ${Math.round(performance.now() - loadBegin)} ms`);
   try {
-    console.log((await steps(await context.newPage(), runtime.url)).map(reportRow).join("\n"));
+    console.log(
+      (await steps(await runtime.context.newPage(), runtime.url)).map(reportRow).join("\n"),
+    );
   } finally {
-    await context.close();
     await runtime.close();
     await removeSeededApp(app);
   }

@@ -1,14 +1,15 @@
-// The example processes of fsm-process.core (statewalker-root#769) in the debugger, on each runtime
+// The example processes of fsm.process (statewalker-root#769) in the debugger, on each runtime
 // of the explorer's test/runtimes.ts (statewalker-root#768): each example's definition is opened,
 // started with its parameters, and its requests answered in the debugger's Requests panel from its
 // scripted answers, until the run ends. Its agent states play their scripted stand-ins.
-import type { ProcessBundle } from "@statewalker/fsm-process.core";
+import type { ProcessBundle } from "@statewalker/fsm.process";
 import {
   answerAll,
   EXAMPLES,
   type ExampleSpec,
   exampleBundles,
   parameterTitle,
+  runsOn,
 } from "@statewalker/fsm-process-explorer/test/example-forms.ts";
 import {
   RUNTIMES,
@@ -56,8 +57,10 @@ describe.each(RUNTIMES)("the examples in the debugger, its engine on %s", (name)
   let runtime: Runtime;
   // One engine and one page for every example of a runtime: the engine starts cold once.
   beforeAll(async () => {
-    runtime = await startRuntime(name, outdir);
-    page = await (await browser.newContext()).newPage();
+    // The runtime makes the test's browser context: cellb-browser runs the engine in a tab of it.
+    const started = await startRuntime(name, outdir, { browser });
+    runtime = started;
+    page = await started.context.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(runtime.url);
     await expect(page.getByRole("option", { name: "Expense (definition)" })).toBeAttached();
@@ -68,13 +71,16 @@ describe.each(RUNTIMES)("the examples in the debugger, its engine on %s", (name)
   });
 
   for (const spec of EXAMPLES) {
-    it(`${spec.name} (${spec.kind}) runs to its end, answered in the Requests panel`, async () => {
-      await start(spec);
-      const requests = page.getByRole("region", { name: "Requests" });
-      await answerAll(page, requests, spec.name, bundles);
-      await expect(toolbar()).toContainText("finished: read-only");
-      await expect(targetSelect().locator("option:checked")).toContainText(spec.ends.status);
-      baseExpect(errors).toEqual([]);
-    });
+    (runsOn(spec, name) ? it : it.skip)(
+      `${spec.name} (${spec.kind}) runs to its end, answered in the Requests panel`,
+      async () => {
+        await start(spec);
+        const requests = page.getByRole("region", { name: "Requests" });
+        await answerAll(page, requests, spec.name, bundles);
+        await expect(toolbar()).toContainText("finished: read-only");
+        await expect(targetSelect().locator("option:checked")).toContainText(spec.ends.status);
+        baseExpect(errors).toEqual([]);
+      },
+    );
   }
 });

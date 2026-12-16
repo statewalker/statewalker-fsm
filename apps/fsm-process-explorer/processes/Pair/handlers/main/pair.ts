@@ -1,4 +1,4 @@
-import type { StateContext } from "@statewalker/fsm-process.core";
+import type { StateContext } from "@statewalker/fsm.process";
 
 export function Both(ctx: StateContext) {
   ctx.spawn("first", { process: "Hello" });

@@ -1,0 +1,257 @@
+// The engine API between the run directory and run objects (statewalker/statewalker-root#770):
+// a call made through `runObjectApi` is served by `serveRunCall` on the object's engine API, as
+// the actor the object authenticates, its refusals and failures thrown again with their names.
+import { describe, expect, it } from "vitest";
+import type { Actor } from "../../src/core/index.ts";
+import type { EngineApi, RunCopy } from "../../src/debug/index.ts";
+import { runObjectApi, serveRunCall } from "../../src/durable-object/run-calls.ts";
+
+const alice: Actor = { kind: "person", id: "alice" };
+
+/** An object whose engine API is `api`, its actor read from `x-actor`. */
+function objectOf(api: Partial<EngineApi>, seen: string[] = []) {
+  return {
+    async fetch(input: string | Request, init?: RequestInit) {
+      const request = new Request(input, init);
+      seen.push(new URL(request.url).pathname);
+      const actor = { kind: "person" as const, id: request.headers.get("x-actor") ?? "nobody" };
+      return serveRunCall(request, api as EngineApi, actor);
+    },
+  };
+}
+const headers = (actor: Actor) => ({ "x-actor": actor.id });
+
+describe("run object calls", () => {
+  it("serves a call as the actor the object authenticates, its arguments as given", async () => {
+    const calls: unknown[] = [];
+    const seen: string[] = [];
+    const remote = runObjectApi(
+      objectOf(
+        {
+          async cancel(actor, run, options) {
+            calls.push([actor.id, run, options]);
+            return { run, status: "cancelled" } as never;
+          },
+        },
+        seen,
+      ),
+      "r1",
+      headers,
+    );
+    expect(await remote.cancel(alice, "r1")).toEqual({ run: "r1", status: "cancelled" });
+    expect(calls).toEqual([["alice", "r1", undefined]]);
+    expect(seen).toEqual(["/runs/r1/api"]);
+  });
+
+  it("throws a refusal again with its name, message and fields", async () => {
+    const remote = runObjectApi(
+      objectOf({
+        async run() {
+          const error = Object.assign(new Error("alice may not run.read r1"), {
+            act: "run.read",
+          });
+          error.name = "AccessDeniedError";
+          throw error;
+        },
+      }),
+      "r1",
+      headers,
+    );
+    await expect(remote.run(alice, "r1")).rejects.toMatchObject({
+      name: "AccessDeniedError",
+      message: "alice may not run.read r1",
+      act: "run.read",
+    });
+  });
+
+  it("refuses what is no engine API call", async () => {
+    const response = await serveRunCall(
+      new Request("https://o/runs/r1/api", {
+        method: "POST",
+        body: JSON.stringify({ method: "constructor", args: [] }),
+      }),
+      {} as EngineApi,
+      alice,
+    );
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { error: { name: string } }).error.name).toBe("RangeError");
+  });
+
+  it("streams watch's events until the run ends, and a failure as an error", async () => {
+    const remote = runObjectApi(
+      objectOf({
+        async *watch(_actor, run) {
+          if (run === "gone")
+            throw Object.assign(new Error("no run gone"), { name: "UnknownRunError" });
+          yield { type: "log", run } as never;
+          yield { type: "log", run } as never;
+        },
+      }),
+      "r1",
+      headers,
+    );
+    const events: unknown[] = [];
+    for await (const event of remote.watch(alice, "r1")) events.push(event);
+    expect(events).toEqual([
+      { type: "log", run: "r1" },
+      { type: "log", run: "r1" },
+    ]);
+    const failing = async () => {
+      for await (const _ of remote.watch(alice, "gone"));
+    };
+    await expect(failing()).rejects.toMatchObject({ name: "UnknownRunError" });
+  });
+});
+
+describe("run copies (Restart from here across objects)", () => {
+  const bytes = (s: string) => new TextEncoder().encode(s);
+  const text = (b: Uint8Array) => new TextDecoder().decode(b);
+  async function* chunks(...parts: Uint8Array[]) {
+    yield* parts;
+  }
+  async function* filesOf(list: Array<{ path: string; content: AsyncIterable<Uint8Array> }>) {
+    yield* list;
+  }
+  const join = (parts: Uint8Array[]) => {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) {
+      out.set(p, at);
+      at += p.length;
+    }
+    return out;
+  };
+  const read = async (stream: ReadableStream<Uint8Array>) => {
+    const parts: Uint8Array[] = [];
+    for await (const part of stream as unknown as AsyncIterable<Uint8Array>) parts.push(part);
+    return join(parts);
+  };
+  /** A decoded copy as plain values: the bundle's text and each file's. */
+  const plain = async (copy: RunCopy) => {
+    const files: Array<[string, string]> = [];
+    for await (const { path, content } of copy.working) {
+      const parts: Uint8Array[] = [];
+      for await (const part of content) parts.push(part);
+      files.push([path, text(join(parts))]);
+    }
+    return { bundle: text(copy.bundle), files };
+  };
+  /** The bytes as a stream of one-byte chunks: every record and frame split across chunks. */
+  async function* byByte(all: Uint8Array) {
+    for (let i = 0; i < all.length; i++) yield all.subarray(i, i + 1);
+  }
+
+  it("carry the bundle and the working files through one body, however it is chunked", async () => {
+    const { decodeRunCopy, encodeRunCopy } = await import("../../src/durable-object/run-calls.ts");
+    const copy = () => ({
+      bundle: bytes("# v2 git bundle\n…"),
+      working: filesOf([
+        { path: "log/root/000.jsonl", content: chunks(bytes('{"a":1}\n'), bytes('{"b":2}\n')) },
+        { path: "empty.txt", content: chunks() },
+        { path: "run.json", content: chunks(bytes("{}")) },
+      ]),
+    });
+    const expected = {
+      bundle: "# v2 git bundle\n…",
+      files: [
+        ["log/root/000.jsonl", '{"a":1}\n{"b":2}\n'],
+        ["empty.txt", ""],
+        ["run.json", "{}"],
+      ],
+    };
+    expect(await plain(await decodeRunCopy(encodeRunCopy(copy())))).toEqual(expected);
+    const whole = await read(encodeRunCopy(copy()));
+    expect(await plain(await decodeRunCopy(byByte(whole)))).toEqual(expected);
+    // A reader that leaves a file unread still finds the next one.
+    const skipping = await decodeRunCopy(chunks(whole));
+    const paths: string[] = [];
+    for await (const file of skipping.working) paths.push(file.path);
+    expect(paths).toEqual(["log/root/000.jsonl", "empty.txt", "run.json"]);
+  });
+
+  it("are written as they are read: a file is read only once the body reaches it", async () => {
+    // statewalker/statewalker-fsm#388: a copy was built, encoded and decoded whole in memory.
+    const { decodeRunCopy, encodeRunCopy } = await import("../../src/durable-object/run-calls.ts");
+    const opened: string[] = [];
+    const big = 4 * 1024 * 1024;
+    const lazily = (path: string, size: number) => ({
+      path,
+      content: (async function* () {
+        opened.push(path);
+        for (let at = 0; at < size; at += 65536) yield new Uint8Array(Math.min(65536, size - at));
+      })(),
+    });
+    const stream = encodeRunCopy({
+      bundle: bytes("b"),
+      working: filesOf([lazily("a.bin", big), lazily("b.bin", big)]),
+    });
+    const copy = await decodeRunCopy(stream);
+    expect(text(copy.bundle)).toBe("b");
+    expect(opened).toEqual([]);
+    const files = copy.working[Symbol.asyncIterator]();
+    const a = (await files.next()).value as { path: string; content: AsyncIterable<Uint8Array> };
+    expect(a.path).toBe("a.bin");
+    // Its bytes come in the pieces they were sent in, never joined into one buffer.
+    let largest = 0;
+    let total = 0;
+    for await (const part of a.content) {
+      largest = Math.max(largest, part.length);
+      total += part.length;
+    }
+    expect(total).toBe(big);
+    expect(largest).toBeLessThanOrEqual(65536);
+    expect(opened).toEqual(["a.bin"]);
+    expect((await files.next()).value?.path).toBe("b.bin");
+    await files.return?.();
+  });
+
+  it("let their body go when left before any file is read (a failed unbundle)", async () => {
+    // The gate of #404: `return()` on a generator never started skipped its cleanup, and the
+    // original's `…/bundle` body stayed open.
+    const { decodeRunCopy, encodeRunCopy } = await import("../../src/durable-object/run-calls.ts");
+    const whole = await read(
+      encodeRunCopy({
+        bundle: bytes("b"),
+        working: filesOf([{ path: "a", content: chunks(bytes("abc")) }]),
+      }),
+    );
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        // The bundle's record only: the rest has not come yet.
+        controller.enqueue(whole.subarray(0, 4 + 12 + 1));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const copy = await decodeRunCopy(body);
+    expect(text(copy.bundle)).toBe("b");
+    await copy.working[Symbol.asyncIterator]().return?.();
+    expect(cancelled).toBe(true);
+  });
+
+  it("refuses a file that leaves the run folder, and a body shorter than it says", async () => {
+    const { decodeRunCopy, encodeRunCopy } = await import("../../src/durable-object/run-calls.ts");
+    const of = (path: string) =>
+      encodeRunCopy({
+        bundle: bytes("b"),
+        working: filesOf([{ path, content: chunks(bytes("x")) }]),
+      });
+    for (const path of ["../other/run.json", ".git/refs/heads/main", "a//b"]) {
+      await expect(plain(await decodeRunCopy(of(path)))).rejects.toThrow(/leaves its folder/);
+    }
+    const whole = await read(
+      encodeRunCopy({
+        bundle: bytes("bundle"),
+        working: filesOf([{ path: "a", content: chunks(bytes("abc")) }]),
+      }),
+    );
+    // Cut inside the file, and inside the bundle.
+    await expect(
+      plain(await decodeRunCopy(chunks(whole.subarray(0, whole.length - 20)))),
+    ).rejects.toThrow(/ends before/);
+    await expect(decodeRunCopy(chunks(whole.subarray(0, 8)))).rejects.toThrow(/ends before/);
+    await expect(decodeRunCopy(chunks(bytes("not a copy at all")))).rejects.toThrow(RangeError);
+  });
+});

@@ -1,6 +1,6 @@
 # Code: triggers, handlers, agent states
 
-Per process: `triggers/<process>.ts` and `handlers/main/<process>.ts` (the process name in kebab-case), each exporting one trigger or handler per state, named exactly as the state. Agent states add `prompts/<State>.md` and a stand-in in `scripted/<process>.ts` (any file of `scripted/`, exported under the state's name). Process code imports nothing from the engine but `@statewalker/fsm-process.core/triggers`; type the context locally:
+Per process: `triggers/<process>.ts` and `handlers/main/<process>.ts` (the process name in kebab-case), each exporting one trigger or handler per state, named exactly as the state. Agent states add `prompts/<State>.md` and a stand-in in `scripted/<process>.ts` (any file of `scripted/`, exported under the state's name). Process code imports nothing from the engine but `@statewalker/fsm.process/triggers`; type the context locally:
 
 ```ts
 type Shared = { content: string; version: string };
@@ -21,7 +21,7 @@ type Ctx = {
 ## Triggers (every leaf has one)
 
 ```ts
-import { observe } from "@statewalker/fsm-process.core/triggers";
+import { observe } from "@statewalker/fsm.process/triggers";
 type Request = { status: string; answer?: { action: string; value?: any; reason?: string } };
 type Job = { status: string; outcome?: { status: string; event?: string } };
 

@@ -1,12 +1,15 @@
 // Builds the explorer into dist/ (or `--outdir`): the library's file (src/library-file.ts: the
-// sample library processes/, or `--library <dir>`, e.g. fsm-process.core's examples), the page
+// sample library processes/, or `--library <dir>`, e.g. fsm.process's examples), the page
 // and the engine's Worker bundled by esbuild, every workspace package read
 // from its sources (the `source` export condition). `--serve [port]` then serves it on
 // localhost (OPFS and Web Locks need a secure context, which localhost is).
+
+import { execFile } from "node:child_process";
 import { cp, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import * as esbuild from "esbuild";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -57,7 +60,7 @@ export async function build({
     logLevel: "error",
   });
   await cp(join(here, "src", "index.html"), join(outdir, "index.html"));
-  await cp(join(here, "src", "styles.css"), join(outdir, "styles.css"));
+  await buildCss(here, join(outdir, "styles.css"), { minify });
   return outdir;
 }
 
@@ -70,6 +73,22 @@ const TYPES = {
 };
 
 /** Serves `dir` on localhost; resolves the server and its URL. */
+/**
+ * Builds an app's page styles, `<app>/src/styles.css`, with the Tailwind v4 CLI (the app's own
+ * devDependency): the utility classes the app and the view packages use, over the theme tokens.
+ */
+export async function buildCss(app, outfile, { minify = false } = {}) {
+  const cli = join(app, "node_modules", ".bin", "tailwindcss");
+  const args = [
+    "-i",
+    join(app, "src", "styles.css"),
+    "-o",
+    outfile,
+    ...(minify ? ["--minify"] : []),
+  ];
+  await promisify(execFile)(cli, args, { cwd: app });
+}
+
 export function serve(dir, port = 0) {
   const server = createServer(async (req, res) => {
     const path = normalize(decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname));

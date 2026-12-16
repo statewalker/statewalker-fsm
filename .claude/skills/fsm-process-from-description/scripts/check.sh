@@ -13,7 +13,7 @@ set -u
 work=$(cd "$1" && pwd); agent=${2:-scripted}; shift; [ $# -gt 0 ] && shift
 [ -f "$work/paths/$agent.json" ] && { set -- "$agent" "$@"; agent=scripted; }   # check.sh <work> <path>: scripted
 here="$(cd "$(dirname "$0")" && pwd)"
-cli=${FSM_CLI:-"$(cd "$here/../../../.." && pwd)/packages/fsm-process.core/scripts/cli.mjs"}
+cli=${FSM_CLI:-"$(cd "$here/../../../.." && pwd)/packages/fsm.process/scripts/cli.mjs"}
 logs="$work/logs/check"; mkdir -p "$logs"; status=0; export FSM_LIBRARY="$work/processes"
 limit=${CHECK_LIMIT:-$([ "$agent" = scripted ] && echo 300 || echo 1200)}   # seconds per path
 node "$cli" validate "$work/processes" > "$logs/validate.txt" 2>&1

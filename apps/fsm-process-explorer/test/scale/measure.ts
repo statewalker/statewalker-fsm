@@ -1,7 +1,7 @@
 // What the apps' scale tests measure in the page (statewalker-root#774), the same at CI size and
 // at full size: the time to a first render, to an interaction's result, and the page's heap. The
 // full runs judge them by `APP_SCALE_BUDGETS` (core/budgets.ts) and print one row per measure.
-import { APP_SCALE_BUDGETS } from "@statewalker/fsm-process.core";
+import { APP_SCALE_BUDGETS } from "@statewalker/fsm.process";
 import type { Locator, Page } from "playwright";
 
 /** One measure of an app at a size on a runtime. */

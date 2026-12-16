@@ -1,5 +1,5 @@
 ---
-"@statewalker/fsm-process.core": patch
+"@statewalker/fsm.process": patch
 ---
 
 The debugger computes what it shows of an ended run once (statewalker/statewalker-fsm#236): the

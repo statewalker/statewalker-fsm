@@ -1,8 +1,8 @@
 // A runtime of the apps over a seed (statewalker-root#774): the built app with the seed's
 // bundles added to its library file, and the seed's run store files loaded into the runtime's own
 // store before the app is opened: copied into the Node host's home, written into OPFS by a page of
-// the app's origin, or posted to the workerd or cellb engine object (which then starts again over
-// them).
+// the app's origin, or posted to the workerd, cellb or cellb-browser engine object (which then
+// starts again over them), or to the run objects and the run directory of workerd-runs.
 
 import { execFile } from "node:child_process";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -10,12 +10,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { nodeRunStore } from "@statewalker/fsm-process.core/node";
+import { nodeRunStore } from "@statewalker/fsm.process/node";
 import { build as esbuild } from "esbuild";
-import type { BrowserContext } from "playwright";
+import type { Browser } from "playwright";
 import { decodeLibrary, encodeLibrary, LIBRARY_FILE } from "../../src/library-file.ts";
-import { type Runtime, type RuntimeName, startRuntime } from "../runtimes.ts";
+import {
+  prepareRuntime,
+  type RuntimeInContext,
+  type RuntimeName,
+  startRuntime,
+} from "../runtimes.ts";
 import type { Seed } from "./seed.ts";
+import { SEED_HOST, SEED_RUNS_HOST } from "./seed-host-entry.ts";
 import { SEED_PATH } from "./seed-route.ts";
 import { settle } from "./settle.ts";
 import { readBatches } from "./store-transfer.ts";
@@ -69,47 +75,81 @@ export async function seededApp(app: string, seed: Seed): Promise<string> {
 /** The seed's files, in batches. */
 const batchesOf = (seed: Seed) => readBatches(nodeRunStore(seed.dir).files, { bytes: BATCH_BYTES });
 
+/** The runtimes whose engine is seeded through a seeding host. */
+const SEED_HOSTED: RuntimeName[] = ["workerd", "workerd-runs", "cellb", "cellb-browser"];
+/** The seeding host of a runtime. */
+const seedHostOf = (name: RuntimeName) => (name === "workerd-runs" ? SEED_RUNS_HOST : SEED_HOST);
+
+/**
+ * Prepares `startSeededRuntime(name, app, …)` in a suite's setup (`prepareRuntime` with the
+ * seeding host), so that the suite's first test does not pay for building or starting it.
+ */
+export async function prepareSeededRuntime(
+  name: RuntimeName,
+  app: string,
+  browser: Browser,
+): Promise<void> {
+  if (SEED_HOSTED.includes(name))
+    await prepareRuntime(name, app, { workerdHost: seedHostOf(name), browser });
+}
+
 /**
  * Starts `name`'s engine over the seeded app `app` (seededApp), with the seed's runs in its
- * store. The browser's are written into the OPFS of `context`, the browser context the app is
- * then opened in.
+ * store, and the test's context of `browser`, which the app is then opened in. The browser's runs
+ * are written into that context's OPFS.
  */
 export async function startSeededRuntime(
   name: RuntimeName,
   app: string,
   seed: Seed,
-  context: BrowserContext,
+  browser: Browser,
   options: {
     /**
      * Browser: waits for the browser to settle after seeding (settle.ts). The full-size scale
      * runs ask for it; CI-size tests, whose seed is small, do not (#264).
      */
     settle?: boolean;
+    /** workerd: the isolates' V8 inspector port (`RuntimeOptions.inspectorPort`). */
+    inspectorPort?: number;
   } = {},
-): Promise<Runtime> {
+): Promise<RuntimeInContext> {
   if (name === "node") {
     return startRuntime(name, app, {
+      browser,
       // The system's cp: Node's fs.cp took 7 min for the 10,000 runs' files, cp -R about 2.
       home: async (home) => {
         await run("cp", ["-R", `${seed.dir}/.`, home]);
       },
     });
   }
-  if (name === "workerd" || name === "cellb") {
-    const runtime = await startRuntime(name, app, { workerdHost: here("./seed-host.ts") });
-    for await (const batch of batchesOf(seed)) {
-      const response = await fetch(new URL(SEED_PATH, runtime.url), {
-        method: "POST",
-        body: batch,
+  if (SEED_HOSTED.includes(name)) {
+    const runtime = await startRuntime(name, app, {
+      workerdHost: seedHostOf(name),
+      browser,
+      ...(options.inspectorPort ? { inspectorPort: options.inspectorPort } : {}),
+    });
+    // cellb-browser's host is reached from its tab only; the others' at their address.
+    const post =
+      runtime.post?.bind(runtime) ??
+      (async (path: string, body: string) => {
+        // A connection of its own per batch: a kept-alive one workerd closed after a long batch
+        // failed the next post with EPIPE (the run objects' host, statewalker-fsm#392).
+        const response = await fetch(new URL(path, runtime.url), {
+          method: "POST",
+          body,
+          headers: { connection: "close" },
+        });
+        return { status: response.status, text: await response.text() };
       });
-      if (!response.ok)
-        throw new Error(`seeding ${name}: ${response.status} ${await response.text()}`);
+    for await (const batch of batchesOf(seed)) {
+      const { status, text } = await post(SEED_PATH, batch);
+      if (status < 200 || status >= 300) throw new Error(`seeding ${name}: ${status} ${text}`);
     }
     await runtime.restart();
     return runtime;
   }
-  const runtime = await startRuntime(name, app);
-  const page = await context.newPage();
+  const runtime = await startRuntime(name, app, { browser });
+  const page = await runtime.context.newPage();
   try {
     await page.goto(new URL(SEED_PAGE, runtime.url).href);
     await page.waitForFunction(() => "seedBatch" in globalThis);
@@ -126,7 +166,7 @@ export async function startSeededRuntime(
   // The first page after the seed page closes is slow to open: not the app's time (#264).
   const opened = await settle(async () => {
     const begin = performance.now();
-    const probe = await context.newPage();
+    const probe = await runtime.context.newPage();
     try {
       await probe.goto(new URL(SEED_PAGE, runtime.url).href);
     } finally {

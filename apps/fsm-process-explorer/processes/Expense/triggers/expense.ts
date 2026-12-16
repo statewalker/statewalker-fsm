@@ -1,4 +1,4 @@
-import { observe } from "@statewalker/fsm-process.core/triggers";
+import { observe } from "@statewalker/fsm.process/triggers";
 
 // The Expense process's triggers: each observes its state's form and proposes the event its
 // answer decides, binding the answer to a variable in the same commit.

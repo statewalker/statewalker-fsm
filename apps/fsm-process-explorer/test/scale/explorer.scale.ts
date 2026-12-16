@@ -5,7 +5,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { APP_SCALE } from "@statewalker/fsm-process.core";
+import { APP_SCALE } from "@statewalker/fsm.process";
 import { type Browser, chromium } from "playwright";
 import { afterAll, beforeAll, describe, it } from "vitest";
 // @ts-expect-error: a plain ES module without declarations
@@ -41,12 +41,11 @@ describe.each(RUNTIMES)("the explorer at full scale, its engine on %s", (name) =
     });
     console.log(`seed of ${sizes.runs.runs} runs: ${Math.round(seed.ms)} ms`);
     const app = await seededApp(built, seed);
-    const context = await browser.newContext();
     const loadBegin = performance.now();
-    const runtime = await startSeededRuntime(name, app, seed, context, { settle: true });
+    const runtime = await startSeededRuntime(name, app, seed, browser, { settle: true });
     console.log(`loaded into ${name}: ${Math.round(performance.now() - loadBegin)} ms`);
     try {
-      const measures = await explorerAtScale(await context.newPage(), {
+      const measures = await explorerAtScale(await runtime.context.newPage(), {
         url: runtime.url,
         runtime: name,
         runs: sizes.runs.runs as number,
@@ -54,7 +53,6 @@ describe.each(RUNTIMES)("the explorer at full scale, its engine on %s", (name) =
       });
       console.log(measures.map(reportRow).join("\n"));
     } finally {
-      await context.close();
       await runtime.close();
       await removeSeededApp(app);
     }
