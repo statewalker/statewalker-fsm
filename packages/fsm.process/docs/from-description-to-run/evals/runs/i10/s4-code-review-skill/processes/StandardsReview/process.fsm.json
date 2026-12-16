@@ -1,0 +1,58 @@
+{
+  "key": "StandardsReview",
+  "description": "Review the diff on the Standards axis and publish the report.",
+  "outcome": "shared/reviews/standards.md holds the Standards report and shared/reviews/standards.json its count of findings and worst finding.",
+  "transitions": [
+    ["", "*", "StandardsCheck"],
+    ["StandardsCheck", "checked", "StandardsPublish"],
+    ["StandardsCheck", "sendBack", "StandardsCheck"],
+    ["StandardsCheck", "checkFailed", ""],
+    ["StandardsCheck", "failed", ""],
+    ["StandardsCheck", "timedOut", "StandardsTimedOut"],
+    ["StandardsTimedOut", "failed", ""],
+    ["StandardsPublish", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "StandardsCheck",
+      "description": "Review the diff against the repository's documented coding standards and the smell baseline.",
+      "outcome": "standards.md reports each documented-standard violation (citing file and rule) and each baseline smell (named, hunk quoted), each labelled hard or judgement call; findings counts them and worst names the worst, or none.",
+      "inputs": {
+        "variables": [
+          { "name": "repo", "description": "Path of the git repository." },
+          { "name": "diffCommand", "description": "The diff command to run in the repository." },
+          { "name": "commits", "description": "The commit list." },
+          { "name": "standardsFiles", "description": "The repository files documenting coding standards (may be empty)." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"] },
+      "timeout": "30m",
+      "events": {
+        "checked": "The report is written with a usable count and worst finding.",
+        "sendBack": "The count or the worst finding is unusable; tries left.",
+        "checkFailed": "The count or the worst finding is still unusable after three tries."
+      },
+      "outputs": {
+        "files": [{ "path": "standards.md", "description": "The Standards report, in Markdown, no top heading." }],
+        "variables": [
+          { "name": "findings", "description": "The number of findings in the report, a whole number." },
+          { "name": "worst", "description": "The worst finding in one line, or none when there are no findings." }
+        ]
+      }
+    },
+    {
+      "key": "StandardsTimedOut",
+      "description": "End the review as failed: the agent ran too long.",
+      "outcome": "The child ends failed.",
+      "events": { "failed": "The review timed out." }
+    },
+    {
+      "key": "StandardsPublish",
+      "description": "Copy the report, its count and worst finding to the run's shared data.",
+      "outcome": "shared/reviews/standards.md and .json are written.",
+      "inputs": { "files": [{ "path": "standards.md", "description": "The report." }] },
+      "events": { "published": "The report is in the shared data." },
+      "outputs": { "variables": [{ "name": "published", "description": "The shared path written." }] }
+    }
+  ]
+}
