@@ -1,13 +1,11 @@
 // A browser host, as an app would write it: the engine in a page Worker on OPFS, the page-lifetime
 // clock, views served to the page over MessageChannels. The test page asks it to start a process
-// ({ start: true }) of the library it was given first ({ prepare: library }, answered
-// { ready: true } once built), and it answers { run } then { ended: { run, status } }.
+// ({ start: true }) of the library it was given first ({ bundles }, built outside the Worker:
+// global-setup.ts), and it answers { run } then { ended: { run, status } }.
 import {
-  buildLibrary,
   createEngine,
   createHistory,
   createStateViews,
-  esbuildBundler,
   importLoader,
   opfsRunStore,
   type ProcessBundle,
@@ -18,25 +16,24 @@ import {
   webLocksRunLock,
   webrunVcs,
 } from "../../src/index.ts";
-import { esbuildReady } from "./esbuild-ready.ts";
 
 const user = { kind: "person" as const, id: "me" };
 
-let built: Awaited<ReturnType<typeof buildLibrary>> | undefined;
+let given: ProcessBundle[] | undefined;
 
 self.onmessage = async (event: MessageEvent) => {
-  const { prepare, start, dir } = event.data as {
-    prepare?: Record<string, string>;
+  const { library, start, dir } = event.data as {
+    library?: ProcessBundle[];
     start?: boolean;
     dir?: string;
   };
-  if (prepare) {
-    built = await buildLibrary(prepare, { bundler: esbuildBundler(await esbuildReady()) });
-    if (!built.valid) throw new Error(JSON.stringify(built.issues));
+  if (library) {
+    given = library;
     self.postMessage({ ready: true });
   }
-  if (!start || !built) return;
-  const bundles = new Map<string, ProcessBundle>(built.bundles.map((b) => [b.manifest.hash, b]));
+  if (!start || !given) return;
+  const first = given[0];
+  const bundles = new Map<string, ProcessBundle>(given.map((b) => [b.manifest.hash, b]));
   let root = await navigator.storage.getDirectory();
   if (dir) {
     await root.removeEntry(dir, { recursive: true }).catch(() => {});
@@ -57,7 +54,7 @@ self.onmessage = async (event: MessageEvent) => {
   const runId = crypto.randomUUID();
   const lease = await webLocksRunLock().acquire(runId);
   if (!lease) throw new Error(`run ${runId} is locked`);
-  const run = await engine.start({ process: built.bundles[0].manifest.hash, actor: user, runId });
+  const run = await engine.start({ process: first.manifest.hash, actor: user, runId });
   self.postMessage({ run: run.id, locked: (await webLocksRunLock().acquire(runId)) === undefined });
   const end = await run.finished;
   await lease.release();
