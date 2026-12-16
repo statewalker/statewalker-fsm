@@ -50,7 +50,13 @@ import {
   resumeWithRunControl,
 } from "../debug/index.ts";
 import { EXPLORER_EVENTS } from "../explorer/index.ts";
-import { createHistory, type History, type RunRecord, readRunRecord } from "../history/index.ts";
+import {
+  createHistory,
+  type History,
+  type RunRecord,
+  type RunVcs,
+  readRunRecord,
+} from "../history/index.ts";
 import { createStateViews, type StateViews } from "../hitl/index.ts";
 import { requestSurfaces } from "../views/index.ts";
 import { type AlarmClock, alarmClock } from "./clock.ts";
@@ -62,6 +68,12 @@ import {
 } from "./directory.ts";
 import { decodeDelivery, type JobDelivery } from "./job-runner.ts";
 import { durableObjectRunLock } from "./lock.ts";
+import {
+  DURABLE_OBJECT_MEMORY_PROFILE,
+  type DurableObjectMemoryProfile,
+  historyMemoryOptions,
+  sqlStoreOptions,
+} from "./memory-profile.ts";
 import {
   failure,
   fetchRunCopy,
@@ -128,6 +140,8 @@ export type RunObjectOptions = {
   logTimeout?: number;
   /** The loaded workers' compatibility date. */
   compatibilityDate?: string;
+  /** What the object may hold in memory (default `DURABLE_OBJECT_MEMORY_PROFILE`). */
+  memory?: DurableObjectMemoryProfile;
   /** Makes a WebSocket pair; the runtime's `WebSocketPair` by default. */
   webSocketPair?(): WebSocketPairLike;
   /**
@@ -184,7 +198,7 @@ export class RunObject {
   readonly pacer: Pacer;
   readonly history: History;
   /** The run repository's vcs (Restart from here bundles and unbundles with it). */
-  readonly vcs = webrunVcs({ reflog: false });
+  readonly vcs: RunVcs;
   readonly views: StateViews;
   readonly engine: Engine;
   readonly connections: HibernatingConnections;
@@ -217,13 +231,16 @@ export class RunObject {
   constructor(ctx: DurableObjectStateLike, options: RunObjectOptions) {
     this.ctx = ctx;
     this.options = options;
-    this.store = sqlRunStore(ctx.storage);
+    const memory = options.memory ?? DURABLE_OBJECT_MEMORY_PROFILE;
+    this.store = sqlRunStore(ctx.storage, sqlStoreOptions(memory));
+    this.vcs = webrunVcs({ reflog: false, ...(memory.vcs ? { memory: memory.vcs } : {}) });
     this.directory = runDirectoryClient(options.directory);
     const runStore = mountedRunStore(this.store, { [RUN_INDEX]: this.directory.indexFiles });
     this.clock = alarmClock(ctx.storage);
     this.pacer = eventPacer(this.clock, options.slice);
     this.history = createHistory(runStore, {
       vcs: this.vcs,
+      ...historyMemoryOptions(memory),
       ...(options.logTimeout !== undefined ? { logTimeout: options.logTimeout } : {}),
     });
     this.views = createStateViews({ surfaces: requestSurfaces });

@@ -5,6 +5,12 @@
 // entries (its snapshot and the files it logged since the commit); a later restore from the same
 // commit starts from the nearest checkpoint at or before its stamp. Logs only grow, so what was
 // folded stays true; nothing is stored.
+//
+// A byte budget (`bytes`, statewalker-fsm#412) bounds them beside the count of commits: sizes are
+// estimated (two bytes per character of a snapshot's JSON, a file's path and text, a shared
+// write's JSON). The least recently used commits go first; when the commit being folded alone
+// fills the budget, its later checkpoints are not kept (a later restore folds further from the
+// last one kept, which gives the same state).
 import type { WriteEntry } from "./entries.ts";
 import type { SnapshotRecord } from "./records.ts";
 
@@ -27,6 +33,8 @@ export type RestoreCheckpointsOptions = {
   every?: number;
   /** Commits whose checkpoints are kept, the ones restored from last (4). */
   commits?: number;
+  /** Estimated bytes the checkpoints may hold, all commits together (no limit). */
+  bytes?: number;
 };
 
 export type RestoreCheckpoints = {
@@ -39,6 +47,8 @@ export type RestoreCheckpoints = {
   add(run: string, commit: string, instance: string, point: FoldPoint): void;
   /** What is kept: checkpoints, shared writes and file versions (each kept once). */
   stats(): { points: number; sharedWrites: number; files: number };
+  /** The estimated bytes kept (what `bytes` bounds; 0 without a budget, which estimates nothing). */
+  bytes(): number;
 };
 
 export const DEFAULT_RESTORE_CHECKPOINTS = 1_000;
@@ -55,27 +65,49 @@ type Kept = {
 /** One instance's checkpoints from one commit, and its shared writes once. */
 type Track = { points: Kept[]; shared: WriteEntry[] };
 
+/** One commit's tracks, by instance, and their estimated bytes. */
+type CommitTracks = { tracks: Map<string, Track>; bytes: number };
+
+/** Estimated bytes of a value kept as JSON-like data: two per character, plus some overhead. */
+const OVERHEAD = 64;
+const jsonBytes = (value: unknown) => 2 * (JSON.stringify(value)?.length ?? 0) + OVERHEAD;
+const fileBytes = ([path, content]: [string, string | null]) =>
+  2 * (path.length + (content?.length ?? 0)) + OVERHEAD;
+
 export function restoreCheckpoints(options: RestoreCheckpointsOptions = {}): RestoreCheckpoints {
   const every = options.every ?? DEFAULT_RESTORE_CHECKPOINTS;
   const keep = options.commits ?? DEFAULT_COMMITS;
+  const budget = options.bytes ?? Number.POSITIVE_INFINITY;
   /** By run and commit (the last used last), then by instance. */
-  const kept = new Map<string, Map<string, Track>>();
+  const kept = new Map<string, CommitTracks>();
+  let total = 0;
   const keyOf = (run: string, commit: string) => `${run}\u0000${commit}`;
-  const trackOf = (run: string, commit: string, instance: string, create: boolean) => {
+  const drop = (key: string) => {
+    const byCommit = kept.get(key);
+    if (!byCommit) return;
+    total -= byCommit.bytes;
+    kept.delete(key);
+  };
+  const commitOf = (run: string, commit: string, create: boolean) => {
     const key = keyOf(run, commit);
     let byCommit = kept.get(key);
     if (byCommit) {
       kept.delete(key);
       kept.set(key, byCommit);
     } else if (create) {
-      byCommit = new Map();
+      byCommit = { tracks: new Map(), bytes: 0 };
       kept.set(key, byCommit);
-      while (kept.size > keep) kept.delete(kept.keys().next().value as string);
-    } else return undefined;
-    let track = byCommit.get(instance);
+      while (kept.size > keep) drop(kept.keys().next().value as string);
+    }
+    return byCommit;
+  };
+  const trackOf = (run: string, commit: string, instance: string, create: boolean) => {
+    const byCommit = commitOf(run, commit, create);
+    if (!byCommit) return undefined;
+    let track = byCommit.tracks.get(instance);
     if (!track && create) {
       track = { points: [], shared: [] };
-      byCommit.set(instance, track);
+      byCommit.tracks.set(instance, track);
     }
     return track;
   };
@@ -111,8 +143,24 @@ export function restoreCheckpoints(options: RestoreCheckpointsOptions = {}): Res
     },
     add(run, commit, instance, point) {
       const track = trackOf(run, commit, instance, true) as Track;
+      const byCommit = kept.get(keyOf(run, commit)) as CommitTracks;
       const last = track.points.at(-1);
       if (last && last.stamp >= point.stamp) return;
+      if (budget !== Number.POSITIVE_INFINITY) {
+        let cost = jsonBytes(point.snapshot);
+        for (const file of point.files) cost += fileBytes(file);
+        for (let i = track.shared.length; i < point.shared.length; i++)
+          cost += jsonBytes(point.shared[i]);
+        // The least recently used commits go first; this one (the last used) stays.
+        for (const key of kept.keys()) {
+          if (total + cost <= budget || kept.get(key) === byCommit) break;
+          drop(key);
+        }
+        // Alone over the budget: no more checkpoints of this commit.
+        if (total + cost > budget) return;
+        total += cost;
+        byCommit.bytes += cost;
+      }
       // A later restore folds the same log: its shared writes extend what is kept.
       for (let i = track.shared.length; i < point.shared.length; i++)
         track.shared.push(point.shared[i]);
@@ -128,13 +176,16 @@ export function restoreCheckpoints(options: RestoreCheckpointsOptions = {}): Res
       let sharedWrites = 0;
       let files = 0;
       for (const byCommit of kept.values()) {
-        for (const track of byCommit.values()) {
+        for (const track of byCommit.tracks.values()) {
           points += track.points.length;
           sharedWrites += track.shared.length;
           for (const p of track.points) files += p.changes.length;
         }
       }
       return { points, sharedWrites, files };
+    },
+    bytes() {
+      return total;
     },
   };
 }

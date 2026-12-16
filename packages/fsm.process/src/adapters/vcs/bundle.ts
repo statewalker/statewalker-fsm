@@ -11,6 +11,7 @@ import { createFilesLfsStore } from "@statewalker/vcs-transport-lfs";
 import type { RunFiles } from "../../history/index.ts";
 import { utf8Decode } from "../../history/index.ts";
 import { DEFAULT_BRANCH, DEFAULT_BRANCH_REF } from "./default-branch.ts";
+import { bundleImportOptions, bundleWriteOptions, type VcsMemoryProfile } from "./memory.ts";
 import { scopedFiles, webrunVcs } from "./webrun-vcs.ts";
 
 const SIGNATURE = "# v2 git bundle";
@@ -82,8 +83,15 @@ export function deltaCandidates<T extends Listed>(
   });
 }
 
-/** The bundle of the repository in the run folder `dir`; throws when it has no commit. */
-export async function writeBundle(files: RunFiles, dir: string): Promise<Uint8Array> {
+/**
+ * The bundle of the repository in the run folder `dir`; throws when it has no commit. `memory`
+ * bounds its delta search (statewalker-fsm#412).
+ */
+export async function writeBundle(
+  files: RunFiles,
+  dir: string,
+  memory?: VcsMemoryProfile,
+): Promise<Uint8Array> {
   const scoped = scopedFiles(files, dir);
   const { history, objects, packs } = await createGitFilesBackend({
     files: scoped,
@@ -111,7 +119,7 @@ export async function writeBundle(files: RunFiles, dir: string): Promise<Uint8Ar
   const lines = [["HEAD", main] as [string, string], ...refs].map(([name, id]) => `${id} ${name}`);
   const header = encoder.encode(`${SIGNATURE}\n${lines.join("\n")}\n\n`);
   const pack = await readAll(
-    writePack(objects, deltaCandidates(listed), { packs, deltaSearch: true }),
+    writePack(objects, deltaCandidates(listed), { packs, ...bundleWriteOptions(memory) }),
   );
   const out = new Uint8Array(header.length + pack.length);
   out.set(header, 0);
@@ -140,7 +148,12 @@ export function parseBundle(bytes: Uint8Array): { refs: Map<string, string>; pac
  * objects, then the files of main's head written back into the folder (the run's working state).
  * Resolves main's head.
  */
-export async function readBundle(files: RunFiles, dir: string, bytes: Uint8Array): Promise<string> {
+export async function readBundle(
+  files: RunFiles,
+  dir: string,
+  bytes: Uint8Array,
+  memory?: VcsMemoryProfile,
+): Promise<string> {
   const { refs, pack } = parseBundle(bytes);
   const head = refs.get(DEFAULT_BRANCH_REF);
   if (!head) throw new Error("the bundle has no main branch");
@@ -151,7 +164,7 @@ export async function readBundle(files: RunFiles, dir: string, bytes: Uint8Array
     defaultBranch: DEFAULT_BRANCH,
     logAllRefUpdates: false,
   });
-  await importPack(objects, once(pack), { packs });
+  await importPack(objects, once(pack), { packs, ...bundleImportOptions(memory) });
   const lfs = createFilesLfsStore(scoped as never, ".git");
   for (const [name, id] of refs) {
     if (name.startsWith(BRANCH_REF)) await history.refs.set(name, id);

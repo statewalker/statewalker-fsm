@@ -195,3 +195,83 @@ describe("restore checkpoints", () => {
     );
   });
 });
+
+describe("restore checkpoints under a byte budget (statewalker-fsm#412)", () => {
+  type Point = Parameters<ReturnType<typeof restoreCheckpoints>["add"]>[3];
+  const point = (i: number, size: number): Point => ({
+    stamp: `s${String(i).padStart(4, "0")}`,
+    snapshot: { instance: "root", stamp: `s${i}` } as unknown as Point["snapshot"],
+    files: [[`/data/f${i}`, "x".repeat(size)]],
+    shared: [],
+  });
+
+  it("drop the least recently used commits first, and keep what they hold within the budget", () => {
+    const kept = restoreCheckpoints({ every: 1, bytes: 70_000 });
+    for (let i = 1; i <= 4; i++) kept.add("r", "c1", "root", point(i, 4_000));
+    for (let i = 1; i <= 4; i++) kept.add("r", "c2", "root", point(i, 4_000));
+    expect(kept.bytes()).toBeLessThanOrEqual(70_000);
+    expect(kept.furthest("r", "c2", "root")).toBe("s0004");
+    // c1 then used again: c2 is the least recently used
+    expect(kept.before("r", "c1", "root", "s0004")).toBeDefined();
+    for (let i = 1; i <= 4; i++) kept.add("r", "c3", "root", point(i, 4_000));
+    expect(kept.bytes()).toBeLessThanOrEqual(70_000);
+    expect(kept.before("r", "c2", "root", "s0004")).toBeUndefined();
+    expect(kept.before("r", "c1", "root", "s0004")?.stamp).toBe("s0004");
+    expect(kept.before("r", "c3", "root", "s0004")?.stamp).toBe("s0004");
+  });
+
+  it("stop adding checkpoints of a commit once it alone fills the budget; those kept stay whole", () => {
+    const kept = restoreCheckpoints({ every: 1, bytes: 20_000 });
+    for (let i = 1; i <= 20; i++) kept.add("r", "c", "root", point(i, 2_000));
+    const bytes = kept.bytes();
+    const { points } = kept.stats();
+    expect(bytes).toBeLessThanOrEqual(20_000);
+    expect(points).toBeGreaterThan(0);
+    expect(points).toBeLessThan(20);
+    // the furthest checkpoint kept gives every file up to it
+    const furthest = kept.furthest("r", "c", "root") as string;
+    const got = kept.before("r", "c", "root", "s9999");
+    expect(got?.stamp).toBe(furthest);
+    expect(got?.files.length).toBe(points);
+  });
+
+  it("keep today's behaviour without a budget", () => {
+    const kept = restoreCheckpoints({ every: 1 });
+    for (let i = 1; i <= 50; i++) kept.add("r", "c", "root", point(i, 2_000));
+    expect(kept.stats().points).toBe(50);
+  });
+
+  it("a restore under a tiny budget gives what folding from the commit gives", async () => {
+    const { entries, fresh, store } = await endedRunWithStore(30);
+    const budgeted = createHistory(store, {
+      vcs: webrunVcs({ reflog: false }),
+      chunkEntries: 4,
+      logTimeout: 1e9,
+      restoreCheckpoints: 5,
+      restoreCheckpointBytes: 2_000,
+    });
+    const stamps = entries.map((e) => e.stamp);
+    for (const at of [...stamps.slice().reverse(), ...stamps.filter((_, i) => i % 4 === 0)]) {
+      expect(await seen(await budgeted.restore("r1", at))).toEqual(
+        await seen(await fresh().restore("r1", at)),
+      );
+    }
+  });
+});
+
+/** `endedRun`, with its store. */
+async function endedRunWithStore(rounds: number) {
+  const { store } = countedStore();
+  const options = { vcs: webrunVcs({ reflog: false }), chunkEntries: 4, logTimeout: 1e9 };
+  const history = createHistory(store, options);
+  const setup = await engineFor(countLibrary(rounds), {
+    runStore: store,
+    extensions: () => [history.extension],
+  });
+  const handle = await setup.engine.start({ process: setup.hash, actor: user, runId: "r1" });
+  await handle.finished;
+  await history.settled("r1");
+  const entries = [];
+  for await (const e of history.entries("r1", "root")) entries.push(e);
+  return { entries, store, fresh: () => createHistory(store, options) };
+}
