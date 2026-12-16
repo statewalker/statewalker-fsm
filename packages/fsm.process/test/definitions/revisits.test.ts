@@ -81,6 +81,17 @@ describe("revisitedStates", () => {
     expect(sorted(revisitedStates(c))).toEqual(["P/Check", "P/Work", "P/Work/X", "P/Work/Y"]);
   });
 
+  it("does not count the engine's cancel, delivered once per instance (review H4)", () => {
+    const c = chart([
+      ["", "*", "A"],
+      ["A", "ok", "B"],
+      ["B", "ok", ""],
+      ["*", "cancel", "C"],
+      ["C", "done", ""],
+    ]);
+    expect(sorted(revisitedStates(c))).toEqual([]);
+  });
+
   it("ignores transitions that name no child", () => {
     const c = chart([
       ["", "*", "A"],

@@ -206,6 +206,16 @@ const COMPLETENESS: Array<[string, string, Record<string, boolean>]> = [
     'import { watchFolder } from "@statewalker/fsm.process/triggers";\nexport const W = watchFolder("/in", { added: "got" });\nconst ev = pickEvent();\nexport const V = watchFolder("/in", { added: ev });\n',
     { W: true, V: false },
   ],
+  [
+    "watchFolder whose events are not written out as key: value (review H1)",
+    'import { watchFolder } from "@statewalker/fsm.process/triggers";\nconst events = { added: "received" };\nexport const A = watchFolder("/in", events);\nconst added = "received";\nexport const B = watchFolder("/in", { added });\nexport const C = watchFolder("/in", { ...events, removed: "gone" });\n',
+    { A: false, B: false, C: false },
+  ],
+  [
+    "an object with a computed key (review H2)",
+    'const K = "event";\nexport const R = { watch: [], observe: (d: any) => ({ [K]: d.get("var:x") }) };\n',
+    { R: false },
+  ],
 ];
 
 describe("returnedEvents", () => {
@@ -264,6 +274,16 @@ const READS: Array<[string, string, Record<string, string[]>]> = [
   [
     "another object's variables are not the context's",
     "export async function A(ctx: any) {\n  const other = { variables: { x: 1 } };\n  return other.variables.x + ctx.state.variables;\n}\n",
+    { A: [] },
+  ],
+  [
+    "a helper after a handler is not the handler's code (review H3)",
+    "export async function A(ctx: any) {\n  return ctx.variables.a;\n}\nfunction summary(ctx: any) {\n  return ctx.variables.notes;\n}\nexport const B = (ctx: any) => summary(ctx);\nfunction more(ctx: any) {\n  return ctx.variables.more;\n}\n",
+    { A: ["a"], B: [] },
+  ],
+  [
+    "a method called on the variables, and an alias shadowed by a parameter (review H3)",
+    'export async function A(ctx: any) {\n  const v = ctx.variables;\n  const has = ctx.variables.hasOwnProperty("x");\n  return [has, [1].map((v: any) => v.label)];\n}\n',
     { A: [] },
   ],
 ];

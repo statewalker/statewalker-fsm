@@ -150,6 +150,7 @@ export function handlerVariableReads(text: string): Map<string, Set<string>> {
     list[i] !== undefined && list[i].kind !== "string" && list[i].text === v;
   const member = (i: number) => is(i, ".") || is(i, "?.");
   const declares = (i: number) => is(i, "const") || is(i, "let") || is(i, "var");
+  const after = (i: number) => (partner[i] > i ? partner[i] + 1 : i + 1);
   /** The keys of the object pattern `{ … }` opening at `open`, with what each binds. */
   const patternKeys = (open: number) => {
     const keys: Array<{ key: string; binds?: string }> = [];
@@ -167,15 +168,33 @@ export function handlerVariableReads(text: string): Map<string, Set<string>> {
     return keys;
   };
   const out = new Map<string, Set<string>>();
-  for (const { name, start, end } of exportRanges(tokens)) {
+  for (const { name, start, end: rangeEnd } of exportRanges(tokens)) {
     const names = new Set<string>();
     out.set(name, names);
     // The first parameter: the first `(` (or a lone name before `=>`) of the export.
     let context: string | undefined;
     const aliases = new Set<string>();
     let k = start;
-    while (k < end && !is(k, "(") && !(list[k].kind === "name" && is(k + 1, "=>"))) k++;
-    if (k >= end) continue;
+    while (k < rangeEnd && !is(k, "(") && !(list[k].kind === "name" && is(k + 1, "=>"))) k++;
+    if (k >= rangeEnd) continue;
+    // The handler's own code ends with its body: a helper declared after it is not its code.
+    let body = is(k, "(") ? partner[k] + 1 : k + 1;
+    while (body < rangeEnd && !is(body, "{") && !is(body, "=>")) body = after(body);
+    if (is(body, "=>")) body++;
+    let end = rangeEnd;
+    if (is(body, "{") && partner[body] > body) end = partner[body] + 1;
+    else {
+      // An expression body: up to the `;` or the declaration that follows it.
+      for (let j = body; j < rangeEnd; j = after(j)) {
+        if (
+          is(j, ";") ||
+          (j > body && ["function", "const", "let", "var", "class"].some((w) => is(j, w)))
+        ) {
+          end = j;
+          break;
+        }
+      }
+    }
     const first = is(k, "(") ? k + 1 : k;
     if (list[first]?.kind === "name") context = list[first].text;
     else if (is(first, "{")) {
@@ -204,12 +223,32 @@ export function handlerVariableReads(text: string): Map<string, Set<string>> {
         }
       }
     }
+    // An alias is followed only where every use of its name is one of the forms below; a name
+    // that appears otherwise (a parameter of the same name, passed on, declared again) may be
+    // another binding, which a token scan cannot tell apart, so it is not followed.
+    for (const alias of [...aliases]) {
+      for (let i = start; i < end; i++) {
+        if (list[i].kind !== "name" || list[i].text !== alias || member(i - 1)) continue;
+        const known =
+          member(i + 1) || // v.name
+          is(i + 1, "[") || // v["name"]
+          is(i - 1, "=") || // = v (a destructuring's source)
+          is(i - 1, ":") || // { variables: v }
+          ((is(i - 1, "{") || is(i - 1, ",")) && alias === "variables") || // { variables }
+          (declares(i - 1) && is(i + 1, "=")); // const v = ctx.variables
+        if (!known) {
+          aliases.delete(alias);
+          break;
+        }
+      }
+    }
     for (let i = start; i < end; i++) {
       const r = rootEnd(i);
       if (r < 0) continue;
-      const writes = (after: number) => is(after, "=") || is(i - 1, "delete");
+      const writes = (next: number) => is(next, "=") || is(i - 1, "delete");
       if (member(r + 1) && list[r + 2]?.kind === "name") {
-        if (!writes(r + 3)) names.add(list[r + 2].text);
+        // A method called on the variables (`hasOwnProperty`) is not a variable.
+        if (!writes(r + 3) && !is(r + 3, "(")) names.add(list[r + 2].text);
       } else if (is(r + 1, "[") && list[r + 2]?.kind === "string" && !list[r + 2].dynamic) {
         if (is(r + 3, "]") && !writes(r + 4)) names.add(list[r + 2].text);
       } else if (is(i - 1, "=") && is(i - 2, "}") && declares(partner[i - 2] - 1)) {
@@ -367,6 +406,18 @@ class TriggerScan {
         const close = partner[j + 1];
         found = true;
         if (t.text === "watchFolder") {
+          // Its events are known only from an object literal of `key: value` entries.
+          let comma = -1;
+          for (let k = j + 2; k < close && comma < 0; k = this.after(k))
+            if (this.is(k, ",")) comma = k;
+          const open = comma + 1;
+          if (comma < 0 || !this.is(open, "{")) this.unknown = true;
+          else {
+            for (let k = open + 1; k < partner[open]; k = this.after(k)) {
+              const entry = this.is(k - 1, "{") || this.is(k - 1, ",");
+              if (entry && !(list[k].kind === "name" && this.is(k + 1, ":"))) this.unknown = true;
+            }
+          }
           for (let k = j + 2; k < close; k++) {
             const key = list[k];
             if (
@@ -577,7 +628,9 @@ class TriggerScan {
       // `void x`: undefined.
     } else if (this.is(s, "{") && partner[s] === e - 1) {
       for (let i = s + 1; i < e - 1; i = this.after(i)) {
-        if (this.is(i, "...")) this.unknown = true; // a spread may add an `event`
+        const entry = this.is(i - 1, "{") || this.is(i - 1, ",");
+        // A spread or a computed key may add an `event`.
+        if (entry && (this.is(i, "...") || this.is(i, "["))) this.unknown = true;
         const key = (this.is(i - 1, "{") || this.is(i - 1, ",")) && list[i].text === "event";
         if (key && this.is(i + 1, ":")) {
           this.expressionEvents(i + 2, this.expressionEnd(i + 2, e - 1), out, seen, locals);

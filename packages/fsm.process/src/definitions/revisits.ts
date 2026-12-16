@@ -2,7 +2,9 @@
 // from the chart's transitions alone. A state is visited again when it lies on a cycle of its
 // parent's transitions (a send-back, a retry, a self-loop, a wildcard source `*` that targets it),
 // or when its parent is. Not seen: a person moving the run back (a move is not in the chart), and
-// a continuation, which starts a new run.
+// a continuation, which starts a new run. The engine's `cancel` is delivered once per instance, so
+// its transitions make no cycle.
+import { ENGINE_EVENTS } from "./engine-events.ts";
 import type { ProcessState } from "./types.ts";
 
 /** The paths (`Root/Parent/State`, as `indexStates` gives them) of the states visited again. */
@@ -16,8 +18,8 @@ export function revisitedStates(chart: ProcessState): Set<string> {
     const next = new Map<string, Set<string>>();
     for (const t of state.transitions ?? []) {
       if (!Array.isArray(t)) continue;
-      const [from, , to] = t;
-      if (!keys.has(to)) continue;
+      const [from, event, to] = t;
+      if (!keys.has(to) || event === ENGINE_EVENTS.cancel) continue;
       for (const source of from === "*" ? keys : keys.has(from) ? [from] : []) {
         if (!next.has(source)) next.set(source, new Set());
         next.get(source)?.add(to);
