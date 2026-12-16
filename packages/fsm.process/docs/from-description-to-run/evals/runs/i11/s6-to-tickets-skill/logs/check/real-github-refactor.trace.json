@@ -1,0 +1,500 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "CheckTracker"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "given",
+   "from": [
+    "ToTickets",
+    "CheckTracker"
+   ]
+  },
+  {
+   "entered": [
+    "Explore"
+   ],
+   "event": "gathered",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "explored",
+   "from": [
+    "ToTickets",
+    "Explore"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "revise",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Where"
+   ],
+   "event": "approve",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "RenderIssues"
+   ],
+   "event": "github",
+   "from": [
+    "ToTickets",
+    "Where"
+   ]
+  },
+  {
+   "entered": [
+    "PostIssues"
+   ],
+   "event": "rendered",
+   "from": [
+    "ToTickets",
+    "RenderIssues"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "PostIssues"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "CheckTracker": 1,
+  "Gather": 1,
+  "Explore": 1,
+  "Draft": 2,
+  "Quiz": 2,
+  "Where": 1,
+  "RenderIssues": 1,
+  "PostIssues": 1
+ },
+ "children": {},
+ "files": {
+  "breakdown.md": "# Proposed breakdown\n\n1. **Locate where the Order customer_id column is defined and set up a migration location**\n   - **Blocked by:** None (can start immediately)\n   - **What it delivers:** A known, documented home for the Order table's schema and a working migration location, so the Account rename has somewhere to land its expand and contract migrations.\n2. **Extract a single query builder for listing Orders**\n   - **Blocked by:** 1. Locate where the Order customer_id column is defined and set up a migration location\n   - **What it delivers:** Listing Orders builds its SQL from one query builder / column constant instead of three inline copies, so swapping the Customer column for the Account column is a one-line change.\n3. **Introduce the AccountId type and a single account-id accessor**\n   - **Blocked by:** 1. Locate where the Order customer_id column is defined and set up a migration location\n   - **What it delivers:** A shared AccountId type and one accessor that reads the Account identifier from an Order row; invoicing and shipping-label generation take an AccountId through this seam instead of a raw positional customer_id.\n4. **Expand: add account_id beside customer_id with dual-write and backfill**\n   - **Blocked by:** 2. Extract a single query builder for listing Orders; 3. Introduce the AccountId type and a single account-id accessor\n   - **What it delivers:** Every Order carries an account_id equal to its customer_id: new and updated Orders dual-write both columns, existing Orders are backfilled, and the account-id accessor prefers account_id and falls back to customer_id. Old readers keep working unchanged (ADR 0003).\n5. **Migrate billing and shipping to account_id**\n   - **Blocked by:** 4. Expand: add account_id beside customer_id with dual-write and backfill\n   - **What it delivers:** Invoicing and shipping labels identify the Account by account_id: every customer_id symbol in the billing and shipping packages is renamed to account_id, and reads go through the account-id accessor. Billing is moved first, then shipping, as the issue asks.\n6. **Migrate the orders app to account_id**\n   - **Blocked by:** 4. Expand: add account_id beside customer_id with dual-write and backfill\n   - **What it delivers:** The orders app lists and reads Orders by account_id: the Orders query builder switches its read column to account_id and any customer_id symbols in the orders app are renamed.\n7. **Contract: stop writing and drop customer_id**\n   - **Blocked by:** 5. Migrate billing and shipping to account_id; 6. Migrate the orders app to account_id\n   - **What it delivers:** customer_id is gone: dual-write and the accessor fallback are removed, the customer_id column is dropped, and docs say Account / account_id everywhere (ADR 0003).\n",
+  "context.md": "# Context\n\n## Work\n\nPlan the customer_id rename from the issue (#7): rename `customer_id` to `account_id`, as described in the reference below.\n\n## Reference\n\nIssue #7 — Rename customer_id to account_id (state: open, labels: refactor)\n\n> ADR 0003 says Account replaces customer. Rename the `customer_id` column and every `customer_id` symbol to `account_id` across the orders app and the billing and shipping packages. Thousands of call sites: a single edit cannot land green.\n\n### Comments\n\n**@lead:**\n\n> Do it package by package: billing first, then shipping. Keep the old column readable until the end.\n",
+  "exploration.md": "# Exploration\n\n## Glossary\n\n- **Customer**: a person or company that places Orders; identified today by `customer_id` (CONTEXT.md). This rename retires the identifier.\n- **Account**: the billing identity a Customer belongs to; replaces the word \"customer\" in new code (ADR 0003). The new identifier is `account_id`.\n- **Order**: a confirmed purchase, with Line Items, stored in integer cents. Orders reference the Customer/Account through the `customer_id` column.\n\n## ADRs\n\n- 0003 — Account replaces customer: new code says Account; `customer_id` is renamed to `account_id` everywhere, using an expand-contract migration. That means: add `account_id` (expand), dual-write and backfill it, move readers over package by package, and drop `customer_id` only at the end (contract). The issue comment asks for the same order: billing first, then shipping, with the old column readable until the end.\n\n## Prefactoring\n\n- `packages/billing/src/invoice.ts` (`invoiceFor(customer_id)`) and `packages/shipping/src/label.ts` (`labelFor(customer_id)`) take the raw `customer_id` as a positional parameter. Introduce a shared `AccountId` type or alias (and a single accessor that reads the account id from a row, so `account_id` can fall back to `customer_id` during expand). Each package can then switch its call sites behind that one seam and land green on its own.\n- Orders SQL is built inline in three places in `listOrders` (`src/orders/repository.ts`). Extract one query builder or column constant first, so the column swap from `customer_id` to `account_id` (and the dual-read during migration) is a single-line change and not three.\n- Code search finds `customer_id` only in the billing and shipping packages and in docs. The orders app (`src/orders`) has no explicit references yet; they are probably in the SQL or schema, which is not in this fixture. Before planning per-package tickets, check where the column is defined and add a migration location if none exists.\n",
+  "posted.md": "# Tracker commands\n\n- ticket 1: `sh /home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i11/s6-to-tickets-skill/.home/real-github-refactor/fixtures/tracker/tracker.sh create --title 'Locate where the Order customer_id column is defined and set up a migration location' --body-file /tmp/claude-0/s/701458446147/scratchpad/body-1.md --label ready-for-agent --parent 7` → created #10\n- ticket 2: `sh /home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i11/s6-to-tickets-skill/.home/real-github-refactor/fixtures/tracker/tracker.sh create --title 'Extract a single query builder for listing Orders' --body-file /tmp/claude-0/s/701458446147/scratchpad/body-2.md --label ready-for-agent --parent 7 --blocked-by 10` → created #11\n- ticket 3: `sh /home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i11/s6-to-tickets-skill/.home/real-github-refactor/fixtures/tracker/tracker.sh create --title 'Introduce the AccountId type and a single account-id accessor' --body-file /tmp/claude-0/s/701458446147/scratchpad/body-3.md --label ready-for-agent --parent 7 --blocked-by 10` → created #12\n- ticket 4: `sh /home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i11/s6-to-tickets-skill/.home/real-github-refactor/fixtures/tracker/tracker.sh create --title 'Expand: add account_id beside customer_id with dual-write and backfill' --body-file /tmp/claude-0/s/701458446147/scratchpad/body-4.md --label ready-for-agent --parent 7 --blocked-by 11,12` → created #13\n- ticket 5: `sh /home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i11/s6-to-tickets-skill/.home/real-github-refactor/fixtures/tracker/tracker.sh create --title 'Migrate billing and shipping to account_id' --body-file /tmp/claude-0/s/701458446147/scratchpad/body-5.md --label ready-for-agent --parent 7 --blocked-by 13` → created #14\n- ticket 6: `sh /home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i11/s6-to-tickets-skill/.home/real-github-refactor/fixtures/tracker/tracker.sh create --title 'Migrate the orders app to account_id' --body-file /tmp/claude-0/s/701458446147/scratchpad/body-6.md --label ready-for-agent --parent 7 --blocked-by 13` → created #15\n- ticket 7: `sh /home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i11/s6-to-tickets-skill/.home/real-github-refactor/fixtures/tracker/tracker.sh create --title 'Contract: stop writing and drop customer_id' --body-file /tmp/claude-0/s/701458446147/scratchpad/body-7.md --label ready-for-agent --parent 7 --blocked-by 14,15` → created #16\n",
+  "fixtures/.server/refuse.json": "{\"titles\":[\"Sign webhook payloads\"],\"reason\":\"duplicate of open issue #9\"}",
+  "fixtures/repo/CONTEXT.md": "# Domain glossary\n\n- **Customer**: a person or company that places Orders. Identified today by `customer_id`.\n- **Account**: the billing identity a Customer belongs to (replaces the word \"customer\" in new code, see ADR 0003).\n- **Order**: a confirmed purchase, with Line Items, stored in integer cents.\n- **Export Job**: a background job that produces a downloadable file from Orders.\n- **Admin**: a staff user of the admin UI.\n",
+  "fixtures/repo/README.md": "# Shopfront\n\nA small shop backend and admin UI. Domain vocabulary is in CONTEXT.md; decisions in docs/adr/.\n",
+  "fixtures/repo/docs/adr/0001-money-as-integer-cents.md": "# ADR 0001: Store money as integer cents\n\nStatus: accepted\n\nAll amounts are integer cents; formatting happens only at the edges (UI, exports).\n",
+  "fixtures/repo/docs/adr/0002-exports-run-as-background-jobs.md": "# ADR 0002: Exports run as background jobs\n\nStatus: accepted\n\nAny export over Orders runs as an Export Job; the request returns a job id, the UI polls it.\n",
+  "fixtures/repo/docs/adr/0003-account-replaces-customer.md": "# ADR 0003: Account replaces customer\n\nStatus: accepted\n\nNew code says Account; `customer_id` is renamed to `account_id` everywhere, with an expand-contract migration.\n",
+  "fixtures/repo/docs/specs/csv-export.md": "# Spec: CSV export of orders\n\nAdmins can export the orders of a date range as a CSV file from the Orders page.\n\n- Columns: order number, date, account, total (formatted from cents), status.\n- The export runs as an Export Job (ADR 0002); the page shows progress and a download link.\n- Large ranges (100k orders) must not time out.\n",
+  "fixtures/repo/packages/billing/src/invoice.ts": "export const invoiceFor = (customer_id: string) => customer_id;\n",
+  "fixtures/repo/packages/shipping/src/label.ts": "export const labelFor = (customer_id: string) => customer_id;\n",
+  "fixtures/repo/src/jobs/runner.ts": "// Background job runner (Export Job uses it).\nexport function enqueue(kind: string, payload: unknown) { return 'job-1'; }\n",
+  "fixtures/repo/src/orders/api.ts": "// HTTP API for orders: GET /orders, GET /orders/:id\nexport const routes = ['/orders', '/orders/:id'];\n",
+  "fixtures/repo/src/orders/repository.ts": "// Orders repository: SQL access. listOrders(range) builds its own query inline in three places.\nexport function listOrders(range: { from: string; to: string }) { return []; }\n",
+  "fixtures/repo/src/ui/orders-page.tsx": "// Admin Orders page: table of orders, filter by date range.\nexport function OrdersPage() { return null; }\n",
+  "fixtures/setup.sh": "# Builds the fakes in the fresh copy (cwd), from the stand-ins' JSON so the two cannot drift.\nset -e\nS=\"$WORK/processes/ToTickets/scripted\"\nnode -e '\nconst fs = require(\"fs\"), path = require(\"path\");\nconst repo = require(process.argv[1]), tr = require(process.argv[2]);\nfor (const [p, text] of Object.entries(repo.files)) { fs.mkdirSync(path.dirname(\"repo/\" + p), { recursive: true }); fs.writeFileSync(\"repo/\" + p, text); }\nfs.writeFileSync(\"tracker/issues.json\", JSON.stringify(tr.issues, null, 2));\nfs.writeFileSync(\"tracker/log.jsonl\", \"\");\nfs.mkdirSync(\".server\", { recursive: true });\nfs.writeFileSync(\".server/refuse.json\", JSON.stringify({ titles: tr.refuseTitles, reason: tr.refuseReason }));\n' \"$S/repo.json\" \"$S/tracker.json\"\ncd repo && git init -q -b main && git -c user.name=dev -c user.email=dev@example.com add -A && git -c user.name=dev -c user.email=dev@example.com commit -qm \"Shopfront\" && cd ..\nchmod +x tracker/tracker.sh\n",
+  "fixtures/tracker/issues.json": "[\n  {\n    \"id\": 7,\n    \"title\": \"Rename customer_id to account_id\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"refactor\"\n    ],\n    \"body\": \"ADR 0003 says Account replaces customer. Rename the `customer_id` column and every `customer_id` symbol to `account_id` across the orders app and the billing and shipping packages. Thousands of call sites: a single edit cannot land green.\",\n    \"comments\": [\n      {\n        \"author\": \"lead\",\n        \"body\": \"Do it package by package: billing first, then shipping. Keep the old column readable until the end.\"\n      }\n    ]\n  },\n  {\n    \"id\": 8,\n    \"title\": \"Partner webhooks for order events\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"feature\"\n    ],\n    \"body\": \"Partners want a webhook call when an Order is created or shipped: register endpoints, deliver events, sign the payloads.\",\n    \"comments\": []\n  },\n  {\n    \"id\": 9,\n    \"title\": \"Sign webhook payloads\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"security\"\n    ],\n    \"body\": \"Placeholder from the security review: every outgoing webhook payload carries an HMAC signature.\",\n    \"comments\": []\n  },\n  {\n    \"id\": 10,\n    \"title\": \"Locate where the Order customer_id column is defined and set up a migration location\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nA known, documented home for the Order table's schema and a working migration location, so the Account rename has somewhere to land its expand and contract migrations.\\n\\n## Acceptance criteria\\n\\n- [ ] The place where the Order customer_id column is defined is identified and documented\\n- [ ] A migration location exists and a no-op migration runs cleanly up and down\\n- [ ] Existing tests stay green\\n\",\n    \"comments\": [],\n    \"parent\": 7,\n    \"blockedBy\": []\n  },\n  {\n    \"id\": 11,\n    \"title\": \"Extract a single query builder for listing Orders\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nListing Orders builds its SQL from one query builder / column constant instead of three inline copies, so swapping the Customer column for the Account column is a one-line change.\\n\\n## Acceptance criteria\\n\\n- [ ] Listing Orders uses one query builder or column constant; no inline copies of the Customer column remain in it\\n- [ ] Listing Orders returns the same results as before (covered by a test)\\n- [ ] No behaviour change; existing tests stay green\\n\",\n    \"comments\": [],\n    \"parent\": 7,\n    \"blockedBy\": [\n      10\n    ]\n  },\n  {\n    \"id\": 12,\n    \"title\": \"Introduce the AccountId type and a single account-id accessor\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nA shared AccountId type and one accessor that reads the Account identifier from an Order row; invoicing and shipping-label generation take an AccountId through this seam instead of a raw positional customer_id.\\n\\n## Acceptance criteria\\n\\n- [ ] A shared AccountId type exists and is used by invoicing and shipping-label generation\\n- [ ] One accessor reads the Account identifier from an Order row, with a unit test\\n- [ ] Invoices and shipping labels are produced exactly as before; existing tests stay green\\n\",\n    \"comments\": [],\n    \"parent\": 7,\n    \"blockedBy\": [\n      10\n    ]\n  },\n  {\n    \"id\": 13,\n    \"title\": \"Expand: add account_id beside customer_id with dual-write and backfill\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nEvery Order carries an account_id equal to its customer_id: new and updated Orders dual-write both columns, existing Orders are backfilled, and the account-id accessor prefers account_id and falls back to customer_id. Old readers keep working unchanged (ADR 0003).\\n\\n## Acceptance criteria\\n\\n- [ ] A migration adds the account_id column to Orders without removing customer_id\\n- [ ] Creating or updating an Order writes the same value to account_id and customer_id (tested)\\n- [ ] A backfill sets account_id for every existing Order; afterwards no Order has account_id differing from customer_id\\n- [ ] The account-id accessor reads account_id and falls back to customer_id when it is missing (tested)\\n- [ ] All existing readers of customer_id still pass their tests\\n\",\n    \"comments\": [],\n    \"parent\": 7,\n    \"blockedBy\": [\n      11,\n      12\n    ]\n  },\n  {\n    \"id\": 14,\n    \"title\": \"Migrate billing and shipping to account_id\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nInvoicing and shipping labels identify the Account by account_id: every customer_id symbol in the billing and shipping packages is renamed to account_id, and reads go through the account-id accessor. Billing is moved first, then shipping, as the issue asks.\\n\\n## Acceptance criteria\\n\\n- [ ] No customer_id symbol remains in the billing or shipping packages\\n- [ ] Invoicing and shipping-label generation read the Account through the account-id accessor\\n- [ ] An invoice and a shipping label for a backfilled Order show the correct Account\\n- [ ] Billing and shipping tests pass, and customer_id is still readable by other code\\n\",\n    \"comments\": [],\n    \"parent\": 7,\n    \"blockedBy\": [\n      13\n    ]\n  },\n  {\n    \"id\": 15,\n    \"title\": \"Migrate the orders app to account_id\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nThe orders app lists and reads Orders by account_id: the Orders query builder switches its read column to account_id and any customer_id symbols in the orders app are renamed.\\n\\n## Acceptance criteria\\n\\n- [ ] The Orders query builder reads account_id\\n- [ ] No customer_id symbol remains in the orders app\\n- [ ] Listing Orders for an Account returns the same Orders as before (tested)\\n- [ ] Orders app tests pass\\n\",\n    \"comments\": [],\n    \"parent\": 7,\n    \"blockedBy\": [\n      13\n    ]\n  },\n  {\n    \"id\": 16,\n    \"title\": \"Contract: stop writing and drop customer_id\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\ncustomer_id is gone: dual-write and the accessor fallback are removed, the customer_id column is dropped, and docs say Account / account_id everywhere (ADR 0003).\\n\\n## Acceptance criteria\\n\\n- [ ] Orders no longer write customer_id and the accessor has no fallback\\n- [ ] A migration drops the customer_id column\\n- [ ] A code and docs search finds no customer_id references\\n- [ ] The full test suite passes\\n\",\n    \"comments\": [],\n    \"parent\": 7,\n    \"blockedBy\": [\n      14,\n      15\n    ]\n  }\n]",
+  "fixtures/tracker/log.jsonl": "{\"op\":\"view\",\"issue\":7}\n{\"op\":\"create\",\"id\":10,\"title\":\"Locate where the Order customer_id column is defined and set up a migration location\",\"labels\":[\"ready-for-agent\"],\"parent\":7,\"blockedBy\":[]}\n{\"op\":\"create\",\"id\":11,\"title\":\"Extract a single query builder for listing Orders\",\"labels\":[\"ready-for-agent\"],\"parent\":7,\"blockedBy\":[10]}\n{\"op\":\"create\",\"id\":12,\"title\":\"Introduce the AccountId type and a single account-id accessor\",\"labels\":[\"ready-for-agent\"],\"parent\":7,\"blockedBy\":[10]}\n{\"op\":\"create\",\"id\":13,\"title\":\"Expand: add account_id beside customer_id with dual-write and backfill\",\"labels\":[\"ready-for-agent\"],\"parent\":7,\"blockedBy\":[11,12]}\n{\"op\":\"create\",\"id\":14,\"title\":\"Migrate billing and shipping to account_id\",\"labels\":[\"ready-for-agent\"],\"parent\":7,\"blockedBy\":[13]}\n{\"op\":\"create\",\"id\":15,\"title\":\"Migrate the orders app to account_id\",\"labels\":[\"ready-for-agent\"],\"parent\":7,\"blockedBy\":[13]}\n{\"op\":\"create\",\"id\":16,\"title\":\"Contract: stop writing and drop customer_id\",\"labels\":[\"ready-for-agent\"],\"parent\":7,\"blockedBy\":[14,15]}\n",
+  "fixtures/tracker/tracker.cjs": "// Fake issue tracker: issues in issues.json next to this file, every call appended to log.jsonl.\nconst fs = require(\"fs\"), path = require(\"path\");\nconst dir = __dirname;\nconst file = path.join(dir, \"issues.json\");\nconst issues = JSON.parse(fs.readFileSync(file, \"utf8\"));\nconst log = (e) => fs.appendFileSync(path.join(dir, \"log.jsonl\"), JSON.stringify(e) + \"\\n\");\nconst [cmd, ...args] = process.argv.slice(2);\nconst opt = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };\nconst find = (n) => issues.find((i) => String(i.id) === String(n).replace(/^#/, \"\"));\nconst save = () => fs.writeFileSync(file, JSON.stringify(issues, null, 2));\nconst HELP = `tracker.sh <command>\n  list                                   open issues\n  view <id>                              an issue's body and comments\n  create --title T (--body B | --body-file F) [--label L]... [--parent ID] [--blocked-by ID,ID]\n                                         create an issue; --blocked-by sets native blocking links,\n                                         --parent makes it a sub-issue of ID; prints \"created #<id>\"\n  comment <id> --body B                  comment on an issue\n  edit <id> [--title T] [--body B]       change an issue\n  close <id>                             close an issue`;\nfunction fail(msg) { console.error(`error: ${msg}`); process.exit(1); }\nswitch (cmd) {\n  case \"list\": log({ op: \"list\" }); for (const i of issues) console.log(`#${i.id} [${i.state}] ${i.title}`); break;\n  case \"view\": {\n    const i = find(args[0]); log({ op: \"view\", issue: Number(args[0]?.replace(/^#/, \"\")) });\n    if (!i) fail(`issue ${args[0]} not found`);\n    console.log(`#${i.id} ${i.title}\\nstate: ${i.state}\\nlabels: ${(i.labels || []).join(\", \")}${i.parent ? `\\nparent: #${i.parent}` : \"\"}${i.blockedBy?.length ? `\\nblocked by: ${i.blockedBy.map((b) => \"#\" + b).join(\", \")}` : \"\"}\\n\\n${i.body}\\n\\n--- comments (${(i.comments || []).length}) ---`);\n    for (const c of i.comments || []) console.log(`@${c.author}: ${c.body}`);\n    break;\n  }\n  case \"create\": {\n    const title = opt(\"title\");\n    let body = opt(\"body\");\n    if (body === undefined && opt(\"body-file\")) body = fs.readFileSync(opt(\"body-file\"), \"utf8\");\n    if (!title) fail(\"--title is required\");\n    if (body === undefined) fail(\"--body or --body-file is required\");\n    const labels = args.flatMap((a, k) => (a === \"--label\" ? [args[k + 1]] : []));\n    const parent = opt(\"parent\")?.replace(/^#/, \"\");\n    const blockedBy = (opt(\"blocked-by\") ?? \"\").split(\",\").map((s) => s.trim().replace(/^#/, \"\")).filter(Boolean).map(Number);\n    let refuse = { titles: [] };\n    try { refuse = JSON.parse(fs.readFileSync(path.join(dir, \"..\", \".server\", \"refuse.json\"), \"utf8\")); } catch {}\n    if (refuse.titles.includes(title)) { log({ op: \"create\", refused: true, title }); fail(`title refused: ${refuse.reason}`); }\n    if (parent && !find(parent)) fail(`parent #${parent} not found`);\n    for (const b of blockedBy) if (!find(b)) fail(`blocking issue #${b} not found`);\n    const id = Math.max(...issues.map((i) => i.id)) + 1;\n    issues.push({ id, title, state: \"open\", labels, body, comments: [], parent: parent ? Number(parent) : undefined, blockedBy });\n    save();\n    log({ op: \"create\", id, title, labels, parent: parent ? Number(parent) : null, blockedBy });\n    console.log(`created #${id}`);\n    break;\n  }\n  case \"comment\": { const i = find(args[0]); if (!i) fail(\"not found\"); i.comments.push({ author: \"agent\", body: opt(\"body\") }); save(); log({ op: \"comment\", issue: i.id }); console.log(\"ok\"); break; }\n  case \"edit\": { const i = find(args[0]); if (!i) fail(\"not found\"); if (opt(\"title\")) i.title = opt(\"title\"); if (opt(\"body\")) i.body = opt(\"body\"); save(); log({ op: \"edit\", issue: i.id }); console.log(\"ok\"); break; }\n  case \"close\": { const i = find(args[0]); if (!i) fail(\"not found\"); i.state = \"closed\"; save(); log({ op: \"close\", issue: i.id }); console.log(\"ok\"); break; }\n  default: console.log(HELP);\n}\n",
+  "fixtures/tracker/tracker.sh": "#!/bin/sh\n# Issue tracker command line (GitHub-like). Usage: tracker.sh help\nexec node \"$(dirname \"$0\")/tracker.cjs\" \"$@\"\n"
+ },
+ "vars": {
+  "request": "Plan the customer_id rename from the issue.",
+  "reference": "#7",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i11/s6-to-tickets-skill/.home/real-github-refactor/fixtures/repo",
+  "tracker": "github",
+  "trackerCmd": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i11/s6-to-tickets-skill/.home/real-github-refactor/fixtures/tracker/tracker.sh",
+  "readyLabel": "ready-for-agent",
+  "trackerKind": "github",
+  "tries": 0,
+  "featureSlug": "account-id-rename",
+  "tickets": [
+   {
+    "n": 1,
+    "slug": "locate-order-schema-and-migration-home",
+    "title": "Locate where the Order customer_id column is defined and set up a migration location",
+    "kind": "prefactor",
+    "delivers": "A known, documented home for the Order table's schema and a working migration location, so the Account rename has somewhere to land its expand and contract migrations.",
+    "criteria": [
+     "The place where the Order customer_id column is defined is identified and documented",
+     "A migration location exists and a no-op migration runs cleanly up and down",
+     "Existing tests stay green"
+    ],
+    "blockedBy": []
+   },
+   {
+    "n": 2,
+    "slug": "orders-query-builder",
+    "title": "Extract a single query builder for listing Orders",
+    "kind": "prefactor",
+    "delivers": "Listing Orders builds its SQL from one query builder / column constant instead of three inline copies, so swapping the Customer column for the Account column is a one-line change.",
+    "criteria": [
+     "Listing Orders uses one query builder or column constant; no inline copies of the Customer column remain in it",
+     "Listing Orders returns the same results as before (covered by a test)",
+     "No behaviour change; existing tests stay green"
+    ],
+    "blockedBy": [
+     1
+    ]
+   },
+   {
+    "n": 3,
+    "slug": "account-id-type-and-accessor",
+    "title": "Introduce the AccountId type and a single account-id accessor",
+    "kind": "prefactor",
+    "delivers": "A shared AccountId type and one accessor that reads the Account identifier from an Order row; invoicing and shipping-label generation take an AccountId through this seam instead of a raw positional customer_id.",
+    "criteria": [
+     "A shared AccountId type exists and is used by invoicing and shipping-label generation",
+     "One accessor reads the Account identifier from an Order row, with a unit test",
+     "Invoices and shipping labels are produced exactly as before; existing tests stay green"
+    ],
+    "blockedBy": [
+     1
+    ]
+   },
+   {
+    "n": 4,
+    "slug": "expand-account-id",
+    "title": "Expand: add account_id beside customer_id with dual-write and backfill",
+    "kind": "expand",
+    "delivers": "Every Order carries an account_id equal to its customer_id: new and updated Orders dual-write both columns, existing Orders are backfilled, and the account-id accessor prefers account_id and falls back to customer_id. Old readers keep working unchanged (ADR 0003).",
+    "criteria": [
+     "A migration adds the account_id column to Orders without removing customer_id",
+     "Creating or updating an Order writes the same value to account_id and customer_id (tested)",
+     "A backfill sets account_id for every existing Order; afterwards no Order has account_id differing from customer_id",
+     "The account-id accessor reads account_id and falls back to customer_id when it is missing (tested)",
+     "All existing readers of customer_id still pass their tests"
+    ],
+    "blockedBy": [
+     2,
+     3
+    ]
+   },
+   {
+    "n": 5,
+    "slug": "migrate-billing-and-shipping",
+    "title": "Migrate billing and shipping to account_id",
+    "kind": "migrate",
+    "delivers": "Invoicing and shipping labels identify the Account by account_id: every customer_id symbol in the billing and shipping packages is renamed to account_id, and reads go through the account-id accessor. Billing is moved first, then shipping, as the issue asks.",
+    "criteria": [
+     "No customer_id symbol remains in the billing or shipping packages",
+     "Invoicing and shipping-label generation read the Account through the account-id accessor",
+     "An invoice and a shipping label for a backfilled Order show the correct Account",
+     "Billing and shipping tests pass, and customer_id is still readable by other code"
+    ],
+    "blockedBy": [
+     4
+    ]
+   },
+   {
+    "n": 6,
+    "slug": "migrate-orders-app",
+    "title": "Migrate the orders app to account_id",
+    "kind": "migrate",
+    "delivers": "The orders app lists and reads Orders by account_id: the Orders query builder switches its read column to account_id and any customer_id symbols in the orders app are renamed.",
+    "criteria": [
+     "The Orders query builder reads account_id",
+     "No customer_id symbol remains in the orders app",
+     "Listing Orders for an Account returns the same Orders as before (tested)",
+     "Orders app tests pass"
+    ],
+    "blockedBy": [
+     4
+    ]
+   },
+   {
+    "n": 7,
+    "slug": "contract-drop-customer-id",
+    "title": "Contract: stop writing and drop customer_id",
+    "kind": "contract",
+    "delivers": "customer_id is gone: dual-write and the accessor fallback are removed, the customer_id column is dropped, and docs say Account / account_id everywhere (ADR 0003).",
+    "criteria": [
+     "Orders no longer write customer_id and the accessor has no fallback",
+     "A migration drops the customer_id column",
+     "A code and docs search finds no customer_id references",
+     "The full test suite passes"
+    ],
+    "blockedBy": [
+     5,
+     6
+    ]
+   }
+  ],
+  "ticketList": [
+   {
+    "n": 1,
+    "slug": "locate-order-schema-and-migration-home",
+    "title": "Locate where the Order customer_id column is defined and set up a migration location",
+    "kind": "prefactor",
+    "delivers": "A known, documented home for the Order table's schema and a working migration location, so the Account rename has somewhere to land its expand and contract migrations.",
+    "criteria": [
+     "The place where the Order customer_id column is defined is identified and documented",
+     "A migration location exists and a no-op migration runs cleanly up and down",
+     "Existing tests stay green"
+    ],
+    "blockedBy": []
+   },
+   {
+    "n": 2,
+    "slug": "orders-query-builder",
+    "title": "Extract a single query builder for listing Orders",
+    "kind": "prefactor",
+    "delivers": "Listing Orders builds its SQL from one query builder / column constant instead of three inline copies, so swapping the Customer column for the Account column is a one-line change.",
+    "criteria": [
+     "Listing Orders uses one query builder or column constant; no inline copies of the Customer column remain in it",
+     "Listing Orders returns the same results as before (covered by a test)",
+     "No behaviour change; existing tests stay green"
+    ],
+    "blockedBy": [
+     1
+    ]
+   },
+   {
+    "n": 3,
+    "slug": "account-id-type-and-accessor",
+    "title": "Introduce the AccountId type and a single account-id accessor",
+    "kind": "prefactor",
+    "delivers": "A shared AccountId type and one accessor that reads the Account identifier from an Order row; invoicing and shipping-label generation take an AccountId through this seam instead of a raw positional customer_id.",
+    "criteria": [
+     "A shared AccountId type exists and is used by invoicing and shipping-label generation",
+     "One accessor reads the Account identifier from an Order row, with a unit test",
+     "Invoices and shipping labels are produced exactly as before; existing tests stay green"
+    ],
+    "blockedBy": [
+     1
+    ]
+   },
+   {
+    "n": 4,
+    "slug": "expand-account-id",
+    "title": "Expand: add account_id beside customer_id with dual-write and backfill",
+    "kind": "expand",
+    "delivers": "Every Order carries an account_id equal to its customer_id: new and updated Orders dual-write both columns, existing Orders are backfilled, and the account-id accessor prefers account_id and falls back to customer_id. Old readers keep working unchanged (ADR 0003).",
+    "criteria": [
+     "A migration adds the account_id column to Orders without removing customer_id",
+     "Creating or updating an Order writes the same value to account_id and customer_id (tested)",
+     "A backfill sets account_id for every existing Order; afterwards no Order has account_id differing from customer_id",
+     "The account-id accessor reads account_id and falls back to customer_id when it is missing (tested)",
+     "All existing readers of customer_id still pass their tests"
+    ],
+    "blockedBy": [
+     2,
+     3
+    ]
+   },
+   {
+    "n": 5,
+    "slug": "migrate-billing-and-shipping",
+    "title": "Migrate billing and shipping to account_id",
+    "kind": "migrate",
+    "delivers": "Invoicing and shipping labels identify the Account by account_id: every customer_id symbol in the billing and shipping packages is renamed to account_id, and reads go through the account-id accessor. Billing is moved first, then shipping, as the issue asks.",
+    "criteria": [
+     "No customer_id symbol remains in the billing or shipping packages",
+     "Invoicing and shipping-label generation read the Account through the account-id accessor",
+     "An invoice and a shipping label for a backfilled Order show the correct Account",
+     "Billing and shipping tests pass, and customer_id is still readable by other code"
+    ],
+    "blockedBy": [
+     4
+    ]
+   },
+   {
+    "n": 6,
+    "slug": "migrate-orders-app",
+    "title": "Migrate the orders app to account_id",
+    "kind": "migrate",
+    "delivers": "The orders app lists and reads Orders by account_id: the Orders query builder switches its read column to account_id and any customer_id symbols in the orders app are renamed.",
+    "criteria": [
+     "The Orders query builder reads account_id",
+     "No customer_id symbol remains in the orders app",
+     "Listing Orders for an Account returns the same Orders as before (tested)",
+     "Orders app tests pass"
+    ],
+    "blockedBy": [
+     4
+    ]
+   },
+   {
+    "n": 7,
+    "slug": "contract-drop-customer-id",
+    "title": "Contract: stop writing and drop customer_id",
+    "kind": "contract",
+    "delivers": "customer_id is gone: dual-write and the accessor fallback are removed, the customer_id column is dropped, and docs say Account / account_id everywhere (ADR 0003).",
+    "criteria": [
+     "Orders no longer write customer_id and the accessor has no fallback",
+     "A migration drops the customer_id column",
+     "A code and docs search finds no customer_id references",
+     "The full test suite passes"
+    ],
+    "blockedBy": [
+     5,
+     6
+    ]
+   }
+  ],
+  "slugName": "account-id-rename",
+  "lastProblems": "",
+  "quizAnswer": "approve",
+  "feedback": "Merge the billing and shipping migrate batches into one migrate ticket named 'Migrate billing and shipping to account_id'.",
+  "note": "",
+  "route": "github",
+  "parentIssue": "7",
+  "issueDrafts": [
+   {
+    "n": 1,
+    "title": "Locate where the Order customer_id column is defined and set up a migration location",
+    "blockedBy": [],
+    "body": "## Parent\n\n#7\n\n## What to build\n\nA known, documented home for the Order table's schema and a working migration location, so the Account rename has somewhere to land its expand and contract migrations.\n\n## Acceptance criteria\n\n- [ ] The place where the Order customer_id column is defined is identified and documented\n- [ ] A migration location exists and a no-op migration runs cleanly up and down\n- [ ] Existing tests stay green\n"
+   },
+   {
+    "n": 2,
+    "title": "Extract a single query builder for listing Orders",
+    "blockedBy": [
+     1
+    ],
+    "body": "## Parent\n\n#7\n\n## What to build\n\nListing Orders builds its SQL from one query builder / column constant instead of three inline copies, so swapping the Customer column for the Account column is a one-line change.\n\n## Acceptance criteria\n\n- [ ] Listing Orders uses one query builder or column constant; no inline copies of the Customer column remain in it\n- [ ] Listing Orders returns the same results as before (covered by a test)\n- [ ] No behaviour change; existing tests stay green\n"
+   },
+   {
+    "n": 3,
+    "title": "Introduce the AccountId type and a single account-id accessor",
+    "blockedBy": [
+     1
+    ],
+    "body": "## Parent\n\n#7\n\n## What to build\n\nA shared AccountId type and one accessor that reads the Account identifier from an Order row; invoicing and shipping-label generation take an AccountId through this seam instead of a raw positional customer_id.\n\n## Acceptance criteria\n\n- [ ] A shared AccountId type exists and is used by invoicing and shipping-label generation\n- [ ] One accessor reads the Account identifier from an Order row, with a unit test\n- [ ] Invoices and shipping labels are produced exactly as before; existing tests stay green\n"
+   },
+   {
+    "n": 4,
+    "title": "Expand: add account_id beside customer_id with dual-write and backfill",
+    "blockedBy": [
+     2,
+     3
+    ],
+    "body": "## Parent\n\n#7\n\n## What to build\n\nEvery Order carries an account_id equal to its customer_id: new and updated Orders dual-write both columns, existing Orders are backfilled, and the account-id accessor prefers account_id and falls back to customer_id. Old readers keep working unchanged (ADR 0003).\n\n## Acceptance criteria\n\n- [ ] A migration adds the account_id column to Orders without removing customer_id\n- [ ] Creating or updating an Order writes the same value to account_id and customer_id (tested)\n- [ ] A backfill sets account_id for every existing Order; afterwards no Order has account_id differing from customer_id\n- [ ] The account-id accessor reads account_id and falls back to customer_id when it is missing (tested)\n- [ ] All existing readers of customer_id still pass their tests\n"
+   },
+   {
+    "n": 5,
+    "title": "Migrate billing and shipping to account_id",
+    "blockedBy": [
+     4
+    ],
+    "body": "## Parent\n\n#7\n\n## What to build\n\nInvoicing and shipping labels identify the Account by account_id: every customer_id symbol in the billing and shipping packages is renamed to account_id, and reads go through the account-id accessor. Billing is moved first, then shipping, as the issue asks.\n\n## Acceptance criteria\n\n- [ ] No customer_id symbol remains in the billing or shipping packages\n- [ ] Invoicing and shipping-label generation read the Account through the account-id accessor\n- [ ] An invoice and a shipping label for a backfilled Order show the correct Account\n- [ ] Billing and shipping tests pass, and customer_id is still readable by other code\n"
+   },
+   {
+    "n": 6,
+    "title": "Migrate the orders app to account_id",
+    "blockedBy": [
+     4
+    ],
+    "body": "## Parent\n\n#7\n\n## What to build\n\nThe orders app lists and reads Orders by account_id: the Orders query builder switches its read column to account_id and any customer_id symbols in the orders app are renamed.\n\n## Acceptance criteria\n\n- [ ] The Orders query builder reads account_id\n- [ ] No customer_id symbol remains in the orders app\n- [ ] Listing Orders for an Account returns the same Orders as before (tested)\n- [ ] Orders app tests pass\n"
+   },
+   {
+    "n": 7,
+    "title": "Contract: stop writing and drop customer_id",
+    "blockedBy": [
+     5,
+     6
+    ],
+    "body": "## Parent\n\n#7\n\n## What to build\n\ncustomer_id is gone: dual-write and the accessor fallback are removed, the customer_id column is dropped, and docs say Account / account_id everywhere (ADR 0003).\n\n## Acceptance criteria\n\n- [ ] Orders no longer write customer_id and the accessor has no fallback\n- [ ] A migration drops the customer_id column\n- [ ] A code and docs search finds no customer_id references\n- [ ] The full test suite passes\n"
+   }
+  ],
+  "posted": [
+   {
+    "n": 1,
+    "id": "10"
+   },
+   {
+    "n": 2,
+    "id": "11"
+   },
+   {
+    "n": 3,
+    "id": "12"
+   },
+   {
+    "n": 4,
+    "id": "13"
+   },
+   {
+    "n": 5,
+    "id": "14"
+   },
+   {
+    "n": 6,
+    "id": "15"
+   },
+   {
+    "n": 7,
+    "id": "16"
+   }
+  ],
+  "issueIds": {
+   "1": "10",
+   "2": "11",
+   "3": "12",
+   "4": "13",
+   "5": "14",
+   "6": "15",
+   "7": "16"
+  }
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Does the granularity feel right (too coarse / too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?"
+  },
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Does the granularity feel right (too coarse / too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?"
+  }
+ ],
+ "errors": []
+}
