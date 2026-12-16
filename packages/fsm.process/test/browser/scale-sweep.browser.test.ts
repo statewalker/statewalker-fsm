@@ -1,43 +1,28 @@
 // The browser sweep's Worker at CI size (test/scale/sweep/browser-worker.ts, statewalker-root
-// #773): a point runs on OPFS in a dedicated Worker, its bundles built by esbuild-wasm here (the
-// sweep's page asks Node's esbuild). The full sweep, measured from outside the browser:
-// `pnpm scale:sweep:browser`.
-import * as esbuild from "esbuild-wasm";
-import wasmURL from "esbuild-wasm/esbuild.wasm?url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { shapeLibrary } from "../../src/conformance/index.ts";
+// #773): a point runs on OPFS in a dedicated Worker, its bundles built for the run by the native
+// bundler (global-setup.ts; the sweep's page asks Node's esbuild the same way). The full sweep,
+// measured from outside the browser: `pnpm scale:sweep:browser`.
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { BASE_SHAPE } from "../../src/core/index.ts";
-import { type Bundler, buildLibrary, esbuildBundler } from "../../src/definitions/index.ts";
+import type { Bundler } from "../../src/definitions/index.ts";
 import { type Mark, runInWorker, workerReady } from "../scale/sweep/browser-protocol.ts";
+import { bundleKey } from "./bundle-key.ts";
 
 // The root alone: the Worker's plumbing, within the CI test budget on OPFS.
 const shape = BASE_SHAPE;
 
-/** esbuild-wasm, its bundles kept by input: the point's build is warmed before the test. */
-function memoBundler(bundler: Bundler): Bundler {
-  const built = new Map<string, Promise<string>>();
-  return (input) => {
-    const key = JSON.stringify(input);
-    if (!built.has(key)) built.set(key, bundler(input));
-    return built.get(key) as Promise<string>;
-  };
-}
+/** The modules built for the run, by input: the point's bundles. */
+const bundle: Bundler = async (input) => {
+  const module = inject("sweepModules")[bundleKey(input)];
+  if (module === undefined) throw new Error(`no module built for ${input.entry}`);
+  return module;
+};
 
 let worker: Worker;
-let bundle: Bundler;
+// The setup only starts the Worker: its bundles are built for the run (#444).
 beforeAll(async () => {
-  // Loading the Worker's modules (the dev server compiles them, about 1 s) is not the point's.
-  // It runs while esbuild starts and builds: one after the other, the file's hooks took 2.9 s on
-  // a GitHub runner, close to the 3 s limit, and over it under load.
-  const ready = workerReady(
-    new Worker(new URL("../scale/sweep/browser-worker.ts", import.meta.url), { type: "module" }),
-  );
-  ready.catch(() => {});
-  await esbuild.initialize({ wasmURL, worker: false });
-  // Building the point's library is the bundler's work, not the Worker's: done once here.
-  bundle = memoBundler(esbuildBundler(esbuild));
-  await buildLibrary(shapeLibrary(shape.depth), { bundler: bundle });
-  worker = await ready;
+  const script = new Blob([inject("workerScripts").sweep], { type: "text/javascript" });
+  worker = await workerReady(new Worker(URL.createObjectURL(script), { type: "module" }));
 });
 afterAll(() => worker?.terminate());
 
