@@ -259,9 +259,13 @@ export function errorOf(data: Record<string, unknown>): Error {
 
 export function describeContext(ctx: ExitContext) {
   const data = (ctx as { [CONTEXT_DATA]?: () => ContextData })[CONTEXT_DATA]?.();
+  // A handler's reasons (an exit's context has none).
+  const { previousReason, enteredReason } = ctx as Partial<StateContext>;
   return {
     state: ctx.state,
     visit: ctx.visit,
+    ...(previousReason ? { previousReason } : {}),
+    ...(enteredReason ? { enteredReason } : {}),
     item: ctx.item,
     variables: ctx.variables,
     now: ctx.now(),
@@ -545,6 +549,8 @@ export default class extends WorkerEntrypoint {
     const ctx = {
       state: d.state,
       visit: d.visit,
+      ...(d.previousReason ? { previousReason: d.previousReason } : {}),
+      ...(d.enteredReason ? { enteredReason: d.enteredReason } : {}),
       item: d.item,
       variables: vars,
       files: {
