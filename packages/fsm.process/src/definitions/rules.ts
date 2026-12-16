@@ -17,7 +17,7 @@ export const buildRules = {
   A2: "An agent state does not declare as an output a variable its trigger assigns (the agent could write it, and a guard on it never pass): a warning",
   A3: "A leaf with its own agent block has its prompt (prompts/<State>.md): without it the leaf runs as a plain leaf and waits for outputs no agent writes (a composite's agent block gives defaults to its descendants)",
   A4: "An agent state that can be visited again (on a cycle of its parent's transitions, or inside a state that is) with file outputs lists Claude Code's Read: its Write refuses to overwrite a file the agent has not read in its session, and the earlier visit's file is there; a warning, since other adapters write without it and the visit may not rewrite the file",
-  A5: "An agent block's timeout is a duration (like 30s, 5m, 1h30m), as a leaf's timeout takes it, or a positive number of milliseconds",
+  A5: "An agent block's timeout is a duration (like 30s, 5m, 1h30m), as a leaf's timeout takes it, or a whole number of milliseconds, up to about 24 days (the call's signal takes no more)",
   H1: "A state's asks are well formed: a kind this engine runs, a message, an answer schema in the subset Claude structured outputs and MCP elicitation accept, a default that fits it, a valid addressee",
   C1: "A chart's `continue` lists end events of its root, and only the root has one (continuation)",
   R1: 'Run commits a chart asks for: a state\'s `commit` is "on-exit", a declared file\'s `commit` is "on-write"',

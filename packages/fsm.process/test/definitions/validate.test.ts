@@ -596,10 +596,11 @@ describe("validateLibrary", () => {
         [
           "error",
           "Review/Draft",
-          'agent.timeout: "ten minutes" is not a duration (like 30s, 5m, 1h30m) or a positive number of milliseconds',
+          'agent.timeout: "ten minutes" is not a duration (like 30s, 5m, 1h30m) or a whole number of milliseconds, up to about 24 days (2147483647 ms)',
         ],
       ]);
-      for (const bad of [true, 0, -5, "10", null]) {
+      // Over AbortSignal.timeout's range (2^31-1 ms, about 24.8 days), or not a whole number.
+      for (const bad of [true, 0, -5, "10", null, "25d", 2 ** 31, 1.5]) {
         expect(issues(bad).length, JSON.stringify(bad)).toBe(1);
       }
       expect(issues("soon", "Review").map(([, path]) => path)).toEqual(["Review"]);

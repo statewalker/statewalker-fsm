@@ -127,7 +127,7 @@ From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler(
 | A2 | an agent state does not declare as an output a variable its own trigger assigns (a loop counter, a flag): the agent could write it and a guard on it never pass; a warning |
 | A3 | a leaf with its own `agent` block has its prompt (`prompts/<State>.md`): without it the state runs as a plain leaf and waits for outputs no agent writes (a composite's `agent` block only gives defaults) |
 | A4 | an agent state that can be visited again (on a cycle of its parent's transitions, a send-back or a loop, or inside a state that is) with file outputs lists `Read`: Claude Code's `Write` refuses to overwrite a file the agent has not read in its session; a warning. Not seen: a person moving the run back |
-| A5 | an agent block's `timeout` is a duration (`30s`, `10m`, `1h30m`), as a leaf's `timeout` takes it, or a positive number of milliseconds |
+| A5 | an agent block's `timeout` is a duration (`30s`, `10m`, `1h30m`), as a leaf's `timeout` takes it, or a whole number of milliseconds, up to about 24 days |
 | H1 | asks are well formed (kind, message, answer schema, default, addressee) |
 | H2 | `surfaces/<State>.json` is valid |
 | T1 | timers are well formed and their events declared |
