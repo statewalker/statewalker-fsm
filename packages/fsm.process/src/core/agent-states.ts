@@ -130,10 +130,11 @@ export function isAgentState(process: LoadedProcess, state: string): boolean {
 
 /**
  * Updates, after a committed step, the reason each state's next visit is given: the latest reason
- * (a step's `facts.reason`, or a failed check's `facts.message`) since its previous visit ended.
- * A step with a reason gives it to every state visited before that it leaves, enters again or
- * finds inactive; a step without one clears the reasons of the states it leaves. `counts` is the
- * number of visits of each state after the step.
+ * (a step's `facts.reason`, or a failed check's `facts.message`) since its previous visit ended,
+ * or, for a state's first visit, the reason of the step that entered it (#342). A step with a
+ * reason gives it to every state visited before that it leaves, enters again or finds inactive,
+ * and to every state it enters for the first time; a step without one clears the reasons of the
+ * states it leaves. `counts` is the number of visits of each state after the step.
  */
 export function exitReasons(
   reasons: Record<string, string>,
@@ -162,6 +163,19 @@ export function exitReasons(
   }
   for (const [key, count] of Object.entries(counts)) {
     const before = count - (key in step.visits ? 1 : 0);
-    if (before >= 1 && !stays(key)) reasons[key] = reason;
+    const enteredFirst = before === 0 && key in step.visits;
+    if ((before >= 1 || enteredFirst) && !stays(key)) reasons[key] = reason;
   }
+}
+
+/**
+ * The reason a visit is given, as its context shows it: on a first visit, why the process came
+ * here (`enteredReason`); on a later one, how the previous visit ended (`previousReason`).
+ */
+export function visitReason(
+  reason: string | undefined,
+  visit: number,
+): { enteredReason?: string; previousReason?: string } {
+  if (!reason) return {};
+  return visit === 1 ? { enteredReason: reason } : { previousReason: reason };
 }

@@ -84,6 +84,12 @@ export type StateContext = {
    * its inputs (a later state sent a person's answer back): not always something to fix.
    */
   readonly previousReason?: string;
+  /**
+   * On a state's first visit, the reason the step that entered it gave (its `facts.reason`, or a
+   * failed check's message): why the process came here (#342). A later visit gets
+   * `previousReason` instead.
+   */
+  readonly enteredReason?: string;
   /** The instance's own files. */
   readonly files: StateFiles;
   /** The instance's variables; handlers change them in place. */
