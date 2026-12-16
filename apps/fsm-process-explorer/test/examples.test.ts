@@ -38,6 +38,13 @@ afterAll(async () => {
 async function start(page: Page, spec: ExampleSpec) {
   const side = page.getByRole("complementary", { name: "Library" });
   await side.getByRole("button", { name: `Start ${spec.name}`, exact: true }).click();
+  // The chosen process's form, before its Start: until the engine answers the choice, the form of
+  // the example before is still shown, Start button and all. An example with no parameters to
+  // fill clicked that one on a loaded runner: the earlier process started again, or the click was
+  // lost while the form was replaced (#371).
+  await expect(
+    side.getByRole("heading", { name: `Start ${spec.name}`, exact: true }),
+  ).toBeVisible();
   for (const [name, value] of Object.entries(spec.parameters ?? {})) {
     await side.getByLabel(new RegExp(parameterTitle(bundles, spec.name, name))).fill(String(value));
   }
