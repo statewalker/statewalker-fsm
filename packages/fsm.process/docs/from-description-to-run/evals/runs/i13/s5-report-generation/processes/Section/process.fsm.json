@@ -1,0 +1,97 @@
+{
+  "key": "Section",
+  "description": "Write one section of the report, have it reviewed against its bullet points and the audience, and share it.",
+  "outcome": "Shared sections/<slot>.md holds the accepted section text and sections/<slot>.json its heading and the reviewer's remaining notes (empty when the reviewer accepted it).",
+  "transitions": [
+    ["", "*", "Draft"],
+    ["Draft", "drafted", "Review"],
+    ["Draft", "unchanged", "Draft"],
+    ["Draft", "failed", ""],
+    ["Draft", "timedOut", "TimedOut"],
+    ["Review", "accepted", "Publish"],
+    ["Review", "fix", "Draft"],
+    ["Review", "unclear", "Review"],
+    ["Review", "failed", ""],
+    ["Review", "timedOut", "TimedOut"],
+    ["TimedOut", "failed", ""],
+    ["Publish", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "Draft",
+      "description": "Write the section's text: answer its question, saying what its bullet points say, for the audience; on a fix round, revise it per the reviewer's notes; when redone after the final approval, revise the previous text per the requester's changes.",
+      "outcome": "section.md holds the section's text, without its heading, changed from the previous draft on a fix round.",
+      "timeout": "15m",
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "inputs": {
+        "variables": [
+          { "name": "heading", "description": "The section's heading." },
+          { "name": "bullets", "description": "What the section will say, one bullet per line." },
+          { "name": "question", "description": "The question it answers." },
+          { "name": "title", "description": "The report's title." },
+          { "name": "subject", "description": "The report's subject." },
+          { "name": "audience", "description": "Who reads the report." },
+          { "name": "changes", "description": "The requester's changes, when the section is redone.", "required": false },
+          { "name": "previous", "description": "The section as the requester saw it, when redone.", "required": false }
+        ]
+      },
+      "outputs": {
+        "files": [{ "path": "section.md", "description": "The section's text, Markdown, no heading of its own." }]
+      },
+      "events": {
+        "drafted": "section.md holds a draft (a revision on a fix round).",
+        "unchanged": "section.md was not changed on a fix round."
+      }
+    },
+    {
+      "key": "Review",
+      "description": "Check the section against its bullet points and the audience: accept it, or list what to fix.",
+      "outcome": "verdict is accept or fix; on fix, notes lists what to fix, one item per line.",
+      "timeout": "15m",
+      "agent": { "tools": ["read_data", "Read"] },
+      "inputs": {
+        "files": [{ "path": "section.md", "description": "The draft." }],
+        "variables": [
+          { "name": "heading", "description": "The section's heading." },
+          { "name": "bullets", "description": "What the section must say, one bullet per line." },
+          { "name": "question", "description": "The question it answers." },
+          { "name": "audience", "description": "Who reads the report." }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          { "name": "verdict", "description": "accept or fix." },
+          { "name": "notes", "description": "What to fix, one item per line; empty on accept.", "required": false }
+        ]
+      },
+      "events": {
+        "accepted": "The reviewer accepted the section, or two fix rounds are done.",
+        "fix": "The reviewer listed what to fix, with fix rounds left.",
+        "unclear": "The verdict is not accept or fix, or fix lists nothing, with fix rounds left."
+      }
+    },
+    {
+      "key": "TimedOut",
+      "description": "Fail the section: a writer or reviewer ran out of time.",
+      "outcome": "The section failed.",
+      "events": { "failed": "The section failed on a timeout." }
+    },
+    {
+      "key": "Publish",
+      "description": "Share the accepted section and the reviewer's remaining notes with the report.",
+      "outcome": "Shared sections/<slot>.md holds section.md's text and sections/<slot>.json { slot, heading, notes }.",
+      "inputs": {
+        "files": [{ "path": "section.md" }],
+        "variables": [
+          { "name": "slot" },
+          { "name": "heading" },
+          { "name": "keptNotes", "description": "The reviewer's remaining notes, empty when accepted.", "required": false }
+        ]
+      },
+      "outputs": {
+        "variables": [{ "name": "published", "description": "The shared path." }]
+      },
+      "events": { "published": "The section and its notes are shared." }
+    }
+  ]
+}
