@@ -38,7 +38,7 @@ import {
   spawnedNames,
   type TriggerReturns,
 } from "./sources.ts";
-import { timerProblems } from "./timers.ts";
+import { agentTimeoutProblem, timerProblems } from "./timers.ts";
 import { TRIGGERS_MODULE } from "./trigger-api.ts";
 import type {
   BuildIssue,
@@ -452,6 +452,11 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
           );
         }
       }
+      // A5: an agent block's timeout is one the engine reads (statewalker-fsm#438).
+      const timeoutProblem = agentTimeoutProblem(
+        (c.agent as { timeout?: unknown } | undefined)?.timeout,
+      );
+      if (timeoutProblem) add("A5", name, node.path, timeoutProblem);
       // P9: a stand-in reads only the inputs its state declares.
       const reads = standInReads.get(c.key);
       if (reads) {

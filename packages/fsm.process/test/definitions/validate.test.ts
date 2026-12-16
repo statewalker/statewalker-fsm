@@ -573,6 +573,40 @@ describe("validateLibrary", () => {
     });
   });
 
+  describe("A5: an agent block's timeout is a duration or a positive number of ms (#438)", () => {
+    const issues = (timeout: unknown, on: "Draft" | "Review" = "Draft") =>
+      validateLibrary(
+        withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+          const state = on === "Review" ? c : stateOf(c, on);
+          state.agent = { ...(state.agent ?? {}), timeout };
+        }),
+      )
+        .issues.filter((i) => i.rule === "A5")
+        .map((i) => [i.severity, i.path.join("/"), i.message]);
+
+    it("accepts a duration, as a leaf's timeout takes it, and a positive number of ms", () => {
+      expect(issues("10m")).toEqual([]);
+      expect(issues("1h30m")).toEqual([]);
+      expect(issues(600_000)).toEqual([]);
+      expect(issues("10m", "Review")).toEqual([]);
+    });
+
+    it("refuses anything else, naming the state", () => {
+      expect(issues("ten minutes")).toEqual([
+        [
+          "error",
+          "Review/Draft",
+          'agent.timeout: "ten minutes" is not a duration (like 30s, 5m, 1h30m) or a whole number of milliseconds, up to about 24 days (2147483647 ms)',
+        ],
+      ]);
+      // Over AbortSignal.timeout's range (2^31-1 ms, about 24.8 days), or not a whole number.
+      for (const bad of [true, 0, -5, "10", null, "25d", 2 ** 31, 1.5]) {
+        expect(issues(bad).length, JSON.stringify(bad)).toBe(1);
+      }
+      expect(issues("soon", "Review").map(([, path]) => path)).toEqual(["Review"]);
+    });
+  });
+
   describe("P3: names match states", () => {
     it("fails on a trigger for no state", () => {
       const files = withFile(

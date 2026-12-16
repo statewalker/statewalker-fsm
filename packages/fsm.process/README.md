@@ -1207,7 +1207,7 @@ await engine.start({ process, actor, agents: { default: "claude", states: { Revi
   4. the hook's `default` (or its only adapter).
 
   A run keeps its binding in `run.json`, so a resumed run uses the same adapters.
-- **Agent options** come from a state's `agent` in the chart (`model`, `tools`, `timeout` in ms, and
+- **Agent options** come from a state's `agent` in the chart (`model`, `tools`, `timeout` as a duration like `10m` or a number of ms, and
   options for the adapter). Every `agent` along the state's path applies, the nearer one winning, so
   the root state sets them for the process. A model alias resolves through `models`.
 - **The prompt** is built from:
