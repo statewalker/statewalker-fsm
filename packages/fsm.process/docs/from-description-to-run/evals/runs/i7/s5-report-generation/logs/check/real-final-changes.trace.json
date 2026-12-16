@@ -1,0 +1,362 @@
+{
+ "end": "approved",
+ "steps": [
+  {
+   "entered": [
+    "Report",
+    "Brief"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Outline"
+   ],
+   "event": "briefed",
+   "from": [
+    "Report",
+    "Brief"
+   ]
+  },
+  {
+   "entered": [
+    "ReviewOutline"
+   ],
+   "event": "outlined",
+   "from": [
+    "Report",
+    "Outline"
+   ]
+  },
+  {
+   "entered": [
+    "Write"
+   ],
+   "event": "approve",
+   "from": [
+    "Report",
+    "ReviewOutline"
+   ]
+  },
+  {
+   "entered": [
+    "Collect"
+   ],
+   "event": "written",
+   "from": [
+    "Report",
+    "Write"
+   ]
+  },
+  {
+   "entered": [
+    "Frame"
+   ],
+   "event": "collected",
+   "from": [
+    "Report",
+    "Collect"
+   ]
+  },
+  {
+   "entered": [
+    "Assemble"
+   ],
+   "event": "framed",
+   "from": [
+    "Report",
+    "Frame"
+   ]
+  },
+  {
+   "entered": [
+    "FinalReview"
+   ],
+   "event": "assembled",
+   "from": [
+    "Report",
+    "Assemble"
+   ]
+  },
+  {
+   "entered": [
+    "Write"
+   ],
+   "event": "changes",
+   "from": [
+    "Report",
+    "FinalReview"
+   ]
+  },
+  {
+   "entered": [
+    "Collect"
+   ],
+   "event": "written",
+   "from": [
+    "Report",
+    "Write"
+   ]
+  },
+  {
+   "entered": [
+    "Frame"
+   ],
+   "event": "collected",
+   "from": [
+    "Report",
+    "Collect"
+   ]
+  },
+  {
+   "entered": [
+    "Assemble"
+   ],
+   "event": "framed",
+   "from": [
+    "Report",
+    "Frame"
+   ]
+  },
+  {
+   "entered": [
+    "FinalReview"
+   ],
+   "event": "assembled",
+   "from": [
+    "Report",
+    "Assemble"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "approved",
+   "from": [
+    "Report",
+    "FinalReview"
+   ]
+  }
+ ],
+ "visits": {
+  "Report": 1,
+  "Brief": 1,
+  "Outline": 1,
+  "ReviewOutline": 1,
+  "Write": 2,
+  "Collect": 2,
+  "Frame": 2,
+  "Assemble": 2,
+  "FinalReview": 2
+ },
+ "children": {
+  "Section": 3
+ },
+ "files": {
+  "body.md": "## The case for a service mesh\n\nMost microservice estates grow their networking behaviour one service at a time. Each team picks its own HTTP client, its own retry library and its own timeout defaults, and the results drift. A service mesh changes who owns that behaviour. A sidecar proxy runs next to each workload (or, in sidecarless designs, a per-node proxy does the same work), and every request between services goes through it. The proxies take their configuration from a control plane. Platform engineers run that control plane, so they get one place to set the rules for traffic, security and observability across the whole fleet.\n\n**Traffic management moves out of application code.** Concerns that used to live in libraries become declarative platform configuration:\n\n- **Routing and traffic shifting.** Weighted routing, header-based routing and traffic mirroring support canary releases, blue/green cutovers and A/B tests without changes to application code or load balancers.\n- **Retries.** You define retry policies per route: how many attempts, which status codes are retryable, and per-try timeouts. You also set retry budgets so that retries cannot snowball into a retry storm during a partial outage.\n- **Timeouts.** Request deadlines are set and enforced at the proxy, so a call with no timeout in one service can no longer tie up resources across the call graph.\n- **Circuit breaking and outlier detection.** Connection and request limits, plus ejection of unhealthy endpoints, stop failures from cascading. The application does not need to know any of this is happening.\n\nThe result is that resilience behaviour is consistent, reviewable and versioned alongside the rest of the platform configuration. When an incident shows that a timeout is wrong, the platform team fixes it in one place. They do not have to file tickets with a dozen service owners. Application teams still own the semantics, though. For example, only they know whether an operation is idempotent and therefore safe to retry. Platform defaults should be conservative, and teams should be able to override them per service.\n\n**Zero-trust security becomes the default.** A mesh gives every workload a cryptographic identity, typically a SPIFFE ID derived from its Kubernetes service account. The control plane issues and rotates short-lived certificates for those identities automatically. With that identity in place:\n\n- **Mutual TLS** encrypts and authenticates every connection between services. Both sides prove who they are, and traffic inside the cluster is no longer trusted just because it comes from inside the network. Certificate issuance, distribution and rotation happen without application involvement. That removes a class of manual, error-prone work and makes \"encrypt everything in transit\" a realistic compliance answer.\n- **Workload identity** replaces IP addresses as the basis for trust. IPs are ephemeral and shared in containerised environments, while identities follow the workload wherever it is scheduled.\n- **Policy-based authorization** lets platform and security teams state which service may call which, and with which methods and paths. The proxies enforce these policies at every hop. Default-deny postures and least-privilege access become practical to roll out gradually, typically by starting in permissive mode and tightening once the observed traffic confirms the policy.\n\nNone of this requires changes to application code. Services keep speaking plain HTTP or gRPC to their local proxy, and the mesh handles the rest.\n\n**Every service gets the same telemetry.** Because every request passes through a proxy, the mesh produces uniform telemetry regardless of language or framework:\n\n- **Golden metrics**: request rate, error rate and latency distributions for every service-to-service edge, labelled consistently enough to build fleet-wide dashboards and SLOs.\n- **Distributed tracing**: the proxies create and forward spans. Applications still need to propagate trace headers to get complete end-to-end traces, but that is a much smaller ask than full instrumentation.\n- **Access logs**: a standard record of who called whom, with what result, which is useful for debugging and audit alike.\n\n**These benefits have real costs, and they should be weighed honestly:**\n\n- **Latency and resource use.** Each hop through a proxy adds latency, typically somewhere from a fraction of a millisecond to a few milliseconds per hop depending on configuration and load, and deep call chains compound it. Sidecars use CPU and memory in every pod, and at scale that becomes a noticeable line on the infrastructure bill. Sidecarless and ambient-style data planes reduce this overhead but bring trade-offs of their own. Benchmark with your own traffic profile rather than relying on vendor figures.\n- **Operational complexity.** The mesh becomes critical infrastructure. Control-plane availability, upgrades of proxies and control plane, certificate authority management, and configuration mistakes can all cause outages that reach every service. Debugging now involves an extra layer: when a request fails, engineers have to work out whether the application or the mesh is to blame.\n- **Skills.** The team will need working knowledge of the mesh's resource model and proxy internals (for example, Envoy configuration and its admin and debug interfaces), PKI and mTLS troubleshooting, and the extra observability tooling. Application teams need enough understanding to read mesh telemetry and to recognise mesh-induced behaviour such as retries and timeouts they did not write. Plan for training, runbooks and a clear support model before rollout, not after.\n\nThe case for a mesh is strongest when there are many services, written in several languages, owned by many teams, and under real security or compliance requirements. In that setting, centralised control over traffic, identity and telemetry pays back the overhead. For a small number of services owned by one team, a mature shared library or a lighter-weight approach may deliver most of the value at a fraction of the cost.\n\n## The migration path\n\nAdopting a mesh goes best when you treat it as a platform migration with defined phases, not as a one-time install. The path below has three phases. The first is groundwork that settles decisions before anything changes. The second is a rollout that moves one namespace at a time. The third is the day-to-day operation that makes the mesh something application teams can rely on and use without help. A step-by-step timeline with rough durations follows the three phases.\n\n**Phase 1: Groundwork**\n\nBefore any cluster changes, settle the following:\n\n- **Pick a mesh and a data-plane model.** Most of the operational cost depends on whether you run a sidecar mesh or an ambient (sidecarless) one. Sidecars give per-pod isolation and a mature feature set. They also add memory and CPU to every pod, require restarting workloads to inject or upgrade the proxy, and make pod startup and shutdown ordering harder. Ambient designs split traffic handling into a per-node layer-4 proxy for mTLS and identity and an optional layer-7 proxy for each namespace or service account. This lowers the cost per pod and lets you enroll workloads without restarting them, but the model is newer and some layer-7 features need extra components. Compare candidates on how they fit your current stack: support for multiple clusters, Gateway API support, telemetry formats, how many people know the project and how active it is, and how upgrades work.\n- **Check that the clusters, CNI and ingress are compatible.** Confirm that the mesh supports your Kubernetes versions and managed-cluster flavors. Check whether it works with your CNI: some ambient modes and traffic-redirection approaches have specific CNI requirements or conflicts, and an existing eBPF-based CNI may overlap with what the mesh does. Review NetworkPolicies, because redirection can change which ports and identities your policies see. Decide what happens to the current ingress controller: keep it in front of the mesh, replace it with the mesh's gateway, or run both for a while. Write down anything that breaks the assumptions of transparent proxying. Common examples are host-network pods, server-first protocols, non-HTTP traffic on HTTP ports, and long-lived connections.\n- **Set success criteria and SLOs first.** Record baselines for request latency (p50/p99), error rates, pod startup time and resource use on the workloads you plan to migrate first. State what \"done\" means in a way you can measure. For example: \"all east-west traffic in namespaces X–Y uses strict mTLS,\" \"p99 latency overhead below N ms,\" and \"retries and timeouts set by mesh policy rather than in application code.\" Also decide what triggers a stop or rollback. Without baselines you cannot tell whether the mesh caused a regression.\n\n**Phase 2: Rolling out one namespace at a time**\n\nMigrate in small, reversible steps. A namespace is usually the right unit because injection, enrollment and policy all scope to it naturally.\n\n1. **Install the control plane.** Deploy it with a pinned version, using revision-based (canary) installs if the mesh supports them, so a later upgrade can run next to the current version. At this point no workloads are enrolled. Confirm the control plane is healthy, its own metrics are being scraped, and its webhooks do not block unrelated deployments if they fail. Set failure policies on purpose.\n2. **Inject sidecars or enroll workloads.** Start with a low-risk namespace whose owners have agreed to take part. For sidecar meshes, label the namespace for injection and restart the deployments in a rolling way. Watch readiness, startup ordering and init-container behavior. For ambient meshes, label the namespace to enroll it. Add layer-7 proxies only where you need HTTP-level policy. After each namespace, compare against the Phase 1 baselines before you move on.\n3. **Start mTLS in permissive mode, then switch to strict.** Permissive mode accepts both plaintext and mTLS, so meshed and non-meshed workloads can keep talking during the migration. Use the mesh's telemetry to confirm that all traffic into a namespace is mTLS. The usual exceptions are health checks from the kubelet, scrapers, and callers outside the mesh. Once it is, switch that namespace to strict. Turn on strict one namespace at a time, and make a mesh-wide strict default the last step, not the first.\n4. **Move traffic policies over from existing gateways and libraries.** Retries, timeouts, circuit breaking, rate limits and routing rules are often already set in ingress controllers, API gateways or client libraries. Move them on purpose. Applying the same policy in two places causes problems: retries at two layers multiply load, and conflicting timeouts make failures hard to explain. Take stock of the existing settings, recreate them as mesh resources (Gateway API routes where you can), check the behavior under fault injection, and only then remove the old configuration. Authorization policies tied to workload identity can replace IP-based rules once strict mTLS is on.\n\n**Phase 3: Running it day to day**\n\nA mesh in production is a tier-zero dependency, and you need to operate it with that in mind.\n\n- **Upgrading the control plane.** Upgrade on a regular schedule, keeping within the supported version window. Use revision-based canary upgrades: install the new control plane next to the old one, move a test namespace to the new revision, check it, and then move the remaining namespaces in waves. For sidecar meshes, data-plane proxies only pick up the new version when their pods restart, so plan rolling restarts. Track version skew between the control and data planes.\n- **Rollback plans.** Write down and practice rollback at each level. Point a namespace back at the previous control-plane revision. Return a namespace from strict to permissive mTLS. Remove a single workload from the mesh. Disable the mesh for a namespace altogether. Keep the previous gateway and policy configuration in version control until the new setup has been stable for an agreed period.\n- **Dashboards and alerts for the mesh itself.** Monitor the mesh as its own system, separate from the applications using it. Track control-plane availability, how long configuration takes to reach proxies and whether pushes fail, certificate issuance and how soon certificates expire, webhook latency and failures, proxy resource use, and how many workloads are meshed compared with the target. Alert on configuration rejections and certificate problems before they cause outages. Make sure on-call engineers can tell whether a failure is coming from the mesh or from the application.\n- **Onboarding docs for application teams.** The adoption is successful when application teams can use the mesh without the platform team doing the work for them. Publish short, opinionated guides that cover:\n  - how to enroll a service;\n  - how to read the mesh's metrics and traces;\n  - how to set timeouts, retries and authorization policies;\n  - how to debug common failures such as 503s, mTLS mismatches and startup races.\n\n  Give teams templates or guardrails, such as policy defaults, admission checks or a self-service catalog. That way each team can change settings within its own namespace without being able to break the mesh for everyone else.\n\n**Step-by-step timeline**\n\nThe durations below are rough estimates for a mid-sized platform: a few clusters and a few dozen namespaces, with a small platform team working on the mesh alongside other duties. Treat them as a planning starting point, not a commitment. A single cluster with a handful of services can move faster. Many clusters, multi-cluster topologies or many teams will take longer, mostly in step 5, which grows with the number of namespaces. Steps overlap where noted.\n\n1. **Evaluate and choose the mesh (2–4 weeks).** Shortlist candidates, decide between sidecar and ambient, and run a proof of concept on a non-production cluster with a representative workload.\n2. **Check compatibility and set baselines (1–3 weeks, can overlap with step 1).** Verify Kubernetes versions, CNI, NetworkPolicies and the ingress plan. List workloads that break transparent proxying. Record latency, error-rate, startup and resource baselines, and agree on success criteria, SLOs and rollback triggers.\n3. **Install the control plane in non-production and production (1–2 weeks).** Do a pinned, revision-based install with failure policies set and control-plane metrics and alerts in place. No workloads are enrolled yet.\n4. **Pilot namespace (2–4 weeks).** Enroll one low-risk namespace, run permissive mTLS, compare against baselines, switch to strict, and move its traffic policies over. Use this step to write the first version of the rollback runbook and the onboarding guide, and practice a rollback at least once.\n5. **Rollout in waves (1–2 weeks per wave of roughly 3–10 namespaces; often 2–6 months in total).** Enroll namespaces in order of increasing risk and criticality. Each wave goes through enrollment, a soak period in permissive mode (typically several days to a week), the switch to strict, and policy migration. Leave the most critical and most unusual workloads for last, once the process is routine.\n6. **Mesh-wide strict mTLS and cleanup (2–4 weeks).** Set strict as the mesh-wide default, handle the remaining exceptions explicitly, and remove duplicated retry, timeout and routing configuration from old gateways and client libraries after an agreed stability period.\n7. **Hand over to steady-state operation (ongoing, starting during step 5).** Run the first canary control-plane upgrade as a planned exercise, finalize the dashboards, alerts and on-call runbooks, and publish the self-service onboarding docs and guardrails. After that, plan for a control-plane upgrade every one to two release cycles of the mesh, each taking roughly 1–3 weeks to move all namespaces across.\n\nEnd to end, a typical adoption takes about 4–9 months from evaluation to mesh-wide strict mTLS. Most of the variation comes from the number of namespaces and how many workloads need special handling, not from the mesh installation itself.\n",
+  "conclusion.md": "A service mesh is worth adopting when many services, written in several languages and owned by many teams, need consistent resilience, strong security and comparable telemetry. It gives platform engineers one place to define retries, timeouts and circuit breaking. It makes mutual TLS and identity-based authorization the default, and it produces the same metrics, traces and access logs for every service, all without changing application code. In return, the mesh becomes tier-zero infrastructure. It adds latency and resource use on every hop, and the team needs new skills to run it. For a small estate owned by a single team, a shared library may be the better trade.\n\nIf you do adopt one, the migration is a phased platform project, not a one-time install. Choose the data-plane model and check compatibility first, and record baselines and success criteria before anything changes. Then roll out one namespace at a time: move mTLS from permissive to strict, and move traffic policies over deliberately so nothing is configured in two places. After that, run the mesh as critical infrastructure, with canary upgrades, rehearsed rollbacks, dashboards and alerts for the mesh itself, and self-service onboarding for application teams. Expect roughly four to nine months from evaluation to mesh-wide strict mTLS. The number of namespaces and unusual workloads sets that pace more than the installation does.\n",
+  "intro.md": "In most microservice estates, retries, timeouts, encryption and telemetry end up spread across many client libraries and team conventions, and they drift apart over time. A service mesh moves that behaviour into a proxy layer run by a control plane that the platform team owns. This report is for platform engineers deciding whether to take that step and planning how to do it.\n\nIt answers two questions. First, why adopt a service mesh? It covers what a mesh gives you in traffic management, zero-trust security and consistent telemetry, and what it costs in latency, resources, operational complexity and skills. Second, what does the migration involve? It walks through the groundwork, a rollout one namespace at a time, and day-to-day operation, and ends with a step-by-step timeline with rough durations.\n",
+  "outline.md": "# Adopting a Service Mesh: A Guide for Platform Engineers\n\n## 1. The case for a service mesh\n\n- How a mesh moves traffic management, retries, timeouts and circuit breaking out of application code and into the platform layer that platform engineers own\n- Zero-trust security by default: mutual TLS between services, workload identity and policy-based authorization, all without changing application code\n- The same telemetry for every service (golden metrics, distributed tracing, access logs), weighed against the costs: extra latency and resource use, more operational complexity, and the skills the team will need\n\n## 2. The migration path\n\n- Groundwork: picking a mesh (sidecar or ambient/sidecarless), checking the clusters, CNI and ingress for compatibility, and setting success criteria and SLOs before anything changes\n- Rolling out one namespace at a time: install the control plane, inject sidecars or enroll workloads, start mTLS in permissive mode and switch to strict, and move traffic policies over from existing gateways and libraries\n- Running it day to day: upgrading the control plane, rollback plans, dashboards and alerts for the mesh itself, and onboarding docs so application teams can use the mesh on their own\n",
+  "report.md": "# Adopting a Service Mesh: A Guide for Platform Engineers\n\n## Introduction\n\nIn most microservice estates, retries, timeouts, encryption and telemetry end up spread across many client libraries and team conventions, and they drift apart over time. A service mesh moves that behaviour into a proxy layer run by a control plane that the platform team owns. This report is for platform engineers deciding whether to take that step and planning how to do it.\n\nIt answers two questions. First, why adopt a service mesh? It covers what a mesh gives you in traffic management, zero-trust security and consistent telemetry, and what it costs in latency, resources, operational complexity and skills. Second, what does the migration involve? It walks through the groundwork, a rollout one namespace at a time, and day-to-day operation, and ends with a step-by-step timeline with rough durations.\n\n## The case for a service mesh\n\nMost microservice estates grow their networking behaviour one service at a time. Each team picks its own HTTP client, its own retry library and its own timeout defaults, and the results drift. A service mesh changes who owns that behaviour. A sidecar proxy runs next to each workload (or, in sidecarless designs, a per-node proxy does the same work), and every request between services goes through it. The proxies take their configuration from a control plane. Platform engineers run that control plane, so they get one place to set the rules for traffic, security and observability across the whole fleet.\n\n**Traffic management moves out of application code.** Concerns that used to live in libraries become declarative platform configuration:\n\n- **Routing and traffic shifting.** Weighted routing, header-based routing and traffic mirroring support canary releases, blue/green cutovers and A/B tests without changes to application code or load balancers.\n- **Retries.** You define retry policies per route: how many attempts, which status codes are retryable, and per-try timeouts. You also set retry budgets so that retries cannot snowball into a retry storm during a partial outage.\n- **Timeouts.** Request deadlines are set and enforced at the proxy, so a call with no timeout in one service can no longer tie up resources across the call graph.\n- **Circuit breaking and outlier detection.** Connection and request limits, plus ejection of unhealthy endpoints, stop failures from cascading. The application does not need to know any of this is happening.\n\nThe result is that resilience behaviour is consistent, reviewable and versioned alongside the rest of the platform configuration. When an incident shows that a timeout is wrong, the platform team fixes it in one place. They do not have to file tickets with a dozen service owners. Application teams still own the semantics, though. For example, only they know whether an operation is idempotent and therefore safe to retry. Platform defaults should be conservative, and teams should be able to override them per service.\n\n**Zero-trust security becomes the default.** A mesh gives every workload a cryptographic identity, typically a SPIFFE ID derived from its Kubernetes service account. The control plane issues and rotates short-lived certificates for those identities automatically. With that identity in place:\n\n- **Mutual TLS** encrypts and authenticates every connection between services. Both sides prove who they are, and traffic inside the cluster is no longer trusted just because it comes from inside the network. Certificate issuance, distribution and rotation happen without application involvement. That removes a class of manual, error-prone work and makes \"encrypt everything in transit\" a realistic compliance answer.\n- **Workload identity** replaces IP addresses as the basis for trust. IPs are ephemeral and shared in containerised environments, while identities follow the workload wherever it is scheduled.\n- **Policy-based authorization** lets platform and security teams state which service may call which, and with which methods and paths. The proxies enforce these policies at every hop. Default-deny postures and least-privilege access become practical to roll out gradually, typically by starting in permissive mode and tightening once the observed traffic confirms the policy.\n\nNone of this requires changes to application code. Services keep speaking plain HTTP or gRPC to their local proxy, and the mesh handles the rest.\n\n**Every service gets the same telemetry.** Because every request passes through a proxy, the mesh produces uniform telemetry regardless of language or framework:\n\n- **Golden metrics**: request rate, error rate and latency distributions for every service-to-service edge, labelled consistently enough to build fleet-wide dashboards and SLOs.\n- **Distributed tracing**: the proxies create and forward spans. Applications still need to propagate trace headers to get complete end-to-end traces, but that is a much smaller ask than full instrumentation.\n- **Access logs**: a standard record of who called whom, with what result, which is useful for debugging and audit alike.\n\n**These benefits have real costs, and they should be weighed honestly:**\n\n- **Latency and resource use.** Each hop through a proxy adds latency, typically somewhere from a fraction of a millisecond to a few milliseconds per hop depending on configuration and load, and deep call chains compound it. Sidecars use CPU and memory in every pod, and at scale that becomes a noticeable line on the infrastructure bill. Sidecarless and ambient-style data planes reduce this overhead but bring trade-offs of their own. Benchmark with your own traffic profile rather than relying on vendor figures.\n- **Operational complexity.** The mesh becomes critical infrastructure. Control-plane availability, upgrades of proxies and control plane, certificate authority management, and configuration mistakes can all cause outages that reach every service. Debugging now involves an extra layer: when a request fails, engineers have to work out whether the application or the mesh is to blame.\n- **Skills.** The team will need working knowledge of the mesh's resource model and proxy internals (for example, Envoy configuration and its admin and debug interfaces), PKI and mTLS troubleshooting, and the extra observability tooling. Application teams need enough understanding to read mesh telemetry and to recognise mesh-induced behaviour such as retries and timeouts they did not write. Plan for training, runbooks and a clear support model before rollout, not after.\n\nThe case for a mesh is strongest when there are many services, written in several languages, owned by many teams, and under real security or compliance requirements. In that setting, centralised control over traffic, identity and telemetry pays back the overhead. For a small number of services owned by one team, a mature shared library or a lighter-weight approach may deliver most of the value at a fraction of the cost.\n\n## The migration path\n\nAdopting a mesh goes best when you treat it as a platform migration with defined phases, not as a one-time install. The path below has three phases. The first is groundwork that settles decisions before anything changes. The second is a rollout that moves one namespace at a time. The third is the day-to-day operation that makes the mesh something application teams can rely on and use without help. A step-by-step timeline with rough durations follows the three phases.\n\n**Phase 1: Groundwork**\n\nBefore any cluster changes, settle the following:\n\n- **Pick a mesh and a data-plane model.** Most of the operational cost depends on whether you run a sidecar mesh or an ambient (sidecarless) one. Sidecars give per-pod isolation and a mature feature set. They also add memory and CPU to every pod, require restarting workloads to inject or upgrade the proxy, and make pod startup and shutdown ordering harder. Ambient designs split traffic handling into a per-node layer-4 proxy for mTLS and identity and an optional layer-7 proxy for each namespace or service account. This lowers the cost per pod and lets you enroll workloads without restarting them, but the model is newer and some layer-7 features need extra components. Compare candidates on how they fit your current stack: support for multiple clusters, Gateway API support, telemetry formats, how many people know the project and how active it is, and how upgrades work.\n- **Check that the clusters, CNI and ingress are compatible.** Confirm that the mesh supports your Kubernetes versions and managed-cluster flavors. Check whether it works with your CNI: some ambient modes and traffic-redirection approaches have specific CNI requirements or conflicts, and an existing eBPF-based CNI may overlap with what the mesh does. Review NetworkPolicies, because redirection can change which ports and identities your policies see. Decide what happens to the current ingress controller: keep it in front of the mesh, replace it with the mesh's gateway, or run both for a while. Write down anything that breaks the assumptions of transparent proxying. Common examples are host-network pods, server-first protocols, non-HTTP traffic on HTTP ports, and long-lived connections.\n- **Set success criteria and SLOs first.** Record baselines for request latency (p50/p99), error rates, pod startup time and resource use on the workloads you plan to migrate first. State what \"done\" means in a way you can measure. For example: \"all east-west traffic in namespaces X–Y uses strict mTLS,\" \"p99 latency overhead below N ms,\" and \"retries and timeouts set by mesh policy rather than in application code.\" Also decide what triggers a stop or rollback. Without baselines you cannot tell whether the mesh caused a regression.\n\n**Phase 2: Rolling out one namespace at a time**\n\nMigrate in small, reversible steps. A namespace is usually the right unit because injection, enrollment and policy all scope to it naturally.\n\n1. **Install the control plane.** Deploy it with a pinned version, using revision-based (canary) installs if the mesh supports them, so a later upgrade can run next to the current version. At this point no workloads are enrolled. Confirm the control plane is healthy, its own metrics are being scraped, and its webhooks do not block unrelated deployments if they fail. Set failure policies on purpose.\n2. **Inject sidecars or enroll workloads.** Start with a low-risk namespace whose owners have agreed to take part. For sidecar meshes, label the namespace for injection and restart the deployments in a rolling way. Watch readiness, startup ordering and init-container behavior. For ambient meshes, label the namespace to enroll it. Add layer-7 proxies only where you need HTTP-level policy. After each namespace, compare against the Phase 1 baselines before you move on.\n3. **Start mTLS in permissive mode, then switch to strict.** Permissive mode accepts both plaintext and mTLS, so meshed and non-meshed workloads can keep talking during the migration. Use the mesh's telemetry to confirm that all traffic into a namespace is mTLS. The usual exceptions are health checks from the kubelet, scrapers, and callers outside the mesh. Once it is, switch that namespace to strict. Turn on strict one namespace at a time, and make a mesh-wide strict default the last step, not the first.\n4. **Move traffic policies over from existing gateways and libraries.** Retries, timeouts, circuit breaking, rate limits and routing rules are often already set in ingress controllers, API gateways or client libraries. Move them on purpose. Applying the same policy in two places causes problems: retries at two layers multiply load, and conflicting timeouts make failures hard to explain. Take stock of the existing settings, recreate them as mesh resources (Gateway API routes where you can), check the behavior under fault injection, and only then remove the old configuration. Authorization policies tied to workload identity can replace IP-based rules once strict mTLS is on.\n\n**Phase 3: Running it day to day**\n\nA mesh in production is a tier-zero dependency, and you need to operate it with that in mind.\n\n- **Upgrading the control plane.** Upgrade on a regular schedule, keeping within the supported version window. Use revision-based canary upgrades: install the new control plane next to the old one, move a test namespace to the new revision, check it, and then move the remaining namespaces in waves. For sidecar meshes, data-plane proxies only pick up the new version when their pods restart, so plan rolling restarts. Track version skew between the control and data planes.\n- **Rollback plans.** Write down and practice rollback at each level. Point a namespace back at the previous control-plane revision. Return a namespace from strict to permissive mTLS. Remove a single workload from the mesh. Disable the mesh for a namespace altogether. Keep the previous gateway and policy configuration in version control until the new setup has been stable for an agreed period.\n- **Dashboards and alerts for the mesh itself.** Monitor the mesh as its own system, separate from the applications using it. Track control-plane availability, how long configuration takes to reach proxies and whether pushes fail, certificate issuance and how soon certificates expire, webhook latency and failures, proxy resource use, and how many workloads are meshed compared with the target. Alert on configuration rejections and certificate problems before they cause outages. Make sure on-call engineers can tell whether a failure is coming from the mesh or from the application.\n- **Onboarding docs for application teams.** The adoption is successful when application teams can use the mesh without the platform team doing the work for them. Publish short, opinionated guides that cover:\n  - how to enroll a service;\n  - how to read the mesh's metrics and traces;\n  - how to set timeouts, retries and authorization policies;\n  - how to debug common failures such as 503s, mTLS mismatches and startup races.\n\n  Give teams templates or guardrails, such as policy defaults, admission checks or a self-service catalog. That way each team can change settings within its own namespace without being able to break the mesh for everyone else.\n\n**Step-by-step timeline**\n\nThe durations below are rough estimates for a mid-sized platform: a few clusters and a few dozen namespaces, with a small platform team working on the mesh alongside other duties. Treat them as a planning starting point, not a commitment. A single cluster with a handful of services can move faster. Many clusters, multi-cluster topologies or many teams will take longer, mostly in step 5, which grows with the number of namespaces. Steps overlap where noted.\n\n1. **Evaluate and choose the mesh (2–4 weeks).** Shortlist candidates, decide between sidecar and ambient, and run a proof of concept on a non-production cluster with a representative workload.\n2. **Check compatibility and set baselines (1–3 weeks, can overlap with step 1).** Verify Kubernetes versions, CNI, NetworkPolicies and the ingress plan. List workloads that break transparent proxying. Record latency, error-rate, startup and resource baselines, and agree on success criteria, SLOs and rollback triggers.\n3. **Install the control plane in non-production and production (1–2 weeks).** Do a pinned, revision-based install with failure policies set and control-plane metrics and alerts in place. No workloads are enrolled yet.\n4. **Pilot namespace (2–4 weeks).** Enroll one low-risk namespace, run permissive mTLS, compare against baselines, switch to strict, and move its traffic policies over. Use this step to write the first version of the rollback runbook and the onboarding guide, and practice a rollback at least once.\n5. **Rollout in waves (1–2 weeks per wave of roughly 3–10 namespaces; often 2–6 months in total).** Enroll namespaces in order of increasing risk and criticality. Each wave goes through enrollment, a soak period in permissive mode (typically several days to a week), the switch to strict, and policy migration. Leave the most critical and most unusual workloads for last, once the process is routine.\n6. **Mesh-wide strict mTLS and cleanup (2–4 weeks).** Set strict as the mesh-wide default, handle the remaining exceptions explicitly, and remove duplicated retry, timeout and routing configuration from old gateways and client libraries after an agreed stability period.\n7. **Hand over to steady-state operation (ongoing, starting during step 5).** Run the first canary control-plane upgrade as a planned exercise, finalize the dashboards, alerts and on-call runbooks, and publish the self-service onboarding docs and guardrails. After that, plan for a control-plane upgrade every one to two release cycles of the mesh, each taking roughly 1–3 weeks to move all namespaces across.\n\nEnd to end, a typical adoption takes about 4–9 months from evaluation to mesh-wide strict mTLS. Most of the variation comes from the number of namespaces and how many workloads need special handling, not from the mesh installation itself.\n\n## Conclusion\n\nA service mesh is worth adopting when many services, written in several languages and owned by many teams, need consistent resilience, strong security and comparable telemetry. It gives platform engineers one place to define retries, timeouts and circuit breaking. It makes mutual TLS and identity-based authorization the default, and it produces the same metrics, traces and access logs for every service, all without changing application code. In return, the mesh becomes tier-zero infrastructure. It adds latency and resource use on every hop, and the team needs new skills to run it. For a small estate owned by a single team, a shared library may be the better trade.\n\nIf you do adopt one, the migration is a phased platform project, not a one-time install. Choose the data-plane model and check compatibility first, and record baselines and success criteria before anything changes. Then roll out one namespace at a time: move mTLS from permissive to strict, and move traffic policies over deliberately so nothing is configured in two places. After that, run the mesh as critical infrastructure, with canary upgrades, rehearsed rollbacks, dashboards and alerts for the mesh itself, and self-service onboarding for application teams. Expect roughly four to nine months from evaluation to mesh-wide strict mTLS. The number of namespaces and unusual workloads sets that pace more than the installation does.\n",
+  "shared/sections/1.json": "{\"heading\":\"The case for a service mesh\",\"notes\":\"\"}",
+  "shared/sections/1.md": "Most microservice estates grow their networking behaviour one service at a time. Each team picks its own HTTP client, its own retry library and its own timeout defaults, and the results drift. A service mesh changes who owns that behaviour. A sidecar proxy runs next to each workload (or, in sidecarless designs, a per-node proxy does the same work), and every request between services goes through it. The proxies take their configuration from a control plane. Platform engineers run that control plane, so they get one place to set the rules for traffic, security and observability across the whole fleet.\n\n**Traffic management moves out of application code.** Concerns that used to live in libraries become declarative platform configuration:\n\n- **Routing and traffic shifting.** Weighted routing, header-based routing and traffic mirroring support canary releases, blue/green cutovers and A/B tests without changes to application code or load balancers.\n- **Retries.** You define retry policies per route: how many attempts, which status codes are retryable, and per-try timeouts. You also set retry budgets so that retries cannot snowball into a retry storm during a partial outage.\n- **Timeouts.** Request deadlines are set and enforced at the proxy, so a call with no timeout in one service can no longer tie up resources across the call graph.\n- **Circuit breaking and outlier detection.** Connection and request limits, plus ejection of unhealthy endpoints, stop failures from cascading. The application does not need to know any of this is happening.\n\nThe result is that resilience behaviour is consistent, reviewable and versioned alongside the rest of the platform configuration. When an incident shows that a timeout is wrong, the platform team fixes it in one place. They do not have to file tickets with a dozen service owners. Application teams still own the semantics, though. For example, only they know whether an operation is idempotent and therefore safe to retry. Platform defaults should be conservative, and teams should be able to override them per service.\n\n**Zero-trust security becomes the default.** A mesh gives every workload a cryptographic identity, typically a SPIFFE ID derived from its Kubernetes service account. The control plane issues and rotates short-lived certificates for those identities automatically. With that identity in place:\n\n- **Mutual TLS** encrypts and authenticates every connection between services. Both sides prove who they are, and traffic inside the cluster is no longer trusted just because it comes from inside the network. Certificate issuance, distribution and rotation happen without application involvement. That removes a class of manual, error-prone work and makes \"encrypt everything in transit\" a realistic compliance answer.\n- **Workload identity** replaces IP addresses as the basis for trust. IPs are ephemeral and shared in containerised environments, while identities follow the workload wherever it is scheduled.\n- **Policy-based authorization** lets platform and security teams state which service may call which, and with which methods and paths. The proxies enforce these policies at every hop. Default-deny postures and least-privilege access become practical to roll out gradually, typically by starting in permissive mode and tightening once the observed traffic confirms the policy.\n\nNone of this requires changes to application code. Services keep speaking plain HTTP or gRPC to their local proxy, and the mesh handles the rest.\n\n**Every service gets the same telemetry.** Because every request passes through a proxy, the mesh produces uniform telemetry regardless of language or framework:\n\n- **Golden metrics**: request rate, error rate and latency distributions for every service-to-service edge, labelled consistently enough to build fleet-wide dashboards and SLOs.\n- **Distributed tracing**: the proxies create and forward spans. Applications still need to propagate trace headers to get complete end-to-end traces, but that is a much smaller ask than full instrumentation.\n- **Access logs**: a standard record of who called whom, with what result, which is useful for debugging and audit alike.\n\n**These benefits have real costs, and they should be weighed honestly:**\n\n- **Latency and resource use.** Each hop through a proxy adds latency, typically somewhere from a fraction of a millisecond to a few milliseconds per hop depending on configuration and load, and deep call chains compound it. Sidecars use CPU and memory in every pod, and at scale that becomes a noticeable line on the infrastructure bill. Sidecarless and ambient-style data planes reduce this overhead but bring trade-offs of their own. Benchmark with your own traffic profile rather than relying on vendor figures.\n- **Operational complexity.** The mesh becomes critical infrastructure. Control-plane availability, upgrades of proxies and control plane, certificate authority management, and configuration mistakes can all cause outages that reach every service. Debugging now involves an extra layer: when a request fails, engineers have to work out whether the application or the mesh is to blame.\n- **Skills.** The team will need working knowledge of the mesh's resource model and proxy internals (for example, Envoy configuration and its admin and debug interfaces), PKI and mTLS troubleshooting, and the extra observability tooling. Application teams need enough understanding to read mesh telemetry and to recognise mesh-induced behaviour such as retries and timeouts they did not write. Plan for training, runbooks and a clear support model before rollout, not after.\n\nThe case for a mesh is strongest when there are many services, written in several languages, owned by many teams, and under real security or compliance requirements. In that setting, centralised control over traffic, identity and telemetry pays back the overhead. For a small number of services owned by one team, a mature shared library or a lighter-weight approach may deliver most of the value at a fraction of the cost.\n",
+  "shared/sections/2.json": "{\"heading\":\"The migration path\",\"notes\":\"\"}",
+  "shared/sections/2.md": "Adopting a mesh goes best when you treat it as a platform migration with defined phases, not as a one-time install. The path below has three phases. The first is groundwork that settles decisions before anything changes. The second is a rollout that moves one namespace at a time. The third is the day-to-day operation that makes the mesh something application teams can rely on and use without help. A step-by-step timeline with rough durations follows the three phases.\n\n**Phase 1: Groundwork**\n\nBefore any cluster changes, settle the following:\n\n- **Pick a mesh and a data-plane model.** Most of the operational cost depends on whether you run a sidecar mesh or an ambient (sidecarless) one. Sidecars give per-pod isolation and a mature feature set. They also add memory and CPU to every pod, require restarting workloads to inject or upgrade the proxy, and make pod startup and shutdown ordering harder. Ambient designs split traffic handling into a per-node layer-4 proxy for mTLS and identity and an optional layer-7 proxy for each namespace or service account. This lowers the cost per pod and lets you enroll workloads without restarting them, but the model is newer and some layer-7 features need extra components. Compare candidates on how they fit your current stack: support for multiple clusters, Gateway API support, telemetry formats, how many people know the project and how active it is, and how upgrades work.\n- **Check that the clusters, CNI and ingress are compatible.** Confirm that the mesh supports your Kubernetes versions and managed-cluster flavors. Check whether it works with your CNI: some ambient modes and traffic-redirection approaches have specific CNI requirements or conflicts, and an existing eBPF-based CNI may overlap with what the mesh does. Review NetworkPolicies, because redirection can change which ports and identities your policies see. Decide what happens to the current ingress controller: keep it in front of the mesh, replace it with the mesh's gateway, or run both for a while. Write down anything that breaks the assumptions of transparent proxying. Common examples are host-network pods, server-first protocols, non-HTTP traffic on HTTP ports, and long-lived connections.\n- **Set success criteria and SLOs first.** Record baselines for request latency (p50/p99), error rates, pod startup time and resource use on the workloads you plan to migrate first. State what \"done\" means in a way you can measure. For example: \"all east-west traffic in namespaces X–Y uses strict mTLS,\" \"p99 latency overhead below N ms,\" and \"retries and timeouts set by mesh policy rather than in application code.\" Also decide what triggers a stop or rollback. Without baselines you cannot tell whether the mesh caused a regression.\n\n**Phase 2: Rolling out one namespace at a time**\n\nMigrate in small, reversible steps. A namespace is usually the right unit because injection, enrollment and policy all scope to it naturally.\n\n1. **Install the control plane.** Deploy it with a pinned version, using revision-based (canary) installs if the mesh supports them, so a later upgrade can run next to the current version. At this point no workloads are enrolled. Confirm the control plane is healthy, its own metrics are being scraped, and its webhooks do not block unrelated deployments if they fail. Set failure policies on purpose.\n2. **Inject sidecars or enroll workloads.** Start with a low-risk namespace whose owners have agreed to take part. For sidecar meshes, label the namespace for injection and restart the deployments in a rolling way. Watch readiness, startup ordering and init-container behavior. For ambient meshes, label the namespace to enroll it. Add layer-7 proxies only where you need HTTP-level policy. After each namespace, compare against the Phase 1 baselines before you move on.\n3. **Start mTLS in permissive mode, then switch to strict.** Permissive mode accepts both plaintext and mTLS, so meshed and non-meshed workloads can keep talking during the migration. Use the mesh's telemetry to confirm that all traffic into a namespace is mTLS. The usual exceptions are health checks from the kubelet, scrapers, and callers outside the mesh. Once it is, switch that namespace to strict. Turn on strict one namespace at a time, and make a mesh-wide strict default the last step, not the first.\n4. **Move traffic policies over from existing gateways and libraries.** Retries, timeouts, circuit breaking, rate limits and routing rules are often already set in ingress controllers, API gateways or client libraries. Move them on purpose. Applying the same policy in two places causes problems: retries at two layers multiply load, and conflicting timeouts make failures hard to explain. Take stock of the existing settings, recreate them as mesh resources (Gateway API routes where you can), check the behavior under fault injection, and only then remove the old configuration. Authorization policies tied to workload identity can replace IP-based rules once strict mTLS is on.\n\n**Phase 3: Running it day to day**\n\nA mesh in production is a tier-zero dependency, and you need to operate it with that in mind.\n\n- **Upgrading the control plane.** Upgrade on a regular schedule, keeping within the supported version window. Use revision-based canary upgrades: install the new control plane next to the old one, move a test namespace to the new revision, check it, and then move the remaining namespaces in waves. For sidecar meshes, data-plane proxies only pick up the new version when their pods restart, so plan rolling restarts. Track version skew between the control and data planes.\n- **Rollback plans.** Write down and practice rollback at each level. Point a namespace back at the previous control-plane revision. Return a namespace from strict to permissive mTLS. Remove a single workload from the mesh. Disable the mesh for a namespace altogether. Keep the previous gateway and policy configuration in version control until the new setup has been stable for an agreed period.\n- **Dashboards and alerts for the mesh itself.** Monitor the mesh as its own system, separate from the applications using it. Track control-plane availability, how long configuration takes to reach proxies and whether pushes fail, certificate issuance and how soon certificates expire, webhook latency and failures, proxy resource use, and how many workloads are meshed compared with the target. Alert on configuration rejections and certificate problems before they cause outages. Make sure on-call engineers can tell whether a failure is coming from the mesh or from the application.\n- **Onboarding docs for application teams.** The adoption is successful when application teams can use the mesh without the platform team doing the work for them. Publish short, opinionated guides that cover:\n  - how to enroll a service;\n  - how to read the mesh's metrics and traces;\n  - how to set timeouts, retries and authorization policies;\n  - how to debug common failures such as 503s, mTLS mismatches and startup races.\n\n  Give teams templates or guardrails, such as policy defaults, admission checks or a self-service catalog. That way each team can change settings within its own namespace without being able to break the mesh for everyone else.\n\n**Step-by-step timeline**\n\nThe durations below are rough estimates for a mid-sized platform: a few clusters and a few dozen namespaces, with a small platform team working on the mesh alongside other duties. Treat them as a planning starting point, not a commitment. A single cluster with a handful of services can move faster. Many clusters, multi-cluster topologies or many teams will take longer, mostly in step 5, which grows with the number of namespaces. Steps overlap where noted.\n\n1. **Evaluate and choose the mesh (2–4 weeks).** Shortlist candidates, decide between sidecar and ambient, and run a proof of concept on a non-production cluster with a representative workload.\n2. **Check compatibility and set baselines (1–3 weeks, can overlap with step 1).** Verify Kubernetes versions, CNI, NetworkPolicies and the ingress plan. List workloads that break transparent proxying. Record latency, error-rate, startup and resource baselines, and agree on success criteria, SLOs and rollback triggers.\n3. **Install the control plane in non-production and production (1–2 weeks).** Do a pinned, revision-based install with failure policies set and control-plane metrics and alerts in place. No workloads are enrolled yet.\n4. **Pilot namespace (2–4 weeks).** Enroll one low-risk namespace, run permissive mTLS, compare against baselines, switch to strict, and move its traffic policies over. Use this step to write the first version of the rollback runbook and the onboarding guide, and practice a rollback at least once.\n5. **Rollout in waves (1–2 weeks per wave of roughly 3–10 namespaces; often 2–6 months in total).** Enroll namespaces in order of increasing risk and criticality. Each wave goes through enrollment, a soak period in permissive mode (typically several days to a week), the switch to strict, and policy migration. Leave the most critical and most unusual workloads for last, once the process is routine.\n6. **Mesh-wide strict mTLS and cleanup (2–4 weeks).** Set strict as the mesh-wide default, handle the remaining exceptions explicitly, and remove duplicated retry, timeout and routing configuration from old gateways and client libraries after an agreed stability period.\n7. **Hand over to steady-state operation (ongoing, starting during step 5).** Run the first canary control-plane upgrade as a planned exercise, finalize the dashboards, alerts and on-call runbooks, and publish the self-service onboarding docs and guardrails. After that, plan for a control-plane upgrade every one to two release cycles of the mesh, each taking roughly 1–3 weeks to move all namespaces across.\n\nEnd to end, a typical adoption takes about 4–9 months from evaluation to mesh-wide strict mTLS. Most of the variation comes from the number of namespaces and how many workloads need special handling, not from the mesh installation itself.\n"
+ },
+ "vars": {
+  "brief": {
+   "subject": "Adopting a service mesh",
+   "audience": "platform engineers",
+   "questions": [
+    "Why adopt a service mesh?",
+    "What does the migration involve?"
+   ]
+  },
+  "briefNote": "",
+  "outlineAttempt": 1,
+  "outlineTries": 0,
+  "outline": {
+   "title": "Adopting a Service Mesh: A Guide for Platform Engineers",
+   "sections": [
+    {
+     "heading": "The case for a service mesh",
+     "bullets": [
+      "How a mesh moves traffic management, retries, timeouts and circuit breaking out of application code and into the platform layer that platform engineers own",
+      "Zero-trust security by default: mutual TLS between services, workload identity and policy-based authorization, all without changing application code",
+      "The same telemetry for every service (golden metrics, distributed tracing, access logs), weighed against the costs: extra latency and resource use, more operational complexity, and the skills the team will need"
+     ]
+    },
+    {
+     "heading": "The migration path",
+     "bullets": [
+      "Groundwork: picking a mesh (sidecar or ambient/sidecarless), checking the clusters, CNI and ingress for compatibility, and setting success criteria and SLOs before anything changes",
+      "Rolling out one namespace at a time: install the control plane, inject sidecars or enroll workloads, start mTLS in permissive mode and switch to strict, and move traffic policies over from existing gateways and libraries",
+      "Running it day to day: upgrading the control plane, rollback plans, dashboards and alerts for the mesh itself, and onboarding docs so application teams can use the mesh on their own"
+     ]
+    }
+   ]
+  },
+  "outlinedAttempt": 1,
+  "outlineReview": {
+   "decision": "approve"
+  },
+  "redo": [
+   2
+  ],
+  "requestComments": "Add a step-by-step migration timeline with rough durations",
+  "reviewNote": "",
+  "pending": [
+   "section-2-r2"
+  ],
+  "notes": [],
+  "collectedVisit": 2,
+  "frameAttempt": 2,
+  "frameTries": 0,
+  "framedAttempt": 2,
+  "assembledVisit": 2,
+  "final": {
+   "decision": "approve"
+  },
+  "finalNote": "",
+  "status": "approved"
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Check"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "Check"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Check"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "Check"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ],
+  "root.3": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Check"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accepted",
+    "from": [
+     "Section",
+     "Check"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "brief",
+   "message": "What report do you need? Up to eight questions, one per line."
+  },
+  {
+   "instance": "root",
+   "id": "outlineReview",
+   "message": "Approve the outline, or send it back with comments."
+  },
+  {
+   "instance": "root",
+   "id": "final",
+   "message": "Approve the report, or ask for changes to named sections (numbers or headings) with comments."
+  },
+  {
+   "instance": "root",
+   "id": "final",
+   "message": "Approve the report, or ask for changes to named sections (numbers or headings) with comments."
+  }
+ ],
+ "errors": []
+}

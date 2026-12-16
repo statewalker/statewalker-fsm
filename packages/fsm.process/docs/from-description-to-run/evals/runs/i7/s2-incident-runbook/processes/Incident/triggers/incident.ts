@@ -1,5 +1,5 @@
 // Triggers of the Incident runbook. Values that are not events live in constants (P2).
-import { observe } from "@statewalker/fsm-process.core/triggers";
+import { observe } from "@statewalker/fsm.process/triggers";
 
 type Request = { status: string; answer?: { action: string; value?: any; reason?: string } };
 

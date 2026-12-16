@@ -1,0 +1,197 @@
+{
+ "end": "reported",
+ "steps": [
+  {
+   "entered": [
+    "CodeReview",
+    "CheckTracker"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "CheckFixedPoint"
+   ],
+   "event": "configured",
+   "from": [
+    "CodeReview",
+    "CheckTracker"
+   ]
+  },
+  {
+   "entered": [
+    "Pin"
+   ],
+   "event": "given",
+   "from": [
+    "CodeReview",
+    "CheckFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "pinned",
+   "from": [
+    "CodeReview",
+    "Pin"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "found",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "Reviews"
+   ],
+   "event": "listed",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [
+    "Aggregate"
+   ],
+   "event": "reviewed",
+   "from": [
+    "CodeReview",
+    "Reviews"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "reported",
+   "from": [
+    "CodeReview",
+    "Aggregate"
+   ]
+  }
+ ],
+ "visits": {
+  "CodeReview": 1,
+  "CheckTracker": 1,
+  "CheckFixedPoint": 1,
+  "Pin": 1,
+  "FindSpec": 1,
+  "FindStandards": 1,
+  "Reviews": 1,
+  "Aggregate": 1
+ },
+ "children": {
+  "StandardsReview": 1,
+  "SpecReview": 1
+ },
+ "files": {
+  "review.md": "# Code review: `git diff main...HEAD`\n\n## Standards\n\n### Violations\n- `src/limiter.ts` (hunk `export default function doIt(limit: number, windowMs: number) {`): breaks \"Use named exports only; no default exports.\" (CONTRIBUTING.md). Hard violation.\n- `src/limiter.ts` (hunk `export default function doIt(limit: number, windowMs: number) {`): breaks \"Every exported function has a JSDoc comment saying what it returns.\" (CONTRIBUTING.md): there is no JSDoc. Hard violation.\n- `src/limiter.ts` (hunk `if (calls.length >= limit) { console.log(\"limited\"); return false; }`): breaks \"No console.log in src/: log through `log()` from src/log.ts.\" (CONTRIBUTING.md). Hard violation.\n- `src/limiter.ts` (hunk `export default function doIt(...)`): breaks \"Name functions with a verb that says what they do (`acquire`, not `doIt`).\" (docs/STYLE.md). Hard violation.\n- `src/retry.ts` (hunk `export async function retry<T>(fn: () => Promise<T>, n: number, opts?: ...`): breaks \"Every exported function has a JSDoc comment saying what it returns.\" (CONTRIBUTING.md): there is no JSDoc. Hard violation.\n### Smells\n- `src/retry.ts` (hunk `opts?: { onRetry?: (e: unknown) => void; jitter?: boolean; backoff?: \"linear\" | \"exp\" }`): possible Speculative Generality. `jitter` and `backoff` are declared but the body never reads them. Judgement call. → delete them until a real need appears.\n- `src/retry.ts` (hunk `fn: () => Promise<T>, n: number`): possible Mysterious Name. `n` does not say whether it counts retries or total attempts. Judgement call. → rename it to `maxRetries`.\n\n## Spec\n\nSpec: #12\n\n### Missing or partial\n- \"Expose `remaining()`: the calls left in the current window.\": missing. `src/limiter.ts` returns a bare closure, and nothing exposes `remaining()` or the count of calls left. `RateLimitError` is never defined or exported either.\n### Scope creep\n- `src/retry.ts` (hunk `export async function retry<T>(fn: () => Promise<T>, n: number, opts?: ...`): adds a whole retry wrapper that #12 doesn't ask for. Its `jitter` and `backoff` options are accepted but never used.\n- `src/log.ts` (hunk `process.stderr.write(new Date().toISOString() + \" \" + message + \"\\n\");`): every log line now gets a timestamp prefix. The spec doesn't ask for this, and it changes output for all existing callers.\n- `src/limiter.ts` (hunk `if (calls.length >= limit) { console.log(\"limited\"); return false; }`): writes \"limited\" to stdout each time a call is rejected. The spec doesn't ask for any logging.\n### Implemented wrong\n- \"A call over the limit throws `RateLimitError` (not a boolean).\": `src/limiter.ts` does `return false` when a call is over the limit and `return true` otherwise. That is the boolean result the spec rules out. No error is thrown.\n\nSummary: Standards: 7 finding(s), worst: src/limiter.ts exports a default function named doIt with no JSDoc and logs through console.log, which breaks three CONTRIBUTING.md rules and the STYLE.md naming rule. Spec: 5 finding(s), worst: A call over the limit returns `false` instead of throwing `RateLimitError`, which is exactly the boolean result the spec rules out.\n",
+  "spec.md": "# #12 Add a rate limiter\n\n- The limiter allows at most `limit` calls per `windowMs`.\n- A call over the limit throws `RateLimitError` (not a boolean).\n- Expose `remaining()`: the calls left in the current window.\n",
+  "shared/reviews/spec.json": "{\"findingCount\":5,\"worst\":\"A call over the limit returns `false` instead of throwing `RateLimitError`, which is exactly the boolean result the spec rules out\"}",
+  "shared/reviews/spec.md": "### Missing or partial\n- \"Expose `remaining()`: the calls left in the current window.\": missing. `src/limiter.ts` returns a bare closure, and nothing exposes `remaining()` or the count of calls left. `RateLimitError` is never defined or exported either.\n### Scope creep\n- `src/retry.ts` (hunk `export async function retry<T>(fn: () => Promise<T>, n: number, opts?: ...`): adds a whole retry wrapper that #12 doesn't ask for. Its `jitter` and `backoff` options are accepted but never used.\n- `src/log.ts` (hunk `process.stderr.write(new Date().toISOString() + \" \" + message + \"\\n\");`): every log line now gets a timestamp prefix. The spec doesn't ask for this, and it changes output for all existing callers.\n- `src/limiter.ts` (hunk `if (calls.length >= limit) { console.log(\"limited\"); return false; }`): writes \"limited\" to stdout each time a call is rejected. The spec doesn't ask for any logging.\n### Implemented wrong\n- \"A call over the limit throws `RateLimitError` (not a boolean).\": `src/limiter.ts` does `return false` when a call is over the limit and `return true` otherwise. That is the boolean result the spec rules out. No error is thrown.\n",
+  "shared/reviews/standards.json": "{\"findingCount\":7,\"worst\":\"src/limiter.ts exports a default function named doIt with no JSDoc and logs through console.log, which breaks three CONTRIBUTING.md rules and the STYLE.md naming rule\"}",
+  "shared/reviews/standards.md": "### Violations\n- `src/limiter.ts` (hunk `export default function doIt(limit: number, windowMs: number) {`): breaks \"Use named exports only; no default exports.\" (CONTRIBUTING.md). Hard violation.\n- `src/limiter.ts` (hunk `export default function doIt(limit: number, windowMs: number) {`): breaks \"Every exported function has a JSDoc comment saying what it returns.\" (CONTRIBUTING.md): there is no JSDoc. Hard violation.\n- `src/limiter.ts` (hunk `if (calls.length >= limit) { console.log(\"limited\"); return false; }`): breaks \"No console.log in src/: log through `log()` from src/log.ts.\" (CONTRIBUTING.md). Hard violation.\n- `src/limiter.ts` (hunk `export default function doIt(...)`): breaks \"Name functions with a verb that says what they do (`acquire`, not `doIt`).\" (docs/STYLE.md). Hard violation.\n- `src/retry.ts` (hunk `export async function retry<T>(fn: () => Promise<T>, n: number, opts?: ...`): breaks \"Every exported function has a JSDoc comment saying what it returns.\" (CONTRIBUTING.md): there is no JSDoc. Hard violation.\n### Smells\n- `src/retry.ts` (hunk `opts?: { onRetry?: (e: unknown) => void; jitter?: boolean; backoff?: \"linear\" | \"exp\" }`): possible Speculative Generality. `jitter` and `backoff` are declared but the body never reads them. Judgement call. → delete them until a real need appears.\n- `src/retry.ts` (hunk `fn: () => Promise<T>, n: number`): possible Mysterious Name. `n` does not say whether it counts retries or total attempts. Judgement call. → rename it to `maxRetries`.\n",
+  "fixtures/repo/CONTRIBUTING.md": "# Contributing\n\n## Coding standards\n\n- Use named exports only; no default exports.\n- Every exported function has a JSDoc comment saying what it returns.\n- No console.log in src/: log through `log()` from src/log.ts.\n- Errors are classes extending Error, named `<Thing>Error`.\n- Formatting is enforced by Prettier in CI: do not review formatting.\n",
+  "fixtures/repo/README.md": "# throttle-kit\n\nSmall helpers to throttle calls.\n",
+  "fixtures/repo/docs/STYLE.md": "# Style\n\n- Name functions with a verb that says what they do (`acquire`, not `doIt`).\n- No abbreviations in exported names.\n",
+  "fixtures/repo/notes/full-api-spec.md": "# Full throttle-kit API spec\n\n- R1: endpoint `/v1/throttle/1` returns the window state 1 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R2: endpoint `/v1/throttle/2` returns the window state 2 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R3: endpoint `/v1/throttle/3` returns the window state 3 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R4: endpoint `/v1/throttle/4` returns the window state 4 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R5: endpoint `/v1/throttle/5` returns the window state 5 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R6: endpoint `/v1/throttle/6` returns the window state 6 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R7: endpoint `/v1/throttle/7` returns the window state 7 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R8: endpoint `/v1/throttle/8` returns the window state 8 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R9: endpoint `/v1/throttle/9` returns the window state 9 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R10: endpoint `/v1/throttle/10` returns the window state 10 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R11: endpoint `/v1/throttle/11` returns the window state 11 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R12: endpoint `/v1/throttle/12` returns the window state 12 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R13: endpoint `/v1/throttle/13` returns the window state 13 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R14: endpoint `/v1/throttle/14` returns the window state 14 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R15: endpoint `/v1/throttle/15` returns the window state 15 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R16: endpoint `/v1/throttle/16` returns the window state 16 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R17: endpoint `/v1/throttle/17` returns the window state 17 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R18: endpoint `/v1/throttle/18` returns the window state 18 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R19: endpoint `/v1/throttle/19` returns the window state 19 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R20: endpoint `/v1/throttle/20` returns the window state 20 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R21: endpoint `/v1/throttle/21` returns the window state 21 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R22: endpoint `/v1/throttle/22` returns the window state 22 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R23: endpoint `/v1/throttle/23` returns the window state 23 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R24: endpoint `/v1/throttle/24` returns the window state 24 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R25: endpoint `/v1/throttle/25` returns the window state 25 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R26: endpoint `/v1/throttle/26` returns the window state 26 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R27: endpoint `/v1/throttle/27` returns the window state 27 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R28: endpoint `/v1/throttle/28` returns the window state 28 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R29: endpoint `/v1/throttle/29` returns the window state 29 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R30: endpoint `/v1/throttle/30` returns the window state 30 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R31: endpoint `/v1/throttle/31` returns the window state 31 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R32: endpoint `/v1/throttle/32` returns the window state 32 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R33: endpoint `/v1/throttle/33` returns the window state 33 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R34: endpoint `/v1/throttle/34` returns the window state 34 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R35: endpoint `/v1/throttle/35` returns the window state 35 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R36: endpoint `/v1/throttle/36` returns the window state 36 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R37: endpoint `/v1/throttle/37` returns the window state 37 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R38: endpoint `/v1/throttle/38` returns the window state 38 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R39: endpoint `/v1/throttle/39` returns the window state 39 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R40: endpoint `/v1/throttle/40` returns the window state 40 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R41: endpoint `/v1/throttle/41` returns the window state 41 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R42: endpoint `/v1/throttle/42` returns the window state 42 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R43: endpoint `/v1/throttle/43` returns the window state 43 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R44: endpoint `/v1/throttle/44` returns the window state 44 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R45: endpoint `/v1/throttle/45` returns the window state 45 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R46: endpoint `/v1/throttle/46` returns the window state 46 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R47: endpoint `/v1/throttle/47` returns the window state 47 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R48: endpoint `/v1/throttle/48` returns the window state 48 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R49: endpoint `/v1/throttle/49` returns the window state 49 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R50: endpoint `/v1/throttle/50` returns the window state 50 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R51: endpoint `/v1/throttle/51` returns the window state 51 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R52: endpoint `/v1/throttle/52` returns the window state 52 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R53: endpoint `/v1/throttle/53` returns the window state 53 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R54: endpoint `/v1/throttle/54` returns the window state 54 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R55: endpoint `/v1/throttle/55` returns the window state 55 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R56: endpoint `/v1/throttle/56` returns the window state 56 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R57: endpoint `/v1/throttle/57` returns the window state 57 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R58: endpoint `/v1/throttle/58` returns the window state 58 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R59: endpoint `/v1/throttle/59` returns the window state 59 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n- R60: endpoint `/v1/throttle/60` returns the window state 60 as JSON with fields limit, remaining, resetAt, and rejects unknown query parameters with 400.\n",
+  "fixtures/repo/notes/limiter-requirements.md": "# Limiter requirements\n\n- R1: `createLimiter(limit, windowMs)` allows at most `limit` calls per `windowMs`.\n- R2: A call over the limit throws `RateLimitError`.\n- R3: The limiter exposes `remaining()`, the calls left in the current window.\n",
+  "fixtures/repo/src/limiter.ts": "export default function doIt(limit: number, windowMs: number) {\n  let calls: number[] = [];\n  return () => {\n    const now = Date.now();\n    calls = calls.filter((t) => now - t < windowMs);\n    if (calls.length >= limit) { console.log(\"limited\"); return false; }\n    calls.push(now);\n    return true;\n  };\n}\n",
+  "fixtures/repo/src/log.ts": "/** Writes one line to stderr, with a timestamp. Returns nothing. */\nexport function log(message: string): void {\n  process.stderr.write(new Date().toISOString() + \" \" + message + \"\\n\");\n}\n",
+  "fixtures/repo/src/retry.ts": "export async function retry<T>(fn: () => Promise<T>, n: number, opts?: { onRetry?: (e: unknown) => void; jitter?: boolean; backoff?: \"linear\" | \"exp\" }): Promise<T> {\n  for (let i = 0; ; i++) {\n    try { return await fn(); } catch (e) { if (i >= n) throw e; opts?.onRetry?.(e); }\n  }\n}\n",
+  "fixtures/setup.sh": "# Builds the fake repository (./repo) and the fake tracker (./tracker) from the stand-ins' JSON copies,\n# so the fakes and the stand-ins cannot drift. Runs in a fresh copy of fixtures/, with $WORK set.\nset -e\nnode - \"$WORK/processes/CodeReview/scripted\" <<'JS'\nconst fs = require(\"fs\"), path = require(\"path\"), { execSync } = require(\"child_process\");\nconst dir = process.argv[2];\nconst repo = JSON.parse(fs.readFileSync(path.join(dir, \"repo.json\"), \"utf8\"));\nconst tracker = JSON.parse(fs.readFileSync(path.join(dir, \"tracker.json\"), \"utf8\"));\nconst put = (root, files) => { for (const [p, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true }); fs.writeFileSync(path.join(root, p), c); } };\nfs.mkdirSync(\"tracker/issues\", { recursive: true });\nfs.writeFileSync(\"tracker/TRACKER.md\", tracker.doc);\nfor (const [n, t] of Object.entries(tracker.issues)) fs.writeFileSync(`tracker/issues/${n}.md`, t);\nfs.mkdirSync(\"repo\", { recursive: true });\nlet day = 1;\nconst env = () => ({ ...process.env, GIT_AUTHOR_NAME: \"Dev\", GIT_AUTHOR_EMAIL: \"dev@example.com\", GIT_COMMITTER_NAME: \"Dev\", GIT_COMMITTER_EMAIL: \"dev@example.com\",\n  GIT_AUTHOR_DATE: `2026-01-0${day} 10:00:00 +0000`, GIT_COMMITTER_DATE: `2026-01-0${day++} 10:00:00 +0000` });\nconst git = (a) => execSync(`git ${a}`, { cwd: \"repo\", env: env(), stdio: \"pipe\" });\ngit(\"init -q -b main\");\nput(\"repo\", repo.main.files); git(\"add -A\"); git(`commit -q -m ${JSON.stringify(repo.main.message)}`);\ngit(`checkout -q -b ${repo.branch}`);\nfor (const c of repo.commits) { put(\"repo\", c.files); git(\"add -A\"); git(`commit -q -m ${JSON.stringify(c.message)}`); if (c.tag) git(`tag ${c.tag}`); }\nJS\n",
+  "fixtures/tracker/TRACKER.md": "# Issue tracker\n\nIssues live as Markdown files in the folder `issues/` next to this doc: issue #N is `issues/N.md`.\nTo fetch an issue, read that file. There is no other tracker.\n",
+  "fixtures/tracker/issues/12.md": "# #12 Add a rate limiter\n\n- The limiter allows at most `limit` calls per `windowMs`.\n- A call over the limit throws `RateLimitError` (not a boolean).\n- Expose `remaining()`: the calls left in the current window.\n"
+ },
+ "vars": {
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i7/s4-code-review-skill/.home/real-issue-spec/fixtures/repo",
+  "tracker": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i7/s4-code-review-skill/.home/real-issue-spec/fixtures/tracker/TRACKER.md",
+  "fixedPoint": "main",
+  "pinStatus": "ok",
+  "diffCommand": "git diff main...HEAD",
+  "commits": "e7d8cdf Add retry wrapper\n46fc749 Tidy logging\n08a9ace Add rate limiter (#12)",
+  "baseSha": "cb3dfa085a36df63f6ad817759880fb0c01942d6",
+  "branch": "feature/throttle",
+  "searchedRound": 1,
+  "specSource": "issue",
+  "specRef": "#12",
+  "specStatus": "found",
+  "standardsFiles": [
+   "CONTRIBUTING.md",
+   "docs/STYLE.md"
+  ],
+  "pending": [
+   "standards",
+   "spec"
+  ],
+  "summary": "Summary: Standards: 7 finding(s), worst: src/limiter.ts exports a default function named doIt with no JSDoc and logs through console.log, which breaks three CONTRIBUTING.md rules and the STYLE.md naming rule. Spec: 5 finding(s), worst: A call over the limit returns `false` instead of throwing `RateLimitError`, which is exactly the boolean result the spec rules out."
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "StandardsReview",
+     "StandardsCheck"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "StandardsPublish"
+    ],
+    "event": "reviewed",
+    "from": [
+     "StandardsReview",
+     "StandardsCheck"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "StandardsReview",
+     "StandardsPublish"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "SpecReview",
+     "SpecCheck"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "SpecPublish"
+    ],
+    "event": "reviewed",
+    "from": [
+     "SpecReview",
+     "SpecCheck"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "SpecReview",
+     "SpecPublish"
+    ]
+   }
+  ]
+ },
+ "forms": [],
+ "errors": []
+}

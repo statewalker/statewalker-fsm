@@ -111,8 +111,8 @@ const input = (prompt: string, name: string) => { // "- variable `name` = <json>
   return undefined;
 };
 export async function Review(call: Call) {
-  // A reason arrives as "## Your previous attempt was rejected\n\n<reason>\n\nFix exactly this.\n"
-  const reason = /## Your previous attempt was rejected\n\n(.*)/.exec(call.prompt)?.[1];
+  // A reason arrives as "## How the previous visit ended\n\n<reason>\n\n<a fixed sentence>"
+  const reason = /## How the previous visit ended\n\n(.*)/.exec(call.prompt)?.[1];
   const rejected = reason !== undefined;
   const strict = /strict/i.test(input(call.prompt, "brief")?.notes ?? ""); // what the author asked for
   const verdict = strict && !rejected ? "fix" : "accept";
