@@ -1470,17 +1470,26 @@ export class FsmRun {
   (100 ms) and always before its event ends, and the explorer re-reads at its own pace
   (`refreshMs`). The host forwards the directory's `webSocketMessage` and `webSocketClose`.
 - **Restart from here across objects** (`debug/restart-across.ts`): an alternative is a branch of
-  its original's run repository, and a run object holds one run, so the original's object copies
-  the run (`POST …/<run>/bundle`, `run.restore`: its repository as one git bundle and its run
-  folder's working files, the log since its last commit) and the alternative's object
-  (`POST …/<alt>/restart`) unbundles it under the original's id beside its own run, then makes the
-  alternative as one engine does. The copy is only the base of the alternative's history: the
-  object advances the alternative alone, also when it loads again (it keeps its own run's id at
-  `/object/run`). Everything that can refuse a restart is checked before the copy is written,
-  and a copy a refused restart wrote is removed. The run directory's API does this for
-  `restartFrom` (`restartAcrossObjects`). `…/bundle` and `…/restart` are calls between objects:
-  a host routes neither from outside (the apps' run-objects host routes only `…/connect`), since
-  the alternative's object takes the copy it is given as the original's history.
+  its original's run repository, and a run object holds one run, so the alternative's object
+  (`POST …/<alt>/restart`, the request in `x-restart`, no body) fetches a copy of the original from
+  the original's object itself (`fetchRunCopy`: `POST …/<run>/bundle` as the same actor,
+  `run.restore`: its repository as one git bundle and its run folder's working files, the log
+  since its last commit), never from its caller (a restart with a body is refused,
+  statewalker-fsm#387). It unbundles it under the original's id beside its own run, then makes the
+  alternative as one engine does. The copy is streamed both ways (statewalker-fsm#388): each
+  working file is read as the body is sent and written as it arrives; only the bundle is held
+  whole, once on each side. So a restart's memory follows the run repository's packed size, not
+  its files': restarting from a run with 8 files of 16 MiB took workerd +174 MiB of resident memory
+  (+973 MiB before), and from `APP_SCALE`'s 100,000-entry history +169 MiB, in 2.7 s (local
+  workerd, both objects in one process: `apps/fsm-process-explorer/test/scale/restart.scale.ts`).
+  A run whose packed repository nears the 128 MB of an object cannot be restarted in another. The
+  copy is only the base of the alternative's history: the object
+  advances the alternative alone, also when it loads again (it keeps its own run's id at
+  `/object/run`). Everything that can refuse a restart is checked before the copy is fetched, a
+  copy a refused restart wrote is removed, and two restarts into one alternative's id at once
+  are refused but one. The run directory's API does this for `restartFrom`
+  (`restartAcrossObjects`). `…/bundle` and `…/restart` are calls between objects: a host routes
+  neither from outside (the apps' run-objects host routes only `…/connect`).
 - **Hibernating WebSockets** (`hibernatingConnections`): a socket carries channels through
   webrun-rpc's multiplexer, as the Node connectors do. `a2ui:<run>` (this object's run only) is an
   A2UI profile connection as the socket's actor, and `api` goes to the host's `api` handler (it is
