@@ -1,13 +1,13 @@
 // The contract between the engine and process code: what a state handler or a trigger is given.
 // Process code imports these types with `import type`, so it carries no engine code.
 import type {
-  Addressee,
   AnswerSchema,
   ChartEvent,
   ChoiceOption,
   DataSpecs,
   FileLimits,
   OnExpiry,
+  RequestAddressee,
   RequestKind,
 } from "../definitions/index.ts";
 import type { WorkflowStep } from "../workflows/index.ts";
@@ -218,7 +218,8 @@ export type InputRequest = {
   /** A choice that also takes free text. */
   other?: boolean;
   display?: DisplayBlock[];
-  addressee?: Addressee;
+  /** The ask's addressee, with the actors `ctx.form`'s `to` named (`actors`). */
+  addressee?: RequestAddressee;
   /** When it stops waiting (milliseconds since the epoch), and what happens then. */
   deadline?: number;
   onExpiry?: OnExpiry;
@@ -277,6 +278,14 @@ export type AskOverrides = {
   message?: string;
   default?: Record<string, unknown>;
   display?: ShowContent;
+  /**
+   * The one actor who may answer (an earlier form's `answeredBy`, bound by a trigger): stored in
+   * the envelope's addressee as `actors` (kind and id). It narrows the ask's addressee, never
+   * widens it: the actor must still pass the ask's kinds and roles when it answers. Anything but
+   * an actor (`"deadline"`, `undefined` given explicitly) or a kind the ask does not take fails
+   * the visit.
+   */
+  to?: Actor;
 };
 
 /**

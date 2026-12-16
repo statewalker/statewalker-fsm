@@ -72,7 +72,7 @@ import {
 } from "./exit-records.ts";
 import { attemptContext, exitContext, runCleanup } from "./exits.ts";
 import { utf8Extents, utf8Text } from "./extents.ts";
-import { answerOf, type FormChangeKind } from "./forms.ts";
+import { answerOf, type FormChangeKind, formToProblem } from "./forms.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
 import { checkJobKey, type JobRecord, type JobRequest } from "./job-records.ts";
 import { type JobExecutor, Jobs, type JobView } from "./jobs.ts";
@@ -1589,6 +1589,12 @@ export class Instance {
         const spec = config.asks?.[id];
         if (!spec) {
           const message = `${visit.info.key} opens the form "${id}", which it does not declare in its asks`;
+          this.fail(visit, "ask", message);
+          throw new Error(message);
+        }
+        const problem = formToProblem(id, spec, overrides);
+        if (problem) {
+          const message = `${visit.info.key}: ${problem}`;
           this.fail(visit, "ask", message);
           throw new Error(message);
         }

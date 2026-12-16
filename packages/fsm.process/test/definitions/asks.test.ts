@@ -213,6 +213,11 @@ describe("a state's asks (H1)", () => {
       { kind: "approval", message: "?", addressee: { roles: [1] } },
       /roles/,
     ],
+    [
+      "actors named in the chart (ctx.form's to names them)",
+      { kind: "approval", message: "?", addressee: { actors: [{ kind: "person", id: "bob" }] } },
+      /actors/,
+    ],
   ])("refuses %s", (_name, ask, message) => {
     const problems = issuesOf(withAsks({ a: ask }), "H1");
     expect(problems.length).toBeGreaterThan(0);

@@ -11,7 +11,7 @@
 import { type AskSpec, instancePathProblem, parseDuration } from "../definitions/index.ts";
 import { blockProblemWith, checkedBlocksWith } from "./blocks.ts";
 import type { ActionState, AskOverrides, InputRequest } from "./context.ts";
-import { actionKey, offeredAction, openRequestWith, visitRecords } from "./forms.ts";
+import { actionKey, formToProblem, offeredAction, openRequestWith, visitRecords } from "./forms.ts";
 import type { JobRequest } from "./job-records.ts";
 import { canonical, jobIdentityWith } from "./job-records.ts";
 import { type JobView, jobView, recordedJobView } from "./jobs.ts";
@@ -68,6 +68,7 @@ export type ContextRules = {
     overrides: AskOverrides | undefined,
     deadline: number | undefined,
   ): InputRequest;
+  formToProblem: typeof formToProblem;
   offeredAction: typeof offeredAction;
   actionKey: typeof actionKey;
   jobIdentity(request: Pick<JobRequest, "kind" | "input">): string;
@@ -84,11 +85,13 @@ export function localAnswersWith(data: ContextData, state: string, rules: Contex
   const answers = {
     form(id: string, overrides: AskOverrides | undefined, now: number): InputRequest {
       let request = data.forms[id];
+      const spec = data.asks[id];
+      if (!spec) {
+        throw new Error(`${state} opens the form "${id}", which it does not declare in its asks`);
+      }
+      const problem = rules.formToProblem(id, spec, overrides);
+      if (problem) throw new Error(`${state}: ${problem}`);
       if (!request) {
-        const spec = data.asks[id];
-        if (!spec) {
-          throw new Error(`${state} opens the form "${id}", which it does not declare in its asks`);
-        }
         const ms = data.deadlines[id];
         request = rules.openRequest(id, spec, overrides, ms !== undefined ? now + ms : undefined);
         data.forms[id] = request;
@@ -134,6 +137,7 @@ export function contextRuntimeSource(): string {
     defined("__blockProblemWith", blockProblemWith) +
     defined("__checkedBlocksWith", checkedBlocksWith) +
     defined("__openRequestWith", openRequestWith) +
+    defined("__formToProblem", formToProblem) +
     defined("__offeredAction", offeredAction) +
     defined("__actionKey", actionKey) +
     defined("__canonical", canonical) +
@@ -147,6 +151,7 @@ export function contextRuntimeSource(): string {
 const __rules = {
   openRequest: (id, spec, o, deadline) =>
     __openRequestWith(id, spec, o, deadline, (c) => __checkedBlocksWith(c, __problemOf)),
+  formToProblem: __formToProblem,
   offeredAction: __offeredAction,
   actionKey: __actionKey,
   jobIdentity: (r) => __jobIdentityWith(r, __canonical),

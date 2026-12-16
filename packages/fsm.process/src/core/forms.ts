@@ -141,6 +141,12 @@ export function openRequestWith(
   const o = overrides ?? {};
   const display = o.display !== undefined ? blocksOf(o.display) : undefined;
   const fallback = o.default ?? spec.default;
+  // `to` narrows the ask's addressee to one actor, by kind and id (formToProblem checked it).
+  const addressee = o.to
+    ? { ...structuredClone(spec.addressee ?? {}), actors: [{ kind: o.to.kind, id: o.to.id }] }
+    : spec.addressee
+      ? structuredClone(spec.addressee)
+      : undefined;
   return {
     id,
     kind: spec.kind,
@@ -150,12 +156,43 @@ export function openRequestWith(
     ...(spec.options ? { options: structuredClone(spec.options) } : {}),
     ...(spec.other ? { other: true } : {}),
     ...(display ? { display } : {}),
-    ...(spec.addressee ? { addressee: structuredClone(spec.addressee) } : {}),
+    ...(addressee ? { addressee } : {}),
     ...(deadline !== undefined ? { deadline, onExpiry: spec.onExpiry ?? "expire" } : {}),
     ...(spec.files ? { files: structuredClone(spec.files) } : {}),
     ...(spec.document ? { document: { ...spec.document } } : {}),
     status: "open",
   };
+}
+
+/**
+ * Why `ctx.form(id, overrides)` cannot address the form as its `to` says; undefined when it can,
+ * or names no one. Self-contained (generated into a Worker Loader isolate). `to` must be an actor
+ * (a `"deadline"` answeredBy, or `to: undefined` given explicitly, is not), of a kind the ask
+ * takes. Roles cannot be checked here (`hasRole` is asynchronous): the answer's check does.
+ */
+export function formToProblem(
+  id: string,
+  spec: AskSpec,
+  overrides: AskOverrides | undefined,
+): string | undefined {
+  if (!overrides || !Object.hasOwn(overrides, "to")) return undefined;
+  const to = overrides.to as unknown;
+  const actor = to as { kind?: unknown; id?: unknown } | null;
+  const kinds = ["person", "agent", "service", "autopilot"];
+  if (
+    typeof to !== "object" ||
+    !actor ||
+    typeof actor.id !== "string" ||
+    !actor.id ||
+    !kinds.includes(actor.kind as string)
+  ) {
+    return `the form "${id}" is addressed to ${JSON.stringify(to) ?? "undefined"}, which is not an actor`;
+  }
+  const allowed = spec.addressee?.kinds as string[] | undefined;
+  if (allowed && !allowed.includes(actor.kind as string)) {
+    return `the form "${id}" is addressed to ${actor.kind}:${actor.id}, a kind its ask does not take (${allowed.join(", ")})`;
+  }
+  return undefined;
 }
 
 /**
