@@ -1,7 +1,7 @@
 import type { DebuggerTarget, DebuggerViews } from "../../debug/index.ts";
 import type { Explorer } from "../../explorer/index.ts";
 import type { Actor, StateViews } from "../../hitl/index.ts";
-import { type FileService, serveFileTransfers } from "./file-transfers.ts";
+import { type FileService, readOnlyFiles, serveFileTransfers } from "./file-transfers.ts";
 
 /** The message that hands a views port to the engine's side: the port travels in `ports[0]`. */
 export type ViewsRequest = { "fsm-process": "views"; run: string };
@@ -103,8 +103,17 @@ export function serveViews(
         };
       })
       .catch(() => {
-        port.close();
-        return () => {};
+        // No views (the run ended, or this engine does not advance it): its files still
+        // download, as the actor may read them (statewalker/statewalker-fsm#389).
+        if (!options.files) {
+          port.close();
+          return () => {};
+        }
+        return serveFileTransfers(port, {
+          files: readOnlyFiles(options.files),
+          actor,
+          run,
+        });
       });
     connections.add(connected);
   };

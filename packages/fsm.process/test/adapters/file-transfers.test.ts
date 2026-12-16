@@ -9,10 +9,12 @@ import {
   buffered,
   channelMeta,
   channelName,
+  connectViews,
   fileTransfersClient,
   jsonCodec,
   serveChannels,
   serveFileTransfers,
+  serveViews,
   serveViewsChannel,
 } from "../../src/adapters/wire/index.ts";
 import { type AccessPolicy, type Actor, FileTransferError } from "../../src/core/index.ts";
@@ -25,7 +27,7 @@ import { engineFor, library, until, user } from "../helpers.ts";
 
 const viewer: Actor = { kind: "person", id: "viewer" };
 const policy: AccessPolicy = {
-  can: (a, act) => a.id !== "viewer" || act === "run.read",
+  can: (a, act) => a.id !== "stranger" && (a.id !== "viewer" || act === "run.read"),
   hasRole: () => false,
 };
 
@@ -268,6 +270,101 @@ describe("transfer streams on the A2UI connection", () => {
   });
 });
 
+describe("an ended run's files (statewalker/statewalker-fsm#389)", () => {
+  /** A run that took one upload and ended: its engine no longer advances it, it has no views. */
+  async function ended() {
+    const s = await setup();
+    const c = await connect(s, user);
+    await until(() => c.client.surfaceIds().some((id) => id.endsWith("/scans")));
+    const surface = c.client.surfaceIds().find((id) => id.endsWith("/scans")) as string;
+    const meta = { surface, field: "/draft/files", type: "application/octet-stream" };
+    const a = await c.files.uploadFile({ ...meta, name: "a.bin", size: 5 }, bytes(5));
+    await c.client.write(surface, "/answer", {
+      action: "accept",
+      value: { files: [{ upload: a.upload }] },
+    });
+    await s.run.finished;
+    c.close();
+    // Its views are gone (as after a reload): views that never saw the run.
+    const views = createStateViews({ surfaces: requestSurfaces });
+    await expect(views.connect("r1", user, new MessageChannel().port1)).rejects.toThrow(
+      /not advanced/,
+    );
+    return { ...s, views };
+  }
+  const code = (p: Promise<unknown>) =>
+    p.then(
+      () => "accepted",
+      (e) => (e instanceof FileTransferError ? e.code : String(e)),
+    );
+  const upload = (files: ReturnType<typeof fileTransfersClient>) =>
+    files.uploadFile(
+      {
+        surface: "r1/root/scans",
+        field: "/draft/files",
+        name: "late.bin",
+        type: "application/octet-stream",
+        size: 3,
+      },
+      bytes(3),
+    );
+
+  it("download over its views channel once its views are gone; uploads are refused", async () => {
+    const s = await ended();
+    const c = await connectOverText(s, user);
+    try {
+      const archive = await c.files.openArchive("run:root/inputs/scans", { format: "zip" });
+      const files = await readArchive("zip", archive.content);
+      expect([...files.keys()]).toEqual(["scans/a.bin"]);
+      const opened = await c.files.openFile("run:root/inputs/scans/a.bin");
+      const got: number[] = [];
+      for await (const b of opened.content) got.push(...b);
+      expect(got).toEqual([0, 1, 2, 3, 4]);
+      expect(await code(upload(c.files))).not.toBe("accepted");
+    } finally {
+      c.close();
+    }
+  });
+
+  it("download over a views port of the engine's Worker (serveViews) too", async () => {
+    const s = await ended();
+    const source = new MessageChannel();
+    const stop = serveViews(source.port1, s.views, user, {
+      files: {
+        openFile: s.history.openFile,
+        openArchive: s.history.openArchive,
+        uploadFile: s.engine.uploadFile,
+      },
+    });
+    source.port1.start();
+    const port = connectViews(source.port2, "r1");
+    const files = fileTransfersClient(port);
+    try {
+      const archive = await files.openArchive("run:root/inputs/scans", { format: "tar.gz" });
+      expect([...(await readArchive("tar.gz", archive.content)).keys()]).toEqual(["scans/a.bin"]);
+      expect(await code(upload(files))).not.toBe("accepted");
+    } finally {
+      files.close();
+      stop();
+      port.close();
+      source.port1.close();
+      source.port2.close();
+    }
+  });
+
+  it("are read as the connection's actor: one who may not read the run gets nothing", async () => {
+    const s = await ended();
+    const c = await connectOverText(s, { kind: "person", id: "stranger" });
+    try {
+      expect(await code(c.files.openArchive("run:root/inputs/scans", { format: "zip" }))).not.toBe(
+        "accepted",
+      );
+    } finally {
+      c.close();
+    }
+  });
+});
+
 /** Two ends of a text transport: every frame crosses as a string, as on a WebSocket. */
 function textPipe() {
   type Listener = (event: { data: unknown }) => void;
@@ -305,7 +402,11 @@ async function connectOverText(s: Awaited<ReturnType<typeof setup>>, actor: Acto
     onPort: serveChannels((channel, route) => {
       if (route.type !== "a2ui") return false;
       serveViewsChannel(s.views, route.run, actor, channel, {
-        files: { openFile: s.history.openFile, uploadFile: s.engine.uploadFile },
+        files: {
+          openFile: s.history.openFile,
+          openArchive: s.history.openArchive,
+          uploadFile: s.engine.uploadFile,
+        },
       });
       return true;
     }),
