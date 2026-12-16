@@ -261,14 +261,11 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     const at = (await api.history(original)).entries.filter((e) => e.type === "step")[0].stamp;
     const post = (path: string, headers: Record<string, string>, body?: Uint8Array) =>
       workerd.mf.dispatchFetch(`http://workerd/runs/${path}`, { method: "POST", headers, body });
-    const copy = new Uint8Array(await (await post(`${original}/bundle`, {})).arrayBuffer());
     const restartInto = async (alt: string, actor: string, header: unknown) => {
-      const response = await post(
-        `${alt}/restart`,
-        { "x-actor": actor, "x-restart": JSON.stringify(header) },
-        // A body of its own each time: a sent one is not sent again whole.
-        copy.slice(),
-      );
+      const response = await post(`${alt}/restart`, {
+        "x-actor": actor,
+        "x-restart": JSON.stringify(header),
+      });
       await response.text();
       return response.status;
     };
@@ -293,6 +290,40 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     expect(await restartInto(fresh, "restorer", { run: original, at })).toBe(200);
     expect((await api.run(fresh)).alternativeOf?.run).toBe(original);
     await api.cancel(other);
+    await connection.close();
+  });
+
+  it("an alternative's object takes its original's history from the original's object only", async () => {
+    // statewalker/statewalker-fsm#387: a caller of `…/<alt>/restart` once sent the run copy, and
+    // it became the alternative's base whatever it held.
+    const connection = await connect();
+    const api = connectEngineApi(await connection.open("api"));
+    const original = runId("h1");
+    const forger = runId("h2");
+    await api.start({ process: "Nap", runId: original });
+    await api.start({ process: "Expense", runId: forger });
+    expect(await until(async () => (await api.run(original)).status === "completed")).toBe(true);
+    const steps = (await api.history(original)).entries.filter((e) => e.type === "step");
+    const at = steps[0].stamp;
+    const post = (path: string, headers: Record<string, string>, body?: Uint8Array) =>
+      workerd.mf.dispatchFetch(`http://workerd/runs/${path}`, { method: "POST", headers, body });
+    // A copy of another run (an Expense), sent as if it were the original's: refused.
+    const forged = new Uint8Array(await (await post(`${forger}/bundle`, {})).arrayBuffer());
+    const header = { "x-restart": JSON.stringify({ run: original, at }) };
+    const alt = runId("h1-alt");
+    const refused = await post(`${alt}/restart`, header, forged);
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("fetches");
+    // Without a body, the alternative's object fetches the original's copy itself: the
+    // alternative replays the original's steps, a Nap's.
+    const made = await post(`${alt}/restart`, header);
+    expect(made.status).toBe(200);
+    await made.text();
+    const info = await api.run(alt);
+    expect(info.alternativeOf?.run).toBe(original);
+    expect(info.process).toBe("Nap");
+    expect(await until(async () => (await api.run(alt)).status === "completed")).toBe(true);
+    await api.cancel(forger);
     await connection.close();
   });
 

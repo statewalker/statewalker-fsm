@@ -29,6 +29,7 @@ export {
 } from "./job-runner.ts";
 export { durableObjectRunLock } from "./lock.ts";
 export {
+  fetchRunCopy,
   RUN_BUNDLE,
   RUN_CALLS,
   RUN_RESTART,
