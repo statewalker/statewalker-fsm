@@ -1,0 +1,247 @@
+{
+  "key": "Followup",
+  "description": "Drive every follow-up issue the human names to merged and closed, or to waiting on human with the steps the human must take.",
+  "outcome": "Every collected issue is merged and closed or waiting on human with its steps, every repository with a merge is released or waiting on human, the root ticket carries a Progress comment, and report.md tells the human what is blocked on them.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "collected",
+      "Lanes"
+    ],
+    [
+      "Collect",
+      "recollect",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "nothingToDo",
+      ""
+    ],
+    [
+      "Collect",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Collect",
+      "failed",
+      ""
+    ],
+    [
+      "Collect",
+      "timedOut",
+      ""
+    ],
+    [
+      "Lanes",
+      "lanesDone",
+      "Aggregate"
+    ],
+    [
+      "Aggregate",
+      "aggregated",
+      "Handoff"
+    ],
+    [
+      "Handoff",
+      "resolved",
+      ""
+    ],
+    [
+      "Handoff",
+      "waitingOnHuman",
+      ""
+    ],
+    [
+      "Handoff",
+      "failed",
+      ""
+    ],
+    [
+      "Handoff",
+      "timedOut",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Collect",
+      "description": "Read the process docs, collect the issues the request names, set aside every issue that is closed, claimed or a duplicate, group the rest by repository and order the lanes and their issues.",
+      "outcome": "found lists every issue the request names; each sits in exactly one lane of lanes or in setAside with a reason; lanes are ordered by layer, and each lane's issues put bugs before features, an issue before the ones that build on it, then by number.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "What the human named."
+          },
+          {
+            "name": "workspace",
+            "description": "The folder with docs/, briefs/, bin/ and origins/."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "timeout": "60m",
+      "events": {
+        "collected": "At least one lane holds an issue, and the lanes meet the rules.",
+        "recollect": "The lanes break a rule (an issue missing, in two places, or out of order).",
+        "nothingToDo": "Every issue was set aside.",
+        "checkFailed": "The lanes broke a rule three times."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "collect.md",
+            "description": "What was checked per issue, the lanes and the set-aside issues."
+          }
+        ],
+        "variables": [
+          {
+            "name": "found",
+            "description": "Every owner/repo#n the request names, as a list."
+          },
+          {
+            "name": "lanes",
+            "description": "[{ repo, layer, issues: [{ ref, number, kind: bug|feature, title, buildsOn: [refs], risk }] }], in landing order."
+          },
+          {
+            "name": "setAside",
+            "description": "[{ ref, reason }]: the issues not worked, with why."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Lanes",
+      "description": "Start one lane per repository, all at once, each with its ordered issues, and wait until every lane has reported.",
+      "outcome": "Every lane wrote shared/lanes/<slug>.json.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneList",
+            "description": "The checked lanes."
+          },
+          {
+            "name": "workspace"
+          },
+          {
+            "name": "branch"
+          }
+        ]
+      },
+      "spawns": [
+        "Lane"
+      ],
+      "events": {
+        "lanesDone": "Every lane reported."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "pending",
+            "description": "The spawn keys of the lanes."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Aggregate",
+      "description": "Read every lane's result and build the table, the fixed findings, the filed issues and the numbered Waiting on human list.",
+      "outcome": "summary holds rows (issue, PR, release), fixedFindings, filed, waiting and setAside.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneList"
+          },
+          {
+            "name": "setAside"
+          }
+        ]
+      },
+      "events": {
+        "aggregated": "summary is built."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "summary",
+            "description": "{ rows, fixedFindings, filed, waiting, setAside }."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Handoff",
+      "description": "Checkpoint the root ticket with a Progress comment, write a handoff note only when the issues cannot hold what is left, flag the ticket when something waits on a human, and report to the human.",
+      "outcome": "progress names the Progress comment posted on the root ticket; notePath names the committed note or is empty; when summary.waiting is not empty flagged is ready-for-human (or comment for a Wayfinder ticket) and report.md starts with Waiting on human.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request"
+          },
+          {
+            "name": "workspace"
+          },
+          {
+            "name": "branch"
+          },
+          {
+            "name": "summary",
+            "description": "{ rows, fixedFindings, filed, waiting, setAside }."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "timeout": "60m",
+      "events": {
+        "resolved": "Nothing waits on a human, and the Progress comment is posted.",
+        "waitingOnHuman": "Something waits on a human: the ticket is flagged and the report leads with it.",
+        "failed": "The hand-off broke a rule: no report, or nothing flagged while something waits."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The report to the human, leading with what is blocked on them."
+          }
+        ],
+        "variables": [
+          {
+            "name": "progress",
+            "description": "The id or URL of the Progress comment."
+          },
+          {
+            "name": "notePath",
+            "description": "The handoff note's path in acme/meta, or empty.",
+            "required": false
+          },
+          {
+            "name": "flagged",
+            "description": "ready-for-human, comment, or empty when nothing waits.",
+            "required": false
+          }
+        ]
+      }
+    }
+  ]
+}
