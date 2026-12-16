@@ -1,0 +1,141 @@
+// Repacking run repositories (statewalker-fsm#414): a run's commits leave loose objects (one stored
+// file each); the history packs a run's loose objects every `repack.every` commits and once at the
+// run's end (before it is archived), each repack admitted by `repack.pace` at a cost in commits.
+// Every restore reads as without, and archive and reload too.
+import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { describe, expect, it } from "vitest";
+import { webrunVcs } from "../../src/adapters/vcs/index.ts";
+import { setup, user } from "../../src/conformance/index.ts";
+import { fanLibrary } from "../../src/conformance/spawn-scenarios.ts";
+import {
+  createEngine,
+  filesRunStore,
+  type RunFiles,
+  runFolder,
+  singleUserPolicy,
+} from "../../src/core/index.ts";
+import { createHistory, type History, type HistoryOptions } from "../../src/history/index.ts";
+import { nodeBundler } from "../../src/node/index.ts";
+
+/** A finished fan-out run `r1` of six children, a run commit about every entry. */
+async function finishedRun(options: Pick<HistoryOptions, "repack">) {
+  const s = await setup(
+    { bundler: nodeBundler(), runStore: () => filesRunStore(new MemFilesApi()) },
+    fanLibrary(),
+  );
+  const archive = new MemFilesApi();
+  const history = createHistory(s.runStore, {
+    vcs: webrunVcs({ reflog: false }),
+    archive: { files: archive },
+    commitEntries: 1,
+    ...options,
+  });
+  const engine = createEngine({
+    ...s.engine.ports,
+    policy: singleUserPolicy(user),
+    extensions: [history.extension],
+  });
+  const handle = await engine.start({
+    process: s.hashes.get("Fan") as string,
+    actor: user,
+    parameters: { items: ["a", "b", "c", "d", "e", "f"], prefix: "p" },
+    runId: "r1",
+  });
+  await handle.finished;
+  await history.settled("r1");
+  return { ...s, history };
+}
+
+/** The run's loose objects and packs: its stored files of git objects. */
+async function objectFiles(files: RunFiles) {
+  const objects = `${runFolder("r1")}/.git/objects`;
+  let loose = 0;
+  let packs = 0;
+  for await (const e of files.list(objects, { recursive: true })) {
+    if (e.kind !== "file") continue;
+    if (/\/[0-9a-f]{2}\/[0-9a-f]{38}$/.test(e.path)) loose++;
+    if (e.path.endsWith(".pack")) packs++;
+  }
+  return { loose, packs };
+}
+
+async function commitCount(files: RunFiles) {
+  const repo = await webrunVcs().read(files, runFolder("r1"));
+  let n = 0;
+  for await (const _ of repo?.log() ?? []) n++;
+  return n;
+}
+
+async function everyRestore(history: History, run: string) {
+  const stamps = (await history.page(run)).entries.map((e) => e.stamp);
+  const out: string[] = [];
+  for (const at of [...stamps, undefined]) {
+    const state = await history.restore(run, at);
+    out.push(JSON.stringify({ stamp: state.stamp, instances: state.instances }));
+  }
+  return out;
+}
+
+describe("a run repository's repack", () => {
+  it("leaves loose objects without it, and none at the run's end with it", async () => {
+    const without = await finishedRun({ repack: false });
+    const loose = await objectFiles(without.runStore.files);
+    expect(loose.loose).toBeGreaterThan(100);
+    expect(loose.packs).toBe(0);
+
+    const s = await finishedRun({});
+    expect(await objectFiles(s.runStore.files)).toEqual({ loose: 0, packs: 1 });
+    expect(await commitCount(s.runStore.files)).toBe(await commitCount(without.runStore.files));
+    expect(await everyRestore(s.history, "r1")).toEqual(await everyRestore(without.history, "r1"));
+  });
+
+  it("repacks every 2 commits while the run goes on, each admitted by `pace` at its cost", async () => {
+    const costs: number[] = [];
+    const s = await finishedRun({
+      repack: {
+        every: 2,
+        pace: (cost) => {
+          costs.push(cost);
+          return undefined;
+        },
+      },
+    });
+    const commits = await commitCount(s.runStore.files);
+    expect(commits).toBeGreaterThan(4);
+    // the repacks while it ran: every 2 commits, each costing its commits; then those at its
+    // end, of what was left: every commit counted once
+    expect(costs.slice(0, Math.floor(commits / 2) - 1).every((c) => c === 2)).toBe(true);
+    expect(costs.reduce((a, b) => a + b, 0)).toBe(commits);
+    // a pack each, of its commits' loose objects alone: none is written again
+    expect(await objectFiles(s.runStore.files)).toEqual({ loose: 0, packs: costs.length });
+  });
+
+  it("waits for the pacer: a repack goes on once `pace` resolves", async () => {
+    const waits: Array<() => void> = [];
+    let paced = 0;
+    const s = finishedRun({
+      repack: {
+        every: 2,
+        pace: () => {
+          paced++;
+          return new Promise<void>((resolve) => {
+            waits.push(resolve);
+            // a host begins the next slice on a later event
+            setTimeout(() => waits.shift()?.(), 1);
+          });
+        },
+      },
+    });
+    const { runStore } = await s;
+    expect(paced).toBeGreaterThan(1);
+    expect(await objectFiles(runStore.files)).toEqual({ loose: 0, packs: paced });
+  });
+
+  it("archives and reloads a repacked run to the same history", async () => {
+    const s = await finishedRun({ repack: { every: 2 } });
+    const before = await everyRestore(s.history, "r1");
+    await s.history.archive("r1");
+    await s.history.reload("r1");
+    expect(await everyRestore(s.history, "r1")).toEqual(before);
+  });
+});

@@ -692,6 +692,20 @@ stamp it covers. Native `git fsck --strict` accepts it. Run repositories keep no
 (`webrunVcs({ reflog: false })`: the Node host, the run object and the conformance setup): a
 FilesApi has no append, so each reflog line rewrote the whole reflog.
 
+A run's commits leave **loose objects**, one stored file each (a SQLite row on a Durable Object).
+The history **repacks** the run repository (statewalker-fsm#414; `repack` of `createHistory`'s
+options, `false` for never): every `REPACK_EVERY` commits (1,000) while it runs, and at the commit
+of its end (once no instance of it runs), so an archived run's bundle reuses stored pack entries.
+A repack is webrun-vcs's streamed one (`listObjects`, then `writePack` into the pack set as it is
+listed: no pack held in memory) of the loose objects alone, under the memory profile's delta
+limits; existing packs stay. Its loose copies are removed once the pack is installed, and a reader
+whose lookup then finds nothing rescans its packs and looks again (`adapters/vcs/open-packs.ts`).
+It is part of the commit that makes it due, so a run's `finished` still means its history writes
+no more. `repack.pace` admits it at `repackCost` commits, as many as it packs: a Durable Object's
+slice's repack has an event of its own. Measured (`test/scale/repack.scale.test.ts`, 1,000
+commits of 20 random 1 KiB files, the worst case): 10.5-11.6 s of CPU against the commits' 15.4 s,
+the same after a longer history, 34 MB retained at its peak.
+
 The **run index entry** follows the checkpoint: rewritten at each run commit and whenever the run
 starts or stops waiting for an answer (an open request), not at every step; its `stamp` is the
 last checkpoint's, its `commit` the last run commit. `history.record(run)` reads the working
@@ -1471,7 +1485,9 @@ beside them.
   alarm), and the alarm's event begins the next slice. An object evicted in between is created
   again by that alarm and resumes the run from its storage. On workerd time passes only across
   I/O, so the commit count bounds a slice of pure CPU. A run of 104,770 history entries takes 8
-  events of at most 9.6 s of CPU each (the limit is 30 s per event).
+  events of at most 9.6 s of CPU each (the limit is 30 s per event). The run repository's repacks
+  (every 1,000 commits and at the run's end, statewalker-fsm#414) are admitted by the same pacer at
+  as many commits as they pack (`Pacer.admit(cost)`), so a slice's repack takes an event of its own.
 - **`RunDirectory`** keeps the published bundles (by hash, with each name's index; nothing is
   removed) and the run index, in its own SQLite store, in the Node host's layout. Run objects
   reach it over `fetch` (`runDirectoryClient`).

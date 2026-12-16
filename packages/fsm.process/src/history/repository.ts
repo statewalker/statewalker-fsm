@@ -63,6 +63,26 @@ export type RunRepository = RunRepositoryReader & {
    * gave (a source rewritten meanwhile is stored as read then, never read again).
    */
   storeObject(content: () => Iterable<Uint8Array> | AsyncIterable<Uint8Array>): Promise<ContentRef>;
+  /**
+   * Repacks the repository (statewalker-fsm#414), streamed: its loose objects (one stored file
+   * each) go into a new pack, written as they are listed, then their loose copies are removed.
+   * Existing packs stay. Undefined when nothing was loose.
+   */
+  repack?(): Promise<RepackStats | undefined>;
+  /**
+   * The commits of the branch made since its last repack (whose commit is not in a pack yet),
+   * counted from its head down to `limit`: read from the repository, so a repository opened
+   * afresh counts the same.
+   */
+  unpackedCommits?(limit: number): Promise<number>;
+};
+
+/** What a repack did. */
+export type RepackStats = {
+  /** Objects written into the new pack. */
+  objects: number;
+  /** Loose objects (stored files) removed: the pack holds them. */
+  looseRemoved: number;
 };
 
 /** The formats a folder downloads in (statewalker-root#649). */

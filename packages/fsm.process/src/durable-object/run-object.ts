@@ -241,6 +241,8 @@ export class RunObject {
     this.history = createHistory(runStore, {
       vcs: this.vcs,
       ...historyMemoryOptions(memory),
+      // A repack's CPU counts in the event's slice (statewalker-fsm#414).
+      repack: { pace: (cost) => this.pacer.admit(cost) },
       ...(options.logTimeout !== undefined ? { logTimeout: options.logTimeout } : {}),
     });
     this.views = createStateViews({ surfaces: requestSurfaces });

@@ -3,8 +3,8 @@
 // changed paths to its parent's tree, loading and storing only the trees on their way, so the
 // folders of untouched instances keep their tree ids. No index and no worktree are written: the
 // run folder's files are the run's working state, read at each commit.
-import type { History, TreeEntry } from "@statewalker/vcs-core";
-import { createGitFilesBackend } from "@statewalker/vcs-store-files";
+import { type History, objectFormatOf, type TreeEntry } from "@statewalker/vcs-core";
+import { createGitFilesBackend, prunePacked, repack } from "@statewalker/vcs-store-files";
 import {
   createFilesLfsStore,
   createLfsPointer,
@@ -27,7 +27,8 @@ import {
 import { writeArchive } from "./archive.ts";
 import { readBundle, writeBundle } from "./bundle.ts";
 import { DEFAULT_BRANCH } from "./default-branch.ts";
-import type { VcsMemoryProfile } from "./memory.ts";
+import { repackOptions, type VcsMemoryProfile } from "./memory.ts";
+import { noteRepack, packsSeen, retryingAfterRepack } from "./open-packs.ts";
 import { readWorktreeLink, writeWorktreeLink } from "./worktree-link.ts";
 
 /**
@@ -256,6 +257,8 @@ async function read(
   const {
     commit: _commit,
     storeObject: _store,
+    repack: _repack,
+    unpackedCommits: _unpacked,
     ...reader
   } = await repository(vcs, files, dir, where, false);
   return reader;
@@ -269,13 +272,21 @@ async function repository(
   create: boolean,
 ): Promise<RunRepository> {
   const DEFAULT = where.branch;
-  const { history } = await createGitFilesBackend({
+  const backend = await createGitFilesBackend({
     files: scopedFiles(files, where.repoDir),
     create,
     defaultBranch: DEFAULT_BRANCH,
     // A FilesApi has no append: each reflog line would rewrite the whole reflog (decision 16).
     ...(vcs.reflog === false ? { logAllRefUpdates: false } : {}),
   });
+  // Its lookups of objects look again after a repack elsewhere moved them (open-packs.ts).
+  const seen = packsSeen();
+  const history = {
+    refs: backend.history.refs,
+    commits: retryingAfterRepack(backend.history.commits, backend.packs, seen),
+    trees: retryingAfterRepack(backend.history.trees, backend.packs, seen),
+    blobs: retryingAfterRepack(backend.history.blobs, backend.packs, seen),
+  } as unknown as History;
   const base = `/${trimSlashes(dir)}`;
 
   const head = async (branch = DEFAULT) =>
@@ -418,6 +429,34 @@ async function repository(
         message: `commit: ${message.split("\n")[0]}`,
       });
       return id;
+    },
+    // The streamed repack (statewalker-fsm#414): listObjects, then writePack into the pack set as
+    // it is listed (no pack held in memory). Its loose copies are removed once the pack is
+    // installed and counted: a reader that then misses one looks in its packs again (open-packs.ts).
+    async repack() {
+      const result = await repack({
+        ...backend,
+        ...repackOptions(vcs.memory),
+        all: false,
+        deleteRedundant: false,
+      });
+      if (!result || result.objectCount === 0) return undefined;
+      noteRepack();
+      const looseRemoved = await prunePacked(
+        backend.looseStorage,
+        backend.packs,
+        objectFormatOf(backend.objects),
+      );
+      return { objects: result.objectCount, looseRemoved };
+    },
+    async unpackedCommits(limit: number) {
+      let count = 0;
+      let id = await head();
+      while (id && count < limit && !(await backend.packs.has(id))) {
+        count++;
+        id = (await history.commits.load(id))?.parents[0];
+      }
+      return count;
     },
     async *log(from?: string): AsyncGenerator<RunCommitInfo> {
       let id = from && isObjectId(from) ? from : await head(from);

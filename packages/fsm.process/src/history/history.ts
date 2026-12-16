@@ -182,7 +182,31 @@ export type HistoryOptions = LogOptions & {
    * (statewalker-fsm#412).
    */
   restoreCheckpointBytes?: number;
+  /**
+   * Repacking run repositories (statewalker-fsm#414): a run's loose objects (one stored file
+   * each) go into a pack every `every` commits (1,000) and at the run's end; false never repacks.
+   */
+  repack?: RepackSettings | false;
 };
+
+/** When a run repository is repacked, and how its CPU is paced. */
+export type RepackSettings = {
+  /** Commits between two repacks of a running run (1,000: one event's slice on a Durable Object). */
+  every?: number;
+  /**
+   * Admits a repack at `cost` commits (the engine's pacer, `Pacer.admit`): a promise makes it
+   * wait for the next slice. A repack of n commits' loose objects costs n: measured, it takes 15%
+   * of the CPU those commits took for small text files and 75% for random bytes
+   * (test/scale/repack.scale.test.ts), so a slice's repack has an event of its own.
+   */
+  pace?(cost: number): Promise<void> | undefined;
+};
+
+/** Commits between two repacks of a running run, by default. */
+export const REPACK_EVERY = 1_000;
+
+/** A repack's cost in commits, for the pacer: the commits whose loose objects it packs. */
+export const repackCost = (commits: number) => commits;
 
 /** A run as it was at a stamp: what a restore gives. */
 export type RunState = {
@@ -457,6 +481,8 @@ type Recording = {
   lastOf: Map<string, string>;
   /** Serializes this run's commits. */
   queue: Promise<unknown>;
+  /** Commits since the repository's last repack; counted from it at the first commit. */
+  sinceRepack?: number;
 };
 
 /** The engine events of a run: `settled` looks again after each. */
@@ -493,6 +519,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
   const runStore: RunStore = { ...store, files: index.files };
   const log = new HistoryLog(runStore, options);
   const logTimeout = options.logTimeout ?? DEFAULT_LOG_TIMEOUT;
+  const repackSettings = options.repack === false ? undefined : (options.repack ?? {});
   const commitEntries = options.commitEntries ?? DEFAULT_COMMIT_ENTRIES;
   const recordings = new Map<string, Recording>();
   let attached: Engine | undefined;
@@ -776,9 +803,39 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         state.waiting = waitsNow(run);
         await writeIndexEntry(runStore.files, indexEntryOf(state.record, id));
         await engine.bus.emit("run.committed", { run, commit: id, stamp });
+        // Part of the commit: a run's `finished` still means its history writes no more.
+        await repackIfDue(run, state);
       });
       state.queue = next.catch(() => {});
       return next;
+    };
+
+    /**
+     * Repacks the run's repository when due (statewalker-fsm#414): its loose objects go into a
+     * pack once `every` commits were made since the last repack, and at the commit of the run's
+     * end (once no instance of it runs). Admitted by `pace` at its cost first: a repack never takes
+     * a slice's whole CPU on top of its commits.
+     */
+    const repackIfDue = async (run: string, state: Recording) => {
+      const repo = state.repo;
+      if (!repackSettings || !repo?.repack || !repo.unpackedCommits) return;
+      const every = repackSettings.every ?? REPACK_EVERY;
+      const commits =
+        state.sinceRepack === undefined ? await repo.unpackedCommits(every) : state.sinceRepack + 1;
+      // The run's end: no commit follows (children outliving the root commit their ends first).
+      const ended =
+        state.record?.status !== "running" &&
+        !engine
+          .handle(run)
+          ?.snapshot()
+          .some((instance) => instance.status === "running");
+      if (commits === 0 || (!ended && commits < every)) {
+        state.sinceRepack = commits;
+        return;
+      }
+      state.sinceRepack = 0;
+      await repackSettings.pace?.(repackCost(commits));
+      await repo.repack();
     };
 
     /** A working checkpoint of the instances changed since the last one, uncommitted. */
