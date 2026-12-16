@@ -1,0 +1,3 @@
+# Merging: the gate
+
+Every pull request passes the gate before it merges: one fresh reviewer tries to break it, the coordinator judges each finding. Severities: critical, high, medium, low. Rubric classes: a) correctness, b) published APIs, c) storage formats, d) authority (who may do what), e) the release path. Critical and high findings are fixed before merging; after a critical fix the fix diff is re-verified, at most three passes. The record: one row per finding (`| issue | finding | severity | status |`) in a comment on the pull request, and a `<!-- gate: <issue> <severity> <class> -->` line per fix in the pull request body. Merge with `expectedHeadSha` set to the gated head.
