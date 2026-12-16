@@ -87,6 +87,26 @@ export function exportNames(text: string): string[] {
  * `removed`. Literals in nested functions, arguments, comments and other strings do not (#306).
  */
 export function proposedEvents(text: string): Map<string, Set<string>> {
+  return new Map([...returnedEvents(text)].map(([name, r]) => [name, r.events]));
+}
+
+/** What a trigger returns, as far as its code shows (P2, P10). */
+export type TriggerReturns = {
+  /** The events it returns literally, as {@link proposedEvents} reads them. */
+  events: Set<string>;
+  /**
+   * Whether `events` are all it can return: every value it returns is a literal in event position
+   * or no event (`undefined`, `null`, `false`, a bare `return`, an object without `event`), through
+   * the forms `proposedEvents` follows. False as soon as one value is anything else: a value read
+   * from the view, a parameter, a local assigned again after its declaration, an imported helper,
+   * the left side of `??` or `||`, an object with a spread, or a trigger not written with
+   * `observe`, `subscribe` or `watchFolder` (statewalker-fsm#427).
+   */
+  complete: boolean;
+};
+
+/** {@link TriggerReturns} of each exported trigger. */
+export function returnedEvents(text: string): Map<string, TriggerReturns> {
   return new TriggerScan(tokenize(text)).events();
 }
 
@@ -110,6 +130,93 @@ export function inputReads(text: string): Map<string, Set<string>> {
         names.add(key.text);
     }
     out.set(name, names);
+  }
+  return out;
+}
+
+/**
+ * The variables each exported handler reads from its context (P11, statewalker-fsm#436), within its
+ * own code up to the next top-level `export`. The context is the handler's first parameter (any
+ * name, or destructured as `{ variables }`); its variables are `<ctx>.variables`, or a name bound
+ * to them (`const v = ctx.variables`, `const { variables: v } = ctx`). Reads: `v.name`, `v?.name`,
+ * `v["name"]`, and the keys of `const { name, other = 1, renamed: x } = v`; an assignment to
+ * `v.name` (`=`) writes, it does not read. Not seen, so never guessed: computed names, a spread or
+ * the variables passed whole to a function, and helpers the handler calls.
+ */
+export function handlerVariableReads(text: string): Map<string, Set<string>> {
+  const tokens = tokenize(text);
+  const { list, partner } = tokens;
+  const is = (i: number, v: string) =>
+    list[i] !== undefined && list[i].kind !== "string" && list[i].text === v;
+  const member = (i: number) => is(i, ".") || is(i, "?.");
+  const declares = (i: number) => is(i, "const") || is(i, "let") || is(i, "var");
+  /** The keys of the object pattern `{ … }` opening at `open`, with what each binds. */
+  const patternKeys = (open: number) => {
+    const keys: Array<{ key: string; binds?: string }> = [];
+    for (let j = open + 1; j < partner[open]; j++) {
+      if (partner[j] > j) {
+        j = partner[j];
+        continue;
+      }
+      if (!is(j - 1, "{") && !is(j - 1, ",")) continue;
+      const t = list[j];
+      if (!(t.kind === "name" || (t.kind === "string" && !t.dynamic))) continue;
+      const binds = is(j + 1, ":") && list[j + 2]?.kind === "name" ? list[j + 2].text : undefined;
+      keys.push({ key: t.text, binds: binds ?? (t.kind === "name" ? t.text : undefined) });
+    }
+    return keys;
+  };
+  const out = new Map<string, Set<string>>();
+  for (const { name, start, end } of exportRanges(tokens)) {
+    const names = new Set<string>();
+    out.set(name, names);
+    // The first parameter: the first `(` (or a lone name before `=>`) of the export.
+    let context: string | undefined;
+    const aliases = new Set<string>();
+    let k = start;
+    while (k < end && !is(k, "(") && !(list[k].kind === "name" && is(k + 1, "=>"))) k++;
+    if (k >= end) continue;
+    const first = is(k, "(") ? k + 1 : k;
+    if (list[first]?.kind === "name") context = list[first].text;
+    else if (is(first, "{")) {
+      for (const p of patternKeys(first))
+        if (p.key === "variables" && p.binds) aliases.add(p.binds);
+    }
+    /** The end of a variables root at `i` (`<ctx>.variables` or an alias), or -1. */
+    const rootEnd = (i: number) => {
+      if (list[i].kind !== "name" || member(i - 1)) return -1;
+      if (aliases.has(list[i].text)) return i;
+      if (list[i].text === context && member(i + 1) && is(i + 2, "variables")) return i + 2;
+      return -1;
+    };
+    // Bindings to the variables: `const v = <root>;`, `const { variables: v } = <ctx>`.
+    for (let i = start; i < end; i++) {
+      if (!declares(i)) continue;
+      if (list[i + 1]?.kind === "name" && is(i + 2, "=")) {
+        const r = rootEnd(i + 3);
+        if (r >= 0 && !member(r + 1) && !is(r + 1, "[")) aliases.add(list[i + 1].text);
+      } else if (is(i + 1, "{") && is(partner[i + 1] + 1, "=")) {
+        const value = partner[i + 1] + 2;
+        if (list[value]?.text === context && list[value].kind === "name" && !member(value + 1)) {
+          for (const p of patternKeys(i + 1)) {
+            if (p.key === "variables" && p.binds) aliases.add(p.binds);
+          }
+        }
+      }
+    }
+    for (let i = start; i < end; i++) {
+      const r = rootEnd(i);
+      if (r < 0) continue;
+      const writes = (after: number) => is(after, "=") || is(i - 1, "delete");
+      if (member(r + 1) && list[r + 2]?.kind === "name") {
+        if (!writes(r + 3)) names.add(list[r + 2].text);
+      } else if (is(r + 1, "[") && list[r + 2]?.kind === "string" && !list[r + 2].dynamic) {
+        if (is(r + 3, "]") && !writes(r + 4)) names.add(list[r + 2].text);
+      } else if (is(i - 1, "=") && is(i - 2, "}") && declares(partner[i - 2] - 1)) {
+        // `const { a, b = 1, c: d } = <root>`
+        for (const p of patternKeys(partner[i - 2])) names.add(p.key);
+      }
+    }
   }
   return out;
 }
@@ -172,8 +279,20 @@ function exportRanges({
 
 type FunctionBody = { start: number; end: number; expression: boolean; next: number };
 
-/** A function's own `const`/`let`/`var` bindings: each name's initializer, tokens [start, end). */
-type Locals = Map<string, { start: number; end: number }>;
+/**
+ * A function's own `const`/`let`/`var` bindings: each name's initializer, tokens [start, end), and
+ * whether the function assigns the name again (its initializer is then not all it can hold).
+ */
+type Locals = Map<string, { start: number; end: number; reassigned: boolean }>;
+
+/** Names that hold no event when a trigger returns them. */
+const NO_EVENT = new Set(["undefined", "null", "false"]);
+
+/** Assignment operators: `=` and the compound ones (`+=`, `??=`, …), not comparisons or `=>`. */
+const isAssignment = (t: { kind: string; text: string } | undefined) =>
+  t?.kind === "punct" &&
+  t.text.endsWith("=") &&
+  !["==", "===", "!=", "!==", "<=", ">="].includes(t.text);
 
 /** P2's walk over one file's tokens. */
 class TriggerScan {
@@ -198,13 +317,25 @@ class TriggerScan {
     }
   }
 
-  /** The events of every `export const|function` trigger. */
-  events(): Map<string, Set<string>> {
-    const out = new Map<string, Set<string>>();
+  /** Set when a value the trigger being read may return is not known (P10). */
+  private unknown = false;
+
+  /** The events of every `export const|function` trigger, and whether they are all it returns. */
+  events(): Map<string, TriggerReturns> {
+    const out = new Map<string, TriggerReturns>();
     for (const { name, start, end } of exportRanges(this.tokens)) {
-      out.set(name, this.triggerEvents(start, end));
+      this.unknown = false;
+      const events = this.triggerEvents(start, end);
+      out.set(name, { events, complete: !this.unknown });
     }
     return out;
+  }
+
+  /** Reads `read` without letting what it does not know count (an operand never returned). */
+  private ignoringUnknown(read: () => void): void {
+    const before = this.unknown;
+    read();
+    this.unknown = before;
   }
 
   private is(i: number, text: string): boolean {
@@ -222,6 +353,7 @@ class TriggerScan {
   private triggerEvents(start: number, end: number): Set<string> {
     const { list, partner } = this.tokens;
     const events = new Set<string>();
+    let found = false;
     for (let j = start; j < end; j++) {
       const t = list[j];
       if (t.kind !== "name") continue;
@@ -233,6 +365,7 @@ class TriggerScan {
       ) {
         if (this.is(j - 1, ".")) continue;
         const close = partner[j + 1];
+        found = true;
         if (t.text === "watchFolder") {
           for (let k = j + 2; k < close; k++) {
             const key = list[k];
@@ -261,16 +394,18 @@ class TriggerScan {
         if (fn) {
           this.functionEvents(fn, events, new Set());
           j = fn.next - 1;
-        }
+        } else this.unknown = true;
       } else if ((t.text === "observe" || t.text === "on") && isProperty) {
         // `{ observe: fn }`, `{ on: fn }`, or a method `observe(view) { … }`.
         const fn = this.is(j + 1, ":") ? this.functionAt(j + 2) : this.functionAt(j);
+        found = true;
         if (fn) {
           this.functionEvents(fn, events, new Set());
           j = fn.next - 1;
-        }
+        } else this.unknown = true;
       }
     }
+    if (!found) this.unknown = true;
     return events;
   }
 
@@ -332,12 +467,27 @@ class TriggerScan {
       return;
     }
     const { list, partner } = this.tokens;
+    // The names the function (or a function in it) assigns after their declaration.
+    const reassigned = new Set<string>();
+    for (let i = fn.start; i < fn.end; i++) {
+      const t = list[i];
+      if (t.kind !== "name" || this.is(i - 1, ".") || this.is(i - 1, "?.")) continue;
+      const declared = this.is(i - 1, "const") || this.is(i - 1, "let") || this.is(i - 1, "var");
+      const changed =
+        (isAssignment(list[i + 1]) && !declared) ||
+        this.is(i + 1, "++") ||
+        this.is(i + 1, "--") ||
+        this.is(i - 1, "++") ||
+        this.is(i - 1, "--");
+      if (changed) reassigned.add(t.text);
+    }
     for (let i = fn.start; i < fn.end; ) {
       const declares = this.is(i, "const") || this.is(i, "let") || this.is(i, "var");
       if (declares && list[i + 1]?.kind === "name" && this.is(i + 2, "=")) {
         // `const event = …`: a returned `event` proposes what its initializer gives.
         const end = this.expressionEnd(i + 3, fn.end, true);
-        locals.set(list[i + 1].text, { start: i + 3, end });
+        const name = list[i + 1].text;
+        locals.set(name, { start: i + 3, end, reassigned: reassigned.has(name) });
         i += 3;
         continue;
       }
@@ -372,7 +522,12 @@ class TriggerScan {
     const { list, partner } = this.tokens;
     const local = (name: string) => {
       const binding = locals.get(name);
-      if (!binding || seen.has(binding.start)) return;
+      if (!binding) {
+        if (!NO_EVENT.has(name)) this.unknown = true;
+        return;
+      }
+      if (binding.reassigned) this.unknown = true;
+      if (seen.has(binding.start)) return;
       seen.add(binding.start);
       this.expressionEvents(binding.start, binding.end, out, seen, locals);
     };
@@ -398,8 +553,18 @@ class TriggerScan {
       return;
     }
     if (logical.length) {
+      // `a && b` returns `a` only when it is falsy, so only the last operand of a chain of `&&`
+      // can return an event; `??` and `||` return their left side when it is set.
+      const onlyAnd = logical.every((op) => this.is(op, "&&"));
       [s - 1, ...logical].forEach((op, k) => {
-        this.expressionEvents(op + 1, logical[k] ?? e, out, seen, locals);
+        const end = logical[k] ?? e;
+        // An operand read for its events only gets its own `seen`: what it resolves first must
+        // still count where it is returned.
+        if (onlyAnd && k < logical.length) {
+          this.ignoringUnknown(() =>
+            this.expressionEvents(op + 1, end, out, new Set(seen), locals),
+          );
+        } else this.expressionEvents(op + 1, end, out, seen, locals);
       });
       return;
     }
@@ -408,8 +573,11 @@ class TriggerScan {
       out.add(list[s].text);
     } else if (e - s === 1 && list[s].kind === "name") {
       local(list[s].text);
+    } else if (this.is(s, "void")) {
+      // `void x`: undefined.
     } else if (this.is(s, "{") && partner[s] === e - 1) {
       for (let i = s + 1; i < e - 1; i = this.after(i)) {
+        if (this.is(i, "...")) this.unknown = true; // a spread may add an `event`
         const key = (this.is(i - 1, "{") || this.is(i - 1, ",")) && list[i].text === "event";
         if (key && this.is(i + 1, ":")) {
           this.expressionEvents(i + 2, this.expressionEnd(i + 2, e - 1), out, seen, locals);
@@ -418,11 +586,16 @@ class TriggerScan {
     } else if (list[s].kind === "name" && this.is(s + 1, "(") && partner[s + 1] === e - 1) {
       // A local helper's call: its returns are the trigger's.
       const helper = this.helpers.get(list[s].text);
-      if (helper === undefined || seen.has(helper)) return;
+      if (helper === undefined) {
+        this.unknown = true;
+        return;
+      }
+      if (seen.has(helper)) return;
       seen.add(helper);
       const fn = this.functionAt(helper);
       if (fn) this.functionEvents(fn, out, seen);
-    }
+      else this.unknown = true;
+    } else this.unknown = true;
   }
 }
 

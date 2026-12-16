@@ -64,7 +64,7 @@ Worked examples live in `packages/fsm.process/examples/processes/` of statewalke
 
 ## 2. Apply the validation rules
 
-`fsm-process validate [library]` (default `./processes`) runs the 25 chart rules of `@statewalker/fsm-validator` (reported as `fsm/<id>`) plus 18 of the 19 build rules of fsm.process. The last one, B4 (the code bundles into one module), runs only when the library is built: `fsm-process build` or `buildLibrary`. Errors make the process invalid; warnings, info and review findings do not, but each must be read.
+`fsm-process validate [library]` (default `./processes`) runs the 25 chart rules of `@statewalker/fsm-validator` (reported as `fsm/<id>`) plus 26 of the 27 build rules of fsm.process. The last one, B4 (the code bundles into one module), runs only when the library is built: `fsm-process build` or `buildLibrary`. Errors make the process invalid; warnings, info and review findings do not, but each must be read (`--strict` makes warnings fail it too).
 
 From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler() })` returns `{ valid, issues, bundles }`; each issue is `{ rule, severity, message, path }`. The chart alone: `validate(config)` from `@statewalker/fsm-validator`. The validator has no CLI of its own.
 
@@ -121,9 +121,12 @@ From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler(
 | P7 | no `node:` imports |
 | P8 | triggers are declarations, not functions |
 | P9 | a scripted stand-in reads only its state's declared inputs (`call.inputs.<name>`); a warning |
+| P10 | a leaf declares only events its trigger can return, besides its timers' (`after`, `at`) and the engine's; a warning, since the event's route is dead. Checked only when every value the trigger returns is known: a literal or no event (`undefined`, `null`, `false`, an object without `event`), through the forms P2 reads. A value read from the view, a parameter, a local assigned again, an imported helper, the left side of `??` or `\|\|`, or a spread make the check say nothing |
+| P11 | a handler reads only variables its state declares as inputs or outputs (`ctx.variables.x`, `ctx.variables["x"]`, `const { x } = ctx.variables`, also through a name bound to them); a warning, since the chart's inputs then no longer tell what the step depends on (a handler is given every variable). Not seen: computed names, the variables passed whole or spread, and helpers the handler calls |
 | A1 | an agent state with file outputs lists `Write` (`Bash`, `Edit` or `MultiEdit` alone are not enough); a warning |
 | A2 | an agent state does not declare as an output a variable its own trigger assigns (a loop counter, a flag): the agent could write it and a guard on it never pass; a warning |
 | A3 | a leaf with its own `agent` block has its prompt (`prompts/<State>.md`): without it the state runs as a plain leaf and waits for outputs no agent writes (a composite's `agent` block only gives defaults) |
+| A4 | an agent state that can be visited again (on a cycle of its parent's transitions, a send-back or a loop, or inside a state that is) with file outputs lists `Read`: Claude Code's `Write` refuses to overwrite a file the agent has not read in its session; a warning. Not seen: a person moving the run back |
 | H1 | asks are well formed (kind, message, answer schema, default, addressee) |
 | H2 | `surfaces/<State>.json` is valid |
 | T1 | timers are well formed and their events declared |

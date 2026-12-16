@@ -55,7 +55,8 @@ export type CliIo = {
 export const USAGE = `usage: fsm-process <command> [options]
 
 commands:
-  validate [library]                  check a process library (default: ./processes)
+  validate [library] [--strict]       check a process library (default: ./processes); it fails
+                                      on errors, and with --strict on warnings too
   build [library]                     validate, build and publish its bundles into the home
   start <process> [--run <id>] [--param k=v]… [--params <json>]
                                       start a published process (by name or hash); it advances
@@ -105,6 +106,7 @@ const options = {
   agent: { type: "string" },
   answers: { type: "string" },
   forms: { type: "boolean" },
+  strict: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
 
@@ -221,7 +223,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
       });
     switch (command) {
       case "validate":
-        return await validate(libraryDir(args[0] ?? values.library), io);
+        return await validate(libraryDir(args[0] ?? values.library), io, values.strict ?? false);
       case "build": {
         const host = await newHost();
         try {
@@ -297,11 +299,13 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
   }
 }
 
-async function validate(dir: string, io: CliIo): Promise<number> {
+/** Validates the library at `dir`: fails on an error, and on a warning when `strict`. */
+async function validate(dir: string, io: CliIo, strict: boolean): Promise<number> {
   const files = await readLibrary(dir);
   const result = validateLibrary(files);
   for (const issue of result.issues) io.stderr(`${issueLine(issue)}\n`);
   if (!result.valid) return 1;
+  if (strict && result.issues.some((i) => i.severity === "warning")) return 1;
   const names = Object.keys(files)
     .filter((p) => /^[^/]+\/process\.json$/.test(p))
     .map((p) => p.split("/")[0]);
