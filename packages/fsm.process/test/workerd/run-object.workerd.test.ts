@@ -279,12 +279,16 @@ const EVICTS_WITHIN = 1_000;
  * Evicts a run's object while the run waits (statewalker-root#697): the eviction returns at once,
  * and the run, still running, did not end to let its object go.
  */
-async function evictMidWait(run: string, w: Workerd = workerd) {
+async function evictMidWait(run: string, w: Workerd = workerd, due?: number) {
   const began = Date.now();
   await w.evict("RUN", run);
   expect(Date.now() - began).toBeLessThan(EVICTS_WITHIN);
   const index = await w.call<IndexEntry[]>("/directory/runs", {});
-  expect(index.find((e) => e.run === run)?.status).toBe("running");
+  const status = index.find((e) => e.run === run)?.status;
+  // A run waiting on a timer due at `due` may have ended once it is due (a slow runner), never
+  // before: its own waiting condition, not its status at an instant (statewalker-fsm#432).
+  if (due !== undefined && status === "completed") expect(Date.now()).toBeGreaterThanOrEqual(due);
+  else expect(status).toBe("running");
 }
 
 describe("run object in workerd", () => {
@@ -541,14 +545,22 @@ describe("run object across a workerd restart", () => {
       for (const [run, process] of [
         ["rf", "Expense"],
         ["rj", "Draft"],
-        ["rt", "Nap"],
-        ["rc", "Boss"],
       ]) {
         await first.call(`/runs/${run}/start`, { process });
       }
       expect(await until(async () => first.slow.calls === 1)).toBe(true);
       // Each object lets go at once: nothing holds it while its run waits.
-      for (const run of ["rf", "rj", "rt", "rc"]) await evictMidWait(run, first);
+      for (const run of ["rf", "rj"]) await evictMidWait(run, first);
+      // The timer runs last and evicted at once, so their timers usually still wait across the
+      // restart; one due before the eviction may have ended (#432).
+      const due = Date.now() + napMs;
+      for (const [run, process] of [
+        ["rt", "Nap"],
+        ["rc", "Boss"],
+      ]) {
+        await first.call(`/runs/${run}/start`, { process });
+      }
+      for (const run of ["rt", "rc"]) await evictMidWait(run, first, due);
       await first.dispose();
 
       second = await startWorkerd({ persist });
