@@ -123,6 +123,7 @@ From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler(
 | P9 | a scripted stand-in reads only its state's declared inputs (`call.inputs.<name>`); a warning |
 | A1 | an agent state with file outputs lists `Write` (`Bash`, `Edit` or `MultiEdit` alone are not enough); a warning |
 | A2 | an agent state does not declare as an output a variable its own trigger assigns (a loop counter, a flag): the agent could write it and a guard on it never pass; a warning |
+| A3 | a leaf with its own `agent` block has its prompt (`prompts/<State>.md`): without it the state runs as a plain leaf and waits for outputs no agent writes (a composite's `agent` block only gives defaults) |
 | H1 | asks are well formed (kind, message, answer schema, default, addressee) |
 | H2 | `surfaces/<State>.json` is valid |
 | T1 | timers are well formed and their events declared |
