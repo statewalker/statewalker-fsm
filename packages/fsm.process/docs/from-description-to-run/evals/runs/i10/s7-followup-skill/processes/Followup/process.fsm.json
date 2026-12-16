@@ -1,0 +1,384 @@
+{
+  "key": "Followup",
+  "description": "Resolve a set of follow-up issues across repositories, one lane per repository, and hand off.",
+  "outcome": "Every follow-up issue is merged and closed, set aside with a reason, or waiting on human with its steps; the root ticket carries a Progress comment and report.md is the human's report.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "collected",
+      "AnyLanes"
+    ],
+    [
+      "Collect",
+      "unordered",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "checkFailed",
+      "HandOff"
+    ],
+    [
+      "Collect",
+      "failed",
+      ""
+    ],
+    [
+      "Collect",
+      "timedOut",
+      ""
+    ],
+    [
+      "AnyLanes",
+      "some",
+      "Lanes"
+    ],
+    [
+      "AnyLanes",
+      "none",
+      "HandOff"
+    ],
+    [
+      "Lanes",
+      "settled",
+      "Gather"
+    ],
+    [
+      "Lanes",
+      "childFailed",
+      "Gather"
+    ],
+    [
+      "Gather",
+      "gathered",
+      "HandOff"
+    ],
+    [
+      "Gather",
+      "blocked",
+      "AskBranch"
+    ],
+    [
+      "AskBranch",
+      "given",
+      "Lanes"
+    ],
+    [
+      "AskBranch",
+      "unusable",
+      "AskBranch"
+    ],
+    [
+      "AskBranch",
+      "declined",
+      "HandOff"
+    ],
+    [
+      "HandOff",
+      "resolved",
+      ""
+    ],
+    [
+      "HandOff",
+      "waitingOnHuman",
+      ""
+    ],
+    [
+      "HandOff",
+      "failed",
+      ""
+    ],
+    [
+      "HandOff",
+      "timedOut",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Collect",
+      "description": "Read the process docs, collect the follow-up issues the request names, check each one and put it in one ordered lane per repository or set it aside.",
+      "outcome": "lanes lists one lane per repository, ordered by layer, each with its issues in order; setAside lists every other issue with its reason; every issue sits in exactly one of them.",
+      "timeout": "30m",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "What the human named: a root ticket or a list of owner/repo#n references."
+          },
+          {
+            "name": "docs",
+            "description": "Folder of the process docs."
+          },
+          {
+            "name": "tracker",
+            "description": "Folder of the issue tracker (tracker.sh)."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "lanes",
+            "description": "A JSON array of lanes in landing order: { repo, layer, issues: [{ ref, kind: \"bug\" | \"feature\", title, buildsOn?: ref }], notes }."
+          },
+          {
+            "name": "setAside",
+            "description": "A JSON array of { ref, reason } for issues closed, claimed or duplicate."
+          },
+          {
+            "name": "rootTicket",
+            "description": "The root ticket's ref, or an empty string when the request is a list."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ]
+      },
+      "events": {
+        "collected": "Every issue sits in exactly one ordered lane or is set aside with a reason.",
+        "unordered": "An issue sits in two places, has no reason, or a lane's order breaks a rule; sent back with the reason.",
+        "checkFailed": "The third collection still breaks a rule."
+      }
+    },
+    {
+      "key": "AnyLanes",
+      "description": "Route by the lanes: spawn them when there is at least one, else go straight to the hand-off.",
+      "outcome": "route is lanes or none.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneList",
+            "description": "The checked lanes."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "required": false,
+            "description": "lanes or none."
+          }
+        ]
+      },
+      "events": {
+        "some": "At least one lane has issues.",
+        "none": "Every issue was set aside."
+      }
+    },
+    {
+      "key": "Lanes",
+      "description": "Start one lane per repository, all at once (on a later round, only the lanes continuing on a new branch), and wait for all of them.",
+      "outcome": "Every lane of this round has ended and written shared/lanes/<repo>.json.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneList",
+            "description": "The checked lanes."
+          },
+          {
+            "name": "rerun",
+            "required": false,
+            "description": "Lanes continuing on a new branch: { repo, branch, issues, previous }."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "pending",
+            "description": "This round's spawn keys."
+          }
+        ]
+      },
+      "spawns": [
+        "Lane"
+      ],
+      "events": {
+        "settled": "Every lane of this round has ended."
+      }
+    },
+    {
+      "key": "Gather",
+      "description": "Read every lane's result from the shared data.",
+      "outcome": "laneResults holds one result per repository; blockedRepos lists the repositories whose open pull request blocks the branch.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneList",
+            "description": "The checked lanes."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laneResults",
+            "description": "One { repo, end, merged, waiting, fixed, filed, remaining, release, branch } per repository."
+          },
+          {
+            "name": "blockedRepos",
+            "description": "Repositories whose lane ended blocked."
+          }
+        ]
+      },
+      "events": {
+        "gathered": "No lane is blocked by an open pull request.",
+        "blocked": "At least one lane stopped on an open pull request."
+      }
+    },
+    {
+      "key": "AskBranch",
+      "description": "Ask the human for another branch name for each blocked repository, before starting the rest of its lane.",
+      "outcome": "rerun lists each blocked repository with a new branch name and its remaining issues, or branchAnswer is declined.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneResults",
+            "description": "The lanes' results."
+          },
+          {
+            "name": "blockedRepos",
+            "description": "Blocked repositories."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "rerun",
+            "required": false,
+            "description": "{ repo, branch, issues, previous } per blocked repository."
+          },
+          {
+            "name": "branchAnswer",
+            "required": false,
+            "description": "given, unusable or declined."
+          },
+          {
+            "name": "branchNote",
+            "required": false,
+            "description": "Why the last answer was not usable."
+          }
+        ]
+      },
+      "asks": {
+        "branches": {
+          "kind": "questions",
+          "message": "A pull request left open blocks these lanes' branch.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "branches": {
+                "type": "string",
+                "title": "New branches",
+                "description": "One line per blocked repository: owner/repo: branch-name",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "branches"
+            ]
+          }
+        }
+      },
+      "events": {
+        "given": "Every blocked repository has a new branch name.",
+        "unusable": "The answer misses a blocked repository or reuses its branch; asked again.",
+        "declined": "The human declined: the rest of those lanes waits on them."
+      }
+    },
+    {
+      "key": "HandOff",
+      "description": "Checkpoint the root ticket, write a handoff note only when the issues cannot hold what is left, label or comment the ticket, and report to the human.",
+      "outcome": "posted.md records a Progress: comment on the root ticket with the issue table and its Waiting on human lines, and, when anything waits, the ready-for-human label (a Wayfinder ticket: a Waiting on human comment instead); report.md opens with ## Blocked on you when anything waits; handoff.md exists when noteWritten is true.",
+      "timeout": "30m",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "What the human named."
+          },
+          {
+            "name": "rootTicket",
+            "description": "The root ticket, or empty."
+          },
+          {
+            "name": "tracker",
+            "description": "Folder of the issue tracker."
+          },
+          {
+            "name": "docs",
+            "description": "Folder of the process docs."
+          },
+          {
+            "name": "laneResults",
+            "required": false,
+            "description": "The lanes' results (absent when no lane ran)."
+          },
+          {
+            "name": "setAsideList",
+            "required": false,
+            "description": "Issues set aside with reasons."
+          },
+          {
+            "name": "collectProblem",
+            "required": false,
+            "description": "Why the issues could not be collected, when they could not."
+          },
+          {
+            "name": "branchAnswer",
+            "required": false,
+            "description": "declined when the human gave no new branch."
+          }
+        ]
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The report to the human, leading with what is blocked on them."
+          },
+          {
+            "path": "posted.md",
+            "description": "What was posted on the root ticket: comments and labels, one per section."
+          },
+          {
+            "path": "handoff.md",
+            "required": false,
+            "description": "The handoff note: issue \u2192 pull request \u2192 release table, gate findings fixed, issues filed, numbered Waiting on human list."
+          }
+        ],
+        "variables": [
+          {
+            "name": "noteWritten",
+            "description": "true when handoff.md was written, else false."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "events": {
+        "resolved": "Nothing waits on a human.",
+        "waitingOnHuman": "Something waits on a human; the ticket is labelled or commented.",
+        "failed": "report.md or posted.md breaks the outcome."
+      }
+    }
+  ]
+}
