@@ -1,0 +1,60 @@
+{
+ "end": "failed",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "CheckSetup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "configured",
+   "from": [
+    "ToTickets",
+    "CheckSetup"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "failed",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "CheckSetup": 1,
+  "Gather": 1
+ },
+ "children": {},
+ "files": {
+  "fixtures/repo/README.md": "# Billing\n\nA small billing service: accounts, invoices, exports.\n",
+  "fixtures/repo/docs/adr/0001-exports-are-async-jobs.md": "# ADR 0001: Exports are async jobs\n\nEvery export runs as a background job; the UI polls the job and offers a download link when it is done.\n",
+  "fixtures/repo/docs/adr/0002-money-as-integer-cents.md": "# ADR 0002: Money is integer cents\n\nAmounts are stored and exported as integer cents, never floats.\n",
+  "fixtures/repo/docs/glossary.md": "# Glossary\n\n- **Account**: the paying party (formerly 'customer').\n- **Invoice**: a bill sent to an Account for one period.\n- **Ledger export**: a file of invoices handed to accounting.\n",
+  "fixtures/repo/docs/specs/ledger-export.md": "# Spec: ledger export\n\nAccountants need a CSV ledger export of invoices for a chosen month.\n\n- The export lists every invoice of the month: number, account, amount, status.\n- Users start it from the invoices page and download the file when it is ready.\n- The invoice query lives inside the invoices page controller today; it must be shared by the page and the export.\n",
+  "fixtures/repo/src/db/schema.sql": "create table invoices (id int, customer_id int, amount_cents int, status text);\n",
+  "fixtures/repo/src/invoices/page-controller.ts": "// Builds the invoices page; the month query is inlined here.\nexport function invoicesPage(month: string) { return []; }\n",
+  "fixtures/setup.sh": "# Builds the fakes from processes/ToTickets/scripted/fake.json (the stand-ins' copy), so the two cannot drift.\nnode -e '\nconst fs = require(\"fs\"), path = require(\"path\");\nconst fake = JSON.parse(fs.readFileSync(process.argv[1], \"utf8\"));\nfor (const [p, c] of Object.entries(fake.repo)) { fs.mkdirSync(path.dirname(\"repo/\" + p), { recursive: true }); fs.writeFileSync(\"repo/\" + p, c); }\nfs.mkdirSync(\"tracker/issues\", { recursive: true });\nfor (const i of fake.issues) fs.writeFileSync(`tracker/issues/${i.number}.json`, JSON.stringify(i, null, 2) + \"\\n\");\n' \"$WORK/processes/ToTickets/scripted/fake.json\"\nchmod +x tracker/tracker.sh\n",
+  "fixtures/tracker/issues/7.json": "{\n  \"number\": 7,\n  \"title\": \"Rename customer_id to account_id everywhere\",\n  \"body\": \"The domain says Account; the schema and ~2,000 call sites still say customer_id. Rename the column and every use of it (api/, web/, jobs/). A single rename breaks every package at once.\",\n  \"comments\": [\n    \"Product: keep CI green the whole way; we deploy daily.\",\n    \"Tech lead: api/ and web/ can migrate separately; jobs/ is tiny, fold it into api/.\"\n  ],\n  \"labels\": [\n    \"needs-triage\"\n  ],\n  \"state\": \"open\",\n  \"parent\": null,\n  \"blockedBy\": []\n}\n",
+  "fixtures/tracker/tracker.sh": "#!/usr/bin/env bash\n# A fake issue tracker: one JSON file per issue in issues/ next to this script.\n#   tracker.sh list\n#   tracker.sh view <n>\n#   tracker.sh create --title <t> --body-file <f> [--label <l>]... [--parent <n>] [--blocked-by <n,n,...>]   prints the new number\n# Blocking links and sub-issues are native fields (blockedBy, parent). There is no edit or close command.\nexec node - \"$(cd \"$(dirname \"$0\")\" && pwd)\" \"$@\" <<'JS'\nconst fs = require(\"fs\"), path = require(\"path\");\nconst [dir, cmd, ...args] = process.argv.slice(2);\nconst issuesDir = path.join(dir, \"issues\");\nconst all = () => fs.readdirSync(issuesDir).filter((f) => f.endsWith(\".json\")).map((f) => JSON.parse(fs.readFileSync(path.join(issuesDir, f), \"utf8\"))).sort((a, b) => a.number - b.number);\nconst fail = (m) => { console.error(m); process.exit(1); };\nif (cmd === \"list\") { for (const i of all()) console.log(`#${i.number} [${i.state}] ${i.title}${i.parent ? ` (sub-issue of #${i.parent})` : \"\"}${i.blockedBy.length ? ` blocked by ${i.blockedBy.map((b) => \"#\" + b).join(\", \")}` : \"\"} {${i.labels.join(\", \")}}`); }\nelse if (cmd === \"view\") { const n = Number(String(args[0] ?? \"\").replace(\"#\", \"\")); const i = all().find((x) => x.number === n); if (!i) fail(`no issue #${args[0]}`); console.log(JSON.stringify(i, null, 2)); }\nelse if (cmd === \"create\") {\n  const o = { labels: [] };\n  for (let k = 0; k < args.length; k += 2) { const [f, v] = [args[k], args[k + 1]];\n    if (f === \"--title\") o.title = v; else if (f === \"--body-file\") o.body = fs.readFileSync(v, \"utf8\"); else if (f === \"--label\") o.labels.push(v);\n    else if (f === \"--parent\") o.parent = Number(v.replace(\"#\", \"\")); else if (f === \"--blocked-by\") o.blockedBy = v.split(\",\").filter(Boolean).map((x) => Number(x.trim().replace(\"#\", \"\"))); else fail(`unknown option ${f}`); }\n  if (!o.title || o.body === undefined) fail(\"create needs --title and --body-file\");\n  const existing = all(); const numbers = new Set(existing.map((i) => i.number));\n  for (const b of o.blockedBy ?? []) if (!numbers.has(b)) fail(`blocked-by #${b} does not exist`);\n  if (o.parent && !numbers.has(o.parent)) fail(`parent #${o.parent} does not exist`);\n  const number = Math.max(0, ...numbers) + 1;\n  const issue = { number, title: o.title, body: o.body, comments: [], labels: o.labels, state: \"open\", parent: o.parent ?? null, blockedBy: o.blockedBy ?? [] };\n  fs.writeFileSync(path.join(issuesDir, `${number}.json`), JSON.stringify(issue, null, 2) + \"\\n\");\n  console.log(number);\n} else fail(\"usage: tracker.sh list | view <n> | create --title t --body-file f [--label l] [--parent n] [--blocked-by n,n]\");\nJS\n"
+ },
+ "vars": {
+  "context": "Turn the spec into tickets.",
+  "reference": "docs/specs/billing-v2.md",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i7/s6-to-tickets-skill/.home/p09-gather-failed/fixtures/repo",
+  "tracker": "local",
+  "readyLabel": "ready-for-agent",
+  "setupRoute": "configured"
+ },
+ "instances": {},
+ "forms": [],
+ "errors": []
+}
