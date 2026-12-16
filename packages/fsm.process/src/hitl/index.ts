@@ -1,7 +1,8 @@
-// HITL: state data served as view objects (src/view-objects) through the A2UI profile: a
+// HITL: state data served as view objects (`@statewalker/webrun-views`) through the A2UI profile: a
 // hub per run, access through the engine's policy, answers recorded by the engine.
 // See modules.json for what it may import.
 
+export type { A2uiComponent } from "@statewalker/webrun-views";
 export type {
   Actor,
   AnswerProperty,
@@ -21,7 +22,6 @@ export {
   type TransferRefusal,
   type UploadOptions,
 } from "../core/index.ts";
-export type { A2uiComponent } from "../view-objects/index.ts";
 export {
   decodeFrame,
   encodeHello,

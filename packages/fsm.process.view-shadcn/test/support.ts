@@ -19,8 +19,8 @@ import {
   webrunVcs,
 } from "@statewalker/fsm.process";
 import { nodeBundler } from "@statewalker/fsm.process/node";
-import { ClientStub } from "@statewalker/fsm.process/views";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { ClientStub } from "@statewalker/webrun-views";
 import { type ExplorerHost, transferFiles } from "../src/index.ts";
 
 export const me: Actor = { kind: "person", id: "me" };

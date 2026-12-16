@@ -5,11 +5,11 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ClientStub } from "@statewalker/webrun-views";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
 import { buildLibrary, connectEngineApi, type ProcessBundle } from "../../src/index.ts";
 import { type Connection, connectChannels, nodeBundler } from "../../src/node/index.ts";
-import { ClientStub } from "../../src/view-objects/index.ts";
 import { answerForm } from "./answer-form.ts";
 import { startWorkerd, type Workerd, webSocketTo } from "./harness.ts";
 

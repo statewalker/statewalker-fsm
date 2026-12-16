@@ -4,9 +4,9 @@
 // request's `/answer`. The engine records the answer with the answerer's own actor
 // (`answeredBy`), after the same access and addressee checks as anyone's.
 
+import { ClientStub } from "@statewalker/webrun-views";
 import type { Actor, InputRequest, RunFiles } from "../core/index.ts";
 import { blockData, parseSurfaceId, REQUEST_PATHS, type StateViews } from "../hitl/index.ts";
-import { ClientStub } from "../view-objects/index.ts";
 import { consume } from "./agents.ts";
 import type { AgentAdapter, AgentCall, AgentOptions } from "./port.ts";
 

@@ -638,8 +638,9 @@ export class RunObject {
       this.options.api(channel, actor, this);
       return true;
     }
-    // A run object serves its own run: its views while it is live (with their file transfers),
-    // and its debugger, read-only once the run ended (statewalker-root#770). The explorer and a
+    // A run object serves its own run: its views while it is live (with their file transfers,
+    // read-only ones once it is not), and its debugger, read-only once the run ended
+    // (statewalker-root#770). The explorer and a
     // definition's debugger are the run directory's (refused here).
     if (route.type === "debugger") {
       const { target } = route;
@@ -654,7 +655,9 @@ export class RunObject {
       return true;
     }
     if (route.type !== "a2ui") return false;
-    if (!this.runId || route.run !== this.runId || !this.handle) return false;
+    // Once the run is not live (it ended, or the object let it go) its views refuse, and the
+    // channel serves its files for reading only (statewalker/statewalker-fsm#389).
+    if (!this.runId || route.run !== this.runId) return false;
     serveViewsChannel(this.views, route.run, actor, channel, {
       files: {
         openFile: this.history.openFile,

@@ -10,6 +10,7 @@ import {
   type WatchView,
 } from "@statewalker/fsm.process";
 import { Button, cn } from "@statewalker/ui.view.shadcn";
+import type { ComponentProps } from "@statewalker/webrun-views-react";
 import { EraserIcon, PlayIcon, PlusIcon, XIcon, ZapIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { Badge } from "../ui/badge.tsx";
@@ -19,7 +20,6 @@ import { Input } from "../ui/input.tsx";
 import { NativeSelect, NativeSelectOption } from "../ui/native-select.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { Table, TableBody, TableCell, TableHead, TableRow } from "../ui/table.tsx";
-import type { ComponentProps } from "../view-renderer/index.ts";
 import { act, isLive, listOf, PanelEmpty, PanelShell, text, usePanelModel } from "./common.tsx";
 
 const A = DEBUGGER_ACTIONS;

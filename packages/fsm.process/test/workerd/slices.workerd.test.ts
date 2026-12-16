@@ -2,11 +2,12 @@
 // commits, a run object carries one slice per event, then asks for its alarm and goes on in the
 // alarm's event; a run that loops longer than a slice completes with no request between, and
 // completes too when a new object is loaded over the same storage in the middle (eviction).
+
+import { ClientStub } from "@statewalker/webrun-views";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { shapeLibrary } from "../../src/conformance/scale-harness.ts";
 import { buildLibrary, connectEngineApi, type ProcessBundle } from "../../src/index.ts";
 import { connectChannels, nodeBundler } from "../../src/node/index.ts";
-import { ClientStub } from "../../src/view-objects/index.ts";
 import { startWorkerd, type Workerd, webSocketTo } from "./harness.ts";
 
 const SLICE = { commits: 3, ms: 60_000 };

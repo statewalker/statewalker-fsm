@@ -30,6 +30,8 @@ export function parseSurfaceId(
 export const REQUEST_PATHS = {
   /** What the client writes to answer. */
   answer: "/answer",
+  /** Where the drafts of the answer's properties are, one per property (`requestDraftPath`). */
+  draft: "/draft",
   /** Why it declined. */
   declineReason: "/decline/reason",
   /** The request's display blocks. */
@@ -42,7 +44,7 @@ export const REQUEST_PATHS = {
 /** The display blocks of a view surface (`show`). */
 export const BLOCKS_PATH = "/blocks";
 
-const DRAFT = "/draft/";
+const DRAFT = `${REQUEST_PATHS.draft}/`;
 
 /** Where a request surface holds the draft of an answer property. */
 export const requestDraftPath = (property: string) => `${DRAFT}${pointer(property)}`;

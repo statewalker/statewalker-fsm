@@ -1,6 +1,7 @@
 // `more` lists the runs once (statewalker-fsm#256): it read the list for its floor, then the refresh
 // it asks read it again; each list revalidates the run index (10,000 entries on Node: 1.4 s a More).
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { ClientStub } from "@statewalker/webrun-views";
 import { describe, expect, it } from "vitest";
 import { alice, apiSetup, grantsPolicy, until } from "../../src/conformance/api-scenarios.ts";
 import { greetingLibrary } from "../../src/conformance/explorer-scenarios.ts";
@@ -8,7 +9,6 @@ import { filesRunStore } from "../../src/core/index.ts";
 import type { EngineApi } from "../../src/debug/index.ts";
 import { createExplorer } from "../../src/explorer/index.ts";
 import { nodeBundler } from "../../src/node/index.ts";
-import { ClientStub } from "../../src/view-objects/index.ts";
 
 describe("the runs surface's more", () => {
   it("lists the runs once", async () => {

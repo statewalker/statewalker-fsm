@@ -1,7 +1,7 @@
 // The frame checks the hitl tests rely on do refuse what web_core refuses.
 
+import { VIEWS_CATALOG_ID } from "@statewalker/webrun-views";
 import { expect, it } from "vitest";
-import { VIEWS_CATALOG_ID } from "../../src/view-objects/index.ts";
 import { frameProblem, renderer } from "./support.ts";
 
 it("refuses a frame outside web_core's schemas, and a surface its processor cannot take", () => {

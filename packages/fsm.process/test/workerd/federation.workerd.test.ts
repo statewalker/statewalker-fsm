@@ -2,12 +2,13 @@
 // the directory serves the explorer and the engine API spanning the run objects over a hibernating
 // WebSocket; each run is started in, and answered by, its own object; the run objects tell the
 // directory of their changes, and the explorer re-reads without an engine bus.
+
+import { ClientStub } from "@statewalker/webrun-views";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { testAttempt } from "../../../../vitest.test-budget.attempt.ts";
 import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
 import { buildLibrary, connectEngineApi, type ProcessBundle } from "../../src/index.ts";
 import { type Connection, connectChannels, nodeBundler } from "../../src/node/index.ts";
-import { ClientStub } from "../../src/view-objects/index.ts";
 import { answerForm } from "./answer-form.ts";
 import { startWorkerd, type Workerd, webSocketTo } from "./harness.ts";
 

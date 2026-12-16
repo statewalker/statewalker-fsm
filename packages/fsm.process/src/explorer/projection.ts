@@ -4,6 +4,7 @@
 // serves them over its own hub; a host with view objects of its own (the platform's fragment,
 // statewalker-root#785) calls them from its view types.
 
+import type { FieldSchema } from "@statewalker/webrun-views";
 import type {
   AccessTarget,
   Act,
@@ -14,7 +15,6 @@ import type {
 import type { ActorApi, ProcessDefinition, RunInfo } from "../debug/index.ts";
 import type { ProcessState } from "../definitions/index.ts";
 import { surfaceIdOf } from "../hitl/index.ts";
-import type { FieldSchema } from "../view-objects/index.ts";
 import { requestSurfaces } from "../views/index.ts";
 import {
   type ExplorerModels,

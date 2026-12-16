@@ -6,7 +6,8 @@ library**. Specified in
 of statewalker-fsm's `GLOSSARY.md` (on the `protos` branch). What it holds: the `definitions` module
 (build and load), `core` and `history` running a process to its end, run repositories on webrun-vcs
 (`adapters/vcs`) with restore at any stamp and resume, sub-processes and shared data, asking people
-(`hitl` and `views`: state data served as view objects through the A2UI profile, `view-objects`),
+(`hitl` and `views`: state data served as view objects through the A2UI profile,
+`@statewalker/webrun-views`),
 and agent states (`agents`: the agent-adapter port, scripted stand-ins and answerer agents).
 
 From a written process (documents, checklists, agent skills) to a running one, step by step:
@@ -18,7 +19,6 @@ From a written process (documents, checklists, agent skills) to a running one, s
 |---|---|---|
 | `@statewalker/fsm.process` | the portable engine, its portable adapters and the browser's (OPFS run store, Web Locks run lock, MessagePort views) | every runtime, no `node:` imports |
 | `@statewalker/fsm.process/node` | `nodeBundler()` (native esbuild), `readLibrary(dir)`, `nodeRunStore(dir)` (Node FilesApi with `append`), `leaseRunLock(store)` (the clock is the main entry's `systemClock()`), `createNodeHost`, the CLI agent adapter (`cliAdapter`), the stdio and WebSocket connectors, the engine server (`serveEngine`), the `fsm-process` CLI (`runCli`, bin `fsm-process`) | Node |
-| `@statewalker/fsm.process/views` | the view objects (`src/view-objects`): `ViewObject`, `defineViewType`, `ViewHub`, `serve`, `ClientStub`, `Port`, the A2UI profile's builders (`ui`, `bind`), outcome and action types and constants | every runtime, no `node:` imports |
 | `@statewalker/fsm.process/conformance` | `scenarios` (engine scenarios) and one port suite per port | every runtime; no test framework |
 
 A host runs the conformance suite with its own runner, passing its ports:
@@ -282,7 +282,7 @@ their own and are not read.
 | Agent CLI presets | `node/cli-agent/presets.ts` | the agent CLIs `cliAdapter` drives by name (`claude`, `codex`): `PRESETS` |
 | Engine API calls | `adapters/wire/engine-api.ts` | the engine API's RPC names on the `api` channel (`fsm-process.api`, `fsm-process.api.watch`): `serveEngineApi`, `connectEngineApi` |
 | Run repository branch | `adapters/vcs/default-branch.ts` | the branch a run repository's history is on and a run archive's `HEAD` names: `DEFAULT_BRANCH`, `DEFAULT_BRANCH_REF` |
-| Statewalker A2UI profile (the view objects' frames, and a frame as the text a port carries) | `view-objects/a2ui/profile.ts`, `view-objects/wire/port.ts` | the frames a server and a client exchange (`ServerFrame`, `ClientFrame`, `Hello`, `ActionFrame`), the profile's data paths (`actionStatusPath`, `VERSION_PATH`), `VIEWS_CATALOG_ID`; a frame as the text a port carries, the one codec the engine's frames also use (`hitl/a2ui-frames.ts`): `frameText`, `parseFrameText`, `sendFrame`, `onFrames` |
+| Statewalker A2UI frames the engine reads and writes (the profile and its frame codec are @statewalker/webrun-views') | `hitl/a2ui-frames.ts` | a client's `hello` and the surface a server frame creates or deletes, read and written outside the view objects' server and client, as text through webrun-views' frame codec (`frameText`, `parseFrameText`): `decodeFrame`, `helloOf`, `encodeHello`, `surfaceChangeOf`, `withHelloClient` |
 | Explorer library file (the sample library the explorer app publishes at start) | `apps/fsm-process-explorer/src/library-file.ts` (in the explorer app) | `library.json` beside the page, `{ format: 1, bundles }`: `LIBRARY_FILE`, `encodeLibrary`, `decodeLibrary`, `fetchLibrary` |
 | Process bundles | `definitions/bundle.ts` | a published bundle's stored files (`BUNDLE_FILES`: manifest, chart, module, surfaces): `bundleFiles`, `loadBundle`, `decodeBundleManifest`, `definitionHash` |
 | File transfer frames | `adapters/wire/file-transfers.ts` | a transfer stream's frames (a length-prefixed JSON header, then the bytes): `serveFileTransfers`, `fileTransfersClient` |
@@ -1144,7 +1144,7 @@ const run = await api.start(me, { process: "Expense" }); // takes the run's Web 
 
 // the page
 import { connectViews } from "@statewalker/fsm.process";
-import { ClientStub } from "@statewalker/fsm.process/views";
+import { ClientStub } from "@statewalker/webrun-views";
 const worker = new Worker(new URL("./engine.worker.ts", import.meta.url), { type: "module" });
 const client = new ClientStub("page").connect(connectViews(worker, runId));
 ```
@@ -1602,20 +1602,16 @@ placeholders, the MCP configuration's shape) have one definition, `src/node/cli-
 Tests drive the adapter with a fake agent program (`scripts/fake-agent.mjs`) and the
 presets' parsers with recorded line shapes; no test calls a model.
 
-## View objects (`view-objects`)
+## View objects (`@statewalker/webrun-views`)
 
-`src/view-objects` is a local copy of statewalker-shared's `shared-views` (at `main` 9dc9573,
-statewalker/statewalker-fsm#200), so the engine depends on nothing of statewalker-shared: the
-view objects (`ViewObject`, `defineViewType`), the hub that holds them (`ViewHub`), the A2UI
-profile they are served through (`a2ui/`, its frames in `a2ui/profile.ts`), and the server and
-client over a port (`serve`, `ClientStub`, a frame's text in `wire/port.ts`). `BaseClass` and
-`Notifier` come with it (`base/`, from shared-baseclass). Left out, as nothing here used them: the
-continuous bindings (`bindSurfaceValue`, `ContinuousBinding`) and the hub's snapshots
-(`ViewHub.serialize` / `restore`). It is the `./views` entry, and only that entry: the main entry
-does not re-export it, and the engine's modules import it through `view-objects/index.ts`, so the
-folder can move to a package of its own (or back to statewalker-shared) by changing only the
-imports of that subpath (the human's decision on statewalker/statewalker-fsm#200). Changes are made
-here; statewalker-shared keeps its own copy.
+The view objects (`ViewObject`, `defineViewType`), the hub that holds them (`ViewHub`), the A2UI
+profile they are served through, and the server and client over a port (`serve`, `ClientStub`)
+are `@statewalker/webrun-views` (statewalker/statewalker-root#800), which replaced the local copy
+of statewalker-shared's `shared-views` that `src/view-objects` held (statewalker/statewalker-fsm#200).
+The engine's modules import it by that name, and the main entry does not re-export it: an app
+imports the view objects from `@statewalker/webrun-views` and their React renderer from
+`@statewalker/webrun-views-react`, which draws them with shadcn/ui.
+Changes to the view layer are made in statewalker/webrun-views.
 
 ## Sources in tests
 

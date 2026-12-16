@@ -1,7 +1,7 @@
 # @statewalker/fsm.process.view-shadcn
 
 React views of the FSM process engine (`@statewalker/fsm.process`): the explorer's panels,
-registered with its React renderer of view-object surfaces (`view-renderer`). Specified in
+registered with the React renderer of view-object surfaces (`@statewalker/webrun-views-react`). Specified in
 [statewalker-root#650](https://github.com/statewalker/statewalker-root/issues/650) and built in
 [#667](https://github.com/statewalker/statewalker-root/issues/667).
 
@@ -34,7 +34,7 @@ contract (`EXPLORER_SURFACES`, `EXPLORER_COMPONENTS`, `EXPLORER_ACTIONS`, `Explo
 ## Usage
 
 ```tsx
-import { ClientStub } from "@statewalker/fsm.process/views";
+import { ClientStub } from "@statewalker/webrun-views";
 import { Explorer, transferFiles, type ExplorerHost } from "@statewalker/fsm.process.view-shadcn";
 
 const client = new ClientStub("page").connect(connectExplorer(worker)); // serveExplorer in the Worker
@@ -82,18 +82,15 @@ theme. The apps (`apps/fsm-process-explorer`, `apps/fsm-process-debugger`) build
 `pnpm test` (Vitest, happy-dom) drives the explorer against an engine in process: a Start form,
 an approval, an upload, a file preview, an action, and the graph view.
 
-## The renderer (`view-renderer`)
+## The renderer
 
-`src/view-renderer` is a local copy of statewalker-shared's `shared-views-react` (at `main`
-9dc9573, statewalker/statewalker-fsm#200): `ViewsSurfaces` / `ViewsSurface` render a client's
-surfaces on `@a2ui/web_core`, as plain elements with `sw-*` classes; `SurfaceMirror` keeps a
-client's surfaces with their file transfers and previews; `ComponentRegistry` / `createRegistry`
-and `bindable` add components. It renders the view objects of fsm.process
-(`@statewalker/fsm.process/views`). It is this package's `./views` entry
-(`@statewalker/fsm.process.view-shadcn/views`), and only that entry: the main entry does not
-re-export it, so the folder can move to a package of its own by changing only the imports of that
-subpath (statewalker/statewalker-fsm#200). Changes are made here; statewalker-shared keeps its own
-copy.
+The surfaces are drawn by `@statewalker/webrun-views-react` (statewalker/statewalker-root#800),
+which renders the view objects of `@statewalker/webrun-views` on `@a2ui/web_core` with shadcn/ui,
+the same look as this package. The explorer's and the debugger's panels are components registered
+with its registry (`explorerRegistry()`, `debuggerRegistry()` over `createRegistry()`); `PanelSurfaces`
+draws a surface's outer Card flat where the surface is already a panel. This package has no
+renderer of its own: changes to it are made in statewalker/webrun-views. Its sources are among
+the Tailwind `@source`s of `styles.css`.
 
 `@statewalker/fsm.process` is read, like the other workspace packages, through the `source`
 export condition by the tests (`vitest.workspace-sources.ts` at the repository root) and the type

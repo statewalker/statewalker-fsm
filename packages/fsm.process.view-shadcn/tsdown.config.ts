@@ -5,7 +5,6 @@ export default defineConfig({
   dts: true,
   entry: {
     index: "src/index.ts",
-    "views/index": "src/view-renderer/index.ts",
     "ui/index": "src/ui/index.ts",
   },
   format: ["esm"],

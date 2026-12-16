@@ -2,7 +2,7 @@
 // client's `hello` (its id and the surfaces it holds), and the surface a server frame creates or
 // deletes. A port carries them as JSON text or as objects. Built and read here, and nowhere else;
 // a frame's text is the view objects' (`frameText`, `parseFrameText`).
-import { frameText, parseFrameText } from "../view-objects/index.ts";
+import { frameText, parseFrameText } from "@statewalker/webrun-views";
 
 /** A frame a port carried, as an object; undefined for text that is not JSON of one. */
 export function decodeFrame(data: unknown): Record<string, unknown> | undefined {
