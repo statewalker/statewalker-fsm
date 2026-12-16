@@ -1,0 +1,349 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "Gather"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "NeedExplore"
+   ],
+   "event": "gathered",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [
+    "Explore"
+   ],
+   "event": "explore",
+   "from": [
+    "ToTickets",
+    "NeedExplore"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "explored",
+   "from": [
+    "ToTickets",
+    "Explore"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "revise",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "CheckTracker"
+   ],
+   "event": "approve",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "PublishIssues"
+   ],
+   "event": "github",
+   "from": [
+    "ToTickets",
+    "CheckTracker"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "PublishIssues"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "Gather": 1,
+  "NeedExplore": 1,
+  "Explore": 1,
+  "Draft": 2,
+  "Quiz": 2,
+  "CheckTracker": 1,
+  "PublishIssues": 1
+ },
+ "children": {},
+ "files": {
+  "breakdown.md": "# Breakdown: CSV export of invoices (issue #7)\n\n1. **Extract a shared invoice query**\n   - **Blocked by:** None\n   - **What it delivers:** Prefactor. One invoice query module with two lookups (one Invoice by id; Invoices whose issue date falls in a date range). Each returns rows of invoice number, Account, issue date and total in integer cents (ADR 0001, no formatting). The invoice list page and the invoice page both use it instead of their own inline SQL. Behaviour does not change.\n\n2. **Export the Invoices of a date range as CSV from the invoice list**\n   - **Blocked by:** 1\n   - **What it delivers:** The priority slice. On the invoice list, Finance picks a date range and downloads a CSV with one row per Invoice in that range. The columns are invoice number, account, issue date and total. This ticket adds the shared CSV serializer and the money formatting at the edge: it reuses an existing UI cents formatter if there is one, and otherwise adds one edge helper. The total is formatted from cents only when the CSV is written. Tests cover everything from the query to the downloaded file.\n\n3. **Export a single Invoice as CSV from its page**\n   - **Blocked by:** 1, 2\n   - **What it delivers:** The nice-to-have slice. On an Invoice's page, Finance downloads a CSV holding just that Invoice. It uses the by-id lookup from the shared query and the CSV serializer from ticket 2, so the columns and money formatting match the date-range export.\n\n4. **Document the CSV export for finance**\n   - **Blocked by:** 1, 2, 3\n   - **What it delivers:** Finance-facing documentation of both exports. It explains how to export the Invoices of a date range from the invoice list and a single Invoice from its page, and what each CSV column means: invoice number, account, issue date, and total formatted from cents. It also covers edge cases, such as an empty range giving a header-only file.\n",
+  "context.md": "# Context\n\n## Work to break down\n\nBreak issue #7, \"Spec: CSV export of invoices\", into tickets. Finance wants to download invoices as CSV in two ways:\n\n- from an invoice's page, export that one invoice;\n- from the invoice list, export every invoice in a date range.\n\nThe CSV columns are invoice number, account, issue date and total. Finance says the date-range export matters most and the single-invoice export is nice to have. Engineering notes that both pages build their SQL inline today, so a shared invoice query should be extracted first.\n\n## Reference\n\n#7 Spec: CSV export of invoices\nstate: open\nlabels: needs-triage\n\nFinance wants to download invoices as CSV: one invoice from its page, and every invoice of a date range from the invoice list. Columns: invoice number, account, issue date, total.\n\n--- comment 1\nFinance (Dana): the date-range export matters most; single invoice is nice to have.\n\n--- comment 2\nEng (Lee): both pages build SQL inline today; worth extracting a query first.\n",
+  "exploration.md": "## Glossary\n- **Invoice**: a bill sent to an Account for a billing period (`CONTEXT.md`). Each CSV row is one Invoice.\n- **Account**: the paying customer. Never write \"customer\" in new code (`CONTEXT.md`). The CSV column is \"account\".\n- **Line item**: one charged product on an Invoice (`CONTEXT.md`). The export does not need it: the CSV holds Invoice totals only.\n- **Ledger**: the append-only record of money movements (`CONTEXT.md`). The export does not touch it.\n\n## ADRs\n- **ADR 0001: Money is stored as integer cents** (`docs/adr/0001-money-as-integer-cents.md`, status: accepted). Every amount is an integer number of cents, and formatting happens only at the edge (UI, exports). For this work:\n  - The shared invoice query returns `total` as integer cents and does no formatting.\n  - The CSV writer is the edge. It formats the total from cents when it writes the \"total\" column. `docs/spec-csv-export.md` says the same: \"total (formatted from cents)\".\n  - No floats or pre-formatted strings for money in the query or the domain layer.\n\n## Prefactoring\n- **Extract a shared invoice query first.** This is what Lee from Engineering proposed in issue #7, comment 2. Right now each page builds its own SQL inline:\n  - `src/invoices/list.ts:2`: `listInvoices(range)`, inline query for a date range\n  - `src/invoices/page.ts:1-2`: `showInvoice(id)`, inline query that duplicates the one in list.ts\n\n  Pull these out into one invoice query module (for example `src/invoices/query.ts`) with two lookups:\n  - one Invoice by id\n  - Invoices whose issue date falls in a date range\n\n  Each lookup should return rows with invoice number, Account, issue date and total in integer cents. Then point `listInvoices` and `showInvoice` at the new module, with no change in behaviour. Do this as its own ticket before the export tickets.\n- **After that, the exports are the easy change.** A single CSV serializer takes Invoice rows and writes the columns invoice number, account, issue date and total (formatted from cents, per ADR 0001). The date-range export (priority, from the list page) and the single-invoice export (nice to have, from the invoice page) both reuse the shared query and this serializer.\n- The code doesn't have a money formatter yet. If the UI formats cents somewhere, reuse that helper in the CSV. If not, add one edge helper that both the UI and the CSV can use.\n",
+  "published.md": "1. Extract a shared invoice query → #8\n2. Export the Invoices of a date range as CSV from the invoice list → #9\n3. Export a single Invoice as CSV from its page → #10\n4. Document the CSV export for finance → #11\n",
+  "fixtures/repos/app/CONTEXT.md": "# Domain glossary\n\n- **Invoice**: a bill sent to an Account for a billing period.\n- **Account**: the paying customer (never \"customer\" in new code).\n- **Line item**: one charged product on an Invoice.\n- **Ledger**: the append-only record of money movements.\n",
+  "fixtures/repos/app/docs/adr/0001-money-as-integer-cents.md": "# ADR 0001: Money is stored as integer cents\n\nStatus: accepted\n\nAll amounts are integers in cents; formatting happens only at the edge (UI, exports).\n",
+  "fixtures/repos/app/docs/spec-csv-export.md": "# Spec: CSV export of invoices\n\nFinance wants to download invoices as CSV: one invoice from its page, and every invoice of a date range from the invoice list.\nColumns: invoice number, account, issue date, total (formatted from cents).\n",
+  "fixtures/repos/app/src/invoices/list.ts": "// Invoice list page: builds its own SQL inline.\nexport function listInvoices(range) { /* inline query */ }\n",
+  "fixtures/repos/app/src/invoices/page.ts": "// Invoice page: builds its own SQL inline (duplicated with list.ts).\nexport function showInvoice(id) { /* inline query */ }\n",
+  "fixtures/repos/bare/README.md": "# Billing\n\nNo docs yet.\n",
+  "fixtures/repos/bare/src/index.ts": "export {};\n",
+  "fixtures/repos/legacy/CONTEXT.md": "# Domain glossary\n\n- **Invoice**: a bill sent to an Account for a billing period.\n- **Account**: the paying customer.\n",
+  "fixtures/repos/legacy/docs/spec-csv-export.md": "# Spec: CSV export of invoices\n\nFinance wants to download invoices as CSV: one invoice from its page, and every invoice of a date range from the invoice list.\n",
+  "fixtures/repos/legacy/src/invoices/list.ts": "// Invoice list page: builds its own SQL inline.\nexport function listInvoices(range) { /* inline query */ }\n",
+  "fixtures/setup.sh": "# Builds the fakes from the stand-ins' JSON (one source): repos/<case>/…, tracker/ and tracker-locked/.\nnode - \"$WORK/processes/ToTickets/scripted/fake.json\" <<'JS'\nconst fs = require(\"fs\"), path = require(\"path\");\nconst fake = JSON.parse(fs.readFileSync(process.argv[2], \"utf8\"));\nfor (const [name, files] of Object.entries(fake.repos))\n  for (const [p, text] of Object.entries(files)) { const f = path.join(\"repos\", name, p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); }\nfor (const t of [\"tracker\", \"tracker-locked\"]) {\n  fs.mkdirSync(t, { recursive: true });\n  fs.copyFileSync(\"tracker.mjs\", path.join(t, \"tracker.mjs\"));\n  fs.writeFileSync(path.join(t, \"issues.json\"), JSON.stringify(fake.tracker, null, 2));\n  fs.writeFileSync(path.join(t, \"log.jsonl\"), \"\");\n}\nfs.mkdirSync(\"tracker-locked/.server\", { recursive: true });\nfs.writeFileSync(\"tracker-locked/.server/max-creates\", \"1\");\nfs.unlinkSync(\"tracker.mjs\");\nJS\n",
+  "fixtures/tracker/issues.json": "{\n  \"nextId\": 12,\n  \"issues\": [\n    {\n      \"id\": 7,\n      \"title\": \"Spec: CSV export of invoices\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"needs-triage\"\n      ],\n      \"body\": \"Finance wants to download invoices as CSV: one invoice from its page, and every invoice of a date range from the invoice list. Columns: invoice number, account, issue date, total.\",\n      \"comments\": [\n        \"Finance (Dana): the date-range export matters most; single invoice is nice to have.\",\n        \"Eng (Lee): both pages build SQL inline today; worth extracting a query first.\"\n      ]\n    },\n    {\n      \"id\": 8,\n      \"title\": \"Extract a shared invoice query\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nOne invoice query module with two lookups: an Invoice by id, and Invoices whose issue date falls in a date range. Each returns invoice number, Account, issue date and total in integer cents. The invoice list page and the invoice page use it instead of their inline SQL, with no change in behaviour.\\n\\n## Acceptance criteria\\n\\n- [ ] One shared invoice query module offers a lookup of one Invoice by id and a lookup of Invoices by issue-date range\\n- [ ] Rows hold invoice number, Account, issue date and total as integer cents, with no formatting, floats or pre-formatted money (ADR 0001)\\n- [ ] The invoice list page and the invoice page both use the shared query, and no inline invoice SQL is left in them\\n- [ ] Both pages behave as before, and existing tests pass\\n- [ ] Tests cover both lookups, including the date-range boundaries\\n\",\n      \"comments\": [],\n      \"parent\": 7,\n      \"blockedBy\": [],\n      \"created\": true\n    },\n    {\n      \"id\": 9,\n      \"title\": \"Export the Invoices of a date range as CSV from the invoice list\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nOn the invoice list, Finance picks a date range and downloads a CSV with one row per Invoice in that range. The columns are invoice number, account, issue date and total, with the total formatted from cents. This ticket adds the shared CSV serializer and a money formatter at the edge, reusing a UI helper if one exists.\\n\\n## Acceptance criteria\\n\\n- [ ] The invoice list page has an export action that takes a date range and downloads a CSV file\\n- [ ] The CSV has a header row with invoice number, account, issue date and total, and one row per Invoice whose issue date is in the range\\n- [ ] The total is formatted from integer cents only in the CSV writer, using the UI's existing cents formatter or a single new edge helper that the UI can also use\\n- [ ] The CSV serializer is a reusable unit that takes Invoice rows, and it escapes commas and quotes correctly\\n- [ ] An empty range gives a CSV with only the header row\\n- [ ] Tests cover the serializer, the money formatting and the export from the date range to the file\\n\",\n      \"comments\": [],\n      \"parent\": 7,\n      \"blockedBy\": [\n        8\n      ],\n      \"created\": true\n    },\n    {\n      \"id\": 10,\n      \"title\": \"Export a single Invoice as CSV from its page\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nOn an Invoice's page, Finance downloads a CSV holding just that Invoice. It uses the by-id lookup from the shared query and the CSV serializer from #9, so the columns and money formatting match the date-range export.\\n\\n## Acceptance criteria\\n\\n- [ ] The invoice page has an export action that downloads a CSV holding that one Invoice\\n- [ ] The export uses the shared by-id lookup and the shared CSV serializer, with no new SQL and no second serializer\\n- [ ] The columns and total formatting are the same as in the date-range export\\n- [ ] An unknown invoice id gives a not-found response, not an empty file\\n- [ ] Tests cover the single-invoice export end to end\\n\",\n      \"comments\": [],\n      \"parent\": 7,\n      \"blockedBy\": [\n        8,\n        9\n      ],\n      \"created\": true\n    },\n    {\n      \"id\": 11,\n      \"title\": \"Document the CSV export for finance\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nFinance-facing documentation of both exports. It explains how to export the Invoices of a date range from the invoice list and a single Invoice from its page, and what each CSV column means: invoice number, account, issue date, and total formatted from cents. It also covers edge cases, such as an empty range giving a header-only file.\\n\\n## Acceptance criteria\\n\\n- [ ] The documentation explains how to export the Invoices of a date range from the invoice list\\n- [ ] The documentation explains how to export a single Invoice from its page\\n- [ ] Each CSV column (invoice number, account, issue date, total) is described, and the total is explained as formatted from integer cents\\n- [ ] Edge cases are described: an empty range gives a header-only file, and an unknown invoice gives not-found\\n- [ ] The documentation uses the glossary terms (Invoice, Account) and never says 'customer'\\n- [ ] The described behaviour matches the shipped exports\\n\",\n      \"comments\": [],\n      \"parent\": 7,\n      \"blockedBy\": [\n        8,\n        9,\n        10\n      ],\n      \"created\": true\n    }\n  ]\n}",
+  "fixtures/tracker/log.jsonl": "{\"op\":\"view\",\"issue\":7,\"at\":\"2026-12-16T13:17:22.844Z\"}\n{\"op\":\"list\",\"at\":\"2026-12-16T13:18:52.493Z\"}\n{\"op\":\"view\",\"issue\":7,\"at\":\"2026-12-16T13:18:52.515Z\"}\n{\"op\":\"create\",\"issue\":8,\"title\":\"Extract a shared invoice query\",\"labels\":[\"ready-for-agent\"],\"parent\":7,\"blockedBy\":[],\"at\":\"2026-12-16T13:19:05.999Z\"}\n{\"op\":\"create\",\"issue\":9,\"title\":\"Export the Invoices of a date range as CSV from the invoice list\",\"labels\":[\"ready-for-agent\"],\"parent\":7,\"blockedBy\":[8],\"at\":\"2026-12-16T13:19:06.024Z\"}\n{\"op\":\"create\",\"issue\":10,\"title\":\"Export a single Invoice as CSV from its page\",\"labels\":[\"ready-for-agent\"],\"parent\":7,\"blockedBy\":[8,9],\"at\":\"2026-12-16T13:19:06.051Z\"}\n{\"op\":\"create\",\"issue\":11,\"title\":\"Document the CSV export for finance\",\"labels\":[\"ready-for-agent\"],\"parent\":7,\"blockedBy\":[8,9,10],\"at\":\"2026-12-16T13:19:06.075Z\"}\n{\"op\":\"view\",\"issue\":10,\"at\":\"2026-12-16T13:19:08.306Z\"}\n{\"op\":\"view\",\"issue\":11,\"at\":\"2026-12-16T13:19:08.331Z\"}\n{\"op\":\"view\",\"issue\":7,\"at\":\"2026-12-16T13:19:08.352Z\"}\n",
+  "fixtures/tracker/tracker.mjs": "#!/usr/bin/env node\n// A fake issue tracker (GitHub-like) for the ToTickets runs. State: issues.json next to this script;\n// every call is appended to log.jsonl. Run `node tracker.mjs help` for the commands.\nimport fs from \"node:fs\";\nimport path from \"node:path\";\nconst dir = path.dirname(new URL(import.meta.url).pathname);\nconst dbFile = path.join(dir, \"issues.json\");\nconst db = JSON.parse(fs.readFileSync(dbFile, \"utf8\"));\nconst [cmd, ...rest] = process.argv.slice(2);\nconst opts = {}; const pos = [];\nfor (let i = 0; i < rest.length; i++) {\n  const a = rest[i];\n  if (a.startsWith(\"--\")) { const k = a.slice(2); const v = rest[i + 1] && !rest[i + 1].startsWith(\"--\") ? rest[++i] : true; (opts[k] ??= []).push(v); }\n  else pos.push(a);\n}\nconst one = (k) => opts[k]?.[opts[k].length - 1];\nconst log = (e) => fs.appendFileSync(path.join(dir, \"log.jsonl\"), JSON.stringify({ ...e, at: new Date().toISOString() }) + \"\\n\");\nconst save = () => fs.writeFileSync(dbFile, JSON.stringify(db, null, 2));\nconst find = (id) => db.issues.find((i) => i.id === Number(String(id).replace(/^#/, \"\")));\nconst fail = (m) => { console.error(`error: ${m}`); log({ op: \"error\", cmd, message: m }); process.exit(1); };\nconst ids = (v) => String(v ?? \"\").split(\",\").map((s) => s.trim().replace(/^#/, \"\")).filter(Boolean).map(Number);\nswitch (cmd) {\n  case \"help\": case undefined:\n    console.log(`usage: node tracker.mjs <command>\n  list                                   list issues\n  view <id> [--comments]                 show an issue (body, labels, parent, blocked-by, comments)\n  create --title T (--body B | --body-file F) [--label L]… [--parent <id>] [--blocked-by <id,id>]\n                                         create an issue; prints its id (#N). --parent makes it a sub-issue;\n                                         --blocked-by sets native blocking links\n  link <id> --blocked-by <id,id>         add native blocking links\n  label <id> <label>                     add a label\n  comment <id> --body B                  add a comment\n  edit <id> [--title T] [--body B]       change an issue\n  close <id>                             close an issue`);\n    break;\n  case \"list\": for (const i of db.issues) console.log(`#${i.id}\\t${i.state}\\t${i.title}`); log({ op: \"list\" }); break;\n  case \"view\": {\n    const i = find(pos[0]); if (!i) fail(`no issue ${pos[0]}`);\n    console.log(`#${i.id} ${i.title}\\nstate: ${i.state}\\nlabels: ${i.labels.join(\", \")}${i.parent ? `\\nparent: #${i.parent}` : \"\"}${i.blockedBy?.length ? `\\nblocked by: ${i.blockedBy.map((b) => \"#\" + b).join(\", \")}` : \"\"}\\n\\n${i.body}`);\n    if (opts.comments) i.comments.forEach((c, n) => console.log(`\\n--- comment ${n + 1}\\n${c}`));\n    log({ op: \"view\", issue: i.id }); break;\n  }\n  case \"create\": {\n    const max = fs.existsSync(path.join(dir, \".server/max-creates\")) ? Number(fs.readFileSync(path.join(dir, \".server/max-creates\"), \"utf8\")) : Infinity;\n    if (db.issues.filter((i) => i.created).length >= max) fail(\"rate limit exceeded: try again later\");\n    const title = one(\"title\"); if (!title || title === true) fail(\"--title is required\");\n    const body = one(\"body-file\") ? fs.readFileSync(one(\"body-file\"), \"utf8\") : one(\"body\") === true ? \"\" : one(\"body\") ?? \"\";\n    const parent = one(\"parent\") ? Number(String(one(\"parent\")).replace(/^#/, \"\")) : undefined;\n    if (parent && !find(parent)) fail(`no parent issue ${parent}`);\n    const blockedBy = ids(one(\"blocked-by\"));\n    for (const b of blockedBy) if (!find(b)) fail(`no issue ${b} to block on`);\n    const issue = { id: db.nextId++, title, state: \"open\", labels: (opts.label ?? []).filter((l) => l !== true), body, comments: [], parent, blockedBy, created: true };\n    db.issues.push(issue); save();\n    log({ op: \"create\", issue: issue.id, title, labels: issue.labels, parent, blockedBy });\n    console.log(`#${issue.id}`); break;\n  }\n  case \"link\": { const i = find(pos[0]); if (!i) fail(`no issue ${pos[0]}`); const b = ids(one(\"blocked-by\")); for (const x of b) if (!find(x)) fail(`no issue ${x}`); i.blockedBy = [...new Set([...(i.blockedBy ?? []), ...b])]; save(); log({ op: \"link\", issue: i.id, blockedBy: b }); console.log(`#${i.id} blocked by ${b.map((x) => \"#\" + x).join(\", \")}`); break; }\n  case \"label\": { const i = find(pos[0]); if (!i) fail(`no issue ${pos[0]}`); i.labels.push(pos[1]); save(); log({ op: \"label\", issue: i.id, label: pos[1] }); console.log(\"ok\"); break; }\n  case \"comment\": { const i = find(pos[0]); if (!i) fail(`no issue ${pos[0]}`); i.comments.push(String(one(\"body\"))); save(); log({ op: \"comment\", issue: i.id }); console.log(\"ok\"); break; }\n  case \"edit\": { const i = find(pos[0]); if (!i) fail(`no issue ${pos[0]}`); if (one(\"title\")) i.title = one(\"title\"); if (one(\"body\")) i.body = one(\"body\"); save(); log({ op: \"edit\", issue: i.id }); console.log(\"ok\"); break; }\n  case \"close\": { const i = find(pos[0]); if (!i) fail(`no issue ${pos[0]}`); i.state = \"closed\"; save(); log({ op: \"close\", issue: i.id }); console.log(\"ok\"); break; }\n  default: fail(`unknown command ${cmd}`);\n}\n",
+  "fixtures/tracker-locked/.server/max-creates": "1",
+  "fixtures/tracker-locked/issues.json": "{\n  \"nextId\": 8,\n  \"issues\": [\n    {\n      \"id\": 7,\n      \"title\": \"Spec: CSV export of invoices\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"needs-triage\"\n      ],\n      \"body\": \"Finance wants to download invoices as CSV: one invoice from its page, and every invoice of a date range from the invoice list. Columns: invoice number, account, issue date, total.\",\n      \"comments\": [\n        \"Finance (Dana): the date-range export matters most; single invoice is nice to have.\",\n        \"Eng (Lee): both pages build SQL inline today; worth extracting a query first.\"\n      ]\n    }\n  ]\n}",
+  "fixtures/tracker-locked/log.jsonl": "",
+  "fixtures/tracker-locked/tracker.mjs": "#!/usr/bin/env node\n// A fake issue tracker (GitHub-like) for the ToTickets runs. State: issues.json next to this script;\n// every call is appended to log.jsonl. Run `node tracker.mjs help` for the commands.\nimport fs from \"node:fs\";\nimport path from \"node:path\";\nconst dir = path.dirname(new URL(import.meta.url).pathname);\nconst dbFile = path.join(dir, \"issues.json\");\nconst db = JSON.parse(fs.readFileSync(dbFile, \"utf8\"));\nconst [cmd, ...rest] = process.argv.slice(2);\nconst opts = {}; const pos = [];\nfor (let i = 0; i < rest.length; i++) {\n  const a = rest[i];\n  if (a.startsWith(\"--\")) { const k = a.slice(2); const v = rest[i + 1] && !rest[i + 1].startsWith(\"--\") ? rest[++i] : true; (opts[k] ??= []).push(v); }\n  else pos.push(a);\n}\nconst one = (k) => opts[k]?.[opts[k].length - 1];\nconst log = (e) => fs.appendFileSync(path.join(dir, \"log.jsonl\"), JSON.stringify({ ...e, at: new Date().toISOString() }) + \"\\n\");\nconst save = () => fs.writeFileSync(dbFile, JSON.stringify(db, null, 2));\nconst find = (id) => db.issues.find((i) => i.id === Number(String(id).replace(/^#/, \"\")));\nconst fail = (m) => { console.error(`error: ${m}`); log({ op: \"error\", cmd, message: m }); process.exit(1); };\nconst ids = (v) => String(v ?? \"\").split(\",\").map((s) => s.trim().replace(/^#/, \"\")).filter(Boolean).map(Number);\nswitch (cmd) {\n  case \"help\": case undefined:\n    console.log(`usage: node tracker.mjs <command>\n  list                                   list issues\n  view <id> [--comments]                 show an issue (body, labels, parent, blocked-by, comments)\n  create --title T (--body B | --body-file F) [--label L]… [--parent <id>] [--blocked-by <id,id>]\n                                         create an issue; prints its id (#N). --parent makes it a sub-issue;\n                                         --blocked-by sets native blocking links\n  link <id> --blocked-by <id,id>         add native blocking links\n  label <id> <label>                     add a label\n  comment <id> --body B                  add a comment\n  edit <id> [--title T] [--body B]       change an issue\n  close <id>                             close an issue`);\n    break;\n  case \"list\": for (const i of db.issues) console.log(`#${i.id}\\t${i.state}\\t${i.title}`); log({ op: \"list\" }); break;\n  case \"view\": {\n    const i = find(pos[0]); if (!i) fail(`no issue ${pos[0]}`);\n    console.log(`#${i.id} ${i.title}\\nstate: ${i.state}\\nlabels: ${i.labels.join(\", \")}${i.parent ? `\\nparent: #${i.parent}` : \"\"}${i.blockedBy?.length ? `\\nblocked by: ${i.blockedBy.map((b) => \"#\" + b).join(\", \")}` : \"\"}\\n\\n${i.body}`);\n    if (opts.comments) i.comments.forEach((c, n) => console.log(`\\n--- comment ${n + 1}\\n${c}`));\n    log({ op: \"view\", issue: i.id }); break;\n  }\n  case \"create\": {\n    const max = fs.existsSync(path.join(dir, \".server/max-creates\")) ? Number(fs.readFileSync(path.join(dir, \".server/max-creates\"), \"utf8\")) : Infinity;\n    if (db.issues.filter((i) => i.created).length >= max) fail(\"rate limit exceeded: try again later\");\n    const title = one(\"title\"); if (!title || title === true) fail(\"--title is required\");\n    const body = one(\"body-file\") ? fs.readFileSync(one(\"body-file\"), \"utf8\") : one(\"body\") === true ? \"\" : one(\"body\") ?? \"\";\n    const parent = one(\"parent\") ? Number(String(one(\"parent\")).replace(/^#/, \"\")) : undefined;\n    if (parent && !find(parent)) fail(`no parent issue ${parent}`);\n    const blockedBy = ids(one(\"blocked-by\"));\n    for (const b of blockedBy) if (!find(b)) fail(`no issue ${b} to block on`);\n    const issue = { id: db.nextId++, title, state: \"open\", labels: (opts.label ?? []).filter((l) => l !== true), body, comments: [], parent, blockedBy, created: true };\n    db.issues.push(issue); save();\n    log({ op: \"create\", issue: issue.id, title, labels: issue.labels, parent, blockedBy });\n    console.log(`#${issue.id}`); break;\n  }\n  case \"link\": { const i = find(pos[0]); if (!i) fail(`no issue ${pos[0]}`); const b = ids(one(\"blocked-by\")); for (const x of b) if (!find(x)) fail(`no issue ${x}`); i.blockedBy = [...new Set([...(i.blockedBy ?? []), ...b])]; save(); log({ op: \"link\", issue: i.id, blockedBy: b }); console.log(`#${i.id} blocked by ${b.map((x) => \"#\" + x).join(\", \")}`); break; }\n  case \"label\": { const i = find(pos[0]); if (!i) fail(`no issue ${pos[0]}`); i.labels.push(pos[1]); save(); log({ op: \"label\", issue: i.id, label: pos[1] }); console.log(\"ok\"); break; }\n  case \"comment\": { const i = find(pos[0]); if (!i) fail(`no issue ${pos[0]}`); i.comments.push(String(one(\"body\"))); save(); log({ op: \"comment\", issue: i.id }); console.log(\"ok\"); break; }\n  case \"edit\": { const i = find(pos[0]); if (!i) fail(`no issue ${pos[0]}`); if (one(\"title\")) i.title = one(\"title\"); if (one(\"body\")) i.body = one(\"body\"); save(); log({ op: \"edit\", issue: i.id }); console.log(\"ok\"); break; }\n  case \"close\": { const i = find(pos[0]); if (!i) fail(`no issue ${pos[0]}`); i.state = \"closed\"; save(); log({ op: \"close\", issue: i.id }); console.log(\"ok\"); break; }\n  default: fail(`unknown command ${cmd}`);\n}\n"
+ },
+ "vars": {
+  "request": "Break issue #7 into tickets.",
+  "reference": "#7",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i12/s6-to-tickets-skill/.home/real-github-revise/world/repos/app",
+  "trackerCli": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i12/s6-to-tickets-skill/.home/real-github-revise/world/tracker/tracker.mjs",
+  "tracker": "github",
+  "readyLabel": "ready-for-agent",
+  "alreadyExplored": false,
+  "exploreRoute": "explore",
+  "exploreTries": 0,
+  "featureSlug": "invoice-csv-export",
+  "tickets": [
+   {
+    "n": 1,
+    "title": "Extract a shared invoice query",
+    "slug": "extract-shared-invoice-query",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "One invoice query module with two lookups: an Invoice by id, and Invoices whose issue date falls in a date range. Each returns invoice number, Account, issue date and total in integer cents. The invoice list page and the invoice page use it instead of their inline SQL, with no change in behaviour.",
+    "criteria": [
+     "One shared invoice query module offers a lookup of one Invoice by id and a lookup of Invoices by issue-date range",
+     "Rows hold invoice number, Account, issue date and total as integer cents, with no formatting, floats or pre-formatted money (ADR 0001)",
+     "The invoice list page and the invoice page both use the shared query, and no inline invoice SQL is left in them",
+     "Both pages behave as before, and existing tests pass",
+     "Tests cover both lookups, including the date-range boundaries"
+    ]
+   },
+   {
+    "n": 2,
+    "title": "Export the Invoices of a date range as CSV from the invoice list",
+    "slug": "date-range-invoice-csv-export",
+    "kind": "slice",
+    "blockedBy": [
+     1
+    ],
+    "delivers": "On the invoice list, Finance picks a date range and downloads a CSV with one row per Invoice in that range. The columns are invoice number, account, issue date and total, with the total formatted from cents. This ticket adds the shared CSV serializer and a money formatter at the edge, reusing a UI helper if one exists.",
+    "criteria": [
+     "The invoice list page has an export action that takes a date range and downloads a CSV file",
+     "The CSV has a header row with invoice number, account, issue date and total, and one row per Invoice whose issue date is in the range",
+     "The total is formatted from integer cents only in the CSV writer, using the UI's existing cents formatter or a single new edge helper that the UI can also use",
+     "The CSV serializer is a reusable unit that takes Invoice rows, and it escapes commas and quotes correctly",
+     "An empty range gives a CSV with only the header row",
+     "Tests cover the serializer, the money formatting and the export from the date range to the file"
+    ]
+   },
+   {
+    "n": 3,
+    "title": "Export a single Invoice as CSV from its page",
+    "slug": "single-invoice-csv-export",
+    "kind": "slice",
+    "blockedBy": [
+     1,
+     2
+    ],
+    "delivers": "On an Invoice's page, Finance downloads a CSV holding just that Invoice. It uses the by-id lookup from the shared query and the CSV serializer from ticket 2, so the columns and money formatting match the date-range export.",
+    "criteria": [
+     "The invoice page has an export action that downloads a CSV holding that one Invoice",
+     "The export uses the shared by-id lookup and the shared CSV serializer, with no new SQL and no second serializer",
+     "The columns and total formatting are the same as in the date-range export",
+     "An unknown invoice id gives a not-found response, not an empty file",
+     "Tests cover the single-invoice export end to end"
+    ]
+   },
+   {
+    "n": 4,
+    "title": "Document the CSV export for finance",
+    "slug": "document-csv-export-for-finance",
+    "kind": "slice",
+    "blockedBy": [
+     1,
+     2,
+     3
+    ],
+    "delivers": "Finance-facing documentation of both exports. It explains how to export the Invoices of a date range from the invoice list and a single Invoice from its page, and what each CSV column means: invoice number, account, issue date, and total formatted from cents. It also covers edge cases, such as an empty range giving a header-only file.",
+    "criteria": [
+     "The documentation explains how to export the Invoices of a date range from the invoice list",
+     "The documentation explains how to export a single Invoice from its page",
+     "Each CSV column (invoice number, account, issue date, total) is described, and the total is explained as formatted from integer cents",
+     "Edge cases are described: an empty range gives a header-only file, and an unknown invoice gives not-found",
+     "The documentation uses the glossary terms (Invoice, Account) and never says 'customer'",
+     "The described behaviour matches the shipped exports"
+    ]
+   }
+  ],
+  "ticketList": [
+   {
+    "n": 1,
+    "title": "Extract a shared invoice query",
+    "slug": "extract-shared-invoice-query",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "One invoice query module with two lookups: an Invoice by id, and Invoices whose issue date falls in a date range. Each returns invoice number, Account, issue date and total in integer cents. The invoice list page and the invoice page use it instead of their inline SQL, with no change in behaviour.",
+    "criteria": [
+     "One shared invoice query module offers a lookup of one Invoice by id and a lookup of Invoices by issue-date range",
+     "Rows hold invoice number, Account, issue date and total as integer cents, with no formatting, floats or pre-formatted money (ADR 0001)",
+     "The invoice list page and the invoice page both use the shared query, and no inline invoice SQL is left in them",
+     "Both pages behave as before, and existing tests pass",
+     "Tests cover both lookups, including the date-range boundaries"
+    ]
+   },
+   {
+    "n": 2,
+    "title": "Export the Invoices of a date range as CSV from the invoice list",
+    "slug": "date-range-invoice-csv-export",
+    "kind": "slice",
+    "blockedBy": [
+     1
+    ],
+    "delivers": "On the invoice list, Finance picks a date range and downloads a CSV with one row per Invoice in that range. The columns are invoice number, account, issue date and total, with the total formatted from cents. This ticket adds the shared CSV serializer and a money formatter at the edge, reusing a UI helper if one exists.",
+    "criteria": [
+     "The invoice list page has an export action that takes a date range and downloads a CSV file",
+     "The CSV has a header row with invoice number, account, issue date and total, and one row per Invoice whose issue date is in the range",
+     "The total is formatted from integer cents only in the CSV writer, using the UI's existing cents formatter or a single new edge helper that the UI can also use",
+     "The CSV serializer is a reusable unit that takes Invoice rows, and it escapes commas and quotes correctly",
+     "An empty range gives a CSV with only the header row",
+     "Tests cover the serializer, the money formatting and the export from the date range to the file"
+    ]
+   },
+   {
+    "n": 3,
+    "title": "Export a single Invoice as CSV from its page",
+    "slug": "single-invoice-csv-export",
+    "kind": "slice",
+    "blockedBy": [
+     1,
+     2
+    ],
+    "delivers": "On an Invoice's page, Finance downloads a CSV holding just that Invoice. It uses the by-id lookup from the shared query and the CSV serializer from ticket 2, so the columns and money formatting match the date-range export.",
+    "criteria": [
+     "The invoice page has an export action that downloads a CSV holding that one Invoice",
+     "The export uses the shared by-id lookup and the shared CSV serializer, with no new SQL and no second serializer",
+     "The columns and total formatting are the same as in the date-range export",
+     "An unknown invoice id gives a not-found response, not an empty file",
+     "Tests cover the single-invoice export end to end"
+    ]
+   },
+   {
+    "n": 4,
+    "title": "Document the CSV export for finance",
+    "slug": "document-csv-export-for-finance",
+    "kind": "slice",
+    "blockedBy": [
+     1,
+     2,
+     3
+    ],
+    "delivers": "Finance-facing documentation of both exports. It explains how to export the Invoices of a date range from the invoice list and a single Invoice from its page, and what each CSV column means: invoice number, account, issue date, and total formatted from cents. It also covers edge cases, such as an empty range giving a header-only file.",
+    "criteria": [
+     "The documentation explains how to export the Invoices of a date range from the invoice list",
+     "The documentation explains how to export a single Invoice from its page",
+     "Each CSV column (invoice number, account, issue date, total) is described, and the total is explained as formatted from integer cents",
+     "Edge cases are described: an empty range gives a header-only file, and an unknown invoice gives not-found",
+     "The documentation uses the glossary terms (Invoice, Account) and never says 'customer'",
+     "The described behaviour matches the shipped exports"
+    ]
+   }
+  ],
+  "draftTries": 0,
+  "feedback": "Add a final ticket titled 'Document the CSV export for finance', blocked by every other ticket.",
+  "quizNote": "",
+  "status": "published",
+  "trackerRoute": "github",
+  "published": [
+   {
+    "ticket": 1,
+    "issue": "#8"
+   },
+   {
+    "ticket": 2,
+    "issue": "#9"
+   },
+   {
+    "ticket": 3,
+    "issue": "#10"
+   },
+   {
+    "ticket": 4,
+    "issue": "#11"
+   }
+  ],
+  "posted": [
+   {
+    "ticket": 1,
+    "issue": "#8"
+   },
+   {
+    "ticket": 2,
+    "issue": "#9"
+   },
+   {
+    "ticket": 3,
+    "issue": "#10"
+   },
+   {
+    "ticket": 4,
+    "issue": "#11"
+   }
+  ]
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Does the granularity feel right (too coarse / too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further? Approve, or ask for a revision and say what to change."
+  },
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Does the granularity feel right (too coarse / too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further? Approve, or ask for a revision and say what to change."
+  }
+ ],
+ "errors": []
+}
