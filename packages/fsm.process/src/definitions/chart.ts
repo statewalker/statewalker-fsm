@@ -1,5 +1,5 @@
 import { ENGINE_EVENT_DESCRIPTIONS } from "./engine-events.ts";
-import type { ChartEvent, ChartEventInput, ProcessState, SpawnSpec } from "./types.ts";
+import type { ChartEvent, ChartEventInput, DataSpecs, ProcessState, SpawnSpec } from "./types.ts";
 
 const EVENT_FIELDS = new Set(["description", "label", "source", "condition"]);
 
@@ -45,6 +45,51 @@ export function normalizeSpawn(spawn: unknown): SpawnSpec | undefined {
 }
 
 export type ChartProblem = { path: string[]; message: string };
+
+/** The key each kind of a state's declared data is named by. */
+const DATA_SPEC_KEYS = { files: "path", variables: "name" } as const;
+
+/**
+ * A state's `inputs` or `outputs`, its malformed entries dropped and reported (statewalker-fsm#434):
+ * an object of `files` (each `{ path, … }`) and `variables` (each `{ name, … }`).
+ */
+export function normalizeDataSpecs(
+  side: "inputs" | "outputs",
+  raw: unknown,
+): { specs: DataSpecs; problems: string[] } {
+  const problems: string[] = [];
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return { specs: {}, problems: [`'${side}' must be an object with files and variables`] };
+  }
+  const specs = { ...(raw as Record<string, unknown>) } as DataSpecs & Record<string, unknown>;
+  for (const [kind, key] of Object.entries(DATA_SPEC_KEYS) as Array<
+    [keyof typeof DATA_SPEC_KEYS, string]
+  >) {
+    const list = (raw as Record<string, unknown>)[kind];
+    if (list === undefined) continue;
+    if (!Array.isArray(list)) {
+      problems.push(`'${side}.${kind}' must be an array`);
+      delete specs[kind];
+      continue;
+    }
+    const kept: unknown[] = [];
+    list.forEach((entry, i) => {
+      const ok =
+        typeof entry === "object" &&
+        entry !== null &&
+        !Array.isArray(entry) &&
+        typeof (entry as Record<string, unknown>)[key] === "string";
+      if (ok) kept.push(entry);
+      else {
+        problems.push(
+          `${side}.${kind}[${i}] must be an object with a string ${key}: ${JSON.stringify(entry)}`,
+        );
+      }
+    });
+    (specs as Record<string, unknown>)[kind] = kept;
+  }
+  return { specs, problems };
+}
 
 /**
  * The chart with every event and spawn entry normalized, and the problems found on the way.
@@ -94,12 +139,47 @@ export function normalizeChart(raw: unknown): { chart?: ProcessState; problems: 
       }
       out.spawns = spawns;
     }
+    for (const side of ["inputs", "outputs"] as const) {
+      if (state[side] === undefined) continue;
+      const { specs, problems: found } = normalizeDataSpecs(side, state[side]);
+      for (const message of found) problems.push({ path: here, message });
+      out[side] = specs;
+    }
     if (Array.isArray(state.states)) {
-      out.states = state.states.map((child) =>
-        typeof child === "object" && child !== null
-          ? walk(child as Record<string, unknown>, here)
-          : (child as ProcessState),
-      );
+      const states: ProcessState[] = [];
+      state.states.forEach((child, i) => {
+        if (typeof child === "object" && child !== null && !Array.isArray(child)) {
+          states.push(walk(child as Record<string, unknown>, here));
+        } else {
+          problems.push({
+            path: here,
+            message: `states[${i}] must be a state object: ${JSON.stringify(child)}`,
+          });
+        }
+      });
+      out.states = states;
+    } else if (state.states !== undefined) {
+      problems.push({ path: here, message: "'states' must be an array of state objects" });
+      delete out.states;
+    }
+    if (state.transitions !== undefined) {
+      if (!Array.isArray(state.transitions)) {
+        problems.push({ path: here, message: "'transitions' must be an array" });
+        delete out.transitions;
+      } else {
+        const transitions: [string, string, string][] = [];
+        state.transitions.forEach((t, i) => {
+          if (Array.isArray(t) && t.length === 3 && t.every((p) => typeof p === "string")) {
+            transitions.push(t as [string, string, string]);
+          } else {
+            problems.push({
+              path: here,
+              message: `transitions[${i}] must be [from, event, to], three strings: ${JSON.stringify(t)}`,
+            });
+          }
+        });
+        out.transitions = transitions;
+      }
     }
     return out;
   };
