@@ -57,6 +57,12 @@ import {
   type RunIndexEntry,
   readIndexEntry,
 } from "../history/index.ts";
+import {
+  DURABLE_OBJECT_MEMORY_PROFILE,
+  type DurableObjectMemoryProfile,
+  historyMemoryOptions,
+  sqlStoreOptions,
+} from "./memory-profile.ts";
 import { restartAcrossObjects, runObjectApi } from "./run-calls.ts";
 import type { WebSocketPairLike } from "./run-object.ts";
 import { type SqlRunStore, sqlRunStore } from "./sql-store.ts";
@@ -88,6 +94,8 @@ const text = (body: string, status: number) => new Response(body, { status });
 
 /** What the run directory serves the explorer and the engine API with (statewalker-root#770). */
 export type RunDirectoryOptions = {
+  /** What the object may hold in memory (default `DURABLE_OBJECT_MEMORY_PROFILE`). */
+  memory?: DurableObjectMemoryProfile;
   /** The access policy; there is no default. */
   policy: AccessPolicy;
   /**
@@ -163,7 +171,8 @@ export class RunDirectory {
   ) {
     this.ctx = ctx;
     this.options = options;
-    this.store = sqlRunStore(ctx.storage);
+    const memory = options?.memory ?? DURABLE_OBJECT_MEMORY_PROFILE;
+    this.store = sqlRunStore(ctx.storage, sqlStoreOptions(memory));
     if (!options) {
       this.ready = Promise.resolve();
       return;
@@ -179,7 +188,10 @@ export class RunDirectory {
     const library = filesProcessLibrary(files);
     const directory = createEngineApi({
       engine,
-      history: createHistory(this.store, { vcs: webrunVcs({ reflog: false }) }),
+      history: createHistory(this.store, {
+        vcs: webrunVcs({ reflog: false, ...(memory.vcs ? { memory: memory.vcs } : {}) }),
+        ...historyMemoryOptions(memory),
+      }),
       library,
     });
     this.api = federatedEngineApi({

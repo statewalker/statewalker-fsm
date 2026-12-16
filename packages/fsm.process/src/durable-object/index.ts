@@ -29,6 +29,10 @@ export {
 } from "./job-runner.ts";
 export { durableObjectRunLock } from "./lock.ts";
 export {
+  DURABLE_OBJECT_MEMORY_PROFILE,
+  type DurableObjectMemoryProfile,
+} from "./memory-profile.ts";
+export {
   fetchRunCopy,
   RUN_BUNDLE,
   RUN_CALLS,

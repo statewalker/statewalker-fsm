@@ -27,6 +27,7 @@ import {
 import { writeArchive } from "./archive.ts";
 import { readBundle, writeBundle } from "./bundle.ts";
 import { DEFAULT_BRANCH } from "./default-branch.ts";
+import type { VcsMemoryProfile } from "./memory.ts";
 import { readWorktreeLink, writeWorktreeLink } from "./worktree-link.ts";
 
 /**
@@ -321,21 +322,22 @@ async function repository(
   }
 
   /**
-   * Stores the bytes `content` gives as an LFS object, streamed twice (hashed, then put), unless
-   * the store holds it already. Content that changed between the two reads (a file rewritten) is
-   * read again.
+   * Stores the bytes `content` gives as an LFS object, never held whole. They are hashed first:
+   * an object the store holds already (a large write committed after the write stored it) costs
+   * that one read and no write. Otherwise the LFS store hashes them again while it writes them to
+   * a temporary file, and moves that file to the object of the hash it computed
+   * (statewalker-fsm#413): a file rewritten between the two reads is stored as the second read
+   * saw it, and nothing is read a third time.
    */
   const storeObject = async (
     content: () => Iterable<Uint8Array> | AsyncIterable<Uint8Array>,
     rel: string,
   ) => {
-    for (let attempt = 1; ; attempt++) {
-      const pointer = await createLfsPointer(content());
-      if ((await lfs.size(pointer.oid)) === pointer.size) return pointer;
-      const put = await lfs.put(content(), pointer);
-      if (put.ok) return pointer;
-      if (attempt >= 3) throw new Error(`LFS object of ${rel}: ${put.reason}`);
-    }
+    const hashed = await createLfsPointer(content());
+    if ((await lfs.size(hashed.oid)) === hashed.size) return hashed;
+    const put = await lfs.put(content());
+    if (!put.ok) throw new Error(`LFS object of ${rel}: ${put.reason}`);
+    return { oid: put.oid, size: put.size };
   };
 
   return {
@@ -477,6 +479,11 @@ export type VcsOptions = {
    * bytes a commit writes (statewalker-root#687, decision 16). Nothing reads it.
    */
   reflog?: boolean;
+  /**
+   * The git layer's memory limits (statewalker-fsm#412): bundles' delta search and import.
+   * Durable Objects pass `DURABLE_OBJECT_MEMORY_PROFILE.vcs`; without it, webrun-vcs's defaults.
+   */
+  memory?: VcsMemoryProfile;
 };
 
 /** The run store's git layer on webrun-vcs. */
@@ -485,8 +492,8 @@ export function webrunVcs(options: VcsOptions = {}): RunVcs {
     open: (files, dir) => open(options, files, dir),
     read: (files, dir) => read(options, files, dir),
     worktree: (files, dir, link) => linkWorktree(options, files, dir, link),
-    bundle: (files, dir) => writeBundle(files, dir),
-    unbundle: (files, dir, bundle, lfs) => readBundle(files, dir, bundle, lfs),
+    bundle: (files, dir) => writeBundle(files, dir, options.memory),
+    unbundle: (files, dir, bundle, lfs) => readBundle(files, dir, bundle, lfs, options.memory),
     archive: (format, files, archiveOptions) => writeArchive(format, files, archiveOptions),
   };
 }
