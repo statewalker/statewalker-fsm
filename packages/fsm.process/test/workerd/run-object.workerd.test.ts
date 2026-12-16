@@ -8,7 +8,7 @@ import { ClientStub } from "@statewalker/webrun-views";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { testAttempt } from "../../../../vitest.test-budget.attempt.ts";
 import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
-import { buildLibrary, type ProcessBundle } from "../../src/index.ts";
+import { buildLibrary, fileTransfersClient, type ProcessBundle } from "../../src/index.ts";
 import { type Connection, connectChannels, nodeBundler } from "../../src/node/index.ts";
 import { answerForm } from "./answer-form.ts";
 import { startWorkerd, type Workerd, webSocketTo } from "./harness.ts";
@@ -17,7 +17,13 @@ let workerd: Workerd;
 beforeAll(async () => {
   workerd = await startWorkerd();
   const built = await buildLibrary(
-    { ...expenseLibrary(), ...timerLibrary(), ...draftLibrary(), ...bossLibrary() },
+    {
+      ...expenseLibrary(),
+      ...timerLibrary(),
+      ...draftLibrary(),
+      ...bossLibrary(),
+      ...noteLibrary(),
+    },
     {
       bundler: nodeBundler(),
     },
@@ -34,6 +40,38 @@ afterAll(() => workerd?.dispose());
 const runId = (name: string) => (testAttempt() === 0 ? name : `${name}-${testAttempt()}`);
 
 const file = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+/** Note: its one leaf writes a file, then the run ends. */
+function noteLibrary(): Record<string, string> {
+  return {
+    "Note/process.json": file({ name: "Note", version: 1, description: "Write a note." }),
+    "Note/process.fsm.json": file({
+      key: "Note",
+      description: "Write a note.",
+      outcome: "Noted.",
+      transitions: [
+        ["", "*", "Write"],
+        ["Write", "done", ""],
+      ],
+      states: [
+        {
+          key: "Write",
+          description: "Write the note.",
+          outcome: "Written.",
+          outputs: { files: [{ path: "note.txt", description: "The note." }] },
+          events: { done: "Written." },
+        },
+      ],
+    }),
+    "Note/handlers/main/write.ts":
+      'export async function Write(ctx: any) {\n  await ctx.files.write("note.txt", "noted");\n}\n',
+    "Note/triggers/write.ts": [
+      `import { observe } from "@statewalker/fsm.process/triggers";`,
+      `export const Write = observe({ watch: [] }, () => "done");`,
+      ``,
+    ].join("\n"),
+  };
+}
 
 /** Draft: its one leaf asks for a long job (`slow`, run by the runner object) and ends with it. */
 function draftLibrary(): Record<string, string> {
@@ -407,6 +445,40 @@ describe("run object in workerd", () => {
     await connection.close();
   });
 
+  it("an ended run's files download over its views channel once its object let it go", async () => {
+    // statewalker/statewalker-fsm#389: the object refused `a2ui:<run>` without a live run.
+    const run = runId("e1");
+    await workerd.call(`/runs/${run}/start`, { process: "Note" });
+    expect(await until(async () => (await statusOf(run)) === "completed", 10_000)).toBe(true);
+    await workerd.evict("RUN", run);
+    const connection = await connect(run);
+    const files = fileTransfersClient(await connection.open(`a2ui:${run}`));
+    try {
+      const opened = await files.openFile("run:root/data/note.txt");
+      let text = "";
+      for await (const part of opened.content) text += new TextDecoder().decode(part);
+      expect(text).toBe("noted");
+      const archive = await files.openArchive("run:root", { format: "zip" });
+      expect(archive.archive.name).toBe(`${run}-root.zip`);
+      for await (const _ of archive.content);
+      // Read only: there is no request to answer.
+      const late = files.uploadFile(
+        { surface: `${run}/root/x`, field: "/draft/x", name: "x", type: "text/plain", size: 1 },
+        (async function* () {
+          yield new Uint8Array([1]);
+        })(),
+      );
+      const code = await late.then(
+        () => "accepted",
+        (error: { code?: string }) => error.code,
+      );
+      expect(["gone", "not-writable"]).toContain(code);
+    } finally {
+      files.close();
+      await connection.close();
+    }
+  });
+
   it("a run waiting for a child is evicted, and ends once the child has", async () => {
     await workerd.call(`/runs/${runId("b1")}/start`, { process: "Boss" });
     expect(await until(async () => (await statusOf(runId("b1"))) === "running")).toBe(true);
@@ -452,7 +524,13 @@ describe("run object across a workerd restart", () => {
   it("runs waiting on a form, a job, a timer and a child survive a real restart and complete", async () => {
     const persist = await mkdtemp(join(tmpdir(), "fsm-process-workerd-"));
     const built = await buildLibrary(
-      { ...expenseLibrary(), ...timerLibrary(), ...draftLibrary(), ...bossLibrary() },
+      {
+        ...expenseLibrary(),
+        ...timerLibrary(),
+        ...draftLibrary(),
+        ...bossLibrary(),
+        ...noteLibrary(),
+      },
       { bundler: nodeBundler() },
     );
     expect(built.issues).toEqual([]);

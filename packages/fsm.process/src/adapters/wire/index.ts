@@ -10,6 +10,7 @@ export * from "./engine-file.ts";
 export {
   type FileService,
   fileTransfersClient,
+  readOnlyFiles,
   type ServeFileTransfersOptions,
   serveFileTransfers,
 } from "./file-transfers.ts";
