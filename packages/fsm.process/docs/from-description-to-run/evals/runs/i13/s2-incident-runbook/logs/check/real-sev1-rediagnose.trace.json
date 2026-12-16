@@ -1,0 +1,198 @@
+{
+ "end": "resolved",
+ "steps": [
+  {
+   "entered": [
+    "Incident",
+    "Page",
+    "PageOnCall"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "acknowledged",
+   "from": [
+    "Incident",
+    "Page",
+    "PageOnCall"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "rediagnose",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Mitigate",
+    "RecordMitigation"
+   ],
+   "event": "mitigate",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "ConfirmBy"
+   ],
+   "event": "recorded",
+   "from": [
+    "Incident",
+    "Mitigate",
+    "RecordMitigation"
+   ]
+  },
+  {
+   "entered": [
+    "CommanderConfirm"
+   ],
+   "event": "sev1",
+   "from": [
+    "Incident",
+    "Mitigate",
+    "ConfirmBy"
+   ]
+  },
+  {
+   "entered": [
+    "NeedsPostmortem"
+   ],
+   "event": "restored",
+   "from": [
+    "Incident",
+    "Mitigate",
+    "CommanderConfirm"
+   ]
+  },
+  {
+   "entered": [
+    "Postmortem"
+   ],
+   "event": "postmortem",
+   "from": [
+    "Incident",
+    "NeedsPostmortem"
+   ]
+  },
+  {
+   "entered": [
+    "Resolve"
+   ],
+   "event": "drafted",
+   "from": [
+    "Incident",
+    "Postmortem"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "resolved",
+   "from": [
+    "Incident",
+    "Resolve"
+   ]
+  }
+ ],
+ "visits": {
+  "Incident": 1,
+  "Page": 1,
+  "PageOnCall": 1,
+  "Diagnose": 2,
+  "Decide": 2,
+  "Mitigate": 1,
+  "RecordMitigation": 1,
+  "ConfirmBy": 1,
+  "CommanderConfirm": 1,
+  "NeedsPostmortem": 1,
+  "Postmortem": 1,
+  "Resolve": 1
+ },
+ "children": {},
+ "files": {
+  "diagnosis.md": "# Diagnosis\n\nSeverity: SEV1\n\n## Probable cause\n\nThe alert states that checkout-api has returned HTTP 5xx on 92% of requests for 5 minutes, so it is failing on the server side for almost all requests and is effectively down. The on-call engineer reports that the errors began right after release 4.2 of checkout-api was deployed at 09:58 and that load is normal. The probable cause is therefore a defect in release 4.2. This comes from the engineer's report, not from the alert. Rolling back to the previous release is the likely fix. Assumption: the defect is in the release itself (code or bundled config), not in a dependency that changed at the same time.\n\n## Affected services\n\n- checkout-api\n",
+  "incident.md": "# Incident\n\nStatus: resolved\nSeverity: SEV1\nAcknowledged by: user (on-call engineer)\nMitigation: Rolled back checkout-api release 4.2 to 4.1; 5xx rate back under 0.1%.\nConfirmed by: incident commander\nPostmortem: drafted (postmortem.md)\n\n## Alert\n\ncheckout-api: HTTP 5xx rate 92% for 5 minutes\n",
+  "postmortem.md": "# Postmortem\n\nSeverity: SEV1 (from the diagnosis)\n\n## Alert\n\n> checkout-api: HTTP 5xx rate 92% for 5 minutes\n\ncheckout-api returned server-side errors on 92% of requests for 5 minutes, so it was effectively down for almost all requests.\n\n## Diagnosis\n\n- The on-call engineer reported that the errors began right after release 4.2 of checkout-api was deployed at 09:58, and that load was normal.\n- The probable cause is a defect in release 4.2 of checkout-api. This comes from the engineer's report, not from the alert.\n- Affected services: checkout-api.\n- Assumption (from the diagnosis): the defect is in the release itself (code or bundled config), not in a dependency that changed at the same time. This has not been verified.\n\n## Mitigation\n\n> Rolled back checkout-api release 4.2 to 4.1; 5xx rate back under 0.1%.\n\nRolling back to release 4.1 brought the 5xx rate back under 0.1%. That fits release 4.2 being the cause.\n\n## Timeline\n\n- 09:58: checkout-api release 4.2 deployed (engineer's report).\n- After that: 5xx rate at 92% for 5 minutes; alert fired.\n- Later: rollback to 4.1; 5xx rate back under 0.1%.\n- Assumption: the inputs give no times for when the alert fired, when the rollback happened or when the service recovered, so the length of the impact is not known.\n\n## Follow-ups (suggested; assumptions, not from the inputs)\n\n- Find the specific defect in release 4.2 before deploying it again.\n- Check whether a dependency or config change happened around 09:58, to test the assumption above.\n- Think about deployment safeguards (canary releases, automatic rollback on 5xx spikes) to limit impact next time.\n"
+ },
+ "vars": {
+  "alert": "checkout-api: HTTP 5xx rate 92% for 5 minutes",
+  "ackWindowMs": 900000,
+  "responder": {
+   "role": "on-call engineer",
+   "name": "user"
+  },
+  "severity": "SEV1",
+  "tries": 0,
+  "decision": {
+   "decision": "mitigate"
+  },
+  "rediagnoseReason": "The errors started right after release 4.2 of checkout-api was deployed at 09:58; load is normal. The cause is that release.",
+  "rediagnoses": 1,
+  "note": "",
+  "mitigation": "Rolled back checkout-api release 4.2 to 4.1; 5xx rate back under 0.1%.",
+  "confirmer": "incident commander",
+  "confirmedBy": "incident commander",
+  "postmortemNeeded": true,
+  "postmortemDrafted": true,
+  "postmortemState": "drafted (postmortem.md)"
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "ackOnCall",
+   "message": "Alert: checkout-api: HTTP 5xx rate 92% for 5 minutes\nAcknowledge within 15 minutes to take the incident."
+  },
+  {
+   "instance": "root",
+   "id": "decide",
+   "message": "user (on-call engineer, who acknowledged): read the diagnosis and choose mitigate (you fix it now), false alarm (close the incident) or rediagnose (say why the diagnosis is wrong; 2 left)."
+  },
+  {
+   "instance": "root",
+   "id": "decide",
+   "message": "user (on-call engineer, who acknowledged): read the diagnosis and choose mitigate (you fix it now), false alarm (close the incident) or rediagnose (say why the diagnosis is wrong; 1 left)."
+  },
+  {
+   "instance": "root",
+   "id": "mitigation",
+   "message": "user (on-call engineer, who acknowledged): record what you did to mitigate the incident."
+  },
+  {
+   "instance": "root",
+   "id": "commanderConfirm",
+   "message": "SEV1. The engineer did: Rolled back checkout-api release 4.2 to 4.1; 5xx rate back under 0.1%.\nIs the service back?"
+  }
+ ],
+ "errors": []
+}
