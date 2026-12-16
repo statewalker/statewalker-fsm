@@ -1,0 +1,292 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "Configured"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "given",
+   "from": [
+    "ToTickets",
+    "Configured"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "gathered",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "revise",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Route"
+   ],
+   "event": "approve",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "Publish"
+   ],
+   "event": "github",
+   "from": [
+    "ToTickets",
+    "Route"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "Publish"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "Configured": 1,
+  "Gather": 1,
+  "Draft": 2,
+  "Quiz": 2,
+  "Route": 1,
+  "Publish": 1
+ },
+ "children": {},
+ "files": {
+  "breakdown.md": "# CSV export of reports — ticket breakdown\n\n1. **Make the Filter applicable on the server as well as the report page**\n   - Blocked by: None (can start immediately)\n   - What it delivers: Today a Report's rows are filtered only in the report page. This prefactor moves evaluation of a Filter (and the list of visible columns) into one shared place that the report page and the API can both use, so an Export can show exactly the rows the page shows. The report page behaves exactly as before.\n\n2. **Export the filtered report as a streamed CSV from the report page**\n   - Blocked by: 1 (Make the Filter applicable on the server as well as the report page)\n   - What it delivers: An \"Export CSV\" action on the report page downloads the Report the user is looking at as a CSV file: only the rows the current Filter shows, with the visible columns as the header row. The Export endpoint streams its body row by row (ADR 0001), so reports with 200k rows download without being buffered in memory, and it is scoped to the user's Account. Cells are written as plain values; escaping of commas and quotes is left to ticket 3.\n\n3. **Escape commas and quotes in CSV cells so they round-trip through a spreadsheet**\n   - Blocked by: 2 (Export the filtered report as a streamed CSV from the report page)\n   - What it delivers: Cell values and headers containing commas, double quotes or line breaks are quoted and escaped (RFC 4180), so an exported file opened in a spreadsheet and saved back as CSV gives the same values. Escaping happens per row, so the Export stays streaming.\n",
+  "context.md": "# Request\n\nLet users export the report they are looking at as CSV.\n\n# Reference\n\n#7 Export reports as CSV [open]\nlabels: -\nparent: -\nblocked by: -\n\nUsers want to download the report they are looking at as a CSV file, from the report page.\n\nOnly the rows the current filter shows should be exported, with the visible columns as headers.\n\n--- comment 1\nProduct: commas and quotes inside cells must survive a round trip through a spreadsheet.\n\n--- comment 2\nEng: keep the export streaming; some reports have 200k rows.\n",
+  "posted.md": "#8 Make the Filter applicable on the server as well as the report page (ticket 1; blocked by none)\n#9 Export the filtered report as a streamed CSV from the report page (ticket 2; blocked by #8)\n#10 Escape commas and quotes in CSV cells so they round-trip through a spreadsheet (ticket 3; blocked by #9)\n",
+  "fixtures/repo/CONTEXT.md": "# Domain glossary\n\n- **Account**: a paying organisation. Its id is `accountId` today; the plan is to call it **Customer** (`customerId`).\n- **Report**: a saved query over an account's ledger, shown on the report page.\n- **Filter**: the conditions a user applies to a report's rows.\n- **Export**: a download of a report's rows.\n",
+  "fixtures/repo/README.md": "# Ledgerly\n\nA small reporting app: accounts, reports, a web UI.\n\n- `src/api/`: HTTP handlers\n- `src/db/`: schema and queries\n- `src/ui/`: React pages\n",
+  "fixtures/repo/docs/adr/0001-streaming-responses.md": "# ADR 0001: Stream large responses\n\nStatus: accepted\n\nAny endpoint that can return more than 10k rows streams its body instead of buffering it.\n",
+  "fixtures/repo/docs/specs/rename-account-id.md": "# Spec: rename accountId to customerId\n\nThe domain now says Customer, not Account. Rename the `accountId` column and every use of it to `customerId`.\n\n- The `accountId` column is read in about 1,400 places across `src/api`, `src/db` and `src/ui`.\n- A single rename breaks every call site at once; CI must stay green between merges.\n- Old clients send `accountId` for one more release.\n",
+  "fixtures/repo/src/api/reports.ts": "export async function getReport(accountId: number, id: number) {\n  return db.query('SELECT * FROM reports WHERE accountId = ? AND id = ?', [accountId, id]);\n}\n",
+  "fixtures/repo/src/db/schema.sql": "CREATE TABLE reports (id INTEGER PRIMARY KEY, accountId INTEGER NOT NULL, name TEXT, query TEXT);\n",
+  "fixtures/repo/src/ui/ReportPage.tsx": "export function ReportPage({ report, filter }) {\n  return <Table rows={report.rows.filter(filter)} />;\n}\n",
+  "fixtures/setup.sh": "# Builds the fakes in the run's fresh copy of fixtures/ from the stand-ins' JSON (one source).\nset -e\nnode -e '\nconst fs = require(\"fs\"), path = require(\"path\");\nconst fake = JSON.parse(fs.readFileSync(process.argv[1], \"utf8\"));\nfor (const [p, text] of Object.entries(fake.repo)) {\n  fs.mkdirSync(path.dirname(path.join(\"repo\", p)), { recursive: true });\n  fs.writeFileSync(path.join(\"repo\", p), text);\n}\nconst issues = Object.entries(fake.issues).map(([n, i]) => ({ number: Number(n), ...i, labels: [], state: \"open\", parent: null, blockedBy: [] }));\nfs.mkdirSync(\"tracker/data\", { recursive: true });\nfs.writeFileSync(\"tracker/data/issues.json\", JSON.stringify(issues, null, 2));\nfs.writeFileSync(\"tracker/log.jsonl\", \"\");\n' \"$WORK/processes/ToTickets/scripted/fake.json\"\ncd repo && git init -q -b main && git add -A && git -c user.name=fake -c user.email=fake@example.com commit -qm \"Ledgerly\"\n",
+  "fixtures/tracker/data/issues.json": "[\n  {\n    \"number\": 6,\n    \"title\": \"Flaky login test\",\n    \"body\": \"The login e2e test fails one run in ten.\",\n    \"comments\": [],\n    \"labels\": [],\n    \"state\": \"open\",\n    \"parent\": null,\n    \"blockedBy\": []\n  },\n  {\n    \"number\": 7,\n    \"title\": \"Export reports as CSV\",\n    \"body\": \"Users want to download the report they are looking at as a CSV file, from the report page.\\n\\nOnly the rows the current filter shows should be exported, with the visible columns as headers.\",\n    \"comments\": [\n      \"Product: commas and quotes inside cells must survive a round trip through a spreadsheet.\",\n      \"Eng: keep the export streaming; some reports have 200k rows.\"\n    ],\n    \"labels\": [],\n    \"state\": \"open\",\n    \"parent\": null,\n    \"blockedBy\": []\n  },\n  {\n    \"number\": 8,\n    \"title\": \"Make the Filter applicable on the server as well as the report page\",\n    \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nFilter evaluation and the list of visible columns move into one shared place usable by both the report page and the API, so an Export can produce exactly the rows the page shows. The report page behaves exactly as before.\\n\\n## Acceptance criteria\\n\\n- [ ] The report page shows the same rows and columns for a Report and Filter as before the change\\n- [ ] The API can apply a Filter to a Report's rows and determine its visible columns using the same logic as the report page\\n- [ ] Tests cover Filter evaluation in the shared place\\n\",\n    \"comments\": [],\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"state\": \"open\",\n    \"parent\": 7,\n    \"blockedBy\": []\n  },\n  {\n    \"number\": 9,\n    \"title\": \"Export the filtered report as a streamed CSV from the report page\",\n    \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nAn 'Export CSV' action on the report page downloads the Report the user is looking at as a CSV file containing only the rows the current Filter shows, with the visible columns as the header row. The Export endpoint streams its body (ADR 0001) and is scoped to the user's Account. Cells are written as plain values; escaping is handled in ticket 3.\\n\\n## Acceptance criteria\\n\\n- [ ] Clicking 'Export CSV' on the report page downloads a .csv file\\n- [ ] The header row lists exactly the visible columns, in display order\\n- [ ] The file contains only the rows the current Filter shows\\n- [ ] The Export endpoint streams its response; a 200k-row Report exports without buffering the whole body in memory\\n- [ ] A user cannot export a Report belonging to another Account\\n\",\n    \"comments\": [],\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"state\": \"open\",\n    \"parent\": 7,\n    \"blockedBy\": [\n      8\n    ]\n  },\n  {\n    \"number\": 10,\n    \"title\": \"Escape commas and quotes in CSV cells so they round-trip through a spreadsheet\",\n    \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nCell values and headers containing commas, double quotes or line breaks are quoted and escaped per RFC 4180, so an exported file opened in a spreadsheet and saved back as CSV yields the same values. Escaping is applied per row so the Export stays streaming.\\n\\n## Acceptance criteria\\n\\n- [ ] A cell containing a comma is wrapped in double quotes\\n- [ ] A cell containing a double quote is wrapped in double quotes with the inner quote doubled\\n- [ ] A cell containing a line break is wrapped in double quotes\\n- [ ] Headers are escaped the same way as cells\\n- [ ] An exported file with such values parses back to the original values\\n- [ ] The Export still streams row by row\\n\",\n    \"comments\": [],\n    \"labels\": [\n      \"ready-for-agent\"\n    ],\n    \"state\": \"open\",\n    \"parent\": 7,\n    \"blockedBy\": [\n      9\n    ]\n  }\n]",
+  "fixtures/tracker/log.jsonl": "{\"op\":\"create\",\"issue\":8,\"title\":\"Make the Filter applicable on the server as well as the report page\",\"label\":\"ready-for-agent\",\"parent\":7,\"blockedBy\":[]}\n{\"op\":\"create\",\"issue\":9,\"title\":\"Export the filtered report as a streamed CSV from the report page\",\"label\":\"ready-for-agent\",\"parent\":7,\"blockedBy\":[8]}\n{\"op\":\"create\",\"issue\":10,\"title\":\"Escape commas and quotes in CSV cells so they round-trip through a spreadsheet\",\"label\":\"ready-for-agent\",\"parent\":7,\"blockedBy\":[9]}\n",
+  "fixtures/tracker/tracker.cjs": "const fs = require(\"fs\"), path = require(\"path\");\nconst dir = __dirname, db = path.join(dir, \"data/issues.json\"), log = path.join(dir, \"log.jsonl\");\nconst issues = JSON.parse(fs.readFileSync(db, \"utf8\"));\nconst [cmd, ...rest] = process.argv.slice(2);\nconst opt = (name) => { const i = rest.indexOf(name); return i >= 0 ? rest[i + 1] : undefined; };\nconst find = (n) => issues.find((i) => i.number === Number(String(n).replace(\"#\", \"\")));\nconst save = (entry) => { fs.writeFileSync(db, JSON.stringify(issues, null, 2)); fs.appendFileSync(log, JSON.stringify(entry) + \"\\n\"); };\nconst fail = (m) => { console.error(m); process.exit(1); };\nif (cmd === \"view\") {\n  const i = find(rest[0]) ?? fail(`no issue #${rest[0]}`);\n  console.log(`#${i.number} ${i.title} [${i.state}]\\nlabels: ${i.labels.join(\", \") || \"-\"}\\nparent: ${i.parent ?? \"-\"}\\nblocked by: ${i.blockedBy.map((b) => \"#\" + b).join(\", \") || \"-\"}\\n\\n${i.body}\\n`);\n  i.comments.forEach((c, k) => console.log(`--- comment ${k + 1}\\n${c}\\n`));\n} else if (cmd === \"list\") {\n  for (const i of issues) console.log(`#${i.number} [${i.state}] ${i.title}`);\n} else if (cmd === \"create\") {\n  const title = opt(\"--title\") ?? fail(\"--title is required\");\n  const bodyFile = opt(\"--body-file\");\n  const body = bodyFile ? fs.readFileSync(bodyFile, \"utf8\") : (opt(\"--body\") ?? \"\");\n  const parent = opt(\"--parent\") ? Number(opt(\"--parent\").replace(\"#\", \"\")) : null;\n  if (parent !== null && !find(parent)) fail(`no parent #${parent}`);\n  const blockedBy = (opt(\"--blocked-by\") ?? \"\").split(\",\").map((s) => s.trim().replace(\"#\", \"\")).filter(Boolean).map(Number);\n  for (const b of blockedBy) if (!find(b)) fail(`no issue #${b} to block on`);\n  const number = Math.max(...issues.map((i) => i.number)) + 1;\n  const label = opt(\"--label\");\n  issues.push({ number, title, body, comments: [], labels: label ? [label] : [], state: \"open\", parent, blockedBy });\n  save({ op: \"create\", issue: number, title, label: label ?? null, parent, blockedBy });\n  console.log(`created #${number}`);\n} else if (cmd === \"edit\") {\n  const i = find(rest[0]) ?? fail(`no issue #${rest[0]}`);\n  if (opt(\"--title\")) i.title = opt(\"--title\");\n  if (opt(\"--body-file\")) i.body = fs.readFileSync(opt(\"--body-file\"), \"utf8\");\n  if (opt(\"--add-label\")) i.labels.push(opt(\"--add-label\"));\n  save({ op: \"edit\", issue: i.number });\n  console.log(`edited #${i.number}`);\n} else if (cmd === \"comment\") {\n  const i = find(rest[0]) ?? fail(`no issue #${rest[0]}`);\n  i.comments.push(opt(\"--body\") ?? \"\");\n  save({ op: \"comment\", issue: i.number });\n  console.log(`commented on #${i.number}`);\n} else if (cmd === \"close\") {\n  const i = find(rest[0]) ?? fail(`no issue #${rest[0]}`);\n  i.state = \"closed\";\n  save({ op: \"close\", issue: i.number });\n  console.log(`closed #${i.number}`);\n} else fail(\"usage: tracker.sh view|list|create|edit|comment|close …\");\n",
+  "fixtures/tracker/tracker.sh": "#!/bin/sh\n# The issue tracker's CLI. Usage:\n#   tracker.sh view <n>            an issue with its body, labels, parent, blockers and comments\n#   tracker.sh list                every issue, one per line\n#   tracker.sh create --title <t> --body-file <f> [--label <l>] [--parent <n>] [--blocked-by <n,n>]\n#                                  prints \"created #<n>\"; --blocked-by sets native blocking links\n#   tracker.sh edit <n> [--title <t>] [--body-file <f>] [--add-label <l>]\n#   tracker.sh comment <n> --body <text>\n#   tracker.sh close <n>\nexec node \"$(dirname \"$0\")/tracker.cjs\" \"$@\"\n"
+ },
+ "vars": {
+  "request": "Let users export the report they are looking at as CSV.",
+  "reference": "#7",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i10/s6-to-tickets-skill/.home/real-github-issue/fixtures/repo",
+  "trackerDir": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i10/s6-to-tickets-skill/.home/real-github-issue/fixtures/tracker",
+  "tracker": "github",
+  "readyLabel": "ready-for-agent",
+  "route": "given",
+  "parentIssue": 7,
+  "parent": "7",
+  "tries": 0,
+  "featureSlug": "csv-export",
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Make the Filter applicable on the server as well as the report page",
+    "slug": "shared-filter-evaluation",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "Filter evaluation and the list of visible columns move into one shared place usable by both the report page and the API, so an Export can produce exactly the rows the page shows. The report page behaves exactly as before.",
+    "criteria": [
+     "The report page shows the same rows and columns for a Report and Filter as before the change",
+     "The API can apply a Filter to a Report's rows and determine its visible columns using the same logic as the report page",
+     "Tests cover Filter evaluation in the shared place"
+    ]
+   },
+   {
+    "number": 2,
+    "title": "Export the filtered report as a streamed CSV from the report page",
+    "slug": "streamed-csv-export",
+    "kind": "slice",
+    "blockedBy": [
+     1
+    ],
+    "delivers": "An 'Export CSV' action on the report page downloads the Report the user is looking at as a CSV file containing only the rows the current Filter shows, with the visible columns as the header row. The Export endpoint streams its body (ADR 0001) and is scoped to the user's Account. Cells are written as plain values; escaping is handled in ticket 3.",
+    "criteria": [
+     "Clicking 'Export CSV' on the report page downloads a .csv file",
+     "The header row lists exactly the visible columns, in display order",
+     "The file contains only the rows the current Filter shows",
+     "The Export endpoint streams its response; a 200k-row Report exports without buffering the whole body in memory",
+     "A user cannot export a Report belonging to another Account"
+    ]
+   },
+   {
+    "number": 3,
+    "title": "Escape commas and quotes in CSV cells so they round-trip through a spreadsheet",
+    "slug": "csv-cell-escaping",
+    "kind": "slice",
+    "blockedBy": [
+     2
+    ],
+    "delivers": "Cell values and headers containing commas, double quotes or line breaks are quoted and escaped per RFC 4180, so an exported file opened in a spreadsheet and saved back as CSV yields the same values. Escaping is applied per row so the Export stays streaming.",
+    "criteria": [
+     "A cell containing a comma is wrapped in double quotes",
+     "A cell containing a double quote is wrapped in double quotes with the inner quote doubled",
+     "A cell containing a line break is wrapped in double quotes",
+     "Headers are escaped the same way as cells",
+     "An exported file with such values parses back to the original values",
+     "The Export still streams row by row"
+    ]
+   }
+  ],
+  "ticketList": [
+   {
+    "number": 1,
+    "title": "Make the Filter applicable on the server as well as the report page",
+    "slug": "shared-filter-evaluation",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "Filter evaluation and the list of visible columns move into one shared place usable by both the report page and the API, so an Export can produce exactly the rows the page shows. The report page behaves exactly as before.",
+    "criteria": [
+     "The report page shows the same rows and columns for a Report and Filter as before the change",
+     "The API can apply a Filter to a Report's rows and determine its visible columns using the same logic as the report page",
+     "Tests cover Filter evaluation in the shared place"
+    ]
+   },
+   {
+    "number": 2,
+    "title": "Export the filtered report as a streamed CSV from the report page",
+    "slug": "streamed-csv-export",
+    "kind": "slice",
+    "blockedBy": [
+     1
+    ],
+    "delivers": "An 'Export CSV' action on the report page downloads the Report the user is looking at as a CSV file containing only the rows the current Filter shows, with the visible columns as the header row. The Export endpoint streams its body (ADR 0001) and is scoped to the user's Account. Cells are written as plain values; escaping is handled in ticket 3.",
+    "criteria": [
+     "Clicking 'Export CSV' on the report page downloads a .csv file",
+     "The header row lists exactly the visible columns, in display order",
+     "The file contains only the rows the current Filter shows",
+     "The Export endpoint streams its response; a 200k-row Report exports without buffering the whole body in memory",
+     "A user cannot export a Report belonging to another Account"
+    ]
+   },
+   {
+    "number": 3,
+    "title": "Escape commas and quotes in CSV cells so they round-trip through a spreadsheet",
+    "slug": "csv-cell-escaping",
+    "kind": "slice",
+    "blockedBy": [
+     2
+    ],
+    "delivers": "Cell values and headers containing commas, double quotes or line breaks are quoted and escaped per RFC 4180, so an exported file opened in a spreadsheet and saved back as CSV yields the same values. Escaping is applied per row so the Export stays streaming.",
+    "criteria": [
+     "A cell containing a comma is wrapped in double quotes",
+     "A cell containing a double quote is wrapped in double quotes with the inner quote doubled",
+     "A cell containing a line break is wrapped in double quotes",
+     "Headers are escaped the same way as cells",
+     "An exported file with such values parses back to the original values",
+     "The Export still streams row by row"
+    ]
+   }
+  ],
+  "checkProblems": "",
+  "feedback": "Make escaping commas and quotes in cells its own ticket, blocked by the first export ticket.",
+  "note": "",
+  "status": "approved",
+  "publishTo": "github",
+  "published": [
+   {
+    "ticket": 1,
+    "issue": 8,
+    "blockedBy": []
+   },
+   {
+    "ticket": 2,
+    "issue": 9,
+    "blockedBy": [
+     8
+    ]
+   },
+   {
+    "ticket": 3,
+    "issue": 10,
+    "blockedBy": [
+     9
+    ]
+   }
+  ],
+  "issues": [
+   {
+    "ticket": 1,
+    "issue": 8,
+    "blockedBy": []
+   },
+   {
+    "ticket": 2,
+    "issue": 9,
+    "blockedBy": [
+     8
+    ]
+   },
+   {
+    "ticket": 3,
+    "issue": 10,
+    "blockedBy": [
+     9
+    ]
+   }
+  ]
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Does the granularity feel right (too coarse / too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?"
+  },
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Does the granularity feel right (too coarse / too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?"
+  }
+ ],
+ "errors": []
+}
