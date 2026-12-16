@@ -1,0 +1,190 @@
+{
+  "key": "Purchase",
+  "description": "Take a purchase request from the requester to an order, or to its rejection.",
+  "outcome": "The request is ordered with an order number recorded (variable orderNumber), or it ended without an order with rejectedBy naming who ended it.",
+  "transitions": [
+    ["", "*", "Request"],
+    ["Request", "submitted", "Approval"],
+    ["Request", "unusable", "Request"],
+    ["Request", "withdrawn", "Rejected"],
+    ["Approval", "sendBack", "Request"],
+    ["Approval", "approved", "Order"],
+    ["Approval", "reject", "Rejected"],
+    ["Order", "ordered", ""],
+    ["Order", "unusable", "Order"],
+    ["Order", "notOrdered", "Rejected"],
+    ["Rejected", "rejected", ""]
+  ],
+  "states": [
+    {
+      "key": "Request",
+      "description": "Ask the requester what they want to buy, why, and how much it costs in euros; after a send-back, ask them to edit the request to answer the manager's question.",
+      "outcome": "Variable request holds a non-blank item, a non-blank reason and an amount in euros above 0.",
+      "events": {
+        "submitted": "The requester submitted a request with an item, a reason and an amount.",
+        "unusable": "The item or the reason is only spaces.",
+        "withdrawn": "The requester declined the form."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "request", "description": "{ item, reason, amount } (amount in euros).", "required": false },
+          { "name": "rejectedBy", "description": "Who ended the request without an order.", "required": false },
+          { "name": "rejectAnswer", "description": "How it ended: withdrawn.", "required": false }
+        ]
+      },
+      "asks": {
+        "request": {
+          "kind": "questions",
+          "message": "What do you want to buy for work, why, and how much does it cost (in euros)?",
+          "addressee": { "kinds": ["person"], "roles": ["requester"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "item": { "type": "string", "minLength": 1 },
+              "reason": { "type": "string", "minLength": 1 },
+              "amount": { "type": "number", "minimum": 0.01 }
+            },
+            "required": ["item", "reason", "amount"]
+          }
+        }
+      }
+    },
+    {
+      "key": "Approval",
+      "description": "Get every approval the amount needs: the manager's, and finance's above 1000 euros.",
+      "outcome": "managerDecision is approve (and financeDecision is approve when the amount is above 1000), or rejectedBy names who rejected, or question holds the manager's question.",
+      "transitions": [
+        ["", "*", "Manager"],
+        ["Manager", "approve", "AmountCheck"],
+        ["Manager", "reject", ""],
+        ["Manager", "sendBack", ""],
+        ["Manager", "unclear", "Manager"],
+        ["AmountCheck", "small", "Approved"],
+        ["AmountCheck", "large", "Finance"],
+        ["Finance", "approve", "Approved"],
+        ["Finance", "reject", ""],
+        ["Approved", "approved", ""]
+      ],
+      "states": [
+        {
+          "key": "Manager",
+          "description": "Ask the requester's manager to approve the request, reject it, or send it back with a question.",
+          "outcome": "Variable managerDecision is approve, reject or sendBack; on sendBack, question holds non-blank text.",
+          "inputs": { "variables": [{ "name": "request" }] },
+          "events": {
+            "approve": "The manager approved.",
+            "reject": "The manager did not approve (rejected, or declined the form).",
+            "sendBack": "The manager sent the request back with a question.",
+            "unclear": "The manager chose send back but wrote no question."
+          },
+          "outputs": {
+            "variables": [
+              { "name": "managerDecision", "required": false },
+              { "name": "question", "required": false },
+              { "name": "managerNote", "required": false },
+              { "name": "rejectedBy", "required": false },
+              { "name": "rejectAnswer", "required": false },
+              { "name": "comment", "required": false }
+            ]
+          },
+          "asks": {
+            "review": {
+              "kind": "questions",
+              "message": "Approve, reject, or send back with a question.",
+              "addressee": { "kinds": ["person"], "roles": ["manager"] },
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": { "type": "string", "enum": ["approve", "reject", "sendBack"] },
+                  "question": { "type": "string" },
+                  "comment": { "type": "string" }
+                },
+                "required": ["decision"]
+              }
+            }
+          }
+        },
+        {
+          "key": "AmountCheck",
+          "description": "Route by amount: finance must also approve above 1000 euros.",
+          "outcome": "Variable route is finance (amount above 1000) or manager (1000 or less).",
+          "inputs": { "variables": [{ "name": "request" }] },
+          "events": {
+            "small": "The amount is 1000 euros or less.",
+            "large": "The amount is above 1000 euros."
+          },
+          "outputs": { "variables": [{ "name": "route", "required": false }] }
+        },
+        {
+          "key": "Finance",
+          "description": "Ask the finance team to approve or reject the request.",
+          "outcome": "Variable financeDecision is approve or reject.",
+          "inputs": { "variables": [{ "name": "request" }] },
+          "events": {
+            "approve": "Finance approved.",
+            "reject": "Finance did not approve (rejected, or declined the form)."
+          },
+          "outputs": {
+            "variables": [
+              { "name": "financeDecision", "required": false },
+              { "name": "rejectedBy", "required": false },
+              { "name": "rejectAnswer", "required": false },
+              { "name": "comment", "required": false }
+            ]
+          },
+          "asks": {
+            "finance": {
+              "kind": "approval",
+              "message": "Approve this purchase above 1000 euros?",
+              "addressee": { "kinds": ["person"], "roles": ["finance"] }
+            }
+          }
+        },
+        {
+          "key": "Approved",
+          "description": "Leave the approval through one exit for both routes.",
+          "outcome": "The request has every approval its amount needs.",
+          "events": { "approved": "Every approval the amount needs was given." }
+        }
+      ]
+    },
+    {
+      "key": "Order",
+      "description": "Ask whoever orders to order the approved request and record the order number.",
+      "outcome": "Variable orderNumber holds a non-blank order number.",
+      "inputs": { "variables": [{ "name": "request" }] },
+      "events": {
+        "ordered": "The purchaser recorded the order number.",
+        "unusable": "The order number is only spaces.",
+        "notOrdered": "The purchaser declined the form: nothing was ordered."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "orderNumber", "required": false },
+          { "name": "orderNote", "required": false },
+          { "name": "rejectedBy", "required": false },
+          { "name": "rejectAnswer", "required": false }
+        ]
+      },
+      "asks": {
+        "order": {
+          "kind": "questions",
+          "message": "Order the approved request and record the order number.",
+          "addressee": { "kinds": ["person"], "roles": ["purchaser"] },
+          "schema": {
+            "type": "object",
+            "properties": { "orderNumber": { "type": "string", "minLength": 1 } },
+            "required": ["orderNumber"]
+          }
+        }
+      }
+    },
+    {
+      "key": "Rejected",
+      "description": "End the request without an order, through one exit for every rejection.",
+      "outcome": "Variable rejectedBy names who ended it: manager, finance, requester or purchaser.",
+      "inputs": { "variables": [{ "name": "rejectedBy" }] },
+      "events": { "rejected": "The request ended without an order." }
+    }
+  ]
+}
