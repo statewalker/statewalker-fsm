@@ -5,7 +5,7 @@
 // shipped as source then call a helper the module they land in does not have (statewalker-fsm#329,
 // #368). So those functions use no construct a build wraps, and this test builds the engine the
 // ways hosts do and runs every path through the built source. A build lowered below ES2018 adds
-// helpers for object spread, and is not supported.
+// helpers for object spread, and is refused (shipped-source-floor.test.ts, #423).
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

@@ -1403,7 +1403,10 @@ For workerd, CellD and CellB. The entry imports nothing from Cloudflare: the run
   (no `import()` of a `data:` URL, no eval), so each bundle runs in its own worker, loaded by
   definition hash through the Worker Loader, behind a shim (`SHIM`). The shim describes each
   trigger (its watches and kind), and an evaluation is one plain call, given the snapshot of the
-  trigger's watches, run by the engine's evaluator (`triggerRuntimeSource`). The engine calls
+  trigger's watches, run by the engine's evaluator (`triggerRuntimeSource`). The shim and the
+  trigger helpers are the engine's own functions as source, so a host may build the engine with
+  kept names and minified, for ES2018 or later; a build lowered below ES2018 is refused when the
+  shim is made, naming the floor (statewalker-fsm#368, #423). The engine calls
   handlers over RPC: the shim rebuilds a state context from a copy (state, visit, item, variables,
   time) and function stubs; the variables' changes travel as diffs with every call and result and
   are applied in place to the engine's; fire-and-forget calls (`show`, `log`) are flushed before

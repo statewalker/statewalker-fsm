@@ -129,10 +129,16 @@ listen(async (m) => {
 `;
 }
 
-/** The shim as a worker loads it: the bundle's module is `"%PROCESS%"`, replaced by its URL. */
-const WORKER_SHIM = shimSource(
-  ['import * as mod from "%PROCESS%";', "class WorkerEntrypoint {}"].join("\n"),
-);
+/**
+ * The shim as a worker loads it: the bundle's module is `"%PROCESS%"`, replaced by its URL. Made
+ * on first use, so a build below the shipped source's floor imports, and is refused only when it
+ * loads a process into a worker (#423).
+ */
+let workerShim: string | undefined;
+const WORKER_SHIM = () =>
+  (workerShim ??= shimSource(
+    ['import * as mod from "%PROCESS%";', "class WorkerEntrypoint {}"].join("\n"),
+  ));
 
 type Message = Record<string, unknown> & { t: string };
 
@@ -186,7 +192,7 @@ class PooledWorker {
         this.loading = undefined;
         error ? reject(toError(error)) : resolve();
       };
-      this.worker.post({ t: "load", shim: WORKER_SHIM, process });
+      this.worker.post({ t: "load", shim: WORKER_SHIM(), process });
     });
   }
 
