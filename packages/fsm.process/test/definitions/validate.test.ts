@@ -366,6 +366,177 @@ describe("validateLibrary", () => {
     });
   });
 
+  describe("A4: a re-visited agent state that rewrites its file outputs lists Read (#420)", () => {
+    const warnings = (files: Files) =>
+      validateLibrary(files)
+        .issues.filter((i) => i.rule === "A4")
+        .map((i) => ({ severity: i.severity, path: i.path.join("/"), message: i.message }));
+    /** Draft with `tools`; with `back`, Checking sends the draft back to Draft. */
+    const library = (tools: unknown, back = true) =>
+      withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Draft").agent = { tools };
+        if (back) {
+          c.transitions.push(["Checking", "rejected", "Draft"]);
+          stateOf(c, "Checking").events.rejected = "The check sent the draft back.";
+        }
+      });
+
+    it("warns about a state visited again with file outputs and no Read", () => {
+      expect(warnings(library(["Write", "read_data"]))).toEqual([
+        {
+          severity: "warning",
+          path: "Review/Draft",
+          message: expect.stringMatching(
+            /"Draft" can be visited again.*lists no Read.*Write refuses to overwrite a file/,
+          ),
+        },
+      ]);
+      expect(validateLibrary(library(["Write"])).valid).toBe(true);
+    });
+
+    it("accepts Read, also from an ancestor's agent block", () => {
+      expect(warnings(library(["Read", "Write"]))).toEqual([]);
+      const inherited = withJson(library(["Write"]), "Review/process.fsm.json", (c) => {
+        c.agent = { tools: ["Read"] };
+        delete stateOf(c, "Draft").agent;
+      });
+      expect(warnings(inherited)).toEqual([]);
+    });
+
+    it("leaves alone a state visited once, and states without a prompt or file outputs", () => {
+      expect(warnings(library(["Write"], false))).toEqual([]);
+      expect(warnings(withFile(library(["Write"]), "Review/prompts/Draft.md", undefined))).toEqual(
+        [],
+      );
+      const noFiles = withJson(library(["Write"]), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Draft").outputs = { variables: [{ name: "title", description: "A title." }] };
+      });
+      expect(warnings(noFiles)).toEqual([]);
+    });
+  });
+
+  describe("P10: a leaf declares only events its trigger can return (#427)", () => {
+    const warnings = (files: Files) =>
+      validateLibrary(files)
+        .issues.filter((i) => i.rule === "P10")
+        .map((i) => ({ severity: i.severity, path: i.path.join("/"), message: i.message }));
+    /** Checking declares `events` beside `checked`; its trigger is `observe`'s function. */
+    const library = (fn: string, events: Record<string, unknown> = { rejected: "Sent back." }) => {
+      const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        Object.assign(stateOf(c, "Checking").events, events);
+        for (const event of Object.keys(events)) c.transitions.push(["Checking", event, "Draft"]);
+      });
+      return withFile(
+        files,
+        "Review/triggers/review.ts",
+        [
+          `import { observe } from "@statewalker/fsm.process/triggers";`,
+          `export const Draft = observe({ watch: ["file:/draft.md"] }, () => "drafted");`,
+          `export const Checking = observe({ watch: ["var:ok"] }, ${fn});`,
+          ``,
+        ].join("\n"),
+      );
+    };
+
+    it("warns about a declared event the trigger never returns", () => {
+      expect(warnings(library(`() => ({ event: "checked" })`))).toEqual([
+        {
+          severity: "warning",
+          path: "Review/Checking",
+          message:
+            'leaf "Checking" declares the event "rejected", but its trigger never returns it (it returns: checked)',
+        },
+      ]);
+    });
+
+    it("accepts a declared event the trigger returns", () => {
+      expect(warnings(library(`(d) => (d.get("var:ok") ? "checked" : "rejected")`))).toEqual([]);
+    });
+
+    it("says nothing when the trigger returns a value it does not write literally", () => {
+      expect(warnings(library(`(d) => d.get("var:ok") ?? "checked"`))).toEqual([]);
+      expect(warnings(library(`(d) => ({ event: d.get("var:ok") as string })`))).toEqual([]);
+    });
+
+    it("leaves alone the events a timer or the engine sends", () => {
+      const events = { rejected: "Sent back.", late: "Too late.", timedOut: "Timed out." };
+      const files = withJson(library(`() => "checked"`, events), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Checking").after = { "1h": "late" };
+        stateOf(c, "Checking").timeout = "2h";
+      });
+      expect(warnings(files).map((w) => w.message)).toEqual([expect.stringMatching(/"rejected"/)]);
+    });
+
+    it("leaves alone composites and leaves without a trigger", () => {
+      const files = withFile(
+        library(`() => "checked"`),
+        "Review/triggers/review.ts",
+        `export const Draft = { watch: [], observe: () => "drafted" };\n`,
+      );
+      expect(warnings(files)).toEqual([]);
+      const onRoot = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        c.events = { stopped: "Stopped." };
+      });
+      expect(warnings(onRoot)).toEqual([]);
+    });
+  });
+
+  describe("P11: a handler reads only the variables its state declares (#436)", () => {
+    const warnings = (files: Files) =>
+      validateLibrary(files)
+        .issues.filter((i) => i.rule === "P11")
+        .map((i) => ({ severity: i.severity, path: i.path.join("/"), message: i.message }));
+    const handler = (body: string[]) =>
+      withFile(
+        validLibrary(),
+        "Review/handlers/actions/draft.ts",
+        [`export async function Draft(ctx: any): Promise<void> {`, ...body, `}`, ``].join("\n"),
+      );
+
+    it("warns about a variable the state declares neither as an input nor as an output", () => {
+      expect(
+        warnings(
+          handler([
+            `  const { doc, ticketList } = ctx.variables;`,
+            `  await ctx.files.write("draft.md", String(doc) + ticketList);`,
+          ]),
+        ),
+      ).toEqual([
+        {
+          severity: "warning",
+          path: "Review/handlers/actions/draft.ts",
+          message:
+            'the handler of "Draft" reads the variable "ticketList", which "Draft" does not declare (inputs: doc; outputs: none)',
+        },
+      ]);
+      expect(validateLibrary(handler([`  ctx.variables.ticketList;`])).valid).toBe(true);
+    });
+
+    it("accepts declared inputs and outputs, and writes", () => {
+      const files = withJson(
+        handler([
+          `  ctx.variables.title = ctx.variables.doc;`,
+          `  ctx.variables.round = ((ctx.variables.round as number) ?? 0) + 1;`,
+          `  ctx.variables.fresh = 1;`,
+        ]),
+        "Review/process.fsm.json",
+        (c) => {
+          stateOf(c, "Draft").outputs.variables = [
+            { name: "title", description: "A title." },
+            { name: "round", description: "The round." },
+          ];
+        },
+      );
+      expect(warnings(files)).toEqual([]);
+    });
+
+    it("says nothing about names it cannot read (computed, or the object passed on)", () => {
+      expect(
+        warnings(handler([`  const key = "x";`, `  use(ctx.variables[key], ctx.variables);`])),
+      ).toEqual([]);
+    });
+  });
+
   describe("A3: a leaf with its own agent block has its prompt (#418)", () => {
     const issues = (files: Files) =>
       validateLibrary(files)
