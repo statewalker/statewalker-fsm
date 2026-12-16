@@ -1,0 +1,85 @@
+{
+  "key": "Section",
+  "description": "Write one section of the report and have it reviewed against its bullet points and the audience.",
+  "outcome": "shared/sections/<index>.md holds the accepted section and shared/sections/<index>.json its remaining reviewer notes.",
+  "transitions": [
+    ["", "*", "Draft"],
+    ["Draft", "drafted", "Review"],
+    ["Draft", "bad", "Draft"],
+    ["Draft", "failed", ""],
+    ["Draft", "timedOut", ""],
+    ["Review", "accepted", "Publish"],
+    ["Review", "limit", "Publish"],
+    ["Review", "fix", "Draft"],
+    ["Review", "bad", "Review"],
+    ["Review", "failed", ""],
+    ["Review", "timedOut", ""],
+    ["Publish", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "Draft",
+      "description": "Write the section (or revise it after the reviewer's notes or the requester's changes): it covers its bullet points for the audience.",
+      "outcome": "section.md starts with the line `## <heading>` and covers the section's bullet points.",
+      "inputs": {
+        "variables": [
+          { "name": "heading" },
+          { "name": "bullets", "description": "What the section will say, one point per line." },
+          { "name": "question", "description": "The question the section answers.", "required": false },
+          { "name": "audience" },
+          { "name": "subject", "required": false },
+          { "name": "title", "required": false },
+          { "name": "previous", "description": "The section's text before the requester asked for changes.", "required": false },
+          { "name": "changes", "description": "The requester's requested changes.", "required": false }
+        ],
+        "files": [{ "path": "section.md", "description": "The previous draft, on a revision.", "required": false }]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "timeout": "30m",
+      "events": {
+        "drafted": "section.md starts with `## <heading>`.",
+        "bad": "section.md does not start with `## <heading>`.",
+        "failed": "section.md failed its check three times."
+      },
+      "outputs": {
+        "files": [{ "path": "section.md", "description": "The section in Markdown, starting with `## <heading>`." }]
+      }
+    },
+    {
+      "key": "Review",
+      "description": "Review section.md against its bullet points and the audience: accept it, or list what to fix.",
+      "outcome": "verdict is accept or fix, and a fix verdict comes with notes listing what to fix.",
+      "inputs": {
+        "variables": [
+          { "name": "heading" },
+          { "name": "bullets" },
+          { "name": "audience" }
+        ],
+        "files": [{ "path": "section.md" }]
+      },
+      "agent": { "tools": ["read_data", "Read"] },
+      "timeout": "30m",
+      "events": {
+        "accepted": "The reviewer accepted the section.",
+        "fix": "The reviewer listed fixes and fewer than two fix rounds were made.",
+        "limit": "The reviewer listed fixes after two fix rounds: the section is accepted as it is, the notes kept.",
+        "bad": "verdict is not accept or fix, or a fix verdict has no notes.",
+        "failed": "The review failed its check three times."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "verdict", "description": "accept or fix." },
+          { "name": "notes", "description": "What to fix, one item per line (with fix).", "required": false }
+        ]
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Copy the accepted section and its remaining notes to the run's shared data.",
+      "outcome": "shared/sections/<index>.md holds section.md and shared/sections/<index>.json the heading and remaining notes.",
+      "inputs": { "files": [{ "path": "section.md" }], "variables": [{ "name": "index" }, { "name": "remainingNotes", "required": false }] },
+      "events": { "published": "The section and its notes are in the shared data." },
+      "outputs": { "variables": [{ "name": "published", "description": "The shared path and visit." }] }
+    }
+  ]
+}
