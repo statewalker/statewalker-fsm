@@ -11,7 +11,7 @@
 //   esbuild examples/docsite-run.ts --bundle --platform=node --format=esm --conditions=source \
 //     --outfile=tmp/docsite-run.mjs && node tmp/docsite-run.mjs --export <home> <run> <fixture dir>
 import { createReadStream } from "node:fs";
-import { cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { webrunVcs } from "../src/adapters/vcs/index.ts";
@@ -46,6 +46,8 @@ export const DOCSITE_OWNER = { kind: "person" as const, id: "user" };
 
 const MANIFEST = "run.json";
 const REPOSITORY = "repository.bundle";
+/** The run's LFS objects beside the bundle, one file per oid. */
+const LFS = "lfs";
 const INDEX_ENTRY = "index-entry.json";
 
 export async function readDocSiteFixture(dir = DOCSITE_RUN_DIR): Promise<DocSiteRunFixture> {
@@ -73,10 +75,16 @@ export async function seedDocSiteRun(
   const vcs = webrunVcs({ reflog: false });
   const unbundle = vcs.unbundle;
   if (!unbundle) throw new Error("the vcs layer cannot read bundles");
+  const lfsDir = join(dir, LFS);
+  const oids = await readdir(lfsDir).catch(() => [] as string[]);
   await unbundle(
     store.files,
     runFolder(fixture.run),
     createReadStream(join(dir, REPOSITORY)) as AsyncIterable<Uint8Array>,
+    oids.map((oid) => ({
+      oid,
+      content: createReadStream(join(lfsDir, oid)) as AsyncIterable<Uint8Array>,
+    })),
   );
   const entry = join(home, ...runIndexPath(fixture.run).split("/"));
   await mkdir(join(entry, ".."), { recursive: true });
@@ -125,7 +133,14 @@ export async function exportDocSiteRun(home: string, run: string, dir = DOCSITE_
     .then((f) => f.scenarios)
     .catch(() => []);
   await mkdir(join(dir, "bundles"), { recursive: true });
-  await writeFile(join(dir, REPOSITORY), await bundle(store.files, runFolder(run)));
+  const written = await bundle(store.files, runFolder(run));
+  await writeFile(join(dir, REPOSITORY), written.bundle);
+  // LFS objects beside the bundle, one file each (statewalker-fsm#411).
+  await rm(join(dir, LFS), { recursive: true, force: true });
+  for await (const object of written.lfs) {
+    await mkdir(join(dir, LFS), { recursive: true });
+    await writeFile(join(dir, LFS, object.oid), object.content);
+  }
   await writeFile(join(dir, INDEX_ENTRY), entryText);
   for (const hash of pinned) {
     await cp(join(home, "bundles", hash), join(dir, "bundles", hash), { recursive: true });
