@@ -77,18 +77,44 @@ export async function bundleRun(
 }
 
 /**
- * Restart from here in the alternative's own object: `copy` (the original's) unbundled under the
- * original's id with its working files, unless it is there already, then the alternative made by
- * the object's engine API (`request.runId` names it). Everything that can refuse the restart is
- * checked before the copy is written (the ids, the stamp, `run.restore` and, paused,
- * `run.control` on the original, the alternative's id free), and a copy this call wrote is
- * removed again when the restart fails: a refused restart leaves the object as it was.
+ * Restart from here in the alternative's own object: the original's copy, fetched by `copyOf`
+ * from the original's own engine (never taken from a caller: it is the alternative's history,
+ * statewalker/statewalker-fsm#387), unbundled under the original's id with its working files,
+ * unless it is there already, then the alternative made by the object's engine API
+ * (`request.runId` names it). Everything that can refuse the restart is checked before the copy
+ * is fetched (the ids, the stamp, `run.restore` and, paused, `run.control` on the original, the
+ * alternative's id free), and a copy this call wrote is removed again when the restart fails: a
+ * refused restart leaves the object as it was.
  */
 export async function restartFromBundle(
+  bundler: RunBundler & { api: EngineApi },
+  actor: Actor,
+  run: string,
+  copyOf: (actor: Actor, run: string) => Promise<RunCopy>,
+  request: RestartRequest & { runId: string },
+): Promise<RunInfo> {
+  // One restart of an alternative's id at a time in an engine, reserved before the first await:
+  // a second one is refused before it can remove what the first wrote.
+  const alt = request.runId;
+  const pending = restarting.get(bundler.engine) ?? new Set<string>();
+  restarting.set(bundler.engine, pending);
+  if (pending.has(alt)) throw new RunIdError(alt, "is taken by an existing run");
+  pending.add(alt);
+  try {
+    return await restartReserved(bundler, actor, run, copyOf, request);
+  } finally {
+    pending.delete(alt);
+  }
+}
+
+/** The alternatives' ids an engine restarts into now. */
+const restarting = new WeakMap<Engine, Set<string>>();
+
+async function restartReserved(
   { engine, vcs, api }: RunBundler & { api: EngineApi },
   actor: Actor,
   run: string,
-  copy: RunCopy,
+  copyOf: (actor: Actor, run: string) => Promise<RunCopy>,
   request: RestartRequest & { runId: string },
 ): Promise<RunInfo> {
   if (!vcs.unbundle) throw new Error("this vcs unbundles no run");
@@ -100,11 +126,11 @@ export async function restartFromBundle(
   const entry = await readIndexEntry(files, run);
   if (!entry) throw new UnknownRunError(run);
   const target = { run, process: entry.process };
-  const { policy } = engine.ports;
   for (const act of request.paused
     ? (["run.restore", "run.control"] as const)
     : (["run.restore"] as const)) {
-    if (!(await policy.can(actor, act, target))) {
+    // Audited, as the original's engine audits them: they are checked here before it is asked.
+    if (!(await engine.allowed(actor, act, target))) {
       throw new AccessDeniedError(`${actor.kind}:${actor.id} may not ${act} on run ${run}`);
     }
   }
@@ -115,6 +141,7 @@ export async function restartFromBundle(
   const copied = !(await files.exists(folder));
   try {
     if (copied) {
+      const copy = await copyOf(actor, run);
       await vcs.unbundle(files, folder, copy.bundle);
       for (const { path, content } of copy.working) {
         await files.write(`${folder}/${path}`, [content]);
@@ -131,21 +158,4 @@ export async function restartFromBundle(
     if (copied) await files.remove(folder).catch(() => false);
     throw error;
   }
-}
-
-/**
- * The federation's `restart` over two of its objects' operations: the original's copy, then the
- * restart from it in the alternative's object.
- */
-export function restartAcross(options: {
-  bundle(actor: Actor, run: string): Promise<RunCopy>;
-  restart(
-    actor: Actor,
-    run: string,
-    copy: RunCopy,
-    request: RestartRequest & { runId: string },
-  ): Promise<RunInfo>;
-}) {
-  return async (actor: Actor, run: string, request: RestartRequest & { runId: string }) =>
-    options.restart(actor, run, await options.bundle(actor, run), request);
 }

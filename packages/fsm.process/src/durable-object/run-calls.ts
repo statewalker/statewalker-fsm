@@ -12,9 +12,13 @@
 //
 //   POST …/<run>/bundle                       the original's object: a copy of its run
 //                                             (application/octet-stream, below)
-//   POST …/<alt>/restart  x-restart: {"run", "at", "agents"?, "jobs"?, "paused"?}, the copy as
-//                                             the body: the alternative's object unbundles it and
-//                                             makes the alternative; 200 {"value": RunInfo}
+//   POST …/<alt>/restart  x-restart: {"run", "at", "agents"?, "jobs"?, "paused"?}, no body: the
+//                                             alternative's object fetches the original's copy
+//                                             from the original's object (`…/<run>/bundle`, as
+//                                             the same actor), unbundles it and makes the
+//                                             alternative; 200 {"value": RunInfo}. A body is
+//                                             refused: the alternative's history is never what
+//                                             its caller sends (statewalker-fsm#387)
 //
 // A copy of a run (debug's `RunCopy`) is one line of JSON, {"bundle": <bytes>, "files":
 // [[<path>, <bytes>], …]}, then the bundle's bytes, then each working file's, in that order.
@@ -29,7 +33,6 @@ import {
   type RestartRequest,
   type RunCopy,
   type RunInfo,
-  restartAcross,
 } from "../debug/index.ts";
 import type { FetcherLike } from "./directory.ts";
 
@@ -299,16 +302,17 @@ export async function serveRunBundle(copy: () => Promise<RunCopy>): Promise<Resp
   }
 }
 
-/** Answers `…/<alt>/restart`: the original's run and the request from its header, the bundle. */
+/** Answers `…/<alt>/restart`: the original's run and the request from its header, no body. */
 export async function serveRunRestart(
   request: Request,
-  restart: (
-    run: string,
-    copy: RunCopy,
-    restartRequest: RestartRequest & { runId: string },
-  ) => Promise<RunInfo>,
+  restart: (run: string, restartRequest: RestartRequest & { runId: string }) => Promise<RunInfo>,
   alt: string,
 ): Promise<Response> {
+  if (await carriesBytes(request)) {
+    return failure(
+      new RangeError("a restart carries no run copy: the alternative's object fetches it"),
+    );
+  }
   let asked: RestartRequest & { run?: unknown };
   try {
     asked = JSON.parse(request.headers.get(RESTART_HEADER) ?? "") as typeof asked;
@@ -320,53 +324,72 @@ export async function serveRunRestart(
     return failure(new RangeError("a restart names its original's run id"));
   }
   try {
-    const copy = decodeRunCopy(new Uint8Array(await request.arrayBuffer()));
-    return answer({ value: await restart(run, copy, { ...rest, runId: alt }) });
+    return answer({ value: await restart(run, { ...rest, runId: alt }) });
   } catch (error) {
     return failure(error);
   }
 }
 
+/** Whether a request's body holds any byte (read no further than its first chunk). */
+async function carriesBytes(request: Request): Promise<boolean> {
+  if (!request.body) return false;
+  const reader = request.body.getReader();
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return false;
+      if (value?.length) return true;
+    }
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+}
+
+/**
+ * The copy of `run` from its own object (`object`), as `actor` (`…/<run>/bundle`): what the
+ * alternative's object restarts from.
+ */
+export async function fetchRunCopy(
+  object: FetcherLike,
+  actorHeaders: (actor: Actor) => Record<string, string>,
+  actor: Actor,
+  run: string,
+): Promise<RunCopy> {
+  const response = await object.fetch(
+    `https://run-object/runs/${encodeURIComponent(run)}/${RUN_BUNDLE}`,
+    { method: "POST", headers: actorHeaders(actor) },
+  );
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: unknown };
+    throw decodeError(body.error ?? { message: `bundle: ${response.status}` });
+  }
+  return decodeRunCopy(new Uint8Array(await response.arrayBuffer()));
+}
+
 /**
  * The federation's Restart from here over run objects (`objectOf(run)`: a run's object stub): the
- * original's object bundles the run, the alternative's object restarts from the bundle.
+ * alternative's object is asked to restart; it fetches the original's copy itself.
  */
 export function restartAcrossObjects(
   objectOf: (run: string) => FetcherLike,
   actorHeaders: (actor: Actor) => Record<string, string>,
 ) {
-  const path = (run: string, action: string) =>
-    `https://run-object/runs/${encodeURIComponent(run)}/${action}`;
-  return restartAcross({
-    async bundle(actor, run) {
-      const response = await objectOf(run).fetch(path(run, RUN_BUNDLE), {
+  return async (
+    actor: Actor,
+    run: string,
+    { runId, ...request }: RestartRequest & { runId: string },
+  ): Promise<RunInfo> => {
+    const response = await objectOf(runId).fetch(
+      `https://run-object/runs/${encodeURIComponent(runId)}/${RUN_RESTART}`,
+      {
         method: "POST",
-        headers: actorHeaders(actor),
-      });
-      if (!response.ok) {
-        const body = (await response.json().catch(() => ({}))) as { error?: unknown };
-        throw decodeError(body.error ?? { message: `bundle: ${response.status}` });
-      }
-      return decodeRunCopy(new Uint8Array(await response.arrayBuffer()));
-    },
-    async restart(actor, run, copy, { runId, ...request }) {
-      const response = await objectOf(runId).fetch(path(runId, RUN_RESTART), {
-        method: "POST",
-        headers: {
-          "content-type": "application/octet-stream",
-          [RESTART_HEADER]: JSON.stringify({ ...request, run }),
-          ...actorHeaders(actor),
-        },
-        body: encodeRunCopy(copy),
-      });
-      const body = (await response.json().catch(() => ({}))) as {
-        value?: RunInfo;
-        error?: unknown;
-      };
-      if (!response.ok || body.error !== undefined || !body.value) {
-        throw decodeError(body.error ?? { message: `restart: ${response.status}` });
-      }
-      return body.value;
-    },
-  });
+        headers: { [RESTART_HEADER]: JSON.stringify({ ...request, run }), ...actorHeaders(actor) },
+      },
+    );
+    const body = (await response.json().catch(() => ({}))) as { value?: RunInfo; error?: unknown };
+    if (!response.ok || body.error !== undefined || !body.value) {
+      throw decodeError(body.error ?? { message: `restart: ${response.status}` });
+    }
+    return body.value;
+  };
 }

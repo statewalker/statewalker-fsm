@@ -8,6 +8,7 @@
 
 import { webrunVcs } from "../adapters/vcs/index.ts";
 import {
+  type Actor,
   type Engine,
   mountedRunStore,
   type ProcessLibrary,
@@ -22,7 +23,7 @@ import {
   type EngineApi,
   type EngineApiOptions,
   federatedEngineApi,
-  restartAcross,
+  type RestartRequest,
   restartFromBundle,
 } from "../debug/index.ts";
 import type { History } from "../history/index.ts";
@@ -117,17 +118,14 @@ export function localFederation(options: LocalFederationOptions): LocalFederatio
   };
   // Restart from here across engines: the original's bundle, unbundled in the alternative's.
   const vcs = webrunVcs({ reflog: false });
-  const restart = restartAcross({
-    bundle: async (actor, run) =>
-      bundleRun({ engine: (await engineOf(run)).engine, vcs }, actor, run),
-    restart: async (actor, run, copy, request) =>
-      restartFromBundle(
-        { engine: (await engineOf(request.runId)).engine, vcs, api: runOf(request.runId) },
-        actor,
-        run,
-        copy,
-        request,
-      ),
-  });
+  const restart = async (actor: Actor, run: string, request: RestartRequest & { runId: string }) =>
+    restartFromBundle(
+      { engine: (await engineOf(request.runId)).engine, vcs, api: runOf(request.runId) },
+      actor,
+      run,
+      async (by, original) =>
+        bundleRun({ engine: (await engineOf(original)).engine, vcs }, by, original),
+      request,
+    );
   return { api: federatedEngineApi({ directory: directoryApi, runOf, restart }), runs };
 }
