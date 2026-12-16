@@ -112,7 +112,7 @@ export {
 } from "./requests.ts";
 export { type BuildRuleId, buildRules } from "./rules.ts";
 export { checkSchema } from "./schema.ts";
-export { isVariablePath, parseDuration } from "./timers.ts";
+export { agentTimeoutMs, isVariablePath, parseDuration } from "./timers.ts";
 export {
   type Emit,
   evaluateTrigger,

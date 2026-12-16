@@ -1188,4 +1188,39 @@ agentScenarios.push(
       );
     },
   },
+  {
+    name: 'agents: an agent\'s timeout given as a duration ("20ms") is its timeout too (#438)',
+    replay: true,
+    async run(host) {
+      const agents = createAgents({
+        adapters: {
+          scripted: scriptedAdapter({
+            standIns: {
+              ...happy,
+              async *Draft(_call, { signal }) {
+                yield { type: "text", text: "slow" };
+                await new Promise((_, reject) =>
+                  signal.addEventListener("abort", () => reject(signal.reason)),
+                );
+              },
+            },
+          }),
+        },
+      });
+      const s = await setup(host, paperWith({ timeout: "20ms" }), { agents });
+      const run = await s.engine.start({
+        process: s.hashes.get("Paper") as string,
+        actor: user,
+        runId: "r1",
+        parameters: { topic: "tides" },
+      });
+      await run.finished;
+      const failed = await failedSteps(s);
+      check(
+        json(failed.map((e) => e.facts)) ===
+          json([{ check: "agent", message: "the agent timed out after 20 ms" }]),
+        `the timeout fails the step: ${json(failed)}`,
+      );
+    },
+  },
 );

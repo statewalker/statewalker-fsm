@@ -15,6 +15,7 @@ export type {
 } from "../definitions/index.ts";
 export {
   agentBlockOf,
+  agentTimeoutMs,
   answerSchemaProblems,
   type DataKey,
   type Emit,
