@@ -58,6 +58,8 @@ A child process per item, spawned by one parent leaf:
 
 `examples/processes/TeamPoll` is the same shape with forms instead of agents.
 
+A person's question inside a child holds the parent's join until it is answered. Follow the source: when the source has the item's worker hand back and the coordinator ask, the child ends with an event naming the question (`blocked`, the question in its result) and the parent asks after the join, spawning the rest in a later round; when the worker asks, the form stays in the child and `MAPPING.md` says the join waits for it.
+
 ## Different steps at the same time
 The same as fan-out, one child process per kind of work (`spawns: ["Legal", "Budget"]`, keys `legal`, `budget`). An optional branch is a child not spawned (the join expects only the keys spawned, held in a variable).
 

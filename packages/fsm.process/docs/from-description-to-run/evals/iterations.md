@@ -324,3 +324,69 @@ Changes in skill v8:
 Engine issues filed after iteration 7:
 - statewalker/statewalker-fsm#417: give agent calls the previous visit's reason as a field, so stand-ins stop parsing the prompt heading.
 - statewalker/statewalker-fsm#418: `validate` passes a state with an `agent` block but no `prompts/<State>.md`.
+
+## Iteration 8 (skill v8, 2026-12-16)
+
+| Scenario | Total /24 | C9 (real agent) | Validate / check runs | Active time |
+| --- | --- | --- | --- | --- |
+| s1-purchase-request | 24 | n/a | 2 / 3 | 5 min |
+| s2-incident-runbook | 22 | pass | 4 / 5 | 9 min |
+| s3-triage-skill | 23 | pass | 2 / 3 | 17 min |
+| s4-code-review-skill | 22 | pass | 2 / 3 | 12 min |
+| s5-report-generation | 22 | pass | 4 / 3 | 15 min |
+| s6-to-tickets-skill | 22 | pass | 2 / 2 | 12 min |
+| s7-followup-skill | 21 | pass | 6 / 8 | 31 min |
+
+Total 156 (iteration 7: 158). The total moved within the evaluators' spread, and the points lost moved from mechanics to fidelity and wording (C3, C5). Every scripted path passed on two evaluator copies with identical traces (C7 3 everywhere). Every real-agent rerun ended as expected, s7's on its first try. Sessions needed fewer validate runs than in iteration 7 (22 against 26). The whole iteration took 31 minutes of wall time.
+
+Findings:
+
+1. **Rule 1 lagged the engine** (s4, s2, s5). Since #304 a required output must change only on a state's first visit; later visits need it present. v8 still made outputs of re-visited states optional. A later visit can therefore pass on the previous visit's file (s2). A file rewritten with the same text counts as nothing written: 3 failed paths in s5.
+2. **Impossible stand-in advice** (s3, s6). Stand-ins cannot reach the run's fixtures copy, yet v8 told them to change fakes there.
+3. **Agent values come typed by the agent** (s3, s7): a number for a digit string, a SHA in JSON quotes. Real runs failed on correct work twice in s7.
+4. **Wrong engine facts:** schema defaults are applied (s6), and form answers are checked against the schema (an evaluator probe).
+5. **Missing patterns:**
+   - a report for a person who has already decided (s3);
+   - items worked strictly one after another, and one chain of steps shared by two kinds of item (s7);
+   - a bounded agent review, "after two fix rounds, accept as is" (s5);
+   - a person's question inside a spawned child (s7).
+6. **Testing gaps:**
+   - A loop with no person in it needed no path to its bound (s3).
+   - No check that a file lacks a text, so "never touch the parent issue" was untested (s6).
+   - Wrong-once paths do not scale to 13 agent states (s7).
+   - A real run's log was overwritten by the next run (s7).
+   - A schema-breaking answer hung the path until the limit.
+7. **Engine:** a declared event that no trigger returns passes validation: #427.
+
+Changes in skill v9:
+
+- **SKILL.md:**
+  - Rule 1 now matches #304, plus the same-text rule and a `summary` variable for revisited agents with only file outputs.
+  - Agents that write files have `Read`.
+  - Called skills: the prompt says how to work without the skill; starting words become `request`.
+  - Short fakes are written from the source's description of a linked document.
+  - A step only the source's runtime takes maps to a local equivalent.
+  - Step 5: fail-only checks; which wrong-once paths come first.
+- **chart.md:** defaults are applied; a form's schema is enforced; every declared event is one a trigger can return.
+- **code.md:**
+  - Agent values are normalised and parsed once.
+  - `submit_outputs`.
+  - The revision check keeps the last text.
+  - Stand-in keys are matched exactly.
+- **patterns.md:**
+  - Report to the person who decides (the form's `display`).
+  - Items one after another.
+  - A shared chain of steps.
+  - A bounded agent review.
+  - Questions inside children.
+  - Machine loops bounded at three, and checks before outside effects fail at once.
+  - Decline ends when the source has none.
+- **testing.md:**
+  - A stand-in describes a fake's change in an output file.
+  - A bound path for every machine loop.
+  - An ordered-search recipe.
+  - A failure switch outside the agent's folder.
+  - Sizing for the real-agent run.
+- **Scripts:**
+  - `check.sh` prints `REFUSED` at once for a schema-breaking answer and keeps the previous real-run log.
+  - `trace.mjs` checks a form by several texts and a file for absent texts (`"!text"`).
