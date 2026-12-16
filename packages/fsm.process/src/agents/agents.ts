@@ -279,13 +279,17 @@ export function createAgents(options: AgentsOptions): AgentStates {
 
       const present: Record<string, boolean> = {};
       for (const f of state.inputs?.files ?? []) present[f.path] = await ctx.files.exists(f.path);
+      // The reasons the prompt shows, and the call carries as fields (#417).
+      const reasons = {
+        ...(ctx.previousReason ? { previousReason: ctx.previousReason } : {}),
+        ...(ctx.enteredReason ? { enteredReason: ctx.enteredReason } : {}),
+      };
       const prompt = buildPrompt({
         state,
         instructions: process.bundle.prompts[state.key] ?? "",
         variables: ctx.variables,
         present,
-        ...(ctx.previousReason ? { previousReason: ctx.previousReason } : {}),
-        ...(ctx.enteredReason ? { enteredReason: ctx.enteredReason } : {}),
+        ...reasons,
       });
       const store = options.files?.(visit) ?? scopedFiles(visit.store, visit.folder);
       const earlier = visit.transcript;
@@ -359,6 +363,7 @@ export function createAgents(options: AgentsOptions): AgentStates {
         tools,
         ownTools,
         inputs: declaredInputs(state, ctx.variables),
+        ...reasons,
         agent: { ...agentRest, ...(model ? { model } : {}) },
         source: {
           run: visit.run,
