@@ -4,6 +4,7 @@
 // bundler has its own tests (examples.browser.test.ts).
 import { build } from "esbuild";
 import type { TestProject } from "vitest/node";
+import { SOURCE_CONDITION } from "../../../../vitest.workspace-sources.ts";
 import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
 import { shapeLibrary } from "../../src/conformance/index.ts";
 import { BASE_SHAPE } from "../../src/core/index.ts";
@@ -43,9 +44,17 @@ async function workerScripts(): Promise<Record<WorkerScript, string>> {
       bundle: true,
       format: "esm",
       platform: "browser",
+      // The workspace's packages from their sources, as Vite serves the other tests' modules.
+      conditions: [SOURCE_CONDITION],
+      metafile: true,
       write: false,
       logLevel: "error",
     });
+    const stale = Object.keys(built.metafile.inputs).filter(
+      (p) => /\/dist\//.test(p) && !p.includes("node_modules/.pnpm"),
+    );
+    if (stale.length)
+      throw new Error(`the ${name} Worker script reads built files: ${stale.join(", ")}`);
     out[name] = built.outputFiles[0].text;
   }
   return out;
