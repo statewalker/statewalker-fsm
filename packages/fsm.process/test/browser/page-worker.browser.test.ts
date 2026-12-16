@@ -2,8 +2,7 @@
 // input request through views connected over a MessageChannel.
 
 import { ClientStub } from "@statewalker/webrun-views";
-import { afterAll, beforeAll, expect, it } from "vitest";
-import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
+import { afterAll, beforeAll, expect, inject, it } from "vitest";
 import { connectViews, webLocksRunLock } from "../../src/index.ts";
 
 function next<T>(worker: Worker, pick: (data: Record<string, unknown>) => T | undefined) {
@@ -29,13 +28,14 @@ async function surface(client: ClientStub, key: string) {
   throw new Error(`no surface ${key}: ${JSON.stringify(client.surfaceIds())}`);
 }
 
-// The Worker starts, and builds the library, before the test: the test times the engine in the
-// Worker and the page answering it, not the Worker's start or the bundler.
+// The Worker starts before the test, given the library built once for the run (global-setup.ts):
+// the test times the engine in the Worker and the page answering it, not the Worker's start; the
+// setup does not bundle (#445).
 let worker: Worker;
 beforeAll(async () => {
   worker = new Worker(new URL("./engine-worker.ts", import.meta.url), { type: "module" });
   const ready = next(worker, (d) => d.ready as boolean | undefined);
-  worker.postMessage({ prepare: expenseLibrary() });
+  worker.postMessage({ library: inject("expenseBundles") });
   await ready;
 });
 afterAll(() => worker.terminate());

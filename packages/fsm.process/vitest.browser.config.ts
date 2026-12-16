@@ -27,6 +27,7 @@ export default mergeConfig(
     server: { warmup: { clientFiles: workerModules } },
     test: {
       include: ["test/browser/**/*.browser.test.ts"],
+      globalSetup: ["test/browser/global-setup.ts"],
       testTimeout: 60_000,
       browser: {
         enabled: true,
