@@ -34,4 +34,4 @@ Start: 10:10:25
 - validate attempts: 2 direct (`logs/01`, `logs/02`) + 3 inside check.sh = 5
 - check.sh attempts: 3 (2 full runs, 1 deliberate negative single-path run)
 - run attempts outside check.sh: 0
-- wall time: 10:10:25 → 10:15:45 (about 5 min)
+- wall time: 10:10:25 → 10:15:35, first push (about 5 min)
