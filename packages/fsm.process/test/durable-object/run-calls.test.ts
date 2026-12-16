@@ -109,6 +109,12 @@ describe("run copies (Restart from here across objects)", () => {
   async function* chunks(...parts: Uint8Array[]) {
     yield* parts;
   }
+  /** A streamed bundle's bytes, joined. */
+  const all = async (stream: AsyncIterable<Uint8Array>) => {
+    const parts: Uint8Array[] = [];
+    for await (const part of stream) parts.push(part);
+    return join(parts);
+  };
   async function* filesOf(list: Array<{ path: string; content: AsyncIterable<Uint8Array> }>) {
     yield* list;
   }
@@ -128,13 +134,15 @@ describe("run copies (Restart from here across objects)", () => {
   };
   /** A decoded copy as plain values: the bundle's text and each file's. */
   const plain = async (copy: RunCopy) => {
+    // The bundle comes first in the body: read before the files.
+    const bundle = text(await all(copy.bundle));
     const files: Array<[string, string]> = [];
     for await (const { path, content } of copy.working) {
       const parts: Uint8Array[] = [];
       for await (const part of content) parts.push(part);
       files.push([path, text(join(parts))]);
     }
-    return { bundle: text(copy.bundle), files };
+    return { bundle, files };
   };
   /** The bytes as a stream of one-byte chunks: every record and frame split across chunks. */
   async function* byByte(all: Uint8Array) {
@@ -144,7 +152,7 @@ describe("run copies (Restart from here across objects)", () => {
   it("carry the bundle and the working files through one body, however it is chunked", async () => {
     const { decodeRunCopy, encodeRunCopy } = await import("../../src/durable-object/run-calls.ts");
     const copy = () => ({
-      bundle: bytes("# v2 git bundle\n…"),
+      bundle: chunks(bytes("# v2 git bundle\n"), bytes("…")),
       working: filesOf([
         { path: "log/root/000.jsonl", content: chunks(bytes('{"a":1}\n'), bytes('{"b":2}\n')) },
         { path: "empty.txt", content: chunks() },
@@ -182,11 +190,11 @@ describe("run copies (Restart from here across objects)", () => {
       })(),
     });
     const stream = encodeRunCopy({
-      bundle: bytes("b"),
+      bundle: chunks(bytes("b")),
       working: filesOf([lazily("a.bin", big), lazily("b.bin", big)]),
     });
     const copy = await decodeRunCopy(stream);
-    expect(text(copy.bundle)).toBe("b");
+    expect(text(await all(copy.bundle))).toBe("b");
     expect(opened).toEqual([]);
     const files = copy.working[Symbol.asyncIterator]();
     const a = (await files.next()).value as { path: string; content: AsyncIterable<Uint8Array> };
@@ -211,31 +219,104 @@ describe("run copies (Restart from here across objects)", () => {
     const { decodeRunCopy, encodeRunCopy } = await import("../../src/durable-object/run-calls.ts");
     const whole = await read(
       encodeRunCopy({
-        bundle: bytes("b"),
+        bundle: chunks(bytes("b")),
         working: filesOf([{ path: "a", content: chunks(bytes("abc")) }]),
       }),
     );
+    // The bundle's records: a copy without files, less its end record.
+    const bundleOnly = await read(
+      encodeRunCopy({ bundle: chunks(bytes("b")), working: filesOf([]) }),
+    );
+    const bundleRecords = bundleOnly.length - 4 - bytes(JSON.stringify({ end: true })).length;
     let cancelled = false;
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
         // The bundle's record only: the rest has not come yet.
-        controller.enqueue(whole.subarray(0, 4 + 12 + 1));
+        controller.enqueue(whole.subarray(0, bundleRecords));
       },
       cancel() {
         cancelled = true;
       },
     });
     const copy = await decodeRunCopy(body);
-    expect(text(copy.bundle)).toBe("b");
+    expect(text(await all(copy.bundle))).toBe("b");
     await copy.working[Symbol.asyncIterator]().return?.();
     expect(cancelled).toBe(true);
+  });
+
+  it("carry the bundle in frames as it is read, never joined (statewalker-fsm#410)", async () => {
+    const { decodeRunCopy, encodeRunCopy } = await import("../../src/durable-object/run-calls.ts");
+    const big = 8 * 1024 * 1024;
+    let produced = 0;
+    const bundle = (async function* () {
+      for (let at = 0; at < big; at += 65536) {
+        produced++;
+        yield new Uint8Array(Math.min(65536, big - at)).fill(at / 65536);
+      }
+    })();
+    const copy = await decodeRunCopy(
+      encodeRunCopy({ bundle, working: filesOf([{ path: "a", content: chunks(bytes("x")) }]) }),
+    );
+    // Nothing of the bundle is read before its reader asks.
+    expect(produced).toBeLessThanOrEqual(1);
+    let largest = 0;
+    let total = 0;
+    let outstanding = 0;
+    for await (const part of copy.bundle) {
+      largest = Math.max(largest, part.length);
+      outstanding = Math.max(outstanding, produced - Math.ceil((total + part.length) / 65536));
+      total += part.length;
+    }
+    expect(total).toBe(big);
+    expect(largest).toBeLessThanOrEqual(65536);
+    expect(outstanding).toBeLessThanOrEqual(2);
+    expect(await plain({ bundle: chunks(), working: copy.working })).toEqual({
+      bundle: "",
+      files: [["a", "x"]],
+    });
+  });
+
+  it("skip a bundle left unread to reach the files, and read a length-prefixed bundle", async () => {
+    const { decodeRunCopy, encodeRunCopy } = await import("../../src/durable-object/run-calls.ts");
+    const skipped = await decodeRunCopy(
+      encodeRunCopy({
+        bundle: chunks(bytes("abc"), bytes("def")),
+        working: filesOf([{ path: "a", content: chunks(bytes("x")) }]),
+      }),
+    );
+    const paths: string[] = [];
+    for await (const file of skipped.working) paths.push(file.path);
+    expect(paths).toEqual(["a"]);
+    // A copy of before #410: `{"bundle":<length>}`, then the bundle's bytes.
+    const u32 = (n: number) => {
+      const out = new Uint8Array(4);
+      new DataView(out.buffer).setUint32(0, n);
+      return out;
+    };
+    const record = (value: unknown) => {
+      const json = bytes(JSON.stringify(value));
+      return [u32(json.length), json];
+    };
+    const old = join([
+      ...record({ bundle: 6 }),
+      bytes("bundle"),
+      ...record({ file: "a" }),
+      u32(1),
+      bytes("x"),
+      u32(0),
+      ...record({ end: true }),
+    ]);
+    expect(await plain(await decodeRunCopy(byByte(old)))).toEqual({
+      bundle: "bundle",
+      files: [["a", "x"]],
+    });
   });
 
   it("refuses a file that leaves the run folder, and a body shorter than it says", async () => {
     const { decodeRunCopy, encodeRunCopy } = await import("../../src/durable-object/run-calls.ts");
     const of = (path: string) =>
       encodeRunCopy({
-        bundle: bytes("b"),
+        bundle: chunks(bytes("b")),
         working: filesOf([{ path, content: chunks(bytes("x")) }]),
       });
     for (const path of ["../other/run.json", ".git/refs/heads/main", "a//b"]) {
@@ -243,14 +324,18 @@ describe("run copies (Restart from here across objects)", () => {
     }
     const whole = await read(
       encodeRunCopy({
-        bundle: bytes("bundle"),
+        bundle: chunks(bytes("bundle")),
         working: filesOf([{ path: "a", content: chunks(bytes("abc")) }]),
       }),
     );
-    // Cut inside the file, and inside the bundle.
+    // Cut inside the file, inside the bundle, and inside its first record.
     await expect(
       plain(await decodeRunCopy(chunks(whole.subarray(0, whole.length - 20)))),
     ).rejects.toThrow(/ends before/);
+    const first = 4 + bytes(JSON.stringify({ bundle: "frames" })).length;
+    await expect(plain(await decodeRunCopy(chunks(whole.subarray(0, first + 6))))).rejects.toThrow(
+      /ends before/,
+    );
     await expect(decodeRunCopy(chunks(whole.subarray(0, 8)))).rejects.toThrow(/ends before/);
     await expect(decodeRunCopy(chunks(bytes("not a copy at all")))).rejects.toThrow(RangeError);
   });
