@@ -1,0 +1,539 @@
+{
+  "key": "Followup",
+  "description": "Drive every follow-up issue to merged and closed, or waiting on human, and hand off.",
+  "outcome": "Every follow-up issue is merged and closed, set aside with a reason, or waiting on human with exact steps; every repository with merged work is released or waiting on human; the root ticket carries the Progress checkpoint; report.md leads with what is blocked on the human.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "collected",
+      "Prepare"
+    ],
+    [
+      "Collect",
+      "nothingToDo",
+      "Gather"
+    ],
+    [
+      "Collect",
+      "unordered",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Collect",
+      "failed",
+      ""
+    ],
+    [
+      "Prepare",
+      "prepared",
+      "Lanes"
+    ],
+    [
+      "Prepare",
+      "failed",
+      ""
+    ],
+    [
+      "Lanes",
+      "lanesDone",
+      "Gather"
+    ],
+    [
+      "Lanes",
+      "childFailed",
+      ""
+    ],
+    [
+      "Gather",
+      "gathered",
+      "PickRelease"
+    ],
+    [
+      "PickRelease",
+      "nextRelease",
+      "Publish"
+    ],
+    [
+      "PickRelease",
+      "releasesDone",
+      "DraftHandoff"
+    ],
+    [
+      "Publish",
+      "published",
+      "PickRelease"
+    ],
+    [
+      "Publish",
+      "firstPublishNeeded",
+      "PickRelease"
+    ],
+    [
+      "Publish",
+      "trustMissing",
+      "PickRelease"
+    ],
+    [
+      "Publish",
+      "failed",
+      ""
+    ],
+    [
+      "DraftHandoff",
+      "drafted",
+      "HasRoot"
+    ],
+    [
+      "DraftHandoff",
+      "failed",
+      ""
+    ],
+    [
+      "HasRoot",
+      "hasRoot",
+      "PostHandoff"
+    ],
+    [
+      "HasRoot",
+      "noRoot",
+      "Tell"
+    ],
+    [
+      "PostHandoff",
+      "posted",
+      "Tell"
+    ],
+    [
+      "PostHandoff",
+      "failed",
+      ""
+    ],
+    [
+      "Tell",
+      "done",
+      ""
+    ],
+    [
+      "Tell",
+      "waitingOnHuman",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Collect",
+      "description": "Collect the follow-up issues the request names, check each (open, no live claim, not a duplicate), group them by repository and order the lanes and their issues.",
+      "outcome": "lanes lists each repository with its layer and its ordered issues (bugs before features, an issue before one that builds on it, then by number), lanes ordered by layer; every issue found is in exactly one lane or in setAside with a reason; rootTicket names the root ticket or is empty.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "What the human named."
+          },
+          {
+            "name": "tracker",
+            "description": "Path of the issue tracker (fake: a folder with issues.json)."
+          },
+          {
+            "name": "docs",
+            "description": "Path of the folder holding the process docs (docs/process/*.md, docs/agents/issue-tracker.md, docs/projects.md)."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ]
+      },
+      "events": {
+        "collected": "At least one lane holds an issue, in a valid order.",
+        "nothingToDo": "Every issue found is set aside.",
+        "unordered": "The lanes break an ordering or coverage rule.",
+        "checkFailed": "The lanes broke a rule three times.",
+        "failed": "The agent could not read the request or the tracker."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "lanes",
+            "description": "Array of { repo, layer, issues: [{ ref, title, kind: bug|feature, buildsOn: [refs], risk, notes }] }, ordered by layer."
+          },
+          {
+            "name": "setAside",
+            "description": "Array of { ref, reason }."
+          },
+          {
+            "name": "found",
+            "description": "Array of every issue ref the request leads to."
+          },
+          {
+            "name": "rootTicket",
+            "description": "The root ticket ref, or an empty string when the request is a list."
+          },
+          {
+            "name": "rootWayfinder",
+            "description": "true when the root ticket is a Wayfinder ticket."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Prepare",
+      "description": "Clone each lane's repository, list its deferred bugs and note its release mechanics.",
+      "outcome": "prepared has one entry per lane repository with its checkout path, its deferred bugs and its release mechanics (version PR, publish job, first publish).",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneList",
+            "description": "The ordered lanes."
+          },
+          {
+            "name": "repos",
+            "description": "Folder of the origins."
+          },
+          {
+            "name": "checkouts",
+            "description": "Folder to clone into."
+          },
+          {
+            "name": "docs",
+            "description": "Path of the folder holding the process docs (docs/process/*.md, docs/agents/issue-tracker.md, docs/projects.md)."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ]
+      },
+      "events": {
+        "prepared": "Every lane repository is cloned and described.",
+        "failed": "A repository could not be cloned or described."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "prepared",
+            "description": "Array of { repo, checkout, deferredBugs: [refs], release: { versionPr, publishJob, firstPublish } }."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Lanes",
+      "description": "Start one lane per repository, all at once, and wait for every lane to report.",
+      "outcome": "Every lane spawned has reported its result in shared/lanes/<repo>.json.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneList",
+            "description": "The ordered lanes."
+          },
+          {
+            "name": "prepList",
+            "description": "The repositories prepared."
+          }
+        ]
+      },
+      "spawns": [
+        "Lane"
+      ],
+      "events": {
+        "lanesDone": "Every lane spawned reported.",
+        "childFailed": "A lane failed."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "pending",
+            "description": "The spawn keys of the lanes."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Gather",
+      "description": "Read every lane's result.",
+      "outcome": "laneResults holds each lane's result, in layer order.",
+      "events": {
+        "gathered": "The results are read."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laneResults",
+            "description": "Array of lane results, in layer order."
+          }
+        ]
+      }
+    },
+    {
+      "key": "PickRelease",
+      "description": "Pick the next repository whose version PR the gate approved, lower layers first; past the last one, list what waits on the human.",
+      "outcome": "releaseTarget names the next version PR to merge, or waiting lists every item waiting on the human.",
+      "events": {
+        "nextRelease": "An approved version PR is not released yet.",
+        "releasesDone": "Every approved version PR was handled."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "releaseTarget",
+            "description": "The next { repo, checkout, versionPr, release }.",
+            "required": false
+          },
+          {
+            "name": "waiting",
+            "description": "The numbered Waiting-on-human items.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Release one repository: merge its approved version PR, wait for the publish job on the merge commit and confirm the versions with npm view; a brand-new package or a 404 is left to the human with its steps.",
+      "outcome": "releaseStatus is published (versions lists every package version npm serves), firstPublish (the version PR is open, with a Waiting on human comment naming the package) or trustMissing (a comment gives the npm trust commands and re-run the failed publish job); posted.md lists what was merged and commented.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "releaseTarget",
+            "description": "The version PR to release."
+          },
+          {
+            "name": "tracker",
+            "description": "Path of the issue tracker (fake: a folder with issues.json)."
+          },
+          {
+            "name": "bin",
+            "description": "Path of the folder holding the host, tracker and npm command lines."
+          },
+          {
+            "name": "docs",
+            "description": "Path of the folder holding the process docs (docs/process/*.md, docs/agents/issue-tracker.md, docs/projects.md)."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "events": {
+        "published": "npm serves every new version.",
+        "firstPublishNeeded": "A brand-new package needs its first publish by a human.",
+        "trustMissing": "npm has no trusted publisher for an existing package.",
+        "failed": "The release could not be done."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "releaseStatus",
+            "description": "published, firstPublish or trustMissing."
+          },
+          {
+            "name": "versions",
+            "description": "Array of name@version that npm serves (empty when not published)."
+          },
+          {
+            "name": "releasedRepo",
+            "description": "The repository released."
+          }
+        ],
+        "files": [
+          {
+            "path": "posted.md",
+            "description": "What was merged and every comment posted, verbatim."
+          }
+        ]
+      }
+    },
+    {
+      "key": "DraftHandoff",
+      "description": "Draft the Progress checkpoint for the root ticket, and a handoff note only when the issues cannot hold what is left.",
+      "outcome": "progress.md starts with Progress:, has a table row per issue (issue, pull request, release) and one numbered Waiting on human: line per waiting item; handoff.md exists only when noteNeeded is true.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneResults",
+            "description": "The lanes' results."
+          },
+          {
+            "name": "releases",
+            "description": "Release results per repository.",
+            "required": false
+          },
+          {
+            "name": "setAsideList",
+            "description": "Issues set aside.",
+            "required": false
+          },
+          {
+            "name": "waiting",
+            "description": "The Waiting-on-human items."
+          },
+          {
+            "name": "rootTicket",
+            "description": "The root ticket."
+          },
+          {
+            "name": "docs",
+            "description": "Path of the folder holding the process docs (docs/process/*.md, docs/agents/issue-tracker.md, docs/projects.md)."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ]
+      },
+      "events": {
+        "drafted": "The checkpoint is drafted and complete.",
+        "failed": "The checkpoint misses an issue or a waiting item, or could not be written."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "noteNeeded",
+            "description": "true when a handoff note is written."
+          }
+        ],
+        "files": [
+          {
+            "path": "progress.md",
+            "description": "The Progress comment."
+          },
+          {
+            "path": "handoff.md",
+            "description": "The handoff note.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "HasRoot",
+      "description": "Route by the root ticket: post the checkpoint on it, or only report when the human named a list.",
+      "outcome": "rootTicket is a ticket ref or empty.",
+      "events": {
+        "hasRoot": "A root ticket was named.",
+        "noRoot": "A list was named, no root ticket."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "description": "hasRoot or noRoot.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "PostHandoff",
+      "description": "Post the Progress comment on the root ticket; commit the handoff note in the root pull request and comment one line linking it; label the ticket ready-for-human when something waits (a Wayfinder ticket gets a Waiting on human comment instead).",
+      "outcome": "posted.md lists every comment, commit and label; labelled is ready-for-human, wayfinder-comment or none, matching the waiting list and the ticket kind.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "rootTicket",
+            "description": "The root ticket."
+          },
+          {
+            "name": "rootWayfinder",
+            "description": "true for a Wayfinder ticket."
+          },
+          {
+            "name": "waiting",
+            "description": "The Waiting-on-human items."
+          },
+          {
+            "name": "noteNeeded",
+            "description": "Whether a note exists."
+          },
+          {
+            "name": "tracker",
+            "description": "Path of the issue tracker (fake: a folder with issues.json)."
+          },
+          {
+            "name": "bin",
+            "description": "Path of the folder holding the host, tracker and npm command lines."
+          }
+        ],
+        "files": [
+          {
+            "path": "progress.md",
+            "description": "The Progress comment."
+          },
+          {
+            "path": "handoff.md",
+            "description": "The note.",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "events": {
+        "posted": "The checkpoint is posted and the ticket labelled as required.",
+        "failed": "The posting failed or broke the label rule."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "labelled",
+            "description": "ready-for-human, wayfinder-comment or none."
+          }
+        ],
+        "files": [
+          {
+            "path": "posted.md",
+            "description": "What was posted."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Tell",
+      "description": "Report to the human, leading with what is blocked on them.",
+      "outcome": "report.md starts with the Waiting on human list (or says nothing waits), then the table.",
+      "events": {
+        "done": "Nothing waits on the human.",
+        "waitingOnHuman": "Something waits on the human."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The report to the human."
+          }
+        ]
+      }
+    }
+  ]
+}

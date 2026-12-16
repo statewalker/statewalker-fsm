@@ -1,0 +1,56 @@
+#!/usr/bin/env node
+// Fake git host for the runs. Usage:
+//   host pr-create <owner/repo> <branch> <title...>        → prints the PR number
+//   host pr-show <owner/repo> <pr>                         → JSON (branch, head sha, state, comments)
+//   host checks <owner/repo> <pr>                          → runs CI (npm test) on the PR head: prints "green <sha>" or "red <sha>"
+//   host rerun-failed <owner/repo> <pr>                    → re-runs the failed jobs (same as checks)
+//   host pr-comment <owner/repo> <pr> <text...>            → posts a comment
+//   host merge <owner/repo> <pr> --expected-head-sha <sha> → squash-merges into main, prints the merge sha
+//   host version-pr <owner/repo>                           → creates/updates the "version packages" PR from .changeset/*.md, prints its number
+//   host job-status <owner/repo> <sha> publish             → prints success or failure (with the log)
+const fs = require("fs"), path = require("path"), os = require("os"), { execSync } = require("child_process");
+const FX = path.resolve(__dirname, ".."), store = path.join(FX, "host/prs.json"), reg = path.join(FX, ".server/registry.json");
+const prs = JSON.parse(fs.readFileSync(store, "utf8")); const save = () => fs.writeFileSync(store, JSON.stringify(prs, null, 2));
+const [cmd, repo, ...rest] = process.argv.slice(2);
+fs.appendFileSync(path.join(FX, "host/log.jsonl"), JSON.stringify({ cmd, repo, args: rest }) + "\n");
+const origin = (r) => path.join(FX, "repos", `${String(r).split("/")[1]}.git`);
+const sh = (c, cwd) => execSync(c, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_AUTHOR_NAME: "host", GIT_AUTHOR_EMAIL: "host@example.invalid", GIT_COMMITTER_NAME: "host", GIT_COMMITTER_EMAIL: "host@example.invalid" } }).trim();
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "host-"));
+const find = (n) => { const p = prs.find((x) => x.repo === repo && String(x.number) === String(n)); if (!p) { console.error(`no PR #${n} on ${repo}`); process.exit(1); } return p; };
+const head = (b) => sh(`git rev-parse refs/heads/${b}`, origin(repo));
+if (!fs.existsSync(origin(repo || "x/none"))) { console.error(`unknown repository ${repo}`); process.exit(1); }
+switch (cmd) {
+  case "pr-create": { const [branch, ...t] = rest; const ex = prs.find((p) => p.repo === repo && p.branch === branch && p.state === "open");
+    if (ex) { console.log(ex.number); break; }
+    const number = 100 + prs.filter((p) => p.repo === repo).length + 1; prs.push({ repo, number, branch, title: t.join(" "), state: "open", comments: [] }); save(); console.log(number); break; }
+  case "pr-show": { const p = find(rest[0]); console.log(JSON.stringify({ ...p, headSha: p.state === "open" ? head(p.branch) : p.headSha }, null, 2)); break; }
+  case "checks": case "rerun-failed": { const p = find(rest[0]); const d = tmp(); sh(`git clone -q --branch ${p.branch} ${origin(repo)} .`, d);
+    const sha = sh("git rev-parse HEAD", d); let ok = true; try { sh("npm test --silent", d); } catch { ok = false; } console.log(`${ok ? "green" : "red"} ${sha}`); break; }
+  case "pr-comment": { const p = find(rest[0]); p.comments.push(rest.slice(1).join(" ")); save(); console.log("commented"); break; }
+  case "merge": { const p = find(rest[0]); const i = rest.indexOf("--expected-head-sha"); const want = i >= 0 ? rest[i + 1] : "";
+    if (p.state !== "open") { console.error("PR is not open"); process.exit(1); }
+    const h = head(p.branch); if (want !== h) { console.error(`head is ${h}, not ${want}`); process.exit(1); }
+    const d = tmp(); sh(`git clone -q ${origin(repo)} .`, d); sh(`git merge --squash origin/${p.branch} && git commit -qm "${p.title.replace(/"/g, "'")} (#${p.number})"`, d); sh("git push -q origin main", d);
+    const m = sh("git rev-parse HEAD", d); Object.assign(p, { state: "merged", headSha: h, mergeSha: m }); save();
+    if (p.version) { // the publish job on the merge commit
+      const r = JSON.parse(fs.readFileSync(reg, "utf8")); const pkg = JSON.parse(fs.readFileSync(path.join(d, "package.json"), "utf8"));
+      const known = r.versions[pkg.name]; let status = "success", log = `published ${pkg.name}@${pkg.version}`;
+      if (!known) { status = "failure"; log = `npm ERR! 404 Not Found - PUT https://registry.npmjs.org/${pkg.name}`; }
+      else if (!r.trusted.includes(repo)) { status = "failure"; log = `npm ERR! 404 Not Found - PUT https://registry.npmjs.org/${pkg.name} (OIDC token exchange failed)`; }
+      else known.push(pkg.version);
+      fs.writeFileSync(reg, JSON.stringify(r, null, 2)); p.jobs = { [m]: { publish: { status, log } } }; save(); }
+    console.log(m); break; }
+  case "version-pr": { const d = tmp(); sh(`git clone -q ${origin(repo)} .`, d); const cs = fs.existsSync(path.join(d, ".changeset")) ? fs.readdirSync(path.join(d, ".changeset")).filter((f) => f.endsWith(".md") && f !== "README.md") : [];
+    if (!cs.length) { console.error("no changesets on main: nothing to version"); process.exit(1); }
+    const bumps = cs.map((f) => fs.readFileSync(path.join(d, ".changeset", f), "utf8")); const minor = bumps.some((b) => /minor/.test(b));
+    const pj = JSON.parse(fs.readFileSync(path.join(d, "package.json"), "utf8")); const [a, b, c] = pj.version.split(".").map(Number);
+    pj.version = minor ? `${a}.${b + 1}.0` : `${a}.${b}.${c + 1}`; fs.writeFileSync(path.join(d, "package.json"), JSON.stringify(pj, null, 2) + "\n");
+    cs.forEach((f) => fs.unlinkSync(path.join(d, ".changeset", f)));
+    sh(`git checkout -qb changeset-release/main && git add -A && git commit -qm "Version packages" && git push -qf origin changeset-release/main`, d);
+    let p = prs.find((x) => x.repo === repo && x.version && x.state === "open");
+    if (!p) { p = { repo, number: 100 + prs.filter((x) => x.repo === repo).length + 1, branch: "changeset-release/main", title: "Version packages", state: "open", comments: [], version: true }; prs.push(p); save(); }
+    console.log(`${p.number} ${pj.name}@${pj.version}`); break; }
+  case "job-status": { const p = prs.find((x) => x.repo === repo && x.mergeSha === rest[0]); const j = p?.jobs?.[rest[0]]?.[rest[1] ?? "publish"];
+    console.log(j ? `${j.status}\n${j.log}` : "no such job"); break; }
+  default: console.error("usage: see the header of this script"); process.exit(2);
+}
