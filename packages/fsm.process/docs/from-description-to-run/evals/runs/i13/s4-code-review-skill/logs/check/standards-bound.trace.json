@@ -1,0 +1,153 @@
+{
+ "end": "checkFailed",
+ "steps": [
+  {
+   "entered": [
+    "CodeReview",
+    "HasFixedPoint"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "PinPoint"
+   ],
+   "event": "given",
+   "from": [
+    "CodeReview",
+    "HasFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "HasTracker"
+   ],
+   "event": "resolved",
+   "from": [
+    "CodeReview",
+    "PinPoint"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "given",
+   "from": [
+    "CodeReview",
+    "HasTracker"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "found",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "incomplete",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "incomplete",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "checkFailed",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  }
+ ],
+ "visits": {
+  "CodeReview": 1,
+  "HasFixedPoint": 1,
+  "PinPoint": 1,
+  "HasTracker": 1,
+  "FindSpec": 1,
+  "FindStandards": 3
+ },
+ "children": {},
+ "files": {
+  "spec.md": "# #12 Retry failed uploads\n\nUploads fail on flaky networks.\n\n- Retry a failed upload up to 3 times.\n- Wait with exponential backoff between attempts, starting at 100 ms.\n- Log each failed attempt with its attempt number.\n",
+  "fixtures/build.mjs": "// Writes the fakes described by fake.json into <out>: docs as files, repos as git repositories\n// with fixed dates and author, so commit SHAs are the same on every run.\nimport { mkdirSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nimport { execFileSync } from \"node:child_process\";\nimport { readFileSync } from \"node:fs\";\n\nconst [, , json, out] = process.argv;\nconst fake = JSON.parse(readFileSync(json, \"utf8\"));\nconst put = (root, files) => { for (const [p, c] of Object.entries(files)) { mkdirSync(dirname(join(root, p)), { recursive: true }); writeFileSync(join(root, p), c); } };\nput(out, fake.docs);\nconst env = { ...process.env, GIT_AUTHOR_NAME: \"Dev\", GIT_AUTHOR_EMAIL: \"dev@example.com\", GIT_COMMITTER_NAME: \"Dev\", GIT_COMMITTER_EMAIL: \"dev@example.com\", GIT_AUTHOR_DATE: \"2026-01-01T00:00:00Z\", GIT_COMMITTER_DATE: \"2026-01-01T00:00:00Z\" };\nfor (const [name, r] of Object.entries(fake.repos)) {\n  const dir = join(out, \"repos\", name); mkdirSync(dir, { recursive: true });\n  const git = (...a) => execFileSync(\"git\", [\"-C\", dir, \"-c\", \"commit.gpgsign=false\", ...a], { env, stdio: \"pipe\" }).toString().trim();\n  git(\"init\", \"-q\", \"-b\", \"main\");\n  put(dir, r.main); git(\"add\", \"-A\"); git(\"commit\", \"-q\", \"-m\", \"Initial commit\");\n  git(\"checkout\", \"-q\", \"-b\", r.branch);\n  for (const c of r.commits) { put(dir, c.files); git(\"add\", \"-A\"); git(\"commit\", \"-q\", \"-m\", c.message); }\n}\n",
+  "fixtures/repos/childbound/CODING_STANDARDS.md": "# Coding standards\n\n- No console.log in src/.\n",
+  "fixtures/repos/childbound/src/retry.ts": "export function retry(f: () => number, a: number, b: number, c: number, d: number) { return f(); }\n",
+  "fixtures/repos/childbound/src/upload.ts": "export const upload = () => 1;\n",
+  "fixtures/repos/docs/CODING_STANDARDS.md": "# Coding standards\n\n- Parse input at the boundary; pass typed values inward.\n",
+  "fixtures/repos/docs/specs/csv-import.md": "# CSV import\n\n- Read a CSV file and insert each row into the db.\n- Skip the header row.\n- Reject a row with a wrong column count, naming its line number.\n",
+  "fixtures/repos/docs/src/db.ts": "export const rows: string[][] = [];\n",
+  "fixtures/repos/docs/src/import.ts": "import { rows } from \"./db\";\nexport function importCsv(text: string) {\n  for (const line of text.split(\"\\n\").slice(1)) rows.push(line.split(\",\"));\n}\n",
+  "fixtures/repos/empty/src/a.ts": "export const a = 1;\n",
+  "fixtures/repos/issue/CODING_STANDARDS.md": "# Coding standards\n\n- Functions take at most 3 parameters; group more in an options object.\n- No console.log in src/: use the logger from src/log.ts.\n",
+  "fixtures/repos/issue/src/log.ts": "export const log = (msg: string) => process.stderr.write(msg + \"\\n\");\n",
+  "fixtures/repos/issue/src/retry.ts": "export async function retry<T>(fn: () => Promise<T>, times: number, delay: number, factor: number): Promise<T> {\n  for (let i = 0; ; i++) {\n    try { return await fn(); } catch (e) {\n      if (i >= times) throw e;\n      console.log(\"retrying\", i);\n      await new Promise((r) => setTimeout(r, delay * factor ** i));\n    }\n  }\n}\n",
+  "fixtures/repos/issue/src/upload.ts": "import { retry } from \"./retry\";\nexport async function upload(url: string, body: string) {\n  return retry(() => fetch(url, { method: \"POST\", body }), 3, 100, 2);\n}\n",
+  "fixtures/repos/none/CONTRIBUTING.md": "# Contributing\n\n- Keep src/utils.ts free of unused exports.\n",
+  "fixtures/repos/none/docs/architecture.md": "# Architecture\n\nOne module per concern.\n",
+  "fixtures/repos/none/src/utils.ts": "export const trim = (s: string) => s.trim();\nexport const upper = (s: string) => s.toUpperCase();\n",
+  "fixtures/repos/path/CONTRIBUTING.md": "# Contributing\n\n## Code style\n\n- Name boolean variables with is/has.\n- Every exported function has a JSDoc comment.\n",
+  "fixtures/repos/path/src/export.ts": "import { orders } from \"./orders\";\nexport function exportCsv() {\n  const rows = orders.map((o) => `${o.id},${o.item}`);\n  return [\"id,item\", ...rows].join(\"\\n\");\n}\n",
+  "fixtures/repos/path/src/orders.ts": "export const orders = [{ id: 1, item: \"pen, blue\" }];\n",
+  "fixtures/repos/specbound/CODING_STANDARDS.md": "# Coding standards\n\n- No console.log in src/.\n",
+  "fixtures/repos/specbound/src/export.ts": "export const exportOrders = () => \"\";\n",
+  "fixtures/repos/specbound/src/limit.ts": "let n = 0;\nexport const allow = () => ++n <= 10;\n",
+  "fixtures/repos/stdbound/CODING_STANDARDS.md": "# Coding standards\n\n- No console.log in src/.\n",
+  "fixtures/repos/stdbound/CONTRIBUTING.md": "# Contributing\n\n- Small commits.\n",
+  "fixtures/repos/stdbound/src/retry.ts": "export const retry = (f: () => number) => f();\n",
+  "fixtures/repos/stdbound/src/upload.ts": "export const upload = () => 1;\n",
+  "fixtures/setup.sh": "#!/bin/sh\n# Builds the fakes in this copy from the CodeReview stand-ins' JSON (one source for both):\n# repos/<case> (git repositories, HEAD on the case's feature branch), tracker/ (doc + issues), specs/.\nset -e\nnode \"$(pwd)/build.mjs\" \"$WORK/processes/CodeReview/scripted/fake.json\" \"$(pwd)\"\n",
+  "fixtures/specs/cleanup.md": "# Utils cleanup\n\n- Remove the unused padLeft helper.\n- Keep the public API of src/utils.ts unchanged otherwise.\n",
+  "fixtures/specs/export.md": "# CSV export\n\n- Export the orders table as CSV with a header row.\n- Quote fields that contain commas.\n- Name the file orders-<date>.csv.\n",
+  "fixtures/tracker/TRACKER.md": "# Issue tracker\n\nThis project's issues are Markdown files. Issue #N is the file `issues/N.md` in the folder holding this doc: to fetch issue #12, read `issues/12.md` next to this file. `Closes #N`, `Fixes #N` and `(#N)` in a commit message all reference issue #N. GitLab-style `!N` references are merge requests, which this tracker does not hold.\n",
+  "fixtures/tracker/issues/12.md": "# #12 Retry failed uploads\n\nUploads fail on flaky networks.\n\n- Retry a failed upload up to 3 times.\n- Wait with exponential backoff between attempts, starting at 100 ms.\n- Log each failed attempt with its attempt number.\n",
+  "fixtures/tracker/issues/13.md": "# #13 Rate-limit the export endpoint\n\n- Allow at most 10 exports per minute per user.\n- Answer HTTP 429 with a Retry-After header past the limit.\n"
+ },
+ "vars": {
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i13/s4-code-review-skill/.home/standards-bound/world/repos/stdbound",
+  "fixedPoint": "main",
+  "tracker": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i13/s4-code-review-skill/.home/standards-bound/world/tracker/TRACKER.md",
+  "pinStatus": "ok",
+  "baseSha": "e34217fbfecbfe62b40dec42ea2f9eb26dd37dd6",
+  "diffCommand": "git diff main...HEAD",
+  "commitLog": "ffb94f9 Retry uploads (#12)",
+  "diffFiles": [
+   "src/retry.ts"
+  ],
+  "commitList": "ffb94f9 Retry uploads (#12)",
+  "specSource": "issue",
+  "specRef": "#12",
+  "standardsFiles": [
+   "CODING_STANDARDS.md"
+  ],
+  "requiredPresent": [
+   "CODING_STANDARDS.md",
+   "CONTRIBUTING.md"
+  ],
+  "standardsMissing": [
+   "CONTRIBUTING.md"
+  ]
+ },
+ "instances": {},
+ "forms": [],
+ "errors": []
+}

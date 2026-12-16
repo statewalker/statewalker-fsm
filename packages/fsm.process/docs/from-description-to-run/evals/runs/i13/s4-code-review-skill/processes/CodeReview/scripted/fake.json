@@ -1,0 +1,257 @@
+{
+  "docs": {
+    "tracker/TRACKER.md": "# Issue tracker\n\nThis project's issues are Markdown files. Issue #N is the file `issues/N.md` in the folder holding this doc: to fetch issue #12, read `issues/12.md` next to this file. `Closes #N`, `Fixes #N` and `(#N)` in a commit message all reference issue #N. GitLab-style `!N` references are merge requests, which this tracker does not hold.\n",
+    "tracker/issues/12.md": "# #12 Retry failed uploads\n\nUploads fail on flaky networks.\n\n- Retry a failed upload up to 3 times.\n- Wait with exponential backoff between attempts, starting at 100 ms.\n- Log each failed attempt with its attempt number.\n",
+    "tracker/issues/13.md": "# #13 Rate-limit the export endpoint\n\n- Allow at most 10 exports per minute per user.\n- Answer HTTP 429 with a Retry-After header past the limit.\n",
+    "specs/export.md": "# CSV export\n\n- Export the orders table as CSV with a header row.\n- Quote fields that contain commas.\n- Name the file orders-<date>.csv.\n",
+    "specs/cleanup.md": "# Utils cleanup\n\n- Remove the unused padLeft helper.\n- Keep the public API of src/utils.ts unchanged otherwise.\n"
+  },
+  "repos": {
+    "issue": {
+      "branch": "feature/retry",
+      "main": {
+        "CODING_STANDARDS.md": "# Coding standards\n\n- Functions take at most 3 parameters; group more in an options object.\n- No console.log in src/: use the logger from src/log.ts.\n",
+        "src/log.ts": "export const log = (msg: string) => process.stderr.write(msg + \"\\n\");\n",
+        "src/upload.ts": "export async function upload(url: string, body: string) {\n  return fetch(url, { method: \"POST\", body });\n}\n"
+      },
+      "commits": [
+        {
+          "message": "Add retry helper for uploads (#12)",
+          "files": {
+            "src/retry.ts": "export async function retry<T>(fn: () => Promise<T>, times: number, delay: number, factor: number): Promise<T> {\n  for (let i = 0; ; i++) {\n    try { return await fn(); } catch (e) {\n      if (i >= times) throw e;\n      console.log(\"retrying\", i);\n      await new Promise((r) => setTimeout(r, delay * factor ** i));\n    }\n  }\n}\n"
+          }
+        },
+        {
+          "message": "Use retry in upload",
+          "files": {
+            "src/upload.ts": "import { retry } from \"./retry\";\nexport async function upload(url: string, body: string) {\n  return retry(() => fetch(url, { method: \"POST\", body }), 3, 100, 2);\n}\n"
+          }
+        }
+      ],
+      "spec": {
+        "source": "issue",
+        "ref": "#12",
+        "doc": "tracker/issues/12.md"
+      },
+      "requiredPresent": [
+        "CODING_STANDARDS.md"
+      ],
+      "standardsFiles": [
+        "CODING_STANDARDS.md"
+      ],
+      "mainSha": "6758236bb40bb8394b869775ae346e274449a587",
+      "log": "710764f Use retry in upload\nfd39846 Add retry helper for uploads (#12)",
+      "diffFiles": [
+        "src/retry.ts",
+        "src/upload.ts"
+      ]
+    },
+    "path": {
+      "branch": "feature/export",
+      "main": {
+        "CONTRIBUTING.md": "# Contributing\n\n## Code style\n\n- Name boolean variables with is/has.\n- Every exported function has a JSDoc comment.\n",
+        "src/orders.ts": "export const orders = [{ id: 1, item: \"pen, blue\" }];\n"
+      },
+      "commits": [
+        {
+          "message": "Add CSV export of orders",
+          "files": {
+            "src/export.ts": "import { orders } from \"./orders\";\nexport function exportCsv() {\n  const rows = orders.map((o) => `${o.id},${o.item}`);\n  return [\"id,item\", ...rows].join(\"\\n\");\n}\n"
+          }
+        }
+      ],
+      "spec": {
+        "source": "path",
+        "ref": "specs/export.md",
+        "doc": "specs/export.md"
+      },
+      "requiredPresent": [
+        "CONTRIBUTING.md"
+      ],
+      "standardsFiles": [
+        "CONTRIBUTING.md"
+      ],
+      "missOnce": "CONTRIBUTING.md",
+      "mainSha": "b9e9e7b96db00791f479caf397e3266b3d66c7f3",
+      "log": "976e103 Add CSV export of orders",
+      "diffFiles": [
+        "src/export.ts"
+      ]
+    },
+    "docs": {
+      "branch": "feature/csv-import",
+      "main": {
+        "CODING_STANDARDS.md": "# Coding standards\n\n- Parse input at the boundary; pass typed values inward.\n",
+        "src/db.ts": "export const rows: string[][] = [];\n"
+      },
+      "commits": [
+        {
+          "message": "Import CSV files into the db",
+          "files": {
+            "specs/csv-import.md": "# CSV import\n\n- Read a CSV file and insert each row into the db.\n- Skip the header row.\n- Reject a row with a wrong column count, naming its line number.\n",
+            "src/import.ts": "import { rows } from \"./db\";\nexport function importCsv(text: string) {\n  for (const line of text.split(\"\\n\").slice(1)) rows.push(line.split(\",\"));\n}\n"
+          }
+        }
+      ],
+      "spec": {
+        "source": "file",
+        "ref": "specs/csv-import.md",
+        "inRepo": "specs/csv-import.md"
+      },
+      "requiredPresent": [
+        "CODING_STANDARDS.md"
+      ],
+      "standardsFiles": [
+        "CODING_STANDARDS.md"
+      ],
+      "mainSha": "e201e7f79f9965c48648ee1bd86ad9177f5850fa",
+      "log": "b2d6c4d Import CSV files into the db",
+      "diffFiles": [
+        "specs/csv-import.md",
+        "src/import.ts"
+      ]
+    },
+    "none": {
+      "branch": "feature/cleanup",
+      "main": {
+        "CONTRIBUTING.md": "# Contributing\n\n- Keep src/utils.ts free of unused exports.\n",
+        "docs/architecture.md": "# Architecture\n\nOne module per concern.\n",
+        "src/utils.ts": "export const padLeft = (s: string, n: number) => s.padStart(n);\nexport const trim = (s: string) => s.trim();\n"
+      },
+      "commits": [
+        {
+          "message": "Tidy up utils",
+          "files": {
+            "src/utils.ts": "export const trim = (s: string) => s.trim();\nexport const upper = (s: string) => s.toUpperCase();\n"
+          }
+        }
+      ],
+      "spec": {
+        "source": "none",
+        "askedPath": "specs/cleanup.md"
+      },
+      "requiredPresent": [
+        "CONTRIBUTING.md"
+      ],
+      "standardsFiles": [
+        "CONTRIBUTING.md"
+      ],
+      "mainSha": "dba1e6e6468926541522b33a7c02c8eda0b8fc23",
+      "log": "33d8fcc Tidy up utils",
+      "diffFiles": [
+        "src/utils.ts"
+      ]
+    },
+    "empty": {
+      "branch": "feature/nothing",
+      "main": {
+        "src/a.ts": "export const a = 1;\n"
+      },
+      "commits": [],
+      "spec": {
+        "source": "none"
+      },
+      "requiredPresent": [],
+      "standardsFiles": [],
+      "mainSha": "e2f7d0b787ce98aeede247adcfe6da38065c25fb",
+      "log": "",
+      "diffFiles": []
+    },
+    "stdbound": {
+      "branch": "feature/retry-two",
+      "main": {
+        "CODING_STANDARDS.md": "# Coding standards\n\n- No console.log in src/.\n",
+        "CONTRIBUTING.md": "# Contributing\n\n- Small commits.\n",
+        "src/upload.ts": "export const upload = () => 1;\n"
+      },
+      "commits": [
+        {
+          "message": "Retry uploads (#12)",
+          "files": {
+            "src/retry.ts": "export const retry = (f: () => number) => f();\n"
+          }
+        }
+      ],
+      "spec": {
+        "source": "issue",
+        "ref": "#12",
+        "doc": "tracker/issues/12.md"
+      },
+      "requiredPresent": [
+        "CODING_STANDARDS.md",
+        "CONTRIBUTING.md"
+      ],
+      "standardsFiles": [
+        "CODING_STANDARDS.md"
+      ],
+      "missAlways": "CONTRIBUTING.md",
+      "mainSha": "e34217fbfecbfe62b40dec42ea2f9eb26dd37dd6",
+      "log": "ffb94f9 Retry uploads (#12)",
+      "diffFiles": [
+        "src/retry.ts"
+      ]
+    },
+    "childbound": {
+      "branch": "feature/retry-three",
+      "main": {
+        "CODING_STANDARDS.md": "# Coding standards\n\n- No console.log in src/.\n",
+        "src/upload.ts": "export const upload = () => 1;\n"
+      },
+      "commits": [
+        {
+          "message": "Retry uploads, closes #12",
+          "files": {
+            "src/retry.ts": "export function retry(f: () => number, a: number, b: number, c: number, d: number) { return f(); }\n"
+          }
+        }
+      ],
+      "spec": {
+        "source": "issue",
+        "ref": "#12",
+        "doc": "tracker/issues/12.md"
+      },
+      "requiredPresent": [
+        "CODING_STANDARDS.md"
+      ],
+      "standardsFiles": [
+        "CODING_STANDARDS.md"
+      ],
+      "mainSha": "925e571d9fb09e20b791656fcb594e66ce71224a",
+      "log": "f39a320 Retry uploads, closes #12",
+      "diffFiles": [
+        "src/retry.ts"
+      ]
+    },
+    "specbound": {
+      "branch": "feature/rate-limit",
+      "main": {
+        "CODING_STANDARDS.md": "# Coding standards\n\n- No console.log in src/.\n",
+        "src/export.ts": "export const exportOrders = () => \"\";\n"
+      },
+      "commits": [
+        {
+          "message": "Rate-limit exports (#13)",
+          "files": {
+            "src/limit.ts": "let n = 0;\nexport const allow = () => ++n <= 10;\n"
+          }
+        }
+      ],
+      "spec": {
+        "source": "issue",
+        "ref": "#13",
+        "doc": "tracker/issues/13.md"
+      },
+      "requiredPresent": [
+        "CODING_STANDARDS.md"
+      ],
+      "standardsFiles": [
+        "CODING_STANDARDS.md"
+      ],
+      "mainSha": "a149c994329ab2a9cc45161a296436ad7d434815",
+      "log": "e2789c7 Rate-limit exports (#13)",
+      "diffFiles": [
+        "src/limit.ts"
+      ]
+    }
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "key": "StandardsReview",
+  "description": "Review the diff along the Standards axis and publish the report.",
+  "outcome": "shared reports/standards.md holds the Standards report and reports/standards.json its finding count and worst issue; or the reviewer failed.",
+  "transitions": [
+    ["", "*", "ReviewStandards"],
+    ["ReviewStandards", "written", "PublishStandards"],
+    ["ReviewStandards", "misfiled", "ReviewStandards"],
+    ["ReviewStandards", "checkFailed", "StandardsFailed"],
+    ["ReviewStandards", "timedOut", "StandardsFailed"],
+    ["ReviewStandards", "failed", ""],
+    ["PublishStandards", "published", ""],
+    ["StandardsFailed", "failed", ""]
+  ],
+  "states": [
+    {
+      "key": "ReviewStandards",
+      "description": "Report every place the diff breaks a documented standard (citing it) and every baseline smell it shows (as a judgement call).",
+      "outcome": "standards.md lists one finding per line, each `- hard: …` citing a standard file and rule, or `- judgement: possible <Smell>: …` quoting the hunk, no hard line naming a baseline smell, or says `No findings.`; worst names the worst finding or is none.",
+      "inputs": {
+        "variables": [
+          { "name": "repo", "description": "Absolute path of the git repository." },
+          { "name": "diffCommand", "description": "The diff command to run in the repository." },
+          { "name": "commitLog", "description": "The commit list." },
+          { "name": "standardsFiles", "description": "The standards files to read in the repository." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"] },
+      "timeout": "20m",
+      "events": {
+        "written": "The report follows the form, smells as judgement calls.",
+        "misfiled": "A hard finding names a baseline smell.",
+        "checkFailed": "A hard finding named a baseline smell on the third check.",
+        "failed": "The report is missing."
+      },
+      "outputs": {
+        "files": [{ "path": "standards.md", "description": "The Standards findings." }],
+        "variables": [{ "name": "worst", "description": "The worst finding in one line, or none." }]
+      }
+    },
+    {
+      "key": "PublishStandards",
+      "description": "Copy the report and its count and worst issue to the shared data for the parent.",
+      "outcome": "shared reports/standards.md equals standards.md and reports/standards.json holds count and worst.",
+      "inputs": {
+        "files": [{ "path": "standards.md", "description": "The Standards findings." }],
+        "variables": [{ "name": "worst", "description": "The worst finding." }]
+      },
+      "events": { "published": "The report is in the shared data." },
+      "outputs": { "variables": [{ "name": "published", "description": "The shared path written and the visit." }] }
+    },
+    {
+      "key": "StandardsFailed",
+      "description": "Fail the reviewer so the parent sees it failed.",
+      "outcome": "The child ends failed.",
+      "events": { "failed": "The reviewer failed." }
+    }
+  ]
+}
