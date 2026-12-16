@@ -16,7 +16,7 @@ import { join } from "node:path";
 import type { TestProject } from "vitest/node";
 import { cachedCellbProject, cellbEntry } from "./cellb.ts";
 import { buildTab } from "./cellb-browser/tab-build.ts";
-import { bundleHost } from "./host-bundle.ts";
+import { bundleHost, ENGINE_HOST } from "./host-bundle.ts";
 import { RUNTIMES } from "./runtime-names.ts";
 import { SEED_HOST } from "./scale/seed-host-entry.ts";
 
@@ -70,7 +70,9 @@ export async function prebuildCellb(
     // bundling it there took 0.6 s of their 3 s (statewalker/statewalker-fsm#329). Its project is
     // over each suite's seeded app, so it is built there.
     await Promise.all([
-      bundleHost(undefined, cache).then((script) => cachedCellbProject(cache, entry, app, script)),
+      bundleHost(ENGINE_HOST, cache).then((script) =>
+        cachedCellbProject(cache, entry, app, script),
+      ),
       bundleHost(SEED_HOST, cache),
       // cellb-browser's tab files: each test process bundled its own in its first setup (0.5 s).
       RUNTIMES.includes("cellb-browser") ? buildTab(entry, cache) : undefined,
