@@ -35,10 +35,13 @@
 - FRICTION (step 5b): the grill loop is the obvious real-agent loop to test, but it needs the `grilling` and `domain-modeling` skills, which the environment does not have; the skill says nothing about skills a source calls when running the real agent. Did instead: ran the real agent on the PR path (no loop taken); listed the grill loop as untested with the real agent.
 - FRICTION (step 5b, testing.md): "prefer a path through an agent loop forced by real input"; the only agent loop without a person here is the disclaimer check, which no honest input triggers, so a real-agent loop path was not possible without the missing skills.
 - 09:43:24 step 6: wrote RESULT.md.
+- 09:43:52 message from the starting session: the engine now heads a send-back reason `## How the previous visit ended`. grep: no stand-in or prompt here matches either heading (Apply's retry reason is read by the real agent only). Merged origin/claude/quirky-bohr-jqqi84 again, `pnpm install`.
+- 09:44:00–09:45:22 check.sh #4 (full, scripted) → 31/31 PASS, same 5 NOTE, no AMBIGUOUS. logs/08-check.txt
+- FRICTION (environment): the reason heading changed under the run; stand-ins that keyed on it (code.md's old example) would silently lose the reason. Here nothing depended on it.
 
 ## Totals
 
-- validate attempts: 4 standalone (logs/01–04), plus the one each check.sh runs (3).
-- check.sh attempts: 3 (2 scripted: 30/31, 31/31; 1 real agent: 1/1).
+- validate attempts: 4 standalone (logs/01–04), plus the one each check.sh runs (4).
+- check.sh attempts: 4 (3 scripted: 30/31, 31/31, 31/31 after the second merge; 1 real agent: 1/1).
 - paths: 31/31 PASS scripted, 1/1 PASS real agent (claude).
-- wall time: start 2026-12-15 01:35:38, end 2026-12-16 09:43:31. The session was stopped by a usage limit from about 02:12 to 09:35 (Dec 16); active time ≈ 37 min + 7 min ≈ 44 min.
+- wall time: start 2026-12-15 01:35:38, end 2026-12-16 09:46. The session was stopped by a usage limit from about 02:12 to 09:35 (Dec 16); active time ≈ 37 min + 11 min ≈ 48 min.
