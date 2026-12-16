@@ -1,0 +1,202 @@
+{
+  "key": "CodeReview",
+  "description": "Review the diff between HEAD and a fixed point along two axes, Standards and Spec, and report them side by side.",
+  "outcome": "review.md holds the Standards report under ## Standards, the Spec report or the note that no spec was available under ## Spec, and a summary line naming each axis's findings count and its worst issue.",
+  "transitions": [
+    ["", "*", "CheckFixedPoint"],
+    ["CheckFixedPoint", "given", "Pin"],
+    ["CheckFixedPoint", "missing", "AskFixedPoint"],
+    ["AskFixedPoint", "answered", "Pin"],
+    ["AskFixedPoint", "cancelled", ""],
+    ["Pin", "pinned", "CheckTracker"],
+    ["Pin", "unresolved", ""],
+    ["Pin", "emptyDiff", ""],
+    ["Pin", "failed", ""],
+    ["Pin", "timedOut", ""],
+    ["CheckTracker", "given", "FindSpec"],
+    ["CheckTracker", "missing", "AskTracker"],
+    ["AskTracker", "answered", "FindSpec"],
+    ["AskTracker", "skipped", "FindSpec"],
+    ["FindSpec", "found", "FindStandards"],
+    ["FindSpec", "notFound", "AskSpec"],
+    ["FindSpec", "failed", ""],
+    ["FindSpec", "timedOut", ""],
+    ["AskSpec", "pathGiven", "FindSpec"],
+    ["AskSpec", "unclear", "AskSpec"],
+    ["AskSpec", "noSpec", "FindStandards"],
+    ["AskSpec", "declined", "FindStandards"],
+    ["FindStandards", "listed", "Reviews"],
+    ["FindStandards", "incomplete", "FindStandards"],
+    ["FindStandards", "checkFailed", ""],
+    ["FindStandards", "failed", ""],
+    ["FindStandards", "timedOut", ""],
+    ["Reviews", "reviewed", "Aggregate"],
+    ["Reviews", "childFailed", ""],
+    ["Aggregate", "reported", ""]
+  ],
+  "states": [
+    {
+      "key": "CheckFixedPoint",
+      "description": "Route by whether the user named a fixed point: review from it, or ask for it.",
+      "outcome": "fixedPoint is a non-empty string, or it is absent.",
+      "inputs": { "variables": [ { "name": "fixedPoint", "required": false, "description": "The fixed point the user named." } ] },
+      "events": { "given": "The user named a fixed point.", "missing": "The user named no fixed point." },
+      "outputs": { "variables": [ { "name": "fixedPointRoute", "required": false, "description": "given or missing." } ] }
+    },
+    {
+      "key": "AskFixedPoint",
+      "description": "Ask the user for the fixed point to review from.",
+      "outcome": "fixedPoint holds the commit, branch, tag or ref the user gave.",
+      "events": { "answered": "The user gave a fixed point.", "cancelled": "The user declined to give a fixed point." },
+      "outputs": { "variables": [
+        { "name": "fixedPoint", "required": false, "description": "The fixed point the user gave." },
+        { "name": "status", "required": false, "description": "cancelled when the user declined." } ] },
+      "asks": {
+        "fixedPoint": {
+          "kind": "questions",
+          "message": "Review the changes since which fixed point? (a commit SHA, branch, tag, main, HEAD~5 …)",
+          "addressee": { "kinds": ["person"], "roles": ["requester"] },
+          "schema": { "type": "object", "properties": { "fixedPoint": { "type": "string", "title": "Fixed point", "minLength": 1 } }, "required": ["fixedPoint"] }
+        }
+      }
+    },
+    {
+      "key": "Pin",
+      "description": "Pin the fixed point: confirm it resolves, capture the diff command and the commit list, and confirm the diff is non-empty.",
+      "outcome": "baseSha is the 40-character SHA the fixed point resolves to (empty when it does not resolve), diffCommand is git diff <fixedPoint>...HEAD, commits lists git log <fixedPoint>..HEAD --oneline, and changedFiles counts the files the diff changes.",
+      "timeout": "15m",
+      "inputs": { "variables": [
+        { "name": "repo", "description": "Path of the git repository under review." },
+        { "name": "fixedPoint", "description": "The fixed point to review from." } ] },
+      "agent": { "tools": ["read_data", "Bash"] },
+      "events": {
+        "pinned": "The fixed point resolves and the diff changes at least one file.",
+        "unresolved": "The fixed point does not resolve.",
+        "emptyDiff": "The diff since the fixed point is empty.",
+        "failed": "The agent returned a SHA that is not 40 hex characters."
+      },
+      "outputs": { "variables": [
+        { "name": "baseSha", "description": "The SHA git rev-parse gives for the fixed point, or an empty string when it does not resolve." },
+        { "name": "diffCommand", "description": "The diff command: git diff <fixedPoint>...HEAD." },
+        { "name": "commits", "description": "The output of git log <fixedPoint>..HEAD --oneline." },
+        { "name": "changedFiles", "description": "The number of files the three-dot diff changes (0 when empty or unresolved)." } ] }
+    },
+    {
+      "key": "CheckTracker",
+      "description": "Route by whether the issue tracker doc was provided: search for the spec, or ask for the doc first.",
+      "outcome": "trackerDoc is a non-empty path, or it is absent.",
+      "inputs": { "variables": [ { "name": "trackerDoc", "required": false, "description": "Path of the issue-tracker doc." } ] },
+      "events": { "given": "The tracker doc was provided.", "missing": "No tracker doc was provided." },
+      "outputs": { "variables": [ { "name": "trackerRoute", "required": false, "description": "given or missing." } ] }
+    },
+    {
+      "key": "AskTracker",
+      "description": "Tell the user to run /setup-matt-pocock-skills and ask for the issue-tracker doc it provides.",
+      "outcome": "trackerDoc holds the doc's path, or trackerStatus is skipped.",
+      "events": { "answered": "The user gave the tracker doc's path.", "skipped": "The user declined to give a tracker doc." },
+      "outputs": { "variables": [
+        { "name": "trackerDoc", "required": false, "description": "Path of the issue-tracker doc." },
+        { "name": "trackerStatus", "required": false, "description": "skipped when the user declined." } ] },
+      "asks": {
+        "tracker": {
+          "kind": "questions",
+          "message": "No issue tracker was provided. Run /setup-matt-pocock-skills, then give the path of the issue-tracker doc it writes. Decline to look for the spec without the tracker.",
+          "addressee": { "kinds": ["person"], "roles": ["requester"] },
+          "schema": { "type": "object", "properties": { "trackerDoc": { "type": "string", "title": "Issue-tracker doc", "minLength": 1 } }, "required": ["trackerDoc"] }
+        }
+      }
+    },
+    {
+      "key": "FindSpec",
+      "description": "Find the originating spec, in order: issue references in the commit messages fetched through the tracker doc, the path the user passed, a spec file under docs/, specs/ or .scratch/ matching the branch or feature, then the path the user gave when asked.",
+      "outcome": "specSource is issue #<n>, argument <path>, file <path>, user <path> or none, and spec.md holds the spec's text whenever specSource is not none.",
+      "timeout": "15m",
+      "inputs": { "variables": [
+        { "name": "repo", "description": "Path of the git repository under review." },
+        { "name": "commits", "description": "The commit list (subjects); full messages via git log." },
+        { "name": "fixedPoint", "description": "The fixed point." },
+        { "name": "specPath", "required": false, "description": "A spec path the user passed as an argument, relative to the repository." },
+        { "name": "trackerDoc", "required": false, "description": "Path of the issue-tracker doc." },
+        { "name": "userSpecPath", "required": false, "description": "The path the user gave when asked where the spec is." } ] },
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"] },
+      "events": {
+        "found": "spec.md holds the spec, from the source specSource names.",
+        "notFound": "No spec was found in any place looked at.",
+        "failed": "specSource is not one of the allowed forms."
+      },
+      "outputs": {
+        "files": [ { "path": "spec.md", "required": false, "description": "The spec's text, as fetched or read." } ],
+        "variables": [ { "name": "specSource", "description": "issue #<n>, argument <path>, file <path>, user <path>, or none." } ] }
+    },
+    {
+      "key": "AskSpec",
+      "description": "Ask the user where the spec is, or whether there is none.",
+      "outcome": "userSpecPath holds a non-blank path, or specStatus is none or declined.",
+      "events": {
+        "pathGiven": "The user gave a path to the spec.",
+        "unclear": "The user chose to give a path but left it blank.",
+        "noSpec": "The user said there is no spec.",
+        "declined": "The user declined to say where the spec is."
+      },
+      "outputs": { "variables": [
+        { "name": "userSpecPath", "required": false, "description": "The path the user gave." },
+        { "name": "specStatus", "required": false, "description": "none or declined." },
+        { "name": "specNote", "required": false, "description": "Why the form is asked again." } ] },
+      "asks": {
+        "spec": {
+          "kind": "questions",
+          "message": "No spec was found in the commit messages, the arguments, or docs/, specs/, .scratch/. Where is the spec? Choose none if there isn't one.",
+          "addressee": { "kinds": ["person"], "roles": ["requester"] },
+          "schema": { "type": "object", "properties": {
+            "decision": { "type": "string", "title": "Spec", "enum": ["path", "none"] },
+            "path": { "type": "string", "title": "Path of the spec (relative to the repository)" } }, "required": ["decision"] }
+        }
+      }
+    },
+    {
+      "key": "FindStandards",
+      "description": "List every file in the repository that documents how code should be written, every CODING_STANDARDS.md and CONTRIBUTING.md included.",
+      "outcome": "standardsSources lists the repository paths of the standards documents, and requiredPresent lists every CODING_STANDARDS.md and CONTRIBUTING.md in the repository, each of them in standardsSources.",
+      "timeout": "15m",
+      "inputs": { "variables": [ { "name": "repo", "description": "Path of the git repository under review." } ] },
+      "agent": { "tools": ["read_data", "Bash", "Read"] },
+      "events": {
+        "listed": "Every CODING_STANDARDS.md and CONTRIBUTING.md found is on the list.",
+        "incomplete": "A CODING_STANDARDS.md or CONTRIBUTING.md found is missing from the list.",
+        "checkFailed": "The list missed a required file on the third attempt."
+      },
+      "outputs": { "variables": [
+        { "name": "standardsSources", "description": "Repository-relative paths of the standards documents." },
+        { "name": "requiredPresent", "description": "Repository-relative paths of every CODING_STANDARDS.md and CONTRIBUTING.md found (may be empty)." } ] }
+    },
+    {
+      "key": "Reviews",
+      "description": "Run the Standards review and, when a spec exists, the Spec review in parallel, each in a fresh context, and wait for both.",
+      "outcome": "shared reports/standards.md and reports/standards.json exist, and reports/spec.md and reports/spec.json too when a spec was found.",
+      "spawns": ["StandardsReview", "SpecReview"],
+      "inputs": {
+        "files": [ { "path": "spec.md", "required": false, "description": "The spec's text." } ],
+        "variables": [
+          { "name": "repo", "description": "The repository." },
+          { "name": "diffCommand", "description": "The diff command." },
+          { "name": "commits", "description": "The commit list." },
+          { "name": "standardsSources", "description": "The standards documents." },
+          { "name": "specSource", "required": false, "description": "Where the spec came from." },
+          { "name": "specStatus", "required": false, "description": "none or declined when there is no spec." } ] },
+      "events": { "reviewed": "Every review spawned ended with its report published." },
+      "outputs": { "variables": [ { "name": "pending", "description": "The spawn keys of the reviews: standards, and spec when spawned." } ] }
+    },
+    {
+      "key": "Aggregate",
+      "description": "Present the two reports under ## Standards and ## Spec, verbatim, and end with a one-line summary per axis.",
+      "outcome": "review.md holds ## Standards with the Standards report, ## Spec with the Spec report or the note that no spec was available, and a last line Summary: naming each axis's findings count and worst issue.",
+      "inputs": { "variables": [
+        { "name": "pending", "description": "The reviews spawned." },
+        { "name": "fixedPoint", "description": "The fixed point." },
+        { "name": "diffCommand", "description": "The diff command." },
+        { "name": "specStatus", "required": false, "description": "none or declined when there is no spec." } ] },
+      "events": { "reported": "review.md is written." },
+      "outputs": { "files": [ { "path": "review.md", "description": "The two-axis review." } ] }
+    }
+  ]
+}
