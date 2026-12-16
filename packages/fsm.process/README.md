@@ -1212,7 +1212,8 @@ await engine.start({ process, actor, agents: { default: "claude", states: { Revi
   - the state's description and outcome;
   - its declared inputs, with whether each file is present and each variable's value;
   - its declared outputs;
-  - how the state's previous visit ended, when it was left with a reason;
+  - how the state's previous visit ended, when it was left with a reason, or, on its first visit,
+    why the process came here, when the step that entered it gave a reason;
   - `prompts/<State>.md`.
 
   `prompts/_system.md` is passed as `system`.
@@ -1221,6 +1222,10 @@ await engine.start({ process, actor, agents: { default: "claude", states: { Revi
   the previous visit ended", not as a rejection: a reason can be about the inputs (a later state
   sending a person's answer back) rather than the agent's work (statewalker-fsm#323). Handlers and
   triggers read it as `ctx.previousReason`.
+- **The entered reason**: on a state's first visit, the reason of the step that entered it (a
+  `FindSpec` sending `notFound` with a reason to `AskSpec`), under "Why the process came here"
+  (statewalker-fsm#342). Handlers read it as `ctx.enteredReason`; a later visit gets
+  `previousReason` instead.
 
 **The port** (`AgentAdapter`): `run(call, { signal })` streams `text`, `tool` and `usage` events,
 ending with one `result` (`outputs`, `summary`, `usage`). `resumes: true` declares that the adapter

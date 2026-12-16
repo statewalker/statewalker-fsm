@@ -285,6 +285,7 @@ export function createAgents(options: AgentsOptions): AgentStates {
         variables: ctx.variables,
         present,
         ...(ctx.previousReason ? { previousReason: ctx.previousReason } : {}),
+        ...(ctx.enteredReason ? { enteredReason: ctx.enteredReason } : {}),
       });
       const store = options.files?.(visit) ?? scopedFiles(visit.store, visit.folder);
       const earlier = visit.transcript;
