@@ -4,8 +4,9 @@
 // written again.
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
+import { readBundle, writeBundle } from "../../src/adapters/vcs/bundle.ts";
 import { webrunVcs } from "../../src/adapters/vcs/index.ts";
-import { FILE_EXTENT, type RunStore } from "../../src/core/index.ts";
+import { FILE_EXTENT, type RunStore, runFolder } from "../../src/core/index.ts";
 import { createHistory, type History } from "../../src/history/index.ts";
 import { heldBytes } from "../held-bytes.ts";
 import { engineFor, library, user } from "../helpers.ts";
@@ -137,5 +138,19 @@ describe("a restart from here of a run holding large files", () => {
     // "é" is two bytes in UTF-8
     const same = 2 * (SIZE >> 1) + 1;
     expect(sizes).toEqual({ "a.txt": same, "b.txt": same, "c.txt": SIZE });
+  });
+});
+
+describe("a run holding large files copied to another object", () => {
+  it("is bundled and loaded, its files checked out, holding a few extents, not a file", async () => {
+    const { held } = await run();
+    const files = held.store.files;
+    held.reset();
+    const copy = await writeBundle(files, runFolder("r1"));
+    const head = await readBundle(files, "/copy/r1", copy.bundle, copy.lfs);
+    expect(head).toMatch(/^[0-9a-f]{40}$/);
+    expect(held.peak, held.peakAt).toBeLessThanOrEqual(BOUND);
+    // the working files, checked out from their LFS objects
+    expect(await length(files.read("/copy/r1/instances/root/data/c.txt"))).toBe(SIZE);
   });
 });
