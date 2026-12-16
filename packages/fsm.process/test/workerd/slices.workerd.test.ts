@@ -5,6 +5,7 @@
 
 import { ClientStub } from "@statewalker/webrun-views";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { testAttempt } from "../../../../vitest.test-budget.attempt.ts";
 import { shapeLibrary } from "../../src/conformance/scale-harness.ts";
 import { buildLibrary, connectEngineApi, type ProcessBundle } from "../../src/index.ts";
 import { connectChannels, nodeBundler } from "../../src/node/index.ts";
@@ -23,44 +24,62 @@ beforeAll(async () => {
 });
 afterAll(() => workerd?.dispose());
 
+// A test's run and object, named with its attempt: the budget's retry starts a new run, not the
+// one its first attempt left (statewalker/statewalker-fsm#354).
+const named = (name: string) => (testAttempt() === 0 ? name : `${name}-${testAttempt()}`);
 const status = async (run: string) =>
   (await workerd.call<{ status: string }>(`/runs/${run}/status`)).status;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-/** Waits without a request to the object (each request is an event, which begins a slice). */
+/** The run's status in the run directory's index, which its object tells of its changes. */
+const indexed = async (run: string) =>
+  (await workerd.call<Array<{ run: string; status: string }>>("/directory/runs", {})).find(
+    (entry) => entry.run === run,
+  )?.status;
+/**
+ * Waits for the run's end without a request to its object (each request is an event, which
+ * begins a slice): it reads the run directory's index instead, so the end is seen within ms of
+ * the object's telling, not at the next of a few doubling waits (#354).
+ */
 async function completes(run: string) {
-  for (let ms = 250; ms <= 8_000; ms *= 2) {
-    await wait(ms);
-    if ((await status(run)) !== "running") break;
+  const end = Date.now() + 15_000;
+  for (let now = await indexed(run); now === undefined || now === "running"; ) {
+    if (Date.now() > end) break;
+    await wait(20);
+    now = await indexed(run);
   }
   return status(run);
 }
 
 describe("a run longer than a slice, in a run object", { timeout: 60_000 }, () => {
   it("stops after its start's slice and completes over the object's alarms", async () => {
-    await workerd.call("/runs/sliced/start", {
+    const run = named("sliced");
+    await workerd.call(`/runs/${run}/start`, {
       process: "L0",
       parameters: { ...parameters, rounds: ROUNDS },
     });
     // The start's event carried one slice: the run is far from done.
-    expect(await status("sliced")).toBe("running");
-    expect(await completes("sliced")).toBe("completed");
+    expect(await status(run)).toBe("running");
+    expect(await completes(run)).toBe("completed");
   });
 
   it("completes when a new object is loaded over its storage in the middle", async () => {
-    await workerd.call("/runs/reloaded/start", {
+    const run = named("reloaded");
+    await workerd.call(`/runs/${run}/start`, {
       process: "L0",
       parameters: { ...parameters, rounds: ROUNDS },
     });
     // A new object over the same state (an eviction): it resumes the run from its storage.
-    const again = await workerd.call<{ status: string }>("/runs/reloaded/rehydrate");
+    const again = await workerd.call<{ status: string }>(`/runs/${run}/rehydrate`);
     expect(again.status).toBe("running");
-    expect(await completes("reloaded")).toBe("completed");
+    expect(await completes(run)).toBe("completed");
   });
 });
 
 describe("a run longer than a slice, in an engine object", { timeout: 60_000 }, () => {
   it("completes over the object's alarms after the one message that started it", async () => {
-    const connection = await connectChannels(await webSocketTo(workerd, "/engine/sliced/connect"));
+    const connection = await connectChannels(
+      await webSocketTo(workerd, `/engine/${named("sliced")}/connect`),
+    );
     const api = connectEngineApi(await connection.open("api"));
     await api.start({ process: "L0", runId: "e1", parameters: { ...parameters, rounds: ROUNDS } });
     // The explorer's model is pushed by the object: reading it sends no message (no event).
