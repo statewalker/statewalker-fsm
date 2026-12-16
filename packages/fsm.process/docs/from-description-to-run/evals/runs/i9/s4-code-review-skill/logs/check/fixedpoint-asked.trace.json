@@ -1,0 +1,293 @@
+{
+ "end": "reported",
+ "steps": [
+  {
+   "entered": [
+    "CodeReview",
+    "CheckTracker"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "CheckFixedPoint"
+   ],
+   "event": "given",
+   "from": [
+    "CodeReview",
+    "CheckTracker"
+   ]
+  },
+  {
+   "entered": [
+    "AskFixedPoint"
+   ],
+   "event": "missing",
+   "from": [
+    "CodeReview",
+    "CheckFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "AskFixedPoint"
+   ],
+   "event": "unclear",
+   "from": [
+    "CodeReview",
+    "AskFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "AskFixedPoint"
+   ],
+   "event": "unclear",
+   "from": [
+    "CodeReview",
+    "AskFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "Pin"
+   ],
+   "event": "provided",
+   "from": [
+    "CodeReview",
+    "AskFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "pinned",
+   "from": [
+    "CodeReview",
+    "Pin"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "found",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "Review"
+   ],
+   "event": "listed",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [
+    "Aggregate"
+   ],
+   "event": "reviewed",
+   "from": [
+    "CodeReview",
+    "Review"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "reported",
+   "from": [
+    "CodeReview",
+    "Aggregate"
+   ]
+  }
+ ],
+ "visits": {
+  "CodeReview": 1,
+  "CheckTracker": 1,
+  "CheckFixedPoint": 1,
+  "AskFixedPoint": 3,
+  "Pin": 1,
+  "FindSpec": 1,
+  "FindStandards": 1,
+  "Review": 1,
+  "Aggregate": 1
+ },
+ "children": {
+  "StandardsReview": 1,
+  "SpecReview": 1
+ },
+ "files": {
+  "review.md": "# Code review\n\nDiff: `git diff main...HEAD`\n\n## Standards\n\n- **src/login.ts**: hard: `export default function doIt` breaks CONTRIBUTING.md \"No default exports\".\n- **src/login.ts**: hard: the inline string \"Invalid credentials\" breaks CONTRIBUTING.md \"Keep user-facing strings in src/messages.ts\".\n- **src/login.ts**: judgement: possible Mysterious Name: `doIt`, `check`.\n\n## Spec\n\n- (a) missing: > Lock the account for 15 minutes after 5 failed attempts. No lockout in the diff.\n\n---\n\nStandards: 3 findings, worst: src/login.ts uses a default export (CONTRIBUTING.md: No default exports); Spec: 1 findings, worst: no account lockout after 5 failed attempts\n",
+  "spec.md": "# #12 Login form\n\n- A login form with email and password fields.\n- On failure show \"Invalid credentials\" (from `src/messages.ts`).\n- Lock the account for 15 minutes after 5 failed attempts.\n",
+  "shared/reviews/spec.json": "{\"findings\":1,\"worst\":\"no account lockout after 5 failed attempts\"}",
+  "shared/reviews/spec.md": "- (a) missing: > Lock the account for 15 minutes after 5 failed attempts. No lockout in the diff.\n",
+  "shared/reviews/standards.json": "{\"findings\":3,\"worst\":\"src/login.ts uses a default export (CONTRIBUTING.md: No default exports)\"}",
+  "shared/reviews/standards.md": "- **src/login.ts**: hard: `export default function doIt` breaks CONTRIBUTING.md \"No default exports\".\n- **src/login.ts**: hard: the inline string \"Invalid credentials\" breaks CONTRIBUTING.md \"Keep user-facing strings in src/messages.ts\".\n- **src/login.ts**: judgement: possible Mysterious Name: `doIt`, `check`.\n",
+  "fixtures/build.mjs": "import { execFileSync } from \"node:child_process\";\nimport { mkdirSync, readFileSync, writeFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\nconst [, , jsonPath, out] = process.argv;\nconst { base, repos, tracker } = JSON.parse(readFileSync(jsonPath, \"utf8\"));\nconst put = (root, files) => { for (const [p, c] of Object.entries(files)) { mkdirSync(dirname(join(root, p)), { recursive: true }); writeFileSync(join(root, p), c); } };\nconst git = (cwd, ...a) => execFileSync(\"git\", [\"-c\", \"user.name=Fixture\", \"-c\", \"user.email=fixture@example.invalid\", \"-c\", \"commit.gpgsign=false\", ...a], { cwd, stdio: \"pipe\" });\nfor (const [name, r] of Object.entries(repos)) {\n  const dir = join(out, \"repos\", name); mkdirSync(dir, { recursive: true });\n  git(dir, \"init\", \"-q\", \"-b\", \"main\"); put(dir, base); git(dir, \"add\", \"-A\"); git(dir, \"commit\", \"-q\", \"-m\", \"Initial shop\");\n  git(dir, \"checkout\", \"-q\", \"-b\", r.branch);\n  for (const c of r.commits) { put(dir, c.files); git(dir, \"add\", \"-A\"); git(dir, \"commit\", \"-q\", \"-m\", c.message); }\n}\nmkdirSync(join(out, \"tracker\", \"issues\"), { recursive: true });\nwriteFileSync(join(out, \"tracker\", \"TRACKER.md\"), tracker.doc);\nfor (const [n, t] of Object.entries(tracker.issues)) writeFileSync(join(out, \"tracker\", \"issues\", `${n}.md`), t);\n",
+  "fixtures/repos/audit/CONTRIBUTING.md": "# Contributing\n\n## Coding standards\n\n- Name functions with a verb in camelCase (`loadCart`, not `cart` or `doIt`).\n- No default exports: export every function by name.\n- Every exported function has a one-line doc comment.\n- Keep user-facing strings in `src/messages.ts`, never inline.\n- Formatting is enforced by Prettier (`npm run format`): do not review formatting.\n",
+  "fixtures/repos/audit/README.md": "# shop\n\nA tiny web shop used to try reviews.\n",
+  "fixtures/repos/audit/docs/specs/csv-export.md": "# Spec: CSV export\n\n- The orders page has an \"Export CSV\" action.\n- The CSV has the columns id, date, total, in that order, with a header row.\n- Totals are written with two decimals.\n",
+  "fixtures/repos/audit/docs/style.md": "# Style notes\n\n- Prefer small modules: one feature per file under `src/`.\n- Errors are returned as `{ ok: false, error }`, never thrown across module boundaries.\n",
+  "fixtures/repos/audit/notes/theme.md": "# Spec: dark theme\n\n- A toggle in the header switches between light and dark.\n- The choice is remembered across visits (localStorage key `theme`).\n- The default follows the operating system's preference.\n",
+  "fixtures/repos/audit/src/app.ts": "import { messages } from \"./messages\";\n\n/** Start the app. */\nexport function startApp(): string {\n  return messages.welcome;\n}\n",
+  "fixtures/repos/audit/src/audit.ts": "/** Record an audit entry. */\nexport function recordAudit(user: string, action: string, at: number, ip: string) {\n  console.log(`${user} ${action} ${at} ${ip}`);\n}\n\n/** Record a login. */\nexport function recordLogin(user: string, at: number, ip: string) {\n  console.log(`${user} login ${at} ${ip}`);\n}\n",
+  "fixtures/repos/audit/src/messages.ts": "/** User-facing strings. */\nexport const messages = {\n  welcome: \"Welcome to the shop\",\n};\n",
+  "fixtures/repos/cache/CONTRIBUTING.md": "# Contributing\n\n## Coding standards\n\n- Name functions with a verb in camelCase (`loadCart`, not `cart` or `doIt`).\n- No default exports: export every function by name.\n- Every exported function has a one-line doc comment.\n- Keep user-facing strings in `src/messages.ts`, never inline.\n- Formatting is enforced by Prettier (`npm run format`): do not review formatting.\n",
+  "fixtures/repos/cache/README.md": "# shop\n\nA tiny web shop used to try reviews.\n",
+  "fixtures/repos/cache/docs/specs/csv-export.md": "# Spec: CSV export\n\n- The orders page has an \"Export CSV\" action.\n- The CSV has the columns id, date, total, in that order, with a header row.\n- Totals are written with two decimals.\n",
+  "fixtures/repos/cache/docs/style.md": "# Style notes\n\n- Prefer small modules: one feature per file under `src/`.\n- Errors are returned as `{ ok: false, error }`, never thrown across module boundaries.\n",
+  "fixtures/repos/cache/notes/theme.md": "# Spec: dark theme\n\n- A toggle in the header switches between light and dark.\n- The choice is remembered across visits (localStorage key `theme`).\n- The default follows the operating system's preference.\n",
+  "fixtures/repos/cache/src/app.ts": "import { messages } from \"./messages\";\n\n/** Start the app. */\nexport function startApp(): string {\n  return messages.welcome;\n}\n",
+  "fixtures/repos/cache/src/cache.ts": "/** Cache manager. */\nexport class CacheManager {\n  constructor(private store: Map<string, string>) {}\n  /** Get a value. */\n  get(k: string) { return this.store.get(k); }\n  /** Set a value. */\n  set(k: string, v: string) { this.store.set(k, v); }\n}\n",
+  "fixtures/repos/cache/src/messages.ts": "/** User-facing strings. */\nexport const messages = {\n  welcome: \"Welcome to the shop\",\n};\n",
+  "fixtures/repos/empty/CONTRIBUTING.md": "# Contributing\n\n## Coding standards\n\n- Name functions with a verb in camelCase (`loadCart`, not `cart` or `doIt`).\n- No default exports: export every function by name.\n- Every exported function has a one-line doc comment.\n- Keep user-facing strings in `src/messages.ts`, never inline.\n- Formatting is enforced by Prettier (`npm run format`): do not review formatting.\n",
+  "fixtures/repos/empty/README.md": "# shop\n\nA tiny web shop used to try reviews.\n",
+  "fixtures/repos/empty/docs/specs/csv-export.md": "# Spec: CSV export\n\n- The orders page has an \"Export CSV\" action.\n- The CSV has the columns id, date, total, in that order, with a header row.\n- Totals are written with two decimals.\n",
+  "fixtures/repos/empty/docs/style.md": "# Style notes\n\n- Prefer small modules: one feature per file under `src/`.\n- Errors are returned as `{ ok: false, error }`, never thrown across module boundaries.\n",
+  "fixtures/repos/empty/notes/theme.md": "# Spec: dark theme\n\n- A toggle in the header switches between light and dark.\n- The choice is remembered across visits (localStorage key `theme`).\n- The default follows the operating system's preference.\n",
+  "fixtures/repos/empty/src/app.ts": "import { messages } from \"./messages\";\n\n/** Start the app. */\nexport function startApp(): string {\n  return messages.welcome;\n}\n",
+  "fixtures/repos/empty/src/messages.ts": "/** User-facing strings. */\nexport const messages = {\n  welcome: \"Welcome to the shop\",\n};\n",
+  "fixtures/repos/export/CONTRIBUTING.md": "# Contributing\n\n## Coding standards\n\n- Name functions with a verb in camelCase (`loadCart`, not `cart` or `doIt`).\n- No default exports: export every function by name.\n- Every exported function has a one-line doc comment.\n- Keep user-facing strings in `src/messages.ts`, never inline.\n- Formatting is enforced by Prettier (`npm run format`): do not review formatting.\n",
+  "fixtures/repos/export/README.md": "# shop\n\nA tiny web shop used to try reviews.\n",
+  "fixtures/repos/export/docs/specs/csv-export.md": "# Spec: CSV export\n\n- The orders page has an \"Export CSV\" action.\n- The CSV has the columns id, date, total, in that order, with a header row.\n- Totals are written with two decimals.\n",
+  "fixtures/repos/export/docs/style.md": "# Style notes\n\n- Prefer small modules: one feature per file under `src/`.\n- Errors are returned as `{ ok: false, error }`, never thrown across module boundaries.\n",
+  "fixtures/repos/export/notes/theme.md": "# Spec: dark theme\n\n- A toggle in the header switches between light and dark.\n- The choice is remembered across visits (localStorage key `theme`).\n- The default follows the operating system's preference.\n",
+  "fixtures/repos/export/src/app.ts": "import { messages } from \"./messages\";\n\n/** Start the app. */\nexport function startApp(): string {\n  return messages.welcome;\n}\n",
+  "fixtures/repos/export/src/export.ts": "/** Export orders as CSV. */\nexport function exportCsv(orders: { id: string; date: string; total: number }[]): string {\n  const rows = orders.map((o) => [o.date, o.id, String(o.total)].join(\",\"));\n  return rows.join(\"\\n\");\n}\n",
+  "fixtures/repos/export/src/messages.ts": "/** User-facing strings. */\nexport const messages = {\n  welcome: \"Welcome to the shop\",\n};\n",
+  "fixtures/repos/limiter/CONTRIBUTING.md": "# Contributing\n\n## Coding standards\n\n- Name functions with a verb in camelCase (`loadCart`, not `cart` or `doIt`).\n- No default exports: export every function by name.\n- Every exported function has a one-line doc comment.\n- Keep user-facing strings in `src/messages.ts`, never inline.\n- Formatting is enforced by Prettier (`npm run format`): do not review formatting.\n",
+  "fixtures/repos/limiter/README.md": "# shop\n\nA tiny web shop used to try reviews.\n",
+  "fixtures/repos/limiter/docs/specs/csv-export.md": "# Spec: CSV export\n\n- The orders page has an \"Export CSV\" action.\n- The CSV has the columns id, date, total, in that order, with a header row.\n- Totals are written with two decimals.\n",
+  "fixtures/repos/limiter/docs/style.md": "# Style notes\n\n- Prefer small modules: one feature per file under `src/`.\n- Errors are returned as `{ ok: false, error }`, never thrown across module boundaries.\n",
+  "fixtures/repos/limiter/notes/theme.md": "# Spec: dark theme\n\n- A toggle in the header switches between light and dark.\n- The choice is remembered across visits (localStorage key `theme`).\n- The default follows the operating system's preference.\n",
+  "fixtures/repos/limiter/src/app.ts": "import { messages } from \"./messages\";\n\n/** Start the app. */\nexport function startApp(): string {\n  return messages.welcome;\n}\n",
+  "fixtures/repos/limiter/src/limiter.ts": "/** Allow a request when under the limit. */\nexport function allowRequest(counts: Map<string, number>, ip: string): boolean {\n  const n = (counts.get(ip) ?? 0) + 1;\n  counts.set(ip, n);\n  return n <= 100;\n}\n",
+  "fixtures/repos/limiter/src/messages.ts": "/** User-facing strings. */\nexport const messages = {\n  welcome: \"Welcome to the shop\",\n};\n",
+  "fixtures/repos/login/CONTRIBUTING.md": "# Contributing\n\n## Coding standards\n\n- Name functions with a verb in camelCase (`loadCart`, not `cart` or `doIt`).\n- No default exports: export every function by name.\n- Every exported function has a one-line doc comment.\n- Keep user-facing strings in `src/messages.ts`, never inline.\n- Formatting is enforced by Prettier (`npm run format`): do not review formatting.\n",
+  "fixtures/repos/login/README.md": "# shop\n\nA tiny web shop used to try reviews.\n",
+  "fixtures/repos/login/docs/specs/csv-export.md": "# Spec: CSV export\n\n- The orders page has an \"Export CSV\" action.\n- The CSV has the columns id, date, total, in that order, with a header row.\n- Totals are written with two decimals.\n",
+  "fixtures/repos/login/docs/style.md": "# Style notes\n\n- Prefer small modules: one feature per file under `src/`.\n- Errors are returned as `{ ok: false, error }`, never thrown across module boundaries.\n",
+  "fixtures/repos/login/notes/theme.md": "# Spec: dark theme\n\n- A toggle in the header switches between light and dark.\n- The choice is remembered across visits (localStorage key `theme`).\n- The default follows the operating system's preference.\n",
+  "fixtures/repos/login/src/app.ts": "import { messages } from \"./messages\";\n\n/** Start the app. */\nexport function startApp(): string {\n  return messages.welcome;\n}\n",
+  "fixtures/repos/login/src/login.ts": "export default function doIt(email: string, pw: string) {\n  if (email === \"\" || email.indexOf(\"@\") < 0) return \"Invalid credentials\";\n  if (pw === \"\" || pw.length < 8) return \"Invalid credentials\";\n  return check(email, pw) ? \"ok\" : \"Invalid credentials\";\n}\n\nfunction check(email: string, pw: string) {\n  return email.length > 3 && pw.length > 7;\n}\n",
+  "fixtures/repos/login/src/messages.ts": "/** User-facing strings. */\nexport const messages = {\n  welcome: \"Welcome to the shop\",\n};\n",
+  "fixtures/repos/theme/CONTRIBUTING.md": "# Contributing\n\n## Coding standards\n\n- Name functions with a verb in camelCase (`loadCart`, not `cart` or `doIt`).\n- No default exports: export every function by name.\n- Every exported function has a one-line doc comment.\n- Keep user-facing strings in `src/messages.ts`, never inline.\n- Formatting is enforced by Prettier (`npm run format`): do not review formatting.\n",
+  "fixtures/repos/theme/README.md": "# shop\n\nA tiny web shop used to try reviews.\n",
+  "fixtures/repos/theme/docs/specs/csv-export.md": "# Spec: CSV export\n\n- The orders page has an \"Export CSV\" action.\n- The CSV has the columns id, date, total, in that order, with a header row.\n- Totals are written with two decimals.\n",
+  "fixtures/repos/theme/docs/style.md": "# Style notes\n\n- Prefer small modules: one feature per file under `src/`.\n- Errors are returned as `{ ok: false, error }`, never thrown across module boundaries.\n",
+  "fixtures/repos/theme/notes/theme.md": "# Spec: dark theme\n\n- A toggle in the header switches between light and dark.\n- The choice is remembered across visits (localStorage key `theme`).\n- The default follows the operating system's preference.\n",
+  "fixtures/repos/theme/src/app.ts": "import { messages } from \"./messages\";\n\n/** Start the app. */\nexport function startApp(): string {\n  return messages.welcome;\n}\n",
+  "fixtures/repos/theme/src/messages.ts": "/** User-facing strings. */\nexport const messages = {\n  welcome: \"Welcome to the shop\",\n};\n",
+  "fixtures/repos/theme/src/theme.ts": "/** Toggle the theme. */\nexport function toggleTheme(current: string): string {\n  const next = current === \"dark\" ? \"light\" : \"dark\";\n  document.body.className = next;\n  return next;\n}\n",
+  "fixtures/setup.sh": "# Builds the fake repositories (fixtures/repos/<case>) and the fake tracker (fixtures/tracker) from\n# processes/CodeReview/scripted/repo.json, the same JSON the stand-ins read. Runs in a fresh copy.\nnode build.mjs \"$WORK/processes/CodeReview/scripted/repo.json\" \"$(pwd)\"\n",
+  "fixtures/tracker/TRACKER.md": "# Issue tracker\n\nIssues are Markdown files in the `issues/` folder next to this document, one per issue, named `<number>.md` (issue #12 is `issues/12.md`).\n\nTo fetch an issue referenced as `#N` (or `Closes #N`), read `issues/N.md`. A number with no file is not an issue of this tracker.\n",
+  "fixtures/tracker/issues/12.md": "# #12 Login form\n\n- A login form with email and password fields.\n- On failure show \"Invalid credentials\" (from `src/messages.ts`).\n- Lock the account for 15 minutes after 5 failed attempts.\n",
+  "fixtures/tracker/issues/13.md": "# #13 Rate limiter\n\n- At most 100 requests per minute per IP address.\n- The window resets every minute.\n- Over the limit, answer HTTP 429.\n",
+  "fixtures/tracker/issues/14.md": "# #14 Audit log\n\n- Record who did what and when, for logins and orders.\n- Entries go to the audit store, not the console.\n",
+  "fixtures/tracker/issues/15.md": "# #15 Cache layer\n\n- Entries expire after 10 minutes.\n- The cache holds at most 1000 entries.\n"
+ },
+ "vars": {
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i9/s4-code-review-skill/.home/fixedpoint-asked/fixtures/repos/login",
+  "tracker": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i9/s4-code-review-skill/.home/fixedpoint-asked/fixtures/tracker/TRACKER.md",
+  "trackerRoute": "given",
+  "fixedPointRoute": "missing",
+  "fixedPointNote": "",
+  "fixedPoint": "main",
+  "pinStatus": "ok",
+  "commits": "0000001 Add login form (closes #12)",
+  "diffCommand": "git diff main...HEAD",
+  "logCommand": "git log main..HEAD --oneline",
+  "specSource": "issue",
+  "searched": "Found issue #12 referenced in the commits",
+  "specFound": true,
+  "standards": "CONTRIBUTING.md\ndocs/style.md",
+  "pending": [
+   "standards-r1",
+   "spec-r1"
+  ],
+  "summary": "Standards: 3 findings, worst: src/login.ts uses a default export (CONTRIBUTING.md: No default exports); Spec: 1 findings, worst: no account lockout after 5 failed attempts"
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "StandardsReview",
+     "ReviewStandards"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "PublishStandards"
+    ],
+    "event": "reviewed",
+    "from": [
+     "StandardsReview",
+     "ReviewStandards"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "StandardsReview",
+     "PublishStandards"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "SpecReview",
+     "ReviewSpec"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "PublishSpec"
+    ],
+    "event": "reviewed",
+    "from": [
+     "SpecReview",
+     "ReviewSpec"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "SpecReview",
+     "PublishSpec"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "fixedPoint",
+   "message": "Review the changes since which fixed point (a commit SHA, branch, tag, main, HEAD~5)?"
+  },
+  {
+   "instance": "root",
+   "id": "fixedPoint",
+   "message": "The fixed point was blank. Review the changes since which fixed point (a commit SHA, branch, tag, main, HEAD~5)?"
+  },
+  {
+   "instance": "root",
+   "id": "fixedPoint",
+   "message": "The fixed point was blank. Review the changes since which fixed point (a commit SHA, branch, tag, main, HEAD~5)?"
+  }
+ ],
+ "errors": []
+}

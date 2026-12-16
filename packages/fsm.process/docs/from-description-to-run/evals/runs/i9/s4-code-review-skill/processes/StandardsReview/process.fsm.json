@@ -1,0 +1,127 @@
+{
+  "key": "StandardsReview",
+  "description": "Review a diff against the repository's documented coding standards and the smell baseline.",
+  "outcome": "reviews/standards.md holds the Standards report.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "ReviewStandards"
+    ],
+    [
+      "ReviewStandards",
+      "reviewed",
+      "PublishStandards"
+    ],
+    [
+      "ReviewStandards",
+      "revise",
+      "ReviewStandards"
+    ],
+    [
+      "ReviewStandards",
+      "failed",
+      ""
+    ],
+    [
+      "ReviewStandards",
+      "timedOut",
+      ""
+    ],
+    [
+      "PublishStandards",
+      "published",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "ReviewStandards",
+      "description": "Review the diff on the Standards axis only and write the report.",
+      "outcome": "standards-review.md holds the Standards report, at most 400 words; findings is its number of findings (an integer); worst names its worst finding in one line, or none.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "The repository under review."
+          },
+          {
+            "name": "diffCommand",
+            "description": "The diff command: git diff <fixed-point>...HEAD."
+          },
+          {
+            "name": "commits",
+            "description": "The commit list, one per line."
+          },
+          {
+            "name": "standards",
+            "description": "The standards-source files, one relative path per line, or none."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "timeout": "20m",
+      "events": {
+        "reviewed": "The report is at most 400 words, with its count and worst finding.",
+        "revise": "The report breaks the brief (over 400 words, or no count).",
+        "failed": "The report broke the brief three times."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "standards-review.md",
+            "description": "The Standards report."
+          }
+        ],
+        "variables": [
+          {
+            "name": "findings",
+            "description": "The number of findings, an integer."
+          },
+          {
+            "name": "worst",
+            "description": "The worst finding in one line, or none."
+          }
+        ]
+      }
+    },
+    {
+      "key": "PublishStandards",
+      "description": "Copy the Standards report to the run's shared data for the parent.",
+      "outcome": "shared reviews/standards.md holds the report and reviews/standards.json its count and worst finding.",
+      "inputs": {
+        "files": [
+          {
+            "path": "standards-review.md"
+          }
+        ],
+        "variables": [
+          {
+            "name": "findings"
+          },
+          {
+            "name": "worst"
+          }
+        ]
+      },
+      "events": {
+        "published": "The report is in the shared data."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "published",
+            "description": "The shared path and visit written."
+          }
+        ]
+      }
+    }
+  ]
+}
