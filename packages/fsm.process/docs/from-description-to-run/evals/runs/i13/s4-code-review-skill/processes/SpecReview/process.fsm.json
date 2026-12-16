@@ -1,0 +1,146 @@
+{
+  "key": "SpecReview",
+  "description": "Review the diff along the Spec axis and publish the report.",
+  "outcome": "shared reports/spec.md holds the Spec report and reports/spec.json its finding count and worst issue; or the reviewer failed.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "ReviewSpec"
+    ],
+    [
+      "ReviewSpec",
+      "written",
+      "PublishSpec"
+    ],
+    [
+      "ReviewSpec",
+      "unquoted",
+      "ReviewSpec"
+    ],
+    [
+      "ReviewSpec",
+      "checkFailed",
+      "SpecFailed"
+    ],
+    [
+      "ReviewSpec",
+      "timedOut",
+      "SpecFailed"
+    ],
+    [
+      "ReviewSpec",
+      "failed",
+      ""
+    ],
+    [
+      "PublishSpec",
+      "published",
+      ""
+    ],
+    [
+      "SpecFailed",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "ReviewSpec",
+      "description": "Report the spec's requirements missing or partial, behaviour not asked for, and requirements implemented wrongly, quoting the spec line for each.",
+      "outcome": "spec-review.md lists one finding per line, each `- missing:`, `- partial:`, `- scope creep:` or `- wrong:` followed by a quoted spec line found in the spec (`\"(not in spec)\"` for scope creep) and the finding, or says `No findings.`; worst names the worst finding or is none.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "Absolute path of the git repository."
+          },
+          {
+            "name": "diffCommand",
+            "description": "The diff command to run in the repository."
+          },
+          {
+            "name": "commitLog",
+            "description": "The commit list."
+          },
+          {
+            "name": "spec",
+            "description": "The spec's text."
+          },
+          {
+            "name": "specRef",
+            "required": false,
+            "description": "Where the spec came from."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "timeout": "20m",
+      "events": {
+        "written": "Every finding has a category and quotes a spec line.",
+        "unquoted": "A finding lacks a category or a quote of the spec.",
+        "checkFailed": "A finding lacked a category or quote on the third check.",
+        "failed": "The report is missing."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "spec-review.md",
+            "description": "The Spec findings."
+          }
+        ],
+        "variables": [
+          {
+            "name": "worst",
+            "description": "The worst finding in one line, or none."
+          }
+        ]
+      }
+    },
+    {
+      "key": "PublishSpec",
+      "description": "Copy the report and its count and worst issue to the shared data for the parent.",
+      "outcome": "shared reports/spec.md equals spec-review.md and reports/spec.json holds count and worst.",
+      "inputs": {
+        "files": [
+          {
+            "path": "spec-review.md",
+            "description": "The Spec findings."
+          }
+        ],
+        "variables": [
+          {
+            "name": "worst",
+            "description": "The worst finding."
+          }
+        ]
+      },
+      "events": {
+        "published": "The report is in the shared data."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "published",
+            "description": "The shared path written and the visit."
+          }
+        ]
+      }
+    },
+    {
+      "key": "SpecFailed",
+      "description": "Fail the reviewer so the parent sees it failed.",
+      "outcome": "The child ends failed.",
+      "events": {
+        "failed": "The reviewer failed."
+      }
+    }
+  ]
+}
