@@ -1,7 +1,9 @@
 // Which runtimes the apps' end-to-end tests run on (runtimes.ts): `FSM_RUNTIMES`, or every
-// runtime there is, CellB's only where CellB is. `workerd-runs` is workerd with one object per run
-// beside the run directory (statewalker/statewalker-root#770). A module of its own, without the runtimes'
-// dependencies, so that the run's global setup reads it too (cellb-prebuild.ts).
+// runtime there is, CellB's only where CellB is. `workerd-runs` is workerd on the apps' default
+// host: one object per run beside the run directory (statewalker/statewalker-root#770,
+// statewalker/statewalker-fsm#392); `workerd` is workerd on the second shape, one engine object
+// (`EngineObject`), the one CellB runs. A module of its own, without the runtimes' dependencies, so
+// that the run's global setup reads it too (cellb-prebuild.ts).
 import { cellbEntry } from "./cellb.ts";
 
 export type RuntimeName =
@@ -12,7 +14,7 @@ export type RuntimeName =
   | "cellb"
   | "cellb-browser";
 
-const ALL: RuntimeName[] = ["browser", "node", "workerd", "workerd-runs", "cellb", "cellb-browser"];
+const ALL: RuntimeName[] = ["browser", "node", "workerd-runs", "workerd", "cellb", "cellb-browser"];
 
 /** The runtimes that run on CellB: there only where CellB is. */
 const ON_CELLB: RuntimeName[] = ["cellb", "cellb-browser"];

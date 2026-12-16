@@ -145,6 +145,21 @@ const wire = (error: unknown) =>
     ? refusal(error.code, error.message)
     : refusal("invalid", error instanceof Error ? error.message : String(error));
 
+/**
+ * `files` for reading only: the files of a run no engine here advances (it ended, or its views
+ * are gone) still download; an upload is refused, there is no request to answer
+ * (statewalker/statewalker-fsm#389).
+ */
+export function readOnlyFiles(files: FileService): FileService {
+  return {
+    openFile: files.openFile,
+    ...(files.openArchive ? { openArchive: files.openArchive } : {}),
+    uploadFile: async () => {
+      throw new FileTransferError("not-writable", "the run is not advanced here: read only");
+    },
+  };
+}
+
 /** Serves the transfer streams of one connection; returns the function that stops them. */
 export function serveFileTransfers(port: MessageTarget, options: ServeFileTransfersOptions) {
   const { files, actor } = options;

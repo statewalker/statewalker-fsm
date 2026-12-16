@@ -13,9 +13,9 @@ import {
   AgentToRendererMessageSchema,
   CallAgentFunctionMessageSchema,
 } from "@a2ui/web_core/v1_0";
+import { ClientStub, VIEWS_CATALOG_ID } from "@statewalker/webrun-views";
 import type { Actor } from "../../src/core/index.ts";
 import type { StateViews } from "../../src/hitl/index.ts";
-import { ClientStub, VIEWS_CATALOG_ID } from "../../src/view-objects/index.ts";
 
 /** Why a frame does not fit web_core's schemas; undefined when it does (`hello` is ours). */
 export function frameProblem(direction: "in" | "out", frame: unknown): string | undefined {

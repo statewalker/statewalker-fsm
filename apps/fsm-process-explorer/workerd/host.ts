@@ -1,4 +1,6 @@
-// The apps' workerd host (statewalker/statewalker-root#768): a Worker that serves an app's build
+// The apps' second workerd host, of one engine object (statewalker/statewalker-root#768): the shape
+// for a single-tenant deployment, and the one CellB runs. The apps' default host is run objects
+// (runs-host.ts, statewalker/statewalker-fsm#392). A Worker that serves an app's build
 // (the explorer's or the debugger's) from its static assets, the engine file telling the page its
 // engine is here, and on `/connect` a WebSocket to the tenant's engine object (`EngineObject`: one
 // Durable Object hosting the whole engine). The engine object publishes the app's library file at
@@ -22,6 +24,7 @@ import {
   type WorkerLoaderLike,
 } from "@statewalker/fsm.process/durable-object";
 import { decodeLibrary, LIBRARY_FILE } from "../src/library-file.ts";
+import { mayConnect } from "./connect.ts";
 
 type Fetcher = { fetch(request: Request | string): Promise<Response> };
 
@@ -75,24 +78,11 @@ export class FsmEngine {
   }
 }
 
-/** The host names a local host answers to (any port): its own machine's. */
-const LOCAL_NAMES = ["localhost", "127.0.0.1", "[::1]"];
-
-/**
- * Whether `request` may open a connection: it names one of the host's names (`hosts`, the
- * deployment's, or else the local ones: a page reaching the host under another name is a DNS
- * rebinding), and comes from no page (no `Origin`: a program) or from a page of that same name.
- */
-export function mayConnect(request: Request, hosts: string[] = LOCAL_NAMES): boolean {
-  const url = new URL(request.url);
-  if (!hosts.includes(url.hostname)) return false;
-  const origin = request.headers.get("origin");
-  return origin === null || origin === url.origin;
-}
+export { mayConnect } from "./connect.ts";
 
 /** The names a deployment answers to (`HOSTS`, comma-separated); the local ones when unset. */
 const hostsOf = (env: Env) =>
-  env.HOSTS ? env.HOSTS.split(",").map((name) => name.trim()) : LOCAL_NAMES;
+  env.HOSTS ? env.HOSTS.split(",").map((name) => name.trim()) : undefined;
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {

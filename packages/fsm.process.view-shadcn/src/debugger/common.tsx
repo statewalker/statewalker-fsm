@@ -10,11 +10,11 @@ import {
   isStamp,
   stampTime,
 } from "@statewalker/fsm.process";
+import type { ComponentProps } from "@statewalker/webrun-views-react";
 import { CircleAlertIcon } from "lucide-react";
 import { createContext, type ReactNode, useEffect, useState } from "react";
 import { Alert, AlertDescription } from "../ui/alert.tsx";
 import { EmptyDescription, Empty as EmptyState } from "../ui/empty.tsx";
-import type { ComponentProps } from "../view-renderer/index.ts";
 
 /** What a debugger needs from its host: opening another target (the run a Start created). */
 export type DebuggerHost = { open(target: DebuggerTarget): void };

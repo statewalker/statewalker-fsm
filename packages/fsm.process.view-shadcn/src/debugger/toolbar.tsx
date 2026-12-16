@@ -4,6 +4,7 @@
 
 import { DEBUGGER_ACTIONS } from "@statewalker/fsm.process";
 import { Button } from "@statewalker/ui.view.shadcn";
+import type { ComponentProps } from "@statewalker/webrun-views-react";
 import {
   ArrowDownToLineIcon,
   ArrowUpFromLineIcon,
@@ -23,7 +24,6 @@ import { Field, FieldLabel } from "../ui/field.tsx";
 import { Input } from "../ui/input.tsx";
 import { NativeSelect, NativeSelectOption } from "../ui/native-select.tsx";
 import { Toolbar, ToolbarSeparator } from "../ui/toolbar.tsx";
-import type { ComponentProps } from "../view-renderer/index.ts";
 import {
   act,
   DebuggerHostContext,

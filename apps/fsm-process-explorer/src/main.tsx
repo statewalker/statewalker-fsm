@@ -2,7 +2,6 @@
 // served the page with an engine file (`locateEngine`); either way the page reaches it through
 // one connection (`connectEngine`): the explorer's surfaces, and each run's views.
 import { connectEngine, locateEngine } from "@statewalker/fsm.process";
-import { ClientStub } from "@statewalker/fsm.process/views";
 import {
   applyTheme,
   connectionHost,
@@ -10,6 +9,7 @@ import {
   readTheme,
   ThemeSelect,
 } from "@statewalker/fsm.process.view-shadcn";
+import { ClientStub } from "@statewalker/webrun-views";
 import { createRoot } from "react-dom/client";
 
 const engine = connectEngine(

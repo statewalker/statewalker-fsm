@@ -411,6 +411,11 @@ export class FsmRun {
       policy: runPolicy,
       loader: env.LOADER,
       directory: env.DIRECTORY.get(env.DIRECTORY.idFromName("directory")),
+      // The other runs' objects: an alternative's object fetches its original's copy there.
+      federation: {
+        runObject: (run) => env.RUN.get(env.RUN.idFromName(run)) as FetcherLike,
+        actorHeaders: (actor) => ({ "x-actor": actor.id }),
+      },
       actorOf: (request) => {
         const id = request.headers.get("x-actor") ?? "me";
         return { kind: "person", id };

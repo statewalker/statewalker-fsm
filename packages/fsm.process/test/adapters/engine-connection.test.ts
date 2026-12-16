@@ -4,6 +4,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ClientStub } from "@statewalker/webrun-views";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
 import { expenseLibrary } from "../../src/conformance/hitl-scenarios.ts";
@@ -24,7 +25,6 @@ import {
   serveConnection,
   webSocketTransport,
 } from "../../src/node/index.ts";
-import { ClientStub } from "../../src/view-objects/index.ts";
 
 const me = { kind: "person" as const, id: "me" };
 const cleanups: Array<() => unknown> = [];

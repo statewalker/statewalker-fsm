@@ -1,6 +1,6 @@
 // The main entry of `@statewalker/fsm.process`: the portable engine, its portable and browser
-// adapters. Node adapters live in the `./node` entry; the conformance suite in `./conformance`; the
-// view objects (src/view-objects) in `./views`.
+// adapters. Node adapters live in the `./node` entry; the conformance suite in `./conformance`. The
+// view objects are `@statewalker/webrun-views`, which this package depends on.
 // Modules: modules.json.
 
 export * from "./adapters/browser/index.ts";

@@ -1,21 +1,21 @@
 // The explorer: the library with its Start form, the runs, and one run, each a surface of the
-// engine's explorer connection rendered by the panels registered with the view renderer (src/view-renderer).
+// engine's explorer connection rendered by the panels registered with the view renderer (@statewalker/webrun-views-react).
 
 import { EXPLORER_SURFACES } from "@statewalker/fsm.process";
-import type { ClientStub } from "@statewalker/fsm.process/views";
 import { cn } from "@statewalker/ui.view.shadcn";
-import { ActivityIcon, LibraryIcon, ListIcon, type LucideIcon } from "lucide-react";
-import { useEffect, useState } from "react";
-import { type ExplorerHost, ExplorerHostContext } from "./host.ts";
-import { explorerComponents } from "./panels.tsx";
-import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group.tsx";
+import type { ClientStub } from "@statewalker/webrun-views";
 import {
   type ComponentRegistry,
   createRegistry,
   PanelSurfaces,
   useSurfaceMirror,
   ViewsSurface,
-} from "./view-renderer/index.ts";
+} from "@statewalker/webrun-views-react";
+import { ActivityIcon, LibraryIcon, ListIcon, type LucideIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { type ExplorerHost, ExplorerHostContext } from "./host.ts";
+import { explorerComponents } from "./panels.tsx";
+import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group.tsx";
 
 /** A registry with the basic components and the explorer's panels (over `base`). */
 export function explorerRegistry(base: ComponentRegistry = createRegistry()): ComponentRegistry {

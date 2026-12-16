@@ -12,12 +12,19 @@
 //
 //   POST …/<run>/bundle                       the original's object: a copy of its run
 //                                             (application/octet-stream, below)
-//   POST …/<alt>/restart  x-restart: {"run", "at", "agents"?, "jobs"?, "paused"?}, the copy as
-//                                             the body: the alternative's object unbundles it and
-//                                             makes the alternative; 200 {"value": RunInfo}
+//   POST …/<alt>/restart  x-restart: {"run", "at", "agents"?, "jobs"?, "paused"?}, no body: the
+//                                             alternative's object fetches the original's copy
+//                                             from the original's object (`…/<run>/bundle`, as
+//                                             the same actor), unbundles it and makes the
+//                                             alternative; 200 {"value": RunInfo}. A body is
+//                                             refused: the alternative's history is never what
+//                                             its caller sends (statewalker-fsm#387)
 //
-// A copy of a run (debug's `RunCopy`) is one line of JSON, {"bundle": <bytes>, "files":
-// [[<path>, <bytes>], …]}, then the bundle's bytes, then each working file's, in that order.
+// A copy of a run (debug's `RunCopy`) is one stream of records, each a 4-byte length and a JSON
+// header: {"bundle": <bytes>} and the bundle's bytes; then per working file {"file": <path>} and
+// its bytes as frames (a 4-byte length, the bytes), up to an empty frame; then {"end": true}.
+// It is written as it is read and read as it comes: a working file is never held whole on either
+// side (statewalker-fsm#388); the bundle is, once on each side.
 //
 // Arguments and results are JSON; an argument left out (undefined) travels as null and is
 // undefined again when served.
@@ -28,8 +35,8 @@ import {
   type EngineApiEvent,
   type RestartRequest,
   type RunCopy,
+  type RunCopyFile,
   type RunInfo,
-  restartAcross,
 } from "../debug/index.ts";
 import type { FetcherLike } from "./directory.ts";
 
@@ -235,57 +242,210 @@ export function runObjectApi(
   return api as EngineApi;
 }
 
-/** A run copy as one body: its manifest line, the bundle, then the working files. */
-export function encodeRunCopy(copy: RunCopy): Uint8Array<ArrayBuffer> {
-  const manifest = encoder.encode(
-    `${JSON.stringify({
-      bundle: copy.bundle.length,
-      files: copy.working.map(({ path, content }) => [path, content.length]),
-    })}\n`,
-  );
-  const parts = [manifest, copy.bundle, ...copy.working.map((f) => f.content)];
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-  let at = 0;
-  for (const part of parts) {
-    out.set(part, at);
-    at += part.length;
-  }
+/** The largest record header of a run copy (a path, a size): what a reader allocates for one. */
+const MAX_COPY_HEADER = 64 * 1024;
+/** The largest frame of a working file's bytes a reader takes. */
+const MAX_COPY_FRAME = 16 * 1024 * 1024;
+
+const u32 = (n: number) => {
+  const out = new Uint8Array(4);
+  new DataView(out.buffer).setUint32(0, n);
   return out;
+};
+const record = (header: unknown) => {
+  const json = encoder.encode(JSON.stringify(header));
+  return [u32(json.length), json];
+};
+
+/**
+ * A run copy as one body, written as it is read: its bundle, then each working file's bytes as
+ * the file is read (`copy.working` is iterated as the stream is pulled).
+ */
+export function encodeRunCopy(copy: RunCopy): ReadableStream<Uint8Array> {
+  async function* parts(): AsyncGenerator<Uint8Array> {
+    yield* record({ bundle: copy.bundle.length });
+    yield copy.bundle;
+    for await (const { path, content } of copy.working) {
+      yield* record({ file: path });
+      for await (const chunk of content) {
+        if (!chunk.length) continue;
+        yield u32(chunk.length);
+        yield chunk;
+      }
+      yield u32(0);
+    }
+    yield* record({ end: true });
+  }
+  const it = parts();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await it.next();
+        if (next.done) controller.close();
+        else controller.enqueue(next.value);
+      } catch (error) {
+        controller.error(error);
+      }
+    },
+    async cancel() {
+      await it.return(undefined);
+    },
+  });
 }
 
-/** The run copy of a body {@link encodeRunCopy} wrote; throws when it is not one. */
-export function decodeRunCopy(bytes: Uint8Array): RunCopy {
-  const end = bytes.indexOf(10);
-  if (end < 0) throw new RangeError("a run copy starts with its manifest line");
-  const manifest = JSON.parse(utf8Decode(bytes.subarray(0, end))) as {
-    bundle?: unknown;
-    files?: unknown;
-  };
-  const files = manifest.files;
-  if (
-    typeof manifest.bundle !== "number" ||
-    !Array.isArray(files) ||
-    !files.every((f) => Array.isArray(f) && typeof f[0] === "string" && typeof f[1] === "number")
-  ) {
-    throw new RangeError("not a run copy's manifest");
-  }
-  let at = end + 1;
-  const take = (size: number) => {
-    if (at + size > bytes.length) throw new RangeError("a run copy shorter than its manifest");
-    // Copied out: the pack reader reads its buffer from the start, not a view's offset.
-    const part = bytes.slice(at, at + size);
-    at += size;
-    return part;
-  };
-  const bundle = take(manifest.bundle);
-  const working = (files as Array<[string, number]>).map(([path, size]) => {
-    const parts = path.split("/");
-    if (parts.some((part) => part === ".." || part === "") || parts[0] === ".git") {
-      throw new RangeError(`a run copy's file ${JSON.stringify(path)} leaves its folder`);
+/** Reads a byte stream in pieces of the sizes asked for, holding no more than one chunk ahead. */
+function byteReader(body: AsyncIterable<Uint8Array>) {
+  const it = body[Symbol.asyncIterator]();
+  let held: Uint8Array = new Uint8Array(0);
+  // Asked for only once what it holds is taken.
+  const more = async () => {
+    for (;;) {
+      const next = await it.next();
+      if (next.done) return false;
+      if (next.value.length) {
+        held = next.value;
+        return true;
+      }
     }
-    return { path, content: take(size) };
-  });
-  return { bundle, working };
+  };
+  return {
+    /** Exactly `size` bytes, in a buffer of their own (the pack reader reads one from its start). */
+    async exactly(size: number): Promise<Uint8Array> {
+      const out = new Uint8Array(size);
+      let at = 0;
+      while (at < size) {
+        if (!held.length && !(await more())) {
+          throw new RangeError("a run copy that ends before its last record");
+        }
+        const take = Math.min(size - at, held.length);
+        out.set(held.subarray(0, take), at);
+        held = held.subarray(take);
+        at += take;
+      }
+      return out;
+    },
+    /** Up to `size` bytes as they came (no copy), at least one. */
+    async some(size: number): Promise<Uint8Array> {
+      if (!held.length && !(await more())) {
+        throw new RangeError("a run copy that ends before its last record");
+      }
+      const take = Math.min(size, held.length);
+      const out = held.subarray(0, take);
+      held = held.subarray(take);
+      return out;
+    },
+    async length(): Promise<number> {
+      return new DataView((await this.exactly(4)).buffer).getUint32(0);
+    },
+    async close() {
+      await it.return?.();
+    },
+  };
+}
+
+/** The chunks of a fetch body, or of any byte stream. */
+async function* chunksOf(
+  body: ReadableStream<Uint8Array> | AsyncIterable<Uint8Array>,
+): AsyncGenerator<Uint8Array> {
+  if (Symbol.asyncIterator in body) {
+    yield* body as AsyncIterable<Uint8Array>;
+    return;
+  }
+  const reader = (body as ReadableStream<Uint8Array>).getReader();
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      yield value;
+    }
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+}
+
+/**
+ * The run copy of a body {@link encodeRunCopy} wrote, read as it comes: the bundle first, then
+ * each working file as `working` is iterated (in order, each read or left before the next).
+ * Throws, there or as a file is read, when it is not one; a file that leaves the run folder (or
+ * goes into `.git`) is refused.
+ */
+export async function decodeRunCopy(
+  body: ReadableStream<Uint8Array> | AsyncIterable<Uint8Array>,
+): Promise<RunCopy> {
+  const reader = byteReader(chunksOf(body));
+  const header = async () => {
+    const size = await reader.length();
+    if (size > MAX_COPY_HEADER) throw new RangeError("not a run copy: a header too long");
+    try {
+      return JSON.parse(utf8Decode(await reader.exactly(size))) as Record<string, unknown>;
+    } catch (error) {
+      if (error instanceof RangeError) throw error;
+      throw new RangeError("not a run copy: a header that is no JSON");
+    }
+  };
+  let bundle: Uint8Array;
+  try {
+    const first = await header();
+    if (typeof first.bundle !== "number" || first.bundle < 0) {
+      throw new RangeError("not a run copy: it starts with its bundle");
+    }
+    bundle = await reader.exactly(first.bundle);
+  } catch (error) {
+    await reader.close();
+    throw error;
+  }
+  async function* working(): AsyncGenerator<RunCopyFile> {
+    try {
+      for (;;) {
+        const record = await header();
+        if (record.end === true) return;
+        const path = record.file;
+        if (typeof path !== "string") throw new RangeError("not a run copy: a record of no file");
+        const parts = path.split("/");
+        if (parts.some((part) => part === ".." || part === "") || parts[0] === ".git") {
+          throw new RangeError(`a run copy's file ${JSON.stringify(path)} leaves its folder`);
+        }
+        // What is left of the frame being read; undefined once the file's empty frame was.
+        let left: number | undefined = 0;
+        const next = async (): Promise<Uint8Array | undefined> => {
+          if (left === 0) {
+            left = await reader.length();
+            if (left > MAX_COPY_FRAME) throw new RangeError("not a run copy: a frame too long");
+            if (left === 0) left = undefined;
+          }
+          if (left === undefined) return undefined;
+          const part = await reader.some(left);
+          left -= part.length;
+          return part;
+        };
+        const content = (async function* () {
+          for (let part = await next(); part; part = await next()) yield part;
+        })();
+        yield { path, content };
+        // Its bytes left unread go before the next record.
+        while (await next());
+      }
+    } finally {
+      await reader.close();
+    }
+  }
+  // Left at any point, even before its first file (a failed unbundle), the copy lets its body
+  // go: `return()` on a generator never started would skip its cleanup.
+  const files = working();
+  const iterator: AsyncIterableIterator<RunCopyFile> = {
+    next: () => files.next(),
+    async return() {
+      try {
+        return await files.return(undefined);
+      } finally {
+        await reader.close();
+      }
+    },
+    [Symbol.asyncIterator]() {
+      return iterator;
+    },
+  };
+  return { bundle, working: iterator };
 }
 
 /** Answers `…/<run>/bundle` with a copy of the run (`copy()`), or its refusal. */
@@ -299,16 +459,17 @@ export async function serveRunBundle(copy: () => Promise<RunCopy>): Promise<Resp
   }
 }
 
-/** Answers `…/<alt>/restart`: the original's run and the request from its header, the bundle. */
+/** Answers `…/<alt>/restart`: the original's run and the request from its header, no body. */
 export async function serveRunRestart(
   request: Request,
-  restart: (
-    run: string,
-    copy: RunCopy,
-    restartRequest: RestartRequest & { runId: string },
-  ) => Promise<RunInfo>,
+  restart: (run: string, restartRequest: RestartRequest & { runId: string }) => Promise<RunInfo>,
   alt: string,
 ): Promise<Response> {
+  if (await carriesBytes(request)) {
+    return failure(
+      new RangeError("a restart carries no run copy: the alternative's object fetches it"),
+    );
+  }
   let asked: RestartRequest & { run?: unknown };
   try {
     asked = JSON.parse(request.headers.get(RESTART_HEADER) ?? "") as typeof asked;
@@ -320,53 +481,73 @@ export async function serveRunRestart(
     return failure(new RangeError("a restart names its original's run id"));
   }
   try {
-    const copy = decodeRunCopy(new Uint8Array(await request.arrayBuffer()));
-    return answer({ value: await restart(run, copy, { ...rest, runId: alt }) });
+    return answer({ value: await restart(run, { ...rest, runId: alt }) });
   } catch (error) {
     return failure(error);
   }
 }
 
+/** Whether a request's body holds any byte (read no further than its first chunk). */
+async function carriesBytes(request: Request): Promise<boolean> {
+  if (!request.body) return false;
+  const reader = request.body.getReader();
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return false;
+      if (value?.length) return true;
+    }
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+}
+
+/**
+ * The copy of `run` from its own object (`object`), as `actor` (`…/<run>/bundle`): what the
+ * alternative's object restarts from.
+ */
+export async function fetchRunCopy(
+  object: FetcherLike,
+  actorHeaders: (actor: Actor) => Record<string, string>,
+  actor: Actor,
+  run: string,
+): Promise<RunCopy> {
+  const response = await object.fetch(
+    `https://run-object/runs/${encodeURIComponent(run)}/${RUN_BUNDLE}`,
+    { method: "POST", headers: actorHeaders(actor) },
+  );
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: unknown };
+    throw decodeError(body.error ?? { message: `bundle: ${response.status}` });
+  }
+  if (!response.body) throw new RangeError("bundle: a run copy with no body");
+  return decodeRunCopy(response.body);
+}
+
 /**
  * The federation's Restart from here over run objects (`objectOf(run)`: a run's object stub): the
- * original's object bundles the run, the alternative's object restarts from the bundle.
+ * alternative's object is asked to restart; it fetches the original's copy itself.
  */
 export function restartAcrossObjects(
   objectOf: (run: string) => FetcherLike,
   actorHeaders: (actor: Actor) => Record<string, string>,
 ) {
-  const path = (run: string, action: string) =>
-    `https://run-object/runs/${encodeURIComponent(run)}/${action}`;
-  return restartAcross({
-    async bundle(actor, run) {
-      const response = await objectOf(run).fetch(path(run, RUN_BUNDLE), {
+  return async (
+    actor: Actor,
+    run: string,
+    { runId, ...request }: RestartRequest & { runId: string },
+  ): Promise<RunInfo> => {
+    const response = await objectOf(runId).fetch(
+      `https://run-object/runs/${encodeURIComponent(runId)}/${RUN_RESTART}`,
+      {
         method: "POST",
-        headers: actorHeaders(actor),
-      });
-      if (!response.ok) {
-        const body = (await response.json().catch(() => ({}))) as { error?: unknown };
-        throw decodeError(body.error ?? { message: `bundle: ${response.status}` });
-      }
-      return decodeRunCopy(new Uint8Array(await response.arrayBuffer()));
-    },
-    async restart(actor, run, copy, { runId, ...request }) {
-      const response = await objectOf(runId).fetch(path(runId, RUN_RESTART), {
-        method: "POST",
-        headers: {
-          "content-type": "application/octet-stream",
-          [RESTART_HEADER]: JSON.stringify({ ...request, run }),
-          ...actorHeaders(actor),
-        },
-        body: encodeRunCopy(copy),
-      });
-      const body = (await response.json().catch(() => ({}))) as {
-        value?: RunInfo;
-        error?: unknown;
-      };
-      if (!response.ok || body.error !== undefined || !body.value) {
-        throw decodeError(body.error ?? { message: `restart: ${response.status}` });
-      }
-      return body.value;
-    },
-  });
+        headers: { [RESTART_HEADER]: JSON.stringify({ ...request, run }), ...actorHeaders(actor) },
+      },
+    );
+    const body = (await response.json().catch(() => ({}))) as { value?: RunInfo; error?: unknown };
+    if (!response.ok || body.error !== undefined || !body.value) {
+      throw decodeError(body.error ?? { message: `restart: ${response.status}` });
+    }
+    return body.value;
+  };
 }

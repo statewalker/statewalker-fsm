@@ -1,10 +1,11 @@
-// The `cellb` runtime (statewalker/statewalker-root#777): the apps' workerd host (workerd/host.ts)
-// run unchanged on CellB, a Durable Objects runtime whose reference is workerd. CellB is not a
-// dependency of this repository: the runtime is there only when CellB is, named by `FSM_CELLB`
-// (the module of its Node entry, a path or a URL: cellb.dev's CI points it at its build) or
-// installed as `@statewalker/cellb`. Each engine runs in a Node process of its own
-// (cellb-host.mjs), as Miniflare runs workerd: out of Vitest's module runner, which would transform
-// the project's bundle again on every start, and with CellB's process globals its own.
+// The `cellb` runtime (statewalker/statewalker-root#777): the apps' workerd host of one engine
+// object (workerd/host.ts, the shape CellB runs) unchanged on CellB, a Durable Objects runtime
+// whose reference is workerd. CellB is not a dependency of this repository: the runtime is there
+// only when CellB is, named by `FSM_CELLB` (the module of its Node entry, a path or a URL:
+// cellb.dev's CI points it at its build) or installed as `@statewalker/cellb`. Each engine runs in
+// a Node process of its own (cellb-host.mjs), as Miniflare runs workerd: out of Vitest's module
+// runner, which would transform the project's bundle again on every start, and with CellB's process
+// globals its own.
 //
 // Starting a process costs a test about 250 ms (Node, CellB's import, the project's load), so one
 // spare, started with data of its own, waits for the next test (`servedCellb`), as cellb-browser's

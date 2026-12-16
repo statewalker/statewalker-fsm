@@ -20,7 +20,7 @@ import {
 import type { Actor } from "../../core/index.ts";
 import type { DebuggerTarget } from "../../debug/index.ts";
 import type { StateViews } from "../../hitl/index.ts";
-import { type FileService, serveFileTransfers } from "./file-transfers.ts";
+import { type FileService, readOnlyFiles, serveFileTransfers } from "./file-transfers.ts";
 
 type Port = Parameters<StateViews["connect"]>[2];
 
@@ -219,7 +219,10 @@ export function serveChannels(serve: ChannelServer): NonNullable<PortMuxOptions[
 }
 
 export type ServeViewsChannelOptions = {
-  /** Also serves the run's file transfers on the channel, once its views listen. */
+  /**
+   * Also serves the run's file transfers on the channel, once its views listen; for reading only
+   * when it has none (an ended run's files).
+   */
   files?: FileService;
 };
 
@@ -234,26 +237,36 @@ export function serveViewsChannel(
   channel: Channel,
   options: ServeViewsChannelOptions = {},
 ): void {
+  const serveFiles = (files: FileService) => {
+    // Only once the views listen (or refused): a transfer server started earlier would take
+    // the hello.
+    if (channel.closeSignal?.aborted) return undefined;
+    return serveFileTransfers(channel, {
+      files,
+      actor,
+      run,
+      addressOf: (surface) => views.addressOf(run, surface),
+    });
+  };
+  const whenClosed = (stop: () => void) => {
+    // Closed while the views were connecting: its abort has fired already.
+    if (channel.closeSignal?.aborted) stop();
+    else channel.closeSignal?.addEventListener("abort", stop);
+  };
   views.connect(run, actor, channel).then(
     (disconnect) => {
-      // Only once the views listen: a transfer server started earlier would take the hello.
-      const stopFiles =
-        options.files && !channel.closeSignal?.aborted
-          ? serveFileTransfers(channel, {
-              files: options.files,
-              actor,
-              run,
-              addressOf: (surface) => views.addressOf(run, surface),
-            })
-          : undefined;
-      const stop = () => {
+      const stopFiles = options.files ? serveFiles(options.files) : undefined;
+      whenClosed(() => {
         stopFiles?.();
         disconnect();
-      };
-      // Closed while the views were connecting: its abort has fired already.
-      if (channel.closeSignal?.aborted) stop();
-      else channel.closeSignal?.addEventListener("abort", stop);
+      });
     },
-    () => channel.close?.(),
+    () => {
+      // No views (the run ended, or this engine does not advance it): its files still
+      // download, as the actor may read them (statewalker/statewalker-fsm#389).
+      const stopFiles = options.files ? serveFiles(readOnlyFiles(options.files)) : undefined;
+      if (!stopFiles) return channel.close?.();
+      whenClosed(stopFiles);
+    },
   );
 }

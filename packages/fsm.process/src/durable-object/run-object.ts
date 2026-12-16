@@ -64,6 +64,7 @@ import { decodeDelivery, type JobDelivery } from "./job-runner.ts";
 import { durableObjectRunLock } from "./lock.ts";
 import {
   failure,
+  fetchRunCopy,
   RUN_BUNDLE,
   RUN_CALLS,
   RUN_RESTART,
@@ -309,18 +310,26 @@ export class RunObject {
     if (record?.status === "running") await this.resume(this.runId);
   }
 
-  /** `POST …/<alt>/restart`: the alternative `alt` restarted into this object from a copy. */
+  /**
+   * `POST …/<alt>/restart`: the alternative `alt` restarted into this object, from the copy of its
+   * original this object fetches from the original's object (its federation), as `actor`.
+   */
   private restartInto(request: Request, actor: Actor, alt: string): Promise<Response> {
+    const { federation } = this.options;
     return serveRunRestart(
       request,
-      (original, copy, restart) =>
-        restartFromBundle(
+      (original, restart) => {
+        if (!federation) {
+          throw new Error("a run object restarts an alternative only with its federation");
+        }
+        return restartFromBundle(
           { engine: this.engine, vcs: this.vcs, api: this.api },
           actor,
           original,
-          copy,
+          (by, run) => fetchRunCopy(federation.runObject(run), federation.actorHeaders, by, run),
           restart,
-        ),
+        );
+      },
       alt,
     );
   }
@@ -534,7 +543,8 @@ export class RunObject {
         if (request.method !== "POST") return text("POST to bundle", 405);
         return serveRunBundle(() => bundleRun({ engine: this.engine, vcs: this.vcs }, actor, run));
       case RUN_RESTART: {
-        // Restart from here into this object: the original's bundle, then the alternative `run`.
+        // Restart from here into this object: the original's copy, fetched from its object, then
+        // the alternative `run`.
         if (request.method !== "POST") return text("POST to restart", 405);
         // Only into an object holding no run (claimed before the first await: one at a time).
         if (this.runId || this.starting || this.restarting) {
@@ -628,8 +638,9 @@ export class RunObject {
       this.options.api(channel, actor, this);
       return true;
     }
-    // A run object serves its own run: its views while it is live (with their file transfers),
-    // and its debugger, read-only once the run ended (statewalker-root#770). The explorer and a
+    // A run object serves its own run: its views while it is live (with their file transfers,
+    // read-only ones once it is not), and its debugger, read-only once the run ended
+    // (statewalker-root#770). The explorer and a
     // definition's debugger are the run directory's (refused here).
     if (route.type === "debugger") {
       const { target } = route;
@@ -644,7 +655,9 @@ export class RunObject {
       return true;
     }
     if (route.type !== "a2ui") return false;
-    if (!this.runId || route.run !== this.runId || !this.handle) return false;
+    // Once the run is not live (it ended, or the object let it go) its views refuse, and the
+    // channel serves its files for reading only (statewalker/statewalker-fsm#389).
+    if (!this.runId || route.run !== this.runId) return false;
     serveViewsChannel(this.views, route.run, actor, channel, {
       files: {
         openFile: this.history.openFile,

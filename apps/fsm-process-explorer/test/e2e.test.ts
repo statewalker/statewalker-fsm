@@ -204,6 +204,45 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", { retry: stepRetry }, 
     }
   });
 
+  it("downloads an ended run's files once its views are gone (a restart)", async () => {
+    // statewalker/statewalker-fsm#389: they downloaded only while the engine advanced the run.
+    await startExpense();
+    await requests().getByLabel(/Title/).fill("Taxi");
+    await requests()
+      .getByLabel(/Amount/)
+      .fill("12");
+    await requests().getByRole("button", { name: "Submit" }).click();
+    // No receipt: the request is declined, and the claim goes to approval (its summary written).
+    await requests()
+      .getByLabel(/Reason/)
+      .fill("None");
+    await requests().getByRole("button", { name: "Decline" }).click();
+    await requests().getByRole("radio", { name: "approve" }).check();
+    await requests().getByRole("button", { name: "Submit" }).click();
+    await expect(run().getByTestId("run-status")).toHaveText("completed");
+    // The engine starts again (the browser's with the page): the ended run has no views now.
+    await runtime.restart();
+    await page.reload();
+    const row = runs().locator("tr[data-run]");
+    await expect(row).toContainText("completed");
+    await row.getByRole("button", { name: /^Open run/ }).click();
+    const process = run().getByRole("tabpanel", { name: "Process" });
+    const download = page.waitForEvent("download");
+    await process
+      .getByTestId("instance-download")
+      .first()
+      .getByRole("button", { name: "Download files (zip)" })
+      .click();
+    const saved = await download;
+    // The shared browser is remote: the download is copied here first.
+    const dir = await mkdtemp(join(tmpdir(), "fsm-download-"));
+    const file = join(dir, saved.suggestedFilename());
+    await saved.saveAs(file);
+    const files = await archiveFiles("zip", await readFile(file));
+    await rm(dir, { recursive: true, force: true });
+    baseExpect(files["root/data/summary.md"]).toContain("Taxi");
+  });
+
   it("declines a request with a reason", async () => {
     await startExpense("Bob");
     await requests()

@@ -6,7 +6,8 @@ library**. Specified in
 of statewalker-fsm's `GLOSSARY.md` (on the `protos` branch). What it holds: the `definitions` module
 (build and load), `core` and `history` running a process to its end, run repositories on webrun-vcs
 (`adapters/vcs`) with restore at any stamp and resume, sub-processes and shared data, asking people
-(`hitl` and `views`: state data served as view objects through the A2UI profile, `view-objects`),
+(`hitl` and `views`: state data served as view objects through the A2UI profile,
+`@statewalker/webrun-views`),
 and agent states (`agents`: the agent-adapter port, scripted stand-ins and answerer agents).
 
 From a written process (documents, checklists, agent skills) to a running one, step by step:
@@ -18,7 +19,6 @@ From a written process (documents, checklists, agent skills) to a running one, s
 |---|---|---|
 | `@statewalker/fsm.process` | the portable engine, its portable adapters and the browser's (OPFS run store, Web Locks run lock, MessagePort views) | every runtime, no `node:` imports |
 | `@statewalker/fsm.process/node` | `nodeBundler()` (native esbuild), `readLibrary(dir)`, `nodeRunStore(dir)` (Node FilesApi with `append`), `leaseRunLock(store)` (the clock is the main entry's `systemClock()`), `createNodeHost`, the CLI agent adapter (`cliAdapter`), the stdio and WebSocket connectors, the engine server (`serveEngine`), the `fsm-process` CLI (`runCli`, bin `fsm-process`) | Node |
-| `@statewalker/fsm.process/views` | the view objects (`src/view-objects`): `ViewObject`, `defineViewType`, `ViewHub`, `serve`, `ClientStub`, `Port`, the A2UI profile's builders (`ui`, `bind`), outcome and action types and constants | every runtime, no `node:` imports |
 | `@statewalker/fsm.process/conformance` | `scenarios` (engine scenarios) and one port suite per port | every runtime; no test framework |
 
 A host runs the conformance suite with its own runner, passing its ports:
@@ -282,7 +282,7 @@ their own and are not read.
 | Agent CLI presets | `node/cli-agent/presets.ts` | the agent CLIs `cliAdapter` drives by name (`claude`, `codex`): `PRESETS` |
 | Engine API calls | `adapters/wire/engine-api.ts` | the engine API's RPC names on the `api` channel (`fsm-process.api`, `fsm-process.api.watch`): `serveEngineApi`, `connectEngineApi` |
 | Run repository branch | `adapters/vcs/default-branch.ts` | the branch a run repository's history is on and a run archive's `HEAD` names: `DEFAULT_BRANCH`, `DEFAULT_BRANCH_REF` |
-| Statewalker A2UI profile (the view objects' frames, and a frame as the text a port carries) | `view-objects/a2ui/profile.ts`, `view-objects/wire/port.ts` | the frames a server and a client exchange (`ServerFrame`, `ClientFrame`, `Hello`, `ActionFrame`), the profile's data paths (`actionStatusPath`, `VERSION_PATH`), `VIEWS_CATALOG_ID`; a frame as the text a port carries, the one codec the engine's frames also use (`hitl/a2ui-frames.ts`): `frameText`, `parseFrameText`, `sendFrame`, `onFrames` |
+| Statewalker A2UI frames the engine reads and writes (the profile and its frame codec are @statewalker/webrun-views') | `hitl/a2ui-frames.ts` | a client's `hello` and the surface a server frame creates or deletes, read and written outside the view objects' server and client, as text through webrun-views' frame codec (`frameText`, `parseFrameText`): `decodeFrame`, `helloOf`, `encodeHello`, `surfaceChangeOf`, `withHelloClient` |
 | Explorer library file (the sample library the explorer app publishes at start) | `apps/fsm-process-explorer/src/library-file.ts` (in the explorer app) | `library.json` beside the page, `{ format: 1, bundles }`: `LIBRARY_FILE`, `encodeLibrary`, `decodeLibrary`, `fetchLibrary` |
 | Process bundles | `definitions/bundle.ts` | a published bundle's stored files (`BUNDLE_FILES`: manifest, chart, module, surfaces): `bundleFiles`, `loadBundle`, `decodeBundleManifest`, `definitionHash` |
 | File transfer frames | `adapters/wire/file-transfers.ts` | a transfer stream's frames (a length-prefixed JSON header, then the bytes): `serveFileTransfers`, `fileTransfersClient` |
@@ -1144,7 +1144,7 @@ const run = await api.start(me, { process: "Expense" }); // takes the run's Web 
 
 // the page
 import { connectViews } from "@statewalker/fsm.process";
-import { ClientStub } from "@statewalker/fsm.process/views";
+import { ClientStub } from "@statewalker/webrun-views";
 const worker = new Worker(new URL("./engine.worker.ts", import.meta.url), { type: "module" });
 const client = new ClientStub("page").connect(connectViews(worker, runId));
 ```
@@ -1438,6 +1438,10 @@ export class FsmRun {
 }
 ```
 
+The apps' default workerd host (`apps/fsm-process-explorer/workerd/runs-host.ts`,
+statewalker/statewalker-fsm#392) is such a pair of classes, the app's build and the engine file
+beside them.
+
 - **`RunObject`** serves `…/<run>/start` (`POST {process, parameters?, paused?}`: a published
   name or hash, started paused when asked, which needs `run.control` too; 409 once the object holds a run or a start is under way; a run id is one path segment
   of `A-Z a-z 0-9 . _ -`, not starting with a dot, else 400), `…/<run>/status` and `…/<run>/connect` (a WebSocket).
@@ -1470,17 +1474,26 @@ export class FsmRun {
   (100 ms) and always before its event ends, and the explorer re-reads at its own pace
   (`refreshMs`). The host forwards the directory's `webSocketMessage` and `webSocketClose`.
 - **Restart from here across objects** (`debug/restart-across.ts`): an alternative is a branch of
-  its original's run repository, and a run object holds one run, so the original's object copies
-  the run (`POST …/<run>/bundle`, `run.restore`: its repository as one git bundle and its run
-  folder's working files, the log since its last commit) and the alternative's object
-  (`POST …/<alt>/restart`) unbundles it under the original's id beside its own run, then makes the
-  alternative as one engine does. The copy is only the base of the alternative's history: the
-  object advances the alternative alone, also when it loads again (it keeps its own run's id at
-  `/object/run`). Everything that can refuse a restart is checked before the copy is written,
-  and a copy a refused restart wrote is removed. The run directory's API does this for
-  `restartFrom` (`restartAcrossObjects`). `…/bundle` and `…/restart` are calls between objects:
-  a host routes neither from outside (the apps' run-objects host routes only `…/connect`), since
-  the alternative's object takes the copy it is given as the original's history.
+  its original's run repository, and a run object holds one run, so the alternative's object
+  (`POST …/<alt>/restart`, the request in `x-restart`, no body) fetches a copy of the original from
+  the original's object itself (`fetchRunCopy`: `POST …/<run>/bundle` as the same actor,
+  `run.restore`: its repository as one git bundle and its run folder's working files, the log
+  since its last commit), never from its caller (a restart with a body is refused,
+  statewalker-fsm#387). It unbundles it under the original's id beside its own run, then makes the
+  alternative as one engine does. The copy is streamed both ways (statewalker-fsm#388): each
+  working file is read as the body is sent and written as it arrives; only the bundle is held
+  whole, once on each side. So a restart's memory follows the run repository's packed size, not
+  its files': restarting from a run with 8 files of 16 MiB took workerd +174 MiB of resident memory
+  (+973 MiB before), and from `APP_SCALE`'s 100,000-entry history +169 MiB, in 2.7 s (local
+  workerd, both objects in one process: `apps/fsm-process-explorer/test/scale/restart.scale.ts`).
+  A run whose packed repository nears the 128 MB of an object cannot be restarted in another. The
+  copy is only the base of the alternative's history: the object
+  advances the alternative alone, also when it loads again (it keeps its own run's id at
+  `/object/run`). Everything that can refuse a restart is checked before the copy is fetched, a
+  copy a refused restart wrote is removed, and two restarts into one alternative's id at once
+  are refused but one. The run directory's API does this for `restartFrom`
+  (`restartAcrossObjects`). `…/bundle` and `…/restart` are calls between objects: a host routes
+  neither from outside (the apps' run-objects host routes only `…/connect`).
 - **Hibernating WebSockets** (`hibernatingConnections`): a socket carries channels through
   webrun-rpc's multiplexer, as the Node connectors do. `a2ui:<run>` (this object's run only) is an
   A2UI profile connection as the socket's actor, and `api` goes to the host's `api` handler (it is
@@ -1508,10 +1521,12 @@ export class FsmRun {
 
 **`EngineObject`** is one Durable Object hosting a **whole engine**: every run of a tenant (or a
 user) in its own SQLite store, its timers on its one alarm, processes through the Worker Loader
-from the bundles it holds. It is what the explorer and the debugger connect to on workerd
-(statewalker/statewalker-root#768): with every run in one engine, sub-processes, Restart from here
-and the Start of a definition stay local. It gives up what the run objects give, a run scaled and
-isolated apart from the others: one object's thread, CPU and storage serve the whole tenant.
+from the bundles it holds (statewalker/statewalker-root#768): with every run in one engine,
+sub-processes, Restart from here and the Start of a definition stay local. It gives up what the run
+objects give, a run scaled and isolated apart from the others: one object's thread, CPU and storage
+serve the whole tenant. The apps' default workerd host is the run objects
+(`apps/fsm-process-explorer/workerd/runs-host.ts`, statewalker/statewalker-fsm#392); the engine
+object is their second shape, for a single-tenant deployment and CellB.
 
 ```ts
 export class FsmEngine {
@@ -1531,7 +1546,7 @@ of a connection: `explorer`, `debugger:run:<run>`, `debugger:process:<name>`, `a
 the run's file transfers) and `api`. Whenever it is created it publishes `bundles()` and resumes the
 runs left running (debug's `hostEngine`, the browser host's set-up too), then takes over the
 WebSockets that outlived its earlier instance. Each event ends once the engine has been quiet for
-`quietFor` ms, and carries at most one slice of its runs (`EVENT_SLICE`), as the run object's do. The apps' workerd host
+`quietFor` ms, and carries at most one slice of its runs (`EVENT_SLICE`), as the run object's do. The apps' second workerd host
 (`apps/fsm-process-explorer/workerd/host.ts`) is such a class, the app's build and the engine file
 beside it.
 
@@ -1593,20 +1608,16 @@ placeholders, the MCP configuration's shape) have one definition, `src/node/cli-
 Tests drive the adapter with a fake agent program (`scripts/fake-agent.mjs`) and the
 presets' parsers with recorded line shapes; no test calls a model.
 
-## View objects (`view-objects`)
+## View objects (`@statewalker/webrun-views`)
 
-`src/view-objects` is a local copy of statewalker-shared's `shared-views` (at `main` 9dc9573,
-statewalker/statewalker-fsm#200), so the engine depends on nothing of statewalker-shared: the
-view objects (`ViewObject`, `defineViewType`), the hub that holds them (`ViewHub`), the A2UI
-profile they are served through (`a2ui/`, its frames in `a2ui/profile.ts`), and the server and
-client over a port (`serve`, `ClientStub`, a frame's text in `wire/port.ts`). `BaseClass` and
-`Notifier` come with it (`base/`, from shared-baseclass). Left out, as nothing here used them: the
-continuous bindings (`bindSurfaceValue`, `ContinuousBinding`) and the hub's snapshots
-(`ViewHub.serialize` / `restore`). It is the `./views` entry, and only that entry: the main entry
-does not re-export it, and the engine's modules import it through `view-objects/index.ts`, so the
-folder can move to a package of its own (or back to statewalker-shared) by changing only the
-imports of that subpath (the human's decision on statewalker/statewalker-fsm#200). Changes are made
-here; statewalker-shared keeps its own copy.
+The view objects (`ViewObject`, `defineViewType`), the hub that holds them (`ViewHub`), the A2UI
+profile they are served through, and the server and client over a port (`serve`, `ClientStub`)
+are `@statewalker/webrun-views` (statewalker/statewalker-root#800), which replaced the local copy
+of statewalker-shared's `shared-views` that `src/view-objects` held (statewalker/statewalker-fsm#200).
+The engine's modules import it by that name, and the main entry does not re-export it: an app
+imports the view objects from `@statewalker/webrun-views` and their React renderer from
+`@statewalker/webrun-views-react`, which draws them with shadcn/ui.
+Changes to the view layer are made in statewalker/webrun-views.
 
 ## Sources in tests
 

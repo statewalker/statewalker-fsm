@@ -7,8 +7,8 @@ import {
   type VariableChanges,
 } from "@statewalker/fsm.process";
 import { Button, cn } from "@statewalker/ui.view.shadcn";
+import type { ComponentProps } from "@statewalker/webrun-views-react";
 import { ChevronsDownIcon, CornerDownRightIcon, RadioIcon } from "lucide-react";
-import type { ComponentProps } from "../view-renderer/index.ts";
 import { act, listOf, PanelEmpty, PanelShell, stampClock, text, usePanelModel } from "./common.tsx";
 
 const A = DEBUGGER_ACTIONS.history;

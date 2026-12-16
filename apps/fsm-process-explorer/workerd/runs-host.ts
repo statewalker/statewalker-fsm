@@ -1,5 +1,6 @@
-// The apps' workerd host over one Durable Object per run (statewalker/statewalker-root#770): the
-// spec's design, beside the host of one object per tenant (host.ts, `EngineObject`). A Worker
+// The apps' default workerd host, over one Durable Object per run (statewalker/statewalker-root#770,
+// statewalker/statewalker-fsm#392): the spec's design. The host of one object per tenant (host.ts,
+// `EngineObject`) stays as the second shape, for a single-tenant deployment and CellB. A Worker
 // serving an app's build (the explorer's or the debugger's) from its static assets, the engine
 // file, and two kinds of WebSockets:
 //
@@ -13,7 +14,8 @@
 // One tenant, one person: a local, single-user host, as the page's Worker is.
 //
 // Bindings: DIRECTORY (Durable Object class FsmDirectory, SQLite), RUN (class FsmRun, SQLite),
-// LOADER (Worker Loader), ASSETS (the app's build), HOSTS (optional, as host.ts's).
+// LOADER (Worker Loader), ASSETS (the app's build), HOSTS (optional: the host names a deployment
+// answers to; a local host answers only to localhost, 127.0.0.1 and [::1]; connect.ts).
 import {
   type Actor,
   createAgents,
@@ -32,7 +34,7 @@ import {
   type WorkerLoaderLike,
 } from "@statewalker/fsm.process/durable-object";
 import { decodeLibrary, LIBRARY_FILE } from "../src/library-file.ts";
-import { mayConnect } from "./host.ts";
+import { mayConnect } from "./connect.ts";
 
 type Fetcher = { fetch(request: Request | string, init?: RequestInit): Promise<Response> };
 type Namespace = { idFromName(name: string): unknown; get(id: unknown): Fetcher };

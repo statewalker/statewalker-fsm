@@ -1,4 +1,4 @@
-// The explorer's surfaces: the engine API projected as view objects (src/view-objects) for
+// The explorer's surfaces: the engine API projected as view objects (`@statewalker/webrun-views`) for
 // one actor per connection (ADR engine-api-and-ui-projection: the A2UI profile is the one wire to
 // UI subscribers). Every connection has its own hub; what it shows is what the engine API gives
 // its actor, so the access policy decides it. Answering requests stays with each run's state views.
@@ -17,10 +17,6 @@
 // `cancel` (which names its run) carry no `base` (a base would be refused `stale` by any refresh after it); only the
 // Start form's submit, on drafts the person filled, carries the version it was filled on.
 
-import type { AccessPolicy, Actor, Engine, EngineEvents } from "../core/index.ts";
-import type { ActorApi, EngineApi, ProcessDefinition, RunInfo } from "../debug/index.ts";
-import type { ProcessState } from "../definitions/index.ts";
-import { SURFACE_ROOT } from "../hitl/index.ts";
 import {
   type A2uiComponent,
   type ActionHandler,
@@ -34,7 +30,11 @@ import {
   ViewHub,
   ViewObject,
   type ViewType,
-} from "../view-objects/index.ts";
+} from "@statewalker/webrun-views";
+import type { AccessPolicy, Actor, Engine, EngineEvents } from "../core/index.ts";
+import type { ActorApi, EngineApi, ProcessDefinition, RunInfo } from "../debug/index.ts";
+import type { ProcessState } from "../definitions/index.ts";
+import { SURFACE_ROOT } from "../hitl/index.ts";
 import {
   EXPLORER_ACTIONS as A,
   draftPath,

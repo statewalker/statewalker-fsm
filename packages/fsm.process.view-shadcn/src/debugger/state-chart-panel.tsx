@@ -5,8 +5,8 @@
 import { DEBUGGER_ACTIONS, type DebuggerInstance, ROOT_INSTANCE } from "@statewalker/fsm.process";
 import type { FsmStateChartsConfig } from "@statewalker/fsm-viewer";
 import { Button } from "@statewalker/ui.view.shadcn";
+import type { ComponentProps } from "@statewalker/webrun-views-react";
 import { StateChart } from "../state-chart.tsx";
-import type { ComponentProps } from "../view-renderer/index.ts";
 import { act, listOf, PanelEmpty, PanelShell, usePanelModel } from "./common.tsx";
 
 const A = DEBUGGER_ACTIONS.chart;

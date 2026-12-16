@@ -3,6 +3,7 @@
 // against @a2ui/web_core's schemas and rendered by its processor, strictly.
 
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { ClientStub } from "@statewalker/webrun-views";
 import { describe, expect, it } from "vitest";
 import { alice, apiSetup, grantsPolicy, until } from "../../src/conformance/api-scenarios.ts";
 import { heldIn, stepsLibrary } from "../../src/conformance/control-scenarios.ts";
@@ -10,7 +11,6 @@ import type { Act, Actor } from "../../src/core/index.ts";
 import { filesRunStore } from "../../src/core/index.ts";
 import { createDebugViews, type DebugViews } from "../../src/debug/index.ts";
 import { nodeBundler } from "../../src/node/index.ts";
-import { ClientStub } from "../../src/view-objects/index.ts";
 import { frameProblem, renderer } from "../hitl/support.ts";
 
 const carol: Actor = { kind: "person", id: "carol" };

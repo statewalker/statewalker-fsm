@@ -1,6 +1,7 @@
 // `more` while a refresh is in flight (statewalker-fsm#231, the merge gate's finding on #254): the
 // refresh that ends after it must not undo it, and it must not write an older list over a newer.
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
+import { ClientStub } from "@statewalker/webrun-views";
 import { describe, expect, it } from "vitest";
 import { alice, apiSetup, grantsPolicy, until } from "../../src/conformance/api-scenarios.ts";
 import { greetingLibrary } from "../../src/conformance/explorer-scenarios.ts";
@@ -8,7 +9,6 @@ import { filesRunStore } from "../../src/core/index.ts";
 import type { EngineApi } from "../../src/debug/index.ts";
 import { createExplorer } from "../../src/explorer/index.ts";
 import { nodeBundler } from "../../src/node/index.ts";
-import { ClientStub } from "../../src/view-objects/index.ts";
 
 describe("the runs surface's more", () => {
   it("is kept when a refresh in flight ends after it", async () => {

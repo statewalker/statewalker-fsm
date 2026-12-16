@@ -14,6 +14,19 @@
 // A view's object: its blocks at /blocks, an action per offered action.
 
 import {
+  type A2uiComponent,
+  type ActionRefusal,
+  defineViewType,
+  type FieldSchema,
+  type FieldWrite,
+  type Outcome,
+  type Port,
+  serve,
+  ViewHub,
+  ViewObject,
+  type ViewType,
+} from "@statewalker/webrun-views";
+import {
   type Actor,
   type AnswerSchema,
   type AnswerWrite,
@@ -32,19 +45,6 @@ import {
   type StateDataRecord,
   type SurfaceComponent,
 } from "../core/index.ts";
-import {
-  type A2uiComponent,
-  type ActionRefusal,
-  defineViewType,
-  type FieldSchema,
-  type FieldWrite,
-  type Outcome,
-  type Port,
-  serve,
-  ViewHub,
-  ViewObject,
-  type ViewType,
-} from "../view-objects/index.ts";
 import { withHelloClient } from "./a2ui-frames.ts";
 import { parseSurfaceId, REQUEST_PATHS, requestDraftPath, surfaceIdOf } from "./surface-model.ts";
 
