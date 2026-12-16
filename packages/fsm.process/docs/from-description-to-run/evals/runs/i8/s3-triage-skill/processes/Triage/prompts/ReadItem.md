@@ -1,0 +1,1 @@
+Read `items/<item>.json` in the tracker folder `tracker`; `labels` maps canonical roles to the tracker's label strings. Set `kind` (`issue` or `pr`), `currentCategory` (`bug`, `enhancement` or `""`) and `currentState` (the item's state role, or `unlabeled` when it has none). Change nothing. If the tracker or the item does not exist, write nothing.
