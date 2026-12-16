@@ -1386,12 +1386,18 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           ++folded % checkpoints.every === 0 &&
           (furthest === undefined || entry.stamp > furthest)
         ) {
-          checkpoints.add(run, commit, instance, {
-            stamp: entry.stamp,
-            snapshot,
-            files: [...written].map((path) => [path, files.get(path) ?? null]),
-            shared,
-          });
+          checkpoints.add(
+            run,
+            commit,
+            instance,
+            {
+              stamp: entry.stamp,
+              snapshot,
+              files: [...written].map((path) => [path, files.get(path) ?? null]),
+              shared,
+            },
+            furthest ?? null,
+          );
           written.clear();
           furthest = entry.stamp;
         }

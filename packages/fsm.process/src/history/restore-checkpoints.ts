@@ -9,8 +9,9 @@
 // A byte budget (`bytes`, statewalker-fsm#412) bounds them beside the count of commits: sizes are
 // estimated (two bytes per character of a snapshot's JSON, a file's path and text, a shared
 // write's JSON). The least recently used commits go first; when the commit being folded alone
-// fills the budget, its later checkpoints are not kept (a later restore folds further from the
-// last one kept, which gives the same state).
+// fills the budget, the instance's checkpoint is refused and none of its later ones from that
+// commit is kept (each holds only the changes since the one before; a later restore folds further
+// from the last one kept, which gives the same state).
 import type { WriteEntry } from "./entries.ts";
 import type { SnapshotRecord } from "./records.ts";
 
@@ -44,7 +45,14 @@ export type RestoreCheckpoints = {
   /** The stamp of the furthest checkpoint of `instance` from `commit`. */
   furthest(run: string, commit: string, instance: string): string | undefined;
   /** Keeps `point`, past the furthest checkpoint of its instance. */
-  add(run: string, commit: string, instance: string, point: FoldPoint): void;
+  /**
+   * `after`: the stamp of the checkpoint the caller's `point.files` are the changes since (what
+   * `furthest` gave, then the stamp it last added; null for none). When the instance's last kept
+   * checkpoint is another one (one was refused, or the commit's checkpoints were dropped
+   * meanwhile), the point misses changes and is not kept, nor any later one of the instance from
+   * that commit. Left out, nothing is checked.
+   */
+  add(run: string, commit: string, instance: string, point: FoldPoint, after?: string | null): void;
   /** What is kept: checkpoints, shared writes and file versions (each kept once). */
   stats(): { points: number; sharedWrites: number; files: number };
   /** The estimated bytes kept (what `bytes` bounds; 0 without a budget, which estimates nothing). */
@@ -62,8 +70,12 @@ type Kept = {
   shared: number;
 };
 
-/** One instance's checkpoints from one commit, and its shared writes once. */
-type Track = { points: Kept[]; shared: WriteEntry[] };
+/**
+ * One instance's checkpoints from one commit, and its shared writes once. `closed` once the budget
+ * refused one of its checkpoints: a checkpoint holds only the changes since the one before, so a
+ * later one, missing the refused one's changes, is never kept.
+ */
+type Track = { points: Kept[]; shared: WriteEntry[]; closed?: boolean };
 
 /** One commit's tracks, by instance, and their estimated bytes. */
 type CommitTracks = { tracks: Map<string, Track>; bytes: number };
@@ -141,11 +153,15 @@ export function restoreCheckpoints(options: RestoreCheckpointsOptions = {}): Res
     furthest(run, commit, instance) {
       return trackOf(run, commit, instance, false)?.points.at(-1)?.stamp;
     },
-    add(run, commit, instance, point) {
+    add(run, commit, instance, point, after) {
       const track = trackOf(run, commit, instance, true) as Track;
       const byCommit = kept.get(keyOf(run, commit)) as CommitTracks;
       const last = track.points.at(-1);
-      if (last && last.stamp >= point.stamp) return;
+      if (track.closed || (last && last.stamp >= point.stamp)) return;
+      if (after !== undefined && (last?.stamp ?? null) !== after) {
+        track.closed = true;
+        return;
+      }
       if (budget !== Number.POSITIVE_INFINITY) {
         let cost = jsonBytes(point.snapshot);
         for (const file of point.files) cost += fileBytes(file);
@@ -156,8 +172,11 @@ export function restoreCheckpoints(options: RestoreCheckpointsOptions = {}): Res
           if (total + cost <= budget || kept.get(key) === byCommit) break;
           drop(key);
         }
-        // Alone over the budget: no more checkpoints of this commit.
-        if (total + cost > budget) return;
+        // Alone over the budget: no more checkpoints of this instance from this commit.
+        if (total + cost > budget) {
+          track.closed = true;
+          return;
+        }
         total += cost;
         byCommit.bytes += cost;
       }
