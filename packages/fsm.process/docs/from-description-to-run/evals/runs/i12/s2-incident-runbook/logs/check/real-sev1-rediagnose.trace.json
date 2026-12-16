@@ -1,0 +1,206 @@
+{
+ "end": "resolved",
+ "steps": [
+  {
+   "entered": [
+    "Incident",
+    "Page",
+    "PageOnCall"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "acknowledged",
+   "from": [
+    "Incident",
+    "Page",
+    "PageOnCall"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "rediagnose",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Mitigate",
+    "RecordMitigation"
+   ],
+   "event": "mitigate",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "BySeverity"
+   ],
+   "event": "recorded",
+   "from": [
+    "Incident",
+    "Mitigate",
+    "RecordMitigation"
+   ]
+  },
+  {
+   "entered": [
+    "CommanderConfirm"
+   ],
+   "event": "sev1",
+   "from": [
+    "Incident",
+    "Mitigate",
+    "BySeverity"
+   ]
+  },
+  {
+   "entered": [
+    "Restored"
+   ],
+   "event": "approve",
+   "from": [
+    "Incident",
+    "Mitigate",
+    "CommanderConfirm"
+   ]
+  },
+  {
+   "entered": [
+    "NeedsPostmortem"
+   ],
+   "event": "mitigated",
+   "from": [
+    "Incident",
+    "Mitigate",
+    "Restored"
+   ]
+  },
+  {
+   "entered": [
+    "Postmortem"
+   ],
+   "event": "needed",
+   "from": [
+    "Incident",
+    "NeedsPostmortem"
+   ]
+  },
+  {
+   "entered": [
+    "Resolved"
+   ],
+   "event": "drafted",
+   "from": [
+    "Incident",
+    "Postmortem"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "resolved",
+   "from": [
+    "Incident",
+    "Resolved"
+   ]
+  }
+ ],
+ "visits": {
+  "Incident": 1,
+  "Page": 1,
+  "PageOnCall": 1,
+  "Diagnose": 2,
+  "Decide": 2,
+  "Mitigate": 1,
+  "RecordMitigation": 1,
+  "BySeverity": 1,
+  "CommanderConfirm": 1,
+  "Restored": 1,
+  "NeedsPostmortem": 1,
+  "Postmortem": 1,
+  "Resolved": 1
+ },
+ "children": {},
+ "files": {
+  "diagnosis.md": "## Probable cause\n\npayments-gateway's TLS certificate expired at 09:00. The network is healthy, as the acknowledging engineer confirmed. However, every TLS handshake from checkout-api to payments-gateway now fails certificate validation and the connection is reset. That causes the logged `upstream payments-gateway: connection reset`. checkout-api turns each failed upstream call into HTTP 500, so 100% of checkout requests fail and no customer payment can complete.\n\nRemediation: renew the payments-gateway certificate, or roll back to a valid one, and deploy it. Reload or restart the gateway's TLS terminator (the service, ingress or load balancer that serves the certificate). Then confirm that checkout-api handshakes succeed and the 500 rate drops. Afterwards, check whether other clients of payments-gateway, or other certificates from the same issuer or automation, are affected. Also find out why renewal or expiry alerting did not fire.\n\n## Affected services\n\n- payments-gateway (expired TLS certificate, root cause)\n- checkout-api (all requests failing with HTTP 500; site-wide checkout and customer payments down)\n\nSeverity: SEV1\n",
+  "postmortem.md": "# Postmortem: site-wide checkout outage (payments-gateway TLS certificate expiry)\n\nSeverity: SEV1\n\n## Alert\n\nCRITICAL alert on **checkout-api**: HTTP 500 on 100% of requests for 10 minutes. Every customer payment failed, so checkout was down across the whole site. The last log line was `upstream payments-gateway: connection reset`.\n\n## Diagnosis\n\n- **Root cause:** payments-gateway's TLS certificate expired at 09:00.\n- The network was healthy, as the acknowledging engineer confirmed. The connection resets were not a network fault.\n- Because the certificate had expired, every TLS handshake from checkout-api to payments-gateway failed certificate validation and the connection was reset. That is why the log shows `upstream payments-gateway: connection reset`.\n- checkout-api turns each failed upstream call into an HTTP 500. As a result, 100% of checkout requests failed and no customer payment could complete.\n\nAffected services:\n- payments-gateway: expired TLS certificate (root cause)\n- checkout-api: all requests failed with HTTP 500, so site-wide checkout and customer payments were down\n\n## Mitigation\n\nThe engineer renewed and deployed the payments-gateway TLS certificate. The checkout error rate went back to 0%. The incident commander confirmed the mitigation.\n\n## Follow-up actions\n\nTaken from the diagnosis:\n\n- [ ] Check whether other clients of payments-gateway were affected.\n- [ ] Check other certificates from the same issuer or renewal automation for upcoming or past expiry.\n- [ ] Find out why certificate renewal did not happen automatically, or why no expiry alert fired before 09:00, and fix it.\n"
+ },
+ "vars": {
+  "alert": "CRITICAL checkout-api: HTTP 500 on 100% of requests for 10 minutes; every customer payment fails (site-wide checkout outage). Last log line: 'upstream payments-gateway: connection reset'.",
+  "ackWindowMs": 900000,
+  "responder": "user",
+  "responderRole": "onCall",
+  "severity": "SEV1",
+  "diagnoseTries": 0,
+  "decision": "mitigate",
+  "rediagnoses": 1,
+  "rediagnoseReason": "The network is fine: payments-gateway's TLS certificate expired at 09:00, so every handshake from checkout-api is reset.",
+  "note": "",
+  "mitigation": {
+   "actions": "Renewed and deployed the payments-gateway TLS certificate; checkout error rate back to 0%."
+  },
+  "confirmer": "incidentCommander",
+  "mitigationConfirmedBy": "incidentCommander",
+  "postmortemRoute": "postmortem",
+  "postmortemStatus": "drafted"
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "ack",
+   "message": "Incident alert: CRITICAL checkout-api: HTTP 500 on 100% of requests for 10 minutes; every customer payment fails (site-wide checkout outage). Last log line: 'upstream payments-gateway: connection reset'.\nAcknowledge within 15 minutes (reject or decline if you cannot take it)."
+  },
+  {
+   "instance": "root",
+   "id": "decision",
+   "message": "user (who acknowledged): read the diagnosis and choose mitigate (fix it now), falseAlarm (close the incident) or rediagnose (say why it is wrong; 2 left)."
+  },
+  {
+   "instance": "root",
+   "id": "decision",
+   "message": "user (who acknowledged): read the diagnosis and choose mitigate (fix it now), falseAlarm (close the incident) or rediagnose (say why it is wrong; 1 left)."
+  },
+  {
+   "instance": "root",
+   "id": "mitigation",
+   "message": "user (who acknowledged): record what you did to mitigate the incident."
+  },
+  {
+   "instance": "root",
+   "id": "commander",
+   "message": "SEV1: confirm the service is back. The engineer did: Renewed and deployed the payments-gateway TLS certificate; checkout error rate back to 0%."
+  }
+ ],
+ "errors": []
+}
