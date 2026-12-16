@@ -1,0 +1,80 @@
+import fs from "node:fs";
+const dir = process.argv[2];
+const brief = (subject, qs) => ({ request: "brief", value: { subject, audience: "platform engineers", questions: qs.join("\n") } });
+const Q = ["Why adopt a service mesh?", "What does the migration involve?"];
+const S = "Service mesh adoption";
+const approve = { request: "outlineReview", value: { decision: "approve" } };
+const finalOk = { request: "final", value: { decision: "approve" } };
+const happy = (subject = S, qs = Q) => [brief(subject, qs), approve, finalOk];
+const rootVisits = (o = {}) => ({ Brief: 1, Outline: 1, ReviewOutline: 1, Write: 1, Collect: 1, Frame: 1, Assemble: 1, FinalReview: 1, ...o });
+const kids = (o = {}) => ({ "root.1/Draft": 1, "root.1/Check": 1, "root.2/Draft": 1, "root.2/Check": 1, ...o });
+const reportHas = (extra = {}) => ({ "report.md": "## Introduction", ...extra });
+const P = {
+  "approved-direct": { process: "Report", expect: "approved", answers: happy(),
+    route: ["Brief", "Outline", "ReviewOutline:approve", "Write", "Collect", "Frame", "Assemble", "FinalReview:approved"],
+    visits: { ...rootVisits(), ...kids() }, children: { Section: 2 },
+    files: { "report.md": "# Service mesh adoption: a report for platform engineers", "shared/sections/1.md": "", "shared/sections/2.md": "" },
+    vars: { status: "approved" } },
+  "outline-sendback": { process: "Report", expect: "approved",
+    answers: [brief(S, Q), { request: "outlineReview", value: { decision: "sendBack", comments: "Add a cost estimate" } }, approve, finalOk],
+    route: ["ReviewOutline:sendBack", "Outline", "ReviewOutline:approve", "FinalReview:approved"],
+    visits: rootVisits({ Outline: 2, ReviewOutline: 2 }), children: { Section: 2 },
+    files: reportHas({ "report.md": "(revised)" }) },
+  "outline-sendback-unchanged": { process: "Report", expect: "approved",
+    answers: [brief(S, Q), { request: "outlineReview", value: { decision: "sendBack", comments: "Add a cost estimate" } },
+      { request: "outlineReview", value: { decision: "sendBack", comments: "Add a cost estimate" } }, approve, finalOk],
+    route: ["ReviewOutline:sendBack", "Outline", "ReviewOutline:sendBack", "Outline", "ReviewOutline:approve"],
+    visits: rootVisits({ Outline: 3, ReviewOutline: 3 }), children: { Section: 2 }, files: reportHas({ "report.md": "(revised)" }) },
+  "outline-sendback-nocomment": { process: "Report", expect: "approved",
+    answers: [brief(S, Q), { request: "outlineReview", value: { decision: "sendBack" } }, approve, finalOk],
+    route: ["ReviewOutline:unusable", "ReviewOutline:approve", "!ReviewOutline:sendBack"],
+    visits: rootVisits({ ReviewOutline: 2 }), forms: { "outlineReview#2": "say what to change" } },
+  "brief-unusable": { process: "Report", expect: "approved",
+    answers: [brief(S, ["Q1?", "Q2?", "Q3?", "Q4?", "Q5?", "Q6?", "Q7?", "Q8?", "Q9?"]), brief(S, Q), approve, finalOk],
+    route: ["Brief:unusable", "Brief:briefed"], visits: rootVisits({ Brief: 2 }), forms: { "brief#2": "one to eight questions" } },
+  "brief-decline": { process: "Report", expect: "abandoned", answers: [{ request: "brief", decline: "Not needed any more" }],
+    route: ["Brief:abandoned", "!Outline"], vars: { status: "withdrawn" } },
+  "outline-cancel": { process: "Report", expect: "abandoned", answers: [brief(S, Q), { request: "outlineReview", decline: "Cancelled" }],
+    route: ["Outline", "ReviewOutline:abandoned", "!Write"], vars: { status: "cancelledAtOutline" }, files: { "outline.md": "## 1. Why adopt a service mesh" } },
+  "final-cancel": { process: "Report", expect: "abandoned", answers: [brief(S, Q), approve, { request: "final", decline: "Cancelled" }],
+    route: ["Assemble", "FinalReview:abandoned"], vars: { status: "cancelledAtFinal" }, files: reportHas() },
+  "section-fix-once": { process: "Report", expect: "approved", answers: happy(S, ["Why adopt a service mesh?", "What are the risks?"]),
+    route: ["root.2/Check:fix", "root.2/Draft", "root.2/Check:accepted", "!root.2/Check:kept"],
+    visits: { ...rootVisits(), ...kids({ "root.2/Draft": 2, "root.2/Check": 2 }) },
+    files: { "report.md": "Revised: Name the two biggest risks explicitly" } },
+  "section-kept": { process: "Report", expect: "approved", answers: happy(S, ["Why adopt a service mesh?", "Which questions stay open?"]),
+    route: ["root.2/Check:fix", "root.2/Check:fix", "root.2/Check:kept"],
+    visits: { ...rootVisits(), ...kids({ "root.2/Draft": 3, "root.2/Check": 3 }) },
+    files: { "report.md": "## Appendix: reviewer notes", "shared/sections/2.json": "Give an owner for each open question" } },
+  "final-changes": { process: "Report", expect: "approved",
+    answers: [brief(S, Q), approve, { request: "final", value: { decision: "changes", sections: "2", comments: "Add a migration timeline" } }, finalOk],
+    route: ["FinalReview:changes", "Write", "Collect", "Frame", "Assemble", "FinalReview:approved"],
+    visits: rootVisits({ Write: 2, Collect: 2, Frame: 2, Assemble: 2, FinalReview: 2 }), children: { Section: 3 },
+    files: { "report.md": "Changed as requested: Add a migration timeline", "shared/sections/2.md": "Changed as requested" } },
+  "final-changes-unchanged": { process: "Report", expect: "approved",
+    answers: [brief(S, Q), approve, { request: "final", value: { decision: "changes", sections: "2", comments: "Add a migration timeline" } },
+      { request: "final", value: { decision: "changes", sections: "2", comments: "Add a migration timeline" } }, finalOk],
+    route: ["FinalReview:changes", "Write", "FinalReview:changes", "Write", "FinalReview:approved"],
+    visits: rootVisits({ Write: 3, Collect: 3, Frame: 3, Assemble: 3, FinalReview: 3 }), children: { Section: 4 },
+    files: { "report.md": "Changed as requested: Add a migration timeline" } },
+  "final-changes-unusable": { process: "Report", expect: "approved",
+    answers: [brief(S, Q), approve, { request: "final", value: { decision: "changes", sections: "7", comments: "Shorter" } }, finalOk],
+    route: ["FinalReview:unusable", "FinalReview:approved", "!FinalReview:changes"],
+    visits: rootVisits({ FinalReview: 2 }), children: { Section: 2 }, forms: { "final#2": "name sections of the outline" } },
+  "outline-slip": { process: "Report", expect: "approved", answers: happy("Database failover", Q),
+    route: ["Outline:retry", "Outline:outlined", "ReviewOutline:approve"], visits: rootVisits({ Outline: 2 }), children: { Section: 2 } },
+  "draft-slip": { process: "Report", expect: "approved", answers: happy(S, ["Why adopt a service mesh?", "What is the rollback plan?"]),
+    route: ["root.2/Draft:retry", "root.2/Draft:drafted", "root.2/Check:accepted"],
+    visits: { ...rootVisits(), ...kids({ "root.2/Draft": 2 }) } },
+  "check-slip": { process: "Report", expect: "approved", answers: happy(S, ["Why adopt a service mesh?", "What is the timeline?"]),
+    route: ["root.2/Check:retry", "root.2/Check:accepted"],
+    visits: { ...rootVisits(), ...kids({ "root.2/Check": 2 }) } },
+  "frame-slip": { process: "Report", expect: "approved", answers: happy("Edge caching", Q),
+    route: ["Frame:retry", "Frame:framed", "Assemble"], visits: rootVisits({ Frame: 2 }), files: { "report.md": "This report on Edge caching" } },
+  "outline-fails": { process: "Report", expect: "failed", answers: [brief("Quantum networking", Q)],
+    route: ["Outline:retry", "Outline:retry", "Outline:failed", "!ReviewOutline"], visits: { Outline: 3 } },
+  "section-fails": { process: "Report", expect: "childFailed", answers: [brief(S, ["Why adopt a service mesh?", "What does it cost to run?"]), approve],
+    route: ["Write:childFailed", "root.2/Draft:failed", "!Collect"], visits: { "root.2/Draft": 3 } },
+};
+for (const [name, p] of Object.entries(P)) fs.writeFileSync(`${dir}/${name}.json`, JSON.stringify(p, null, 2) + "\n");
+console.log(Object.keys(P).length, "paths");
