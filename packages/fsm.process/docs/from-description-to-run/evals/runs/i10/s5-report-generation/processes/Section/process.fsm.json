@@ -1,0 +1,205 @@
+{
+  "key": "Section",
+  "description": "Write one section of the report and get it accepted by a reviewer.",
+  "outcome": "Shared sections/<index>.md holds the accepted section text and sections/<index>.json its remaining reviewer notes (empty when the reviewer accepted it).",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Draft"
+    ],
+    [
+      "Draft",
+      "drafted",
+      "Review"
+    ],
+    [
+      "Draft",
+      "failed",
+      ""
+    ],
+    [
+      "Review",
+      "accept",
+      "Publish"
+    ],
+    [
+      "Review",
+      "fix",
+      "Draft"
+    ],
+    [
+      "Review",
+      "limit",
+      "Publish"
+    ],
+    [
+      "Review",
+      "failed",
+      ""
+    ],
+    [
+      "Publish",
+      "published",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Draft",
+      "description": "Write the section's body: say what its bullets promise, for the audience; when revising, fix what the reviewer listed; when changes are given, rewrite the previous text accordingly.",
+      "outcome": "section.md holds the section's body (no heading), covering every bullet.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "title",
+            "description": "The report's title."
+          },
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "bullets",
+            "description": "What the section will say, one bullet per line."
+          },
+          {
+            "name": "audience",
+            "description": "Who reads the report."
+          },
+          {
+            "name": "changes",
+            "description": "The requester's change request for this section (empty on the first writing).",
+            "required": false
+          },
+          {
+            "name": "previous",
+            "description": "The section's previous accepted text (empty on the first writing).",
+            "required": false
+          }
+        ],
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The previous draft, when revising.",
+            "required": false
+          },
+          {
+            "path": "review.md",
+            "description": "The reviewer's list of fixes, when revising.",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ],
+        "timeout": 1200000
+      },
+      "events": {
+        "drafted": "section.md holds a draft.",
+        "failed": "section.md is empty."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The section body in Markdown, without its heading."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Review",
+      "description": "Check the draft against its bullets and the audience: accept it, or list what to fix.",
+      "outcome": "verdict is accept or fix, and review.md lists what to fix (or says nothing is left to fix).",
+      "inputs": {
+        "variables": [
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "bullets",
+            "description": "What the section must say."
+          },
+          {
+            "name": "audience",
+            "description": "Who reads the report."
+          }
+        ],
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The draft."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ],
+        "timeout": 1200000
+      },
+      "events": {
+        "accept": "The reviewer accepted the section.",
+        "fix": "The reviewer listed what to fix, and fewer than two fix rounds were done.",
+        "limit": "The reviewer still asks for fixes after two fix rounds; the section is accepted as it is, with the notes kept.",
+        "failed": "The verdict is neither accept nor fix, or a fix lists nothing to fix."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "review.md",
+            "description": "What to fix, one item per line, or 'Nothing to fix.'"
+          }
+        ],
+        "variables": [
+          {
+            "name": "verdict",
+            "description": "accept or fix."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Hand the accepted section and its remaining notes to the report.",
+      "outcome": "Shared sections/<index>.md holds section.md and sections/<index>.json holds { heading, notes }.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "index",
+            "description": "The section's number."
+          },
+          {
+            "name": "heading",
+            "description": "The heading."
+          }
+        ],
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The accepted text."
+          }
+        ]
+      },
+      "events": {
+        "published": "The section is in the shared data."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "published",
+            "description": "The shared path and the visit."
+          }
+        ]
+      }
+    }
+  ]
+}
