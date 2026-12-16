@@ -123,6 +123,7 @@ From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler(
 | P9 | a scripted stand-in reads only its state's declared inputs (`call.inputs.<name>`); a warning |
 | A1 | an agent state with file outputs lists `Write` (`Bash`, `Edit` or `MultiEdit` alone are not enough); a warning |
 | A2 | an agent state does not declare as an output a variable its own trigger assigns (a loop counter, a flag): the agent could write it and a guard on it never pass; a warning |
+| A3 | a leaf with its own `agent` block has its prompt (`prompts/<State>.md`): without it the state runs as a plain leaf and waits for outputs no agent writes (a composite's `agent` block only gives defaults) |
 | H1 | asks are well formed (kind, message, answer schema, default, addressee) |
 | H2 | `surfaces/<State>.json` is valid |
 | T1 | timers are well formed and their events declared |
@@ -252,7 +253,7 @@ export const Collect = observe({ watch: ["form:details"] }, (d) => {
 
 1. Write `prompts/<State>.md` and no handler: a state with a prompt is an agent state.
 2. Declare its `outputs` precisely: they become the JSON Schema the agent must fill, and only declared outputs (variables and files) are kept.
-3. Give the prompt only what the state's goal and outputs do not already say. The engine builds the full prompt from the state's `description` and `outcome`, its declared inputs with their values, its outputs, how its previous visit ended (the reason it was sent back) and the `.md` file; `prompts/_system.md` is the system prompt.
+3. Give the prompt only what the state's goal and outputs do not already say. The engine builds the full prompt from the state's `description` and `outcome`, its declared inputs with their values, its outputs, how its previous visit ended (the reason it was sent back) or, on a first visit, why the process came here (the reason of the step that entered it; no variable workaround is needed) and the `.md` file; `prompts/_system.md` is the system prompt.
 4. List its tools in the chart: `"agent": { "tools": ["read_data"], "model": "…", "timeout": … }` (section 6).
 5. Write the trigger that checks the outputs and proposes the event (`drafted` once `summary.md` exists and `title` is set). A check that fails leaves the state open and the agent can be asked again, with the reason.
 

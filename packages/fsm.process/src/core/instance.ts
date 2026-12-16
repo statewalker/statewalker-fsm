@@ -27,6 +27,7 @@ import {
   type AgentStates,
   exitReasons,
   isAgentState,
+  visitReason,
 } from "./agent-states.ts";
 import { pendingOf } from "./agent-transcript.ts";
 import { checkedBlocks, resolveBlocks } from "./blocks.ts";
@@ -1517,7 +1518,7 @@ export class Instance {
     const ctx: StateContext = {
       state: visit.info,
       visit: visit.number,
-      ...(this.reasons[visit.info.key] ? { previousReason: this.reasons[visit.info.key] } : {}),
+      ...visitReason(this.reasons[visit.info.key], visit.number),
       files,
       variables: this.options.variables,
       item: this.options.item,
