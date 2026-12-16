@@ -1,5 +1,5 @@
 // The `fsm-process` CLI on the sample library (examples/processes).
-import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -62,6 +62,20 @@ describe("fsm-process CLI", { timeout: 20_000 }, () => {
     const bad = await cli(dir, ["validate", "processes"]);
     expect(bad.code).toBe(1);
     expect(bad.err).toMatch(/Expense/);
+  });
+
+  it("validate: warnings fail it only with --strict", async () => {
+    const dir = await workspace();
+    const chart = join(dir, "processes/Summarize/process.fsm.json");
+    const text = await readFile(chart, "utf8");
+    await writeFile(chart, text.replace('"read_data", "Read", "Write"', '"read_data", "Write"'));
+    const warned = await cli(dir, ["validate"]);
+    expect(warned.code).toBe(0);
+    expect(warned.err).toMatch(/^warning A4 Summarize /m);
+    const strict = await cli(dir, ["validate", "--strict"]);
+    expect(strict.code).toBe(1);
+    expect(strict.err).toMatch(/^warning A4 Summarize /m);
+    expect(strict.out).toBe("");
   });
 
   it("build: publishes the bundles into the home, by name and hash", async () => {

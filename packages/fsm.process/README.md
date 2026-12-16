@@ -185,7 +185,7 @@ else the page's own Worker. `connectEngine(location, makeWorker)` gives the conn
 ## The fsm-process CLI
 
 ```
-fsm-process validate [library]          # ./processes by default
+fsm-process validate [library]          # ./processes by default; --strict fails on warnings too
 fsm-process build [library]             # validates, builds, publishes into the home
 fsm-process start Expense --run r1      # runs until it waits or ends, prints its requests
 fsm-process answer r1 details --set title=Taxi --set amount=12
@@ -379,6 +379,8 @@ const bundle = await loadBundle(bundleFiles(bundles[0]), { hash: bundles[0].mani
 | `fsm/<id>` | the 25 rules of `@statewalker/fsm-validator` |
 | F1, F2 | the manifest and the chart are well formed |
 | P1–P8 | every leaf has a trigger; only declared events are proposed; names match states; a leaf with a handler or prompt declares outputs; paths stay in the run folder; no engine or package imports (but the trigger helpers); no `node:` imports; triggers are declarations, not functions |
+| P9–P11 | warnings: a stand-in reads only its state's declared inputs; a leaf declares only events its trigger can return (when every value it returns is a literal); a handler reads only variables its state declares |
+| A1–A4 | an agent state with file outputs lists `Write` (warning); its trigger's variables are not its outputs (warning); a leaf's agent block has its prompt; one that can be visited again lists `Read` too (warning) |
 | T1 | timers are well formed: `after` maps durations, `at` maps variable paths, to declared events; only a leaf has a `timeout`, a duration |
 | R1 | a state's `commit` is `"on-exit"`, a declared file's `commit` is `"on-write"` |
 | B1–B4 | spawned processes exist; parameters match the child's schema; no spawn cycles; the code bundles |
@@ -1296,8 +1298,10 @@ the outputs kept, the usage, the adapter and the model, or the error.
 - any other name, which is passed to the adapter in `ownTools`. For the `claude` preset these are
   the whole built-in set (`--tools`): a tool the chart does not list does not exist for the agent.
   An agent state with file outputs needs `Write`; the build warns without it, also when it lists
-  only `Bash`, `Edit` or `MultiEdit` (A1). A variable the state's trigger assigns is not one of its
-  outputs: the agent could write it (A2, a warning).
+  only `Bash`, `Edit` or `MultiEdit` (A1). One that can be visited again (a send-back, a loop)
+  also needs `Read`: Claude Code's `Write` refuses to overwrite a file the agent has not read in
+  its session, and the file of the earlier visit is there (A4, a warning). A variable the state's
+  trigger assigns is not one of its outputs: the agent could write it (A2, a warning).
 
 **Progress.** While its agent works, an agent state shows the view `agent-progress`: its latest
 lines, tool calls and running usage.
