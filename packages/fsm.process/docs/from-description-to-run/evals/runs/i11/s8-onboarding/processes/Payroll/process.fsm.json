@@ -1,0 +1,76 @@
+{
+  "key": "Payroll",
+  "description": "Register the new hire's contract.",
+  "outcome": "shared/teams/payroll.json names the registered contract file, or Payroll or People Ops declined (event declined).",
+  "transitions": [
+    ["", "*", "ContractCheck"],
+    ["ContractCheck", "attached", "Register"],
+    ["ContractCheck", "missing", "AskContract"],
+    ["AskContract", "given", "Register"],
+    ["AskContract", "declined", ""],
+    ["Register", "registered", "PublishPayroll"],
+    ["Register", "declined", ""],
+    ["PublishPayroll", "confirmed", ""]
+  ],
+  "states": [
+    {
+      "key": "ContractCheck",
+      "description": "Route by the signed contract file: attached, or to be asked of People Ops.",
+      "outcome": "The variable contractFile is a non-empty path or link, or absent.",
+      "inputs": { "variables": [{ "name": "contractFile", "required": false }] },
+      "outputs": { "variables": [{ "name": "contractRoute", "required": false }] },
+      "events": {
+        "attached": "The signed contract file is attached.",
+        "missing": "No signed contract file is attached."
+      }
+    },
+    {
+      "key": "AskContract",
+      "description": "Ask People Ops for the signed contract file.",
+      "outcome": "The variable contractFile names the signed contract file.",
+      "events": {
+        "given": "People Ops gave the contract file.",
+        "declined": "People Ops declined the form."
+      },
+      "outputs": { "variables": [{ "name": "contractFile", "required": false }] },
+      "asks": {
+        "contract": {
+          "kind": "questions",
+          "message": "Payroll needs the new hire's signed contract file. Give its path or link.",
+          "addressee": { "kinds": ["person"], "roles": ["peopleOps"] },
+          "schema": {
+            "type": "object",
+            "properties": { "contractFile": { "type": "string", "minLength": 1 } },
+            "required": ["contractFile"]
+          }
+        }
+      }
+    },
+    {
+      "key": "Register",
+      "description": "Have Payroll register the contract.",
+      "outcome": "The variable registered is true.",
+      "inputs": { "variables": [{ "name": "contractFile" }, { "name": "name" }] },
+      "events": {
+        "registered": "Payroll registered the contract.",
+        "declined": "Payroll did not register the contract or declined the form."
+      },
+      "outputs": { "variables": [{ "name": "registered", "required": false }] },
+      "asks": {
+        "register": {
+          "kind": "approval",
+          "message": "Register the signed contract.",
+          "addressee": { "kinds": ["person"], "roles": ["payroll"] }
+        }
+      }
+    },
+    {
+      "key": "PublishPayroll",
+      "description": "Record Payroll's confirmation in the run's shared data.",
+      "outcome": "shared/teams/payroll.json names the registered contract file.",
+      "inputs": { "variables": [{ "name": "contractFile" }] },
+      "outputs": { "variables": [{ "name": "published" }] },
+      "events": { "confirmed": "Payroll's confirmation is recorded." }
+    }
+  ]
+}

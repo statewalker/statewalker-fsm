@@ -1,0 +1,94 @@
+{
+  "key": "It",
+  "description": "Get the new hire's laptop and accounts ready.",
+  "outcome": "shared/teams/it.json holds the laptop's asset tag and model, the email, chat and code-hosting accounts are created, or IT or the manager declined (event declined).",
+  "transitions": [
+    ["", "*", "Setup"],
+    ["Setup", "ready", "PublishIt"],
+    ["Setup", "outOfStock", "StockChoice"],
+    ["Setup", "incomplete", "Setup"],
+    ["Setup", "declined", ""],
+    ["StockChoice", "switchModel", "Setup"],
+    ["StockChoice", "wait", "WaitNextDay"],
+    ["StockChoice", "declined", ""],
+    ["WaitNextDay", "nextDay", "Setup"],
+    ["PublishIt", "confirmed", ""]
+  ],
+  "states": [
+    {
+      "key": "Setup",
+      "description": "Have IT order the laptop and create the email, chat and code-hosting accounts.",
+      "outcome": "The variable assetTag holds the laptop's asset tag and every account is created, or the laptop is out of stock.",
+      "inputs": { "variables": [{ "name": "name" }, { "name": "laptop" }] },
+      "events": {
+        "ready": "IT gave the asset tag and created the three accounts.",
+        "outOfStock": "The chosen laptop is out of stock.",
+        "incomplete": "IT reported ready without an asset tag or without every account.",
+        "declined": "IT declined the form."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "assetTag", "required": false },
+          { "name": "note", "required": false },
+          { "name": "itAnswer", "required": false }
+        ]
+      },
+      "asks": {
+        "setup": {
+          "kind": "questions",
+          "message": "Order the laptop and create the accounts (email, chat, code hosting); confirm with the asset tag, or report the laptop out of stock.",
+          "addressee": { "kinds": ["person"], "roles": ["it"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": { "type": "string", "enum": ["ready", "outOfStock"] },
+              "assetTag": { "type": "string" },
+              "emailCreated": { "type": "boolean" },
+              "chatCreated": { "type": "boolean" },
+              "codeHostingCreated": { "type": "boolean" }
+            },
+            "required": ["decision"]
+          }
+        }
+      }
+    },
+    {
+      "key": "StockChoice",
+      "description": "Ask the manager to pick the other laptop model or to wait.",
+      "outcome": "The variable stockAnswer is switchModel (the variable laptop is the other model) or wait.",
+      "inputs": { "variables": [{ "name": "laptop" }] },
+      "events": {
+        "switchModel": "The manager picked the other model.",
+        "wait": "The manager chose to wait.",
+        "declined": "The manager declined the form."
+      },
+      "outputs": { "variables": [{ "name": "laptop", "required": false }, { "name": "stockAnswer", "required": false }] },
+      "asks": {
+        "stock": {
+          "kind": "choice",
+          "message": "The chosen laptop is out of stock. Pick the other model, or wait (IT tries again the next working day).",
+          "addressee": { "kinds": ["person"], "roles": ["manager"] },
+          "options": [
+            { "value": "switchModel", "label": "Pick the other model" },
+            { "value": "wait", "label": "Wait" }
+          ]
+        }
+      }
+    },
+    {
+      "key": "WaitNextDay",
+      "description": "Wait until the next working day.",
+      "outcome": "The clock reached the next working day.",
+      "inputs": { "variables": [{ "name": "dayMs", "required": false }] },
+      "events": { "nextDay": "The next working day has come." }
+    },
+    {
+      "key": "PublishIt",
+      "description": "Record IT's confirmation in the run's shared data.",
+      "outcome": "shared/teams/it.json holds the asset tag and the laptop model.",
+      "inputs": { "variables": [{ "name": "assetTag" }, { "name": "laptop" }] },
+      "outputs": { "variables": [{ "name": "published" }] },
+      "events": { "confirmed": "IT's confirmation is recorded." }
+    }
+  ]
+}
