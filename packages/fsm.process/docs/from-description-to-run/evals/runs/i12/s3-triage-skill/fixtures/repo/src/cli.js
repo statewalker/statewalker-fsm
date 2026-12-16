@@ -1,0 +1,11 @@
+import { exportReport } from "./export/report.js";
+import { toCsv } from "./export/csv.js";
+import { paginate } from "./paginate.js";
+import { total } from "./total.js";
+const [cmd, ...args] = process.argv.slice(2);
+const rows = args.includes("--empty") ? [] : [{ name: "a", total: 1 }, { name: "b", total: 2 }];
+if (cmd === "export") console.log(args.includes("--csv") ? toCsv(rows) : exportReport(rows));
+else if (cmd === "page") console.log(JSON.stringify(paginate([1, 2, 3, 4, 5], Number(args[0] ?? 1), 2)));
+else if (cmd === "total") console.log(total(args.map(Number)));
+else if (cmd === "title") console.log(args[0] + "-".repeat(4 - Buffer.byteLength(args[0]) * 3));
+else console.log("usage: cli.js export [--empty] [--csv] | page <n> | total <numbers…> | title <text>  (all colour output is plain)");
