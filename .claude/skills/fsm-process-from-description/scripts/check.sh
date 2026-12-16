@@ -10,7 +10,7 @@
 # Prints one line per path (PASS, FAIL or NOT ENDED); when every path ran, also AMBIGUOUS for a path whose
 # checks pass on another path with the same end. Exits 1 when any line is not PASS.
 # Outputs: <work>/logs/check/<name>.txt (with the route taken), summary.txt (summary-some.txt when paths are named, summary-<agent>.txt with an agent); run homes: <work>/.home/<name>.
-# CHECK_LIMIT: seconds a path may take (300 scripted, 1200 with a real agent); FSM_CLI: the CLI, when the script is copied.
+# CHECK_LIMIT: seconds a path may take (300 scripted; with a real agent 600 plus 300 per agent state); FSM_CLI: the CLI, when the script is copied.
 set -u
 [ $# -ge 1 ] || { echo "usage: check.sh <work> [scripted|claude|codex] [<path name>…]"; exit 2; }
 work=$(cd "$1" && pwd); agent=${2:-scripted}; shift; [ $# -gt 0 ] && shift
@@ -18,7 +18,7 @@ work=$(cd "$1" && pwd); agent=${2:-scripted}; shift; [ $# -gt 0 ] && shift
 here="$(cd "$(dirname "$0")" && pwd)"
 cli=${FSM_CLI:-"$(cd "$here/../../../.." && pwd)/packages/fsm.process/scripts/cli.mjs"}
 logs="$work/logs/check"; mkdir -p "$logs"; status=0; export FSM_LIBRARY="$work/processes"
-limit=${CHECK_LIMIT:-$([ "$agent" = scripted ] && echo 300 || echo 1200)}   # seconds per path
+limit=${CHECK_LIMIT:-$([ "$agent" = scripted ] && echo 300 || echo $((600 + 300 * $(ls "$work"/processes/*/prompts/*.md 2>/dev/null | wc -l))))}   # seconds per path: 600 + 300 per agent state
 node "$cli" validate "$work/processes" > "$logs/validate.txt" 2>&1
 if ! grep -q "^valid:" "$logs/validate.txt" || grep -qE "^(error|warning)" "$logs/validate.txt"; then
   echo "VALIDATE FAILED (logs/check/validate.txt):"; grep -E "^(error|warning)" "$logs/validate.txt" | head -20; exit 1

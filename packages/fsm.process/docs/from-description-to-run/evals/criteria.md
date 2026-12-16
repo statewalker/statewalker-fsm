@@ -13,7 +13,7 @@ Each criterion is scored 0 to 3 (0 missing or broken, 1 major gaps, 2 minor gaps
 | C5 | **Goals and events** | Descriptions are imperatives, outcomes checkable facts, event descriptions name one fact; each composite's outcome is produced by its children (`MAPPING.md` step 3). |
 | C6 | **Code** | Triggers read only their `watch` keys and return one event at a time; handlers are idempotent (fixed spawn keys, no increments); loops with no person in them are bounded; only `@statewalker/fsm.process/triggers` is imported. |
 | C7 | **Reproducible** | Every path run twice on fresh homes ends the same way, and the child count and final files are the same. |
-| C8 | **Effort** | From the session's `LOG.md`: validate and check (or run) attempts, wall time, dead ends. Validate attempts are the direct `validate` runs; those inside `check.sh` do not count. 3: ≤ 3 validate attempts and no dead end; 2: ≤ 6; 1: ≤ 10; 0: more, or the session gave up. |
+| C8 | **Effort** | From the session's `LOG.md`: validate and check (or run) attempts, wall time, dead ends. Validate attempts are the direct `validate` runs; those inside `check.sh` do not count, nor the step-2 run that is expected to report only P1 (a chart without code). 3: ≤ 3 validate attempts and no dead end; 2: ≤ 6; 1: ≤ 10; 0: more, or the session gave up. |
 | C9 | **Real agent** (scenarios with agent states only) | One path rerun with `--agent claude` (stdin kept open) ends as expected. Pass / fail, not added to the total. |
 
 The total is C1 to C8, out of 24.

@@ -21,7 +21,7 @@ type Ctx = {
 ```ts
 import { observe } from "@statewalker/fsm.process/triggers";
 type Request = { status: string; answer?: { action: string; value?: any; reason?: string };
-  answeredBy?: { kind: string; id: string; name?: string } | "deadline" };
+  answeredBy?: { kind: string; id: string; name?: string } | "deadline" }; // a CLI run answers every form as id "user"
 type Job = { status: string; outcome?: { status: string; event?: string } };
 
 // A person's answer, with a decline as cancel
@@ -63,7 +63,7 @@ export const AwaitReply = observe({ watch: ["clock", "state:enteredAt", "var:rep
 });
 ```
 
-- A trigger reads only its `watch` keys (`form:<id>`, `var:<name>`, `file:/<path>`, `file:/<folder>/*`, `shared:/<path>`, `shared:/<folder>/*`, `job:*`, `job:<key>`, `child:*`, `clock`, `state:visit`, `state:enteredAt`); `d.get` gives the value itself (a form's request, a variable, a file's text, a job). `file:/<folder>/*` gives the folder's listing, not contents: a file at a computed path is read by a handler (`ctx.files.read`, `ctx.shared.read`) into a variable the trigger watches.
+- A trigger reads only its `watch` keys (`form:<id>`, `var:<name>`, `file:/<path>`, `file:/<folder>/*`, `shared:/<path>`, `shared:/<folder>/*`, `job:*`, `job:<key>`, `child:*`, `clock`, `state:visit` (1 on the first visit), `state:enteredAt`); `d.get` gives the value itself (a form's request, a variable, a file's text, a job). A folder pattern is read with `d.list("file:/<folder>")` (`[{ name }]`; `d.get` of the pattern reads a file named `*`), never its contents: a file at a computed path is read by a handler (`ctx.files.read`, `ctx.shared.read`) into a variable the trigger watches.
 - It returns an event name, `{ event, assign, facts }`, or `undefined` while the fact does not hold: at most one event per evaluation.
 - A form answer is `status: "answered"` (`answer.action` is `accept`) or `status: "declined"` (`answer.reason`).
 - Every event a trigger returns, an engine event (`failed`) included, is declared by its leaf: `validate` (P2) reads every string the trigger returns as an event, through `?:`, `&&`, `||`, `??`, an `event` field and a local helper's returns. Keep other strings in constants; a helper returns problems as an array (`return ["title missing"]`) or an object.
@@ -92,7 +92,8 @@ export async function Publish(ctx: Ctx) {   // a child's last state: its result 
 ```
 
 - `ctx.visit` counts every visit of the state in its instance, through every re-entry of its composite. Handlers run on every visit and again after a reload: set values, never increment; spawn under fixed keys (per item and round); write only through `ctx`. Commands and the network are agent work.
-- A file at a computed path (`issues/03-<slug>.md`) is written by a handler, since the engine undoes every agent change to a path its state does not declare exactly: the agent returns the contents in a variable (`tickets: [{ slug, body }]`), a code state after it writes them and declares a variable listing the paths (`written`), and paths check the files by name.
+- An agent's scratch copy (a clone to try a fix in) goes in a folder of its own run folder (`scratch/`, undeclared, so the engine removes it), never at a fixed path such as `/tmp/<name>` that outlives the run and collides with other runs.
+- A file at a computed path (`items/03-<slug>.md`) is written by a handler, since the engine undoes every agent change to a path its state does not declare exactly: the agent returns the contents in a variable (`entries: [{ slug, body }]`), a code state after it writes them and declares a variable listing the paths (`written`), and paths check the files by name.
 
 ## Agent states
 
@@ -123,7 +124,7 @@ export async function Review(call: Call) {
 }
 ```
 
-- It reads its input files as the agent would (`await text(call.files.read("/context.md"))`), its input variables from `call.inputs`.
+- It reads its input files as the agent would (`await text(call.files.read("/context.md"))`: an absent optional file reads as empty text, never undefined), its input variables from `call.inputs`.
 - Its judgments may sit in a table keyed by what it reads (an issue's id or title, matched exactly, so one path's key matches no other path's input).
 - Re-visited, it answers by the reason or the round, reading its previous output (`call.files.read`) when the next round keeps earlier changes.
 - It throws when the real agent could not do the work (an outside resource missing). A path tests this with a parameter naming no resource (`"repo": "$FIXTURES/missing"`), the one case keyed by a path's spelling: key on the last segment (`/\/missing$/`), since the run's home folder carries the path file's name.
@@ -135,9 +136,9 @@ export async function Review(call: Call) {
 - A fact only an outside resource shows (a file in the repository the agent read) is checked through evidence the agent returns (the candidate files and which exist), else asked for by the prompt alone and listed untested in `RESULT.md`.
 - A check's rule applies to a declared output holding everything the rule covers (every finding, the agent's own additions included).
 - A check reads a form the prompt fixes (a tag, a heading, a `possible <Name>` prefix), not a word anywhere in free text, so an honest finding mentioning the word passes; its wrong-once path uses such a finding.
-- A trigger that needs a revision keeps the text it accepted (`assign: { lastDiagnosis: text }`) and reads an unchanged file as no revision: it sends the work back again or sends `failed`. An agent reviewer's fix request needs it too (an unchanged file goes back as `fix` again, counted in the bound); a revision a person asked for needs no such check: the person sees the new version. A verdict outside the allowed values sends the work back with those values as the reason, counted in the loop's bound (the same `tries` count as a failed check).
+- A trigger that needs a revision keeps the text it accepted (`assign: { lastDiagnosis: text }`) and reads an unchanged file as no revision: it sends the work back again or sends `failed`. So does the writer's trigger after an agent reviewer asked for a fix: it keeps the text the reviewer saw and sends an unchanged file back to the writer, counted in the bound; a revision a person asked for needs no such check: the person sees the new version. A verdict outside the allowed values sends the work back with those values as the reason, counted in the loop's bound (the same `tries` count as a failed check); when the source sets the rounds ("two rounds of fixes"), those rounds count only real fix requests, and invalid verdicts and unchanged files count in a `bounces` variable of their own (`checkFailed` on the third). The writer's trigger that sends new work to an agent reviewer clears the reviewer's output variables (`assign: { verdict: undefined, notes: undefined }`): an undefined variable is absent, so a reviewer that writes nothing on a later visit fails rather than repeating its old verdict.
 - Values arrive as the agent typed them (`41` where the prompt says a string, a SHA in JSON quotes): a trigger normalises what it compares (`String(v).replace(/["'\s]/g, "")` for an id), and compares text between outputs without Markdown and spacing.
-- A structured value may arrive as an object or as JSON text: the trigger parses it once (`typeof v === "string" && /^[\[{]/.test(v.trim()) ? JSON.parse(v) : v`) and assigns it under another name (`tickets` → `ticketList`; reassigning the agent's declared output is A2); every later state's inputs, prompts and triggers then name the new one. A value a trigger computes for later states stays out of its state's outputs; later states' prompts and triggers name it.
+- A structured value may arrive as an object or as JSON text (an id as `7` or `"7"`): the trigger, or a handler reading it, parses it once (`typeof v === "string" && /^[\[{]/.test(v.trim()) ? JSON.parse(v) : v`) and assigns it under another name (`entries` → `entryList`; reassigning the agent's declared output is A2); every later state's inputs, prompts and triggers then name the new one. A value a trigger computes for later states stays out of its state's outputs; later states' prompts and triggers name it.
 
 ### Reasons between visits
 

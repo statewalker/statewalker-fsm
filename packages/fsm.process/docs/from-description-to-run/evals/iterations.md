@@ -713,3 +713,82 @@ Changes in skill v14:
 Criteria: C8 now counts only validate runs made directly (check.sh's own do not count), as most sessions already did.
 
 v14 is 10,374 words; `overlap.py` finds no scenario text in it.
+
+## Iteration 13 (skill v14, 2026-12-16)
+
+v14 added the iteration 12 findings to v13: the step-3 re-read, capped failure paths, the patterns that were missing, and `fixtures/bin/` on the run's `PATH`.
+
+| Scenario | Paths | Real agent | Score | i12 (v13) |
+|---|---|---|---|---|
+| s1 purchase request | 13/13 | none (no agent states) | 23 | 23 |
+| s2 incident runbook | 13/13 | pass | 23 | 23 |
+| s3 triage skill | 17/17 | pass | 24 | 23 |
+| s4 code review skill | 14/14 | pass | 24 | 24 |
+| s5 report generation | 12/12 | pass | 23 | 23 |
+| s6 to-tickets skill | 9/9 | pass | 21 | 22 |
+| s7 follow-up skill | 15/15 | pass | 22 | 23 |
+| s8 onboarding (held out) | 15/15 | pass | 22 | 21 |
+
+s1–s7 total 160 (i12: 161); s8 is up 1, to 22, its first gain since i11. Every path passed, and every real-agent check passed. The capped failure-path rules cut the path counts: s3 went from 21 to 17 paths, s6 from 14 to 9, and s7 from 18 to 15.
+
+Findings:
+
+1. **The skill had an engine fact wrong.** It said `d.get` on a folder pattern gives the listing. The engine reads a file named `*`, so a wait never fired (s7). The listing comes from `d.list(folder)`.
+2. **The skill contradicted itself:**
+   - agent steps with no code against a withdraw form opened beside the agent (s8);
+   - where withdraw paths are required (s8);
+   - `childFailed` routes for form-only children (s8);
+   - a test may not name pre-filled text (s3).
+3. **Gaps the stand-ins could not show.** The stand-ins mirror the author's reading. An action the source gives to nobody (s7: "findings become new issues") passed all 15 scripted paths, and only the real agent showed that no state did it. A child order that only checks a file exists lets a later child go on after an earlier one failed (s7).
+4. **Facts left out:**
+   - a re-asked form's outputs must be optional (s7);
+   - a reject's reason is in `comment`, a decline's in `answer.reason` (s3);
+   - `agent.timeout` must be a number, or it is silently ignored (s8; engine issue #438);
+   - a fake prints what the real tool prints when piped (s7);
+   - the real-agent time limit grows with the number of agent states (s7).
+5. **Leaks.** `overlap.py` only checks multi-word phrases, and the evaluators found single scenario words in the skill's examples. s2's and s6's vocabulary was in code.md and patterns.md, and s7's release-order case was almost word for word in patterns.md. All of them are neutralised in v15. Two of the three scenarios, s2 and s6, scored the same as or lower than in i12, so the leaks did not raise those scores.
+6. **Wording (C5)** is still the most frequent deduction: events that join two facts, and outcomes that are false on some routes.
+
+Changes in skill v15:
+
+- **SKILL.md:**
+  - Rule 5 does not route `failed` or `timedOut` where nothing can fail.
+  - Step 3 checks the root's outcome against every end, names value and threshold in a decision's outcome, folds a reject and a decline into the fact they share, and lists each action the source assigns as a `Goals` bullet naming who does it.
+- **chart.md:**
+  - The approval answer's shape.
+  - `minLength` passes text made of spaces.
+  - `agent.timeout` as a number, and only when slow means failed.
+  - A restart spawns every child under the same keys.
+  - The two declarations of an engine event do not clash.
+- **code.md:**
+  - `d.list` for folder listings.
+  - A CLI run answers as `user`.
+  - An absent optional file reads as empty text.
+  - Source-set loops count only real fix requests, with a `bounces` cap on invalid or unchanged rounds.
+  - The writer clears the reviewer's variables.
+  - Ids parsed whether they come as numbers or as strings.
+  - Scratch clones go in the run folder.
+- **patterns.md:**
+  - One decline value per form.
+  - A confirm-reject with no choice form goes to the non-success end.
+  - Capability branches are routed both ways.
+  - "At any time" is judged after the last setter.
+  - Agent leaves may open forms.
+  - Withdraw paths by kind.
+  - A child order reads the earlier child's status.
+  - Re-asked forms have optional outputs.
+- **testing.md:**
+  - Declines that reach one end share a path.
+  - A real path's dry run may fail on checks of the fake.
+  - The real path takes the main chain when nothing honest forces a loop.
+  - Bound paths per loop with no person.
+  - A failing path after an agent that changed an outside system.
+  - `route` pins for parallel children.
+  - Fixed fake ids.
+  - Child ids count restarts.
+  - Fakes print what the real tool pipes.
+- **check.sh:** the real-agent limit is 600 s plus 300 s per agent state.
+
+Criteria: C8 no longer counts the step-2 validate run that is expected to report only P1.
+
+v15 is 11,220 words, 8% longer than v14. `overlap.py` finds no scenario text in it.
