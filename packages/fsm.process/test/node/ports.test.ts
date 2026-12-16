@@ -314,14 +314,19 @@ describe("leaseRunLock on disk", () => {
 
   it("a host releasing a lease it lost to a stall removes it while it is still its own, so another host takes the run at once", async () => {
     const dir = await tempDir();
-    const lease = await leaseRunLock(nodeRunStore(dir), { ttl }).acquire("r1");
+    // The lock's clock, moved on by the test: the window between the renewal margin and the
+    // expiry is then the lease's own (seconds long), not the wall-clock ms a busy-wait leaves
+    // to the release on a loaded runner (#378).
+    const long = 30_000;
+    let skew = 0;
+    const now = () => Date.now() + skew;
+    const lease = await leaseRunLock(nodeRunStore(dir), { ttl: long, now }).acquire("r1");
     // A stall past the renewal margin, short of the expiry: the lease is lost, not yet expired.
-    const until = Date.now() + ttl * 0.85;
-    while (Date.now() < until) {}
+    skew = long * 0.85;
     expect(lease?.held).toBe(false);
     await lease?.release();
     expect(await readdir(join(dir, "locks"))).toEqual([]);
-    const next = await leaseRunLock(nodeRunStore(dir), { ttl }).acquire("r1");
+    const next = await leaseRunLock(nodeRunStore(dir), { ttl: long, now }).acquire("r1");
     expect(next?.held).toBe(true);
     await next?.release();
   });

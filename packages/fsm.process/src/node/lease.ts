@@ -39,6 +39,11 @@ export type LeaseRecord = {
 export type LeaseOptions = {
   /** How long a lease lasts without renewal, in ms (30 s). It is renewed every `ttl / 3`. */
   ttl?: number;
+  /**
+   * The clock the lease reads, in ms (`Date.now`). It must follow the wall clock (file mtimes are
+   * compared with it); tests move it on to stand for a stall without blocking the event loop.
+   */
+  now?: () => number;
 };
 
 const DEFAULT_TTL = 30_000;
@@ -105,6 +110,7 @@ export async function readLease(
 /** The run lock over the lease files of `store` (a run store on the local disk). */
 export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions = {}): RunLock {
   const ttl = options.ttl ?? DEFAULT_TTL;
+  const now = options.now ?? Date.now;
   const margin = ttl / 4;
   /** How far before its expiry a released lease is still removed (see `release`). */
   const releaseGuard = Math.min(margin, ttl / 20);
@@ -124,13 +130,13 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
     host: hostname(),
     ttl,
     acquiredAt,
-    expiresAt: Date.now() + ttl,
+    expiresAt: now() + ttl,
   });
   const expired = (found: Found) =>
     found.kind === "lease"
-      ? found.lease.expiresAt <= Date.now()
+      ? found.lease.expiresAt <= now()
       : found.kind === "other"
-        ? found.modified + ttl <= Date.now()
+        ? found.modified + ttl <= now()
         : true;
 
   /** Writes the lease whole, then links it into place; false when a lease is there. */
@@ -182,7 +188,7 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
         (st) => st.mtimeMs,
         () => 0,
       );
-      if (modified + ttl > Date.now()) return true;
+      if (modified + ttl > now()) return true;
     }
     return false;
   };
@@ -191,13 +197,13 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
     async acquire(run) {
       const path = fileOf(run);
       await mkdir(folder, { recursive: true });
-      const now = Date.now();
-      let current = record(run, now);
+      const acquiredAt = now();
+      let current = record(run, acquiredAt);
       if (!(await create(path, current))) {
         const found = await readFound(path);
         if (!expired(found)) return undefined;
         if (!(await takeOver(path, found))) return undefined;
-        current = record(run, now);
+        current = record(run, acquiredAt);
         if (!(await create(path, current))) return undefined;
       }
       if (await takeoverUnderWay(run)) {
@@ -222,7 +228,7 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
       const renew = async () => {
         if (!held) return;
         // Near or past its expiry, another host may take it: renewing could overwrite theirs.
-        if (Date.now() >= current.expiresAt - margin) return lose();
+        if (now() >= current.expiresAt - margin) return lose();
         if (!writing) return;
         const found = await readFound(path);
         if (
@@ -232,10 +238,10 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
         ) {
           return lose();
         }
-        const next = { ...current, expiresAt: Date.now() + ttl };
+        const next = { ...current, expiresAt: now() + ttl };
         const temp = `${path}.${randomUUID()}.tmp`;
         await writeFile(temp, JSON.stringify(next));
-        if (Date.now() >= current.expiresAt - margin) {
+        if (now() >= current.expiresAt - margin) {
           await unlink(temp).catch(() => {});
           return lose();
         }
@@ -255,7 +261,7 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
         run,
         get held() {
           // Bounded by time: a late renewal timer never lets an expiring lease read as held.
-          if (held && Date.now() >= current.expiresAt - margin) lose();
+          if (held && now() >= current.expiresAt - margin) lose();
           return held;
         },
         onLost(handler) {
@@ -279,7 +285,7 @@ export function leaseRunLock(store: { rootDir: string }, options: LeaseOptions =
             // Only before it expires, by more than the unlink takes: from its expiry on, another
             // host may be taking it over, and an unlink could remove that host's new lease.
             // Expired, it locks nobody out: the next acquire takes it over.
-            Date.now() < found.lease.expiresAt - releaseGuard
+            now() < found.lease.expiresAt - releaseGuard
           ) {
             await unlink(path).catch(() => {});
           }
