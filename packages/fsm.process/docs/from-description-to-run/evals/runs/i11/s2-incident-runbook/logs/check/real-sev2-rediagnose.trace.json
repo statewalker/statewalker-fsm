@@ -1,0 +1,191 @@
+{
+ "end": "resolved",
+ "steps": [
+  {
+   "entered": [
+    "Incident",
+    "Page",
+    "PageOnCall"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "acknowledged",
+   "from": [
+    "Incident",
+    "Page",
+    "PageOnCall"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "rediagnose",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Mitigate",
+    "RecordMitigation"
+   ],
+   "event": "mitigate",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "SeverityRoute"
+   ],
+   "event": "recorded",
+   "from": [
+    "Incident",
+    "Mitigate",
+    "RecordMitigation"
+   ]
+  },
+  {
+   "entered": [
+    "Restored"
+   ],
+   "event": "selfConfirmed",
+   "from": [
+    "Incident",
+    "Mitigate",
+    "SeverityRoute"
+   ]
+  },
+  {
+   "entered": [
+    "PostmortemRoute"
+   ],
+   "event": "restored",
+   "from": [
+    "Incident",
+    "Mitigate",
+    "Restored"
+   ]
+  },
+  {
+   "entered": [
+    "Postmortem"
+   ],
+   "event": "postmortemNeeded",
+   "from": [
+    "Incident",
+    "PostmortemRoute"
+   ]
+  },
+  {
+   "entered": [
+    "Resolve"
+   ],
+   "event": "drafted",
+   "from": [
+    "Incident",
+    "Postmortem"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "resolved",
+   "from": [
+    "Incident",
+    "Resolve"
+   ]
+  }
+ ],
+ "visits": {
+  "Incident": 1,
+  "Page": 1,
+  "PageOnCall": 1,
+  "Diagnose": 2,
+  "Decide": 2,
+  "Mitigate": 1,
+  "RecordMitigation": 1,
+  "SeverityRoute": 1,
+  "Restored": 1,
+  "PostmortemRoute": 1,
+  "Postmortem": 1,
+  "Resolve": 1
+ },
+ "children": {},
+ "files": {
+  "diagnosis.md": "# Diagnosis\n\nSeverity: SEV2\n\n## Probable cause\n\nThe payment-gateway service in eu-west is failing or unreachable from checkout-api, and checkout-api passes those failures on as 5xx responses. Deploy v412 is not the cause: the errors continued after it was rolled back, and every 5xx comes from calls to payment-gateway. Its start shortly after the deploy was most likely a coincidence. Look at payment-gateway's health in eu-west next: recent deploys or config changes, instance or dependency health, or network and connectivity between checkout-api and payment-gateway in that region.\n\n## Affected services\n\n- payment-gateway (region eu-west)\n- checkout-api (region eu-west)\n",
+  "postmortem.md": "# Postmortem\n\nSeverity: SEV2\n\n## Alert\n\nMonitoring raised: checkout-api HTTP 5xx rate at 12% for 5 minutes in region eu-west only (1 of 4 regions); the other regions were healthy. The errors started 2 minutes after deploy v412 of checkout-api.\n\n## Cause\n\nProbable cause: the payment-gateway service in eu-west was failing or unreachable from checkout-api, and checkout-api passed those failures on as 5xx responses.\n\nDeploy v412 was ruled out. The errors continued after v412 was rolled back, and every 5xx came from calls to payment-gateway. The timing near the deploy was most likely a coincidence.\n\nAffected services:\n\n- payment-gateway (region eu-west)\n- checkout-api (region eu-west)\n\n## Mitigation\n\nThe engineer sent eu-west checkout traffic to payment-gateway in eu-central instead. The 5xx rate dropped back under 0.1%, and the service is restored.\n\n## Follow-ups\n\n- Find the root cause of the payment-gateway failure in eu-west. Check recent deploys or config changes, instance or dependency health, and network connectivity between checkout-api and payment-gateway in that region.\n- Decide when to move eu-west checkout traffic back to the eu-west payment-gateway once it is healthy.\n"
+ },
+ "vars": {
+  "alert": "checkout-api: HTTP 5xx rate 12% for 5 minutes in region eu-west only (1 of 4 regions); other regions healthy; started 2 minutes after deploy v412 of checkout-api",
+  "ackWindowMs": 900000,
+  "responder": "on-call engineer",
+  "pageAnswer": "acknowledged",
+  "rediagnoses": 1,
+  "diagnoseTries": 0,
+  "sev": "SEV2",
+  "lastDiagnosis": "# Diagnosis\n\nSeverity: SEV2\n\n## Probable cause\n\nThe payment-gateway service in eu-west is failing or unreachable from checkout-api, and checkout-api passes those failures on as 5xx responses. Deploy v412 is not the cause: the errors continued after it was rolled back, and every 5xx comes from calls to payment-gateway. Its start shortly after the deploy was most likely a coincidence. Look at payment-gateway's health in eu-west next: recent deploys or config changes, instance or dependency health, or network and connectivity between checkout-api and payment-gateway in that region.\n\n## Affected services\n\n- payment-gateway (region eu-west)\n- checkout-api (region eu-west)\n",
+  "decision": "mitigate",
+  "rediagnoseReason": "v412 was rolled back 10 minutes ago and the errors continue; the 5xx responses all come from calls to the payment-gateway service in eu-west",
+  "decideNote": "",
+  "mitigation": {
+   "actions": "Failed eu-west checkout traffic to payment-gateway in eu-central; 5xx rate back under 0.1%.",
+   "restored": true
+  },
+  "mitigationNote": "",
+  "confirmedBy": "engineer",
+  "pmTries": 0,
+  "postmortemStatus": "drafted"
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "ackOnCall",
+   "message": "On-call engineer: acknowledge this alert within 15 minutes to take the incident.\n\nAlert: checkout-api: HTTP 5xx rate 12% for 5 minutes in region eu-west only (1 of 4 regions); other regions healthy; started 2 minutes after deploy v412 of checkout-api"
+  },
+  {
+   "instance": "root",
+   "id": "decision",
+   "message": "The on-call engineer (who acknowledged): read the diagnosis and choose mitigate (you fix it now), false alarm (close the incident), or rediagnose (say why the diagnosis is wrong; at most twice, 0 used)."
+  },
+  {
+   "instance": "root",
+   "id": "decision",
+   "message": "The on-call engineer (who acknowledged): read the diagnosis and choose mitigate (you fix it now), false alarm (close the incident), or rediagnose (say why the diagnosis is wrong; at most twice, 1 used)."
+  },
+  {
+   "instance": "root",
+   "id": "mitigation",
+   "message": "The on-call engineer (who acknowledged): record what you did and confirm the service is back."
+  }
+ ],
+ "errors": []
+}
