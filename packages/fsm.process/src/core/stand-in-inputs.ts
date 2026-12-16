@@ -11,7 +11,10 @@ export type GuardedInputs = {
   takeWarnings(): string[];
 };
 
-/** Guards a call's inputs. Self-contained: the worker runs it from its source. */
+/**
+ * Guards a call's inputs. Self-contained: the worker runs it from its source, so it follows the
+ * rules of trigger-api.ts's shipped functions (no named arrows or function expressions).
+ */
 export function guardInputs(inputs: Record<string, unknown>, state: string): GuardedInputs {
   const warnings: string[] = [];
   const reported = new Set<string>();
@@ -34,7 +37,14 @@ export function guardInputs(inputs: Record<string, unknown>, state: string): Gua
       return Reflect.get(target, key, receiver);
     },
   });
-  return { inputs: guarded, takeWarnings: () => warnings.splice(0) };
+  // A method, not an arrow: a build's keepNames wraps a named arrow in a helper the worker does
+  // not have (statewalker-fsm#368).
+  return {
+    inputs: guarded,
+    takeWarnings() {
+      return warnings.splice(0);
+    },
+  };
 }
 
 /** {@link guardInputs}'s source, for the isolate's worker. */
