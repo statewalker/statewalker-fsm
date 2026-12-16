@@ -1,0 +1,318 @@
+{
+ "end": "approved",
+ "steps": [
+  {
+   "entered": [
+    "Report",
+    "Brief"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "DraftOutline"
+   ],
+   "event": "briefed",
+   "from": [
+    "Report",
+    "Brief"
+   ]
+  },
+  {
+   "entered": [
+    "ApproveOutline"
+   ],
+   "event": "outlined",
+   "from": [
+    "Report",
+    "DraftOutline"
+   ]
+  },
+  {
+   "entered": [
+    "DraftOutline"
+   ],
+   "event": "sendBack",
+   "from": [
+    "Report",
+    "ApproveOutline"
+   ]
+  },
+  {
+   "entered": [
+    "ApproveOutline"
+   ],
+   "event": "outlined",
+   "from": [
+    "Report",
+    "DraftOutline"
+   ]
+  },
+  {
+   "entered": [
+    "Sections"
+   ],
+   "event": "approve",
+   "from": [
+    "Report",
+    "ApproveOutline"
+   ]
+  },
+  {
+   "entered": [
+    "Collect"
+   ],
+   "event": "written",
+   "from": [
+    "Report",
+    "Sections"
+   ]
+  },
+  {
+   "entered": [
+    "Frame"
+   ],
+   "event": "collected",
+   "from": [
+    "Report",
+    "Collect"
+   ]
+  },
+  {
+   "entered": [
+    "Compose"
+   ],
+   "event": "framed",
+   "from": [
+    "Report",
+    "Frame"
+   ]
+  },
+  {
+   "entered": [
+    "FinalApproval"
+   ],
+   "event": "composed",
+   "from": [
+    "Report",
+    "Compose"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "approved",
+   "from": [
+    "Report",
+    "FinalApproval"
+   ]
+  }
+ ],
+ "visits": {
+  "Report": 1,
+  "Brief": 1,
+  "DraftOutline": 2,
+  "ApproveOutline": 2,
+  "Sections": 1,
+  "Collect": 1,
+  "Frame": 1,
+  "Compose": 1,
+  "FinalApproval": 1
+ },
+ "children": {
+  "Section": 2
+ },
+ "files": {
+  "conclusion.md": "A message queue would fix the main weaknesses of today's chained, synchronous order flow. Teams could build, deploy and scale their services on their own schedules. Traffic peaks and downstream outages would leave orders waiting in the queue instead of failing. Retries, dead-letter queues and replay would make failures visible and recoverable, which cuts manual firefighting, incident time and on-call load.\n\nThese benefits come at a cost. The queue becomes a new critical component that has to be staffed, monitored and supported on call. Duplicate and out-of-order messages, along with eventual consistency, call for idempotent consumers and careful design. The move itself needs a phased rollout with a tested fallback, and a broker choice that keeps cost and future flexibility in view.\n\nNone of these risks is a reason not to adopt a queue, but none of them goes away by itself. We recommend going ahead only with a plan that funds operations and skills up front, sets aside time for design reviews and failure testing, and migrates live order traffic in stages. Under those conditions, a queue should make order processing faster to change, more resilient and easier to run.\n",
+  "introduction.md": "This brief is for engineering managers deciding whether to put a message queue into our order processing. Today, order intake calls payment, inventory and fulfilment directly and waits for each one in turn. That ties the services closely together and lets one slow or failing step hold up every order. A message queue would sit between order intake and these downstream steps, so each service handles orders on its own.\n\nThe brief answers two questions, in order. First, why should we adopt a message queue? It covers what decoupling, buffering and asynchronous failure handling would mean for team independence, reliability and incident load. Second, what are the main risks? It covers the operational, correctness and migration risks that come with the change, and what it takes to manage them.\n",
+  "outline.md": "# Queue Adoption Brief\n\n## 1. Why adopt a message queue\n- Decoupling order intake from downstream steps (payment, inventory, fulfilment) lets teams build, deploy and scale each service on its own schedule.\n- Buffering absorbs traffic peaks and lets the system ride out downstream outages without losing or rejecting orders, which improves reliability and customer experience.\n- Asynchronous processing with retries and dead-letter queues makes failures visible and recoverable, cutting manual intervention and incident time.\n\n## 2. Main risks\n- Added operational complexity: a new critical component to run, monitor and staff, plus the skills and on-call load that come with it.\n- Correctness challenges: duplicate or out-of-order messages and eventual consistency need idempotent consumers and careful design, or orders may be processed incorrectly.\n- Migration and lock-in risk: moving live order flows needs a phased rollout with fallbacks, and the choice of broker or managed service affects cost and future flexibility.\n",
+  "report.md": "# Queue Adoption Brief\n\n## Introduction\n\nThis brief is for engineering managers deciding whether to put a message queue into our order processing. Today, order intake calls payment, inventory and fulfilment directly and waits for each one in turn. That ties the services closely together and lets one slow or failing step hold up every order. A message queue would sit between order intake and these downstream steps, so each service handles orders on its own.\n\nThe brief answers two questions, in order. First, why should we adopt a message queue? It covers what decoupling, buffering and asynchronous failure handling would mean for team independence, reliability and incident load. Second, what are the main risks? It covers the operational, correctness and migration risks that come with the change, and what it takes to manage them.\n\n## 1. Why adopt a message queue\n\nToday, order intake calls payment, inventory and fulfilment directly and waits for each one in turn. Any slow or failing step holds up the whole order, and every service is tied to its neighbours. A message queue between order intake and the downstream steps changes that in three ways that matter to engineering teams and to the business.\n\n**Teams move independently.** Once an order is accepted, intake publishes an \"order placed\" message and its job is done. Payment, inventory and fulfilment each consume that message on their own. Teams no longer need to coordinate release windows or agree on synchronous API changes. Each service can be built, deployed and scaled on its own schedule. For example, fulfilment can add workers before a holiday push without touching intake or payment. This cuts cross-team dependencies in planning and lowers the blast radius of each deployment.\n\n**Peaks and outages stop becoming lost orders.** The queue works as a buffer. During a flash sale or marketing spike, intake keeps accepting orders at full speed while downstream services work through the backlog at a pace they can sustain. If a downstream service goes down, say the payment provider has an incident, messages wait in the queue rather than failing. Processing resumes when the service recovers. Customers keep getting order confirmations instead of errors, and we stop over-provisioning every service for the worst-case peak.\n\n**Failures become visible and recoverable.** With asynchronous processing, a failed step does not have to mean a failed order:\n\n- **Automatic retries** handle transient faults such as timeouts or brief network issues with no human involved.\n- **Dead-letter queues** hold messages that keep failing, together with their error details, in one known place. They no longer disappear into logs or half-finished database rows.\n- **Replay** lets engineers fix the root cause and reprocess the affected orders, instead of patching data by hand or asking customers to order again.\n\nIn practice this means fewer pages for problems that resolve themselves, faster diagnosis when something really breaks, and a clear, repeatable recovery procedure. Both incident time and on-call load go down.\n\nIn short, a message queue lets teams ship faster with less coordination, protects revenue during peaks and outages, and turns production failures from manual firefighting into a routine, observable process.\n\n## 2. Main risks\n\nUsing a message queue for order processing has clear benefits, but it brings three main risks. Engineering managers should plan for each one before committing.\n\n**1. More to operate.** The queue becomes a new critical component in the order path. If it slows down or goes down, orders stop moving. Someone has to run it, monitor it (queue depth, consumer lag, dead-letter volume) and respond when it fails. That takes skills the team may not have yet, along with training time and a larger on-call load. Budget for this staffing cost up front. Don't assume the current team can absorb it alongside existing work.\n\n**2. Getting orders right is harder.** Queues usually deliver messages *at least once*, and order is not always guaranteed. In practice:\n\n- The same message can arrive twice. If consumers are not idempotent, an order can be charged or shipped twice.\n- Messages can arrive in the wrong order, for example a \"cancel\" before the \"create\" it refers to.\n- Order state becomes *eventually consistent*, so different parts of the system can briefly disagree about an order's status.\n\nNone of this blocks adoption, but it needs deliberate design: idempotency keys, clear rules for ordering and retries, dead-letter handling, and tests that simulate these failures. Teams new to asynchronous systems often underestimate this work. Allow time for design reviews.\n\n**3. Migration and lock-in.** Live order flows can't be switched over in one step. A safe migration is phased: run the new path in shadow mode or for a small share of traffic, compare the results, and keep a tested way to fall back to the current flow. This makes the project longer and means two paths must be maintained for a while. Separately, the choice between a self-hosted broker and a managed cloud service affects ongoing cost, operational burden and future flexibility. Proprietary features and APIs can make it expensive to switch later. Keeping a thin abstraction over the broker and preferring standard protocols where practical reduces this risk.\n\n**Bottom line:** all three risks can be managed, but only if they are planned and resourced from the start, not handled after launch.\n\n## Conclusion\n\nA message queue would fix the main weaknesses of today's chained, synchronous order flow. Teams could build, deploy and scale their services on their own schedules. Traffic peaks and downstream outages would leave orders waiting in the queue instead of failing. Retries, dead-letter queues and replay would make failures visible and recoverable, which cuts manual firefighting, incident time and on-call load.\n\nThese benefits come at a cost. The queue becomes a new critical component that has to be staffed, monitored and supported on call. Duplicate and out-of-order messages, along with eventual consistency, call for idempotent consumers and careful design. The move itself needs a phased rollout with a tested fallback, and a broker choice that keeps cost and future flexibility in view.\n\nNone of these risks is a reason not to adopt a queue, but none of them goes away by itself. We recommend going ahead only with a plan that funds operations and skills up front, sets aside time for design reviews and failure testing, and migrates live order traffic in stages. Under those conditions, a queue should make order processing faster to change, more resilient and easier to run.\n\n## Appendix: remaining reviewer notes\n\nNone: every section was accepted by its reviewer.\n",
+  "root.1/review.md": "Verdict: accept\n\n- Bullet 1 (decoupling): covered. Intake publishes \"order placed\" and payment, inventory and fulfilment consume it independently; teams build, deploy and scale on their own schedule (holiday-push example).\n- Bullet 2 (buffering): covered. Traffic peaks and downstream outages are absorbed without lost or rejected orders, and the reliability and customer-experience benefits are stated.\n- Bullet 3 (async failure handling): covered. Retries, dead-letter queues and replay make failures visible and recoverable, with less manual work and shorter incidents.\n- Audience: right for engineering managers. Terms are familiar or explained, the section stays at the level of outcomes (coordination, blast radius, on-call load, revenue) and it avoids implementation detail.\n- No change request to check.\n",
+  "root.1/section.md": "Today, order intake calls payment, inventory and fulfilment directly and waits for each one in turn. Any slow or failing step holds up the whole order, and every service is tied to its neighbours. A message queue between order intake and the downstream steps changes that in three ways that matter to engineering teams and to the business.\n\n**Teams move independently.** Once an order is accepted, intake publishes an \"order placed\" message and its job is done. Payment, inventory and fulfilment each consume that message on their own. Teams no longer need to coordinate release windows or agree on synchronous API changes. Each service can be built, deployed and scaled on its own schedule. For example, fulfilment can add workers before a holiday push without touching intake or payment. This cuts cross-team dependencies in planning and lowers the blast radius of each deployment.\n\n**Peaks and outages stop becoming lost orders.** The queue works as a buffer. During a flash sale or marketing spike, intake keeps accepting orders at full speed while downstream services work through the backlog at a pace they can sustain. If a downstream service goes down, say the payment provider has an incident, messages wait in the queue rather than failing. Processing resumes when the service recovers. Customers keep getting order confirmations instead of errors, and we stop over-provisioning every service for the worst-case peak.\n\n**Failures become visible and recoverable.** With asynchronous processing, a failed step does not have to mean a failed order:\n\n- **Automatic retries** handle transient faults such as timeouts or brief network issues with no human involved.\n- **Dead-letter queues** hold messages that keep failing, together with their error details, in one known place. They no longer disappear into logs or half-finished database rows.\n- **Replay** lets engineers fix the root cause and reprocess the affected orders, instead of patching data by hand or asking customers to order again.\n\nIn practice this means fewer pages for problems that resolve themselves, faster diagnosis when something really breaks, and a clear, repeatable recovery procedure. Both incident time and on-call load go down.\n\nIn short, a message queue lets teams ship faster with less coordination, protects revenue during peaks and outages, and turns production failures from manual firefighting into a routine, observable process.\n",
+  "root.2/review.md": "Verdict: accept\n\nThe section makes all three points: operational complexity (new critical component, monitoring, skills, on-call load), correctness challenges (duplicates, out-of-order delivery, eventual consistency, idempotent consumers, risk of incorrect order processing), and migration/lock-in (phased rollout with fallback, broker vs managed service affecting cost and flexibility). Tone and depth suit engineering managers: technical terms are briefly explained, and the planning and staffing implications are made explicit.\n",
+  "root.2/section.md": "Using a message queue for order processing has clear benefits, but it brings three main risks. Engineering managers should plan for each one before committing.\n\n**1. More to operate.** The queue becomes a new critical component in the order path. If it slows down or goes down, orders stop moving. Someone has to run it, monitor it (queue depth, consumer lag, dead-letter volume) and respond when it fails. That takes skills the team may not have yet, along with training time and a larger on-call load. Budget for this staffing cost up front. Don't assume the current team can absorb it alongside existing work.\n\n**2. Getting orders right is harder.** Queues usually deliver messages *at least once*, and order is not always guaranteed. In practice:\n\n- The same message can arrive twice. If consumers are not idempotent, an order can be charged or shipped twice.\n- Messages can arrive in the wrong order, for example a \"cancel\" before the \"create\" it refers to.\n- Order state becomes *eventually consistent*, so different parts of the system can briefly disagree about an order's status.\n\nNone of this blocks adoption, but it needs deliberate design: idempotency keys, clear rules for ordering and retries, dead-letter handling, and tests that simulate these failures. Teams new to asynchronous systems often underestimate this work. Allow time for design reviews.\n\n**3. Migration and lock-in.** Live order flows can't be switched over in one step. A safe migration is phased: run the new path in shadow mode or for a small share of traffic, compare the results, and keep a tested way to fall back to the current flow. This makes the project longer and means two paths must be maintained for a while. Separately, the choice between a self-hosted broker and a managed cloud service affects ongoing cost, operational burden and future flexibility. Proprietary features and APIs can make it expensive to switch later. Keeping a thin abstraction over the broker and preferring standard protocols where practical reduces this risk.\n\n**Bottom line:** all three risks can be managed, but only if they are planned and resourced from the start, not handled after launch.\n",
+  "shared/sections/1.json": "{\"notes\":\"\"}",
+  "shared/sections/1.md": "Today, order intake calls payment, inventory and fulfilment directly and waits for each one in turn. Any slow or failing step holds up the whole order, and every service is tied to its neighbours. A message queue between order intake and the downstream steps changes that in three ways that matter to engineering teams and to the business.\n\n**Teams move independently.** Once an order is accepted, intake publishes an \"order placed\" message and its job is done. Payment, inventory and fulfilment each consume that message on their own. Teams no longer need to coordinate release windows or agree on synchronous API changes. Each service can be built, deployed and scaled on its own schedule. For example, fulfilment can add workers before a holiday push without touching intake or payment. This cuts cross-team dependencies in planning and lowers the blast radius of each deployment.\n\n**Peaks and outages stop becoming lost orders.** The queue works as a buffer. During a flash sale or marketing spike, intake keeps accepting orders at full speed while downstream services work through the backlog at a pace they can sustain. If a downstream service goes down, say the payment provider has an incident, messages wait in the queue rather than failing. Processing resumes when the service recovers. Customers keep getting order confirmations instead of errors, and we stop over-provisioning every service for the worst-case peak.\n\n**Failures become visible and recoverable.** With asynchronous processing, a failed step does not have to mean a failed order:\n\n- **Automatic retries** handle transient faults such as timeouts or brief network issues with no human involved.\n- **Dead-letter queues** hold messages that keep failing, together with their error details, in one known place. They no longer disappear into logs or half-finished database rows.\n- **Replay** lets engineers fix the root cause and reprocess the affected orders, instead of patching data by hand or asking customers to order again.\n\nIn practice this means fewer pages for problems that resolve themselves, faster diagnosis when something really breaks, and a clear, repeatable recovery procedure. Both incident time and on-call load go down.\n\nIn short, a message queue lets teams ship faster with less coordination, protects revenue during peaks and outages, and turns production failures from manual firefighting into a routine, observable process.\n",
+  "shared/sections/2.json": "{\"notes\":\"\"}",
+  "shared/sections/2.md": "Using a message queue for order processing has clear benefits, but it brings three main risks. Engineering managers should plan for each one before committing.\n\n**1. More to operate.** The queue becomes a new critical component in the order path. If it slows down or goes down, orders stop moving. Someone has to run it, monitor it (queue depth, consumer lag, dead-letter volume) and respond when it fails. That takes skills the team may not have yet, along with training time and a larger on-call load. Budget for this staffing cost up front. Don't assume the current team can absorb it alongside existing work.\n\n**2. Getting orders right is harder.** Queues usually deliver messages *at least once*, and order is not always guaranteed. In practice:\n\n- The same message can arrive twice. If consumers are not idempotent, an order can be charged or shipped twice.\n- Messages can arrive in the wrong order, for example a \"cancel\" before the \"create\" it refers to.\n- Order state becomes *eventually consistent*, so different parts of the system can briefly disagree about an order's status.\n\nNone of this blocks adoption, but it needs deliberate design: idempotency keys, clear rules for ordering and retries, dead-letter handling, and tests that simulate these failures. Teams new to asynchronous systems often underestimate this work. Allow time for design reviews.\n\n**3. Migration and lock-in.** Live order flows can't be switched over in one step. A safe migration is phased: run the new path in shadow mode or for a small share of traffic, compare the results, and keep a tested way to fall back to the current flow. This makes the project longer and means two paths must be maintained for a while. Separately, the choice between a self-hosted broker and a managed cloud service affects ongoing cost, operational burden and future flexibility. Proprietary features and APIs can make it expensive to switch later. Keeping a thin abstraction over the broker and preferring standard protocols where practical reduces this risk.\n\n**Bottom line:** all three risks can be managed, but only if they are planned and resourced from the start, not handled after launch.\n"
+ },
+ "vars": {
+  "brief": {
+   "subject": "Adopting a message queue for order processing",
+   "audience": "engineering managers",
+   "questions": "Why should we adopt a message queue?\nWhat are the main risks?"
+  },
+  "questionList": [
+   "Why should we adopt a message queue?",
+   "What are the main risks?"
+  ],
+  "briefNote": "",
+  "outlineTries": 0,
+  "outline": {
+   "title": "Queue Adoption Brief",
+   "sections": [
+    {
+     "heading": "Why adopt a message queue",
+     "bullets": [
+      "Decoupling order intake from downstream steps (payment, inventory, fulfilment) lets teams build, deploy and scale each service on its own schedule.",
+      "Buffering absorbs traffic peaks and lets the system ride out downstream outages without losing or rejecting orders, which improves reliability and customer experience.",
+      "Asynchronous processing with retries and dead-letter queues makes failures visible and recoverable, cutting manual intervention and incident time."
+     ]
+    },
+    {
+     "heading": "Main risks",
+     "bullets": [
+      "Added operational complexity: a new critical component to run, monitor and staff, plus the skills and on-call load that come with it.",
+      "Correctness challenges: duplicate or out-of-order messages and eventual consistency need idempotent consumers and careful design, or orders may be processed incorrectly.",
+      "Migration and lock-in risk: moving live order flows needs a phased rollout with fallbacks, and the choice of broker or managed service affects cost and future flexibility."
+     ]
+    }
+   ]
+  },
+  "outlinePlan": {
+   "title": "Queue Adoption Brief",
+   "sections": [
+    {
+     "heading": "Why adopt a message queue",
+     "bullets": [
+      "Decoupling order intake from downstream steps (payment, inventory, fulfilment) lets teams build, deploy and scale each service on its own schedule.",
+      "Buffering absorbs traffic peaks and lets the system ride out downstream outages without losing or rejecting orders, which improves reliability and customer experience.",
+      "Asynchronous processing with retries and dead-letter queues makes failures visible and recoverable, cutting manual intervention and incident time."
+     ]
+    },
+    {
+     "heading": "Main risks",
+     "bullets": [
+      "Added operational complexity: a new critical component to run, monitor and staff, plus the skills and on-call load that come with it.",
+      "Correctness challenges: duplicate or out-of-order messages and eventual consistency need idempotent consumers and careful design, or orders may be processed incorrectly.",
+      "Migration and lock-in risk: moving live order flows needs a phased rollout with fallbacks, and the choice of broker or managed service affects cost and future flexibility."
+     ]
+    }
+   ]
+  },
+  "outlineComments": "Change the report's title to exactly: Queue Adoption Brief",
+  "outlineNote": "",
+  "outlineDecision": "approve",
+  "pending": [
+   "section-1-r1",
+   "section-2-r1"
+  ],
+  "sectionTexts": [
+   {
+    "slot": 1,
+    "heading": "Why adopt a message queue",
+    "text": "Today, order intake calls payment, inventory and fulfilment directly and waits for each one in turn. Any slow or failing step holds up the whole order, and every service is tied to its neighbours. A message queue between order intake and the downstream steps changes that in three ways that matter to engineering teams and to the business.\n\n**Teams move independently.** Once an order is accepted, intake publishes an \"order placed\" message and its job is done. Payment, inventory and fulfilment each consume that message on their own. Teams no longer need to coordinate release windows or agree on synchronous API changes. Each service can be built, deployed and scaled on its own schedule. For example, fulfilment can add workers before a holiday push without touching intake or payment. This cuts cross-team dependencies in planning and lowers the blast radius of each deployment.\n\n**Peaks and outages stop becoming lost orders.** The queue works as a buffer. During a flash sale or marketing spike, intake keeps accepting orders at full speed while downstream services work through the backlog at a pace they can sustain. If a downstream service goes down, say the payment provider has an incident, messages wait in the queue rather than failing. Processing resumes when the service recovers. Customers keep getting order confirmations instead of errors, and we stop over-provisioning every service for the worst-case peak.\n\n**Failures become visible and recoverable.** With asynchronous processing, a failed step does not have to mean a failed order:\n\n- **Automatic retries** handle transient faults such as timeouts or brief network issues with no human involved.\n- **Dead-letter queues** hold messages that keep failing, together with their error details, in one known place. They no longer disappear into logs or half-finished database rows.\n- **Replay** lets engineers fix the root cause and reprocess the affected orders, instead of patching data by hand or asking customers to order again.\n\nIn practice this means fewer pages for problems that resolve themselves, faster diagnosis when something really breaks, and a clear, repeatable recovery procedure. Both incident time and on-call load go down.\n\nIn short, a message queue lets teams ship faster with less coordination, protects revenue during peaks and outages, and turns production failures from manual firefighting into a routine, observable process.",
+    "notes": ""
+   },
+   {
+    "slot": 2,
+    "heading": "Main risks",
+    "text": "Using a message queue for order processing has clear benefits, but it brings three main risks. Engineering managers should plan for each one before committing.\n\n**1. More to operate.** The queue becomes a new critical component in the order path. If it slows down or goes down, orders stop moving. Someone has to run it, monitor it (queue depth, consumer lag, dead-letter volume) and respond when it fails. That takes skills the team may not have yet, along with training time and a larger on-call load. Budget for this staffing cost up front. Don't assume the current team can absorb it alongside existing work.\n\n**2. Getting orders right is harder.** Queues usually deliver messages *at least once*, and order is not always guaranteed. In practice:\n\n- The same message can arrive twice. If consumers are not idempotent, an order can be charged or shipped twice.\n- Messages can arrive in the wrong order, for example a \"cancel\" before the \"create\" it refers to.\n- Order state becomes *eventually consistent*, so different parts of the system can briefly disagree about an order's status.\n\nNone of this blocks adoption, but it needs deliberate design: idempotency keys, clear rules for ordering and retries, dead-letter handling, and tests that simulate these failures. Teams new to asynchronous systems often underestimate this work. Allow time for design reviews.\n\n**3. Migration and lock-in.** Live order flows can't be switched over in one step. A safe migration is phased: run the new path in shadow mode or for a small share of traffic, compare the results, and keep a tested way to fall back to the current flow. This makes the project longer and means two paths must be maintained for a while. Separately, the choice between a self-hosted broker and a managed cloud service affects ongoing cost, operational burden and future flexibility. Proprietary features and APIs can make it expensive to switch later. Keeping a thin abstraction over the broker and preferring standard protocols where practical reduces this risk.\n\n**Bottom line:** all three risks can be managed, but only if they are planned and resourced from the start, not handled after launch.",
+    "notes": ""
+   }
+  ],
+  "status": "approved",
+  "finalNote": ""
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accept",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ],
+  "root.2": [
+   {
+    "entered": [
+     "Section",
+     "Draft"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "Review"
+    ],
+    "event": "drafted",
+    "from": [
+     "Section",
+     "Draft"
+    ]
+   },
+   {
+    "entered": [
+     "Publish"
+    ],
+    "event": "accept",
+    "from": [
+     "Section",
+     "Review"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "Section",
+     "Publish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "brief",
+   "message": "What should the report be about?"
+  },
+  {
+   "instance": "root",
+   "id": "outline",
+   "message": "Approve the outline, or send it back with comments."
+  },
+  {
+   "instance": "root",
+   "id": "outline",
+   "message": "Approve the outline, or send it back with comments."
+  },
+  {
+   "instance": "root",
+   "id": "final",
+   "message": "Approve the report, or ask for changes to named sections."
+  }
+ ],
+ "errors": []
+}
