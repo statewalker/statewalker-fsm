@@ -94,6 +94,23 @@ export type ArchiveOptions = {
  * (never written). A folder with a `.git` file (a linked worktree) opens the repository it names,
  * on its branch.
  */
+/**
+ * An LFS object of a run's bundle: its oid (SHA-256), its size when known, and its bytes,
+ * streamed (checked against the oid, and the size, as they are stored).
+ */
+export type RunLfsObject = { oid: string; size?: number; content: AsyncIterable<Uint8Array> };
+
+/**
+ * A run repository as `RunVcs.bundle` gives it: a git bundle (`git bundle` reads it), and the
+ * LFS objects its files point at, beside it (never as git blobs: statewalker-fsm#411).
+ */
+export type RunBundle = {
+  /** The git bundle's bytes, written as they are read */
+  bundle: AsyncIterable<Uint8Array>;
+  /** The LFS objects, each read as it is reached; read after the bundle */
+  lfs: AsyncIterable<RunLfsObject>;
+};
+
 export type RunVcs = {
   /** Opens the repository of `dir` to record into it, creating it when absent. */
   open(files: RunFiles, dir: string): Promise<RunRepository>;
@@ -112,19 +129,23 @@ export type RunVcs = {
     options: { repo: string; branch: string; name: string },
   ): Promise<RunRepository>;
   /**
-   * The repository of `dir` as one archive file (a git bundle with its LFS objects), streamed:
-   * its refs and objects are fixed when this resolves, its bytes written as the stream is read
-   * (once). It is never held whole (statewalker-fsm#410).
+   * The repository of `dir` as a git bundle and its LFS objects beside it, streamed: its refs,
+   * objects and LFS objects are fixed when this resolves, the bundle's bytes written as it is
+   * read, then each LFS object's (read in that order, once). Nothing is held whole
+   * (statewalker-fsm#410, #411).
    */
-  bundle?(files: RunFiles, dir: string): Promise<AsyncIterable<Uint8Array>>;
+  bundle?(files: RunFiles, dir: string): Promise<RunBundle>;
   /**
-   * Loads an archive `bundle` wrote into `dir` (empty or absent), with its working files: the
-   * bundle read as it comes, its pack straight into the repository.
+   * Loads what `bundle` wrote into `dir` (empty or absent), with its working files: the bundle
+   * read as it comes, its pack straight into the repository, then the LFS objects into its LFS
+   * store, each as it comes. A bundle of before #411 carries its LFS objects in its pack
+   * (`refs/lfs/<oid>`): they are taken from there.
    */
   unbundle?(
     files: RunFiles,
     dir: string,
     bundle: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+    lfs?: AsyncIterable<RunLfsObject> | Iterable<RunLfsObject>,
   ): Promise<string>;
   /**
    * Files as one archive of `format` (git archive's zip or tar.gz), streamed as it is written:
