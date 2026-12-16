@@ -388,9 +388,8 @@ const cleanups = mod.cleanups ?? {};
 const migrations = mod.migrations ?? {};
 const scripted = mod.scripted ?? {};
 const functionsOf = (o) => Object.keys(o).filter((k) => typeof o[k] === "function");
-// A build of the engine that keeps function names (esbuild's keepNames: wrangler's default, and
-// CellB's) calls its __name helper inside the functions below: the same helper (statewalker-fsm#329).
-var __name = (target, value) => Object.defineProperty(target, "name", { value, configurable: true });
+// The functions below come from the engine's source: written without the constructs a build that
+// keeps names wraps in its helper (a minified one renames it), so they need none (#329, #368).
 // The engine's evaluator of declared triggers, generated from its own source.
 ${triggerRuntimeSource()}
 // The engine's answers of form, action, job and spawn, generated from its own source.
