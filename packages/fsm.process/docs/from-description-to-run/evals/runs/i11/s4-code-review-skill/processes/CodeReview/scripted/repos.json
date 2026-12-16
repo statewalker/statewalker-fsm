@@ -1,0 +1,66 @@
+{
+  "repos": {
+    "issue": {
+      "head": "feature/discount",
+      "tags": { "v1": 0 },
+      "main": [
+        { "message": "Initial cart", "files": {
+          "CONTRIBUTING.md": "# Contributing\n\n- Money is held in integer cents, never in floating-point numbers.\n- Every exported function has a unit test in test/.\n- Errors are thrown as `CartError`, never as plain strings.\n",
+          "src/cart.ts": "export type Item = { name: string; cents: number; qty: number };\n\nexport function totalCents(items: Item[]): number {\n  return items.reduce((sum, i) => sum + i.cents * i.qty, 0);\n}\n",
+          "src/errors.ts": "export class CartError extends Error {}\n",
+          "test/cart.test.ts": "import { totalCents } from \"../src/cart\";\n// totalCents([{ name: \"a\", cents: 150, qty: 2 }]) === 300\n" } },
+        { "message": "Add README", "files": { "README.md": "# Cart\n\nA small shopping cart.\n" } }
+      ],
+      "branch": [
+        { "message": "Add percentage discount to cart total (#12)", "files": {
+          "src/cart.ts": "export type Item = { name: string; cents: number; qty: number };\n\nexport function totalCents(items: Item[]): number {\n  return items.reduce((sum, i) => sum + i.cents * i.qty, 0);\n}\n\nexport function calc2(items: Item[], pct: number): number {\n  const t = totalCents(items) / 100;\n  return t * (1 - pct / 100);\n}\n" } },
+        { "message": "Look up discount codes (#12)", "files": {
+          "src/codes.ts": "const CODES: Record<string, number> = { SAVE10: 10, HALF: 50 };\n\nexport function percentFor(code: string): number {\n  if (!(code in CODES)) throw \"unknown code\";\n  return CODES[code];\n}\n" } }
+      ]
+    },
+    "docspec": {
+      "head": "feature/export",
+      "tags": {},
+      "main": [
+        { "message": "Orders module", "files": {
+          "CODING_STANDARDS.md": "# Coding standards\n\n- Functions that do I/O are async and return a Promise.\n- No function longer than 30 lines.\n- Names are full words: no abbreviations such as `ord` or `fmt`.\n",
+          "CONTRIBUTING.md": "# Contributing\n\nRead CODING_STANDARDS.md first. Every change carries a test.\n",
+          "src/orders.ts": "export type Order = { id: string; customer: string; cents: number };\n\nexport const orders: Order[] = [];\n",
+          "docs/specs/export.md": "# Spec: CSV export of orders\n\n- `exportOrders()` returns CSV text with a header row `id,customer,amount`.\n- The amount is written in euros with two decimals.\n- Customers whose name contains a comma are quoted.\n- The export is written to the path the caller gives.\n" } }
+      ],
+      "branch": [
+        { "message": "Add CSV export of orders", "files": {
+          "src/export.ts": "import { writeFileSync } from \"node:fs\";\nimport { orders } from \"./orders\";\n\nexport function exportOrders(path: string) {\n  const fmt = (c: number) => (c / 100).toFixed(2);\n  const rows = orders.map((ord) => `${ord.id},${ord.customer},${fmt(ord.cents)}`);\n  writeFileSync(path, [\"id,customer,amount\", ...rows].join(\"\\n\"));\n  console.log(`exported ${rows.length} orders`);\n}\n" } }
+      ]
+    },
+    "nospec": {
+      "head": "fix/greeting",
+      "tags": {},
+      "main": [
+        { "message": "Greeting module", "files": {
+          "src/user.ts": "export class User {\n  constructor(public first: string, public last: string, public title: string) {}\n}\n",
+          "src/greet.ts": "import { User } from \"./user\";\n\nexport function greet(u: User): string {\n  return `Helo, ${u.first}!`;\n}\n",
+          "notes/greeting-spec.md": "# Greeting fix\n\n- The greeting reads `Hello, <first name>!`.\n- A user with a title is greeted as `Hello, <title> <last name>!`.\n" } }
+      ],
+      "branch": [
+        { "message": "Fix greeting typo and greet by title", "files": {
+          "src/greet.ts": "import { User } from \"./user\";\n\nexport function greet(u: User): string {\n  if (u.title) return `Hello, ${u.title} ${u.last}!`;\n  return `Hello, ${u.first}!`;\n}\n\nexport function label(u: User): string {\n  return `${u.title} ${u.first} ${u.last} (${u.first[0]}${u.last[0]})`;\n}\n" } }
+      ]
+    },
+    "stubborn": {
+      "head": "feature/report",
+      "tags": {},
+      "main": [
+        { "message": "Invoice model", "files": {
+          "src/invoice.ts": "export class Invoice {\n  constructor(public lines: { cents: number; qty: number }[], public taxRate: number) {}\n}\n" } }
+      ],
+      "branch": [
+        { "message": "Add invoice report", "files": {
+          "src/report.ts": "import { Invoice } from \"./invoice\";\n\nexport function report(inv: Invoice): string {\n  const net = inv.lines.reduce((s, l) => s + l.cents * l.qty, 0);\n  const tax = Math.round(net * inv.taxRate);\n  return `net ${net} tax ${tax} total ${net + tax} lines ${inv.lines.length}`;\n}\n" } }
+      ]
+    }
+  },
+  "tracker": {
+    "12": "# Issue #12: Discount codes at checkout\n\n- A cart accepts one discount code.\n- A code gives a percentage off the cart total, rounded to whole cents.\n- An unknown code is rejected with a `CartError`.\n- The receipt shows the discount as its own line.\n"
+  }
+}

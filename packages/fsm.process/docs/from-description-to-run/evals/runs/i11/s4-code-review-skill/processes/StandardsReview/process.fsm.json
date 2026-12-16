@@ -1,0 +1,142 @@
+{
+  "key": "StandardsReview",
+  "description": "Review the diff against the repository's documented coding standards and the smell baseline.",
+  "outcome": "reports/standards.md holds the Standards report, or the review failed.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "StandardsCheck"
+    ],
+    [
+      "StandardsCheck",
+      "checked",
+      "PublishStandards"
+    ],
+    [
+      "StandardsCheck",
+      "retry",
+      "StandardsCheck"
+    ],
+    [
+      "StandardsCheck",
+      "checkFailed",
+      "StandardsFailed"
+    ],
+    [
+      "StandardsCheck",
+      "timedOut",
+      "StandardsFailed"
+    ],
+    [
+      "StandardsCheck",
+      "failed",
+      ""
+    ],
+    [
+      "StandardsFailed",
+      "failed",
+      ""
+    ],
+    [
+      "PublishStandards",
+      "published",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "StandardsCheck",
+      "description": "Review the diff against every documented standard in standardsFiles and the smell baseline; report each violation and each smell.",
+      "outcome": "standards.md lists the findings, one per line, each tagged [hard] (a documented-standard breach) or [judgement]; every baseline smell is tagged [judgement]; worstFinding names the worst finding or none.",
+      "timeout": "15m",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "required": true
+          },
+          {
+            "name": "fixedPoint",
+            "required": true
+          },
+          {
+            "name": "diffCommand",
+            "required": true
+          },
+          {
+            "name": "commitList",
+            "required": true
+          },
+          {
+            "name": "standardsFiles",
+            "required": true
+          }
+        ]
+      },
+      "events": {
+        "checked": "The report meets the outcome.",
+        "retry": "The report breaks the outcome; sent back with the reason.",
+        "checkFailed": "The report broke the outcome three times."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "standards.md",
+            "description": "The Standards report."
+          }
+        ],
+        "variables": [
+          {
+            "name": "worstFinding",
+            "description": "The worst finding of this axis, one line, or none."
+          }
+        ]
+      }
+    },
+    {
+      "key": "PublishStandards",
+      "description": "Publish the Standards report and its finding count and worst finding to the run's shared data.",
+      "outcome": "reports/standards.md holds the report and reports/standards.json its count and worst finding.",
+      "inputs": {
+        "files": [
+          {
+            "path": "standards.md"
+          }
+        ],
+        "variables": [
+          {
+            "name": "worstFinding"
+          }
+        ]
+      },
+      "events": {
+        "published": "The report is in the shared data."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "published",
+            "description": "The shared path and visit published."
+          }
+        ]
+      }
+    },
+    {
+      "key": "StandardsFailed",
+      "description": "Fail the Standards review: its report could not be made to meet the outcome, or its agent ran too long.",
+      "outcome": "The child ends failed.",
+      "events": {
+        "failed": "The review failed."
+      }
+    }
+  ]
+}

@@ -1,0 +1,146 @@
+{
+  "key": "SpecReview",
+  "description": "Review the diff against the originating spec.",
+  "outcome": "reports/spec.md holds the Spec report, or the review failed.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "SpecCheck"
+    ],
+    [
+      "SpecCheck",
+      "checked",
+      "PublishSpec"
+    ],
+    [
+      "SpecCheck",
+      "retry",
+      "SpecCheck"
+    ],
+    [
+      "SpecCheck",
+      "checkFailed",
+      "SpecFailed"
+    ],
+    [
+      "SpecCheck",
+      "timedOut",
+      "SpecFailed"
+    ],
+    [
+      "SpecCheck",
+      "failed",
+      ""
+    ],
+    [
+      "SpecFailed",
+      "failed",
+      ""
+    ],
+    [
+      "PublishSpec",
+      "published",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "SpecCheck",
+      "description": "Compare the diff with the spec: what is missing or partial, what was not asked for, what looks implemented wrongly.",
+      "outcome": "spec-review.md has the three headings (a) Missing or partial, (b) Not asked for, (c) Implemented wrongly, each followed by its findings (one per line, quoting the spec line) or None; worstFinding names the worst finding or none.",
+      "timeout": "15m",
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "required": true
+          },
+          {
+            "name": "fixedPoint",
+            "required": true
+          },
+          {
+            "name": "diffCommand",
+            "required": true
+          },
+          {
+            "name": "commitList",
+            "required": true
+          },
+          {
+            "name": "specText",
+            "required": true
+          },
+          {
+            "name": "specRef",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "checked": "The report meets the outcome.",
+        "retry": "The report breaks the outcome; sent back with the reason.",
+        "checkFailed": "The report broke the outcome three times."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "spec-review.md",
+            "description": "The Spec report."
+          }
+        ],
+        "variables": [
+          {
+            "name": "worstFinding",
+            "description": "The worst finding of this axis, one line, or none."
+          }
+        ]
+      }
+    },
+    {
+      "key": "PublishSpec",
+      "description": "Publish the Spec report and its finding count and worst finding to the run's shared data.",
+      "outcome": "reports/spec.md holds the report and reports/spec.json its count and worst finding.",
+      "inputs": {
+        "files": [
+          {
+            "path": "spec-review.md"
+          }
+        ],
+        "variables": [
+          {
+            "name": "worstFinding"
+          }
+        ]
+      },
+      "events": {
+        "published": "The report is in the shared data."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "published",
+            "description": "The shared path and visit published."
+          }
+        ]
+      }
+    },
+    {
+      "key": "SpecFailed",
+      "description": "Fail the Spec review: its report could not be made to meet the outcome, or its agent ran too long.",
+      "outcome": "The child ends failed.",
+      "events": {
+        "failed": "The review failed."
+      }
+    }
+  ]
+}
