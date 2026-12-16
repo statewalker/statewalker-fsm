@@ -1,0 +1,890 @@
+{
+  "key": "Lane",
+  "description": "Work one repository's issues strictly in sequence through the gate, then hand back its version PR through the gate.",
+  "outcome": "Each issue is merged and closed (record posted), waiting on human (PR left open, steps), or not started; the version PR passed the gate, is held, or there is none; the result is in shared lanes/<laneKey>.json.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Pick"
+    ],
+    [
+      "Pick",
+      "next",
+      "Implement"
+    ],
+    [
+      "Pick",
+      "done",
+      "VersionPR"
+    ],
+    [
+      "Pick",
+      "noneMerged",
+      "Report"
+    ],
+    [
+      "Implement",
+      "handedBack",
+      "Gate"
+    ],
+    [
+      "Implement",
+      "ciRed",
+      "Hold"
+    ],
+    [
+      "Implement",
+      "failed",
+      "Hold"
+    ],
+    [
+      "Implement",
+      "timedOut",
+      "Hold"
+    ],
+    [
+      "Gate",
+      "merge",
+      "AfterGate"
+    ],
+    [
+      "Gate",
+      "fix",
+      "Fix"
+    ],
+    [
+      "Gate",
+      "fixCritical",
+      "Fix"
+    ],
+    [
+      "Gate",
+      "waitingOnHuman",
+      "Hold"
+    ],
+    [
+      "Gate",
+      "failed",
+      "Hold"
+    ],
+    [
+      "Gate",
+      "timedOut",
+      "Hold"
+    ],
+    [
+      "Fix",
+      "reverify",
+      "Gate"
+    ],
+    [
+      "Fix",
+      "fixedForMerge",
+      "AfterGate"
+    ],
+    [
+      "Fix",
+      "ciRed",
+      "Hold"
+    ],
+    [
+      "Fix",
+      "failed",
+      "Hold"
+    ],
+    [
+      "Fix",
+      "timedOut",
+      "Hold"
+    ],
+    [
+      "AfterGate",
+      "land",
+      "Land"
+    ],
+    [
+      "AfterGate",
+      "releaseReady",
+      "Report"
+    ],
+    [
+      "Land",
+      "landed",
+      "Pick"
+    ],
+    [
+      "Land",
+      "failed",
+      "Hold"
+    ],
+    [
+      "Land",
+      "timedOut",
+      "Hold"
+    ],
+    [
+      "Hold",
+      "blockedWithRest",
+      "AskBranch"
+    ],
+    [
+      "Hold",
+      "blockedLast",
+      "Pick"
+    ],
+    [
+      "Hold",
+      "releaseHeld",
+      "Report"
+    ],
+    [
+      "AskBranch",
+      "newBranch",
+      "Pick"
+    ],
+    [
+      "AskBranch",
+      "unusable",
+      "AskBranch"
+    ],
+    [
+      "AskBranch",
+      "stopped",
+      "Report"
+    ],
+    [
+      "VersionPR",
+      "handedBack",
+      "Gate"
+    ],
+    [
+      "VersionPR",
+      "ciRed",
+      "Hold"
+    ],
+    [
+      "VersionPR",
+      "failed",
+      "Hold"
+    ],
+    [
+      "VersionPR",
+      "timedOut",
+      "Hold"
+    ],
+    [
+      "Report",
+      "reported",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Pick",
+      "description": "Take the lane's next issue in order; past the end, go to the version PR when an issue merged.",
+      "outcome": "current is the next issue, or the list is done (with or without a merged issue).",
+      "inputs": {
+        "variables": [
+          {
+            "name": "issues",
+            "description": "The ordered issues."
+          },
+          {
+            "name": "position",
+            "description": "Issues done so far.",
+            "required": false
+          },
+          {
+            "name": "log",
+            "description": "Per-issue results so far.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "current",
+            "description": "The issue or version PR now worked.",
+            "required": false
+          },
+          {
+            "name": "kind",
+            "description": "issue or release.",
+            "required": false
+          },
+          {
+            "name": "releaseStatus",
+            "description": "none when nothing merged.",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "next": "An issue is left.",
+        "done": "No issue is left and at least one merged.",
+        "noneMerged": "No issue is left and none merged."
+      }
+    },
+    {
+      "key": "Implement",
+      "description": "Claim the issue (issue-tracker.md), restart the session branch from origin/main when the previous PR merged, write the tests first (prevention.md), fix, open the PR and get CI green on its head.",
+      "outcome": "pr is the open pull request, headSha its 40-hex head, ci is green (or red with blocker saying why and what a human must do); filed lists issues filed along the way.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "current",
+            "description": "The issue (or the version PR) being worked: { ref, number, kind, title, notes }."
+          },
+          {
+            "name": "repo",
+            "description": "owner/repo"
+          },
+          {
+            "name": "checkout",
+            "description": "The checkout path."
+          },
+          {
+            "name": "workspace",
+            "description": "The workspace folder."
+          },
+          {
+            "name": "branch",
+            "description": "The branch to work on."
+          },
+          {
+            "name": "deferredBugs",
+            "description": "The repository's deferred bugs.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "pr",
+            "description": "The pull request number."
+          },
+          {
+            "name": "headSha",
+            "description": "The PR head, 40 hex characters."
+          },
+          {
+            "name": "ci",
+            "description": "green or red."
+          },
+          {
+            "name": "filed",
+            "description": "Issues filed along the way (refs), possibly empty."
+          },
+          {
+            "name": "blocker",
+            "description": "When ci is red: why, and the exact steps for a human.",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "timeout": "60m",
+      "events": {
+        "handedBack": "CI is green on the PR head.",
+        "ciRed": "CI stays red on the PR head (not a flake).",
+        "failed": "The work could not be done, or the handback misses the PR or SHA."
+      }
+    },
+    {
+      "key": "Gate",
+      "description": "Run the merge gate on the handed-back pull request: a fresh reviewer tries to break it, then every finding is judged by the rubric.",
+      "outcome": "verdict.md gives each finding a judged severity and reason, each fix its record row and `<!-- gate: ... -->` line, and one decision: merge, fix (merge after a fix), fixCritical (re-verify after the fix) or waitingOnHuman.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "Review"
+        ],
+        [
+          "Review",
+          "reviewed",
+          "Judge"
+        ],
+        [
+          "Review",
+          "failed",
+          ""
+        ],
+        [
+          "Review",
+          "timedOut",
+          ""
+        ],
+        [
+          "Judge",
+          "reproduce",
+          "Review"
+        ],
+        [
+          "Judge",
+          "rejudge",
+          "Judge"
+        ],
+        [
+          "Judge",
+          "merge",
+          ""
+        ],
+        [
+          "Judge",
+          "fix",
+          ""
+        ],
+        [
+          "Judge",
+          "fixCritical",
+          ""
+        ],
+        [
+          "Judge",
+          "waitingOnHuman",
+          ""
+        ],
+        [
+          "Judge",
+          "failed",
+          ""
+        ],
+        [
+          "Judge",
+          "timedOut",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "Review",
+          "description": "As a fresh reviewer (REVIEWER-BRIEF.md), try to break the pull request at its head: the risk the change carries first; on a re-verification pass review only the fix diff since the last reviewed commit, with the earlier records.",
+          "outcome": "review.md lists every finding with evidence; findings gives each { id, title, claimedSeverity, failsOpen, grantsAuthority, productionPath }; reviewedSha is the head reviewed.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "current",
+                "description": "The issue (or the version PR) being worked: { ref, number, kind, title, notes }."
+              },
+              {
+                "name": "repo",
+                "description": "owner/repo"
+              },
+              {
+                "name": "checkout",
+                "description": "The checkout path."
+              },
+              {
+                "name": "workspace",
+                "description": "The workspace folder."
+              },
+              {
+                "name": "kind",
+                "description": "issue or release."
+              },
+              {
+                "name": "pr",
+                "description": "The pull request number."
+              },
+              {
+                "name": "headSha",
+                "description": "The head SHA to review."
+              },
+              {
+                "name": "verdict",
+                "description": "The previous pass's verdict (re-verification).",
+                "required": false
+              },
+              {
+                "name": "verdictRef",
+                "description": "The issue (current.ref) the previous verdict was for: the same as current.ref on a re-verification pass.",
+                "required": false
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "review.md",
+                "description": "The findings with evidence."
+              }
+            ],
+            "variables": [
+              {
+                "name": "findings",
+                "description": "Array of { id, title, claimedSeverity: critical|high|medium|low|belowGate, failsOpen: boolean, grantsAuthority: boolean, productionPath: boolean }."
+              },
+              {
+                "name": "reviewedSha",
+                "description": "The 40-hex head SHA reviewed."
+              },
+              {
+                "name": "reviewFiled",
+                "description": "Issues filed for problems outside the PR's scope (refs), possibly empty."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write",
+              "Bash"
+            ]
+          },
+          "timeout": "45m",
+          "events": {
+            "reviewed": "The findings and the reviewed SHA are written.",
+            "failed": "The findings are not a list, or the review could not be done."
+          }
+        },
+        {
+          "key": "Judge",
+          "description": "Judge every finding by the rubric (merging.md): a newly granted authority is class d (critical); a test that skips the production path is not evidence (ask for a reproduction); a fail-open below-the-gate note is high. Decide.",
+          "outcome": "verdict.md and verdict hold each finding's judged severity and reason, each fix's record row and gate line, and the decision.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "current",
+                "description": "The issue (or the version PR) being worked: { ref, number, kind, title, notes }."
+              },
+              {
+                "name": "repo",
+                "description": "owner/repo"
+              },
+              {
+                "name": "checkout",
+                "description": "The checkout path."
+              },
+              {
+                "name": "workspace",
+                "description": "The workspace folder."
+              },
+              {
+                "name": "kind",
+                "description": "issue or release."
+              },
+              {
+                "name": "pr",
+                "description": "The pull request."
+              },
+              {
+                "name": "findings",
+                "description": "The reviewer's findings."
+              }
+            ],
+            "files": [
+              {
+                "path": "review.md",
+                "description": "The review."
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "verdict.md",
+                "description": "The verdict for the lane."
+              }
+            ],
+            "variables": [
+              {
+                "name": "verdict",
+                "description": "{ decision: merge|fix|fixCritical|reproduce|waitingOnHuman, findings: [{ id, severity, reason }], fixes: [{ id, row, gateLine }], reproduce?: text, steps?: text }."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write"
+            ]
+          },
+          "timeout": "30m",
+          "events": {
+            "merge": "No finding needs a fix.",
+            "fix": "Non-critical findings need fixes; merge after the fix.",
+            "fixCritical": "A critical finding needs a fix, then a re-verification (fewer than three passes).",
+            "reproduce": "A finding's evidence skips the production path: the reviewer must reproduce it through the shipped dependencies (fewer than three passes).",
+            "waitingOnHuman": "The judge leaves the PR to a human, or a critical finding is still open after three passes.",
+            "rejudge": "The verdict breaks the rubric or misses a reason, row or gate line (fewer than three tries).",
+            "failed": "The third verdict still broke the rubric."
+          }
+        }
+      ]
+    },
+    {
+      "key": "Fix",
+      "description": "Apply every fix the verdict lists, in the same pull request, and get CI green on the new head.",
+      "outcome": "headSha is the new head with the fixes, fixCi is green (or red with blocker).",
+      "inputs": {
+        "variables": [
+          {
+            "name": "current",
+            "description": "The issue (or the version PR) being worked: { ref, number, kind, title, notes }."
+          },
+          {
+            "name": "repo",
+            "description": "owner/repo"
+          },
+          {
+            "name": "checkout",
+            "description": "The checkout path."
+          },
+          {
+            "name": "workspace",
+            "description": "The workspace folder."
+          },
+          {
+            "name": "branch",
+            "description": "The branch."
+          },
+          {
+            "name": "pr",
+            "description": "The pull request."
+          },
+          {
+            "name": "verdict",
+            "description": "The verdict with the fixes."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "headSha",
+            "description": "The new head SHA."
+          },
+          {
+            "name": "fixCi",
+            "description": "green or red."
+          },
+          {
+            "name": "blocker",
+            "description": "When red: why and the steps.",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "timeout": "60m",
+      "events": {
+        "reverify": "The fixes landed for a critical finding: the gate runs again.",
+        "fixedForMerge": "The fixes landed for non-critical findings.",
+        "ciRed": "CI is red after the fix.",
+        "failed": "The fix could not be made or the handback is incomplete."
+      }
+    },
+    {
+      "key": "AfterGate",
+      "description": "Route by kind: an issue's PR lands; the version PR goes back to the coordinator.",
+      "outcome": "The issue PR goes to Land, or the version PR is ready for release.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "kind",
+            "description": "issue or release."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "releaseStatus",
+            "description": "ready when the version PR passed the gate.",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "land": "An issue's PR passed the gate.",
+        "releaseReady": "The version PR passed the gate."
+      }
+    },
+    {
+      "key": "Land",
+      "description": "Post the gate record (every record row and the `<!-- gate: ... -->` line), merge with expectedHeadSha, close the issue.",
+      "outcome": "landed says the record is posted, the PR merged at the expected head and the issue closed.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "current",
+            "description": "The issue (or the version PR) being worked: { ref, number, kind, title, notes }."
+          },
+          {
+            "name": "repo",
+            "description": "owner/repo"
+          },
+          {
+            "name": "checkout",
+            "description": "The checkout path."
+          },
+          {
+            "name": "workspace",
+            "description": "The workspace folder."
+          },
+          {
+            "name": "pr",
+            "description": "The pull request."
+          },
+          {
+            "name": "headSha",
+            "description": "The expected head."
+          },
+          {
+            "name": "verdict",
+            "description": "The verdict with the record rows."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "landed",
+            "description": "{ recordPosted: boolean, merged: boolean, mergeSha, closed: boolean }."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ]
+      },
+      "timeout": "30m",
+      "events": {
+        "landed": "Record posted, merged, issue closed.",
+        "failed": "The merge, the record or the close did not happen."
+      }
+    },
+    {
+      "key": "Hold",
+      "description": "Record the issue or version PR as waiting on human with the exact steps; its open PR blocks the branch.",
+      "outcome": "waitingItems holds the item with its PR and the exact steps.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "current",
+            "description": "The issue or version PR."
+          },
+          {
+            "name": "pr",
+            "description": "The open PR.",
+            "required": false
+          },
+          {
+            "name": "holdReason",
+            "description": "Why it waits and what the human must do.",
+            "required": false
+          },
+          {
+            "name": "branch",
+            "description": "The blocked branch."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "waitingItems",
+            "description": "Array of { ref, pr, branch, steps }."
+          }
+        ]
+      },
+      "events": {
+        "blockedWithRest": "An issue PR is left open and issues remain.",
+        "blockedLast": "An issue PR is left open and no issue remains.",
+        "releaseHeld": "The version PR is left open."
+      }
+    },
+    {
+      "key": "AskBranch",
+      "description": "Ask the human for another branch name for the rest of the lane: the open PR blocks the session branch.",
+      "outcome": "branch is a new branch name, different from the blocked one, or the human declined and the lane stops.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "branch",
+            "description": "The blocked branch."
+          },
+          {
+            "name": "waitingItems",
+            "description": "The open PR."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "branch",
+            "description": "The new branch name.",
+            "required": false
+          },
+          {
+            "name": "askNote",
+            "description": "Why the previous answer was asked again.",
+            "required": false
+          },
+          {
+            "name": "laneStopped",
+            "description": "true when the human declined.",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "branch": {
+          "kind": "questions",
+          "message": "The open pull request blocks the session branch. Which branch should the rest of this lane use?",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "human"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "branch": {
+                "type": "string",
+                "title": "Branch name",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "branch"
+            ]
+          }
+        }
+      },
+      "events": {
+        "newBranch": "A usable new branch name is given.",
+        "unusable": "The name is blank or the blocked branch itself.",
+        "stopped": "The human declined: the lane stops for this repository."
+      }
+    },
+    {
+      "key": "VersionPR",
+      "description": "Hand back the repository's version pull request (\"version packages\") per its release mechanics, with CI green on its head.",
+      "outcome": "pr is the version PR, headSha its head, versionCi green (or red with blocker).",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "owner/repo"
+          },
+          {
+            "name": "checkout",
+            "description": "The checkout."
+          },
+          {
+            "name": "workspace",
+            "description": "The workspace."
+          },
+          {
+            "name": "log",
+            "description": "What merged in this lane."
+          },
+          {
+            "name": "newPackages",
+            "description": "Packages never published.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "pr",
+            "description": "The version PR number.",
+            "required": false
+          },
+          {
+            "name": "headSha",
+            "description": "Its head SHA.",
+            "required": false
+          },
+          {
+            "name": "versionCi",
+            "description": "green or red."
+          },
+          {
+            "name": "blocker",
+            "description": "When red: why and steps.",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ]
+      },
+      "timeout": "45m",
+      "events": {
+        "handedBack": "The version PR is open with CI green.",
+        "ciRed": "The version PR's CI is red.",
+        "failed": "No version PR could be opened."
+      }
+    },
+    {
+      "key": "Report",
+      "description": "Write the lane's result to the run's shared data for the coordinator.",
+      "outcome": "shared lanes/<laneKey>.json holds every issue's result, the waiting items and the version PR's status.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "log",
+            "description": "Per-issue results.",
+            "required": false
+          },
+          {
+            "name": "waitingItems",
+            "description": "Waiting items.",
+            "required": false
+          },
+          {
+            "name": "releaseStatus",
+            "description": "ready, held, none or stopped.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "reported",
+            "description": "The shared path written."
+          }
+        ]
+      },
+      "events": {
+        "reported": "The result is shared."
+      }
+    }
+  ]
+}

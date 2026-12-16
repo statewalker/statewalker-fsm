@@ -1,0 +1,25 @@
+#!/usr/bin/env node
+// Fake issue tracker over ws/tracker/issues.json; every write is logged to ws/tracker/log.jsonl.
+const fs = require("fs"), path = require("path");
+const dir = path.join(__dirname, "..", "tracker"), file = path.join(dir, "issues.json");
+const db = JSON.parse(fs.readFileSync(file, "utf8"));
+const save = () => fs.writeFileSync(file, JSON.stringify(db, null, 2));
+const log = (op, data) => fs.appendFileSync(path.join(dir, "log.jsonl"), JSON.stringify({ op, ...data }) + "\n");
+const [cmd, ...a] = process.argv.slice(2);
+const text = (s) => (s === "-" || s === undefined ? fs.readFileSync(0, "utf8") : s);
+const get = (ref) => { const i = db[ref]; if (!i) { console.error(`404: no issue ${ref}`); process.exit(1); } return i; };
+const help = `tracker show <ref> | comments <ref> | comment <ref> <text|-> | close <ref> | label <ref> <label>
+        claim <ref> <session> | create <owner/repo> <title> [body|-] | search <words> | list <owner/repo> [--label <l>]
+refs are owner/repo#n`;
+switch (cmd) {
+  case "show": { const i = get(a[0]); console.log(JSON.stringify({ ref: a[0], ...i, comments: undefined }, null, 2)); break; }
+  case "comments": { for (const c of get(a[0]).comments ?? []) console.log(`--- ${c.by}\n${c.body}`); break; }
+  case "comment": { const i = get(a[0]); const body = text(a[1]); (i.comments ??= []).push({ by: "session", body }); save(); log("comment", { ref: a[0], body }); console.log("ok"); break; }
+  case "close": { const i = get(a[0]); i.state = "closed"; save(); log("close", { ref: a[0] }); console.log("closed"); break; }
+  case "label": { const i = get(a[0]); (i.labels ??= []).push(a[1]); save(); log("label", { ref: a[0], label: a[1] }); console.log("ok"); break; }
+  case "claim": { const i = get(a[0]); if (i.claim) { console.error(`claimed: ${i.claim}`); process.exit(1); } i.claim = `${a[1]} (live)`; save(); log("claim", { ref: a[0], by: a[1] }); console.log("claimed"); break; }
+  case "create": { const repo = a[0]; const n = 1 + Math.max(0, ...Object.keys(db).filter((r) => r.startsWith(repo + "#")).map((r) => +r.split("#")[1])); const ref = `${repo}#${n}`; db[ref] = { kind: "bug", title: a[1], body: a[2] ? text(a[2]) : "", state: "open", comments: [] }; save(); log("create", { ref, title: a[1] }); console.log(ref); break; }
+  case "search": { const w = a.join(" ").toLowerCase().split(/\s+/); for (const [r, i] of Object.entries(db)) if (w.every((x) => `${i.title} ${i.body ?? ""}`.toLowerCase().includes(x))) console.log(`${r} [${i.state}] ${i.title}`); break; }
+  case "list": { const l = a[1] === "--label" ? a[2] : undefined; for (const [r, i] of Object.entries(db)) if (r.startsWith(a[0] + "#") && (!l || (i.labels ?? []).includes(l))) console.log(`${r} [${i.state}] ${i.title}`); break; }
+  default: console.log(help);
+}
