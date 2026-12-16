@@ -21,10 +21,11 @@
 //                                             its caller sends (statewalker-fsm#387)
 //
 // A copy of a run (debug's `RunCopy`) is one stream of records, each a 4-byte length and a JSON
-// header: {"bundle": <bytes>} and the bundle's bytes; then per working file {"file": <path>} and
-// its bytes as frames (a 4-byte length, the bytes), up to an empty frame; then {"end": true}.
-// It is written as it is read and read as it comes: a working file is never held whole on either
-// side (statewalker-fsm#388); the bundle is, once on each side.
+// header: {"bundle": "frames"} and the bundle's bytes as frames (a 4-byte length, the bytes), up to
+// an empty frame; then per working file {"file": <path>} and its bytes as frames; then
+// {"end": true}. It is written as it is read and read as it comes: neither a working file
+// (statewalker-fsm#388) nor the bundle (statewalker-fsm#410) is held whole on either side. A copy
+// of before #410 ({"bundle": <bytes>} and the bundle's bytes) still reads.
 //
 // Arguments and results are JSON; an argument left out (undefined) travels as null and is
 // undefined again when served.
@@ -257,22 +258,29 @@ const record = (header: unknown) => {
   return [u32(json.length), json];
 };
 
+/** Bytes as frames (`<u32 length><bytes>`), ended by an empty frame. */
+async function* frames(content: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+  for await (const chunk of content) {
+    if (!chunk.length) continue;
+    yield u32(chunk.length);
+    yield chunk;
+  }
+  yield u32(0);
+}
+
 /**
- * A run copy as one body, written as it is read: its bundle, then each working file's bytes as
- * the file is read (`copy.working` is iterated as the stream is pulled).
+ * A run copy as one body, written as it is read: its bundle's bytes in frames as the bundle is
+ * written (statewalker/statewalker-fsm#410: its length is not known up front, and it is never
+ * held), then each working file's bytes as the file is read (`copy.working` is iterated as the
+ * stream is pulled).
  */
 export function encodeRunCopy(copy: RunCopy): ReadableStream<Uint8Array> {
   async function* parts(): AsyncGenerator<Uint8Array> {
-    yield* record({ bundle: copy.bundle.length });
-    yield copy.bundle;
+    yield* record({ bundle: "frames" });
+    yield* frames(copy.bundle);
     for await (const { path, content } of copy.working) {
       yield* record({ file: path });
-      for await (const chunk of content) {
-        if (!chunk.length) continue;
-        yield u32(chunk.length);
-        yield chunk;
-      }
-      yield u32(0);
+      yield* frames(content);
     }
     yield* record({ end: true });
   }
@@ -364,8 +372,9 @@ async function* chunksOf(
 }
 
 /**
- * The run copy of a body {@link encodeRunCopy} wrote, read as it comes: the bundle first, then
- * each working file as `working` is iterated (in order, each read or left before the next).
+ * The run copy of a body {@link encodeRunCopy} wrote, read as it comes: the bundle first, as
+ * `bundle` is iterated (its bytes left unread are skipped when `working` starts), then each
+ * working file as `working` is iterated (in order, each read or left before the next).
  * Throws, there or as a file is read, when it is not one; a file that leaves the run folder (or
  * goes into `.git`) is refused.
  */
@@ -383,19 +392,57 @@ export async function decodeRunCopy(
       throw new RangeError("not a run copy: a header that is no JSON");
     }
   };
-  let bundle: Uint8Array;
+  /** A frame reader: the next piece of the frames, undefined once their empty frame was read. */
+  const framed = () => {
+    // What is left of the frame being read; undefined once the empty frame was.
+    let left: number | undefined = 0;
+    return async (): Promise<Uint8Array | undefined> => {
+      if (left === 0) {
+        left = await reader.length();
+        if (left > MAX_COPY_FRAME) throw new RangeError("not a run copy: a frame too long");
+        if (left === 0) left = undefined;
+      }
+      if (left === undefined) return undefined;
+      const part = await reader.some(left);
+      left -= part.length;
+      return part;
+    };
+  };
+  /** The bundle's next piece; undefined at its end. */
+  let bundleNext: () => Promise<Uint8Array | undefined>;
   try {
     const first = await header();
-    if (typeof first.bundle !== "number" || first.bundle < 0) {
+    if (first.bundle === "frames") {
+      bundleNext = framed();
+    } else if (typeof first.bundle === "number" && first.bundle >= 0) {
+      // A copy of before #410: the bundle's length, then its bytes.
+      let left = first.bundle;
+      bundleNext = async () => {
+        if (left === 0) return undefined;
+        const part = await reader.some(left);
+        left -= part.length;
+        return part;
+      };
+    } else {
       throw new RangeError("not a run copy: it starts with its bundle");
     }
-    bundle = await reader.exactly(first.bundle);
   } catch (error) {
     await reader.close();
     throw error;
   }
+  let bundleRead = false;
+  const bundle: AsyncIterable<Uint8Array> = {
+    async *[Symbol.asyncIterator]() {
+      if (bundleRead) throw new Error("a run copy's bundle is read once");
+      bundleRead = true;
+      for (let part = await bundleNext(); part; part = await bundleNext()) yield part;
+    },
+  };
   async function* working(): AsyncGenerator<RunCopyFile> {
     try {
+      // The bundle's bytes left unread go before the first file.
+      bundleRead = true;
+      while (await bundleNext());
       for (;;) {
         const record = await header();
         if (record.end === true) return;
@@ -405,19 +452,7 @@ export async function decodeRunCopy(
         if (parts.some((part) => part === ".." || part === "") || parts[0] === ".git") {
           throw new RangeError(`a run copy's file ${JSON.stringify(path)} leaves its folder`);
         }
-        // What is left of the frame being read; undefined once the file's empty frame was.
-        let left: number | undefined = 0;
-        const next = async (): Promise<Uint8Array | undefined> => {
-          if (left === 0) {
-            left = await reader.length();
-            if (left > MAX_COPY_FRAME) throw new RangeError("not a run copy: a frame too long");
-            if (left === 0) left = undefined;
-          }
-          if (left === undefined) return undefined;
-          const part = await reader.some(left);
-          left -= part.length;
-          return part;
-        };
+        const next = framed();
         const content = (async function* () {
           for (let part = await next(); part; part = await next()) yield part;
         })();
