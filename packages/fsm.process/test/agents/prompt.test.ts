@@ -116,6 +116,30 @@ describe("buildPrompt", () => {
   });
 });
 
+describe("buildPrompt, a first visit entered with a reason (#342)", () => {
+  it("says why the process came here, and not that there was a previous visit", () => {
+    const prompt = buildPrompt({
+      state: { ...state, inputs: undefined, outputs: undefined },
+      instructions: "Ask for the spec.",
+      variables: {},
+      present: {},
+      enteredReason: "no spec under docs/",
+    });
+    expect(prompt).toContain(
+      [
+        "## Why the process came here",
+        "",
+        "no spec under docs/",
+        "",
+        "This is the reason the step that entered this state gave.",
+        "",
+        "## Instructions",
+      ].join("\n"),
+    );
+    expect(prompt).not.toMatch(/previous visit/);
+  });
+});
+
 describe("outputSchema", () => {
   it("is an object schema of the declared output variables, the required ones required", () => {
     expect(outputSchema(state.outputs)).toEqual({
