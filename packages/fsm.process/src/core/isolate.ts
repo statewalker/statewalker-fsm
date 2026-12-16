@@ -385,7 +385,8 @@ export function shimSource(prelude: string): string {
 
 /**
  * The shim after its imports (plain JavaScript, run in the worker). Made on use: a build of the
- * engine below the shipped source's floor is refused there, not when the module loads (#423).
+ * engine below the shipped source's floor is refused there, not when the module loads (#423); the
+ * `/durable-object` entry's `SHIM` is made as that entry loads, so it refuses at import.
  */
 const shimBody = () => `
 const triggers = mod.triggers ?? {};
