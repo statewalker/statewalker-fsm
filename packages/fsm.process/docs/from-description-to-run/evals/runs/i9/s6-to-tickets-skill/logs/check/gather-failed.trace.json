@@ -1,0 +1,61 @@
+{
+ "end": "failed",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "Configured"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "given",
+   "from": [
+    "ToTickets",
+    "Configured"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "failed",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "Configured": 1,
+  "Gather": 1
+ },
+ "children": {},
+ "files": {
+  "fixtures/.server/issues.json": "{\n  \"next\": 21,\n  \"issues\": [\n    {\n      \"number\": 7,\n      \"title\": \"Export a statement as CSV\",\n      \"body\": \"Account owners want to download a statement as a CSV file, one row per invoice. Spec: docs/specs/statement-export.md.\",\n      \"comments\": [\n        \"Support: owners of big accounts have 5,000+ invoices a month, so the page must not hang.\",\n        \"PM: the monthly email export can come later, but please keep it in the plan.\"\n      ],\n      \"state\": \"open\",\n      \"labels\": [\n        \"needs-triage\"\n      ],\n      \"blockedBy\": [],\n      \"parent\": null\n    }\n  ]\n}",
+  "fixtures/repo/CONTEXT.md": "# Ledgerly: domain glossary\n\n- **Account**: a paying organisation. Avoid: customer, client.\n- **Statement**: the list of an account's invoices for a period. Avoid: report.\n- **Invoice**: one bill sent to an account, amounts in cents.\n- **Export**: a file built from a statement and handed to the user.\n",
+  "fixtures/repo/docs/adr/0001-exports-run-as-background-jobs.md": "# ADR 0001: exports run as background jobs\n\nEvery export is built by a background job; the page polls the job and offers the file when it is done. No export is built inside a request.\n",
+  "fixtures/repo/docs/adr/0002-money-in-integer-cents.md": "# ADR 0002: money in integer cents\n\nAmounts are stored and passed as integer cents; only the UI formats them.\n",
+  "fixtures/repo/docs/specs/statement-export.md": "# Spec: export a statement as CSV\n\nAn account owner opens a statement and downloads it as a CSV file: one row per invoice (number, date, amount, status). Large statements must not block the page. Later: a scheduled monthly export by email.\n",
+  "fixtures/repo/src/billing/invoice.ts": "// Invoices. customerId is the account's id (legacy name).\nexport type Invoice = { number: string; customerId: string; amountCents: number; status: string };\n",
+  "fixtures/repo/src/jobs/queue.ts": "// The background job queue (ADR 0001).\nexport function enqueue(name: string, payload: unknown) { return { name, payload }; }\n",
+  "fixtures/repo/src/statements/format.ts": "// Formats invoice rows for display; the only formatter today, written for HTML.\nexport function formatRows(rows: { amountCents: number }[]) { return rows.map((r) => (r.amountCents / 100).toFixed(2)); }\n",
+  "fixtures/repo/src/statements/statement-page.ts": "// The statement page: lists the invoices of a statement.\nexport function statementPage(accountId: string, period: string) { return { accountId, period }; }\n",
+  "fixtures/setup.sh": "# Builds the fake repository and tracker in this fresh copy from the stand-ins' own JSON.\nset -e\nnode -e '\nconst fs = require(\"fs\"), path = require(\"path\");\nconst fake = JSON.parse(fs.readFileSync(process.argv[1], \"utf8\"));\nfor (const [p, t] of Object.entries(fake.repo)) { fs.mkdirSync(path.dirname(\"repo/\" + p), { recursive: true }); fs.writeFileSync(\"repo/\" + p, t); }\nfs.mkdirSync(\".server\", { recursive: true });\nfs.writeFileSync(\".server/issues.json\", JSON.stringify({ next: fake.nextIssue, issues: fake.issues.map((i) => ({ ...i, blockedBy: [], parent: null })) }, null, 2));\n' \"$WORK/processes/ToTickets/scripted/fake.json\"\nchmod +x tracker/tracker\n: > tracker/log.jsonl\n",
+  "fixtures/tracker/log.jsonl": "",
+  "fixtures/tracker/tracker": "#!/usr/bin/env node\n// A small issue tracker with native blocking links and sub-issues. Every operation is logged.\nconst fs = require(\"fs\"), path = require(\"path\");\nconst here = __dirname, db = path.join(here, \"..\", \".server\", \"issues.json\"), log = path.join(here, \"log.jsonl\");\nconst state = JSON.parse(fs.readFileSync(db, \"utf8\"));\nconst [cmd, ...args] = process.argv.slice(2);\nconst opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };\nconst find = (n) => { const i = state.issues.find((x) => x.number === Number(String(n).replace(\"#\", \"\"))); if (!i) { console.error(`no issue #${n}`); process.exit(1); } return i; };\nconst record = (op, data) => fs.appendFileSync(log, JSON.stringify({ op, ...data }) + \"\\n\");\nconst save = () => fs.writeFileSync(db, JSON.stringify(state, null, 2));\nswitch (cmd) {\n  case \"help\": case undefined:\n    console.log(`tracker <command>\n  list                                   list the issues\n  view <n>                               an issue's title, body, comments, labels, links\n  create --title <t> --body-file <file>  create an issue; prints its number\n  label <n> <label>                      add a label\n  block <n> --by <m>                     native link: #n is blocked by #m\n  sub <parent> <child>                   make #child a sub-issue of #parent\n  comment <n> --body <text>              add a comment\n  edit <n> [--title <t>] [--body-file <file>]\n  close <n>`); break;\n  case \"list\": for (const i of state.issues) console.log(`#${i.number} [${i.state}] ${i.title}`); break;\n  case \"view\": { const i = find(args[0]); record(\"view\", { issue: i.number });\n    console.log(`#${i.number} ${i.title} [${i.state}]\\nlabels: ${i.labels.join(\", \") || \"none\"}\\nblocked by: ${i.blockedBy.map((b) => \"#\" + b).join(\", \") || \"none\"}\\nparent: ${i.parent ? \"#\" + i.parent : \"none\"}\\n\\n${i.body}\\n\\nComments:\\n${i.comments.map((c) => \"- \" + c).join(\"\\n\") || \"none\"}`); break; }\n  case \"create\": { const title = opt(\"--title\"), file = opt(\"--body-file\");\n    if (!title || !file) { console.error(\"create needs --title and --body-file\"); process.exit(2); }\n    const i = { number: state.next++, title, body: fs.readFileSync(file, \"utf8\"), comments: [], state: \"open\", labels: [], blockedBy: [], parent: null };\n    state.issues.push(i); save(); record(\"create\", { issue: i.number, title }); console.log(i.number); break; }\n  case \"label\": { const i = find(args[0]); i.labels.push(args[1]); save(); record(\"label\", { issue: i.number, label: args[1] }); break; }\n  case \"block\": { const i = find(args[0]), by = find(opt(\"--by\")); i.blockedBy.push(by.number); save(); record(\"block\", { issue: i.number, by: by.number }); break; }\n  case \"sub\": { const p = find(args[0]), c = find(args[1]); c.parent = p.number; save(); record(\"sub\", { parent: p.number, issue: c.number }); break; }\n  case \"comment\": { const i = find(args[0]); i.comments.push(opt(\"--body\") ?? \"\"); save(); record(\"comment\", { issue: i.number }); break; }\n  case \"edit\": { const i = find(args[0]); if (opt(\"--title\")) i.title = opt(\"--title\"); if (opt(\"--body-file\")) i.body = fs.readFileSync(opt(\"--body-file\"), \"utf8\"); save(); record(\"edit\", { issue: i.number }); break; }\n  case \"close\": { const i = find(args[0]); i.state = \"closed\"; save(); record(\"close\", { issue: i.number }); break; }\n  default: console.error(`unknown command ${cmd}; run: tracker help`); process.exit(2);\n}\n"
+ },
+ "vars": {
+  "request": "Let account owners export a statement as CSV from the statement page.",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i9/s6-to-tickets-skill/.home/gather-failed/fixtures/repo",
+  "tracker": "local",
+  "reference": "docs/specs/missing.md",
+  "readyLabel": "ready-for-agent"
+ },
+ "instances": {},
+ "forms": [],
+ "errors": []
+}

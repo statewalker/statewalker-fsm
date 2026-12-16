@@ -1,0 +1,376 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "Configured"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "given",
+   "from": [
+    "ToTickets",
+    "Configured"
+   ]
+  },
+  {
+   "entered": [
+    "ExploreNeeded"
+   ],
+   "event": "gathered",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [
+    "Explore"
+   ],
+   "event": "explore",
+   "from": [
+    "ToTickets",
+    "ExploreNeeded"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "explored",
+   "from": [
+    "ToTickets",
+    "Explore"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "retry",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "revise",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Route"
+   ],
+   "event": "approve",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "PublishIssues"
+   ],
+   "event": "github",
+   "from": [
+    "ToTickets",
+    "Route"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "PublishIssues"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "Configured": 1,
+  "Gather": 1,
+  "ExploreNeeded": 1,
+  "Explore": 1,
+  "Draft": 3,
+  "Quiz": 2,
+  "Route": 1,
+  "PublishIssues": 1
+ },
+ "children": {},
+ "files": {
+  "breakdown.md": "# Statement CSV export — tickets\n\n1. **Title:** Prefactor: give invoices a date\n   **Blocked by:** None\n   **What it delivers:** Each Invoice has an issue date that is loaded with it, which the export row needs.\n\n2. **Title:** Prefactor: split statement row formatting into a format-agnostic invoice-row model and a cents-to-amount helper\n   **Blocked by:** 1\n   **What it delivers:** The HTML statement page renders from a shared invoice-row model (number, date, amountCents, status). Only one helper formats cents as \"0.00\" (ADR 0002). The page output does not change.\n\n3. **Title:** Prefactor: job status and result lookup in the job queue\n   **Blocked by:** None\n   **What it delivers:** After enqueuing a job, callers get its id and can look up its status (queued, running, done, failed) and, once it is done, its result. This is what the page needs to poll under ADR 0001.\n\n4. **Title:** Prefactor: extract \"load a statement for an account and period\"\n   **Blocked by:** None\n   **What it delivers:** One reusable function builds a Statement (an account's invoices for a period). The statement page uses it, and background jobs can use it too. The page behaves the same as before.\n\n5. **Title:** Expand: add accountId beside the legacy Invoice.customerId\n   **Blocked by:** None\n   **What it delivers:** Invoices carry the account's id under the glossary name accountId, still mirrored by the old customerId. Every existing caller keeps working unchanged.\n\n6. **Title:** Migrate: billing code moves to accountId\n   **Blocked by:** 5\n   **What it delivers:** Every reader and writer of the account id inside billing uses accountId. Billing tests pass.\n\n7. **Title:** Migrate: statements code (including the extracted statement loader) moves to accountId\n   **Blocked by:** 4, 5\n   **What it delivers:** The statement page, its helpers and the extracted statement loader use accountId. The statement page renders the same as before.\n\n8. **Title:** Contract: remove Invoice.customerId\n   **Blocked by:** 6, 7\n   **What it delivers:** The legacy customerId name is gone. The codebase builds and the tests pass using only accountId.\n\n9. **Title:** Slice: an account owner starts a background CSV export job from the statement page\n   **Blocked by:** 2, 3, 4, 8\n   **What it delivers:** An account owner clicks \"Export CSV\" on the statement page. This enqueues a background export job (ADR 0001) and returns its job id to the page; nothing is built inside the request. The job loads the Statement and stores a CSV result with a header and one row per Invoice (number, date, amount, status). It carries amountCents and formats the amount only when writing the CSV (ADR 0002). You can check this by looking up the job: it reaches done and its stored result is the expected CSV.\n\n10. **Title:** Slice: the statement page polls the export job and downloads the finished CSV\n    **Blocked by:** 9\n    **What it delivers:** After starting an export, the statement page polls the job's status. When the job is done, the page offers the finished CSV as a file download. Only the account owner can fetch the file.\n\n11. **Title:** Slice: export progress and failure states, and large statements\n    **Blocked by:** 10\n    **What it delivers:** While the export runs, the statement page shows that it is in progress, and it shows an error with a retry if the job fails. A statement with no invoices gives a CSV with only the header row. An export of 5,000+ invoices finishes without the page hanging.\n\n12. **Title:** Slice: scheduled monthly email export\n    **Blocked by:** 9\n    **What it delivers:** Each month a scheduled background job builds every opted-in account's previous-month Statement CSV with the same export job and CSV writer, and emails it to the account owner.\n",
+  "context.md": "## Request\n\nLet account owners export a statement as CSV from the statement page.\n\n## Reference\n\nIssue #7: Export a statement as CSV [open]\n\n- labels: needs-triage\n- blocked by: none\n- parent: none\n\nAccount owners want to download a statement as a CSV file, one row per invoice. Spec: docs/specs/statement-export.md.\n\n### Comments\n\n- Support: owners of big accounts have 5,000+ invoices a month, so the page must not hang.\n- PM: the monthly email export can come later, but please keep it in the plan.\n",
+  "exploration.md": "## Glossary\n\n- **Account**: a paying organisation. Avoid: customer, client (note: `Invoice.customerId` in `src/billing/invoice.ts` is a legacy name for the account's id).\n- **Statement**: the list of an account's invoices for a period. Avoid: report.\n- **Invoice**: one bill sent to an account, amounts in cents.\n- **Export**: a file built from a statement and handed to the user (the CSV download, and later the scheduled monthly email export).\n\n## ADRs\n\n- ADR 0001 — Exports run as background jobs (`docs/adr/0001-exports-run-as-background-jobs.md`): every export is built by a background job (`src/jobs/queue.ts`, `enqueue`); the statement page polls the job and offers the file when done; no export is built inside a request. This also covers the \"5,000+ invoices must not hang the page\" requirement.\n- ADR 0002 — Money in integer cents (`docs/adr/0002-money-in-integer-cents.md`): amounts are stored and passed as integer cents; only the UI formats them. The export job should carry `amountCents` and format the amount only when writing the CSV.\n\n## Prefactoring\n\n- Split `formatRows` in `src/statements/format.ts` (today the only formatter, HTML-oriented, formatting cents to \"0.00\") into a format-agnostic invoice-row model/cents-to-amount helper shared by the HTML page and a new CSV writer, so the CSV export doesn't duplicate the money formatting (ADR 0002).\n- Add the invoice `date` to the `Invoice` type in `src/billing/invoice.ts`: the spec's CSV row needs number, date, amount, status, but `Invoice` has no date field today.\n- Optionally rename the legacy `Invoice.customerId` to `accountId` (glossary: avoid \"customer\") before new export code starts depending on it, so the export code uses the glossary term.\n- Extract the \"load a statement's invoices for an account and period\" query out of `statementPage` in `src/statements/statement-page.ts` into a reusable function, so both the page and the background export job (and later the monthly email export) can build the same statement.\n- Give `src/jobs/queue.ts` a job status/result lookup (today it has only `enqueue`) so the statement page can poll the export job and offer the file when it is done, as ADR 0001 requires.\n",
+  "published.md": "# Published\n\nParent issue #7 was not modified.\n\n- Created issue #21 for ticket 1: Prefactor: give invoices a date\n- Sub-issue link: #21 is a sub-issue of #7\n- Label `ready-for-agent` applied to #21\n- Created issue #22 for ticket 2: Prefactor: split statement row formatting into a format-agnostic invoice-row model and a cents-to-amount helper\n- Blocking link: #22 is blocked by #21\n- Sub-issue link: #22 is a sub-issue of #7\n- Label `ready-for-agent` applied to #22\n- Created issue #23 for ticket 3: Prefactor: job status and result lookup in the job queue\n- Sub-issue link: #23 is a sub-issue of #7\n- Label `ready-for-agent` applied to #23\n- Created issue #24 for ticket 4: Prefactor: extract \"load a statement for an account and period\"\n- Sub-issue link: #24 is a sub-issue of #7\n- Label `ready-for-agent` applied to #24\n- Created issue #25 for ticket 5: Expand: add accountId beside the legacy Invoice.customerId\n- Sub-issue link: #25 is a sub-issue of #7\n- Label `ready-for-agent` applied to #25\n- Created issue #26 for ticket 6: Migrate: billing code moves to accountId\n- Blocking link: #26 is blocked by #25\n- Sub-issue link: #26 is a sub-issue of #7\n- Label `ready-for-agent` applied to #26\n- Created issue #27 for ticket 7: Migrate: statements code (including the extracted statement loader) moves to accountId\n- Blocking link: #27 is blocked by #24\n- Blocking link: #27 is blocked by #25\n- Sub-issue link: #27 is a sub-issue of #7\n- Label `ready-for-agent` applied to #27\n- Created issue #28 for ticket 8: Contract: remove Invoice.customerId\n- Blocking link: #28 is blocked by #26\n- Blocking link: #28 is blocked by #27\n- Sub-issue link: #28 is a sub-issue of #7\n- Label `ready-for-agent` applied to #28\n- Created issue #29 for ticket 9: Slice: an account owner starts a background CSV export job from the statement page\n- Blocking link: #29 is blocked by #22\n- Blocking link: #29 is blocked by #23\n- Blocking link: #29 is blocked by #24\n- Blocking link: #29 is blocked by #28\n- Sub-issue link: #29 is a sub-issue of #7\n- Label `ready-for-agent` applied to #29\n- Created issue #30 for ticket 10: Slice: the statement page polls the export job and downloads the finished CSV\n- Blocking link: #30 is blocked by #29\n- Sub-issue link: #30 is a sub-issue of #7\n- Label `ready-for-agent` applied to #30\n- Created issue #31 for ticket 11: Slice: export progress and failure states, and large statements\n- Blocking link: #31 is blocked by #30\n- Sub-issue link: #31 is a sub-issue of #7\n- Label `ready-for-agent` applied to #31\n- Created issue #32 for ticket 12: Slice: scheduled monthly email export\n- Blocking link: #32 is blocked by #29\n- Sub-issue link: #32 is a sub-issue of #7\n- Label `ready-for-agent` applied to #32\n",
+  "fixtures/.server/issues.json": "{\n  \"next\": 33,\n  \"issues\": [\n    {\n      \"number\": 7,\n      \"title\": \"Export a statement as CSV\",\n      \"body\": \"Account owners want to download a statement as a CSV file, one row per invoice. Spec: docs/specs/statement-export.md.\",\n      \"comments\": [\n        \"Support: owners of big accounts have 5,000+ invoices a month, so the page must not hang.\",\n        \"PM: the monthly email export can come later, but please keep it in the plan.\"\n      ],\n      \"state\": \"open\",\n      \"labels\": [\n        \"needs-triage\"\n      ],\n      \"blockedBy\": [],\n      \"parent\": null\n    },\n    {\n      \"number\": 21,\n      \"title\": \"Prefactor: give invoices a date\",\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nEach Invoice has an issue date that is loaded with it, which the export row needs.\\n\\n## Acceptance criteria\\n\\n- [ ] The Invoice type includes a date\\n- [ ] Loaded invoices carry their date, and a test covers this\\n\",\n      \"comments\": [],\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"blockedBy\": [],\n      \"parent\": 7\n    },\n    {\n      \"number\": 22,\n      \"title\": \"Prefactor: split statement row formatting into a format-agnostic invoice-row model and a cents-to-amount helper\",\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nThe HTML statement page renders from a shared invoice-row model (number, date, amountCents, status). Only one helper formats cents as \\\"0.00\\\" (ADR 0002). The page output does not change.\\n\\n## Acceptance criteria\\n\\n- [ ] The invoice-row model keeps amounts as integer cents\\n- [ ] A single cents-to-amount helper is unit-tested, including 0, sub-dollar and large amounts\\n- [ ] The HTML statement page output does not change\\n\",\n      \"comments\": [],\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"blockedBy\": [\n        21\n      ],\n      \"parent\": 7\n    },\n    {\n      \"number\": 23,\n      \"title\": \"Prefactor: job status and result lookup in the job queue\",\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nAfter enqueuing a job, callers get its id and can look up its status (queued, running, done, failed) and, once it is done, its result. This is what the page needs to poll under ADR 0001.\\n\\n## Acceptance criteria\\n\\n- [ ] enqueue returns a job id\\n- [ ] A lookup by job id reports queued, running, done or failed\\n- [ ] A done job's result can be fetched, and tests cover each status\\n\",\n      \"comments\": [],\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"blockedBy\": [],\n      \"parent\": 7\n    },\n    {\n      \"number\": 24,\n      \"title\": \"Prefactor: extract \\\"load a statement for an account and period\\\"\",\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nOne reusable function builds a Statement (an account's invoices for a period). The statement page uses it, and background jobs can use it too. The page behaves the same as before.\\n\\n## Acceptance criteria\\n\\n- [ ] The statement page loads its invoices through the extracted function\\n- [ ] The function is tested on its own for a given account and period\\n- [ ] The statement page behaves the same as before\\n\",\n      \"comments\": [],\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"blockedBy\": [],\n      \"parent\": 7\n    },\n    {\n      \"number\": 25,\n      \"title\": \"Expand: add accountId beside the legacy Invoice.customerId\",\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nInvoices carry the account's id under the glossary name accountId, still mirrored by the old customerId. Every existing caller keeps working unchanged.\\n\\n## Acceptance criteria\\n\\n- [ ] An Invoice exposes accountId with the same value as customerId\\n- [ ] All existing tests pass with no caller changes\\n\",\n      \"comments\": [],\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"blockedBy\": [],\n      \"parent\": 7\n    },\n    {\n      \"number\": 26,\n      \"title\": \"Migrate: billing code moves to accountId\",\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nEvery reader and writer of the account id inside billing uses accountId. Billing tests pass.\\n\\n## Acceptance criteria\\n\\n- [ ] No billing code references customerId except the compatibility mirror\\n- [ ] Billing tests pass\\n\",\n      \"comments\": [],\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"blockedBy\": [\n        25\n      ],\n      \"parent\": 7\n    },\n    {\n      \"number\": 27,\n      \"title\": \"Migrate: statements code (including the extracted statement loader) moves to accountId\",\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nThe statement page, its helpers and the extracted statement loader use accountId. The statement page renders the same as before.\\n\\n## Acceptance criteria\\n\\n- [ ] No statements code references customerId\\n- [ ] The statement page renders the same as before\\n\",\n      \"comments\": [],\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"blockedBy\": [\n        24,\n        25\n      ],\n      \"parent\": 7\n    },\n    {\n      \"number\": 28,\n      \"title\": \"Contract: remove Invoice.customerId\",\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nThe legacy customerId name is gone. The codebase builds and the tests pass using only accountId.\\n\\n## Acceptance criteria\\n\\n- [ ] customerId no longer exists on Invoice\\n- [ ] Build and the full test suite pass\\n\",\n      \"comments\": [],\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"blockedBy\": [\n        26,\n        27\n      ],\n      \"parent\": 7\n    },\n    {\n      \"number\": 29,\n      \"title\": \"Slice: an account owner starts a background CSV export job from the statement page\",\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nAn account owner clicks \\\"Export CSV\\\" on the statement page. This enqueues a background export job (ADR 0001) and returns its job id to the page; nothing is built inside the request. The job loads the Statement and stores a CSV result with a header and one row per Invoice (number, date, amount, status). It carries amountCents and formats the amount only when writing the CSV (ADR 0002). You can check this by looking up the job: it reaches done and its stored result is the expected CSV.\\n\\n## Acceptance criteria\\n\\n- [ ] Clicking Export CSV enqueues an export job and returns its job id, and the file is not built inside the request\\n- [ ] Only the account owner can start an export for the account's statement\\n- [ ] The finished job's result is a CSV with a header and one row per Invoice with number, date, amount and status\\n- [ ] Amounts in the CSV match the cents-to-amount helper, and the job carries amountCents until it writes the CSV\\n- [ ] A test enqueues the job, runs it, and checks the stored CSV\\n\",\n      \"comments\": [],\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"blockedBy\": [\n        22,\n        23,\n        24,\n        28\n      ],\n      \"parent\": 7\n    },\n    {\n      \"number\": 30,\n      \"title\": \"Slice: the statement page polls the export job and downloads the finished CSV\",\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nAfter starting an export, the statement page polls the job's status. When the job is done, the page offers the finished CSV as a file download. Only the account owner can fetch the file.\\n\\n## Acceptance criteria\\n\\n- [ ] After an export starts, the statement page polls the job's status until it is done\\n- [ ] When the job is done, the page offers a download of the CSV with a CSV content type and a filename naming the statement period\\n- [ ] Only the account owner can download the file; other users are refused\\n- [ ] An end-to-end test covers click, poll and download\\n\",\n      \"comments\": [],\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"blockedBy\": [\n        29\n      ],\n      \"parent\": 7\n    },\n    {\n      \"number\": 31,\n      \"title\": \"Slice: export progress and failure states, and large statements\",\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nWhile the export runs, the statement page shows that it is in progress, and it shows an error with a retry if the job fails. A statement with no invoices gives a CSV with only the header row. An export of 5,000+ invoices finishes without the page hanging.\\n\\n## Acceptance criteria\\n\\n- [ ] The page shows an in-progress state while the job runs\\n- [ ] A failed job shows an error and a retry that starts a new export\\n- [ ] An empty statement gives a CSV with only the header row\\n- [ ] A statement with 5,000+ invoices exports and the page stays responsive\\n\",\n      \"comments\": [],\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"blockedBy\": [\n        30\n      ],\n      \"parent\": 7\n    },\n    {\n      \"number\": 32,\n      \"title\": \"Slice: scheduled monthly email export\",\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nEach month a scheduled background job builds every opted-in account's previous-month Statement CSV with the same export job and CSV writer, and emails it to the account owner.\\n\\n## Acceptance criteria\\n\\n- [ ] A monthly schedule enqueues one export job per opted-in account\\n- [ ] The emailed CSV is the same as the on-page export for the same period\\n- [ ] The account owner receives the email with the CSV attached\\n\",\n      \"comments\": [],\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"blockedBy\": [\n        29\n      ],\n      \"parent\": 7\n    }\n  ]\n}",
+  "fixtures/repo/CONTEXT.md": "# Ledgerly: domain glossary\n\n- **Account**: a paying organisation. Avoid: customer, client.\n- **Statement**: the list of an account's invoices for a period. Avoid: report.\n- **Invoice**: one bill sent to an account, amounts in cents.\n- **Export**: a file built from a statement and handed to the user.\n",
+  "fixtures/repo/docs/adr/0001-exports-run-as-background-jobs.md": "# ADR 0001: exports run as background jobs\n\nEvery export is built by a background job; the page polls the job and offers the file when it is done. No export is built inside a request.\n",
+  "fixtures/repo/docs/adr/0002-money-in-integer-cents.md": "# ADR 0002: money in integer cents\n\nAmounts are stored and passed as integer cents; only the UI formats them.\n",
+  "fixtures/repo/docs/specs/statement-export.md": "# Spec: export a statement as CSV\n\nAn account owner opens a statement and downloads it as a CSV file: one row per invoice (number, date, amount, status). Large statements must not block the page. Later: a scheduled monthly export by email.\n",
+  "fixtures/repo/src/billing/invoice.ts": "// Invoices. customerId is the account's id (legacy name).\nexport type Invoice = { number: string; customerId: string; amountCents: number; status: string };\n",
+  "fixtures/repo/src/jobs/queue.ts": "// The background job queue (ADR 0001).\nexport function enqueue(name: string, payload: unknown) { return { name, payload }; }\n",
+  "fixtures/repo/src/statements/format.ts": "// Formats invoice rows for display; the only formatter today, written for HTML.\nexport function formatRows(rows: { amountCents: number }[]) { return rows.map((r) => (r.amountCents / 100).toFixed(2)); }\n",
+  "fixtures/repo/src/statements/statement-page.ts": "// The statement page: lists the invoices of a statement.\nexport function statementPage(accountId: string, period: string) { return { accountId, period }; }\n",
+  "fixtures/setup.sh": "# Builds the fake repository and tracker in this fresh copy from the stand-ins' own JSON.\nset -e\nnode -e '\nconst fs = require(\"fs\"), path = require(\"path\");\nconst fake = JSON.parse(fs.readFileSync(process.argv[1], \"utf8\"));\nfor (const [p, t] of Object.entries(fake.repo)) { fs.mkdirSync(path.dirname(\"repo/\" + p), { recursive: true }); fs.writeFileSync(\"repo/\" + p, t); }\nfs.mkdirSync(\".server\", { recursive: true });\nfs.writeFileSync(\".server/issues.json\", JSON.stringify({ next: fake.nextIssue, issues: fake.issues.map((i) => ({ ...i, blockedBy: [], parent: null })) }, null, 2));\n' \"$WORK/processes/ToTickets/scripted/fake.json\"\nchmod +x tracker/tracker\n: > tracker/log.jsonl\n",
+  "fixtures/tracker/log.jsonl": "{\"op\":\"view\",\"issue\":7}\n{\"op\":\"create\",\"issue\":21,\"title\":\"Prefactor: give invoices a date\"}\n{\"op\":\"sub\",\"parent\":7,\"issue\":21}\n{\"op\":\"label\",\"issue\":21,\"label\":\"ready-for-agent\"}\n{\"op\":\"create\",\"issue\":22,\"title\":\"Prefactor: split statement row formatting into a format-agnostic invoice-row model and a cents-to-amount helper\"}\n{\"op\":\"block\",\"issue\":22,\"by\":21}\n{\"op\":\"sub\",\"parent\":7,\"issue\":22}\n{\"op\":\"label\",\"issue\":22,\"label\":\"ready-for-agent\"}\n{\"op\":\"create\",\"issue\":23,\"title\":\"Prefactor: job status and result lookup in the job queue\"}\n{\"op\":\"sub\",\"parent\":7,\"issue\":23}\n{\"op\":\"label\",\"issue\":23,\"label\":\"ready-for-agent\"}\n{\"op\":\"create\",\"issue\":24,\"title\":\"Prefactor: extract \\\"load a statement for an account and period\\\"\"}\n{\"op\":\"sub\",\"parent\":7,\"issue\":24}\n{\"op\":\"label\",\"issue\":24,\"label\":\"ready-for-agent\"}\n{\"op\":\"create\",\"issue\":25,\"title\":\"Expand: add accountId beside the legacy Invoice.customerId\"}\n{\"op\":\"sub\",\"parent\":7,\"issue\":25}\n{\"op\":\"label\",\"issue\":25,\"label\":\"ready-for-agent\"}\n{\"op\":\"create\",\"issue\":26,\"title\":\"Migrate: billing code moves to accountId\"}\n{\"op\":\"block\",\"issue\":26,\"by\":25}\n{\"op\":\"sub\",\"parent\":7,\"issue\":26}\n{\"op\":\"label\",\"issue\":26,\"label\":\"ready-for-agent\"}\n{\"op\":\"create\",\"issue\":27,\"title\":\"Migrate: statements code (including the extracted statement loader) moves to accountId\"}\n{\"op\":\"block\",\"issue\":27,\"by\":24}\n{\"op\":\"block\",\"issue\":27,\"by\":25}\n{\"op\":\"sub\",\"parent\":7,\"issue\":27}\n{\"op\":\"label\",\"issue\":27,\"label\":\"ready-for-agent\"}\n{\"op\":\"create\",\"issue\":28,\"title\":\"Contract: remove Invoice.customerId\"}\n{\"op\":\"block\",\"issue\":28,\"by\":26}\n{\"op\":\"block\",\"issue\":28,\"by\":27}\n{\"op\":\"sub\",\"parent\":7,\"issue\":28}\n{\"op\":\"label\",\"issue\":28,\"label\":\"ready-for-agent\"}\n{\"op\":\"create\",\"issue\":29,\"title\":\"Slice: an account owner starts a background CSV export job from the statement page\"}\n{\"op\":\"block\",\"issue\":29,\"by\":22}\n{\"op\":\"block\",\"issue\":29,\"by\":23}\n{\"op\":\"block\",\"issue\":29,\"by\":24}\n{\"op\":\"block\",\"issue\":29,\"by\":28}\n{\"op\":\"sub\",\"parent\":7,\"issue\":29}\n{\"op\":\"label\",\"issue\":29,\"label\":\"ready-for-agent\"}\n{\"op\":\"create\",\"issue\":30,\"title\":\"Slice: the statement page polls the export job and downloads the finished CSV\"}\n{\"op\":\"block\",\"issue\":30,\"by\":29}\n{\"op\":\"sub\",\"parent\":7,\"issue\":30}\n{\"op\":\"label\",\"issue\":30,\"label\":\"ready-for-agent\"}\n{\"op\":\"create\",\"issue\":31,\"title\":\"Slice: export progress and failure states, and large statements\"}\n{\"op\":\"block\",\"issue\":31,\"by\":30}\n{\"op\":\"sub\",\"parent\":7,\"issue\":31}\n{\"op\":\"label\",\"issue\":31,\"label\":\"ready-for-agent\"}\n{\"op\":\"create\",\"issue\":32,\"title\":\"Slice: scheduled monthly email export\"}\n{\"op\":\"block\",\"issue\":32,\"by\":29}\n{\"op\":\"sub\",\"parent\":7,\"issue\":32}\n{\"op\":\"label\",\"issue\":32,\"label\":\"ready-for-agent\"}\n{\"op\":\"view\",\"issue\":29}\n",
+  "fixtures/tracker/tracker": "#!/usr/bin/env node\n// A small issue tracker with native blocking links and sub-issues. Every operation is logged.\nconst fs = require(\"fs\"), path = require(\"path\");\nconst here = __dirname, db = path.join(here, \"..\", \".server\", \"issues.json\"), log = path.join(here, \"log.jsonl\");\nconst state = JSON.parse(fs.readFileSync(db, \"utf8\"));\nconst [cmd, ...args] = process.argv.slice(2);\nconst opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };\nconst find = (n) => { const i = state.issues.find((x) => x.number === Number(String(n).replace(\"#\", \"\"))); if (!i) { console.error(`no issue #${n}`); process.exit(1); } return i; };\nconst record = (op, data) => fs.appendFileSync(log, JSON.stringify({ op, ...data }) + \"\\n\");\nconst save = () => fs.writeFileSync(db, JSON.stringify(state, null, 2));\nswitch (cmd) {\n  case \"help\": case undefined:\n    console.log(`tracker <command>\n  list                                   list the issues\n  view <n>                               an issue's title, body, comments, labels, links\n  create --title <t> --body-file <file>  create an issue; prints its number\n  label <n> <label>                      add a label\n  block <n> --by <m>                     native link: #n is blocked by #m\n  sub <parent> <child>                   make #child a sub-issue of #parent\n  comment <n> --body <text>              add a comment\n  edit <n> [--title <t>] [--body-file <file>]\n  close <n>`); break;\n  case \"list\": for (const i of state.issues) console.log(`#${i.number} [${i.state}] ${i.title}`); break;\n  case \"view\": { const i = find(args[0]); record(\"view\", { issue: i.number });\n    console.log(`#${i.number} ${i.title} [${i.state}]\\nlabels: ${i.labels.join(\", \") || \"none\"}\\nblocked by: ${i.blockedBy.map((b) => \"#\" + b).join(\", \") || \"none\"}\\nparent: ${i.parent ? \"#\" + i.parent : \"none\"}\\n\\n${i.body}\\n\\nComments:\\n${i.comments.map((c) => \"- \" + c).join(\"\\n\") || \"none\"}`); break; }\n  case \"create\": { const title = opt(\"--title\"), file = opt(\"--body-file\");\n    if (!title || !file) { console.error(\"create needs --title and --body-file\"); process.exit(2); }\n    const i = { number: state.next++, title, body: fs.readFileSync(file, \"utf8\"), comments: [], state: \"open\", labels: [], blockedBy: [], parent: null };\n    state.issues.push(i); save(); record(\"create\", { issue: i.number, title }); console.log(i.number); break; }\n  case \"label\": { const i = find(args[0]); i.labels.push(args[1]); save(); record(\"label\", { issue: i.number, label: args[1] }); break; }\n  case \"block\": { const i = find(args[0]), by = find(opt(\"--by\")); i.blockedBy.push(by.number); save(); record(\"block\", { issue: i.number, by: by.number }); break; }\n  case \"sub\": { const p = find(args[0]), c = find(args[1]); c.parent = p.number; save(); record(\"sub\", { parent: p.number, issue: c.number }); break; }\n  case \"comment\": { const i = find(args[0]); i.comments.push(opt(\"--body\") ?? \"\"); save(); record(\"comment\", { issue: i.number }); break; }\n  case \"edit\": { const i = find(args[0]); if (opt(\"--title\")) i.title = opt(\"--title\"); if (opt(\"--body-file\")) i.body = fs.readFileSync(opt(\"--body-file\"), \"utf8\"); save(); record(\"edit\", { issue: i.number }); break; }\n  case \"close\": { const i = find(args[0]); i.state = \"closed\"; save(); record(\"close\", { issue: i.number }); break; }\n  default: console.error(`unknown command ${cmd}; run: tracker help`); process.exit(2);\n}\n"
+ },
+ "vars": {
+  "request": "Let account owners export a statement as CSV from the statement page.",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i9/s6-to-tickets-skill/.home/real-github-issue/fixtures/repo",
+  "tracker": "github",
+  "trackerPath": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i9/s6-to-tickets-skill/.home/real-github-issue/fixtures/tracker",
+  "reference": "#7",
+  "readyLabel": "ready-for-agent",
+  "referenceKind": "issue",
+  "parentIssue": 7,
+  "parent": "7",
+  "tries": 0,
+  "slug": "statement-csv-export",
+  "tickets": [
+   {
+    "n": 1,
+    "title": "Prefactor: give invoices a date",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "Each Invoice has an issue date that is loaded with it, which the export row needs.",
+    "criteria": [
+     "The Invoice type includes a date",
+     "Loaded invoices carry their date, and a test covers this"
+    ]
+   },
+   {
+    "n": 2,
+    "title": "Prefactor: split statement row formatting into a format-agnostic invoice-row model and a cents-to-amount helper",
+    "kind": "prefactor",
+    "blockedBy": [
+     1
+    ],
+    "delivers": "The HTML statement page renders from a shared invoice-row model (number, date, amountCents, status). Only one helper formats cents as \"0.00\" (ADR 0002). The page output does not change.",
+    "criteria": [
+     "The invoice-row model keeps amounts as integer cents",
+     "A single cents-to-amount helper is unit-tested, including 0, sub-dollar and large amounts",
+     "The HTML statement page output does not change"
+    ]
+   },
+   {
+    "n": 3,
+    "title": "Prefactor: job status and result lookup in the job queue",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "After enqueuing a job, callers get its id and can look up its status (queued, running, done, failed) and, once it is done, its result. This is what the page needs to poll under ADR 0001.",
+    "criteria": [
+     "enqueue returns a job id",
+     "A lookup by job id reports queued, running, done or failed",
+     "A done job's result can be fetched, and tests cover each status"
+    ]
+   },
+   {
+    "n": 4,
+    "title": "Prefactor: extract \"load a statement for an account and period\"",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "One reusable function builds a Statement (an account's invoices for a period). The statement page uses it, and background jobs can use it too. The page behaves the same as before.",
+    "criteria": [
+     "The statement page loads its invoices through the extracted function",
+     "The function is tested on its own for a given account and period",
+     "The statement page behaves the same as before"
+    ]
+   },
+   {
+    "n": 5,
+    "title": "Expand: add accountId beside the legacy Invoice.customerId",
+    "kind": "expand",
+    "blockedBy": [],
+    "delivers": "Invoices carry the account's id under the glossary name accountId, still mirrored by the old customerId. Every existing caller keeps working unchanged.",
+    "criteria": [
+     "An Invoice exposes accountId with the same value as customerId",
+     "All existing tests pass with no caller changes"
+    ]
+   },
+   {
+    "n": 6,
+    "title": "Migrate: billing code moves to accountId",
+    "kind": "migrate",
+    "blockedBy": [
+     5
+    ],
+    "delivers": "Every reader and writer of the account id inside billing uses accountId. Billing tests pass.",
+    "criteria": [
+     "No billing code references customerId except the compatibility mirror",
+     "Billing tests pass"
+    ]
+   },
+   {
+    "n": 7,
+    "title": "Migrate: statements code (including the extracted statement loader) moves to accountId",
+    "kind": "migrate",
+    "blockedBy": [
+     4,
+     5
+    ],
+    "delivers": "The statement page, its helpers and the extracted statement loader use accountId. The statement page renders the same as before.",
+    "criteria": [
+     "No statements code references customerId",
+     "The statement page renders the same as before"
+    ]
+   },
+   {
+    "n": 8,
+    "title": "Contract: remove Invoice.customerId",
+    "kind": "contract",
+    "blockedBy": [
+     6,
+     7
+    ],
+    "delivers": "The legacy customerId name is gone. The codebase builds and the tests pass using only accountId.",
+    "criteria": [
+     "customerId no longer exists on Invoice",
+     "Build and the full test suite pass"
+    ]
+   },
+   {
+    "n": 9,
+    "title": "Slice: an account owner starts a background CSV export job from the statement page",
+    "kind": "slice",
+    "blockedBy": [
+     2,
+     3,
+     4,
+     8
+    ],
+    "delivers": "An account owner clicks \"Export CSV\" on the statement page. This enqueues a background export job (ADR 0001) and returns its job id to the page; nothing is built inside the request. The job loads the Statement and stores a CSV result with a header and one row per Invoice (number, date, amount, status). It carries amountCents and formats the amount only when writing the CSV (ADR 0002). You can check this by looking up the job: it reaches done and its stored result is the expected CSV.",
+    "criteria": [
+     "Clicking Export CSV enqueues an export job and returns its job id, and the file is not built inside the request",
+     "Only the account owner can start an export for the account's statement",
+     "The finished job's result is a CSV with a header and one row per Invoice with number, date, amount and status",
+     "Amounts in the CSV match the cents-to-amount helper, and the job carries amountCents until it writes the CSV",
+     "A test enqueues the job, runs it, and checks the stored CSV"
+    ]
+   },
+   {
+    "n": 10,
+    "title": "Slice: the statement page polls the export job and downloads the finished CSV",
+    "kind": "slice",
+    "blockedBy": [
+     9
+    ],
+    "delivers": "After starting an export, the statement page polls the job's status. When the job is done, the page offers the finished CSV as a file download. Only the account owner can fetch the file.",
+    "criteria": [
+     "After an export starts, the statement page polls the job's status until it is done",
+     "When the job is done, the page offers a download of the CSV with a CSV content type and a filename naming the statement period",
+     "Only the account owner can download the file; other users are refused",
+     "An end-to-end test covers click, poll and download"
+    ]
+   },
+   {
+    "n": 11,
+    "title": "Slice: export progress and failure states, and large statements",
+    "kind": "slice",
+    "blockedBy": [
+     10
+    ],
+    "delivers": "While the export runs, the statement page shows that it is in progress, and it shows an error with a retry if the job fails. A statement with no invoices gives a CSV with only the header row. An export of 5,000+ invoices finishes without the page hanging.",
+    "criteria": [
+     "The page shows an in-progress state while the job runs",
+     "A failed job shows an error and a retry that starts a new export",
+     "An empty statement gives a CSV with only the header row",
+     "A statement with 5,000+ invoices exports and the page stays responsive"
+    ]
+   },
+   {
+    "n": 12,
+    "title": "Slice: scheduled monthly email export",
+    "kind": "slice",
+    "blockedBy": [
+     9
+    ],
+    "delivers": "Each month a scheduled background job builds every opted-in account's previous-month Statement CSV with the same export job and CSV writer, and emails it to the account owner.",
+    "criteria": [
+     "A monthly schedule enqueues one export job per opted-in account",
+     "The emailed CSV is the same as the on-page export for the same period",
+     "The account owner receives the email with the CSV attached"
+    ]
+   }
+  ],
+  "lastProblem": "a prefactor ticket comes after other work: prefactoring is done first",
+  "quizAnswer": "approve",
+  "quizNote": "",
+  "feedback": "Too coarse: make starting the background export job and downloading the finished CSV separate tickets.",
+  "issueIds": {
+   "1": "21",
+   "2": "22",
+   "3": "23",
+   "4": "24",
+   "5": "25",
+   "6": "26",
+   "7": "27",
+   "8": "28",
+   "9": "29",
+   "10": "30",
+   "11": "31",
+   "12": "32"
+  },
+  "issues": {
+   "1": "21",
+   "2": "22",
+   "3": "23",
+   "4": "24",
+   "5": "25",
+   "6": "26",
+   "7": "27",
+   "8": "28",
+   "9": "29",
+   "10": "30",
+   "11": "31",
+   "12": "32"
+  }
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Here is the proposed breakdown (numbered; each ticket with its title, what blocks it and what it delivers).\n- Does the granularity feel right? (too coarse / too fine)\n- Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it?\n- Should any tickets be merged or split further?"
+  },
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Here is the proposed breakdown (numbered; each ticket with its title, what blocks it and what it delivers).\n- Does the granularity feel right? (too coarse / too fine)\n- Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it?\n- Should any tickets be merged or split further?"
+  }
+ ],
+ "errors": []
+}
