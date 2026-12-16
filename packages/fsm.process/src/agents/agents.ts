@@ -11,6 +11,7 @@ import {
   type AgentUsage,
   type AgentVisit,
   agentBlockOf,
+  agentTimeoutMs,
   asksIn,
   type DataSpecs,
   isAgentState,
@@ -333,7 +334,8 @@ export function createAgents(options: AgentsOptions): AgentStates {
       const keptIn = (tool: AgentTool) => (resumes ? logged(tool) : tool);
 
       const signals = [exited, turn.signal];
-      if (typeof timeout === "number" && timeout > 0) signals.push(AbortSignal.timeout(timeout));
+      const timeoutMs = agentTimeoutMs(timeout);
+      if (timeoutMs !== undefined) signals.push(AbortSignal.timeout(timeoutMs));
       const signal = AbortSignal.any(signals);
 
       const tools: AgentTool[] = [];
@@ -424,7 +426,7 @@ export function createAgents(options: AgentsOptions): AgentStates {
           return undefined;
         }
         error = signal.aborted
-          ? `the agent timed out after ${timeout} ms`
+          ? `the agent timed out after ${timeoutMs} ms`
           : `the agent failed: ${message(e)}`;
       }
       if (exited.aborted) {

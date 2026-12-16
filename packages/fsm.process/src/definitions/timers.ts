@@ -24,6 +24,21 @@ export function parseDuration(text: unknown): number | undefined {
 
 export const durationHint = "(like 30s, 5m, 1h30m)";
 
+/**
+ * An agent block's `timeout` as milliseconds: a duration, as a leaf's `timeout` and `after` take it
+ * (`10m`), or a positive number of milliseconds; undefined when it is neither (rule A5, #438).
+ */
+export function agentTimeoutMs(value: unknown): number | undefined {
+  if (typeof value === "number") return Number.isFinite(value) && value > 0 ? value : undefined;
+  return parseDuration(value);
+}
+
+/** Why an agent block's `timeout` is malformed (rule A5); undefined when it is absent or fine. */
+export function agentTimeoutProblem(value: unknown): string | undefined {
+  if (value === undefined || agentTimeoutMs(value) !== undefined) return undefined;
+  return `agent.timeout: ${JSON.stringify(value)} is not a duration ${durationHint} or a positive number of milliseconds`;
+}
+
 /** Whether `path` names a value in an instance's variables (`dueAt`, `order.dueAt`). */
 export const isVariablePath = (path: string) => VARIABLE_PATH.test(path);
 
