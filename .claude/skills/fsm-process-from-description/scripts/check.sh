@@ -31,7 +31,9 @@ else files=(); for f in "$work"/paths/*.json; do case $(basename "$f") in real-*
   find "$logs" -maxdepth 1 \( -name "*.trace.json" -o -name "*.path.json" \) ! -name "real-*" -delete; fi
 for file in "${files[@]}"; do
   name=$(basename "$file" .json)
-  home="$work/.home/$name"; out="$logs/$name.txt"; path="$logs/$name.path.json"; rm -rf "$home"; mkdir -p "$home"; : > "$out"
+  home="$work/.home/$name"; out="$logs/$name.txt"; path="$logs/$name.path.json"
+  [ "$agent" != scripted ] && [ -s "$out" ] && mv "$out" "$logs/$name.prev.txt"   # a real run's log is kept once
+  rm -rf "$home"; mkdir -p "$home"; : > "$out"
   if [ -d "$work/fixtures" ]; then
     cp -r "$work/fixtures" "$home/fixtures"
     [ -f "$home/fixtures/setup.sh" ] && (cd "$home/fixtures" && WORK="$work" sh setup.sh) >> "$out" 2>&1
@@ -40,9 +42,11 @@ for file in "${files[@]}"; do
     || { echo "FAIL       $name (path file is not valid JSON)"; status=1; continue; }
   read -r process expect < <(node -e 'const p=require(process.argv[1]);console.log(p.process,p.expect)' "$path")
   params=$(node -e 'console.log(JSON.stringify(require(process.argv[1]).params ?? {}))' "$path")
-  ( for _ in $(seq 1 $((limit * 2))); do grep -q "ended (" "$out" && break; sleep 0.5; done; echo quit ) \
+  ( for _ in $(seq 1 $((limit * 2))); do grep -q "ended (\|refused:" "$out" && break; sleep 0.5; done; echo quit ) \
     | node "$cli" run "$process" --library "$work/processes" --answers "$path" --params "$params" --home "$home" --agent "$agent" >> "$out" 2>&1
   got=$(grep -o "ended ([a-zA-Z]*)" "$out" | tail -1 | sed 's/ended (\(.*\))/\1/')
+  if [ -z "$got" ] && grep -q "refused:" "$out"; then
+    echo "REFUSED    $name ($(grep -m1 'refused:' "$out" | sed 's/^ *//' | cut -c1-200): an answer breaks the form's schema)"; status=1; continue; fi
   if [ -z "$got" ]; then
     run=$(grep -o "run [0-9a-f-]\{36\}" "$out" | head -1 | cut -d" " -f2)
     [ -n "$run" ] && node "$cli" inspect "$run" --home "$home" 2>/dev/null | grep -E "^(status|root|  )" | head -8 | sed "s/^/  /" >> "$out"

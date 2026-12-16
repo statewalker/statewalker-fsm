@@ -7,7 +7,7 @@ A leaf with an `asks` entry; its handler opens the form (`ctx.form(id)`); its tr
 - approve / reject → `approval`, events `approve`, `reject`;
 - one of N → `choice`, one event per option;
 - one of N plus text (send back with a question) → `questions` with a `decision` enum (chart.md);
-- cancel → the declined form is an event; when a reject and a decline end alike, each trigger assigns a variable telling them apart (`reviewAnswer: "declined"`). Every form can be declined. When the source names its ends, a decline goes to the one that fits (an approver who declines rejects; a responder who declines is the one who did not act); a decline that fits no end the source names (a requester withdrawing) goes to the source's end that is not a success (never an end a pattern added, such as `notConfigured`), with a variable saying so (`status: "withdrawn"`); only a source that names no end at all gets one new `cancelled` end. Record each choice in `RESULT.md`.
+- cancel → the declined form is an event; when a reject and a decline end alike, each trigger assigns a variable telling them apart (`reviewAnswer: "declined"`). Every form can be declined. When the source names its ends, a decline goes to the one that fits (an approver who declines rejects; a responder who declines is the one who did not act); a decline that fits no end the source names (a requester withdrawing) goes to the source's end that is not a success (never an end a pattern added, such as `notConfigured`), with a variable saying so (`status: "withdrawn"`); a source with no such end (every end it names is a success) gets one new `cancelled` end; with two, the one that hands the work on (`escalated`). Record each choice in `RESULT.md`.
 - a person who acts in an outside system and reports back (orders the item, merges by hand) → a form addressed to that role that records the result (`orderNumber`); no agent, no fake.
 
 - A request sent back to be edited reopens the form pre-filled with the previous answer (`ctx.form("abstract", { default: ctx.variables.proposal })`).
@@ -26,17 +26,20 @@ A handler line `ctx.show("notice", text)`: shown while the visit lasts, so put i
 ## One request, several kinds of work (a router)
 A source that starts by interpreting a request ("interpret the request and act", modes, sub-commands): a start parameter `mode` when the caller knows it, else a person's form plus an agent (or data) decision that classifies it; then a data decision routes to one composite state per mode.
 
+## A report for a person who decides ("report what you found to the maintainer")
+The agent that writes the report runs before the person's form, and the form's handler shows it: `ctx.form("direction", { display: { kind: "file", path: "verify.md", label: "What the check found" } })`. A report that comes after the person decided goes to a second form that confirms or changes the choice, the earlier answer as its `default`.
+
 ## A decision made from data (length > 30 minutes, severity, intent)
 A leaf with no handler whose trigger reads the variables and returns one event per branch, the branches exhaustive (M6). Its output (`route`) is `"required": false`: the same data gives the same route again on a later visit. A variable being absent (a parameter not given) is a branch like any other: the trigger is evaluated as the state is entered (rule 6).
 
 ## Sent back, retried (a loop)
 A transition back: `["Review", "reject", "Draft"]`. The rejecting trigger returns `facts: { reason }`; the engine gives it to the next visit (`ctx.previousReason`, and an agent's prompt under "How the previous visit ended").
-- Every output of a state inside the loop is `"required": false` (rule 1); a form is per visit, and an agent's trigger runs once the agent has finished this visit's work (rule 6).
+- A state inside the loop keeps its outputs required (rule 1: a later visit only needs them present); a form is per visit, and an agent's trigger runs once the agent has finished this visit's work (rule 6).
 - The reason reaches the next visit of every state visited before the step (a state entered for the first time gets none), and survives an event that leaves a composite (`Selection/Chair` sending back to `Propose`). It also reaches the next visit of the state that sent it, an agent's prompt included: word it as a fact about the input ("design/nope.md does not exist"), not as the agent's fault.
 - Who reads the reason: an agent's prompt shows it under "## How the previous visit ended"; a form shows `ctx.previousReason` only when a send-back returns to it (code.md, last bullet).
-- Bound the loop when the source does (`at most twice`): count rounds in a variable the trigger entering the loop sets (`round: 1`) and the looping trigger raises (`round: n + 1`), a person's loop as an agent's, and route `limit` when it is reached; a form keeps its schema on every visit, so past the limit the trigger answers the forbidden choice with an event back to the same form (`facts: { reason: "No rounds left" }`) or routes it to the bounded branch, and a path pins that extra visit.
-- A loop with no person in it (a check on an agent's output sending the work back: "every comment must start with the disclaimer") is always bounded: it counts its own attempts in a variable (`tries: n + 1`) that the step entering the loop resets (`tries: 0`), so a person's earlier round does not use them up, and sends `failed` (or the source's own end) after three. Test it with a path that enters the loop a second time. Only a loop a person drives may stay unbounded.
-- Test a loop a person drives with a path that gives exactly the same answer twice.
+- Bound the loop when the source does (`at most twice`): count rounds in a variable the trigger entering the loop sets (`round: 1`) and the looping trigger raises (`round: n + 1`), a person's loop as an agent's, and route `limit` when it is reached (an agent's review that the source lets give up, "after two fix rounds, accept it as is": the review trigger returns `fix` below the bound and `accept` with the last notes kept in a variable at it, and a path pins the visit counts); a form keeps its schema on every visit, so past the limit the trigger answers the forbidden choice with an event back to the same form (`facts: { reason: "No rounds left" }`) or routes it to the bounded branch, and a path pins that extra visit.
+- A loop with no person in it (a check on an agent's output sending the work back: "every comment must start with the disclaimer") is always bounded: it counts its own attempts in a variable (`tries: n + 1`) that the step entering the loop resets (`tries: 0`), so a person's earlier round does not use them up, and sends `failed` (or the source's own end) on the third failed check. A check on a step with an outside effect (posting) fails at once, never sends back. Test the loop with a path whose check fails once and one that reaches the bound, even when it ends like another path. Only a loop a person drives may stay unbounded.
+- Test a loop a person drives, an asked-until-given one included, with a path that gives exactly the same answer twice.
 
 ## Agent work (write, analyse, classify, summarise)
 A leaf with `prompts/<State>.md`, no handler, and `agent.tools` listing `read_data` plus every CLI tool the work needs: `Write` for file outputs, `Read` for file inputs, `Bash` for commands (git) on a resource given as a parameter. Its trigger checks the outputs. Route `failed` where the source says what happens when the work cannot be done.
@@ -67,7 +70,10 @@ The same as fan-out, one child process per kind of work (`spawns: ["Legal", "Bud
 A sentence the source has only because of its own runtime: batches to fit a context window, a step done by the caller "because lanes have no Agent tool". Model the work, not the split: mark the row `out of scope` with its reason.
 
 ## A step two composites share
-One state at their parent, each composite leaving into it through one event (`["Assess", "apply", "Apply"]`, `["Override", "apply", "Apply"]`): a key never repeats at another depth.
+One state at their parent, each composite leaving into it through one event (`["Assess", "apply", "Apply"]`, `["Override", "apply", "Apply"]`): a key never repeats at another depth. A shared chain of steps (review, judge, fix: "run the gate on it like any other pull request") is one composite entered from both places, a variable (`kind: "issue" | "release"`) set before it, and its leaving events routed by that variable through a data decision after it.
+
+## The same steps once per item, one after another ("work the issues in order")
+A data decision `Pick` reads the list and a `position` variable: `next` into the steps, `done` past the end. The trigger leaving the last step raises `position`; the trigger entering the loop sets it to 0. A path pins the visits of the first step to the list's length.
 
 ## A step reused by several processes
 Its own process folder, spawned where needed, with `parameters`.

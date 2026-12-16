@@ -7,7 +7,7 @@
   "parameters": { "type": "object", "properties": { "repo": { "type": "string" }, "ackWindowMs": { "type": "integer", "default": 900000 } }, "required": ["repo"] } }
 ```
 
-`name` is the folder name. `parameters` (a JSON Schema object) is the input at start: for a child, what its parent passes; for a root, what `--params` gives (outside resources, test knobs such as timer lengths). Each parameter given becomes a variable of the instance. A `default` in the schema is documentation only: a parameter not given is `undefined`, so code that reads it falls back to the source's value itself (code.md, `Page`).
+`name` is the folder name. `parameters` (a JSON Schema object) is the input at start: for a child, what its parent passes; for a root, what `--params` gives (outside resources, test knobs such as timer lengths). Each parameter given becomes a variable of the instance. A parameter not given takes the schema's `default` (put the source's value there: code.md, `Page`).
 
 ## process.fsm.json
 
@@ -33,7 +33,7 @@
 - When several inner paths reach one outcome, end them in one small leaf that sends the parent's exit (`Accepted` above), so the parent routes one event per outcome.
 - A **composite** is a state with its own `transitions` and `states`: use one to group the stages of one goal (an approval chain, a review round). It has no `events` of its own.
 - A **leaf** must declare `events` (`{ name: "the fact" }`), each one fact: a decline folded into an event takes the fact both share (`reject`: "The manager did not approve."). Descriptions are imperatives, a decision's too ("Route by length: the committee above 30 minutes.").
-- Data per state: `inputs` and `outputs`, each `{ files: [{ path, required?, description? }], variables: [{ name, required?, description? }] }`. Paths are relative (`draft.md`). A leaf with a handler or a prompt declares at least one output (P4). An agent state keeps only its declared outputs. **Rule 1 of SKILL.md applies to every output**: mark `"required": false` what some exit or a later visit does not change, and an input that exists only from a later visit on (the previous round's notes).
+- Data per state: `inputs` and `outputs`, each `{ files: [{ path, required?, description? }], variables: [{ name, required?, description? }] }`. Paths are relative (`draft.md`). A leaf with a handler or a prompt declares at least one output (P4). An agent state keeps only its declared outputs. **Rule 1 of SKILL.md applies to every output**: mark `"required": false` what some exit does not write, and an input that exists only from a later visit on (the previous round's notes).
 - Other keys: `asks` (people), `spawns` (`["Child"]`: processes the state may start), `agent` (`{ tools, model, timeout }`, the timeout in milliseconds: a failed agent, `failed`; tools are the CLI's own (`Read`, `Write`, `Bash`) plus the engine's `ask`, which lets the agent ask a person mid-turn: `examples/processes/Triage`), timers `after` (`{ "30m": "late" }`), `at` (`{ "order.dueAt": "due" }`), leaf `timeout` (a duration such as `"10m"`; sends `timedOut`, which unrouted becomes `failed`: the one to give an agent state, so a slow agent has its own route). Output variables carry no type and hold any JSON value (an agent may return an object): a prompt fixes the shape ("a number", "an object with title and minutes"), and the trigger reading it converts or checks it.
 - Engine events `failed`, `childFailed`, `timedOut`, `cancel` are declared by the build; route them with a transition (`["Write", "childFailed", ""]`). A trigger that returns one itself (a bounded retry ending in `failed`) declares it in its leaf's `events` too (P2). Route every engine event in the leaf's own parent, then again where the composite's exit goes: `["Length", "failed", ""]` in `Selection`, `["Selection", "failed", ""]` in `Talk`. At run time an unrouted event leaving a composite reaches the grandparent anyway, but `validate` warns (M1, M6) unless the leaf's own parent routes it, and a `["*", "failed", ""]` higher up does not count.
 
@@ -41,8 +41,8 @@
 
 | kind | answer `value` |
 | --- | --- |
-| `questions` + `schema` (an object of string, number, integer, boolean properties; `enum`, `minLength`, `minimum`, `default` allowed) | the object |
-| `approval` | `{ decision: "approve" \| "reject", comment? }` |
+| `questions` + `schema` (an object of string, number, integer, boolean properties; `enum`, `minLength`, `minimum`, `default` allowed: the engine refuses an answer that breaks them, so a trigger checks only what a schema cannot say, such as text of spaces) | the object |
+| `approval` (also an acknowledgement: its `reject` read as a decline) | `{ decision: "approve" \| "reject", comment? }` |
 | `choice` + `options: [{ value, label }]` | `{ choice: <value> }` |
 | `files` | `{ files: [ref…] }` |
 | `edit-document` + `document.path` | `{ text }` |

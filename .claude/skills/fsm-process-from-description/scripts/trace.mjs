@@ -9,7 +9,7 @@
 //               "root.1/Review:fix": a step of a child instance (each instance keeps its own order)
 //   "visits":   { "Manager": 3 }                             how many times the root entered each state
 //   "children": { "Section": 3 }                             how many children of each process the run spawned
-//   "files":    { "report.md": "## Standards", "spec.md": ["## A", "## B"], "!draft.md": "" }  a root file (or "shared/<path>", "fixtures/<path>": the run's copy of the fakes) containing the text; "!" never written
+//   "files":    { "report.md": "## Standards", "spec.md": ["## A", "## B"], "!draft.md": "" }  a root file (or "shared/<path>", "fixtures/<path>": the run's copy of the fakes) containing the text ("!text": not containing it); "!file": never written
 //   "vars":     { "action.kind": "rejectBug" }               a root variable at the end (a dotted path), equal as JSON
 //   "forms":    { "details#2": "Which model?" }              the 2nd time form `details` opened (in the root), its message or
 //               default held the text ("details": any time; "root.1/ballot": in a child)
@@ -187,11 +187,13 @@ function mismatches(path, trace) {
     if (file.startsWith("!")) {
       if (file.slice(1) in trace.files) out.push(`files ${file}: exists`);
     } else
-      for (const part of Array.isArray(text) ? text : [text])
-        if (!(trace.files[file] ?? "").includes(part))
-          out.push(
-            `files ${file}: ${file in trace.files ? `does not contain ${JSON.stringify(part)}` : "missing"}`,
-          );
+      for (const part of Array.isArray(text) ? text : [text]) {
+        const body = trace.files[file] ?? "";
+        if (!(file in trace.files)) out.push(`files ${file}: missing`);
+        else if (part.startsWith("!")) {
+          if (body.includes(part.slice(1))) out.push(`files ${file}: contains ${JSON.stringify(part.slice(1))}`);
+        } else if (!body.includes(part)) out.push(`files ${file}: does not contain ${JSON.stringify(part)}`);
+      }
   }
   for (const [key, text] of Object.entries(path.forms ?? {})) {
     const slash = key.indexOf("/");
@@ -199,10 +201,11 @@ function mismatches(path, trace) {
     const [formId, nth] = (slash < 0 ? key : key.slice(slash + 1)).split("#");
     const opened = (trace.forms ?? []).filter((f) => f.instance === instance && f.id === formId);
     const pick = nth ? [opened[Number(nth) - 1]].filter(Boolean) : opened;
-    if (!pick.some((f) => `${f.message}\n${JSON.stringify(f.default ?? {})}`.includes(text)))
-      out.push(
-        `forms ${key}: ${pick.length ? `nothing containing ${JSON.stringify(text)}` : "never opened"}`,
-      );
+    for (const part of Array.isArray(text) ? text : [text])
+      if (!pick.some((f) => `${f.message}\n${JSON.stringify(f.default ?? {})}`.includes(part)))
+        out.push(
+          `forms ${key}: ${pick.length ? `nothing containing ${JSON.stringify(part)}` : "never opened"}`,
+        );
   }
   for (const [name, value] of Object.entries(path.vars ?? {})) {
     const got = name.split(".").reduce((v, k) => (v == null ? undefined : v[k]), trace.vars);
