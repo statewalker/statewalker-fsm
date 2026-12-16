@@ -1,0 +1,224 @@
+{
+  "key": "ItSetup",
+  "description": "Order the laptop and create the accounts.",
+  "outcome": "confirmations/it.json in the shared data holds the asset tag and the laptop ordered; or IT declined.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "ItOrder"
+    ],
+    [
+      "ItOrder",
+      "ready",
+      "PublishIt"
+    ],
+    [
+      "ItOrder",
+      "noTag",
+      "ItOrder"
+    ],
+    [
+      "ItOrder",
+      "outOfStock",
+      "StockChoice"
+    ],
+    [
+      "ItOrder",
+      "declined",
+      ""
+    ],
+    [
+      "StockChoice",
+      "other",
+      "ItOrder"
+    ],
+    [
+      "StockChoice",
+      "wait",
+      "AwaitRestock"
+    ],
+    [
+      "AwaitRestock",
+      "retry",
+      "ItOrder"
+    ],
+    [
+      "PublishIt",
+      "confirmed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "ItOrder",
+      "description": "Ask IT to order the chosen laptop and create the email, chat and code hosting accounts, confirming with the laptop's asset tag.",
+      "outcome": "assetTag holds the laptop's asset tag (the laptop ordered, the three accounts created), or the laptop is out of stock, or IT declined.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "name",
+            "description": "The new hire."
+          },
+          {
+            "name": "laptop",
+            "description": "mac or linux."
+          }
+        ]
+      },
+      "events": {
+        "ready": "IT ordered the laptop, created the accounts and gave the asset tag.",
+        "noTag": "IT confirmed without an asset tag.",
+        "outOfStock": "The chosen laptop is out of stock.",
+        "declined": "IT declined the order."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "assetTag",
+            "description": "The asset tag.",
+            "required": false
+          },
+          {
+            "name": "note",
+            "description": "Why the form is asked again.",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "itOrder": {
+          "kind": "questions",
+          "message": "Order the laptop and create the accounts (email, chat, code hosting). Confirm with the asset tag, or report the laptop out of stock.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "it"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "required": [
+              "decision"
+            ],
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "ready",
+                  "outOfStock"
+                ],
+                "title": "Result"
+              },
+              "assetTag": {
+                "type": "string",
+                "title": "Asset tag of the laptop (when ready)"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "StockChoice",
+      "description": "Ask the hiring manager to pick the other laptop model or to wait.",
+      "outcome": "laptop holds the other model, or stockDecision is wait or declined.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laptop",
+            "description": "The model out of stock."
+          }
+        ]
+      },
+      "events": {
+        "other": "The manager picked the other model.",
+        "wait": "The manager chose to wait, or declined to choose."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laptop",
+            "description": "The model to order.",
+            "required": false
+          },
+          {
+            "name": "stockDecision",
+            "description": "other, wait or declined.",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "stockChoice": {
+          "kind": "choice",
+          "message": "The chosen laptop is out of stock. Pick the other model or wait.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "manager"
+            ]
+          },
+          "options": [
+            {
+              "value": "other",
+              "label": "Pick the other model"
+            },
+            {
+              "value": "wait",
+              "label": "Wait (IT tries again the next working day)"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "AwaitRestock",
+      "description": "Wait one working day before IT tries again.",
+      "outcome": "One working day has passed.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "workingDayMs",
+            "description": "Length of a working day."
+          }
+        ]
+      },
+      "events": {
+        "retry": "A working day has passed."
+      }
+    },
+    {
+      "key": "PublishIt",
+      "description": "Copy IT's confirmation to the shared data.",
+      "outcome": "confirmations/it.json holds assetTag and laptop.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "assetTag",
+            "description": "The asset tag."
+          },
+          {
+            "name": "laptop",
+            "description": "The model ordered."
+          }
+        ]
+      },
+      "events": {
+        "confirmed": "IT's confirmation is shared."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "published",
+            "description": "The shared path written."
+          }
+        ]
+      }
+    }
+  ]
+}
