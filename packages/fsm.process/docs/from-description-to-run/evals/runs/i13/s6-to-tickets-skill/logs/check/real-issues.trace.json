@@ -1,0 +1,678 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "CheckSetup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "given",
+   "from": [
+    "ToTickets",
+    "CheckSetup"
+   ]
+  },
+  {
+   "entered": [
+    "ExploreDecision"
+   ],
+   "event": "gathered",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [
+    "Explore"
+   ],
+   "event": "explore",
+   "from": [
+    "ToTickets",
+    "ExploreDecision"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "explored",
+   "from": [
+    "ToTickets",
+    "Explore"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "revise",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "PublishRoute"
+   ],
+   "event": "approved",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "RenderIssues"
+   ],
+   "event": "issues",
+   "from": [
+    "ToTickets",
+    "PublishRoute"
+   ]
+  },
+  {
+   "entered": [
+    "PublishIssues"
+   ],
+   "event": "rendered",
+   "from": [
+    "ToTickets",
+    "RenderIssues"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "PublishIssues"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "CheckSetup": 1,
+  "Gather": 1,
+  "ExploreDecision": 1,
+  "Explore": 1,
+  "Draft": 2,
+  "Quiz": 2,
+  "PublishRoute": 1,
+  "RenderIssues": 1,
+  "PublishIssues": 1
+ },
+ "children": {},
+ "files": {
+  "breakdown.md": "# Proposed breakdown\n\n1. **Gather report reads of orders into the report query module** (prefactor)\n   - Blocked by: None (can start immediately)\n   - What it delivers: Every Report (the reports page and the three handlers that duplicate its query) reads orders through the single report query module required by ADR 0001, so the Customer column name (cust_id) appears in exactly one place on the reports side. Reports look and behave exactly as before, including Date range filtering.\n2. **Add one Customer accessor on Order for billing** (prefactor)\n   - Blocked by: None (can start immediately)\n   - What it delivers: A single accessor (or mapping from orders row to Order) gives the Customer of an order and hides which column backs it. It reads cust_id for now. No billing call sites move yet; behaviour is unchanged.\n3. **Expand: add customer_id beside cust_id, write both, read customer_id behind the accessor** (expand)\n   - Blocked by: 2. Add one Customer accessor on Order for billing\n   - What it delivers: The orders table has a customer_id column beside cust_id, backfilled from cust_id. Code that writes orders (billing) writes the Customer to both columns. The Customer accessor now reads customer_id. Order exposes the new customerId form while keeping the old Order.custId as an alias, so nothing else has to change yet.\n4. **Migrate reports to read customer_id** (migrate)\n   - Blocked by: 1. Gather report reads of orders into the report query module; 3. Expand: add customer_id beside cust_id, write both, read customer_id behind the accessor\n   - What it delivers: Every Report reads the Customer from customer_id, changed in the one report query module. Reports show the same results as before.\n5. **Migrate billing call sites to the Customer accessor — batch 1** (migrate)\n   - Blocked by: 3. Expand: add customer_id beside cust_id, write both, read customer_id behind the accessor\n   - What it delivers: The first batch of billing directories (about a quarter of the ~2,000 call sites, starting with invoicing) reads the Customer through the accessor / Order.customerId instead of Order.custId. Invoices and other billing output are unchanged.\n6. **Migrate billing call sites to the Customer accessor — batch 2** (migrate)\n   - Blocked by: 3. Expand: add customer_id beside cust_id, write both, read customer_id behind the accessor\n   - What it delivers: The second batch of billing directories (about a quarter of the call sites) reads the Customer through the accessor / Order.customerId.\n7. **Migrate billing call sites to the Customer accessor — batch 3** (migrate)\n   - Blocked by: 3. Expand: add customer_id beside cust_id, write both, read customer_id behind the accessor\n   - What it delivers: The third batch of billing directories (about a quarter of the call sites) reads the Customer through the accessor / Order.customerId.\n8. **Migrate billing call sites to the Customer accessor — batch 4 (remainder)** (migrate)\n   - Blocked by: 3. Expand: add customer_id beside cust_id, write both, read customer_id behind the accessor\n   - What it delivers: The remaining billing directories read the Customer through the accessor / Order.customerId, so no billing code uses Order.custId any more.\n9. **Contract: drop cust_id and the Order.custId alias** (contract)\n   - Blocked by: 4. Migrate reports to read customer_id; 5. Migrate billing call sites to the Customer accessor — batch 1; 6. Migrate billing call sites to the Customer accessor — batch 2; 7. Migrate billing call sites to the Customer accessor — batch 3; 8. Migrate billing call sites to the Customer accessor — batch 4 (remainder)\n   - What it delivers: The Customer lives only in customer_id: the dual write stops, the Order.custId alias is removed, and a schema migration drops cust_id from orders. Billing and reports work exactly as before.\n10. **Announce the rename in the changelog** (slice)\n   - Blocked by: 1. Gather report reads of orders into the report query module; 2. Add one Customer accessor on Order for billing; 3. Expand: add customer_id beside cust_id, write both, read customer_id behind the accessor; 4. Migrate reports to read customer_id; 5. Migrate billing call sites to the Customer accessor — batch 1; 6. Migrate billing call sites to the Customer accessor — batch 2; 7. Migrate billing call sites to the Customer accessor — batch 3; 8. Migrate billing call sites to the Customer accessor — batch 4 (remainder); 9. Contract: drop cust_id and the Order.custId alias\n   - What it delivers: The changelog announces that the orders column cust_id is now customer_id and Order.custId is now Order.customerId, so anyone reading orders (including outside billing and reports) knows the old names are gone and what replaces them.\n",
+  "context.md": "## Source\n\nissue #7 — request: \"Break issue 7 into tickets for the team.\"\n\n## Work\n\nIssue #7 \"Rename the cust_id column to customer_id\" (label: enhancement):\n\nThe `cust_id` column of the `orders` table is renamed to `customer_id`. The `Order.custId` field and every query using it follow. Billing and reports both read the column.\n\nConstraints and decisions from the comments:\n\n- dana: Billing alone has about two thousand call sites; reports a few hundred. We cannot land this in one change.\n- lee: Keep both columns during the move, then drop cust_id at the end.\n",
+  "exploration.md": "## Glossary\n\n- **Customer**: the party an order is billed to. Its column is `cust_id` and is being renamed to `customer_id` (`CONTEXT.md`). Tickets should say \"Customer\", `cust_id` and `customer_id`. Use `Order.custId` only for the code field.\n- **Report**: a saved query over orders, shown on the reports page. Reports are one of the two readers of the column; billing is the other.\n- **Date range**: the from/to filter a user applies to a report. It is not touched by this work, but `src/reports/page.js` uses it in its query.\n- **Subscription**: a user's standing request to receive a report by email. Not relevant to this work.\n\n## ADRs\n\n- **ADR 0001: Reports are read-only** (`docs/adr/0001-reports-are-read-only.md`): reports never write to the orders database, and every export reads through the report query module. This affects the migration in two ways:\n  - Reports only need to switch their reads from `cust_id` to `customer_id`. They do not take part in writing both columns while both exist; that falls to the code that writes orders, such as billing.\n  - Report reads must go through the report query module, so the rename should happen in that one module.\n- ADR 0002 (email through the outbox) does not apply to this work.\n\n## Prefactoring\n\n- **Gather the reports query into one place.** `src/reports/page.js` builds its `orders` query inline, and a comment says the query is \"duplicated in three handlers\". Moving these into the single report query module required by ADR 0001 means the column name lives in one place. Reports can then switch from `cust_id` to `customer_id` in one small change.\n- **Put billing's reads of the customer behind one accessor.** Billing reads `order.custId` directly (`src/billing/invoice.js`), and dana estimates about 2,000 such call sites. The prefactor:\n  1. Add one accessor, or a mapping from database row to `Order`, that hides which column backs the field.\n  2. Move the call sites onto it in batches, which keeps each change small enough to land on its own.\n  3. Switch the column behind the accessor once, while both columns exist (lee's plan: add `customer_id`, write both, move the readers, then drop `cust_id`).\n- **Rename the `Order.custId` field** to `customerId` mechanically once access goes through the accessor, or keep an alias while the move is under way.\n",
+  "fixtures/bin/tracker": "#!/bin/sh\nexec node \"$(dirname \"$0\")/tracker.cjs\" \"$@\"\n",
+  "fixtures/bin/tracker.cjs": "// A fake issue tracker's command line. State: ../tracker/issues.json; every call: ../tracker/log.jsonl.\nconst fs = require(\"fs\"), p = require(\"path\");\nconst dir = p.join(__dirname, \"..\", \"tracker\"), db = p.join(dir, \"issues.json\");\nconst [op, ...rest] = process.argv.slice(2);\nconst flags = {}, pos = [];\nfor (let i = 0; i < rest.length; i++) {\n  if (rest[i].startsWith(\"--\")) { const k = rest[i].slice(2); (flags[k] ??= []).push(rest[++i]); } else pos.push(rest[i]);\n}\nconst log = (o) => fs.appendFileSync(p.join(dir, \"log.jsonl\"), JSON.stringify({ op, ...o }) + \"\\n\");\nconst state = JSON.parse(fs.readFileSync(db, \"utf8\"));\nconst save = () => fs.writeFileSync(db, JSON.stringify(state, null, 2));\nconst num = (s) => Number(String(s ?? \"\").replace(/^#/, \"\"));\nconst find = (n) => { const i = state.issues.find((x) => x.number === num(n)); if (!i) { console.error(`no issue #${n}`); process.exit(1); } return i; };\nconst HELP = `tracker: a command line for the project's issue tracker\n  tracker list                                  open issues\n  tracker view <n>                              an issue with its body, labels, links and comments\n  tracker create --title <t> --body-file <f> [--label <l>]...   prints the new issue number\n  tracker block <n> --by <m>                    native link: issue n is blocked by issue m\n  tracker sub-issue <parent> <child>            make child a sub-issue of parent\n  tracker label <n> <label>                     add a label\n  tracker comment <n> --body <text>             add a comment\n  tracker edit <n> [--title <t>] [--body-file <f>]\n  tracker close <n>`;\nswitch (op) {\n  case \"list\": for (const i of state.issues.filter((x) => x.state === \"open\")) console.log(`#${i.number}\\t${i.title}\\t[${i.labels.join(\", \")}]`); log({}); break;\n  case \"view\": { const i = find(pos[0]); log({ issue: i.number });\n    console.log(`#${i.number} ${i.title}\\nstate: ${i.state}\\nlabels: ${i.labels.join(\", \") || \"-\"}\\nblocked by: ${i.blockedBy.map((b) => \"#\" + b).join(\", \") || \"-\"}\\nparent: ${i.parent ? \"#\" + i.parent : \"-\"}\\n\\n${i.body}\\n`);\n    for (const c of i.comments) console.log(`--- comment by ${c.author}\\n${c.body}\\n`); break; }\n  case \"create\": {\n    const title = flags.title?.[0]; const f = flags[\"body-file\"]?.[0];\n    if (!title || !f) { console.error(\"create needs --title and --body-file\"); process.exit(1); }\n    const i = { number: state.nextId++, title, state: \"open\", labels: flags.label ?? [], body: fs.readFileSync(f, \"utf8\"), comments: [], blockedBy: [], parent: null };\n    state.issues.push(i); save(); log({ issue: i.number, title, labels: i.labels }); console.log(i.number); break; }\n  case \"block\": { const i = find(pos[0]); const by = find(flags.by?.[0]); if (!i.blockedBy.includes(by.number)) i.blockedBy.push(by.number); save(); log({ issue: i.number, by: by.number }); console.log(`#${i.number} is blocked by #${by.number}`); break; }\n  case \"sub-issue\": { const parent = find(pos[0]); const child = find(pos[1]); child.parent = parent.number; save(); log({ issue: child.number, parent: parent.number }); console.log(`#${child.number} is a sub-issue of #${parent.number}`); break; }\n  case \"label\": { const i = find(pos[0]); if (!i.labels.includes(pos[1])) i.labels.push(pos[1]); save(); log({ issue: i.number, label: pos[1] }); console.log(\"ok\"); break; }\n  case \"comment\": { const i = find(pos[0]); i.comments.push({ author: \"you\", body: flags.body?.[0] ?? \"\" }); save(); log({ issue: i.number }); console.log(\"ok\"); break; }\n  case \"edit\": { const i = find(pos[0]); if (flags.title) i.title = flags.title[0]; if (flags[\"body-file\"]) i.body = fs.readFileSync(flags[\"body-file\"][0], \"utf8\"); save(); log({ issue: i.number }); console.log(\"ok\"); break; }\n  case \"close\": { const i = find(pos[0]); i.state = \"closed\"; save(); log({ issue: i.number }); console.log(\"ok\"); break; }\n  default: console.log(HELP);\n}\n",
+  "fixtures/repo/CONTEXT.md": "# Domain glossary\n\n- **Report**: a saved query over orders, shown on the reports page.\n- **Customer**: the party an order is billed to (column `cust_id`, being renamed to `customer_id`).\n- **Date range**: the from/to filter a user applies to a report.\n- **Subscription**: a user's standing request to receive a report by email.\n",
+  "fixtures/repo/docs/adr/0001-reports-are-read-only.md": "# ADR 0001: Reports are read-only\n\nReports never write to the orders database; every export reads through the report query module.\n",
+  "fixtures/repo/docs/adr/0002-email-through-the-outbox.md": "# ADR 0002: Email goes through the outbox\n\nNo code sends email directly; it writes to the outbox table, which the mailer drains.\n",
+  "fixtures/repo/src/billing/invoice.js": "export function invoice(order) { return { customer: order.custId, total: order.total }; }\n",
+  "fixtures/repo/src/reports/page.js": "// The reports page: builds its query inline (duplicated in three handlers).\nexport function reportPage(db, id, range) {\n  return db.query(`select * from orders where report = ${id} and created between ${range.from} and ${range.to}`);\n}\n",
+  "fixtures/setup.sh": "# Builds the fakes from the stand-ins' copy (processes/ToTickets/scripted/world.json): specs, a tracker, a codebase.\nnode -e '\nconst fs = require(\"fs\"), p = require(\"path\");\nconst w = require(process.argv[1]);\nconst put = (f, t) => { fs.mkdirSync(p.dirname(f), { recursive: true }); fs.writeFileSync(f, t); };\nfor (const [k, v] of Object.entries(w.specs)) put(p.join(\"specs\", k), v);\nfor (const [k, v] of Object.entries(w.repo)) put(p.join(\"repo\", k), v);\nput(\"tracker/issues.json\", JSON.stringify({ nextId: w.tracker.nextId, issues: w.tracker.issues.map((i) => ({ ...i, blockedBy: [], parent: null })) }, null, 2));\nput(\"tracker/log.jsonl\", \"\");\n' \"$WORK/processes/ToTickets/scripted/world.json\"\n",
+  "fixtures/specs/csv-export.md": "# Spec: CSV export of reports\n\nUsers of the reports page want their data outside the app.\n\n- A user can download any single report as a CSV file from the report page.\n- The export honours the date-range filter the user picked on the page.\n- A user can subscribe to a weekly email carrying the CSV of one report.\n\nOut of scope: Excel files, exporting several reports at once.\n",
+  "fixtures/tracker/issues.json": "{\n  \"nextId\": 18,\n  \"issues\": [\n    {\n      \"number\": 7,\n      \"title\": \"Rename the cust_id column to customer_id\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"enhancement\"\n      ],\n      \"body\": \"The `cust_id` column of the `orders` table is renamed to `customer_id`. The `Order.custId` field and every query using it follow. Billing and reports both read the column.\\n\",\n      \"comments\": [\n        {\n          \"author\": \"dana\",\n          \"body\": \"Billing alone has about two thousand call sites; reports a few hundred. We cannot land this in one change.\"\n        },\n        {\n          \"author\": \"lee\",\n          \"body\": \"Keep both columns during the move, then drop cust_id at the end.\"\n        }\n      ],\n      \"blockedBy\": [],\n      \"parent\": null\n    },\n    {\n      \"number\": 8,\n      \"title\": \"Gather report reads of orders into the report query module\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nEvery Report (the reports page and the three handlers that duplicate its query) reads orders through the single report query module required by ADR 0001, so the Customer column name (cust_id) appears in exactly one place on the reports side. Reports look and behave exactly as before, including Date range filtering.\\n\\n## Acceptance criteria\\n\\n- [ ] The reports page and the three handlers no longer build their own orders query; all go through the report query module\\n- [ ] The Customer column name cust_id is referenced in one place on the reports side\\n- [ ] Reports, including Date range filtering and exports, return the same results as before (covered by tests)\\n- [ ] Reports still never write to the orders database (ADR 0001)\\n\",\n      \"comments\": [],\n      \"blockedBy\": [],\n      \"parent\": 7\n    },\n    {\n      \"number\": 9,\n      \"title\": \"Add one Customer accessor on Order for billing\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nA single accessor (or mapping from orders row to Order) gives the Customer of an order and hides which column backs it. It reads cust_id for now. No billing call sites move yet; behaviour is unchanged.\\n\\n## Acceptance criteria\\n\\n- [ ] One accessor or row-to-Order mapping exposes the Customer of an order without callers knowing the column name\\n- [ ] It reads cust_id and is covered by unit tests\\n- [ ] Order.custId still works so existing billing call sites keep compiling and passing\\n- [ ] Existing billing tests pass unchanged\\n\",\n      \"comments\": [],\n      \"blockedBy\": [],\n      \"parent\": 7\n    },\n    {\n      \"number\": 10,\n      \"title\": \"Expand: add customer_id beside cust_id, write both, read customer_id behind the accessor\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nThe orders table has a customer_id column beside cust_id, backfilled from cust_id. Code that writes orders (billing) writes the Customer to both columns. The Customer accessor now reads customer_id. Order exposes the new customerId form while keeping the old Order.custId as an alias, so nothing else has to change yet.\\n\\n## Acceptance criteria\\n\\n- [ ] A schema migration adds customer_id to orders and backfills it from cust_id; it can run on a live database and be rolled back\\n- [ ] Every code path that writes orders writes the same Customer to cust_id and customer_id (tested); reports write nothing (ADR 0001)\\n- [ ] A check shows cust_id and customer_id agree on every existing row after backfill\\n- [ ] The Customer accessor reads customer_id; Order.customerId exists and Order.custId remains as an alias\\n- [ ] All billing and reports tests pass with no call sites changed\\n\",\n      \"comments\": [],\n      \"blockedBy\": [\n        9\n      ],\n      \"parent\": 7\n    },\n    {\n      \"number\": 11,\n      \"title\": \"Migrate reports to read customer_id\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nEvery Report reads the Customer from customer_id, changed in the one report query module. Reports show the same results as before.\\n\\n## Acceptance criteria\\n\\n- [ ] The report query module reads customer_id instead of cust_id\\n- [ ] No report or export reads cust_id any more\\n- [ ] Report results, including Date range filtering and exports, match the results before the change (tested)\\n\",\n      \"comments\": [],\n      \"blockedBy\": [\n        8,\n        10\n      ],\n      \"parent\": 7\n    },\n    {\n      \"number\": 12,\n      \"title\": \"Migrate billing call sites to the Customer accessor — batch 1\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nThe first batch of billing directories (about a quarter of the ~2,000 call sites, starting with invoicing) reads the Customer through the accessor / Order.customerId instead of Order.custId. Invoices and other billing output are unchanged.\\n\\n## Acceptance criteria\\n\\n- [ ] The batch's directories are listed in the ticket when it starts, sized to about 500 call sites\\n- [ ] No call site in the batch uses Order.custId or reads cust_id directly\\n- [ ] The change lands on its own with the full test suite green\\n- [ ] Billing output for the batch matches the output before the change\\n\",\n      \"comments\": [],\n      \"blockedBy\": [\n        10\n      ],\n      \"parent\": 7\n    },\n    {\n      \"number\": 13,\n      \"title\": \"Migrate billing call sites to the Customer accessor — batch 2\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nThe second batch of billing directories (about a quarter of the call sites) reads the Customer through the accessor / Order.customerId.\\n\\n## Acceptance criteria\\n\\n- [ ] The batch's directories are listed in the ticket when it starts, sized to about 500 call sites, and do not overlap other batches\\n- [ ] No call site in the batch uses Order.custId or reads cust_id directly\\n- [ ] The change lands on its own with the full test suite green\\n- [ ] Billing output for the batch matches the output before the change\\n\",\n      \"comments\": [],\n      \"blockedBy\": [\n        10\n      ],\n      \"parent\": 7\n    },\n    {\n      \"number\": 14,\n      \"title\": \"Migrate billing call sites to the Customer accessor — batch 3\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nThe third batch of billing directories (about a quarter of the call sites) reads the Customer through the accessor / Order.customerId.\\n\\n## Acceptance criteria\\n\\n- [ ] The batch's directories are listed in the ticket when it starts, sized to about 500 call sites, and do not overlap other batches\\n- [ ] No call site in the batch uses Order.custId or reads cust_id directly\\n- [ ] The change lands on its own with the full test suite green\\n- [ ] Billing output for the batch matches the output before the change\\n\",\n      \"comments\": [],\n      \"blockedBy\": [\n        10\n      ],\n      \"parent\": 7\n    },\n    {\n      \"number\": 15,\n      \"title\": \"Migrate billing call sites to the Customer accessor — batch 4 (remainder)\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nThe remaining billing directories read the Customer through the accessor / Order.customerId, so no billing code uses Order.custId any more.\\n\\n## Acceptance criteria\\n\\n- [ ] Covers every billing directory not taken by batches 1–3\\n- [ ] A search finds no billing use of Order.custId or direct read of cust_id\\n- [ ] The change lands on its own with the full test suite green\\n- [ ] Billing output matches the output before the change\\n\",\n      \"comments\": [],\n      \"blockedBy\": [\n        10\n      ],\n      \"parent\": 7\n    },\n    {\n      \"number\": 16,\n      \"title\": \"Contract: drop cust_id and the Order.custId alias\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nThe Customer lives only in customer_id: the dual write stops, the Order.custId alias is removed, and a schema migration drops cust_id from orders. Billing and reports work exactly as before.\\n\\n## Acceptance criteria\\n\\n- [ ] A search of the codebase finds no use of cust_id or Order.custId\\n- [ ] Code that writes orders writes customer_id only\\n- [ ] A schema migration drops cust_id from orders, run after the code that no longer writes it is deployed\\n- [ ] Full billing and reports test suites pass, and invoices and reports match the output before the rename\\n\",\n      \"comments\": [],\n      \"blockedBy\": [\n        11,\n        12,\n        13,\n        14,\n        15\n      ],\n      \"parent\": 7\n    },\n    {\n      \"number\": 17,\n      \"title\": \"Announce the rename in the changelog\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"ready-for-agent\"\n      ],\n      \"body\": \"## Parent\\n\\n#7\\n\\n## What to build\\n\\nThe changelog announces that the orders column cust_id is now customer_id and Order.custId is now Order.customerId, so anyone reading orders (including outside billing and reports) knows the old names are gone and what replaces them.\\n\\n## Acceptance criteria\\n\\n- [ ] A changelog entry names the rename of cust_id to customer_id in orders and of Order.custId to Order.customerId\\n- [ ] The entry says the old column and alias have been removed and points readers to the Customer accessor\\n- [ ] The entry is published only after the contract ticket has shipped\\n\",\n      \"comments\": [],\n      \"blockedBy\": [\n        8,\n        9,\n        10,\n        11,\n        12,\n        13,\n        14,\n        15,\n        16\n      ],\n      \"parent\": 7\n    }\n  ]\n}",
+  "fixtures/tracker/log.jsonl": "{\"op\":\"view\",\"issue\":7}\n{\"op\":\"list\"}\n{\"op\":\"view\",\"issue\":7}\n{\"op\":\"create\",\"issue\":8,\"title\":\"Gather report reads of orders into the report query module\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"sub-issue\",\"issue\":8,\"parent\":7}\n{\"op\":\"create\",\"issue\":9,\"title\":\"Add one Customer accessor on Order for billing\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"sub-issue\",\"issue\":9,\"parent\":7}\n{\"op\":\"create\",\"issue\":10,\"title\":\"Expand: add customer_id beside cust_id, write both, read customer_id behind the accessor\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"block\",\"issue\":10,\"by\":9}\n{\"op\":\"sub-issue\",\"issue\":10,\"parent\":7}\n{\"op\":\"create\",\"issue\":11,\"title\":\"Migrate reports to read customer_id\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"block\",\"issue\":11,\"by\":8}\n{\"op\":\"block\",\"issue\":11,\"by\":10}\n{\"op\":\"sub-issue\",\"issue\":11,\"parent\":7}\n{\"op\":\"create\",\"issue\":12,\"title\":\"Migrate billing call sites to the Customer accessor — batch 1\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"block\",\"issue\":12,\"by\":10}\n{\"op\":\"sub-issue\",\"issue\":12,\"parent\":7}\n{\"op\":\"create\",\"issue\":13,\"title\":\"Migrate billing call sites to the Customer accessor — batch 2\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"block\",\"issue\":13,\"by\":10}\n{\"op\":\"sub-issue\",\"issue\":13,\"parent\":7}\n{\"op\":\"create\",\"issue\":14,\"title\":\"Migrate billing call sites to the Customer accessor — batch 3\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"block\",\"issue\":14,\"by\":10}\n{\"op\":\"sub-issue\",\"issue\":14,\"parent\":7}\n{\"op\":\"create\",\"issue\":15,\"title\":\"Migrate billing call sites to the Customer accessor — batch 4 (remainder)\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"block\",\"issue\":15,\"by\":10}\n{\"op\":\"sub-issue\",\"issue\":15,\"parent\":7}\n{\"op\":\"create\",\"issue\":16,\"title\":\"Contract: drop cust_id and the Order.custId alias\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"block\",\"issue\":16,\"by\":11}\n{\"op\":\"block\",\"issue\":16,\"by\":12}\n{\"op\":\"block\",\"issue\":16,\"by\":13}\n{\"op\":\"block\",\"issue\":16,\"by\":14}\n{\"op\":\"block\",\"issue\":16,\"by\":15}\n{\"op\":\"sub-issue\",\"issue\":16,\"parent\":7}\n{\"op\":\"create\",\"issue\":17,\"title\":\"Announce the rename in the changelog\",\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"block\",\"issue\":17,\"by\":8}\n{\"op\":\"block\",\"issue\":17,\"by\":9}\n{\"op\":\"block\",\"issue\":17,\"by\":10}\n{\"op\":\"block\",\"issue\":17,\"by\":11}\n{\"op\":\"block\",\"issue\":17,\"by\":12}\n{\"op\":\"block\",\"issue\":17,\"by\":13}\n{\"op\":\"block\",\"issue\":17,\"by\":14}\n{\"op\":\"block\",\"issue\":17,\"by\":15}\n{\"op\":\"block\",\"issue\":17,\"by\":16}\n{\"op\":\"sub-issue\",\"issue\":17,\"parent\":7}\n{\"op\":\"view\",\"issue\":16}\n{\"op\":\"view\",\"issue\":17}\n{\"op\":\"view\",\"issue\":7}\n"
+ },
+ "vars": {
+  "tracker": "issues",
+  "trackerCommand": "tracker",
+  "reference": "7",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i13/s6-to-tickets-skill/.home/real-issues/world/repo",
+  "request": "Break issue 7 into tickets for the team.",
+  "readyLabel": "ready-for-agent",
+  "alreadyExplored": false,
+  "setupRoute": "given",
+  "parentIssue": 7,
+  "exploreRoute": "explore",
+  "tries": 0,
+  "featureSlug": "rename-cust-id-to-customer-id",
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Gather report reads of orders into the report query module",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "Every Report (the reports page and the three handlers that duplicate its query) reads orders through the single report query module required by ADR 0001, so the Customer column name (cust_id) appears in exactly one place on the reports side. Reports look and behave exactly as before, including Date range filtering.",
+    "criteria": [
+     "The reports page and the three handlers no longer build their own orders query; all go through the report query module",
+     "The Customer column name cust_id is referenced in one place on the reports side",
+     "Reports, including Date range filtering and exports, return the same results as before (covered by tests)",
+     "Reports still never write to the orders database (ADR 0001)"
+    ]
+   },
+   {
+    "number": 2,
+    "title": "Add one Customer accessor on Order for billing",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "A single accessor (or mapping from orders row to Order) gives the Customer of an order and hides which column backs it. It reads cust_id for now. No billing call sites move yet; behaviour is unchanged.",
+    "criteria": [
+     "One accessor or row-to-Order mapping exposes the Customer of an order without callers knowing the column name",
+     "It reads cust_id and is covered by unit tests",
+     "Order.custId still works so existing billing call sites keep compiling and passing",
+     "Existing billing tests pass unchanged"
+    ]
+   },
+   {
+    "number": 3,
+    "title": "Expand: add customer_id beside cust_id, write both, read customer_id behind the accessor",
+    "kind": "expand",
+    "blockedBy": [
+     2
+    ],
+    "delivers": "The orders table has a customer_id column beside cust_id, backfilled from cust_id. Code that writes orders (billing) writes the Customer to both columns. The Customer accessor now reads customer_id. Order exposes the new customerId form while keeping the old Order.custId as an alias, so nothing else has to change yet.",
+    "criteria": [
+     "A schema migration adds customer_id to orders and backfills it from cust_id; it can run on a live database and be rolled back",
+     "Every code path that writes orders writes the same Customer to cust_id and customer_id (tested); reports write nothing (ADR 0001)",
+     "A check shows cust_id and customer_id agree on every existing row after backfill",
+     "The Customer accessor reads customer_id; Order.customerId exists and Order.custId remains as an alias",
+     "All billing and reports tests pass with no call sites changed"
+    ]
+   },
+   {
+    "number": 4,
+    "title": "Migrate reports to read customer_id",
+    "kind": "migrate",
+    "blockedBy": [
+     1,
+     3
+    ],
+    "delivers": "Every Report reads the Customer from customer_id, changed in the one report query module. Reports show the same results as before.",
+    "criteria": [
+     "The report query module reads customer_id instead of cust_id",
+     "No report or export reads cust_id any more",
+     "Report results, including Date range filtering and exports, match the results before the change (tested)"
+    ]
+   },
+   {
+    "number": 5,
+    "title": "Migrate billing call sites to the Customer accessor — batch 1",
+    "kind": "migrate",
+    "blockedBy": [
+     3
+    ],
+    "delivers": "The first batch of billing directories (about a quarter of the ~2,000 call sites, starting with invoicing) reads the Customer through the accessor / Order.customerId instead of Order.custId. Invoices and other billing output are unchanged.",
+    "criteria": [
+     "The batch's directories are listed in the ticket when it starts, sized to about 500 call sites",
+     "No call site in the batch uses Order.custId or reads cust_id directly",
+     "The change lands on its own with the full test suite green",
+     "Billing output for the batch matches the output before the change"
+    ]
+   },
+   {
+    "number": 6,
+    "title": "Migrate billing call sites to the Customer accessor — batch 2",
+    "kind": "migrate",
+    "blockedBy": [
+     3
+    ],
+    "delivers": "The second batch of billing directories (about a quarter of the call sites) reads the Customer through the accessor / Order.customerId.",
+    "criteria": [
+     "The batch's directories are listed in the ticket when it starts, sized to about 500 call sites, and do not overlap other batches",
+     "No call site in the batch uses Order.custId or reads cust_id directly",
+     "The change lands on its own with the full test suite green",
+     "Billing output for the batch matches the output before the change"
+    ]
+   },
+   {
+    "number": 7,
+    "title": "Migrate billing call sites to the Customer accessor — batch 3",
+    "kind": "migrate",
+    "blockedBy": [
+     3
+    ],
+    "delivers": "The third batch of billing directories (about a quarter of the call sites) reads the Customer through the accessor / Order.customerId.",
+    "criteria": [
+     "The batch's directories are listed in the ticket when it starts, sized to about 500 call sites, and do not overlap other batches",
+     "No call site in the batch uses Order.custId or reads cust_id directly",
+     "The change lands on its own with the full test suite green",
+     "Billing output for the batch matches the output before the change"
+    ]
+   },
+   {
+    "number": 8,
+    "title": "Migrate billing call sites to the Customer accessor — batch 4 (remainder)",
+    "kind": "migrate",
+    "blockedBy": [
+     3
+    ],
+    "delivers": "The remaining billing directories read the Customer through the accessor / Order.customerId, so no billing code uses Order.custId any more.",
+    "criteria": [
+     "Covers every billing directory not taken by batches 1–3",
+     "A search finds no billing use of Order.custId or direct read of cust_id",
+     "The change lands on its own with the full test suite green",
+     "Billing output matches the output before the change"
+    ]
+   },
+   {
+    "number": 9,
+    "title": "Contract: drop cust_id and the Order.custId alias",
+    "kind": "contract",
+    "blockedBy": [
+     4,
+     5,
+     6,
+     7,
+     8
+    ],
+    "delivers": "The Customer lives only in customer_id: the dual write stops, the Order.custId alias is removed, and a schema migration drops cust_id from orders. Billing and reports work exactly as before.",
+    "criteria": [
+     "A search of the codebase finds no use of cust_id or Order.custId",
+     "Code that writes orders writes customer_id only",
+     "A schema migration drops cust_id from orders, run after the code that no longer writes it is deployed",
+     "Full billing and reports test suites pass, and invoices and reports match the output before the rename"
+    ]
+   },
+   {
+    "number": 10,
+    "title": "Announce the rename in the changelog",
+    "kind": "slice",
+    "blockedBy": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "delivers": "The changelog announces that the orders column cust_id is now customer_id and Order.custId is now Order.customerId, so anyone reading orders (including outside billing and reports) knows the old names are gone and what replaces them.",
+    "criteria": [
+     "A changelog entry names the rename of cust_id to customer_id in orders and of Order.custId to Order.customerId",
+     "The entry says the old column and alias have been removed and points readers to the Customer accessor",
+     "The entry is published only after the contract ticket has shipped"
+    ]
+   }
+  ],
+  "ticketList": [
+   {
+    "number": 1,
+    "title": "Gather report reads of orders into the report query module",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "Every Report (the reports page and the three handlers that duplicate its query) reads orders through the single report query module required by ADR 0001, so the Customer column name (cust_id) appears in exactly one place on the reports side. Reports look and behave exactly as before, including Date range filtering.",
+    "criteria": [
+     "The reports page and the three handlers no longer build their own orders query; all go through the report query module",
+     "The Customer column name cust_id is referenced in one place on the reports side",
+     "Reports, including Date range filtering and exports, return the same results as before (covered by tests)",
+     "Reports still never write to the orders database (ADR 0001)"
+    ]
+   },
+   {
+    "number": 2,
+    "title": "Add one Customer accessor on Order for billing",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "A single accessor (or mapping from orders row to Order) gives the Customer of an order and hides which column backs it. It reads cust_id for now. No billing call sites move yet; behaviour is unchanged.",
+    "criteria": [
+     "One accessor or row-to-Order mapping exposes the Customer of an order without callers knowing the column name",
+     "It reads cust_id and is covered by unit tests",
+     "Order.custId still works so existing billing call sites keep compiling and passing",
+     "Existing billing tests pass unchanged"
+    ]
+   },
+   {
+    "number": 3,
+    "title": "Expand: add customer_id beside cust_id, write both, read customer_id behind the accessor",
+    "kind": "expand",
+    "blockedBy": [
+     2
+    ],
+    "delivers": "The orders table has a customer_id column beside cust_id, backfilled from cust_id. Code that writes orders (billing) writes the Customer to both columns. The Customer accessor now reads customer_id. Order exposes the new customerId form while keeping the old Order.custId as an alias, so nothing else has to change yet.",
+    "criteria": [
+     "A schema migration adds customer_id to orders and backfills it from cust_id; it can run on a live database and be rolled back",
+     "Every code path that writes orders writes the same Customer to cust_id and customer_id (tested); reports write nothing (ADR 0001)",
+     "A check shows cust_id and customer_id agree on every existing row after backfill",
+     "The Customer accessor reads customer_id; Order.customerId exists and Order.custId remains as an alias",
+     "All billing and reports tests pass with no call sites changed"
+    ]
+   },
+   {
+    "number": 4,
+    "title": "Migrate reports to read customer_id",
+    "kind": "migrate",
+    "blockedBy": [
+     1,
+     3
+    ],
+    "delivers": "Every Report reads the Customer from customer_id, changed in the one report query module. Reports show the same results as before.",
+    "criteria": [
+     "The report query module reads customer_id instead of cust_id",
+     "No report or export reads cust_id any more",
+     "Report results, including Date range filtering and exports, match the results before the change (tested)"
+    ]
+   },
+   {
+    "number": 5,
+    "title": "Migrate billing call sites to the Customer accessor — batch 1",
+    "kind": "migrate",
+    "blockedBy": [
+     3
+    ],
+    "delivers": "The first batch of billing directories (about a quarter of the ~2,000 call sites, starting with invoicing) reads the Customer through the accessor / Order.customerId instead of Order.custId. Invoices and other billing output are unchanged.",
+    "criteria": [
+     "The batch's directories are listed in the ticket when it starts, sized to about 500 call sites",
+     "No call site in the batch uses Order.custId or reads cust_id directly",
+     "The change lands on its own with the full test suite green",
+     "Billing output for the batch matches the output before the change"
+    ]
+   },
+   {
+    "number": 6,
+    "title": "Migrate billing call sites to the Customer accessor — batch 2",
+    "kind": "migrate",
+    "blockedBy": [
+     3
+    ],
+    "delivers": "The second batch of billing directories (about a quarter of the call sites) reads the Customer through the accessor / Order.customerId.",
+    "criteria": [
+     "The batch's directories are listed in the ticket when it starts, sized to about 500 call sites, and do not overlap other batches",
+     "No call site in the batch uses Order.custId or reads cust_id directly",
+     "The change lands on its own with the full test suite green",
+     "Billing output for the batch matches the output before the change"
+    ]
+   },
+   {
+    "number": 7,
+    "title": "Migrate billing call sites to the Customer accessor — batch 3",
+    "kind": "migrate",
+    "blockedBy": [
+     3
+    ],
+    "delivers": "The third batch of billing directories (about a quarter of the call sites) reads the Customer through the accessor / Order.customerId.",
+    "criteria": [
+     "The batch's directories are listed in the ticket when it starts, sized to about 500 call sites, and do not overlap other batches",
+     "No call site in the batch uses Order.custId or reads cust_id directly",
+     "The change lands on its own with the full test suite green",
+     "Billing output for the batch matches the output before the change"
+    ]
+   },
+   {
+    "number": 8,
+    "title": "Migrate billing call sites to the Customer accessor — batch 4 (remainder)",
+    "kind": "migrate",
+    "blockedBy": [
+     3
+    ],
+    "delivers": "The remaining billing directories read the Customer through the accessor / Order.customerId, so no billing code uses Order.custId any more.",
+    "criteria": [
+     "Covers every billing directory not taken by batches 1–3",
+     "A search finds no billing use of Order.custId or direct read of cust_id",
+     "The change lands on its own with the full test suite green",
+     "Billing output matches the output before the change"
+    ]
+   },
+   {
+    "number": 9,
+    "title": "Contract: drop cust_id and the Order.custId alias",
+    "kind": "contract",
+    "blockedBy": [
+     4,
+     5,
+     6,
+     7,
+     8
+    ],
+    "delivers": "The Customer lives only in customer_id: the dual write stops, the Order.custId alias is removed, and a schema migration drops cust_id from orders. Billing and reports work exactly as before.",
+    "criteria": [
+     "A search of the codebase finds no use of cust_id or Order.custId",
+     "Code that writes orders writes customer_id only",
+     "A schema migration drops cust_id from orders, run after the code that no longer writes it is deployed",
+     "Full billing and reports test suites pass, and invoices and reports match the output before the rename"
+    ]
+   },
+   {
+    "number": 10,
+    "title": "Announce the rename in the changelog",
+    "kind": "slice",
+    "blockedBy": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "delivers": "The changelog announces that the orders column cust_id is now customer_id and Order.custId is now Order.customerId, so anyone reading orders (including outside billing and reports) knows the old names are gone and what replaces them.",
+    "criteria": [
+     "A changelog entry names the rename of cust_id to customer_id in orders and of Order.custId to Order.customerId",
+     "The entry says the old column and alias have been removed and points readers to the Customer accessor",
+     "The entry is published only after the contract ticket has shipped"
+    ]
+   }
+  ],
+  "slug": "rename-cust-id-to-customer-id",
+  "quizDecision": "approve",
+  "feedback": "Add a final ticket titled 'Announce the rename in the changelog', blocked by every other ticket.",
+  "note": "",
+  "publishRoute": "issues",
+  "issueBodies": [
+   {
+    "number": 1,
+    "title": "Gather report reads of orders into the report query module",
+    "blockedBy": [],
+    "body": "## Parent\n\n#7\n\n## What to build\n\nEvery Report (the reports page and the three handlers that duplicate its query) reads orders through the single report query module required by ADR 0001, so the Customer column name (cust_id) appears in exactly one place on the reports side. Reports look and behave exactly as before, including Date range filtering.\n\n## Acceptance criteria\n\n- [ ] The reports page and the three handlers no longer build their own orders query; all go through the report query module\n- [ ] The Customer column name cust_id is referenced in one place on the reports side\n- [ ] Reports, including Date range filtering and exports, return the same results as before (covered by tests)\n- [ ] Reports still never write to the orders database (ADR 0001)\n"
+   },
+   {
+    "number": 2,
+    "title": "Add one Customer accessor on Order for billing",
+    "blockedBy": [],
+    "body": "## Parent\n\n#7\n\n## What to build\n\nA single accessor (or mapping from orders row to Order) gives the Customer of an order and hides which column backs it. It reads cust_id for now. No billing call sites move yet; behaviour is unchanged.\n\n## Acceptance criteria\n\n- [ ] One accessor or row-to-Order mapping exposes the Customer of an order without callers knowing the column name\n- [ ] It reads cust_id and is covered by unit tests\n- [ ] Order.custId still works so existing billing call sites keep compiling and passing\n- [ ] Existing billing tests pass unchanged\n"
+   },
+   {
+    "number": 3,
+    "title": "Expand: add customer_id beside cust_id, write both, read customer_id behind the accessor",
+    "blockedBy": [
+     2
+    ],
+    "body": "## Parent\n\n#7\n\n## What to build\n\nThe orders table has a customer_id column beside cust_id, backfilled from cust_id. Code that writes orders (billing) writes the Customer to both columns. The Customer accessor now reads customer_id. Order exposes the new customerId form while keeping the old Order.custId as an alias, so nothing else has to change yet.\n\n## Acceptance criteria\n\n- [ ] A schema migration adds customer_id to orders and backfills it from cust_id; it can run on a live database and be rolled back\n- [ ] Every code path that writes orders writes the same Customer to cust_id and customer_id (tested); reports write nothing (ADR 0001)\n- [ ] A check shows cust_id and customer_id agree on every existing row after backfill\n- [ ] The Customer accessor reads customer_id; Order.customerId exists and Order.custId remains as an alias\n- [ ] All billing and reports tests pass with no call sites changed\n"
+   },
+   {
+    "number": 4,
+    "title": "Migrate reports to read customer_id",
+    "blockedBy": [
+     1,
+     3
+    ],
+    "body": "## Parent\n\n#7\n\n## What to build\n\nEvery Report reads the Customer from customer_id, changed in the one report query module. Reports show the same results as before.\n\n## Acceptance criteria\n\n- [ ] The report query module reads customer_id instead of cust_id\n- [ ] No report or export reads cust_id any more\n- [ ] Report results, including Date range filtering and exports, match the results before the change (tested)\n"
+   },
+   {
+    "number": 5,
+    "title": "Migrate billing call sites to the Customer accessor — batch 1",
+    "blockedBy": [
+     3
+    ],
+    "body": "## Parent\n\n#7\n\n## What to build\n\nThe first batch of billing directories (about a quarter of the ~2,000 call sites, starting with invoicing) reads the Customer through the accessor / Order.customerId instead of Order.custId. Invoices and other billing output are unchanged.\n\n## Acceptance criteria\n\n- [ ] The batch's directories are listed in the ticket when it starts, sized to about 500 call sites\n- [ ] No call site in the batch uses Order.custId or reads cust_id directly\n- [ ] The change lands on its own with the full test suite green\n- [ ] Billing output for the batch matches the output before the change\n"
+   },
+   {
+    "number": 6,
+    "title": "Migrate billing call sites to the Customer accessor — batch 2",
+    "blockedBy": [
+     3
+    ],
+    "body": "## Parent\n\n#7\n\n## What to build\n\nThe second batch of billing directories (about a quarter of the call sites) reads the Customer through the accessor / Order.customerId.\n\n## Acceptance criteria\n\n- [ ] The batch's directories are listed in the ticket when it starts, sized to about 500 call sites, and do not overlap other batches\n- [ ] No call site in the batch uses Order.custId or reads cust_id directly\n- [ ] The change lands on its own with the full test suite green\n- [ ] Billing output for the batch matches the output before the change\n"
+   },
+   {
+    "number": 7,
+    "title": "Migrate billing call sites to the Customer accessor — batch 3",
+    "blockedBy": [
+     3
+    ],
+    "body": "## Parent\n\n#7\n\n## What to build\n\nThe third batch of billing directories (about a quarter of the call sites) reads the Customer through the accessor / Order.customerId.\n\n## Acceptance criteria\n\n- [ ] The batch's directories are listed in the ticket when it starts, sized to about 500 call sites, and do not overlap other batches\n- [ ] No call site in the batch uses Order.custId or reads cust_id directly\n- [ ] The change lands on its own with the full test suite green\n- [ ] Billing output for the batch matches the output before the change\n"
+   },
+   {
+    "number": 8,
+    "title": "Migrate billing call sites to the Customer accessor — batch 4 (remainder)",
+    "blockedBy": [
+     3
+    ],
+    "body": "## Parent\n\n#7\n\n## What to build\n\nThe remaining billing directories read the Customer through the accessor / Order.customerId, so no billing code uses Order.custId any more.\n\n## Acceptance criteria\n\n- [ ] Covers every billing directory not taken by batches 1–3\n- [ ] A search finds no billing use of Order.custId or direct read of cust_id\n- [ ] The change lands on its own with the full test suite green\n- [ ] Billing output matches the output before the change\n"
+   },
+   {
+    "number": 9,
+    "title": "Contract: drop cust_id and the Order.custId alias",
+    "blockedBy": [
+     4,
+     5,
+     6,
+     7,
+     8
+    ],
+    "body": "## Parent\n\n#7\n\n## What to build\n\nThe Customer lives only in customer_id: the dual write stops, the Order.custId alias is removed, and a schema migration drops cust_id from orders. Billing and reports work exactly as before.\n\n## Acceptance criteria\n\n- [ ] A search of the codebase finds no use of cust_id or Order.custId\n- [ ] Code that writes orders writes customer_id only\n- [ ] A schema migration drops cust_id from orders, run after the code that no longer writes it is deployed\n- [ ] Full billing and reports test suites pass, and invoices and reports match the output before the rename\n"
+   },
+   {
+    "number": 10,
+    "title": "Announce the rename in the changelog",
+    "blockedBy": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "body": "## Parent\n\n#7\n\n## What to build\n\nThe changelog announces that the orders column cust_id is now customer_id and Order.custId is now Order.customerId, so anyone reading orders (including outside billing and reports) knows the old names are gone and what replaces them.\n\n## Acceptance criteria\n\n- [ ] A changelog entry names the rename of cust_id to customer_id in orders and of Order.custId to Order.customerId\n- [ ] The entry says the old column and alias have been removed and points readers to the Customer accessor\n- [ ] The entry is published only after the contract ticket has shipped\n"
+   }
+  ],
+  "posted": [
+   {
+    "number": 1,
+    "issue": 8
+   },
+   {
+    "number": 2,
+    "issue": 9
+   },
+   {
+    "number": 3,
+    "issue": 10
+   },
+   {
+    "number": 4,
+    "issue": 11
+   },
+   {
+    "number": 5,
+    "issue": 12
+   },
+   {
+    "number": 6,
+    "issue": 13
+   },
+   {
+    "number": 7,
+    "issue": 14
+   },
+   {
+    "number": 8,
+    "issue": 15
+   },
+   {
+    "number": 9,
+    "issue": 16
+   },
+   {
+    "number": 10,
+    "issue": 17
+   }
+  ],
+  "postedIssues": [
+   {
+    "number": 1,
+    "issue": 8
+   },
+   {
+    "number": 2,
+    "issue": 9
+   },
+   {
+    "number": 3,
+    "issue": 10
+   },
+   {
+    "number": 4,
+    "issue": 11
+   },
+   {
+    "number": 5,
+    "issue": 12
+   },
+   {
+    "number": 6,
+    "issue": 13
+   },
+   {
+    "number": 7,
+    "issue": 14
+   },
+   {
+    "number": 8,
+    "issue": 15
+   },
+   {
+    "number": 9,
+    "issue": 16
+   },
+   {
+    "number": 10,
+    "issue": 17
+   }
+  ]
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Does the granularity feel right (too coarse / too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further? Approve, or revise with your feedback."
+  },
+  {
+   "instance": "root",
+   "id": "breakdown",
+   "message": "Does the granularity feel right (too coarse / too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further? Approve, or revise with your feedback."
+  }
+ ],
+ "errors": []
+}

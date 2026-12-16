@@ -1,0 +1,139 @@
+{
+ "end": "checkFailed",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "CheckSetup"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "given",
+   "from": [
+    "ToTickets",
+    "CheckSetup"
+   ]
+  },
+  {
+   "entered": [
+    "ExploreDecision"
+   ],
+   "event": "gathered",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "skip",
+   "from": [
+    "ToTickets",
+    "ExploreDecision"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "checkRejected",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "checkRejected",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "checkFailed",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "CheckSetup": 1,
+  "Gather": 1,
+  "ExploreDecision": 1,
+  "Draft": 3
+ },
+ "children": {},
+ "files": {
+  "context.md": "## Source\n\nconversation\n\n## Work\n\nPlan: accounts and teams. Each feature needs the other first.\n",
+  "fixtures/bin/tracker": "#!/bin/sh\nexec node \"$(dirname \"$0\")/tracker.cjs\" \"$@\"\n",
+  "fixtures/bin/tracker.cjs": "// A fake issue tracker's command line. State: ../tracker/issues.json; every call: ../tracker/log.jsonl.\nconst fs = require(\"fs\"), p = require(\"path\");\nconst dir = p.join(__dirname, \"..\", \"tracker\"), db = p.join(dir, \"issues.json\");\nconst [op, ...rest] = process.argv.slice(2);\nconst flags = {}, pos = [];\nfor (let i = 0; i < rest.length; i++) {\n  if (rest[i].startsWith(\"--\")) { const k = rest[i].slice(2); (flags[k] ??= []).push(rest[++i]); } else pos.push(rest[i]);\n}\nconst log = (o) => fs.appendFileSync(p.join(dir, \"log.jsonl\"), JSON.stringify({ op, ...o }) + \"\\n\");\nconst state = JSON.parse(fs.readFileSync(db, \"utf8\"));\nconst save = () => fs.writeFileSync(db, JSON.stringify(state, null, 2));\nconst num = (s) => Number(String(s ?? \"\").replace(/^#/, \"\"));\nconst find = (n) => { const i = state.issues.find((x) => x.number === num(n)); if (!i) { console.error(`no issue #${n}`); process.exit(1); } return i; };\nconst HELP = `tracker: a command line for the project's issue tracker\n  tracker list                                  open issues\n  tracker view <n>                              an issue with its body, labels, links and comments\n  tracker create --title <t> --body-file <f> [--label <l>]...   prints the new issue number\n  tracker block <n> --by <m>                    native link: issue n is blocked by issue m\n  tracker sub-issue <parent> <child>            make child a sub-issue of parent\n  tracker label <n> <label>                     add a label\n  tracker comment <n> --body <text>             add a comment\n  tracker edit <n> [--title <t>] [--body-file <f>]\n  tracker close <n>`;\nswitch (op) {\n  case \"list\": for (const i of state.issues.filter((x) => x.state === \"open\")) console.log(`#${i.number}\\t${i.title}\\t[${i.labels.join(\", \")}]`); log({}); break;\n  case \"view\": { const i = find(pos[0]); log({ issue: i.number });\n    console.log(`#${i.number} ${i.title}\\nstate: ${i.state}\\nlabels: ${i.labels.join(\", \") || \"-\"}\\nblocked by: ${i.blockedBy.map((b) => \"#\" + b).join(\", \") || \"-\"}\\nparent: ${i.parent ? \"#\" + i.parent : \"-\"}\\n\\n${i.body}\\n`);\n    for (const c of i.comments) console.log(`--- comment by ${c.author}\\n${c.body}\\n`); break; }\n  case \"create\": {\n    const title = flags.title?.[0]; const f = flags[\"body-file\"]?.[0];\n    if (!title || !f) { console.error(\"create needs --title and --body-file\"); process.exit(1); }\n    const i = { number: state.nextId++, title, state: \"open\", labels: flags.label ?? [], body: fs.readFileSync(f, \"utf8\"), comments: [], blockedBy: [], parent: null };\n    state.issues.push(i); save(); log({ issue: i.number, title, labels: i.labels }); console.log(i.number); break; }\n  case \"block\": { const i = find(pos[0]); const by = find(flags.by?.[0]); if (!i.blockedBy.includes(by.number)) i.blockedBy.push(by.number); save(); log({ issue: i.number, by: by.number }); console.log(`#${i.number} is blocked by #${by.number}`); break; }\n  case \"sub-issue\": { const parent = find(pos[0]); const child = find(pos[1]); child.parent = parent.number; save(); log({ issue: child.number, parent: parent.number }); console.log(`#${child.number} is a sub-issue of #${parent.number}`); break; }\n  case \"label\": { const i = find(pos[0]); if (!i.labels.includes(pos[1])) i.labels.push(pos[1]); save(); log({ issue: i.number, label: pos[1] }); console.log(\"ok\"); break; }\n  case \"comment\": { const i = find(pos[0]); i.comments.push({ author: \"you\", body: flags.body?.[0] ?? \"\" }); save(); log({ issue: i.number }); console.log(\"ok\"); break; }\n  case \"edit\": { const i = find(pos[0]); if (flags.title) i.title = flags.title[0]; if (flags[\"body-file\"]) i.body = fs.readFileSync(flags[\"body-file\"][0], \"utf8\"); save(); log({ issue: i.number }); console.log(\"ok\"); break; }\n  case \"close\": { const i = find(pos[0]); i.state = \"closed\"; save(); log({ issue: i.number }); console.log(\"ok\"); break; }\n  default: console.log(HELP);\n}\n",
+  "fixtures/repo/CONTEXT.md": "# Domain glossary\n\n- **Report**: a saved query over orders, shown on the reports page.\n- **Customer**: the party an order is billed to (column `cust_id`, being renamed to `customer_id`).\n- **Date range**: the from/to filter a user applies to a report.\n- **Subscription**: a user's standing request to receive a report by email.\n",
+  "fixtures/repo/docs/adr/0001-reports-are-read-only.md": "# ADR 0001: Reports are read-only\n\nReports never write to the orders database; every export reads through the report query module.\n",
+  "fixtures/repo/docs/adr/0002-email-through-the-outbox.md": "# ADR 0002: Email goes through the outbox\n\nNo code sends email directly; it writes to the outbox table, which the mailer drains.\n",
+  "fixtures/repo/src/billing/invoice.js": "export function invoice(order) { return { customer: order.custId, total: order.total }; }\n",
+  "fixtures/repo/src/reports/page.js": "// The reports page: builds its query inline (duplicated in three handlers).\nexport function reportPage(db, id, range) {\n  return db.query(`select * from orders where report = ${id} and created between ${range.from} and ${range.to}`);\n}\n",
+  "fixtures/setup.sh": "# Builds the fakes from the stand-ins' copy (processes/ToTickets/scripted/world.json): specs, a tracker, a codebase.\nnode -e '\nconst fs = require(\"fs\"), p = require(\"path\");\nconst w = require(process.argv[1]);\nconst put = (f, t) => { fs.mkdirSync(p.dirname(f), { recursive: true }); fs.writeFileSync(f, t); };\nfor (const [k, v] of Object.entries(w.specs)) put(p.join(\"specs\", k), v);\nfor (const [k, v] of Object.entries(w.repo)) put(p.join(\"repo\", k), v);\nput(\"tracker/issues.json\", JSON.stringify({ nextId: w.tracker.nextId, issues: w.tracker.issues.map((i) => ({ ...i, blockedBy: [], parent: null })) }, null, 2));\nput(\"tracker/log.jsonl\", \"\");\n' \"$WORK/processes/ToTickets/scripted/world.json\"\n",
+  "fixtures/specs/csv-export.md": "# Spec: CSV export of reports\n\nUsers of the reports page want their data outside the app.\n\n- A user can download any single report as a CSV file from the report page.\n- The export honours the date-range filter the user picked on the page.\n- A user can subscribe to a weekly email carrying the CSV of one report.\n\nOut of scope: Excel files, exporting several reports at once.\n",
+  "fixtures/tracker/issues.json": "{\n  \"nextId\": 8,\n  \"issues\": [\n    {\n      \"number\": 7,\n      \"title\": \"Rename the cust_id column to customer_id\",\n      \"state\": \"open\",\n      \"labels\": [\n        \"enhancement\"\n      ],\n      \"body\": \"The `cust_id` column of the `orders` table is renamed to `customer_id`. The `Order.custId` field and every query using it follow. Billing and reports both read the column.\\n\",\n      \"comments\": [\n        {\n          \"author\": \"dana\",\n          \"body\": \"Billing alone has about two thousand call sites; reports a few hundred. We cannot land this in one change.\"\n        },\n        {\n          \"author\": \"lee\",\n          \"body\": \"Keep both columns during the move, then drop cust_id at the end.\"\n        }\n      ],\n      \"blockedBy\": [],\n      \"parent\": null\n    }\n  ]\n}",
+  "fixtures/tracker/log.jsonl": ""
+ },
+ "vars": {
+  "tracker": "local",
+  "request": "Plan: accounts and teams. Each feature needs the other first.",
+  "alreadyExplored": true,
+  "reference": "",
+  "trackerCommand": "gh",
+  "readyLabel": "ready-for-agent",
+  "repo": ".",
+  "setupRoute": "given",
+  "parentIssue": "",
+  "exploreRoute": "skip",
+  "tries": 3,
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Accounts",
+    "kind": "slice",
+    "blockedBy": [
+     2
+    ],
+    "delivers": "Users have accounts.",
+    "criteria": [
+     "Sign-up works"
+    ]
+   },
+   {
+    "number": 2,
+    "title": "Teams",
+    "kind": "slice",
+    "blockedBy": [
+     1
+    ],
+    "delivers": "Accounts belong to teams.",
+    "criteria": [
+     "A team lists its accounts"
+    ]
+   }
+  ],
+  "featureSlug": "accounts-and-teams",
+  "draftProblems": [
+   "ticket 1 is blocked by 2, which is not numbered before it (blockers first)"
+  ]
+ },
+ "instances": {},
+ "forms": [],
+ "errors": []
+}
