@@ -28,12 +28,13 @@ async function surface(client: ClientStub, key: string) {
   throw new Error(`no surface ${key}: ${JSON.stringify(client.surfaceIds())}`);
 }
 
-// The Worker starts before the test, given the library built once for the run (global-setup.ts):
-// the test times the engine in the Worker and the page answering it, not the Worker's start; the
-// setup does not bundle (#445).
+// The Worker starts before the test, from its script and given the library, both built once for
+// the run (global-setup.ts): the test times the engine in the Worker and the page answering it,
+// not the Worker's start; the setup neither bundles nor loads the engine's modules one by one (#445).
 let worker: Worker;
 beforeAll(async () => {
-  worker = new Worker(new URL("./engine-worker.ts", import.meta.url), { type: "module" });
+  const script = new Blob([inject("workerScripts").engine], { type: "text/javascript" });
+  worker = new Worker(URL.createObjectURL(script), { type: "module" });
   const ready = next(worker, (d) => d.ready as boolean | undefined);
   worker.postMessage({ library: inject("expenseBundles") });
   await ready;
