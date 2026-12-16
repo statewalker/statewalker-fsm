@@ -32,25 +32,20 @@ export type RunBundler = { engine: Engine; vcs: RunVcs };
 export type RunCopy = {
   /** The run repository as one git bundle (`RunVcs.bundle`). */
   bundle: Uint8Array;
-  /** The run folder's files outside `.git`, as they are now, by path in the folder. */
-  working: Array<{ path: string; content: Uint8Array }>;
+  /**
+   * The run folder's files outside `.git`, by path in the folder, each read as it is asked for
+   * (statewalker/statewalker-fsm#388: no file is held whole). Read once, in order: a file's
+   * content is read to its end, or left, before the next file is asked for.
+   */
+  working: AsyncIterable<RunCopyFile>;
 };
 
-async function bytesOf(content: AsyncIterable<Uint8Array>): Promise<Uint8Array> {
-  const parts: Uint8Array[] = [];
-  for await (const part of content) parts.push(part);
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-  let at = 0;
-  for (const part of parts) {
-    out.set(part, at);
-    at += part.length;
-  }
-  return out;
-}
+/** A working file of a {@link RunCopy}: its path in the run folder and its bytes, streamed. */
+export type RunCopyFile = { path: string; content: AsyncIterable<Uint8Array> };
 
 /**
  * The copy of `run` for an alternative made elsewhere: `run.restore` on the run (checked and
- * audited here: the copy holds the whole run).
+ * audited here: the copy holds the whole run). Its working files are read as the copy is.
  */
 export async function bundleRun(
   { engine, vcs }: RunBundler,
@@ -67,13 +62,17 @@ export async function bundleRun(
     throw new AccessDeniedError(`${actor.kind}:${actor.id} may not run.restore on run ${run}`);
   }
   const bundle = await vcs.bundle(files, folder);
-  const working: RunCopy["working"] = [];
+  // The paths now (the bundle's moment); each file's bytes as the copy is read.
+  const paths: string[] = [];
   for await (const file of files.list(folder, { recursive: true })) {
     const path = file.path.slice(folder.length + 1);
     if (file.kind !== "file" || path === ".git" || path.startsWith(".git/")) continue;
-    working.push({ path, content: await bytesOf(files.read(file.path)) });
+    paths.push(path);
   }
-  return { bundle, working };
+  async function* working(): AsyncGenerator<RunCopyFile> {
+    for (const path of paths) yield { path, content: files.read(`${folder}/${path}`) };
+  }
+  return { bundle, working: working() };
 }
 
 /**
@@ -142,9 +141,15 @@ async function restartReserved(
   try {
     if (copied) {
       const copy = await copyOf(actor, run);
-      await vcs.unbundle(files, folder, copy.bundle);
-      for (const { path, content } of copy.working) {
-        await files.write(`${folder}/${path}`, [content]);
+      const working = copy.working[Symbol.asyncIterator]();
+      try {
+        await vcs.unbundle(files, folder, copy.bundle);
+        for (let next = await working.next(); !next.done; next = await working.next()) {
+          await files.write(`${folder}/${next.value.path}`, next.value.content);
+        }
+      } finally {
+        // A copy left unread (a failed unbundle or write) lets its source go.
+        await working.return?.();
       }
     }
     return await api.restartFrom(actor, run, request);

@@ -88,6 +88,8 @@ export type RuntimeOptions = {
    * `FsmEngine`).
    */
   workerdHost?: string;
+  /** workerd: opens the isolates' V8 inspector on this port (a scale test samples the heap). */
+  inspectorPort?: number;
 };
 
 /** The one person of a local engine, as the apps' Workers have it. */
@@ -236,6 +238,7 @@ async function workerdRuntime(
       durableObjectsPersist: persist,
       workerLoaders: { LOADER: {} },
       serviceBindings: { ASSETS: assetsOf(app) },
+      ...(options.inspectorPort ? { inspectorPort: options.inspectorPort } : {}),
       port,
     });
     const ready = await started.ready;

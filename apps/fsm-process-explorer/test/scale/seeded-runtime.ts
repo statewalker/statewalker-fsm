@@ -109,6 +109,8 @@ export async function startSeededRuntime(
      * runs ask for it; CI-size tests, whose seed is small, do not (#264).
      */
     settle?: boolean;
+    /** workerd: the isolates' V8 inspector port (`RuntimeOptions.inspectorPort`). */
+    inspectorPort?: number;
   } = {},
 ): Promise<RuntimeInContext> {
   if (name === "node") {
@@ -121,12 +123,22 @@ export async function startSeededRuntime(
     });
   }
   if (SEED_HOSTED.includes(name)) {
-    const runtime = await startRuntime(name, app, { workerdHost: seedHostOf(name), browser });
+    const runtime = await startRuntime(name, app, {
+      workerdHost: seedHostOf(name),
+      browser,
+      ...(options.inspectorPort ? { inspectorPort: options.inspectorPort } : {}),
+    });
     // cellb-browser's host is reached from its tab only; the others' at their address.
     const post =
       runtime.post?.bind(runtime) ??
       (async (path: string, body: string) => {
-        const response = await fetch(new URL(path, runtime.url), { method: "POST", body });
+        // A connection of its own per batch: a kept-alive one workerd closed after a long batch
+        // failed the next post with EPIPE (the run objects' host, statewalker-fsm#392).
+        const response = await fetch(new URL(path, runtime.url), {
+          method: "POST",
+          body,
+          headers: { connection: "close" },
+        });
         return { status: response.status, text: await response.text() };
       });
     for await (const batch of batchesOf(seed)) {
