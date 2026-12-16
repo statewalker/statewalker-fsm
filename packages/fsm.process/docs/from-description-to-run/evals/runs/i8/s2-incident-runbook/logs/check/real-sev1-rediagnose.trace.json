@@ -1,0 +1,204 @@
+{
+ "end": "resolved",
+ "steps": [
+  {
+   "entered": [
+    "Incident",
+    "Page"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "acknowledged",
+   "from": [
+    "Incident",
+    "Page"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Diagnose"
+   ],
+   "event": "rediagnose",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "Decide"
+   ],
+   "event": "diagnosed",
+   "from": [
+    "Incident",
+    "Diagnose"
+   ]
+  },
+  {
+   "entered": [
+    "Mitigation",
+    "Record"
+   ],
+   "event": "mitigate",
+   "from": [
+    "Incident",
+    "Decide"
+   ]
+  },
+  {
+   "entered": [
+    "Check"
+   ],
+   "event": "recorded",
+   "from": [
+    "Incident",
+    "Mitigation",
+    "Record"
+   ]
+  },
+  {
+   "entered": [
+    "Commander"
+   ],
+   "event": "commanderNeeded",
+   "from": [
+    "Incident",
+    "Mitigation",
+    "Check"
+   ]
+  },
+  {
+   "entered": [
+    "Restored"
+   ],
+   "event": "approve",
+   "from": [
+    "Incident",
+    "Mitigation",
+    "Commander"
+   ]
+  },
+  {
+   "entered": [
+    "NeedPostmortem"
+   ],
+   "event": "restored",
+   "from": [
+    "Incident",
+    "Mitigation",
+    "Restored"
+   ]
+  },
+  {
+   "entered": [
+    "Postmortem"
+   ],
+   "event": "needed",
+   "from": [
+    "Incident",
+    "NeedPostmortem"
+   ]
+  },
+  {
+   "entered": [
+    "Resolved"
+   ],
+   "event": "drafted",
+   "from": [
+    "Incident",
+    "Postmortem"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "resolved",
+   "from": [
+    "Incident",
+    "Resolved"
+   ]
+  }
+ ],
+ "visits": {
+  "Incident": 1,
+  "Page": 1,
+  "Diagnose": 2,
+  "Decide": 2,
+  "Mitigation": 1,
+  "Record": 1,
+  "Check": 1,
+  "Commander": 1,
+  "Restored": 1,
+  "NeedPostmortem": 1,
+  "Postmortem": 1,
+  "Resolved": 1
+ },
+ "children": {},
+ "files": {
+  "diagnosis.md": "# Diagnosis\n\n## Probable cause\nThe TLS certificate of payments-api expired at 09:58, so TLS handshakes to payments-api fail and all card payment requests get HTTP 503 in every region. This is not a deploy or capacity problem; renewing and rolling out a valid certificate should restore service.\n\n## Affected services\n- payments-api\n- checkout\n\n## Severity\nSEV1\n",
+  "postmortem.md": "# Postmortem\n\n**Severity:** SEV1\n\n## Alert\n\nMonitoring raised: \"checkout service down: 100% of card payments failing in all regions for 5 minutes (HTTP 503 from payments-api)\".\n\n- Time the alert fired: unknown\n- Detection source / monitor name: unknown\n\n## Diagnosis\n\n- **Probable cause:** The TLS certificate of payments-api expired at 09:58. After that, TLS handshakes to payments-api failed, and every card payment request in every region got HTTP 503. The diagnosis says this was not caused by a deploy or by capacity.\n- **Affected services:** payments-api, checkout\n- **Severity:** SEV1\n- **Why the certificate was not renewed before it expired:** unknown\n\n## Mitigation\n\n- **What the engineer did:** The engineer renewed the payments-api TLS certificate and restarted the pods. The 503s stopped at 10:20.\n- **Service restored:** Confirmed. The incident commander confirmed the service is back.\n- **Duration of impact:** from about 09:58 (certificate expiry) to 10:20 (503s stopped). The exact start of customer impact is unknown.\n- **Number of failed payments / customer impact:** unknown\n\n## Follow-up\n\nThese are proposed actions to stop this from happening again. They have no owners or dates yet:\n\n1. Renew the payments-api TLS certificate automatically, for example with an ACME/cert-manager style rotation, so it no longer depends on a manual step.\n2. Add monitoring that alerts well before any production certificate expires (for example at 30, 14 and 7 days), starting with payments-api.\n3. Review all other service certificates for upcoming expiry dates.\n4. Add a synthetic TLS handshake check against payments-api so that handshake failures raise a specific alert, not only a generic 503 alert.\n5. Find out why the expiry went unnoticed (owner, process, tracking), since the root cause is currently unknown.\n"
+ },
+ "vars": {
+  "alert": "checkout service down: 100% of card payments failing in all regions for 5 minutes (HTTP 503 from payments-api)",
+  "ackWindowMs": 900000,
+  "responder": "oncall",
+  "ackAnswer": "acknowledged",
+  "diagTries": 0,
+  "rediagnoses": 1,
+  "severity": "SEV1",
+  "decision": "mitigate",
+  "decideNote": "",
+  "mitigation": {
+   "notes": "Renewed the payments-api TLS certificate and restarted the pods; 503s stopped at 10:20.",
+   "confirmed": true
+  },
+  "recordNote": "",
+  "confirmBy": "commander",
+  "commanderAnswer": "approve",
+  "postmortemNeeded": true,
+  "pmTries": 0
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "ack",
+   "message": "Alert: checkout service down: 100% of card payments failing in all regions for 5 minutes (HTTP 503 from payments-api)\nAcknowledge within 15 minutes to take the incident."
+  },
+  {
+   "instance": "root",
+   "id": "decision",
+   "message": "On-call engineer (who acknowledged): read diagnosis.md and choose mitigate, false alarm, or rediagnose (say why)."
+  },
+  {
+   "instance": "root",
+   "id": "decision",
+   "message": "On-call engineer (who acknowledged): read diagnosis.md and choose mitigate, false alarm, or rediagnose (say why)."
+  },
+  {
+   "instance": "root",
+   "id": "mitigation",
+   "message": "On-call engineer (who acknowledged): record what you did, and tick confirmed when the service is back."
+  },
+  {
+   "instance": "root",
+   "id": "restored",
+   "message": "SEV1: confirm the service is back. The engineer's notes: Renewed the payments-api TLS certificate and restarted the pods; 503s stopped at 10:20."
+  }
+ ],
+ "errors": []
+}
