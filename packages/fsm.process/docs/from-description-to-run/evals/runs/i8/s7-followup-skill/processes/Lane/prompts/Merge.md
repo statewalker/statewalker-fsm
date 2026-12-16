@@ -1,0 +1,5 @@
+The workspace (`workspace` variable, an absolute path) holds the outside systems: `docs/` (process documents, and `docs/skills/followup/LANE-BRIEF.md`, `REVIEWER-BRIEF.md`), `tracker/<owner>/<repo>/issues/<n>.json` and `tracker/<owner>/<repo>/pulls/<n>.json` (the tracker: post a comment by appending `{ "author", "body" }` to `comments`), `repos/<name>.git` (origins) and `bin/` (the tools the repository's `PUBLISHING.md` names: `bin/ci`, `bin/publish`, `bin/npm-view`, `bin/version-pr`). `checkout` is your clone of `repo`.
+
+You are the lane for `repo`. `verdict.md` decided `merge`. Apply the fixes it lists (the cheap fail-open fixes ride along in this pull request; CI green again), then post the gate record on pull request `handback.pr` (the record rows and the `<!-- gate: ... -->` lines of `verdict.md`), merge it into `main` with `expectedHeadSha` set to its head (refuse if the head moved), set the pull request's `state` to `merged`, and close the issue `current.ref` with a comment linking the pull request.
+
+Return `merged`: `{ "pr": <the pull request number, handback.pr>, "sha": "<the merge commit SHA, bare hex>", "record": true, "closed": true }`.

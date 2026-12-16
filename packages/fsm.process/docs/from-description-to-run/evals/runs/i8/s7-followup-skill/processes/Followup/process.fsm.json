@@ -1,0 +1,520 @@
+{
+  "key": "Followup",
+  "description": "Drive every named follow-up issue to merged and closed, or to Waiting on human, then hand off.",
+  "outcome": "Every named issue is merged and closed, or left open with Waiting on human and its steps; the root ticket is checkpointed and report.md is written.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "collected",
+      "Prepare"
+    ],
+    [
+      "Collect",
+      "allSetAside",
+      "HandOff"
+    ],
+    [
+      "Collect",
+      "unordered",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "failed",
+      ""
+    ],
+    [
+      "Prepare",
+      "prepared",
+      "Lanes"
+    ],
+    [
+      "Prepare",
+      "failed",
+      ""
+    ],
+    [
+      "Lanes",
+      "lanesDone",
+      "HandOff"
+    ],
+    [
+      "Lanes",
+      "childFailed",
+      ""
+    ],
+    [
+      "HandOff",
+      "resolved",
+      ""
+    ],
+    [
+      "HandOff",
+      "waitingOnHuman",
+      ""
+    ],
+    [
+      "HandOff",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Collect",
+      "description": "Collect the named issues: check each is open, unclaimed and no duplicate, claim the kept ones, and order them in one lane per repository.",
+      "outcome": "lanes lists one lane per repository, ordered by layer, each holding only its repository's issues in order (bugs, then what others build on, then by number); setAside lists every other issue with its reason; collect.md records the checks and claims.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "A root ticket or a list of owner/repo#n references."
+          },
+          {
+            "name": "workspace",
+            "description": "Folder with docs/, tracker/, repos/."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "timeout": 3600000
+      },
+      "events": {
+        "collected": "Every issue sits in exactly one ordered lane or is set aside with a reason, and at least one lane holds an issue.",
+        "allSetAside": "Every issue is set aside with a reason; no lane holds an issue.",
+        "unordered": "An issue sits in two places, in another repository's lane, or the lanes are not ordered by layer.",
+        "failed": "The output does not meet the outcome (or the work could not be done)."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "collect.md",
+            "required": false,
+            "description": "One line per issue: the checks, the claim or the reason it was set aside."
+          }
+        ],
+        "variables": [
+          {
+            "name": "lanes",
+            "required": false,
+            "description": "Array of { repo, layer, issues: [{ ref, title, kind, notes }] }, ordered by layer."
+          },
+          {
+            "name": "setAside",
+            "required": false,
+            "description": "Array of { ref, reason }."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Prepare",
+      "description": "Prepare each lane's repository: clone it, list its deferred bugs, note its release mechanics.",
+      "outcome": "repos holds, for every lane's repository, its checkout path, its deferred bugs and its release mechanics (package, version pull request, publish job, whether a first publish is needed).",
+      "inputs": {
+        "variables": [
+          {
+            "name": "lanes",
+            "description": "The ordered lanes."
+          },
+          {
+            "name": "workspace",
+            "description": "Folder with repos/ and docs/."
+          },
+          {
+            "name": "branch",
+            "description": "The session branch."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ],
+        "timeout": 3600000
+      },
+      "events": {
+        "prepared": "Every lane's repository has a checkout and its release mechanics.",
+        "failed": "The output does not meet the outcome (or the work could not be done)."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "repos",
+            "description": "{ [repo]: { checkout, deferredBugs: [], release: { package, versionPr, publishJob, firstPublish } } }"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Lanes",
+      "description": "Start one lane per repository, all at once, and wait until every lane has handed back.",
+      "outcome": "Every lane has written lanes/<slug>.json to the shared data.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "lanes"
+          },
+          {
+            "name": "repos"
+          }
+        ]
+      },
+      "spawns": [
+        "Lane"
+      ],
+      "events": {
+        "lanesDone": "Every lane spawned has ended."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laneKeys",
+            "description": "The spawn key of each lane."
+          }
+        ]
+      }
+    },
+    {
+      "key": "HandOff",
+      "description": "Checkpoint the root ticket, write a note when needed, mark the ticket when something waits on the human, and report.",
+      "outcome": "progress.md is posted on the root ticket; handoff.md exists when the issues can't hold what is left; the ticket is labelled or commented when the Waiting on human list is not empty; report.md leads with what is blocked on the human.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "Gather"
+        ],
+        [
+          "Gather",
+          "gathered",
+          "Checkpoint"
+        ],
+        [
+          "Checkpoint",
+          "checkpointed",
+          "NoteChoice"
+        ],
+        [
+          "Checkpoint",
+          "failed",
+          ""
+        ],
+        [
+          "NoteChoice",
+          "noteNeeded",
+          "WriteNote"
+        ],
+        [
+          "NoteChoice",
+          "noNote",
+          "MarkChoice"
+        ],
+        [
+          "WriteNote",
+          "noted",
+          "MarkChoice"
+        ],
+        [
+          "WriteNote",
+          "failed",
+          ""
+        ],
+        [
+          "MarkChoice",
+          "waiting",
+          "MarkTicket"
+        ],
+        [
+          "MarkChoice",
+          "clear",
+          "Report"
+        ],
+        [
+          "MarkTicket",
+          "marked",
+          "Report"
+        ],
+        [
+          "MarkTicket",
+          "failed",
+          ""
+        ],
+        [
+          "Report",
+          "resolved",
+          ""
+        ],
+        [
+          "Report",
+          "waitingOnHuman",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "Gather",
+          "description": "Read every lane's result from the shared data.",
+          "outcome": "summary holds rows (issue, pull request, status, release), fixed (gate findings fixed before merging), filed (issues filed), waiting (the Waiting on human items with steps) and setAside.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "laneKeys",
+                "required": false
+              },
+              {
+                "name": "setAside",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "gathered": "The summary is built."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "summary",
+                "description": "{ rows, fixed, filed, waiting, setAside, releases }"
+              }
+            ]
+          }
+        },
+        {
+          "key": "Checkpoint",
+          "description": "Post a Progress: comment on the root ticket with the issue table and one Waiting on human: line per waiting item, and judge whether a handoff note is needed.",
+          "outcome": "progress.md holds the comment as posted: a line starting `Progress:`, the table of issue, pull request and release, and one `Waiting on human:` line per waiting item; noteNeeded is true when the issues can't hold what is left.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "summary"
+              },
+              {
+                "name": "rootTicket"
+              },
+              {
+                "name": "workspace"
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write",
+              "Bash"
+            ],
+            "timeout": 3600000
+          },
+          "events": {
+            "checkpointed": "progress.md has the Progress: line and one Waiting on human: line per waiting item.",
+            "failed": "The output does not meet the outcome (or the work could not be done)."
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "progress.md",
+                "description": "The comment posted on the root ticket."
+              }
+            ],
+            "variables": [
+              {
+                "name": "noteNeeded",
+                "required": false,
+                "description": "true when a handoff note is needed."
+              }
+            ]
+          }
+        },
+        {
+          "key": "NoteChoice",
+          "description": "Route by whether a handoff note is needed.",
+          "outcome": "noteRoute is note or none.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "noteNeeded",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "noteNeeded": "The issues can't hold what is left.",
+            "noNote": "The issues hold what is left."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "noteRoute",
+                "required": false
+              }
+            ]
+          }
+        },
+        {
+          "key": "WriteNote",
+          "description": "Write the handoff note in the subject's handoffs/ folder, commit it in the session's root pull request, and comment one line on the root ticket linking it.",
+          "outcome": "handoff.md holds the table of issue, pull request and release, `## Gate findings fixed`, `## Issues filed` and `## Waiting on human` as a numbered list; notePath names the committed note.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "summary"
+              },
+              {
+                "name": "rootTicket"
+              },
+              {
+                "name": "workspace"
+              },
+              {
+                "name": "branch"
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write",
+              "Bash"
+            ],
+            "timeout": 3600000
+          },
+          "events": {
+            "noted": "handoff.md has every required part and notePath is set.",
+            "failed": "The output does not meet the outcome (or the work could not be done)."
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "handoff.md",
+                "description": "The handoff note."
+              }
+            ],
+            "variables": [
+              {
+                "name": "notePath",
+                "description": "Repository path of the committed note."
+              }
+            ]
+          }
+        },
+        {
+          "key": "MarkChoice",
+          "description": "Route by whether the Waiting on human list is empty.",
+          "outcome": "markRoute is mark or clear.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "summary"
+              }
+            ]
+          },
+          "events": {
+            "waiting": "The Waiting on human list is not empty.",
+            "clear": "The Waiting on human list is empty."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "markRoute",
+                "required": false
+              }
+            ]
+          }
+        },
+        {
+          "key": "MarkTicket",
+          "description": "Label the root ticket ready-for-human; on a Wayfinder ticket, comment Waiting on human: … instead.",
+          "outcome": "marked is `label` (ready-for-human added) or `comment` (a Wayfinder ticket got a Waiting on human: comment).",
+          "inputs": {
+            "variables": [
+              {
+                "name": "summary"
+              },
+              {
+                "name": "rootTicket"
+              },
+              {
+                "name": "workspace"
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write",
+              "Bash"
+            ],
+            "timeout": 3600000
+          },
+          "events": {
+            "marked": "marked is label or comment.",
+            "failed": "The output does not meet the outcome (or the work could not be done)."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "marked",
+                "description": "label or comment"
+              }
+            ]
+          }
+        },
+        {
+          "key": "Report",
+          "description": "Report to the human, leading with what is blocked on them.",
+          "outcome": "report.md starts with the Waiting on human list (or `Nothing waits on you`), then the table.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "summary"
+              },
+              {
+                "name": "notePath",
+                "required": false
+              },
+              {
+                "name": "marked",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "resolved": "Nothing waits on the human.",
+            "waitingOnHuman": "At least one item waits on the human."
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "report.md",
+                "description": "The report to the human."
+              }
+            ],
+            "variables": [
+              {
+                "name": "reported",
+                "description": "How many items wait on the human."
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
