@@ -10,6 +10,7 @@
 //
 //   esbuild examples/docsite-run.ts --bundle --platform=node --format=esm --conditions=source \
 //     --outfile=tmp/docsite-run.mjs && node tmp/docsite-run.mjs --export <home> <run> <fixture dir>
+import { createReadStream } from "node:fs";
 import { cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -72,7 +73,11 @@ export async function seedDocSiteRun(
   const vcs = webrunVcs({ reflog: false });
   const unbundle = vcs.unbundle;
   if (!unbundle) throw new Error("the vcs layer cannot read bundles");
-  await unbundle(store.files, runFolder(fixture.run), await readFile(join(dir, REPOSITORY)));
+  await unbundle(
+    store.files,
+    runFolder(fixture.run),
+    createReadStream(join(dir, REPOSITORY)) as AsyncIterable<Uint8Array>,
+  );
   const entry = join(home, ...runIndexPath(fixture.run).split("/"));
   await mkdir(join(entry, ".."), { recursive: true });
   await writeFile(entry, await readFile(join(dir, INDEX_ENTRY)));

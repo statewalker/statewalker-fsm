@@ -40,24 +40,21 @@ export type ArchiveContext = {
   live(run: string): boolean;
 };
 
-async function readAll(content: AsyncIterable<Uint8Array>): Promise<Uint8Array> {
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  for await (const part of content) {
-    parts.push(part);
-    size += part.length;
+/**
+ * Whether the file at `path` holds exactly `length` bytes: a range read of its last byte and the
+ * one after it gives one byte (an empty file: none), so nothing is read back but that.
+ */
+async function storedLength(files: RunFiles, path: string, length: number): Promise<boolean> {
+  if (!(await files.exists(path))) return false;
+  let read = 0;
+  for await (const part of files.read(path, { start: Math.max(length - 1, 0), length: 2 })) {
+    read += part.length;
   }
-  const out = new Uint8Array(size);
-  let offset = 0;
-  for (const part of parts) {
-    out.set(part, offset);
-    offset += part.length;
-  }
-  return out;
+  return read === Math.min(length, 1);
 }
 
 /**
- * Archives a finished run: writes its bundle, reads it back to check it, marks its index entry,
+ * Archives a finished run: writes its bundle as it is made, checks the stored length, marks its index entry,
  * then removes its run folder. Refused for a run that runs, is live, has no commit, or has an
  * alternative still in the run store (an alternative is a branch of its repository).
  */
@@ -88,19 +85,32 @@ export async function archiveRun(
       throw new ArchiveRefusedError(run, `its alternative ${other.name} is in the run store`);
     }
   }
-  const bytes = await vcs.bundle(files, runFolder(run));
+  // Streamed into the archive store as it is written, counted on the way: never held whole
+  // (statewalker-fsm#410).
+  const bundle = await vcs.bundle(files, runFolder(run));
+  let bytes = 0;
   const path = archivePath(run);
-  await archive.files.write(path, [bytes]);
-  // Checked before anything is removed: the stored bundle reads back.
-  const stored = await readAll(archive.files.read(path));
-  if (stored.length !== bytes.length) throw new Error(`the archive of ${run} did not store whole`);
+  await archive.files.write(
+    path,
+    (async function* () {
+      for await (const chunk of bundle) {
+        bytes += chunk.length;
+        yield chunk;
+      }
+    })(),
+  );
+  // Checked before anything is removed: the stored file is as long as what was written (its
+  // last byte there, nothing after it), without reading it back.
+  if (!(await storedLength(archive.files, path, bytes))) {
+    throw new Error(`the archive of ${run} did not store whole`);
+  }
   const archived: RunIndexEntry = {
     ...entry,
-    archived: { at: ctx.now(), path, bytes: bytes.length },
+    archived: { at: ctx.now(), path, bytes },
   };
   await writeIndexEntry(files, archived);
   await files.remove(runFolder(run));
-  return { bytes: bytes.length, commit, path };
+  return { bytes, commit, path };
 }
 
 /**
@@ -120,8 +130,8 @@ export async function reloadRun(
   if (await target.files.exists(runFolder(run))) {
     throw new Error(`run ${run} has a folder in the store it would be reloaded into`);
   }
-  const bytes = await readAll(archive.files.read(entry.archived.path));
-  await vcs.unbundle(target.files, runFolder(run), bytes);
+  // Read as it is loaded: the pack goes into the repository as it comes (statewalker-fsm#410).
+  await vcs.unbundle(target.files, runFolder(run), archive.files.read(entry.archived.path));
   const { archived: _archived, ...reloaded } = entry;
   await writeIndexEntry(target.files, options.into ? entry : reloaded);
 }
