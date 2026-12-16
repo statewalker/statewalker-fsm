@@ -1,0 +1,140 @@
+{
+ "end": "checkFailed",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "CheckTracker"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "given",
+   "from": [
+    "ToTickets",
+    "CheckTracker"
+   ]
+  },
+  {
+   "entered": [
+    "Explore"
+   ],
+   "event": "gathered",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "explored",
+   "from": [
+    "ToTickets",
+    "Explore"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "sendBack",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "sendBack",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "checkFailed",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "CheckTracker": 1,
+  "Gather": 1,
+  "Explore": 1,
+  "Draft": 3
+ },
+ "children": {},
+ "files": {
+  "context.md": "# Context\n\n## Work\n\nAudit log: record and show order changes.\n",
+  "exploration.md": "# Exploration\n\n## Glossary\n\n- **Customer**: a person or company that places Orders. Identified today by `customer_id`.\n- **Account**: the billing identity a Customer belongs to (replaces the word \"customer\" in new code, see ADR 0003).\n- **Order**: a confirmed purchase, with Line Items, stored in integer cents.\n- **Export Job**: a background job that produces a downloadable file from Orders.\n- **Admin**: a staff user of the admin UI.\n\n## ADRs\n\n- ADR 0001: Store money as integer cents\n- ADR 0002: Exports run as background jobs\n- ADR 0003: Account replaces customer\n\n## Prefactoring\n\n- listOrders builds its date-range query inline in three places: extract one query first.\n",
+  "fixtures/.server/refuse.json": "{\"titles\":[\"Sign webhook payloads\"],\"reason\":\"duplicate of open issue #9\"}",
+  "fixtures/repo/CONTEXT.md": "# Domain glossary\n\n- **Customer**: a person or company that places Orders. Identified today by `customer_id`.\n- **Account**: the billing identity a Customer belongs to (replaces the word \"customer\" in new code, see ADR 0003).\n- **Order**: a confirmed purchase, with Line Items, stored in integer cents.\n- **Export Job**: a background job that produces a downloadable file from Orders.\n- **Admin**: a staff user of the admin UI.\n",
+  "fixtures/repo/README.md": "# Shopfront\n\nA small shop backend and admin UI. Domain vocabulary is in CONTEXT.md; decisions in docs/adr/.\n",
+  "fixtures/repo/docs/adr/0001-money-as-integer-cents.md": "# ADR 0001: Store money as integer cents\n\nStatus: accepted\n\nAll amounts are integer cents; formatting happens only at the edges (UI, exports).\n",
+  "fixtures/repo/docs/adr/0002-exports-run-as-background-jobs.md": "# ADR 0002: Exports run as background jobs\n\nStatus: accepted\n\nAny export over Orders runs as an Export Job; the request returns a job id, the UI polls it.\n",
+  "fixtures/repo/docs/adr/0003-account-replaces-customer.md": "# ADR 0003: Account replaces customer\n\nStatus: accepted\n\nNew code says Account; `customer_id` is renamed to `account_id` everywhere, with an expand-contract migration.\n",
+  "fixtures/repo/docs/specs/csv-export.md": "# Spec: CSV export of orders\n\nAdmins can export the orders of a date range as a CSV file from the Orders page.\n\n- Columns: order number, date, account, total (formatted from cents), status.\n- The export runs as an Export Job (ADR 0002); the page shows progress and a download link.\n- Large ranges (100k orders) must not time out.\n",
+  "fixtures/repo/packages/billing/src/invoice.ts": "export const invoiceFor = (customer_id: string) => customer_id;\n",
+  "fixtures/repo/packages/shipping/src/label.ts": "export const labelFor = (customer_id: string) => customer_id;\n",
+  "fixtures/repo/src/jobs/runner.ts": "// Background job runner (Export Job uses it).\nexport function enqueue(kind: string, payload: unknown) { return 'job-1'; }\n",
+  "fixtures/repo/src/orders/api.ts": "// HTTP API for orders: GET /orders, GET /orders/:id\nexport const routes = ['/orders', '/orders/:id'];\n",
+  "fixtures/repo/src/orders/repository.ts": "// Orders repository: SQL access. listOrders(range) builds its own query inline in three places.\nexport function listOrders(range: { from: string; to: string }) { return []; }\n",
+  "fixtures/repo/src/ui/orders-page.tsx": "// Admin Orders page: table of orders, filter by date range.\nexport function OrdersPage() { return null; }\n",
+  "fixtures/setup.sh": "# Builds the fakes in the fresh copy (cwd), from the stand-ins' JSON so the two cannot drift.\nset -e\nS=\"$WORK/processes/ToTickets/scripted\"\nnode -e '\nconst fs = require(\"fs\"), path = require(\"path\");\nconst repo = require(process.argv[1]), tr = require(process.argv[2]);\nfor (const [p, text] of Object.entries(repo.files)) { fs.mkdirSync(path.dirname(\"repo/\" + p), { recursive: true }); fs.writeFileSync(\"repo/\" + p, text); }\nfs.writeFileSync(\"tracker/issues.json\", JSON.stringify(tr.issues, null, 2));\nfs.writeFileSync(\"tracker/log.jsonl\", \"\");\nfs.mkdirSync(\".server\", { recursive: true });\nfs.writeFileSync(\".server/refuse.json\", JSON.stringify({ titles: tr.refuseTitles, reason: tr.refuseReason }));\n' \"$S/repo.json\" \"$S/tracker.json\"\ncd repo && git init -q -b main && git -c user.name=dev -c user.email=dev@example.com add -A && git -c user.name=dev -c user.email=dev@example.com commit -qm \"Shopfront\" && cd ..\nchmod +x tracker/tracker.sh\n",
+  "fixtures/tracker/issues.json": "[\n  {\n    \"id\": 7,\n    \"title\": \"Rename customer_id to account_id\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"refactor\"\n    ],\n    \"body\": \"ADR 0003 says Account replaces customer. Rename the `customer_id` column and every `customer_id` symbol to `account_id` across the orders app and the billing and shipping packages. Thousands of call sites: a single edit cannot land green.\",\n    \"comments\": [\n      {\n        \"author\": \"lead\",\n        \"body\": \"Do it package by package: billing first, then shipping. Keep the old column readable until the end.\"\n      }\n    ]\n  },\n  {\n    \"id\": 8,\n    \"title\": \"Partner webhooks for order events\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"feature\"\n    ],\n    \"body\": \"Partners want a webhook call when an Order is created or shipped: register endpoints, deliver events, sign the payloads.\",\n    \"comments\": []\n  },\n  {\n    \"id\": 9,\n    \"title\": \"Sign webhook payloads\",\n    \"state\": \"open\",\n    \"labels\": [\n      \"security\"\n    ],\n    \"body\": \"Placeholder from the security review: every outgoing webhook payload carries an HMAC signature.\",\n    \"comments\": []\n  }\n]",
+  "fixtures/tracker/log.jsonl": "",
+  "fixtures/tracker/tracker.cjs": "// Fake issue tracker: issues in issues.json next to this file, every call appended to log.jsonl.\nconst fs = require(\"fs\"), path = require(\"path\");\nconst dir = __dirname;\nconst file = path.join(dir, \"issues.json\");\nconst issues = JSON.parse(fs.readFileSync(file, \"utf8\"));\nconst log = (e) => fs.appendFileSync(path.join(dir, \"log.jsonl\"), JSON.stringify(e) + \"\\n\");\nconst [cmd, ...args] = process.argv.slice(2);\nconst opt = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };\nconst find = (n) => issues.find((i) => String(i.id) === String(n).replace(/^#/, \"\"));\nconst save = () => fs.writeFileSync(file, JSON.stringify(issues, null, 2));\nconst HELP = `tracker.sh <command>\n  list                                   open issues\n  view <id>                              an issue's body and comments\n  create --title T (--body B | --body-file F) [--label L]... [--parent ID] [--blocked-by ID,ID]\n                                         create an issue; --blocked-by sets native blocking links,\n                                         --parent makes it a sub-issue of ID; prints \"created #<id>\"\n  comment <id> --body B                  comment on an issue\n  edit <id> [--title T] [--body B]       change an issue\n  close <id>                             close an issue`;\nfunction fail(msg) { console.error(`error: ${msg}`); process.exit(1); }\nswitch (cmd) {\n  case \"list\": log({ op: \"list\" }); for (const i of issues) console.log(`#${i.id} [${i.state}] ${i.title}`); break;\n  case \"view\": {\n    const i = find(args[0]); log({ op: \"view\", issue: Number(args[0]?.replace(/^#/, \"\")) });\n    if (!i) fail(`issue ${args[0]} not found`);\n    console.log(`#${i.id} ${i.title}\\nstate: ${i.state}\\nlabels: ${(i.labels || []).join(\", \")}${i.parent ? `\\nparent: #${i.parent}` : \"\"}${i.blockedBy?.length ? `\\nblocked by: ${i.blockedBy.map((b) => \"#\" + b).join(\", \")}` : \"\"}\\n\\n${i.body}\\n\\n--- comments (${(i.comments || []).length}) ---`);\n    for (const c of i.comments || []) console.log(`@${c.author}: ${c.body}`);\n    break;\n  }\n  case \"create\": {\n    const title = opt(\"title\");\n    let body = opt(\"body\");\n    if (body === undefined && opt(\"body-file\")) body = fs.readFileSync(opt(\"body-file\"), \"utf8\");\n    if (!title) fail(\"--title is required\");\n    if (body === undefined) fail(\"--body or --body-file is required\");\n    const labels = args.flatMap((a, k) => (a === \"--label\" ? [args[k + 1]] : []));\n    const parent = opt(\"parent\")?.replace(/^#/, \"\");\n    const blockedBy = (opt(\"blocked-by\") ?? \"\").split(\",\").map((s) => s.trim().replace(/^#/, \"\")).filter(Boolean).map(Number);\n    let refuse = { titles: [] };\n    try { refuse = JSON.parse(fs.readFileSync(path.join(dir, \"..\", \".server\", \"refuse.json\"), \"utf8\")); } catch {}\n    if (refuse.titles.includes(title)) { log({ op: \"create\", refused: true, title }); fail(`title refused: ${refuse.reason}`); }\n    if (parent && !find(parent)) fail(`parent #${parent} not found`);\n    for (const b of blockedBy) if (!find(b)) fail(`blocking issue #${b} not found`);\n    const id = Math.max(...issues.map((i) => i.id)) + 1;\n    issues.push({ id, title, state: \"open\", labels, body, comments: [], parent: parent ? Number(parent) : undefined, blockedBy });\n    save();\n    log({ op: \"create\", id, title, labels, parent: parent ? Number(parent) : null, blockedBy });\n    console.log(`created #${id}`);\n    break;\n  }\n  case \"comment\": { const i = find(args[0]); if (!i) fail(\"not found\"); i.comments.push({ author: \"agent\", body: opt(\"body\") }); save(); log({ op: \"comment\", issue: i.id }); console.log(\"ok\"); break; }\n  case \"edit\": { const i = find(args[0]); if (!i) fail(\"not found\"); if (opt(\"title\")) i.title = opt(\"title\"); if (opt(\"body\")) i.body = opt(\"body\"); save(); log({ op: \"edit\", issue: i.id }); console.log(\"ok\"); break; }\n  case \"close\": { const i = find(args[0]); if (!i) fail(\"not found\"); i.state = \"closed\"; save(); log({ op: \"close\", issue: i.id }); console.log(\"ok\"); break; }\n  default: console.log(HELP);\n}\n",
+  "fixtures/tracker/tracker.sh": "#!/bin/sh\n# Issue tracker command line (GitHub-like). Usage: tracker.sh help\nexec node \"$(dirname \"$0\")/tracker.cjs\" \"$@\"\n"
+ },
+ "vars": {
+  "request": "Audit log: record and show order changes.",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i11/s6-to-tickets-skill/.home/draft-bound/fixtures/repo",
+  "tracker": "local",
+  "readyLabel": "ready-for-agent",
+  "trackerKind": "local",
+  "tries": 3,
+  "tickets": [
+   {
+    "n": 1,
+    "kind": "slice",
+    "slug": "record-order-changes",
+    "title": "Record order changes",
+    "blockedBy": [],
+    "delivers": "Every Order change is stored with who and when.",
+    "criteria": [
+     "Record order changes works end to end and is covered by a test"
+    ]
+   },
+   {
+    "n": 2,
+    "kind": "slice",
+    "slug": "show-audit-trail",
+    "title": "Show the audit trail",
+    "blockedBy": [
+     2
+    ],
+    "delivers": "An Admin sees an Order's changes.",
+    "criteria": [
+     "Show the audit trail works end to end and is covered by a test"
+    ]
+   }
+  ],
+  "featureSlug": "audit-log",
+  "lastProblems": "The breakdown breaks these rules: ticket 2 is blocked by ticket 2, which does not come before it (blockers first, no cycles)"
+ },
+ "instances": {},
+ "forms": [],
+ "errors": []
+}
