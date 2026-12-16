@@ -1,0 +1,185 @@
+{
+  "key": "PayrollSetup",
+  "description": "Register the contract.",
+  "outcome": "confirmations/payroll.json in the shared data names the registered contract file; or Payroll or People Ops declined.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "ContractCheck"
+    ],
+    [
+      "ContractCheck",
+      "attached",
+      "Register"
+    ],
+    [
+      "ContractCheck",
+      "missing",
+      "AskContract"
+    ],
+    [
+      "AskContract",
+      "provided",
+      "Register"
+    ],
+    [
+      "AskContract",
+      "declined",
+      ""
+    ],
+    [
+      "Register",
+      "registered",
+      "PublishPayroll"
+    ],
+    [
+      "Register",
+      "declined",
+      ""
+    ],
+    [
+      "PublishPayroll",
+      "confirmed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "ContractCheck",
+      "description": "Route by whether the signed contract file is attached to the request.",
+      "outcome": "contract names a file, or is empty.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "contract",
+            "description": "The signed contract file.",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "attached": "The signed contract is attached.",
+        "missing": "No signed contract is attached."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "description": "register or ask.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "AskContract",
+      "description": "Ask People Ops for the signed contract file.",
+      "outcome": "contract names the signed contract file, or People Ops declined.",
+      "events": {
+        "provided": "People Ops gave the contract file.",
+        "declined": "People Ops declined."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "contract",
+            "description": "The contract file.",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "askContract": {
+          "kind": "questions",
+          "message": "Payroll needs the signed contract file for the new hire.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "peopleOps"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "required": [
+              "contract"
+            ],
+            "properties": {
+              "contract": {
+                "type": "string",
+                "minLength": 1,
+                "title": "Signed contract file (name or link)"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "Register",
+      "description": "Ask Payroll to register the contract and confirm.",
+      "outcome": "registered is true, or Payroll declined.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "contract",
+            "description": "The contract file."
+          }
+        ]
+      },
+      "events": {
+        "registered": "Payroll registered the contract.",
+        "declined": "Payroll rejected or declined."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "registered",
+            "description": "True when registered.",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "register": {
+          "kind": "approval",
+          "message": "Register the contract in payroll, then confirm.",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "payroll"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "PublishPayroll",
+      "description": "Copy Payroll's confirmation to the shared data.",
+      "outcome": "confirmations/payroll.json holds the contract.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "contract",
+            "description": "The contract file."
+          }
+        ]
+      },
+      "events": {
+        "confirmed": "Payroll's confirmation is shared."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "published",
+            "description": "The shared path written."
+          }
+        ]
+      }
+    }
+  ]
+}
