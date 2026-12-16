@@ -9,7 +9,7 @@
 //               "root.1/Review:fix": a step of a child instance (each instance keeps its own order)
 //   "visits":   { "Manager": 3 }                             how many times the root entered each state
 //   "children": { "Section": 3 }                             how many children of each process the run spawned
-//   "files":    { "report.md": "## Standards", "!draft.md": "" }  a root file (or "shared/<path>", "fixtures/<path>": the run's copy of the fakes) containing the text; "!" never written
+//   "files":    { "report.md": "## Standards", "spec.md": ["## A", "## B"], "!draft.md": "" }  a root file (or "shared/<path>", "fixtures/<path>": the run's copy of the fakes) containing the text; "!" never written
 //   "vars":     { "action.kind": "rejectBug" }               a root variable at the end (a dotted path), equal as JSON
 //   "forms":    { "details#2": "Which model?" }              the 2nd time form `details` opened (in the root), its message or
 //               default held the text ("details": any time; "root.1/ballot": in a child)
@@ -186,10 +186,12 @@ function mismatches(path, trace) {
   for (const [file, text] of Object.entries(path.files ?? {})) {
     if (file.startsWith("!")) {
       if (file.slice(1) in trace.files) out.push(`files ${file}: exists`);
-    } else if (!(trace.files[file] ?? "").includes(text))
-      out.push(
-        `files ${file}: ${file in trace.files ? `does not contain ${JSON.stringify(text)}` : "missing"}`,
-      );
+    } else
+      for (const part of Array.isArray(text) ? text : [text])
+        if (!(trace.files[file] ?? "").includes(part))
+          out.push(
+            `files ${file}: ${file in trace.files ? `does not contain ${JSON.stringify(part)}` : "missing"}`,
+          );
   }
   for (const [key, text] of Object.entries(path.forms ?? {})) {
     const slash = key.indexOf("/");
@@ -230,7 +232,7 @@ if (command === "record") {
   console.log(
     `visits: ${JSON.stringify(trace.visits)} children: ${JSON.stringify(trace.children)}`,
   );
-  console.log(`vars: ${JSON.stringify(trace.vars).slice(0, 400)}`);
+  console.log(`vars: ${JSON.stringify(trace.vars)}`);
   const opened = {};
   for (const f of trace.forms) {
     const key = `${f.instance === "root" ? "" : `${f.instance}/`}${f.id}`;
@@ -265,24 +267,5 @@ if (command === "record") {
         break;
       }
     }
-  // A data check (forms, vars) that also holds on every other path with the same end tells nothing.
-  for (const n of names) {
-    const { path } = paths[n];
-    const others = names.filter(
-      (m) =>
-        m !== n &&
-        paths[m].path.process === path.process &&
-        paths[m].trace.end === paths[n].trace.end,
-    );
-    if (others.length < 2) continue;
-    for (const kind of ["forms", "vars"]) // a file's required parts may hold on every path
-      for (const [key, value] of Object.entries(path[kind] ?? {})) {
-        const one = { [kind]: { [key]: value } };
-        if (others.every((m) => mismatches(one, paths[m].trace).length === 0))
-          console.log(
-            `NOTE       ${n}: ${kind} ${key} holds on every path ending ${paths[n].trace.end}: it records the end's result, it does not tell this path apart`,
-          );
-      }
-  }
   process.exit(found ? 1 : 0);
 }

@@ -31,10 +31,12 @@ export const Propose = observe({ watch: ["form:abstract"] }, (d) => {
   if (r?.status === "declined") return "cancelled";
   return r?.status === "answered" ? { event: "submitted", assign: { proposal: r.answer?.value } } : undefined;
 });
-// A decision with text: the enum picks the event; sending back carries the reason to the next visit
+// A decision with text: the enum picks the event; sending back carries the reason to the next visit.
+// A send-back with no question is asked again (patterns.md, "Asked until given").
 export const Chair = observe({ watch: ["form:review"] }, (d) => {
   const v = (d.get("form:review") as Request | undefined)?.answer?.value;
   if (!v) return undefined;
+  if (v.decision === "sendBack" && !v.question?.trim()) return { event: "unclear", assign: { note: "Say what to change." } };
   if (v.decision === "sendBack") return { event: "sendBack", facts: { reason: v.question }, assign: { question: v.question } };
   return { event: v.decision === "accept" ? "accept" : "decline", assign: { chairDecision: v.decision } };
 });
@@ -51,17 +53,14 @@ export const Write = observe({ watch: ["job:*", "var:pending"] }, (d) => {
   const jobs = keys.map((k) => d.get(`job:${k}`) as Job | undefined);
   return keys.length && jobs.every((j) => j?.status === "done") ? "written" : undefined;
 });
-// A pass-through leaf (several inner paths leave the composite through one event), or a code state:
-// a trigger is first evaluated once the visit's handlers (and agent) finished
+// A pass-through leaf (several inner paths leave the composite through one event), or a code state
 export const Accepted = observe({ watch: ["state:visit"] }, () => "accepted");
 // An agent's file output
 export const Draft = observe({ watch: ["file:/draft.md"] }, (d) => (d.get("file:/draft.md") ? "drafted" : undefined));
-// A deadline from a parameter, cancelled by an answer. Parameter defaults are not applied:
-// the source's value is the fallback here, in code.
-const ACK_WINDOW_MS = 15 * 60_000;
+// A deadline from a parameter (the source's value is its default in process.json), cancelled by an answer
 export const Page = observe({ watch: ["clock", "state:enteredAt", "var:ackWindowMs", "form:ack"] }, (d) => {
   if ((d.get("form:ack") as Request | undefined)?.status === "answered") return "acknowledged";
-  const window = (d.get("var:ackWindowMs") as number | undefined) ?? ACK_WINDOW_MS;
+  const window = d.get("var:ackWindowMs") as number;
   return d.reached((d.get("state:enteredAt") as number) + window) ? "expired" : undefined;
 });
 ```
@@ -69,9 +68,9 @@ export const Page = observe({ watch: ["clock", "state:enteredAt", "var:ackWindow
 - A trigger reads only its `watch` keys (`form:<id>`, `var:<name>`, `file:/<path>`, `file:/<folder>/*`, `shared:/<path>`, `job:*`, `job:<key>`, `child:*`, `clock`, `state:visit`, `state:enteredAt`) and returns an event name, `{ event, assign, facts }`, or `undefined` while the fact does not hold. Return at most one event per evaluation. `file:/<folder>/*` gives the folder's listing (files added, removed), not the files' contents: a file whose path is computed is read by a handler (`ctx.files.read`, `ctx.shared.read`), which puts the value in a variable the trigger watches.
 - `d.get` gives the value itself: a form's request, a variable, a file's text, a job.
 - A form answer is `status: "answered"` (its `answer.action` is `accept`) or `status: "declined"` (`answer.reason`).
-- P2 reads as an event every string literal after `return`, `=>`, `?` or `event:`, also inside `assign` (`{ route: big ? "finance" : "manager" }`): keep such values in constants. A trigger that returns an engine event (`failed`) declares it in its leaf's `events`.
+- Every event a trigger returns is one its leaf declares, an engine event (`failed`) included: `validate` (P2) reads each string the trigger returns as an event, through `?:`, `&&`, `||`, `??`, an `event` field and a local helper's returns.
 - A trigger or handler file exports only states (P3, P8). Keep event names in the exported triggers themselves: a helper's strings are checked as the export above it, or not at all.
-- Variables assigned with the event are written in the same step, and count for rule 1 only if their value changes. Declare each one as an output of the state (`"required": false` when not every event assigns it). On an agent state every declared output is the agent's to write, so its trigger's own counters and flags stay undeclared (an assigned variable needs no declaration), only its stamp is sure to change each visit (every other output of a re-visited agent state is `"required": false`, rule 1), and its trigger compares what the agent returns (a stamp such as `draftedRound`, declared) with a counter the agent cannot write (undeclared).
+- Variables assigned with the event are written in the same step, and count for rule 1 only if their value changes. Declare each one as an output of the state (`"required": false` when not every event assigns it). On an agent state every declared output is the agent's to write, so its trigger's own counters and flags stay undeclared (an assigned variable needs no declaration).
 
 ## Handlers (code and people's steps)
 
@@ -94,27 +93,23 @@ export async function Publish(ctx: Ctx) {   // a child's last state: its result 
 }
 ```
 
+A file at a computed path (`issues/03-<slug>.md`) is written by a handler or an agent; the state declares a variable listing the paths (`written`), and paths check the files by name.
+
 `ctx.visit` counts every visit of the state in its instance, through every re-entry of its composite. Handlers run on every visit and again after a reload: set values, never increment; spawn under fixed keys (per item and round); write only through `ctx`. A handler cannot run commands or reach the network: that is agent work (patterns.md).
 
 ## Agent states
 
-- `prompts/<State>.md`: only what the description, outcome, inputs and outputs do not already say, ending with what must exist when done. The engine prepends the state's description, outcome, inputs (``- variable `name` = <json>``), outputs and any rejection reason.
-- The stand-in (played by default, so runs are reproducible offline) writes the declared output files and returns the declared output variables. It decides its behaviour only from the inputs the real agent also gets, read as the real agent would read them: a request asking for a strict review, an alert with no readable text, a draft missing a part. Never declare a test setting as an agent state's input: the real agent reads it in its prompt. The other way round too: a prompt asks only what the source asks; a format added so the stand-in can check it, the real reviewer enforces as well.
+- `prompts/<State>.md`: only what the description, outcome, inputs and outputs do not already say, ending with what must exist when done. The engine prepends the state's description, outcome, inputs, outputs and how the previous visit ended (the reason a send-back gave).
+- The stand-in (played by default, so runs are reproducible offline) writes the declared output files and returns the declared output variables. It decides its behaviour only from the inputs the real agent also gets (`call.inputs`, the state's declared input variables; `validate` warns (P9) on any other), read as the real agent would read them: a request asking for a strict review, an alert with no readable text, a draft missing a part. Never declare a test setting as an agent state's input: the real agent reads it in its prompt. The other way round too: a prompt asks only what the source asks; a format added so the stand-in can check it, the real reviewer enforces as well.
 
 ```ts
-type Call = { prompt: string; files: { read(p: string): AsyncIterable<Uint8Array>; write(p: string, c: Iterable<Uint8Array>): Promise<void> } };
+type Call = { prompt: string; inputs: Record<string, any>; files: { read(p: string): AsyncIterable<Uint8Array>; write(p: string, c: Iterable<Uint8Array>): Promise<void> } };
 const text = async (chunks: AsyncIterable<Uint8Array>) => { let s = ""; const d = new TextDecoder(); for await (const c of chunks) s += d.decode(c, { stream: true }); return s; };
-const input = (prompt: string, name: string) => { // "- variable `name` = <json> — <description>"
-  const line = new RegExp("^- variable `" + name + "` = (.*)$", "m").exec(prompt)?.[1] ?? "";
-  for (let end = line.length; end > 0; end = line.lastIndexOf(" — ", end - 1))
-    try { return JSON.parse(line.slice(0, end)); } catch {}
-  return undefined;
-};
 export async function Review(call: Call) {
   // A reason arrives as "## How the previous visit ended\n\n<reason>\n\n<a fixed sentence>"
   const reason = /## How the previous visit ended\n\n(.*)/.exec(call.prompt)?.[1];
   const rejected = reason !== undefined;
-  const strict = /strict/i.test(input(call.prompt, "brief")?.notes ?? ""); // what the author asked for
+  const strict = /strict/i.test(call.inputs.brief?.notes ?? ""); // what the author asked for
   const verdict = strict && !rejected ? "fix" : "accept";
   await call.files.write("/review.md", [new TextEncoder().encode(`Verdict: ${verdict}\n`)]);
   return { outputs: { verdict }, summary: verdict };
@@ -122,9 +117,9 @@ export async function Review(call: Call) {
 ```
 
 - A stand-in may hold its conclusions in a table keyed by what it reads (an issue's id or title in its input), standing for the judgment a real agent makes.
-- The state fails (`failed`) when the agent leaves a required output unwritten (its stamp, rule 1), the adapter fails, or `agent.timeout` (milliseconds) passes: its prompt asks the real agent to write nothing when it cannot do the work (an outside resource missing or unreadable), and the stand-in throws in the same case, so the path means the same with a real agent. A path tests it with a parameter naming no resource (`"repo": "$FIXTURES/missing"`): the one case where the stand-in's table is keyed by a path's spelling, since the real agent finds nothing there either.
+- The state fails (`failed`) when the agent leaves a required output unwritten or writes none of its outputs (rule 1), the adapter fails, or `agent.timeout` (milliseconds) passes: its prompt asks the real agent to write nothing when it cannot do the work (an outside resource missing or unreadable), and the stand-in throws in the same case, so the path means the same with a real agent. A path tests it with a parameter naming no resource (`"repo": "$FIXTURES/missing"`): the one case where the stand-in's table is keyed by a path's spelling, since the real agent finds nothing there either.
 - The trigger checks every fact of the outcome that later steps read (a heading, a value from a fixed list: `SEV1`–`SEV3`) and the condition of the event it sends (`handedBack` "with green CI" needs `ci: "green"`; a red one is another event): a value outside it sends the work back to the agent with `facts: { reason }` naming what is wrong (a loop with no person: bounded, patterns.md), or `failed`, never a default the source does not give. A path tests it with a stand-in that gets it wrong once (keyed by its input, as for any judgment).
-- A re-visited agent state must produce different outputs (rule 1): base the second answer on the rejection reason or the round, and read its previous output file (`call.files.read`) when the next round keeps earlier changes.
+- A re-visited stand-in bases its second answer on the reason or the round, and reads its previous output file (`call.files.read`) when the next round keeps earlier changes.
 - The stand-in returns every output the real agent could fill, so the scripted run meets the same trigger the real one does.
 - The prompt says what to write when an outside resource is missing or unreadable (a `failed` exit, or a named output), so a real agent ends the same way as the stand-in.
 - The prompt gives the exact shape of any text a later step copies verbatim (no headings of its own, one finding per line), inside a fenced code block so Markdown in it (`> `, `*`) reaches the agent as written; a one-sentence output another sentence embeds has no final period. Never add a rule to a prompt only so the stand-in can parse the result. Two prompts that split one subject (standards and spec) each say what belongs to the other and stays out.

@@ -246,3 +246,81 @@ Changes in skill v7:
 - `check.sh`: `check.sh <work> <path>` runs that path scripted; a run of some paths writes `summary-some.txt`.
 
 Engine note: s7's evaluator saw a real agent's progress show `Bash` on a state allowed only `read_data` and `Read`; the adapter passes `--allowedTools` with `dontAsk`, so the call was likely refused, not run (not filed).
+
+## Iteration 7 (skill v7, 2026-12-15 to 2026-12-16)
+
+| Scenario | Total /24 | C9 (real agent) | Validate / check runs | Active time |
+| --- | --- | --- | --- | --- |
+| s1-purchase-request | 23 | n/a | 2 / 2 | 4 min |
+| s2-incident-runbook | 23 | pass | 2 / 2 | 8 min |
+| s3-triage-skill | 22 | pass | 4 / 4 | 48 min |
+| s4-code-review-skill | 23 | pass | 4 / 4 | 16 min |
+| s5-report-generation | 24 | pass | 3 / 5 | 15 min |
+| s6-to-tickets-skill | 22 | pass | 4 / 6 | 13 min |
+| s7-followup-skill | 21 | pass (ended as expected; its route check failed: the fake leaked the answer) | 7 / 5 | 38 min |
+
+Total 158 (iteration 6: 158). s3–s7 were stopped by a usage limit for about eight hours. They resumed after `main` was merged in. That merge renamed the engine package to `@statewalker/fsm.process` and changed the heading of the reason an agent gets to "How the previous visit ended". s2 ran before the merge. Its evaluator changed that heading in a copy of its stand-in and found nothing else that differs. The rename cost s3, s4 and s6 one extra validate run each. Every scripted path passed on both evaluator copies with identical traces (C7 3 everywhere), and every real-agent rerun ended on the expected end.
+
+Findings:
+
+1. **Engine fixes made skill rules obsolete.** The fixes are #317 (an agent that writes none of its outputs fails), #309 (parameter defaults are applied), #301/#303 (concurrent CLI calls), #306 (P2 reads only literals in event position) and #312 (stand-ins get `call.inputs`). The skill's rules that no longer apply: the required stamp, parameter fallbacks in code, one CLI command at a time, constants for strings, and the `input()` parser. The stamp also failed agent loops with no person in them and nested loops (s2, s5, s6).
+2. **A stale engine fact:** v7 said an absent parameter needs a `state:visit` watch. In fact a trigger is evaluated once per visit, after the visit's handlers and agent, then on every change it watches (`instance.ts`).
+3. **Step 5 against testing.md** (s2, s5): "one path per agent check failing once" against "no honest input, no failure path".
+4. **An outside effect before its check** (s3): an agent posted to the tracker before its trigger checked the comment, so a retry posts twice. The stand-in never wrote to the fake, so no path could see it.
+5. **Fakes that leak the answer** (s7): a flag in a file the agent reads let the real agent predict the failure and go another way. A document the prompt names sat at another path.
+6. **Smaller gaps:**
+   - A decline was sent to an end a pattern added (s6).
+   - Outputs at computed paths (s6).
+   - An ordered search over the source's alternatives was not tested past the first (s4).
+   - A `files` check took one text per file, and the `vars:` line was cut at 400 characters (s4).
+   - A real agent stopped by a usage limit looked like an ordinary failure (s5).
+   - The real agent took no loop (s4, s5).
+   - 31 paths from "one decline per form" (s3).
+   - A step two composites share (s3).
+   - Inputs that exist only from the second visit on (s3).
+   - Events naming two facts (C5 lost in s2, s4, s7).
+
+Changes in skill v8:
+
+- **SKILL.md:**
+  - Rule 1 drops the stamp. An agent fails when it leaves a required output unwritten or writes none of its outputs.
+  - Rule 6 is now trigger timing: once per visit, after handlers and agent.
+  - `timedOut` gets its own transition.
+  - Linked documents are start parameters only when a step works from them.
+  - Two facts leading one way are two events.
+  - Step 4 checks the prompt files exist.
+  - Step 5 asks for the same answer repeated exactly, and one wrong-once stand-in per agent check.
+  - "One CLI command at a time" is gone.
+- **code.md:**
+  - Stand-ins read `call.inputs`, and `input()` is gone.
+  - The reason heading is "How the previous visit ended".
+  - P2 is described as the validator now reads it.
+  - A send-back without a question is asked again.
+  - Parameter defaults live in `process.json`.
+  - Files at computed paths are covered.
+- **patterns.md:**
+  - The stamp and `state:visit` advice is gone.
+  - A role named after the act for an unnamed actor.
+  - A reject and a decline are told apart where forms are drawn.
+  - A decline goes only to an end the source names.
+  - A parameter asked for only when missing.
+  - Check before an outside effect.
+  - A step two composites share.
+- **chart.md:** inputs that exist only from a later visit are optional.
+- **testing.md:**
+  - The NOTE text is gone.
+  - Exact repeats.
+  - One decline per place declines lead to.
+  - One path per alternative of an ordered search.
+  - `files` takes several texts.
+  - Stand-ins make the fake's changes the real agent makes.
+  - Fakes hide what decides a case and offer the operations a rule forbids.
+  - Where the real agent's reason is.
+  - Usage-limit failures and a real agent that takes no loop.
+- **Scripts:**
+  - `trace.mjs` no longer prints NOTE, accepts several texts per file, and prints `vars` whole.
+  - `check.sh` prints a real agent's job errors when its path does not pass.
+
+Engine issues filed after iteration 7:
+- statewalker/statewalker-fsm#417: give agent calls the previous visit's reason as a field, so stand-ins stop parsing the prompt heading.
+- statewalker/statewalker-fsm#418: `validate` passes a state with an `agent` block but no `prompts/<State>.md`.

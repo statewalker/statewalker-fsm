@@ -7,17 +7,18 @@ A leaf with an `asks` entry; its handler opens the form (`ctx.form(id)`); its tr
 - approve / reject → `approval`, events `approve`, `reject`;
 - one of N → `choice`, one event per option;
 - one of N plus text (send back with a question) → `questions` with a `decision` enum (chart.md);
-- cancel → the declined form is an event. Every form can be declined. When the source names its ends, a decline goes to the one that fits (an approver who declines rejects; a responder who declines is the one who did not act); a decline that fits no named end (a requester withdrawing) goes to the end that is not a success, with a variable saying so (`status: "withdrawn"`); only a source that names no end at all gets one new `cancelled` end. Record each choice in `RESULT.md`.
+- cancel → the declined form is an event; when a reject and a decline end alike, each trigger assigns a variable telling them apart (`reviewAnswer: "declined"`). Every form can be declined. When the source names its ends, a decline goes to the one that fits (an approver who declines rejects; a responder who declines is the one who did not act); a decline that fits no end the source names (a requester withdrawing) goes to the source's end that is not a success (never an end a pattern added, such as `notConfigured`), with a variable saying so (`status: "withdrawn"`); only a source that names no end at all gets one new `cancelled` end. Record each choice in `RESULT.md`.
 - a person who acts in an outside system and reports back (orders the item, merges by hand) → a form addressed to that role that records the result (`orderNumber`); no agent, no fake.
 
 - A request sent back to be edited reopens the form pre-filled with the previous answer (`ctx.form("abstract", { default: ctx.variables.proposal })`).
+- A step the source gives to no one ("the item is ordered"): a role named after the act (`purchaser`), listed in `RESULT.md`.
 - A form for the person who acted earlier ("the engineer who acknowledged"): addressees are roles only, so address every role that person may hold and name them in the message (`"Ana (who acknowledged): …"`); list it in `RESULT.md`.
 
 ## A reply from someone outside the run ("returns to needs-triage once the reporter replies")
 Either an `asks` for that person with an `after` timer for no reply, or an end the run stops at (`needsInfo`), the reply starting the next run. Name the choice in `MAPPING.md` and `RESULT.md`.
 
 ## A notice that does not stop the work ("tell the user to run X")
-A handler line `ctx.show("notice", text)`: shown while the visit lasts, so put it on a state that waits for a person (or write the notice as an output file); never an end or a wait of its own. When a later step needs what the notice is about ("the tracker should have been provided; if not, tell the user to run /setup"), it is not a notice: the value is a start parameter, and when it is missing a form asks for it with the notice in its message; its decline is an end named after the source's own condition (`notConfigured`).
+A handler line `ctx.show("notice", text)`: shown while the visit lasts, so put it on a state that waits for a person (or write the notice as an output file); never an end or a wait of its own. When a later step needs what the notice is about ("the tracker should have been provided; if not, tell the user to run /setup"), it is not a notice: the value is a start parameter, and when it is missing a form asks for it with the notice in its message; its decline is an end named after the source's own condition (`notConfigured`), or the outcome the source gives for going without it ("skip and report 'no spec available'"). Draw it as a data decision on the parameter (`given`, `missing`) before the form.
 
 ## Asked until given (a loop the source does not call one)
 "Ask for the spec", "the engineer says why": a person's step repeats until the answer is usable or the person declines. The trigger returns an event back to the same state for an unusable answer (`["AskSpec", "unusable", "AskSpec"]`, `facts: { reason }` shown in the next form's message) and the declined form as the way out. Count it as a loop in `MAPPING.md` (it is one: a form field only one choice needs, checked by the trigger, is asked until given), and test it with a path that answers badly once.
@@ -26,23 +27,22 @@ A handler line `ctx.show("notice", text)`: shown while the visit lasts, so put i
 A source that starts by interpreting a request ("interpret the request and act", modes, sub-commands): a start parameter `mode` when the caller knows it, else a person's form plus an agent (or data) decision that classifies it; then a data decision routes to one composite state per mode.
 
 ## A decision made from data (length > 30 minutes, severity, intent)
-A leaf with no handler whose trigger reads the variables and returns one event per branch, the branches exhaustive (M6). Its output (`route`) is `"required": false`: the same data gives the same route again on a later visit. When one branch is a variable being absent (a parameter not given), watch `state:visit` too: a trigger fires only when a watched key changes.
+A leaf with no handler whose trigger reads the variables and returns one event per branch, the branches exhaustive (M6). Its output (`route`) is `"required": false`: the same data gives the same route again on a later visit. A variable being absent (a parameter not given) is a branch like any other: the trigger is evaluated as the state is entered (rule 6).
 
 ## Sent back, retried (a loop)
-A transition back: `["Review", "reject", "Draft"]`. The rejecting trigger returns `facts: { reason }`; the engine gives it to the next visit (`ctx.previousReason`, and an agent's prompt under "Your previous attempt was rejected").
-- Every output of a state inside the loop is `"required": false` (rule 1), and each trigger fires only on what this visit produced: a form (per visit), or a stamp the work writes (`revision`, compared with the round the loop keeps).
-- The reason reaches the next visit of every state visited before the step (a state entered for the first time gets none), and survives an event that leaves a composite (`Selection/Chair` sending back to `Propose`). It also reaches the next visit of the state that sent it, an agent's prompt included ("Your previous attempt was rejected"): word it as a fact about the input ("design/nope.md does not exist"), not as the agent's fault.
-- An agent state in a loop: its trigger compares a stamp the agent returns (`draftedRound`, its one required output: rule 1) with the round the loop keeps; the prompt asks for it, and the stand-in echoes it.
+A transition back: `["Review", "reject", "Draft"]`. The rejecting trigger returns `facts: { reason }`; the engine gives it to the next visit (`ctx.previousReason`, and an agent's prompt under "How the previous visit ended").
+- Every output of a state inside the loop is `"required": false` (rule 1); a form is per visit, and an agent's trigger runs once the agent has finished this visit's work (rule 6).
+- The reason reaches the next visit of every state visited before the step (a state entered for the first time gets none), and survives an event that leaves a composite (`Selection/Chair` sending back to `Propose`). It also reaches the next visit of the state that sent it, an agent's prompt included: word it as a fact about the input ("design/nope.md does not exist"), not as the agent's fault.
 - Who reads the reason: an agent's prompt shows it under "## How the previous visit ended"; a form shows `ctx.previousReason` only when a send-back returns to it (code.md, last bullet).
 - Bound the loop when the source does (`at most twice`): count rounds in a variable the trigger entering the loop sets (`round: 1`) and the looping trigger raises (`round: n + 1`), a person's loop as an agent's, and route `limit` when it is reached; a form keeps its schema on every visit, so past the limit the trigger answers the forbidden choice with an event back to the same form (`facts: { reason: "No rounds left" }`) or routes it to the bounded branch, and a path pins that extra visit.
 - A loop with no person in it (a check on an agent's output sending the work back: "every comment must start with the disclaimer") is always bounded: it counts its own attempts in a variable (`tries: n + 1`) that the step entering the loop resets (`tries: 0`), so a person's earlier round does not use them up, and sends `failed` (or the source's own end) after three. Test it with a path that enters the loop a second time. Only a loop a person drives may stay unbounded.
-- Test a loop a person drives with a path that repeats it with unchanged data.
+- Test a loop a person drives with a path that gives exactly the same answer twice.
 
 ## Agent work (write, analyse, classify, summarise)
 A leaf with `prompts/<State>.md`, no handler, and `agent.tools` listing `read_data` plus every CLI tool the work needs: `Write` for file outputs, `Read` for file inputs, `Bash` for commands (git) on a resource given as a parameter. Its trigger checks the outputs. Route `failed` where the source says what happens when the work cannot be done.
 
 ## Outside systems (an issue tracker, git, email)
-The process cannot call them from code. Either an agent state does it with its CLI tools on a resource named by a parameter (`repo`), or the process writes what would be sent as an output file (`comment.md`) for a person or a later system. Record the choice in `MAPPING.md`.
+The process cannot call them from code. Either an agent state does it with its CLI tools on a resource named by a parameter (`repo`), or the process writes what would be sent as an output file (`comment.md`) for a person or a later system. Record the choice in `MAPPING.md`. Check before the effect: the agent drafts (`comment.md`), the trigger checks the draft, and a later step posts it, so a send-back never leaves a second post behind.
 
 ## The same steps once per item, at the same time (fan-out / fan-in)
 A child process per item, spawned by one parent leaf:
@@ -65,6 +65,9 @@ The same as fan-out, one child process per kind of work (`spawns: ["Legal", "Bud
 
 ## Out of scope
 A sentence the source has only because of its own runtime: batches to fit a context window, a step done by the caller "because lanes have no Agent tool". Model the work, not the split: mark the row `out of scope` with its reason.
+
+## A step two composites share
+One state at their parent, each composite leaving into it through one event (`["Assess", "apply", "Apply"]`, `["Override", "apply", "Apply"]`): a key never repeats at another depth.
 
 ## A step reused by several processes
 Its own process folder, spawned where needed, with `parameters`.

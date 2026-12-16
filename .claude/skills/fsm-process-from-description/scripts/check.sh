@@ -52,6 +52,10 @@ for file in "${files[@]}"; do
   elif ! node "$here/trace.mjs" check "$path" "$logs/$name.trace.json" >> "$out" 2>&1; then
     echo "FAIL       $name ($(grep '^mismatch' "$out" | head -3 | sed 's/^mismatch: //' | paste -sd ';'))"; status=1
   else echo "PASS       $name ($got)"; fi
+  if [ "$agent" != scripted ] && [ "$got" != "$expect" ]; then   # a real agent's own failure (a usage limit) is only in its job file
+    for j in "$home"/runs/*/instances/*/jobs/agent.*.json; do [ -f "$j" ] || continue
+      e=$(node -e 'const j=require(process.argv[1]);const e=j.outcome?.call?.error??j.error;if(e)console.log(String(e).slice(0,200))' "$j" 2>/dev/null)
+      [ -n "$e" ] && echo "  agent    $(basename "$j"): $e"; done; fi
 done
 if [ ${#files[@]} -gt 1 ] && [ $# -eq 0 ]; then node "$here/trace.mjs" ambiguous "$logs" || status=1; fi
 exit $status
