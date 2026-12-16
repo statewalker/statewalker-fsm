@@ -1,0 +1,55 @@
+{
+  "key": "SpecReview",
+  "description": "Review the diff against the spec.",
+  "outcome": "shared reports/spec.md holds the report and reports/spec.json its findings count and worst issue.",
+  "transitions": [
+    ["", "*", "Review"],
+    ["Review", "reviewed", "Publish"],
+    ["Review", "revise", "Review"],
+    ["Review", "checkFailed", "GiveUp"],
+    ["Review", "timedOut", "GiveUp"],
+    ["Review", "failed", ""],
+    ["Publish", "published", ""],
+    ["GiveUp", "failed", ""]
+  ],
+  "states": [
+    {
+      "key": "Review",
+      "description": "Review the diff against the spec. Report under 400 words.",
+      "outcome": "report.md holds ### Missing or partial, ### Not asked for and ### Looks wrong, each bullet ending spec: \"<a line quoted from the spec>\"; findings counts its bullets and worst names the worst one or none.",
+      "timeout": "20m",
+      "inputs": { "variables": [
+        { "name": "repo", "description": "Path of the git repository under review." },
+        { "name": "diffCommand", "description": "The diff command to run in the repository." },
+        { "name": "commits", "description": "The commits of the diff." },
+        { "name": "spec", "description": "The spec text." }, { "name": "specSource", "description": "Where the spec came from." } ] },
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"] },
+      "events": {
+        "reviewed": "report.md follows the report's form and findings counts its bullets.",
+        "revise": "report.md breaks the report's form; the reason says where.",
+        "checkFailed": "report.md broke the report's form on the third attempt."
+      },
+      "outputs": {
+        "files": [ { "path": "report.md", "description": "The report." } ],
+        "variables": [
+          { "name": "findings", "description": "The number of findings (bullets) in report.md." },
+          { "name": "worst", "description": "The worst finding in one sentence, or none." } ] }
+    },
+    {
+      "key": "Publish",
+      "description": "Copy the report and its count to the run's shared data for the parent.",
+      "outcome": "shared reports/spec.md equals report.md and reports/spec.json holds findings and worst.",
+      "inputs": {
+        "files": [ { "path": "report.md", "description": "The report." } ],
+        "variables": [ { "name": "findings", "description": "The count." }, { "name": "worst", "description": "The worst finding." } ] },
+      "events": { "published": "The report is in the shared data." },
+      "outputs": { "variables": [ { "name": "published", "description": "The shared path written." } ] }
+    },
+    {
+      "key": "GiveUp",
+      "description": "Fail the review, so the parent sees the axis failed.",
+      "outcome": "The review ended failed.",
+      "events": { "failed": "The review could not produce a report in the required form." }
+    }
+  ]
+}

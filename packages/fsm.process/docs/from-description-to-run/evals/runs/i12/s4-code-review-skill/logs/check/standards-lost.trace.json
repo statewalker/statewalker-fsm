@@ -1,0 +1,189 @@
+{
+ "end": "checkFailed",
+ "steps": [
+  {
+   "entered": [
+    "CodeReview",
+    "CheckFixedPoint"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "Pin"
+   ],
+   "event": "given",
+   "from": [
+    "CodeReview",
+    "CheckFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "CheckTracker"
+   ],
+   "event": "pinned",
+   "from": [
+    "CodeReview",
+    "Pin"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "given",
+   "from": [
+    "CodeReview",
+    "CheckTracker"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "found",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "incomplete",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "incomplete",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "checkFailed",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  }
+ ],
+ "visits": {
+  "CodeReview": 1,
+  "CheckFixedPoint": 1,
+  "Pin": 1,
+  "CheckTracker": 1,
+  "FindSpec": 1,
+  "FindStandards": 3
+ },
+ "children": {},
+ "files": {
+  "spec.md": "# Audit\n\n- Every login attempt is written to the audit log.\n",
+  "fixtures/build.mjs": "// Builds the fake repositories (repos/<case>) and the fake tracker (docs/issues/<n>.md) from the\n// stand-in's JSON copy, so the stand-ins and the fake share one source.\nimport fs from \"node:fs\"; import path from \"node:path\"; import { execFileSync } from \"node:child_process\";\nconst data = JSON.parse(fs.readFileSync(process.argv[2], \"utf8\"));\nconst env = { ...process.env, GIT_AUTHOR_NAME: \"Dev\", GIT_AUTHOR_EMAIL: \"dev@example.com\", GIT_COMMITTER_NAME: \"Dev\",\n  GIT_COMMITTER_EMAIL: \"dev@example.com\", GIT_AUTHOR_DATE: \"2026-01-01T10:00:00Z\", GIT_COMMITTER_DATE: \"2026-01-01T10:00:00Z\" };\nconst put = (root, files) => { for (const [p, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true }); fs.writeFileSync(path.join(root, p), c); } };\nfor (const [name, c] of Object.entries(data.cases)) {\n  const root = path.resolve(\"repos\", name); fs.mkdirSync(root, { recursive: true });\n  const git = (...a) => execFileSync(\"git\", a, { cwd: root, env, stdio: \"pipe\" });\n  git(\"init\", \"-q\", \"-b\", \"main\"); put(root, { ...data.base, ...(c.extraMain ?? {}) }); git(\"add\", \"-A\"); git(\"commit\", \"-q\", \"-m\", \"Initial service\");\n  git(\"checkout\", \"-q\", \"-b\", c.branch);\n  for (const k of c.commits) { put(root, k.files); git(\"add\", \"-A\"); git(\"commit\", \"-q\", \"-m\", k.message); }\n}\nfor (const [n, text] of Object.entries(data.tracker)) put(path.resolve(\"docs\"), { [`issues/${n}.md`]: text });\n",
+  "fixtures/docs/issue-tracker.md": "# Issue tracker\n\nIssues live as Markdown files in the folder `issues/` next to this document: issue `#<n>` is the file `issues/<n>.md`.\nTo fetch an issue, read that file. An issue whose file does not exist does not exist.\n",
+  "fixtures/docs/issues/12.md": "# #12 Rate-limit login\n\n- Allow at most 5 login attempts per minute per IP.\n- A blocked attempt gets 429 with a Retry-After header.\n- Log every blocked attempt with its IP.\n",
+  "fixtures/repos/argument/CONTRIBUTING.md": "# Contributing\n\n## Code\n\n- Use named exports only; no default exports.\n- Every exported function has a JSDoc comment.\n- Formatting is enforced by Prettier (`npm run format`).\n",
+  "fixtures/repos/argument/README.md": "# demo service\n",
+  "fixtures/repos/argument/docs/style.md": "# Style\n\nNames say what a thing does or holds: no `doIt`, `data2`, `tmp`.\nKeep HTTP handlers thin: logic lives in `src/lib/`.\n",
+  "fixtures/repos/argument/notes/csv-plan.md": "# CSV export\n\n- GET /export.csv returns every login as one CSV row: ip, time, result.\n- The first row is a header.\n",
+  "fixtures/repos/argument/src/lib/csv.js": "export function toCsv(rows) {\n  return rows.map((r) => [r.ip, r.time, r.result].join(',')).join('\\n');\n}\n",
+  "fixtures/repos/argument/src/lib/login.js": "export function login(req) {\n  return { status: 200, body: 'ok' };\n}\n",
+  "fixtures/repos/argument/src/server.js": "import { login } from './lib/login.js';\n\nexport const routes = {\n  'POST /login': login,\n};\n",
+  "fixtures/repos/broken/CONTRIBUTING.md": "# Contributing\n\n## Code\n\n- Use named exports only; no default exports.\n- Every exported function has a JSDoc comment.\n- Formatting is enforced by Prettier (`npm run format`).\n",
+  "fixtures/repos/broken/README.md": "# demo service\n",
+  "fixtures/repos/broken/docs/style.md": "# Style\n\nNames say what a thing does or holds: no `doIt`, `data2`, `tmp`.\nKeep HTTP handlers thin: logic lives in `src/lib/`.\n",
+  "fixtures/repos/broken/specs/headers.md": "# Headers\n\n- Every response carries X-Request-Id.\n",
+  "fixtures/repos/broken/src/lib/headers.js": "export function withId(res) {\n  return res;\n}\n",
+  "fixtures/repos/broken/src/lib/login.js": "export function login(req) {\n  return { status: 200, body: 'ok' };\n}\n",
+  "fixtures/repos/broken/src/server.js": "import { login } from './lib/login.js';\n\nexport const routes = {\n  'POST /login': login,\n};\n",
+  "fixtures/repos/file/CODING_STANDARDS.md": "# Coding standards\n\n- CSS colours come from variables in `src/theme.css`; no literal colours elsewhere.\n",
+  "fixtures/repos/file/CONTRIBUTING.md": "# Contributing\n\n## Code\n\n- Use named exports only; no default exports.\n- Every exported function has a JSDoc comment.\n- Formatting is enforced by Prettier (`npm run format`).\n",
+  "fixtures/repos/file/README.md": "# demo service\n",
+  "fixtures/repos/file/docs/style.md": "# Style\n\nNames say what a thing does or holds: no `doIt`, `data2`, `tmp`.\nKeep HTTP handlers thin: logic lives in `src/lib/`.\n",
+  "fixtures/repos/file/specs/dark-mode.md": "# Dark mode\n\n- The page follows the system colour scheme.\n- A toggle in the header overrides it and is remembered.\n",
+  "fixtures/repos/file/src/lib/login.js": "export function login(req) {\n  return { status: 200, body: 'ok' };\n}\n",
+  "fixtures/repos/file/src/server.js": "import { login } from './lib/login.js';\n\nexport const routes = {\n  'POST /login': login,\n};\n",
+  "fixtures/repos/file/src/theme.css": ":root { --bg: #fff; }\n@media (prefers-color-scheme: dark) { :root { --bg: #111; } }\n",
+  "fixtures/repos/issue/CONTRIBUTING.md": "# Contributing\n\n## Code\n\n- Use named exports only; no default exports.\n- Every exported function has a JSDoc comment.\n- Formatting is enforced by Prettier (`npm run format`).\n",
+  "fixtures/repos/issue/README.md": "# demo service\n",
+  "fixtures/repos/issue/docs/style.md": "# Style\n\nNames say what a thing does or holds: no `doIt`, `data2`, `tmp`.\nKeep HTTP handlers thin: logic lives in `src/lib/`.\n",
+  "fixtures/repos/issue/src/lib/limit.js": "const hits = {};\nexport default function doIt(ip) {\n  const now = Date.now();\n  hits[ip] = (hits[ip] || []).filter((t) => now - t < 60000);\n  hits[ip].push(now);\n  return hits[ip].length <= 5;\n}\n",
+  "fixtures/repos/issue/src/lib/log.js": "export function logBlocked(ip) {\n  console.log('blocked ' + ip);\n}\n",
+  "fixtures/repos/issue/src/lib/login.js": "export function login(req) {\n  return { status: 200, body: 'ok' };\n}\n",
+  "fixtures/repos/issue/src/server.js": "import { login } from './lib/login.js';\nimport doIt from './lib/limit.js';\n\nexport const routes = {\n  'POST /login': (req) => (doIt(req.ip) ? login(req) : { status: 429, body: 'slow down' }),\n  'GET /debug': (req) => ({ status: 200, body: JSON.stringify(req) }),\n};\n",
+  "fixtures/repos/lost/CONTRIBUTING.md": "# Contributing\n\n## Code\n\n- Use named exports only; no default exports.\n- Every exported function has a JSDoc comment.\n- Formatting is enforced by Prettier (`npm run format`).\n",
+  "fixtures/repos/lost/README.md": "# demo service\n",
+  "fixtures/repos/lost/docs/style.md": "# Style\n\nNames say what a thing does or holds: no `doIt`, `data2`, `tmp`.\nKeep HTTP handlers thin: logic lives in `src/lib/`.\n",
+  "fixtures/repos/lost/packages/api/CONTRIBUTING.md": "# API contributing\n\n- Every route is listed in `docs/routes.md`.\n",
+  "fixtures/repos/lost/specs/audit.md": "# Audit\n\n- Every login attempt is written to the audit log.\n",
+  "fixtures/repos/lost/src/lib/audit.js": "export function audit(e) {\n  return e;\n}\n",
+  "fixtures/repos/lost/src/lib/login.js": "export function login(req) {\n  return { status: 200, body: 'ok' };\n}\n",
+  "fixtures/repos/lost/src/server.js": "import { login } from './lib/login.js';\n\nexport const routes = {\n  'POST /login': login,\n};\n",
+  "fixtures/repos/messy/CONTRIBUTING.md": "# Contributing\n\n## Code\n\n- Use named exports only; no default exports.\n- Every exported function has a JSDoc comment.\n- Formatting is enforced by Prettier (`npm run format`).\n",
+  "fixtures/repos/messy/README.md": "# demo service\n",
+  "fixtures/repos/messy/docs/style.md": "# Style\n\nNames say what a thing does or holds: no `doIt`, `data2`, `tmp`.\nKeep HTTP handlers thin: logic lives in `src/lib/`.\n",
+  "fixtures/repos/messy/specs/metrics.md": "# Metrics\n\n- Count logins per minute.\n",
+  "fixtures/repos/messy/src/lib/login.js": "export function login(req) {\n  return { status: 200, body: 'ok' };\n}\n",
+  "fixtures/repos/messy/src/lib/metrics.js": "export function count(a, b, c, d) {\n  return a + b + c + d;\n}\n",
+  "fixtures/repos/messy/src/server.js": "import { login } from './lib/login.js';\n\nexport const routes = {\n  'POST /login': login,\n};\n",
+  "fixtures/repos/misquote/CONTRIBUTING.md": "# Contributing\n\n## Code\n\n- Use named exports only; no default exports.\n- Every exported function has a JSDoc comment.\n- Formatting is enforced by Prettier (`npm run format`).\n",
+  "fixtures/repos/misquote/README.md": "# demo service\n",
+  "fixtures/repos/misquote/docs/style.md": "# Style\n\nNames say what a thing does or holds: no `doIt`, `data2`, `tmp`.\nKeep HTTP handlers thin: logic lives in `src/lib/`.\n",
+  "fixtures/repos/misquote/specs/lockout.md": "# Lockout\n\n- Lock an account after 10 failed logins.\n",
+  "fixtures/repos/misquote/src/lib/lockout.js": "export function lockout(n) {\n  return n > 10;\n}\n",
+  "fixtures/repos/misquote/src/lib/login.js": "export function login(req) {\n  return { status: 200, body: 'ok' };\n}\n",
+  "fixtures/repos/misquote/src/server.js": "import { login } from './lib/login.js';\n\nexport const routes = {\n  'POST /login': login,\n};\n",
+  "fixtures/repos/none/CONTRIBUTING.md": "# Contributing\n\n## Code\n\n- Use named exports only; no default exports.\n- Every exported function has a JSDoc comment.\n- Formatting is enforced by Prettier (`npm run format`).\n",
+  "fixtures/repos/none/README.md": "# demo service\n",
+  "fixtures/repos/none/design/cleanup.md": "# Cleanup\n\n- Remove the unused `README` badge.\n- Rename `login` handlers to `handleLogin`.\n",
+  "fixtures/repos/none/docs/style.md": "# Style\n\nNames say what a thing does or holds: no `doIt`, `data2`, `tmp`.\nKeep HTTP handlers thin: logic lives in `src/lib/`.\n",
+  "fixtures/repos/none/src/lib/login.js": "export function handleLogin(req) {\n  return { status: 200, body: 'ok' };\n}\n",
+  "fixtures/repos/none/src/server.js": "import { login } from './lib/login.js';\n\nexport const routes = {\n  'POST /login': login,\n};\n",
+  "fixtures/repos/rough/CONTRIBUTING.md": "# Contributing\n\n## Code\n\n- Use named exports only; no default exports.\n- Every exported function has a JSDoc comment.\n- Formatting is enforced by Prettier (`npm run format`).\n",
+  "fixtures/repos/rough/README.md": "# demo service\n",
+  "fixtures/repos/rough/docs/style.md": "# Style\n\nNames say what a thing does or holds: no `doIt`, `data2`, `tmp`.\nKeep HTTP handlers thin: logic lives in `src/lib/`.\n",
+  "fixtures/repos/rough/specs/search.md": "# Search\n\n- GET /search?q= returns logins whose ip starts with q.\n- An empty q returns 400.\n",
+  "fixtures/repos/rough/src/CODING_STANDARDS.md": "# Source standards\n\n- No `var`; use `const` or `let`.\n",
+  "fixtures/repos/rough/src/lib/login.js": "export function login(req) {\n  return { status: 200, body: 'ok' };\n}\n",
+  "fixtures/repos/rough/src/lib/search.js": "export function search(rows, q) {\n  var out = [];\n  for (const r of rows) if (r.ip.startsWith(q)) out.push(r);\n  return out;\n}\n",
+  "fixtures/repos/rough/src/server.js": "import { login } from './lib/login.js';\n\nexport const routes = {\n  'POST /login': login,\n};\n",
+  "fixtures/setup.sh": "# Runs in check.sh's fresh copy of fixtures/ ($WORK: the work folder).\nnode build.mjs \"$WORK/processes/CodeReview/scripted/repos.json\"\n"
+ },
+ "vars": {
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i12/s4-code-review-skill/.home/standards-lost/world/repos/lost",
+  "fixedPoint": "main",
+  "trackerDoc": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i12/s4-code-review-skill/.home/standards-lost/world/docs/issue-tracker.md",
+  "fixedPointRoute": "given",
+  "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "diffCommand": "git diff main...HEAD",
+  "commits": "1111111 Audit log",
+  "changedFiles": 1,
+  "commitLog": "1111111 Audit log",
+  "trackerRoute": "given",
+  "specSource": "file specs/audit.md",
+  "specStatus": "found",
+  "specFrom": "file specs/audit.md",
+  "standardsSources": [
+   "CONTRIBUTING.md",
+   "docs/style.md"
+  ],
+  "requiredPresent": [
+   "CONTRIBUTING.md",
+   "packages/api/CONTRIBUTING.md"
+  ],
+  "standardsProblem": "standardsSources does not list packages/api/CONTRIBUTING.md, which the repository holds"
+ },
+ "instances": {},
+ "forms": [],
+ "errors": []
+}

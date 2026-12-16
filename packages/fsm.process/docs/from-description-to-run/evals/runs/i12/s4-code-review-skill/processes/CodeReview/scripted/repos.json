@@ -1,0 +1,83 @@
+{
+  "base": {
+    "CONTRIBUTING.md": "# Contributing\n\n## Code\n\n- Use named exports only; no default exports.\n- Every exported function has a JSDoc comment.\n- Formatting is enforced by Prettier (`npm run format`).\n",
+    "docs/style.md": "# Style\n\nNames say what a thing does or holds: no `doIt`, `data2`, `tmp`.\nKeep HTTP handlers thin: logic lives in `src/lib/`.\n",
+    "src/server.js": "import { login } from './lib/login.js';\n\nexport const routes = {\n  'POST /login': login,\n};\n",
+    "src/lib/login.js": "export function login(req) {\n  return { status: 200, body: 'ok' };\n}\n",
+    "README.md": "# demo service\n"
+  },
+  "cases": {
+    "issue": {
+      "branch": "feature/rate-limit",
+      "commits": [
+        { "message": "Add a rate limiter to login\n\nCloses #12", "files": {
+          "src/lib/limit.js": "const hits = {};\nexport default function doIt(ip) {\n  const now = Date.now();\n  hits[ip] = (hits[ip] || []).filter((t) => now - t < 60000);\n  hits[ip].push(now);\n  return hits[ip].length <= 5;\n}\n",
+          "src/server.js": "import { login } from './lib/login.js';\nimport doIt from './lib/limit.js';\n\nexport const routes = {\n  'POST /login': (req) => (doIt(req.ip) ? login(req) : { status: 429, body: 'slow down' }),\n  'GET /debug': (req) => ({ status: 200, body: JSON.stringify(req) }),\n};\n" } },
+        { "message": "Log blocked attempts (refs #12)", "files": {
+          "src/lib/log.js": "export function logBlocked(ip) {\n  console.log('blocked ' + ip);\n}\n" } }
+      ],
+      "spec": { "kind": "issue", "ref": "12" }
+    },
+    "argument": {
+      "branch": "feature/csv-export",
+      "extraMain": { "notes/csv-plan.md": "# CSV export\n\n- GET /export.csv returns every login as one CSV row: ip, time, result.\n- The first row is a header.\n" },
+      "commits": [ { "message": "Add CSV export", "files": {
+        "src/lib/csv.js": "export function toCsv(rows) {\n  return rows.map((r) => [r.ip, r.time, r.result].join(',')).join('\\n');\n}\n" } } ],
+      "spec": { "kind": "argument", "path": "notes/csv-plan.md" }
+    },
+    "file": {
+      "branch": "feature/dark-mode",
+      "extraMain": {
+        "CODING_STANDARDS.md": "# Coding standards\n\n- CSS colours come from variables in `src/theme.css`; no literal colours elsewhere.\n",
+        "specs/dark-mode.md": "# Dark mode\n\n- The page follows the system colour scheme.\n- A toggle in the header overrides it and is remembered.\n" },
+      "commits": [ { "message": "Dark mode", "files": {
+        "src/theme.css": ":root { --bg: #fff; }\n@media (prefers-color-scheme: dark) { :root { --bg: #111; } }\n" } } ],
+      "spec": { "kind": "file", "path": "specs/dark-mode.md" }
+    },
+    "none": {
+      "branch": "feature/cleanup",
+      "extraMain": { "design/cleanup.md": "# Cleanup\n\n- Remove the unused `README` badge.\n- Rename `login` handlers to `handleLogin`.\n" },
+      "commits": [ { "message": "Tidy the login handler", "files": {
+        "src/lib/login.js": "export function handleLogin(req) {\n  return { status: 200, body: 'ok' };\n}\n" } } ],
+      "spec": { "kind": "none", "userPath": "design/cleanup.md" }
+    },
+    "rough": {
+      "branch": "feature/search",
+      "extraMain": {
+        "src/CODING_STANDARDS.md": "# Source standards\n\n- No `var`; use `const` or `let`.\n",
+        "specs/search.md": "# Search\n\n- GET /search?q= returns logins whose ip starts with q.\n- An empty q returns 400.\n" },
+      "commits": [ { "message": "Add search", "files": {
+        "src/lib/search.js": "export function search(rows, q) {\n  var out = [];\n  for (const r of rows) if (r.ip.startsWith(q)) out.push(r);\n  return out;\n}\n" } } ],
+      "spec": { "kind": "file", "path": "specs/search.md" }
+    },
+    "lost": {
+      "branch": "feature/audit",
+      "extraMain": {
+        "packages/api/CONTRIBUTING.md": "# API contributing\n\n- Every route is listed in `docs/routes.md`.\n",
+        "specs/audit.md": "# Audit\n\n- Every login attempt is written to the audit log.\n" },
+      "commits": [ { "message": "Audit log", "files": { "src/lib/audit.js": "export function audit(e) {\n  return e;\n}\n" } } ],
+      "spec": { "kind": "file", "path": "specs/audit.md" }
+    },
+    "messy": {
+      "branch": "feature/metrics",
+      "extraMain": { "specs/metrics.md": "# Metrics\n\n- Count logins per minute.\n" },
+      "commits": [ { "message": "Metrics", "files": { "src/lib/metrics.js": "export function count(a, b, c, d) {\n  return a + b + c + d;\n}\n" } } ],
+      "spec": { "kind": "file", "path": "specs/metrics.md" }
+    },
+    "misquote": {
+      "branch": "feature/lockout",
+      "extraMain": { "specs/lockout.md": "# Lockout\n\n- Lock an account after 10 failed logins.\n" },
+      "commits": [ { "message": "Lockout", "files": { "src/lib/lockout.js": "export function lockout(n) {\n  return n > 10;\n}\n" } } ],
+      "spec": { "kind": "file", "path": "specs/lockout.md" }
+    },
+    "broken": {
+      "branch": "feature/headers",
+      "extraMain": { "specs/headers.md": "# Headers\n\n- Every response carries X-Request-Id.\n" },
+      "commits": [ { "message": "Request ids", "files": { "src/lib/headers.js": "export function withId(res) {\n  return res;\n}\n" } } ],
+      "spec": { "kind": "file", "path": "specs/headers.md" }
+    }
+  },
+  "tracker": {
+    "12": "# #12 Rate-limit login\n\n- Allow at most 5 login attempts per minute per IP.\n- A blocked attempt gets 429 with a Retry-After header.\n- Log every blocked attempt with its IP.\n"
+  }
+}
