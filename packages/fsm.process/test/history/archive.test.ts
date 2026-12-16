@@ -11,6 +11,7 @@ import { webrunVcs } from "../../src/adapters/vcs/index.ts";
 import { setup, user } from "../../src/conformance/index.ts";
 import { fanLibrary } from "../../src/conformance/spawn-scenarios.ts";
 import {
+  archiveLfsFolder,
   archivePath,
   createEngine,
   filesRunStore,
@@ -127,6 +128,29 @@ describe("archive", () => {
     expect((await s.history.runs())[0].archived).toBeDefined();
     const reader = createHistory(look, { vcs: webrunVcs({ reflog: false }) });
     expect(await everyRestore(reader, "r1")).toEqual(before);
+  });
+
+  it("keeps the LFS objects beside the bundle, never in its pack (statewalker-fsm#411)", async () => {
+    const s = await finishedRun(() => filesRunStore(new MemFilesApi()));
+    const before = await everyRestore(s.history, "r1");
+    await s.history.archive("r1");
+    const [entry] = await s.history.runs();
+    expect(entry.archived?.lfs).toMatchObject({ path: archiveLfsFolder("r1"), objects: 1 });
+    expect(entry.archived?.lfs?.bytes).toBe(1_048_577);
+    const stored: string[] = [];
+    for await (const file of s.archive.list(archiveLfsFolder("r1"))) stored.push(file.name);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatch(/^[0-9a-f]{64}$/);
+    // The bundle names no LFS object and is smaller than the one it would carry.
+    let header = "";
+    for await (const part of s.archive.read(archivePath("r1"))) {
+      header += new TextDecoder().decode(part.subarray(0, 4096));
+      break;
+    }
+    expect(header).not.toContain("refs/lfs/");
+    expect(entry.archived?.bytes).toBeLessThan(1_048_577);
+    await s.history.reload("r1");
+    expect(await everyRestore(s.history, "r1")).toEqual(before);
   });
 
   it("refuses a run that has not ended, and one archived already", async () => {
