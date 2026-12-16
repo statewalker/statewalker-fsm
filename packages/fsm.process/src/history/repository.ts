@@ -58,8 +58,9 @@ export type RunRepository = RunRepositoryReader & {
   commit(options: CommitOptions): Promise<string>;
   /**
    * Stores `content` as the run's object of its bytes and gives its reference. `content` gives the
-   * bytes afresh at each call (they are read twice: hashed, then stored, never held whole);
-   * nothing is written when the object is there already.
+   * bytes afresh at each call, never held whole: hashed first, so that nothing is written when the
+   * object is there already; otherwise read once more and stored under the hash of what that read
+   * gave (a source rewritten meanwhile is stored as read then, never read again).
    */
   storeObject(content: () => Iterable<Uint8Array> | AsyncIterable<Uint8Array>): Promise<ContentRef>;
 };

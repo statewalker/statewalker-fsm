@@ -240,7 +240,11 @@ export async function readBundle(
       const rel = path ? `${path}/${name}` : name;
       if (rel === ATTRIBUTES) continue;
       if (await repo.treeId(head, rel)) await walk(rel);
-      else await files.write(`${base}/${rel}`, [(await repo.read(head, rel)) as Uint8Array]);
+      else {
+        // streamed from its blob or LFS object (statewalker-fsm#413: a large file is never held)
+        const opened = await repo.open(head, rel);
+        if (opened) await files.write(`${base}/${rel}`, opened.content);
+      }
     }
   };
   await walk("");

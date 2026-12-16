@@ -117,3 +117,25 @@ describe("a run's files in extents", () => {
     expect(held.peak, held.peakAt).toBeLessThanOrEqual(BOUND);
   });
 });
+
+describe("a restart from here of a run holding large files", () => {
+  it("copies the files into the alternative holding a few extents, not a file", async () => {
+    const { held, history } = await run();
+    const writes: string[] = [];
+    for await (const e of history.entries("r1", "root"))
+      if (e.type === "write") writes.push(e.stamp);
+    // the point: done.txt's write, when the large files are written and the run still runs
+    const at = writes[writes.length - 1] as string;
+    held.reset();
+    await history.alternative({ run: "r1", at, alt: "r2", owner: user });
+    expect(held.peak, held.peakAt).toBeLessThanOrEqual(BOUND);
+    const sizes: Record<string, number> = {};
+    for (const path of ["a.txt", "b.txt", "c.txt"]) {
+      const opened = await history.openFile("r2", `run:root/data/${path}`, { actor: user });
+      sizes[path] = await length(opened.content);
+    }
+    // "é" is two bytes in UTF-8
+    const same = 2 * (SIZE >> 1) + 1;
+    expect(sizes).toEqual({ "a.txt": same, "b.txt": same, "c.txt": SIZE });
+  });
+});

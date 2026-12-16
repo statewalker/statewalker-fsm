@@ -321,21 +321,22 @@ async function repository(
   }
 
   /**
-   * Stores the bytes `content` gives as an LFS object, streamed twice (hashed, then put), unless
-   * the store holds it already. Content that changed between the two reads (a file rewritten) is
-   * read again.
+   * Stores the bytes `content` gives as an LFS object, never held whole. They are hashed first:
+   * an object the store holds already (a large write committed after the write stored it) costs
+   * that one read and no write. Otherwise the LFS store hashes them again while it writes them to
+   * a temporary file, and moves that file to the object of the hash it computed
+   * (statewalker-fsm#413): a file rewritten between the two reads is stored as the second read
+   * saw it, and nothing is read a third time.
    */
   const storeObject = async (
     content: () => Iterable<Uint8Array> | AsyncIterable<Uint8Array>,
     rel: string,
   ) => {
-    for (let attempt = 1; ; attempt++) {
-      const pointer = await createLfsPointer(content());
-      if ((await lfs.size(pointer.oid)) === pointer.size) return pointer;
-      const put = await lfs.put(content(), pointer);
-      if (put.ok) return pointer;
-      if (attempt >= 3) throw new Error(`LFS object of ${rel}: ${put.reason}`);
-    }
+    const hashed = await createLfsPointer(content());
+    if ((await lfs.size(hashed.oid)) === hashed.size) return hashed;
+    const put = await lfs.put(content());
+    if (!put.ok) throw new Error(`LFS object of ${rel}: ${put.reason}`);
+    return { oid: put.oid, size: put.size };
   };
 
   return {
