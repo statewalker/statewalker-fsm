@@ -1,0 +1,83 @@
+{
+  "key": "Section",
+  "description": "Write one section of the report and get it accepted.",
+  "outcome": "shared sections/<index>.md holds the accepted section body and sections/<index>.json the reviewer's remaining notes (empty when accepted).",
+  "transitions": [
+    ["", "*", "Draft"],
+    ["Draft", "drafted", "Check"],
+    ["Draft", "retry", "Draft"],
+    ["Draft", "failed", ""],
+    ["Check", "fix", "Draft"],
+    ["Check", "accepted", "Publish"],
+    ["Check", "kept", "Publish"],
+    ["Check", "retry", "Check"],
+    ["Check", "failed", ""],
+    ["Publish", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "Draft",
+      "description": "Write the section's body for the audience, covering each of its bullet points; revise it when the reviewer or the requester asked for changes.",
+      "outcome": "section.md holds the section body in Markdown, without any heading line, covering every bullet point; draftedAttempt equals draftAttempt.",
+      "inputs": {
+        "variables": [
+          { "name": "heading", "description": "The section's heading (added by the report, not by you)." },
+          { "name": "bullets", "description": "What the section must say." },
+          { "name": "subject", "description": "The report's subject." },
+          { "name": "audience", "description": "Who reads the report." },
+          { "name": "previousText", "description": "The section's earlier text, to revise, when the requester asked for changes; empty otherwise." },
+          { "name": "requestComments", "description": "The requester's change request for this section; empty otherwise." },
+          { "name": "draftAttempt", "description": "This attempt's number: return it as draftedAttempt." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "events": {
+        "drafted": "section.md holds a body without headings for this attempt.",
+        "retry": "section.md is missing, empty or holds a heading line; the draft is asked again.",
+        "failed": "Three drafts in a row were unusable."
+      },
+      "outputs": {
+        "files": [ { "path": "section.md", "required": false, "description": "The section body, Markdown, no heading lines." } ],
+        "variables": [ { "name": "draftedAttempt", "description": "The draftAttempt this draft answers (a number)." } ]
+      }
+    },
+    {
+      "key": "Check",
+      "description": "Review section.md against its bullet points and the audience: accept it, or list what to fix.",
+      "outcome": "verdict is accept or fix; when fix, fixes lists what to fix, one item per line; checkedAttempt equals checkAttempt.",
+      "inputs": {
+        "files": [ { "path": "section.md", "description": "The section body to review." } ],
+        "variables": [
+          { "name": "heading", "description": "The section's heading." },
+          { "name": "bullets", "description": "What the section must say." },
+          { "name": "audience", "description": "Who reads the report." },
+          { "name": "requestComments", "description": "The requester's change request this version must meet; empty when none." },
+          { "name": "checkAttempt", "description": "This review's number: return it as checkedAttempt." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Read"] },
+      "events": {
+        "accepted": "The reviewer accepted the section.",
+        "fix": "The reviewer listed what to fix and fewer than two fix rounds were made.",
+        "kept": "The reviewer still listed fixes after two fix rounds: the section is accepted as it is, with the notes.",
+        "retry": "The verdict was neither accept nor fix, or fix came with no list; the review is asked again.",
+        "failed": "Three reviews in a row were unusable."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "verdict", "required": false, "description": "accept or fix." },
+          { "name": "fixes", "required": false, "description": "What to fix, one item per line; empty when accepted." },
+          { "name": "checkedAttempt", "description": "The checkAttempt this review answers (a number)." }
+        ]
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Copy the accepted section and the reviewer's remaining notes to the run's shared data.",
+      "outcome": "shared sections/<index>.md holds section.md and sections/<index>.json holds { heading, notes }.",
+      "inputs": { "files": [ { "path": "section.md" } ], "variables": [ { "name": "index" }, { "name": "notes" } ] },
+      "events": { "published": "The section and its notes are in the shared data." },
+      "outputs": { "variables": [ { "name": "published", "description": "The shared path and visit written." } ] }
+    }
+  ]
+}
