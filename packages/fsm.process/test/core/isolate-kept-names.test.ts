@@ -26,6 +26,12 @@ const BUILDS: Record<string, BuildOptions> = {
   "kept names, minified, lowered to ES2019": { keepNames: true, minify: true, target: "es2019" },
 };
 
+/** A build lowered below ES2018: object spread needs helpers the shipped source cannot have. */
+const REFUSED: Record<string, BuildOptions> = {
+  "lowered to ES2017": { target: "es2017" },
+  "kept names, minified, lowered to ES2017": { keepNames: true, minify: true, target: "es2017" },
+};
+
 let dir: string;
 const built: Record<string, Built> = {};
 
@@ -42,7 +48,7 @@ beforeAll(async () => {
     ].join("\n"),
   );
   await Promise.all(
-    Object.entries(BUILDS).map(async ([name, options], i) => {
+    Object.entries({ ...BUILDS, ...REFUSED }).map(async ([name, options], i) => {
       const outfile = join(dir, `engine-${i}.mjs`);
       await build({
         entryPoints: [entry],
@@ -151,5 +157,13 @@ describe.each(Object.keys(BUILDS))("an engine built with %s", (name) => {
     const folder = helpers.watchFolder("inbox", { added: "received" });
     expect(folder.init({ list: () => [{ name: "b" }, { name: "a" }] })).toEqual(["a", "b"]);
     expect(helpers.observe({ watch: ["clock"] }, () => "tick").watch).toEqual(["clock"]);
+  });
+});
+
+describe.each(Object.keys(REFUSED))("an engine built %s", (name) => {
+  it("refuses to ship source, naming the floor (#423)", () => {
+    const floor = /built for a target below ES2018/;
+    expect(() => built[name].shimSource("")).toThrow(floor);
+    expect(() => built[name].triggersModuleSource()).toThrow(floor);
   });
 });

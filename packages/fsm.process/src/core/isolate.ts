@@ -380,11 +380,14 @@ export function moduleOf(entry: Entrypoint, description: Description): ProcessMo
  * entrypoint.
  */
 export function shimSource(prelude: string): string {
-  return `${prelude}\n${SHIM_BODY}`;
+  return `${prelude}\n${shimBody()}`;
 }
 
-/** The shim after its imports (plain JavaScript, run in the worker). */
-const SHIM_BODY = `
+/**
+ * The shim after its imports (plain JavaScript, run in the worker). Made on use: a build of the
+ * engine below the shipped source's floor is refused there, not when the module loads (#423).
+ */
+const shimBody = () => `
 const triggers = mod.triggers ?? {};
 const handlers = mod.handlers ?? {};
 const exits = mod.exits ?? {};
