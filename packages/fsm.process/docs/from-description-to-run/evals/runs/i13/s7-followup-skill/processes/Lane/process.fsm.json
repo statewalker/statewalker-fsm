@@ -1,0 +1,1152 @@
+{
+  "key": "Lane",
+  "description": "Work one repository's issues strictly in sequence through the gate, then release it after the lower layers.",
+  "outcome": "shared lanes/<key>.json lists each issue merged (with its pull request and record) or waiting on human or not started, the release published or waiting on human, the findings fixed and the issues filed; shared released/<owner>-<repo>.json is written.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Prepare"
+    ],
+    [
+      "Prepare",
+      "prepared",
+      "Pick"
+    ],
+    [
+      "Prepare",
+      "failed",
+      "Broken"
+    ],
+    [
+      "Prepare",
+      "timedOut",
+      "Broken"
+    ],
+    [
+      "Pick",
+      "next",
+      "Fix"
+    ],
+    [
+      "Pick",
+      "done",
+      "WaitLower"
+    ],
+    [
+      "Fix",
+      "handedBack",
+      "Gate"
+    ],
+    [
+      "Fix",
+      "red",
+      "Fix"
+    ],
+    [
+      "Fix",
+      "checkFailed",
+      "Block"
+    ],
+    [
+      "Fix",
+      "failed",
+      "Broken"
+    ],
+    [
+      "Fix",
+      "timedOut",
+      "Broken"
+    ],
+    [
+      "Gate",
+      "cleared",
+      "AfterClear"
+    ],
+    [
+      "Gate",
+      "held",
+      "Block"
+    ],
+    [
+      "Gate",
+      "failed",
+      "Broken"
+    ],
+    [
+      "Gate",
+      "timedOut",
+      "Broken"
+    ],
+    [
+      "AfterClear",
+      "issue",
+      "Merge"
+    ],
+    [
+      "AfterClear",
+      "release",
+      "NewPackage"
+    ],
+    [
+      "Merge",
+      "merged",
+      "Pick"
+    ],
+    [
+      "Merge",
+      "failed",
+      "Broken"
+    ],
+    [
+      "Merge",
+      "timedOut",
+      "Broken"
+    ],
+    [
+      "Block",
+      "blocked",
+      "Report"
+    ],
+    [
+      "Block",
+      "releaseHeld",
+      "Report"
+    ],
+    [
+      "Block",
+      "failed",
+      "Broken"
+    ],
+    [
+      "Block",
+      "timedOut",
+      "Broken"
+    ],
+    [
+      "WaitLower",
+      "lowerReleased",
+      "VersionPr"
+    ],
+    [
+      "VersionPr",
+      "versionReady",
+      "Gate"
+    ],
+    [
+      "VersionPr",
+      "checkFailed",
+      "Block"
+    ],
+    [
+      "VersionPr",
+      "failed",
+      "Broken"
+    ],
+    [
+      "VersionPr",
+      "timedOut",
+      "Broken"
+    ],
+    [
+      "NewPackage",
+      "newPackage",
+      "HoldFirst"
+    ],
+    [
+      "NewPackage",
+      "existing",
+      "Publish"
+    ],
+    [
+      "Publish",
+      "published",
+      "Report"
+    ],
+    [
+      "Publish",
+      "untrusted",
+      "Trust"
+    ],
+    [
+      "Publish",
+      "failed",
+      "Broken"
+    ],
+    [
+      "Publish",
+      "timedOut",
+      "Broken"
+    ],
+    [
+      "HoldFirst",
+      "firstPublishHeld",
+      "Report"
+    ],
+    [
+      "HoldFirst",
+      "failed",
+      "Broken"
+    ],
+    [
+      "HoldFirst",
+      "timedOut",
+      "Broken"
+    ],
+    [
+      "Trust",
+      "trustRequested",
+      "Report"
+    ],
+    [
+      "Trust",
+      "failed",
+      "Broken"
+    ],
+    [
+      "Trust",
+      "timedOut",
+      "Broken"
+    ],
+    [
+      "Broken",
+      "broke",
+      "Report"
+    ],
+    [
+      "Report",
+      "finished",
+      ""
+    ],
+    [
+      "Report",
+      "blocked",
+      ""
+    ],
+    [
+      "Report",
+      "broken",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Prepare",
+      "description": "Clone the repository from its remote onto the session branch, list its deferred bugs, and note its release mechanics from PUBLISHING.md or ci.yml.",
+      "outcome": "prep.md has a ## Deferred bugs section and a ## Release section (the version pull request, the publish job, how a first publish works), and releaseInfo names the version pull request, the publish job and the first-publish steps.",
+      "timeout": "20m",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "owner/repo."
+          },
+          {
+            "name": "origins",
+            "description": "Folder of the bare remotes: clone <origins>/<owner>-<repo>.git."
+          },
+          {
+            "name": "branch",
+            "description": "The session branch."
+          },
+          {
+            "name": "hub",
+            "description": "Path of the hub checkout."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "events": {
+        "prepared": "The checkout exists and prep.md and releaseInfo are written.",
+        "failed": "prep.md or releaseInfo lacks a section the outcome names."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "prep.md",
+            "description": "Deferred bugs and release mechanics."
+          }
+        ],
+        "variables": [
+          {
+            "name": "releaseInfo",
+            "description": "{ checkout: path, versionPr: how the version pull request is made, publishJob: the job's name, firstPublish: the steps a human takes for a brand-new package }"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Pick",
+      "description": "Route to the next issue of the lane in order, or to the release once every issue is merged.",
+      "outcome": "current names the issue at position, when one is left.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "issues",
+            "description": "The ordered issues."
+          },
+          {
+            "name": "position",
+            "description": "How many issues are merged."
+          }
+        ]
+      },
+      "events": {
+        "next": "An issue is left at position.",
+        "done": "Every issue of the lane is merged."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "current",
+            "description": "The issue being worked.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Fix",
+      "description": "Claim the current issue, write the failing test first, fix it, open (or update) its pull request from the session branch, and hand back once CI on the head is green.",
+      "outcome": "handback names this issue's ticket, its pull request, the head SHA and CI green on that head, and lists any issue filed along the way.",
+      "timeout": "60m",
+      "inputs": {
+        "variables": [
+          {
+            "name": "current",
+            "description": "The issue: { ref, number, kind, title, dependsOn, notes }."
+          },
+          {
+            "name": "repo",
+            "description": "owner/repo."
+          },
+          {
+            "name": "branch",
+            "description": "The session branch."
+          },
+          {
+            "name": "releaseInfo",
+            "description": "The checkout path and release mechanics."
+          },
+          {
+            "name": "hub",
+            "description": "Path of the hub checkout (docs/process/prevention.md, docs/agents/issue-tracker.md, LANE-BRIEF.md)."
+          }
+        ],
+        "files": [
+          {
+            "path": "prep.md",
+            "description": "Deferred bugs and release mechanics."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "events": {
+        "handedBack": "The pull request's head has green CI.",
+        "red": "CI on the head is not green; the reason says so.",
+        "checkFailed": "CI was not green on the third handback."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "handback",
+            "description": "{ repo, pr: number, head: 40-hex SHA, ticket: owner/repo#n, ci: \"green\"|\"red\"|\"pending\", filed: [owner/repo#n] }"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Gate",
+      "description": "Run the merge gate on the handed-back pull request: a fresh reviewer, the judged verdict, and the fixes it asks for.",
+      "outcome": "verdict.md holds every finding with its judged severity and reason, each fix's record row and the gate line, and the pull request is cleared to merge (its fixes pushed) or held for the human.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "Review"
+        ],
+        [
+          "Review",
+          "reviewed",
+          "Judge"
+        ],
+        [
+          "Review",
+          "failed",
+          ""
+        ],
+        [
+          "Review",
+          "timedOut",
+          ""
+        ],
+        [
+          "Judge",
+          "merge",
+          "Cleared"
+        ],
+        [
+          "Judge",
+          "fix",
+          "ApplyFix"
+        ],
+        [
+          "Judge",
+          "reverify",
+          "ApplyFix"
+        ],
+        [
+          "Judge",
+          "reproduce",
+          "Review"
+        ],
+        [
+          "Judge",
+          "hold",
+          "Held"
+        ],
+        [
+          "Judge",
+          "unclear",
+          "Judge"
+        ],
+        [
+          "Judge",
+          "checkFailed",
+          "Held"
+        ],
+        [
+          "Judge",
+          "failed",
+          ""
+        ],
+        [
+          "Judge",
+          "timedOut",
+          ""
+        ],
+        [
+          "ApplyFix",
+          "fixedToMerge",
+          "Cleared"
+        ],
+        [
+          "ApplyFix",
+          "fixedToReverify",
+          "Review"
+        ],
+        [
+          "ApplyFix",
+          "checkFailed",
+          "Held"
+        ],
+        [
+          "ApplyFix",
+          "failed",
+          ""
+        ],
+        [
+          "ApplyFix",
+          "timedOut",
+          ""
+        ],
+        [
+          "Cleared",
+          "cleared",
+          ""
+        ],
+        [
+          "Held",
+          "held",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "Review",
+          "description": "Review the pull request as a fresh reviewer and try to break it where its risk lies; on a re-verification pass review only the fix diff since the last reviewed commit, with the earlier records.",
+          "outcome": "review.md names the reviewed head and lists every finding, and findings holds each with its rubric class, severity, whether it fails open and whether its evidence goes through the production path.",
+          "timeout": "30m",
+          "inputs": {
+            "variables": [
+              {
+                "name": "current",
+                "description": "The issue (or the version pull request) and its risk notes."
+              },
+              {
+                "name": "kind",
+                "description": "\"issue\" or \"release\"."
+              },
+              {
+                "name": "repo",
+                "description": "owner/repo."
+              },
+              {
+                "name": "prHead",
+                "description": "The pull request number and head SHA to review."
+              },
+              {
+                "name": "pass",
+                "description": "How many passes this pull request has had before this one."
+              },
+              {
+                "name": "hub",
+                "description": "Path of the hub checkout (REVIEWER-BRIEF.md, docs/process/merging.md)."
+              },
+              {
+                "name": "origins",
+                "description": "Folder of the bare remotes, for a scratch clone."
+              }
+            ],
+            "files": [
+              {
+                "path": "verdict.md",
+                "description": "The earlier pass's verdict, on a re-verification pass.",
+                "required": false
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read",
+              "Write"
+            ]
+          },
+          "events": {
+            "reviewed": "review.md and findings name the head reviewed.",
+            "failed": "The review names another head than the one handed back."
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "review.md",
+                "description": "The review: head reviewed, findings."
+              }
+            ],
+            "variables": [
+              {
+                "name": "findings",
+                "description": "{ head: SHA, items: [{ id, title, class: \"a\"..\"e\"|\"\", severity: \"critical\"|\"high\"|\"medium\"|\"low\", failsOpen: boolean, productionPath: boolean, outOfScope: boolean }] }"
+              }
+            ]
+          }
+        },
+        {
+          "key": "Judge",
+          "description": "Judge every finding yourself by the rubric and decide: merge, fix then merge, fix then re-verify, ask the reviewer to reproduce through the production path, or Waiting on human.",
+          "outcome": "verdict.md and verdict hold every finding of the reviewed head with its judged severity and reason, each fix's record row and the <!-- gate: ... --> line, and one decision of merge, fix, reverify, reproduce or hold.",
+          "timeout": "30m",
+          "inputs": {
+            "variables": [
+              {
+                "name": "findings",
+                "description": "The reviewer's findings."
+              },
+              {
+                "name": "current",
+                "description": "The issue or version pull request."
+              },
+              {
+                "name": "kind",
+                "description": "\"issue\" or \"release\"."
+              },
+              {
+                "name": "prHead",
+                "description": "The pull request and its head."
+              },
+              {
+                "name": "pass",
+                "description": "How many passes this pull request has had, this one included."
+              },
+              {
+                "name": "hub",
+                "description": "Path of the hub checkout (docs/process/merging.md: the rubric)."
+              }
+            ],
+            "files": [
+              {
+                "path": "review.md",
+                "description": "The review."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write"
+            ]
+          },
+          "events": {
+            "merge": "Nothing at or above the gate is open.",
+            "fix": "Findings to fix before merging, none critical.",
+            "reverify": "A critical finding to fix, then review the fix.",
+            "reproduce": "A fix's evidence skips the production path.",
+            "hold": "The pull request waits on the human (a critical finding open after three passes).",
+            "unclear": "The verdict breaks the rubric or names no allowed decision; the reason says which.",
+            "checkFailed": "The verdict broke the rubric on the third try."
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "verdict.md",
+                "description": "Findings, severities, reasons, record rows, the gate line and the decision."
+              }
+            ],
+            "variables": [
+              {
+                "name": "verdict",
+                "description": "{ head: SHA, decision, findings: [{ id, severity, class, reason, row }], gate: \"<!-- gate: ... -->\" }"
+              }
+            ]
+          }
+        },
+        {
+          "key": "ApplyFix",
+          "description": "Fix each finding the verdict lists, with its record row, push to the pull request and hand back once CI on the new head is green.",
+          "outcome": "fixback names a new head SHA with CI green.",
+          "timeout": "60m",
+          "inputs": {
+            "variables": [
+              {
+                "name": "judged",
+                "description": "The checked verdict."
+              },
+              {
+                "name": "prHead",
+                "description": "The pull request and its previous head."
+              },
+              {
+                "name": "repo",
+                "description": "owner/repo."
+              },
+              {
+                "name": "releaseInfo",
+                "description": "The checkout path."
+              }
+            ],
+            "files": [
+              {
+                "path": "verdict.md",
+                "description": "The verdict to apply."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read",
+              "Write"
+            ]
+          },
+          "events": {
+            "fixedToMerge": "The fixes are pushed with green CI and the decision was fix.",
+            "fixedToReverify": "The critical fix is pushed with green CI and the decision was reverify.",
+            "checkFailed": "No new head, or CI not green, after the fix."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "fixback",
+                "description": "{ head: SHA, ci: \"green\"|\"red\" }"
+              }
+            ]
+          }
+        },
+        {
+          "key": "Cleared",
+          "description": "Record that the pull request is cleared to merge and leave the gate.",
+          "outcome": "gateResult is cleared.",
+          "events": {
+            "cleared": "The pull request is cleared to merge."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "gateResult",
+                "description": "\"cleared\" or \"held\"."
+              }
+            ]
+          }
+        },
+        {
+          "key": "Held",
+          "description": "Record that the pull request stays open for the human and leave the gate.",
+          "outcome": "gateResult is held and holdWhy says why.",
+          "events": {
+            "held": "The pull request waits on the human."
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "gateResult",
+                "description": "\"cleared\" or \"held\"."
+              },
+              {
+                "name": "holdWhy",
+                "description": "Why the pull request is held."
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "AfterClear",
+      "description": "Route a cleared pull request by its kind: an issue's to the lane's merge, the version pull request to the release.",
+      "outcome": "kind is issue or release.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "kind",
+            "description": "\"issue\" or \"release\"."
+          }
+        ]
+      },
+      "events": {
+        "issue": "The cleared pull request is an issue's.",
+        "release": "The cleared pull request is the version pull request."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "description": "The route taken.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Merge",
+      "description": "File the verdict's out-of-scope findings as new issues, post the gate record on the pull request, merge it with expectedHeadSha set to the gated head, and close the issue.",
+      "outcome": "merged names this pull request, the merge commit, the gated head it was merged at, the record posted, the issue closed and the issues filed for the verdict's out-of-scope findings.",
+      "timeout": "20m",
+      "inputs": {
+        "variables": [
+          {
+            "name": "current",
+            "description": "The issue."
+          },
+          {
+            "name": "prHead",
+            "description": "The pull request and its gated head."
+          },
+          {
+            "name": "judged",
+            "description": "The checked verdict (record rows, gate line)."
+          },
+          {
+            "name": "repo",
+            "description": "owner/repo."
+          },
+          {
+            "name": "hub",
+            "description": "Path of the hub checkout (docs/process/merging.md)."
+          }
+        ],
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The verdict."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "events": {
+        "merged": "The pull request is merged at the gated head with its record, and the issue is closed.",
+        "failed": "The merge does not match the gated head, or the record or the close is missing."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "merged",
+            "description": "{ pr: number, mergeSha: SHA, expectedHead: SHA, record: true, closed: true, filed: [owner/repo#n] }"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Block",
+      "description": "Leave the pull request open and comment Waiting on human with the exact steps the human must take, on the issue (or on the version pull request).",
+      "outcome": "hold names the issue or pull request commented on and the comment, which starts with \"Waiting on human\".",
+      "timeout": "20m",
+      "inputs": {
+        "variables": [
+          {
+            "name": "current",
+            "description": "The issue or version pull request."
+          },
+          {
+            "name": "kind",
+            "description": "\"issue\" or \"release\"."
+          },
+          {
+            "name": "prHead",
+            "description": "The open pull request.",
+            "required": false
+          },
+          {
+            "name": "holdWhy",
+            "description": "Why it is held.",
+            "required": false
+          },
+          {
+            "name": "repo",
+            "description": "owner/repo."
+          },
+          {
+            "name": "hub",
+            "description": "Path of the hub checkout (docs/agents/issue-tracker.md)."
+          }
+        ],
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The last verdict, when the gate held it.",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "events": {
+        "blocked": "An issue's pull request is left open: the lane stops.",
+        "releaseHeld": "The version pull request is left open.",
+        "failed": "The comment does not start with Waiting on human."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "hold",
+            "description": "{ target: owner/repo#n, comment: text }"
+          }
+        ]
+      }
+    },
+    {
+      "key": "WaitLower",
+      "description": "Wait until every lower-layer repository of the plan has written its release result.",
+      "outcome": "shared released/<owner>-<repo>.json exists for every repository in waitFor.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "waitFor",
+            "description": "Lower-layer repositories."
+          }
+        ]
+      },
+      "events": {
+        "lowerReleased": "Every lower layer has a release result."
+      }
+    },
+    {
+      "key": "VersionPr",
+      "description": "Open the repository's version pull request (\"version packages\") as its release mechanics say, and hand it back once CI on its head is green.",
+      "outcome": "versionPr names the pull request, its head with CI green, and each package it releases with its new version and whether npm has never published it.",
+      "timeout": "30m",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "owner/repo."
+          },
+          {
+            "name": "releaseInfo",
+            "description": "The checkout and release mechanics."
+          },
+          {
+            "name": "hub",
+            "description": "Path of the hub checkout (docs/process/README.md: the release)."
+          }
+        ],
+        "files": [
+          {
+            "path": "prep.md",
+            "description": "Release mechanics."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "events": {
+        "versionReady": "The version pull request has green CI.",
+        "checkFailed": "The version pull request has no green CI or no package."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "versionPr",
+            "description": "{ pr: number, head: SHA, ci: \"green\"|\"red\", packages: [{ name, version, isNew: boolean }] }"
+          }
+        ]
+      }
+    },
+    {
+      "key": "NewPackage",
+      "description": "Route the release: a version pull request releasing a brand-new package waits for a human's first publish; otherwise merge and publish.",
+      "outcome": "newPackages lists the brand-new packages the version pull request releases.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "versionInfo",
+            "description": "The checked version pull request."
+          }
+        ]
+      },
+      "events": {
+        "newPackage": "A package has never been published.",
+        "existing": "Every package exists on npm."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "newPackages",
+            "description": "Brand-new package names.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "File the verdict's out-of-scope findings as new issues, merge the version pull request with its gate record, wait for the publish job on the merge commit, and confirm the new versions with npm view.",
+      "outcome": "publish names the merge commit, the record posted, the issues filed for the verdict's out-of-scope findings, the publish job's result, and each package's version npm serves (or the packages npm answered 404 for).",
+      "timeout": "60m",
+      "inputs": {
+        "variables": [
+          {
+            "name": "versionInfo",
+            "description": "The version pull request and its packages."
+          },
+          {
+            "name": "prHead",
+            "description": "The gated head."
+          },
+          {
+            "name": "judged",
+            "description": "The checked verdict (record, gate line)."
+          },
+          {
+            "name": "repo",
+            "description": "owner/repo."
+          },
+          {
+            "name": "releaseInfo",
+            "description": "The publish job's name."
+          }
+        ],
+        "files": [
+          {
+            "path": "verdict.md",
+            "description": "The verdict."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "events": {
+        "published": "npm serves every new version.",
+        "untrusted": "The publish job got a 404 for a package that already exists.",
+        "failed": "The job failed otherwise, or npm does not serve a version."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "publish",
+            "description": "{ merged: true, mergeSha: SHA, record: true, filed: [owner/repo#n], job: \"success\"|\"failure\", served: { name: version }, notFound: [name] }"
+          }
+        ]
+      }
+    },
+    {
+      "key": "HoldFirst",
+      "description": "Leave the version pull request open and comment \"Waiting on human: first publish of <package>\" with the repository's own first-publish steps.",
+      "outcome": "holdFirst names the version pull request and a comment starting \"Waiting on human: first publish of\" naming every brand-new package.",
+      "timeout": "20m",
+      "inputs": {
+        "variables": [
+          {
+            "name": "newPackages",
+            "description": "Brand-new packages."
+          },
+          {
+            "name": "versionInfo",
+            "description": "The version pull request."
+          },
+          {
+            "name": "releaseInfo",
+            "description": "The first-publish steps."
+          },
+          {
+            "name": "repo",
+            "description": "owner/repo."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ]
+      },
+      "events": {
+        "firstPublishHeld": "The comment is posted and the pull request left open.",
+        "failed": "The comment does not name every brand-new package."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "holdFirst",
+            "description": "{ pr: number, comment: text }"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Trust",
+      "description": "Comment the npm trust github commands for each package npm answered 404 for, and ask to re-run the failed publish job; change no code.",
+      "outcome": "trust names the pull request commented on and a comment holding an npm trust github command per package and \"re-run the failed publish job\".",
+      "timeout": "20m",
+      "inputs": {
+        "variables": [
+          {
+            "name": "publish",
+            "description": "The publish result, with the 404 packages."
+          },
+          {
+            "name": "versionInfo",
+            "description": "The version pull request."
+          },
+          {
+            "name": "repo",
+            "description": "owner/repo."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read"
+        ]
+      },
+      "events": {
+        "trustRequested": "The comment is posted.",
+        "failed": "The comment lacks the npm trust commands or the re-run request."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "trust",
+            "description": "{ pr: number, comment: text }"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Broken",
+      "description": "Record that a step of the lane failed and go on to the lane's report.",
+      "outcome": "laneEnd is broken.",
+      "events": {
+        "broke": "The lane's failure is recorded."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laneEnd",
+            "description": "\"finished\", \"blocked\" or \"broken\"."
+          },
+          {
+            "name": "waiting",
+            "description": "Items waiting on the human, the failure added."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Report",
+      "description": "Write the lane's result to shared lanes/<key>.json and its release result to shared released/<owner>-<repo>.json.",
+      "outcome": "shared lanes/<key>.json and released/<owner>-<repo>.json are written.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneEnd",
+            "description": "How the lane ended."
+          },
+          {
+            "name": "done",
+            "description": "Issues merged.",
+            "required": false
+          },
+          {
+            "name": "waiting",
+            "description": "Items waiting on the human.",
+            "required": false
+          },
+          {
+            "name": "release",
+            "description": "The release result.",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "finished": "Every issue is merged or waiting, and the release is done or waiting.",
+        "blocked": "A pull request left open stopped the lane.",
+        "broken": "A step of the lane failed."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "reported",
+            "description": "The shared paths written."
+          }
+        ]
+      }
+    }
+  ]
+}

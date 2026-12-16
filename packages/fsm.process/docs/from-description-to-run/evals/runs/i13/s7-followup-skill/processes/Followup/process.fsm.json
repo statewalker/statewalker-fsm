@@ -1,0 +1,447 @@
+{
+  "key": "Followup",
+  "description": "Resolve the follow-up issues the human names, one lane per repository, and hand off what is left.",
+  "outcome": "Every collected issue is merged and closed, set aside with a reason, or on the numbered Waiting on human list; each repository's release is published or on that list; report.md leads with what is blocked on the human.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "collected",
+      "Lanes"
+    ],
+    [
+      "Collect",
+      "empty",
+      "Compile"
+    ],
+    [
+      "Collect",
+      "recheck",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Collect",
+      "failed",
+      ""
+    ],
+    [
+      "Collect",
+      "timedOut",
+      ""
+    ],
+    [
+      "Lanes",
+      "joined",
+      "Gather"
+    ],
+    [
+      "Lanes",
+      "childFailed",
+      ""
+    ],
+    [
+      "Gather",
+      "gathered",
+      "Blocked"
+    ],
+    [
+      "Blocked",
+      "ask",
+      "AskBranch"
+    ],
+    [
+      "Blocked",
+      "none",
+      "Compile"
+    ],
+    [
+      "AskBranch",
+      "branchGiven",
+      "Lanes"
+    ],
+    [
+      "AskBranch",
+      "unusable",
+      "AskBranch"
+    ],
+    [
+      "AskBranch",
+      "declined",
+      "Blocked"
+    ],
+    [
+      "Compile",
+      "compiled",
+      "Handoff"
+    ],
+    [
+      "Handoff",
+      "resolved",
+      ""
+    ],
+    [
+      "Handoff",
+      "waitingOnHuman",
+      ""
+    ],
+    [
+      "Handoff",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Handoff",
+      "failed",
+      ""
+    ],
+    [
+      "Handoff",
+      "timedOut",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Collect",
+      "description": "Collect the follow-up issues the request names, check each one, and order them into one lane per repository.",
+      "outcome": "plan.md and plan list every issue found, each in exactly one lane (lanes ordered by layer, issues bugs first, then what others build on, then by number) or set aside with a reason, and name the root ticket when the request is one.",
+      "timeout": "30m",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "The root ticket or the list of owner/repo#n references."
+          },
+          {
+            "name": "hub",
+            "description": "Path of the hub checkout (docs/projects.md, docs/agents/issue-tracker.md)."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "events": {
+        "collected": "At least one lane holds an issue, and the plan passes the checks.",
+        "empty": "Every issue found is set aside.",
+        "recheck": "The plan breaks a rule the reason names.",
+        "checkFailed": "The plan broke the rules on the third try."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "plan.md",
+            "description": "The lanes in order, each issue with its kind and notes, and the set-aside issues with their reasons."
+          }
+        ],
+        "variables": [
+          {
+            "name": "plan",
+            "description": "{ rootTicket: \"owner/repo#n\" or \"\", wayfinder: boolean, found: [ref], lanes: [{ repo, layer, issues: [{ ref, number, kind: \"bug\"|\"feature\", title, dependsOn: [ref], notes }] }], setAside: [{ ref, reason }] }"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Lanes",
+      "description": "Start one lane per repository of the plan (or the blocked lane's rest on its new branch), all at once, and wait until this round's lanes have ended.",
+      "outcome": "Every lane of this round has ended and written shared lanes/<key>.json.",
+      "spawns": [
+        "Lane"
+      ],
+      "inputs": {
+        "variables": [
+          {
+            "name": "lanePlan",
+            "description": "The checked lanes, each with its repo, layer, ordered issues and waitFor (lower-layer repos of the plan)."
+          },
+          {
+            "name": "continueLane",
+            "description": "The blocked lane's rest and its new branch, on a later round.",
+            "required": false
+          },
+          {
+            "name": "branch",
+            "description": "The session branch."
+          }
+        ]
+      },
+      "events": {
+        "joined": "Every lane of this round has ended."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "pending",
+            "description": "This round's spawn keys."
+          },
+          {
+            "name": "spawned",
+            "description": "Every spawn key so far, each lane's shared lanes/<key>.json."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Gather",
+      "description": "Read every lane's result from the shared data.",
+      "outcome": "results holds one entry per lane started so far: its issues merged or waiting, its release, the findings fixed, the issues filed, and the issues not started.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "spawned",
+            "description": "Every spawn key so far."
+          }
+        ]
+      },
+      "events": {
+        "gathered": "Every lane's result is read."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "results",
+            "description": "The lanes' results, by spawn key."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Blocked",
+      "description": "Route by the lanes: ask for a new branch for a blocked lane with issues not started and not asked about yet, else go on to the handoff.",
+      "outcome": "askLane names a blocked lane with issues not started that nobody was asked about, when one exists.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "results",
+            "description": "The lanes' results."
+          },
+          {
+            "name": "asked",
+            "description": "Spawn keys of blocked lanes already asked about.",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "ask": "A blocked lane has issues not started and was not asked about.",
+        "none": "No blocked lane is left to ask about."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "askLane",
+            "description": "The blocked lane to ask about.",
+            "required": false
+          }
+        ]
+      }
+    },
+    {
+      "key": "AskBranch",
+      "description": "Ask the human for another branch name for the blocked lane's remaining issues, never the branch its open pull request holds.",
+      "outcome": "continueLane holds the lane's remaining issues and a new branch name, or declinedBranches names the lane whose rest stays not started.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "askLane",
+            "description": "The blocked lane."
+          }
+        ]
+      },
+      "events": {
+        "branchGiven": "The human named a new branch.",
+        "unusable": "The human named the branch the open pull request holds.",
+        "declined": "The human declined to name a branch."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "continueLane",
+            "description": "The rest of the lane and its new branch.",
+            "required": false
+          },
+          {
+            "name": "asked",
+            "description": "Spawn keys of blocked lanes already asked about.",
+            "required": false
+          },
+          {
+            "name": "declinedBranches",
+            "description": "Repositories whose rest stays not started.",
+            "required": false
+          },
+          {
+            "name": "branchNote",
+            "description": "Why the form is asked again.",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "branch": {
+          "kind": "questions",
+          "message": "A lane stopped on an open pull request. Which branch should its remaining issues use?",
+          "addressee": {
+            "kinds": [
+              "person"
+            ],
+            "roles": [
+              "human"
+            ]
+          },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "branch": {
+                "type": "string",
+                "title": "New branch name",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "branch"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "Compile",
+      "description": "Compile the issue \u2192 pull request \u2192 release table and the numbered Waiting on human list from the lanes' results.",
+      "outcome": "table has one row per issue (merged, waiting or not started) and one per release, and waitingList numbers every item waiting on the human.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "results",
+            "description": "The lanes' results.",
+            "required": false
+          },
+          {
+            "name": "declinedBranches",
+            "description": "Lanes whose rest stays not started.",
+            "required": false
+          },
+          {
+            "name": "setAside",
+            "description": "Issues set aside with their reasons."
+          }
+        ]
+      },
+      "events": {
+        "compiled": "The table and the list are compiled."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "table",
+            "description": "Rows { issue, pr, status, release }."
+          },
+          {
+            "name": "waitingList",
+            "description": "Numbered lines, each what the human must do."
+          },
+          {
+            "name": "fixedFindings",
+            "description": "Gate findings fixed before merging."
+          },
+          {
+            "name": "filedIssues",
+            "description": "Issues filed along the way."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Handoff",
+      "description": "Checkpoint the root ticket, write and commit a handoff note when the issues cannot hold what is left, mark the ticket for the human, and report.",
+      "outcome": "report.md leads with what is blocked on the human (\"Blocked on you:\" or \"Nothing is blocked on you.\"); when a root ticket exists it carries a Progress: comment with the table and the Waiting on human lines, and, when the list is not empty, the ready-for-human label (a Wayfinder ticket: a Waiting on human comment instead); a note, when written, is committed in the root pull request and linked from the ticket.",
+      "timeout": "30m",
+      "inputs": {
+        "variables": [
+          {
+            "name": "rootTicket",
+            "description": "The root ticket, or \"\"."
+          },
+          {
+            "name": "wayfinder",
+            "description": "Whether the root ticket is a Wayfinder ticket."
+          },
+          {
+            "name": "table",
+            "description": "Rows { issue, pr, status, release }."
+          },
+          {
+            "name": "waitingList",
+            "description": "The numbered Waiting on human list."
+          },
+          {
+            "name": "fixedFindings",
+            "description": "Gate findings fixed before merging."
+          },
+          {
+            "name": "filedIssues",
+            "description": "Issues filed along the way."
+          },
+          {
+            "name": "setAside",
+            "description": "Issues set aside with their reasons."
+          },
+          {
+            "name": "hub",
+            "description": "Path of the hub checkout (docs/process/handoffs.md, handoffs/)."
+          },
+          {
+            "name": "origins",
+            "description": "Folder of the git remotes (the hub's is acme-hub.git)."
+          },
+          {
+            "name": "branch",
+            "description": "The session branch."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "events": {
+        "resolved": "Nothing waits on the human.",
+        "waitingOnHuman": "The Waiting on human list is not empty.",
+        "checkFailed": "The ticket or the report lacks what the list requires."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The report to the human, first line what is blocked on them."
+          }
+        ],
+        "variables": [
+          {
+            "name": "handoff",
+            "description": "{ progress: \"posted\"|\"none\", note: path in the hub or \"\", rootPr: number or \"\", labelled: boolean, wayfinderComment: boolean }"
+          }
+        ]
+      }
+    }
+  ]
+}
