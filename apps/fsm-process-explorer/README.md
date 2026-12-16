@@ -8,13 +8,16 @@ published.
 - **Its engine runs on any runtime.** The page finds it with `locateEngine` and reaches it through
   one connection (`connectEngine`, the engine's `EngineConnection`): the page's own Worker when the
   page is served alone, or a host that served the page with an `engine.json` beside it (a Node
-  host's `serveEngine`, or the workerd host `workerd/host.ts`: one Durable Object, the engine's
-  `EngineObject`, hosting the whole engine), over one WebSocket. `?engine=<ws URL>` points the page at another engine.
-  The workerd host of one Durable Object per run, `workerd/runs-host.ts` (statewalker-root#770),
-  serves the explorer and the engine API from the run directory (`RunDirectory`) at `connect`, and
-  each run's views and debugger from the run's own object (`RunObject`) at `runs/<run>/connect`:
-  its `engine.json` names both (`runs`), and the connection opens a run's WebSocket with the run's
-  first port.
+  host's `serveEngine`, or a workerd host), over one WebSocket. `?engine=<ws URL>` points the page at another engine.
+- **On workerd the apps have two hosts.** The default is `workerd/runs-host.ts`, one Durable Object
+  per run (statewalker-root#770, statewalker-fsm#392): the run directory (`RunDirectory`) serves
+  the explorer and the engine API at `connect`, and each run's own object (`RunObject`) its views
+  and debugger at `runs/<run>/connect`; its `engine.json` names both (`runs`), and the connection
+  opens a run's WebSocket with the run's first port. The second shape is `workerd/host.ts`, one
+  Durable Object hosting the whole engine (`EngineObject`), for a single-tenant deployment; it is
+  the host CellB runs. Both let only the host's own pages connect (`workerd/connect.ts`). The run
+  objects were made the default on local workerd measurements (statewalker-fsm#392); confirming
+  them on Cloudflare waits for a deployment.
 - **In the browser setup the engine runs in a page Worker** (`src/engine.worker.ts`, the browser host of
   statewalker-root#665, `createBrowserEngineHost` of the engine): OPFS run store, page-lifetime clock, one Web Lock per run taken before a
   run starts or resumes and released when it ends, history and state views, the engine API and
@@ -48,13 +51,14 @@ Playwright's Chromium (`pnpm exec playwright install chromium`). CI runs them in
 ## Tests
 
 The end-to-end suite runs once per runtime of `test/runtimes.ts`
-(`FSM_RUNTIMES=browser,node,workerd,workerd-runs`, all by default): the page's Worker on OPFS
+(`FSM_RUNTIMES=browser,node,workerd-runs,workerd`, all by default): the page's Worker on OPFS
 behind a static server, a Node host (`createNodeHost`, fresh home per test) behind `serveEngine`,
-the workerd host in Miniflare (fresh storage per test), and the workerd host of one object per run
-(`workerd-runs`, `workerd/runs-host.ts`). Tests of OPFS itself and of Web
+the apps' default workerd host of one object per run in Miniflare (`workerd-runs`,
+`workerd/runs-host.ts`, fresh storage per test), and the second workerd host of one engine object
+(`workerd`, `workerd/host.ts`). Tests of OPFS itself and of Web
 Locks between tabs run in the browser only. The debugger's suite uses the same runtimes.
 
-Two more runtimes run the same workerd host on [CellB](https://github.com/statewalker/cellb.dev):
+Two more runtimes run the engine object's workerd host (`workerd/host.ts`) on [CellB](https://github.com/statewalker/cellb.dev):
 `cellb`, in a Node process of its own (`test/cellb.ts`), and `cellb-browser`, in a tab of the test's
 browser context (`test/cellb-browser.ts`): the engine object in a cell on OPFS, CellB's router as the
 origin's ServiceWorker, the app served by the project and its WebSocket routed through the

@@ -409,7 +409,7 @@ A hosted run offers `settle()`, `openRequests()` and `answer(request, value)`. L
 
 **Browser.** In a page Worker, `createBrowserEngineHost({ actor, bundles, extensions: [views.extension] })` runs the engine on OPFS with Web Locks; `serveViews(self, views, me, { files })` in the Worker and `connectViews(worker, runId)` in the page show its forms.
 
-**workerd** (`@statewalker/fsm.process/durable-object`). `EngineObject` hosts a whole engine in one Durable Object (`new EngineObject(ctx, { actor, policy, loader: env.LOADER, actorOf, bundles })`); `RunObject` with `RunDirectory` gives one object per run. The apps' workerd host is `apps/fsm-process-explorer/workerd/host.ts`.
+**workerd** (`@statewalker/fsm.process/durable-object`). `EngineObject` hosts a whole engine in one Durable Object (`new EngineObject(ctx, { actor, policy, loader: env.LOADER, actorOf, bundles })`); `RunObject` with `RunDirectory` gives one object per run. The apps' default workerd host is `apps/fsm-process-explorer/workerd/runs-host.ts` (run objects); `apps/fsm-process-explorer/workerd/host.ts` (the engine object) is the second shape, for a single-tenant deployment and CellB.
 
 **The explorer and debugger apps.** `pnpm dev --library <processes folder>` in `apps/fsm-process-explorer` (or `apps/fsm-process-debugger`) serves the app on port 5173. The page finds its engine in this order: `?engine=<ws URL>`, an `engine.json` served beside the page (`{ "format": 1, "connect": "connect" }`), else its own Worker in the tab.
 

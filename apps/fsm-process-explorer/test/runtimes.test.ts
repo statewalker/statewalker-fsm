@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { cellbProject } from "./cellb.ts";
 import { SITE, TAB_FILES, tabPath } from "./cellb-browser/site.ts";
 import { siteFile } from "./cellb-browser.ts";
+import { DEFAULT_HOST, ENGINE_HOST, RUNS_HOST } from "./host-bundle.ts";
 import { scaleRuntimeOf, selectRuntimes } from "./runtimes.ts";
 import { sparePool } from "./spare-pool.ts";
 
@@ -13,14 +14,14 @@ describe("the runtimes of the apps' end-to-end tests", () => {
     expect(selectRuntimes(undefined, false)).toEqual([
       "browser",
       "node",
-      "workerd",
       "workerd-runs",
+      "workerd",
     ]);
     expect(selectRuntimes(undefined, true)).toEqual([
       "browser",
       "node",
-      "workerd",
       "workerd-runs",
+      "workerd",
       "cellb",
       "cellb-browser",
     ]);
@@ -46,6 +47,14 @@ describe("the scale sizes of a runtime", () => {
     expect(scaleRuntimeOf("workerd-runs")).toBe("workerd");
     expect(scaleRuntimeOf("cellb")).toBe("workerd");
     expect(scaleRuntimeOf("cellb-browser")).toBe("workerd");
+  });
+});
+
+describe("the apps' workerd hosts (statewalker/statewalker-fsm#392)", () => {
+  it("are run objects by default (runs-host.ts), the engine object (host.ts) the second shape", () => {
+    expect(DEFAULT_HOST).toBe(RUNS_HOST);
+    expect(RUNS_HOST).toMatch(/workerd\/runs-host\.ts$/);
+    expect(ENGINE_HOST).toMatch(/workerd\/host\.ts$/);
   });
 });
 

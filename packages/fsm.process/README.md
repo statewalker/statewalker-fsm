@@ -1438,6 +1438,10 @@ export class FsmRun {
 }
 ```
 
+The apps' default workerd host (`apps/fsm-process-explorer/workerd/runs-host.ts`,
+statewalker/statewalker-fsm#392) is such a pair of classes, the app's build and the engine file
+beside them.
+
 - **`RunObject`** serves `…/<run>/start` (`POST {process, parameters?, paused?}`: a published
   name or hash, started paused when asked, which needs `run.control` too; 409 once the object holds a run or a start is under way; a run id is one path segment
   of `A-Z a-z 0-9 . _ -`, not starting with a dot, else 400), `…/<run>/status` and `…/<run>/connect` (a WebSocket).
@@ -1517,10 +1521,12 @@ export class FsmRun {
 
 **`EngineObject`** is one Durable Object hosting a **whole engine**: every run of a tenant (or a
 user) in its own SQLite store, its timers on its one alarm, processes through the Worker Loader
-from the bundles it holds. It is what the explorer and the debugger connect to on workerd
-(statewalker/statewalker-root#768): with every run in one engine, sub-processes, Restart from here
-and the Start of a definition stay local. It gives up what the run objects give, a run scaled and
-isolated apart from the others: one object's thread, CPU and storage serve the whole tenant.
+from the bundles it holds (statewalker/statewalker-root#768): with every run in one engine,
+sub-processes, Restart from here and the Start of a definition stay local. It gives up what the run
+objects give, a run scaled and isolated apart from the others: one object's thread, CPU and storage
+serve the whole tenant. The apps' default workerd host is the run objects
+(`apps/fsm-process-explorer/workerd/runs-host.ts`, statewalker/statewalker-fsm#392); the engine
+object is their second shape, for a single-tenant deployment and CellB.
 
 ```ts
 export class FsmEngine {
@@ -1540,7 +1546,7 @@ of a connection: `explorer`, `debugger:run:<run>`, `debugger:process:<name>`, `a
 the run's file transfers) and `api`. Whenever it is created it publishes `bundles()` and resumes the
 runs left running (debug's `hostEngine`, the browser host's set-up too), then takes over the
 WebSockets that outlived its earlier instance. Each event ends once the engine has been quiet for
-`quietFor` ms, and carries at most one slice of its runs (`EVENT_SLICE`), as the run object's do. The apps' workerd host
+`quietFor` ms, and carries at most one slice of its runs (`EVENT_SLICE`), as the run object's do. The apps' second workerd host
 (`apps/fsm-process-explorer/workerd/host.ts`) is such a class, the app's build and the engine file
 beside it.
 
