@@ -97,6 +97,7 @@ function record(home, out, fixtures) {
     }
   };
   walk(join(run, "instances", "root", "data"), "");
+  for (const id of Object.keys(trace.instances)) if (id !== "root") walk(join(run, "instances", id, "data"), `${id}/`);
   walk(join(run, "shared"), "shared/");
   if (fixtures) walk(fixtures, "fixtures/"); // the run's copy of the fakes, after the run
   writeFileSync(out, JSON.stringify(trace, null, 1));

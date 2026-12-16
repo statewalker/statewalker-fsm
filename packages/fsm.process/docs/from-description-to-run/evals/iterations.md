@@ -390,3 +390,76 @@ Changes in skill v9:
 - **Scripts:**
   - `check.sh` prints `REFUSED` at once for a schema-breaking answer and keeps the previous real-run log.
   - `trace.mjs` checks a form by several texts and a file for absent texts (`"!text"`).
+
+## Iteration 9 (skill v9, 2026-12-16)
+
+| Scenario | Total /24 | C9 (real agent) | Validate / check runs | Active time |
+| --- | --- | --- | --- | --- |
+| s1-purchase-request | 24 | n/a | 2 / 2 | 5 min |
+| s2-incident-runbook | 23 | pass | 3 / 2 | 12 min |
+| s3-triage-skill | 22 | pass | 3 / 3 | 22 min |
+| s4-code-review-skill | 24 | pass | 3 / 2 | 13 min |
+| s5-report-generation | 23 | pass | 2 / 3 | 11 min |
+| s6-to-tickets-skill | 22 | pass | 3 / 5 | 18 min |
+| s7-followup-skill | 21 | pass | 5 / 6 | 34 min |
+
+Total 159 (iteration 8: 156), the highest so far.
+- **Reruns:** every scripted path passed on two evaluator copies with identical traces, and every real-agent rerun ended as expected.
+- **Effort:** sessions used 21 validate runs (22 in iteration 8). Wall time was 34 minutes for the whole iteration.
+- **Scenarios grew:** sessions wrote more paths than before (s3 27 against 21, s7 19 against 13), because v9 asks for bound paths and wrong-once paths.
+- **Where points went:** almost every lost point is in fidelity (C3: a step the source puts elsewhere) or wording (C5: events naming two facts). Mechanics (C1, C2, C4, C6, C7) were full marks everywhere.
+
+Findings:
+
+1. **v9 overstated rule 1** (s5, confirmed in `agents.ts`). Writing the same text or value again counts as nothing written only when every output of the state is optional.
+2. **Agent files at computed paths are undone** (s3, s6). The engine keeps only exact declared paths, so v9's code.md advice failed. Filed as #428 (folder or glob outputs).
+3. **code.md contradicted validator rule A2** (s3, s7): v9 said to assign a parsed agent value back to the same variable. A2 was also missing from chart.md's list.
+4. **Loops and send-backs:**
+   - A person's feedback travelled only as the send-back reason, so a check's send-back overwrote it (s6).
+   - A redone child gets no reason (s5).
+   - One `previousReason` carried two different reasons on one form (s1).
+   - A per-visit variable stayed stale after the loop moved on (s1).
+5. **`failed` meant two things** (s2): the trigger's bound and the engine's agent failure, so the next state could not say why.
+6. **A soft rule became a hard failure** (s4): "under 400 words" failed the child at the bound.
+7. **Testing gaps:**
+   - `files` checks match substrings, so `"!# Why"` matched `## Why` (s5).
+   - No path could check a child's file (s7).
+   - Scripted paths never touch the fakes, so outside effects rest on the real paths (s3).
+   - A `fixtures/` check named a value the fake already held (s7).
+   - A branch the real agent decides had no recipe (s2).
+   - Step 5 and testing.md disagreed on decline paths (s1, s3).
+   - No "done when" was checked per kind of item (s7).
+8. **Example wording leaked s6's answer** into patterns.md (the notice example).
+
+Changes in skill v10:
+
+- **SKILL.md:**
+  - Rule 1 is narrowed to all-optional outputs.
+  - Step 1 lists every "done when" per kind of item.
+  - Step 5 asks for one decline path per place declines lead to.
+  - Copy `example/` out before checking it.
+- **chart.md:** A2 joins the validator findings.
+- **code.md:**
+  - Computed paths are written by a code state from an agent's variable.
+  - Parse into another variable (A2).
+  - Text compared between two outputs ignores Markdown.
+  - `previousReason` carries only another person's words; a re-ask goes in a variable.
+  - Per-visit variables are cleared.
+- **patterns.md:**
+  - The trigger's bound is `checkFailed`.
+  - A failure after the source's goal is met ends at success with a note.
+  - Soft rules stay in the prompt.
+  - Feedback is a declared input.
+  - A redone child gets the reason as parameters.
+  - Decline ends among several non-success ends, and a pass-through end leaf.
+  - The notice example is neutral.
+- **testing.md:**
+  - Substring matching is explained; anchor headings with `\n`.
+  - Real paths cover every outside-effect agent state and check the fake's record.
+  - `fixtures/` checks name what the run adds.
+  - A recipe for branches the real agent decides.
+  - Fakes of linked documents state their choices.
+  - A fake variant may be a case folder.
+- **Scripts:**
+  - `trace.mjs` collects child files as `<instance>/<path>`.
+  - `check.sh` prints its usage and restarts under bash when run with `sh`.

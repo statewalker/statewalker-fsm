@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+[ -z "${BASH_VERSION:-}" ] && exec bash "$0" "$@"   # run with sh: restart in bash
 # Validates, builds and runs the paths of a work folder, one path at a time.
 #   check.sh <work> [<agent>] [<path name>…]     agent: scripted (default), claude, codex; no names: every path
 # Each <work>/paths/<name>.json holds { "process", "expect", "params"?, "answers", and optional checks
@@ -10,6 +11,7 @@
 # Outputs: <work>/logs/check/<name>.txt (with the route taken), summary.txt (summary-some.txt when paths are named, summary-<agent>.txt with an agent); run homes: <work>/.home/<name>.
 # CHECK_LIMIT: seconds a path may take (300 scripted, 1200 with a real agent); FSM_CLI: the CLI, when the script is copied.
 set -u
+[ $# -ge 1 ] || { echo "usage: check.sh <work> [scripted|claude|codex] [<path name>…]"; exit 2; }
 work=$(cd "$1" && pwd); agent=${2:-scripted}; shift; [ $# -gt 0 ] && shift
 [ -f "$work/paths/$agent.json" ] && { set -- "$agent" "$@"; agent=scripted; }   # check.sh <work> <path>: scripted
 here="$(cd "$(dirname "$0")" && pwd)"
