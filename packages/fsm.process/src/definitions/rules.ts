@@ -1,7 +1,7 @@
 /** The rules a build checks beside fsm-validator's (reported as `fsm/<id>`). */
 export const buildRules = {
   F1: "The manifest (process.json) exists and is valid: name equal to its folder, integer version, description, parameter schema, a known bundle format",
-  F2: "The chart (process.fsm.json) parses, and its events are objects with a description (or sentences), its spawns are well formed, its states are objects, and each state's inputs and outputs list files by path and variables by name",
+  F2: "The chart (process.fsm.json) parses, and its events are objects with a description (or sentences), its spawns are well formed, its states a list of objects and its transitions a list of [from, event, to], and each state's inputs and outputs list files by path and variables by name",
   P1: "Every leaf has a trigger",
   P2: "A trigger proposes only events its state (or an ancestor) declares",
   P3: "Triggers, handlers, scripted stand-ins and prompts are named after states, one trigger per state",

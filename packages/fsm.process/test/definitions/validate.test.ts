@@ -99,6 +99,31 @@ describe("validateLibrary", () => {
       ).toEqual([["F2", "Review", "states[1] must be a state object: null"]]);
     });
 
+    it("fails, naming the state, on states or transitions that are not lists of their entries (#434)", () => {
+      const f2 = (files: Files) =>
+        validateLibrary(files)
+          .issues.filter((i) => i.rule === "F2")
+          .map((i) => [i.path.join("/"), i.message]);
+      const states = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Draft").states = {};
+      });
+      expect(f2(states)).toEqual([["Review/Draft", "'states' must be an array of state objects"]]);
+      // With a `continue` list, the continuation check read every root transition.
+      const transitions = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        c.continue = ["done"];
+        c.transitions.splice(0, 0, null, ["Draft", "drafted"]);
+      });
+      expect(f2(transitions)).toEqual([
+        ["Review", "transitions[0] must be [from, event, to], three strings: null"],
+        ["Review", 'transitions[1] must be [from, event, to], three strings: ["Draft","drafted"]'],
+      ]);
+      const notList = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        c.continue = ["done"];
+        c.transitions = { a: 1 };
+      });
+      expect(f2(notList)).toEqual([["Review", "'transitions' must be an array"]]);
+    });
+
     it("fails on an event object with an unknown field", () => {
       const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
         stateOf(c, "Checking").events.checked = { description: "Done.", lable: "typo" };

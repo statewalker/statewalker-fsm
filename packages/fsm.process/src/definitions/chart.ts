@@ -158,6 +158,28 @@ export function normalizeChart(raw: unknown): { chart?: ProcessState; problems: 
         }
       });
       out.states = states;
+    } else if (state.states !== undefined) {
+      problems.push({ path: here, message: "'states' must be an array of state objects" });
+      delete out.states;
+    }
+    if (state.transitions !== undefined) {
+      if (!Array.isArray(state.transitions)) {
+        problems.push({ path: here, message: "'transitions' must be an array" });
+        delete out.transitions;
+      } else {
+        const transitions: [string, string, string][] = [];
+        state.transitions.forEach((t, i) => {
+          if (Array.isArray(t) && t.length === 3 && t.every((p) => typeof p === "string")) {
+            transitions.push(t as [string, string, string]);
+          } else {
+            problems.push({
+              path: here,
+              message: `transitions[${i}] must be [from, event, to], three strings: ${JSON.stringify(t)}`,
+            });
+          }
+        });
+        out.transitions = transitions;
+      }
     }
     return out;
   };
