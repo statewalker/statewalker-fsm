@@ -636,3 +636,80 @@ Changes in skill v12:
   - It replaces `"$NOW+<ms>"` in path files.
   - It keeps one real summary per path.
   - `trace.mjs` takes `!text` in `forms` and either spelling of a child's form.
+
+## Iteration 12 (skill v13, 2026-12-16)
+
+v13 is v12 shortened by 16% (11,589 to 9,726 words) with the same rules: a sub-agent cut it, a second agent compared it with v12 rule by rule, and the 8 rules it found dropped or narrowed were put back. This iteration checks that the shorter text holds the scores.
+
+| Scenario | Paths | Real agent | validate + check runs | Minutes | Score | i11 (v11) |
+|---|---|---|---|---|---|---|
+| s1 purchase request | 12/12 | none (no agent states) | 2 + 3 | 5 | 23 | 24 |
+| s2 incident runbook | 12/12 | pass | 2 + 3 | 10 | 23 | 23 |
+| s3 triage skill | 21/21 | pass | 3 + 2 | 18 | 23 | 21 |
+| s4 code review skill | 16/16 | pass | 2 + 3 | 15 | 24 | 23 |
+| s5 report generation | 8/8 | pass | 2 + 4 | 12 | 23 | 24 |
+| s6 to-tickets skill | 14/14 | pass | 2 (+3 inside check.sh) + 3 | 13 | 22 | 22 |
+| s7 follow-up skill | 18/18 | pass | 4 + 9 | 41 | 23 | 22 |
+| s8 onboarding (held out) | 15/15 | pass | 2 + 6 | 27 | 21 | 21 |
+
+s1–s7: 161 (i11: 159); s8 unchanged at 21. Every session passed every path at its end, and every real-agent check passed. The shorter skill holds.
+
+Findings:
+
+1. **Wording (C5) is the most frequent deduction** (s1, s2, s5, and s8): descriptions written as statements, an outcome false on some routes (an appendix written only when notes remain), events joining two facts with "or".
+2. **Path volume.** The failure-path rules (a wrong-once path per check, a failing path per check, a bound path per loop, a `childFailed` path per route) piled up near-duplicate paths in s3, s4 and s6.
+3. **Facts the skill left out or had wrong**, each verified in the engine source:
+   - the form schema also takes `maximum`, `maxLength` and `format` (shown, not checked) (s8);
+   - the watch key `shared:/<folder>/*` (s7);
+   - the shape of `answeredBy` (s2);
+   - a child started again with other parameters under the same key replaces the running one (s8).
+4. **Patterns missing:**
+   - an order between parallel children (s7);
+   - a review that accepts the work at its bound (s5);
+   - "at any time" rules (s3, the one C3 deduction);
+   - cancel on every long-lived leaf, agents and other people's forms included (s8);
+   - a failure after the goal is met (s2);
+   - the decline of an optional ask, or of a form whose only ends are outside effects (s3, s4);
+   - outputs of per-item loops naming their item, and an honest "nothing new" needing an optional output (s7).
+5. **Real agents invent facts** a reviewer asks for (s5: gateway endpoints and metric names) when the prompt does not limit them to their inputs.
+6. **Tooling:**
+   - no way to put a fake command on the agent's `PATH` (s6);
+   - a real path's checks met the fake's spelling only after a 7-minute real run (s7);
+   - the `!` of a form check went on the key (s2, s5).
+
+Engine issue filed: #436 (validate is silent when a handler reads a variable its state does not declare).
+
+Changes in skill v14:
+
+- **SKILL.md:**
+  - Step 3 ends with a re-read of every description, outcome and event.
+  - Named arguments become their own parameters.
+  - `WebFetch` for a URL.
+  - Optional outputs for an honest "nothing new".
+  - The real summary's file name.
+- **chart.md:**
+  - Imperative examples for a person's step and a pass-through.
+  - The full schema keywords.
+  - Re-spawning with other parameters.
+- **code.md:**
+  - `answeredBy`.
+  - A stand-in reads its input files and tells a check's reason from a person's by a fixed prefix.
+  - A reviewer's fix request needs the unchanged-file check.
+  - Writer and reviewer prompts stay within their inputs.
+  - Renamed values are named downstream.
+  - `shared:/<folder>/*`.
+- **patterns.md:** every pattern in finding 4, accept-at-bound, a setup check stays where the source puts it, and cancel forms with an id each.
+- **testing.md:**
+  - Failure paths capped: checks failing at once share one path per end; at most three wrong-once paths; one path may serve two rules; checks of different states share a wrong-once path.
+  - "Same way" for declines defined.
+  - A whole round repeated in person loops.
+  - A path inside a loop path told apart by `visits` and a refused step.
+  - Accumulated rows pinned.
+  - A real path dry-run with stand-ins.
+  - `!` on the text.
+  - Form-only children list `childFailed` untested.
+- **check.sh:** `fixtures/bin/` is first on the run's `PATH`.
+
+Criteria: C8 now counts only validate runs made directly (check.sh's own do not count), as most sessions already did.
+
+v14 is 10,374 words; `overlap.py` finds no scenario text in it.

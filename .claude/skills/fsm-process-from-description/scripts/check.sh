@@ -6,7 +6,7 @@
 # "route", "visits", "children", "files" (see trace.mjs) }.
 # "$NOW" or "$NOW+<ms>" (with its quotes) in a path file becomes the epoch milliseconds when the path starts: absolute dates.
 # "$FIXTURES" anywhere in a path file is replaced by a fresh copy of <work>/fixtures made for that run (<home>/world: a neutral name, since an agent sees the path)
-# (after the copy, fixtures/setup.sh runs in it when present: build a git repository, a fake tracker).
+# (after the copy, fixtures/setup.sh runs in it when present: build a git repository, a fake tracker; fixtures/bin/ is first on the run's PATH).
 # Prints one line per path (PASS, FAIL or NOT ENDED); when every path ran, also AMBIGUOUS for a path whose
 # checks pass on another path with the same end. Exits 1 when any line is not PASS.
 # Outputs: <work>/logs/check/<name>.txt (with the route taken), summary.txt (summary-some.txt when paths are named, summary-<agent>.txt with an agent); run homes: <work>/.home/<name>.
@@ -53,7 +53,7 @@ for file in "${files[@]}"; do
   read -r process expect < <(node -e 'const p=require(process.argv[1]);console.log(p.process,p.expect)' "$path")
   params=$(node -e 'console.log(JSON.stringify(require(process.argv[1]).params ?? {}))' "$path")
   ( for _ in $(seq 1 $((limit * 2))); do grep -qE "^run [0-9a-f-]+: ended \(|^ *refused:" "$out" && break; sleep 0.5; done; echo quit ) \
-    | node "$cli" run "$process" --library "$work/processes" --answers "$path" --params "$params" --home "$home" --agent "$agent" >> "$out" 2>&1
+    | PATH="$home/world/bin:$PATH" node "$cli" run "$process" --library "$work/processes" --answers "$path" --params "$params" --home "$home" --agent "$agent" >> "$out" 2>&1
   kill_left "$home"
   got=$(grep -oE "^run [0-9a-f-]+: ended \([a-zA-Z]*\)" "$out" | tail -1 | sed 's/.*ended (\(.*\))/\1/')   # the CLI's own line, never an agent's text
   if [ -z "$got" ] && grep -qE "^ *refused:" "$out"; then

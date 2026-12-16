@@ -20,7 +20,8 @@ type Ctx = {
 
 ```ts
 import { observe } from "@statewalker/fsm.process/triggers";
-type Request = { status: string; answer?: { action: string; value?: any; reason?: string } };
+type Request = { status: string; answer?: { action: string; value?: any; reason?: string };
+  answeredBy?: { kind: string; id: string; name?: string } | "deadline" };
 type Job = { status: string; outcome?: { status: string; event?: string } };
 
 // A person's answer, with a decline as cancel
@@ -62,7 +63,7 @@ export const AwaitReply = observe({ watch: ["clock", "state:enteredAt", "var:rep
 });
 ```
 
-- A trigger reads only its `watch` keys (`form:<id>`, `var:<name>`, `file:/<path>`, `file:/<folder>/*`, `shared:/<path>`, `job:*`, `job:<key>`, `child:*`, `clock`, `state:visit`, `state:enteredAt`); `d.get` gives the value itself (a form's request, a variable, a file's text, a job). `file:/<folder>/*` gives the folder's listing, not contents: a file at a computed path is read by a handler (`ctx.files.read`, `ctx.shared.read`) into a variable the trigger watches.
+- A trigger reads only its `watch` keys (`form:<id>`, `var:<name>`, `file:/<path>`, `file:/<folder>/*`, `shared:/<path>`, `shared:/<folder>/*`, `job:*`, `job:<key>`, `child:*`, `clock`, `state:visit`, `state:enteredAt`); `d.get` gives the value itself (a form's request, a variable, a file's text, a job). `file:/<folder>/*` gives the folder's listing, not contents: a file at a computed path is read by a handler (`ctx.files.read`, `ctx.shared.read`) into a variable the trigger watches.
 - It returns an event name, `{ event, assign, facts }`, or `undefined` while the fact does not hold: at most one event per evaluation.
 - A form answer is `status: "answered"` (`answer.action` is `accept`) or `status: "declined"` (`answer.reason`).
 - Every event a trigger returns, an engine event (`failed`) included, is declared by its leaf: `validate` (P2) reads every string the trigger returns as an event, through `?:`, `&&`, `||`, `??`, an `event` field and a local helper's returns. Keep other strings in constants; a helper returns problems as an array (`return ["title missing"]`) or an object.
@@ -97,7 +98,7 @@ export async function Publish(ctx: Ctx) {   // a child's last state: its result 
 
 ### Prompt
 
-- `prompts/<State>.md` holds only what the chart does not say, ending with what must exist when done: the engine prepends the state's description, outcome, inputs, outputs and how the previous visit ended (the reason a send-back gave).
+- `prompts/<State>.md` holds only what the chart does not say, ending with what must exist when done: the engine prepends the state's description, outcome, inputs, outputs and how the previous visit ended (the reason a send-back gave). A writer's prompt says to state only what its inputs hold and to mark the rest as assumptions; a reviewer's, to ask only for what the inputs can give.
 - A prompt asks only what the source asks; any rule or format added for the stand-in's sake binds the real agent too (a format the stand-in checks, the real reviewer enforces).
 - It says what to do when an outside resource is missing or unreadable: write nothing (a `failed` exit) or a named output, so the real agent ends as the stand-in does.
 - A real agent returns output variables through the engine's `submit_outputs` tool: the prompt says "Return the variable `x`: …" in its exact form ("a bare 40-character hex string").
@@ -114,7 +115,7 @@ const text = async (chunks: AsyncIterable<Uint8Array>) => { let s = ""; const d 
 export async function Review(call: Call) {
   // A reason arrives as "## How the previous visit ended\n\n<reason>\n\n<a fixed sentence>"
   const reason = /## How the previous visit ended\n\n(.*)/.exec(call.prompt)?.[1];
-  const rejected = reason !== undefined;
+  const rejected = reason !== undefined; // a check's reasons and a person's differ: let each start with its own fixed words ("Check: ") to tell them apart
   const strict = /strict/i.test(call.inputs.brief?.notes ?? ""); // what the author asked for
   const verdict = strict && !rejected ? "fix" : "accept";
   await call.files.write("/review.md", [new TextEncoder().encode(`Verdict: ${verdict}\n`)]);
@@ -122,6 +123,7 @@ export async function Review(call: Call) {
 }
 ```
 
+- It reads its input files as the agent would (`await text(call.files.read("/context.md"))`), its input variables from `call.inputs`.
 - Its judgments may sit in a table keyed by what it reads (an issue's id or title, matched exactly, so one path's key matches no other path's input).
 - Re-visited, it answers by the reason or the round, reading its previous output (`call.files.read`) when the next round keeps earlier changes.
 - It throws when the real agent could not do the work (an outside resource missing). A path tests this with a parameter naming no resource (`"repo": "$FIXTURES/missing"`), the one case keyed by a path's spelling: key on the last segment (`/\/missing$/`), since the run's home folder carries the path file's name.
@@ -133,9 +135,9 @@ export async function Review(call: Call) {
 - A fact only an outside resource shows (a file in the repository the agent read) is checked through evidence the agent returns (the candidate files and which exist), else asked for by the prompt alone and listed untested in `RESULT.md`.
 - A check's rule applies to a declared output holding everything the rule covers (every finding, the agent's own additions included).
 - A check reads a form the prompt fixes (a tag, a heading, a `possible <Name>` prefix), not a word anywhere in free text, so an honest finding mentioning the word passes; its wrong-once path uses such a finding.
-- A trigger that needs a revision keeps the text it accepted (`assign: { lastDiagnosis: text }`) and reads an unchanged file as no revision: it sends the work back again or sends `failed`. A revision a person asked for needs no such check: the person sees the new version. A verdict outside the allowed values sends the work back with those values as the reason, counted in the loop's bound.
+- A trigger that needs a revision keeps the text it accepted (`assign: { lastDiagnosis: text }`) and reads an unchanged file as no revision: it sends the work back again or sends `failed`. An agent reviewer's fix request needs it too (an unchanged file goes back as `fix` again, counted in the bound); a revision a person asked for needs no such check: the person sees the new version. A verdict outside the allowed values sends the work back with those values as the reason, counted in the loop's bound (the same `tries` count as a failed check).
 - Values arrive as the agent typed them (`41` where the prompt says a string, a SHA in JSON quotes): a trigger normalises what it compares (`String(v).replace(/["'\s]/g, "")` for an id), and compares text between outputs without Markdown and spacing.
-- A structured value may arrive as an object or as JSON text: the trigger parses it once (`typeof v === "string" && /^[\[{]/.test(v.trim()) ? JSON.parse(v) : v`) and assigns it under another name (`ticketList`; reassigning the agent's declared output is A2). A value a trigger computes for later states stays out of its state's outputs; later states' prompts and triggers name it.
+- A structured value may arrive as an object or as JSON text: the trigger parses it once (`typeof v === "string" && /^[\[{]/.test(v.trim()) ? JSON.parse(v) : v`) and assigns it under another name (`tickets` → `ticketList`; reassigning the agent's declared output is A2); every later state's inputs, prompts and triggers then name the new one. A value a trigger computes for later states stays out of its state's outputs; later states' prompts and triggers name it.
 
 ### Reasons between visits
 
