@@ -17,10 +17,16 @@ const explorer = dirname(
 
 export { serve };
 
-/** Builds the app into `outdir`, with the process library `library`; resolves the directory. */
+/**
+ * Builds the app into `outdir`, with the process library `library`; resolves the directory.
+ * `production` (default: `minify`) builds React for production; the tests' build asks for it
+ * unminified: React's development build spends about twice the script time rendering, which the
+ * tests' time budget then measured in place of the app's own (#435).
+ */
 export async function build({
   outdir = join(here, "dist"),
   minify = false,
+  production = minify,
   library = join(here, "processes"),
 } = {}) {
   await rm(outdir, { recursive: true, force: true });
@@ -59,7 +65,7 @@ export async function build({
     jsx: "automatic",
     sourcemap: true,
     minify,
-    define: { "process.env.NODE_ENV": JSON.stringify(minify ? "production" : "development") },
+    define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development") },
     logLevel: "error",
   });
   await cp(join(here, "src", "index.html"), join(outdir, "index.html"));

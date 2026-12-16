@@ -5,7 +5,12 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { DOCSITE_OWNER, readDocSiteFixture, seedDocSiteRun } from "../../examples/docsite-run.ts";
+import {
+  DOCSITE_OWNER,
+  docSiteScenario,
+  readDocSiteFixture,
+  seedDocSiteRun,
+} from "../../examples/docsite-run.ts";
 import { type AgentAdapter, createAgents } from "../../src/agents/index.ts";
 import { type AnswerWrite, singleUserPolicy } from "../../src/index.ts";
 import { createNodeHost, type NodeHost } from "../../src/node/index.ts";
@@ -85,6 +90,38 @@ describe("DocSite's registered run", { timeout: 30_000 }, () => {
       }
     }
     expect(calls).toEqual([]);
+  });
+
+  // A test that changes a scenario and goes over the time budget runs once more: its retry must
+  // find the scenario as its first attempt did, not as that attempt left it (#435).
+  it("seeds each scenario once per attempt: a retry opens its own copy, as fresh", async () => {
+    const home = await mkdtemp(join(tmpdir(), "fsm-docsite-run-"));
+    homes.push(home);
+    const fixture = await seedDocSiteRun(home, { attempts: 2 });
+    const heads = join(home, "runs", fixture.run, ".git", "refs", "heads", "alternatives");
+    expect((await readdir(heads)).sort()).toEqual(
+      fixture.scenarios.flatMap((s) => [docSiteScenario(s.id, 0), docSiteScenario(s.id, 1)]).sort(),
+    );
+    // A paused scenario's copy opens paused too.
+    await expect(
+      readdir(join(home, "debug", "runs", docSiteScenario("scenario-sections", 1))),
+    ).resolves.toEqual(["control.json"]);
+    const host = await createNodeHost({
+      home,
+      actor: DOCSITE_OWNER,
+      policy: singleUserPolicy(DOCSITE_OWNER),
+      agents: (_loader, { recorded }) =>
+        createAgents({ adapters: { live, recorded }, default: "live" }),
+    });
+    hosts.push(host);
+    const first = await host.open(docSiteScenario("scenario-approval", 0));
+    expect(await first.settle({ idle: 100 })).toBe("waiting");
+    await first.answer("publish", accept({ decision: "approve" }));
+    expect(await first.handle.finished).toMatchObject({ status: "completed" });
+    const retry = await host.open(docSiteScenario("scenario-approval", 1));
+    expect(retry.id).not.toBe(first.id);
+    expect(await retry.settle({ idle: 100 })).toBe("waiting");
+    expect(retry.openRequests().map((r) => r.key)).toEqual(["publish"]);
   });
 
   it("lists its scenarios, each from a stamp of the run", async () => {
