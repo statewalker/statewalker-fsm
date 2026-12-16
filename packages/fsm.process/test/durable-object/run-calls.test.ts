@@ -205,6 +205,32 @@ describe("run copies (Restart from here across objects)", () => {
     await files.return?.();
   });
 
+  it("let their body go when left before any file is read (a failed unbundle)", async () => {
+    // The gate of #404: `return()` on a generator never started skipped its cleanup, and the
+    // original's `…/bundle` body stayed open.
+    const { decodeRunCopy, encodeRunCopy } = await import("../../src/durable-object/run-calls.ts");
+    const whole = await read(
+      encodeRunCopy({
+        bundle: bytes("b"),
+        working: filesOf([{ path: "a", content: chunks(bytes("abc")) }]),
+      }),
+    );
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        // The bundle's record only: the rest has not come yet.
+        controller.enqueue(whole.subarray(0, 4 + 12 + 1));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const copy = await decodeRunCopy(body);
+    expect(text(copy.bundle)).toBe("b");
+    await copy.working[Symbol.asyncIterator]().return?.();
+    expect(cancelled).toBe(true);
+  });
+
   it("refuses a file that leaves the run folder, and a body shorter than it says", async () => {
     const { decodeRunCopy, encodeRunCopy } = await import("../../src/durable-object/run-calls.ts");
     const of = (path: string) =>

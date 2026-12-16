@@ -429,7 +429,23 @@ export async function decodeRunCopy(
       await reader.close();
     }
   }
-  return { bundle, working: working() };
+  // Left at any point, even before its first file (a failed unbundle), the copy lets its body
+  // go: `return()` on a generator never started would skip its cleanup.
+  const files = working();
+  const iterator: AsyncIterableIterator<RunCopyFile> = {
+    next: () => files.next(),
+    async return() {
+      try {
+        return await files.return(undefined);
+      } finally {
+        await reader.close();
+      }
+    },
+    [Symbol.asyncIterator]() {
+      return iterator;
+    },
+  };
+  return { bundle, working: iterator };
 }
 
 /** Answers `…/<run>/bundle` with a copy of the run (`copy()`), or its refusal. */
