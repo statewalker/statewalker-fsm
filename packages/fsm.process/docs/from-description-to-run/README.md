@@ -111,7 +111,7 @@ From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler(
 | Rule | Checks |
 | --- | --- |
 | F1 | the manifest is valid |
-| F2 | the chart parses; events and spawns are well formed |
+| F2 | the chart parses; events, spawns and states are well formed; inputs and outputs list files by `path` and variables by `name` |
 | P1 | every leaf has a trigger |
 | P2 | a trigger proposes only declared events: literals it returns (through ternaries, `&&`, `\|\|`, `??`, and local helpers it returns the call of) or gives as `event:`; strings elsewhere (nested callbacks, arguments, comments) are not events |
 | P3 | code and prompts are named after states; one trigger per state |

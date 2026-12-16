@@ -52,6 +52,53 @@ describe("validateLibrary", () => {
       });
       expect(errorRules(files)).toEqual(["F2"]);
     });
+    it("fails, naming the state and the entry, on a malformed inputs or outputs entry (#434)", () => {
+      const issues = (files: Files) =>
+        validateLibrary(files).issues.map((i) => ({
+          rule: i.rule,
+          process: i.process,
+          path: i.path.join("/"),
+          message: i.message,
+        }));
+      // Draft is an agent state: P9 read the entries' names and crashed on null.
+      const nullInput = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Draft").inputs = { variables: [null, { name: "doc" }] };
+      });
+      expect(issues(nullInput)).toEqual([
+        {
+          rule: "F2",
+          process: "Review",
+          path: "Review/Draft",
+          message: "inputs.variables[0] must be an object with a string name: null",
+        },
+      ]);
+      const badOutputs = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        const draft = stateOf(c, "Draft");
+        draft.outputs = { files: [{ path: "draft.md" }, "notes.md"], variables: [{ title: 1 }] };
+      });
+      expect(issues(badOutputs).map((i) => i.message)).toEqual([
+        'outputs.files[1] must be an object with a string path: "notes.md"',
+        'outputs.variables[0] must be an object with a string name: {"title":1}',
+      ]);
+      const notLists = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Checking").inputs = { variables: "doc" };
+        stateOf(c, "Checking").outputs = null;
+      });
+      expect(issues(notLists).map((i) => [i.rule, i.path, i.message])).toEqual([
+        ["F2", "Review/Checking", "'inputs.variables' must be an array"],
+        ["F2", "Review/Checking", "'outputs' must be an object with files and variables"],
+      ]);
+    });
+
+    it("fails, naming the parent, on a state that is not an object (#434)", () => {
+      const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        c.states.splice(1, 0, null);
+      });
+      expect(
+        validateLibrary(files).issues.map((i) => [i.rule, i.path.join("/"), i.message]),
+      ).toEqual([["F2", "Review", "states[1] must be a state object: null"]]);
+    });
+
     it("fails on an event object with an unknown field", () => {
       const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
         stateOf(c, "Checking").events.checked = { description: "Done.", lable: "typo" };
