@@ -294,6 +294,42 @@ describe("validateLibrary", () => {
     });
   });
 
+  describe("A3: a leaf with its own agent block has its prompt (#418)", () => {
+    const issues = (files: Files) =>
+      validateLibrary(files)
+        .issues.filter((i) => i.rule === "A3")
+        .map((i) => ({ severity: i.severity, path: i.path.join("/"), message: i.message }));
+    const withAgentBlock = (files: Files) =>
+      withJson(files, "Review/process.fsm.json", (c) => {
+        stateOf(c, "Draft").agent = { tools: ["Write"], model: "haiku" };
+      });
+
+    it("fails on a leaf with an agent block and no prompt, naming the state and the file", () => {
+      const files = withFile(withAgentBlock(validLibrary()), "Review/prompts/Draft.md", undefined);
+      expect(issues(files)).toEqual([
+        {
+          severity: "error",
+          path: "Review/Draft",
+          message: expect.stringMatching(/"Draft" has an agent block.*prompts\/Draft\.md/),
+        },
+      ]);
+      expect(validateLibrary(files).valid).toBe(false);
+    });
+
+    it("accepts a leaf with an agent block and its prompt, and an agent block on a composite", () => {
+      expect(issues(withAgentBlock(validLibrary()))).toEqual([]);
+      const inherited = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        c.agent = { tools: ["Write"] };
+      });
+      expect(issues(withFile(inherited, "Review/prompts/Draft.md", undefined))).toEqual([]);
+    });
+
+    it("leaves composite agent states alone: a prompt on a composite is not flagged", () => {
+      const files = withFile(validLibrary(), "Review/prompts/Review.md", "Review it.\n");
+      expect(issues(files)).toEqual([]);
+    });
+  });
+
   describe("P3: names match states", () => {
     it("fails on a trigger for no state", () => {
       const files = withFile(
