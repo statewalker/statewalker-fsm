@@ -1,0 +1,263 @@
+{
+  "key": "Followup",
+  "description": "Drive a set of follow-up issues through one lane per repository and hand off.",
+  "outcome": "Every named issue is set aside with a reason, or went through a lane and is merged and closed or waiting on human; report.md hands off, leading with the Waiting on human list.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "collected",
+      "StartLanes"
+    ],
+    [
+      "Collect",
+      "recollect",
+      "Collect"
+    ],
+    [
+      "Collect",
+      "nothingToDo",
+      ""
+    ],
+    [
+      "Collect",
+      "failed",
+      ""
+    ],
+    [
+      "StartLanes",
+      "lanesDone",
+      "Gather"
+    ],
+    [
+      "StartLanes",
+      "childFailed",
+      ""
+    ],
+    [
+      "Gather",
+      "gathered",
+      "Handoff"
+    ],
+    [
+      "Handoff",
+      "allMerged",
+      ""
+    ],
+    [
+      "Handoff",
+      "waitingOnHuman",
+      ""
+    ],
+    [
+      "Handoff",
+      "failed",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Collect",
+      "description": "Collect the named issues: keep each one that is open, has no live claim and is no duplicate; group them by repository, order the repositories by layer and the issues within each.",
+      "outcome": "lanes lists each repository (lowest layer first) with its ordered issues, no issue twice; setAside names every other issue with its reason; collectedRound equals the round.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "issues",
+            "description": "What the human named: a root ticket or owner/repo#n references."
+          },
+          {
+            "name": "tracker",
+            "description": "The tracker folder."
+          },
+          {
+            "name": "docs",
+            "description": "The process documents folder."
+          },
+          {
+            "name": "round",
+            "required": false,
+            "description": "The attempt number (absent on the first)."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Bash"
+        ]
+      },
+      "events": {
+        "collected": "At least one lane holds an issue, no issue sits twice and every set-aside issue has a reason.",
+        "recollect": "An issue sits in two places, or a set-aside issue has no reason.",
+        "nothingToDo": "No issue is left to work: every one is set aside with a reason.",
+        "failed": "Three attempts left an issue in two places."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "lanes",
+            "required": false,
+            "description": "Ordered list of { repo, layer, issues: [{ ref, title, kind }], notes }."
+          },
+          {
+            "name": "setAside",
+            "required": false,
+            "description": "List of { ref, reason }."
+          },
+          {
+            "name": "rootTicket",
+            "required": false,
+            "description": "The root ticket's owner/repo#n, or null when a list was given."
+          },
+          {
+            "name": "collectedRound",
+            "description": "The round this answer is for."
+          }
+        ]
+      }
+    },
+    {
+      "key": "StartLanes",
+      "description": "Start one lane per repository, all at once, and wait until every lane ended.",
+      "outcome": "Every lane spawned this round has ended; each wrote shared/lanes/<owner>-<repo>.json.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "lanes",
+            "description": "The ordered lanes."
+          }
+        ]
+      },
+      "spawns": [
+        "Lane"
+      ],
+      "events": {
+        "lanesDone": "Every lane ended."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "laneKeys",
+            "description": "The spawn keys of the lanes."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Gather",
+      "description": "Read every lane's results into one table.",
+      "outcome": "results holds every lane's ledger, release and waiting list; waitingTotal counts the Waiting on human items.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "laneKeys",
+            "description": "The lanes."
+          },
+          {
+            "name": "lanes",
+            "description": "The lanes."
+          }
+        ]
+      },
+      "events": {
+        "gathered": "results holds every lane's results."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "results",
+            "description": "Per lane: { repo, ledger, release, waiting }."
+          },
+          {
+            "name": "waitingTotal",
+            "description": "How many Waiting on human items there are."
+          }
+        ],
+        "files": [
+          {
+            "path": "results.json",
+            "description": "results, as JSON."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Handoff",
+      "description": "Checkpoint the root ticket, label it or comment when something waits on a human, write a handoff note only when the issues can't hold what is left, and report to the human.",
+      "outcome": "report.md starts with the numbered Waiting on human list (or says none), then the issue \u2192 pull request \u2192 release table, the gate findings fixed and the issues filed; the root ticket carries a Progress: comment; checkpoint names where it went.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "results",
+            "description": "Every lane's results."
+          },
+          {
+            "name": "waitingTotal",
+            "description": "How many Waiting on human items."
+          },
+          {
+            "name": "setAside",
+            "description": "Issues set aside, with reasons."
+          },
+          {
+            "name": "rootTicket",
+            "required": false,
+            "description": "The root ticket, or null."
+          },
+          {
+            "name": "tracker",
+            "description": "The tracker folder."
+          },
+          {
+            "name": "docs",
+            "description": "The process documents folder."
+          }
+        ],
+        "files": [
+          {
+            "path": "results.json",
+            "description": "Every lane's results."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write",
+          "Bash"
+        ]
+      },
+      "events": {
+        "allMerged": "report.md is written and nothing waits on a human.",
+        "waitingOnHuman": "report.md is written and leads with at least one Waiting on human item.",
+        "failed": "report.md does not start with the Waiting on human list."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "report.md",
+            "description": "The handoff report to the human."
+          }
+        ],
+        "variables": [
+          {
+            "name": "checkpoint",
+            "description": "Where the Progress: comment went (owner/repo#n), or \"none: no root ticket\"."
+          },
+          {
+            "name": "notePath",
+            "required": false,
+            "description": "The handoff note's path, when one was written."
+          }
+        ]
+      }
+    }
+  ]
+}
