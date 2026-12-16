@@ -1,0 +1,39 @@
+# Evaluation: i9, s1-purchase-request (process `Purchase`)
+
+Rerun by the evaluator on two copies (`eval-i9/s1-purchase-request/a`, `…/b` in the evaluator's scratchpad) with a frozen copy of the skill's `scripts/` and `FSM_CLI=packages/fsm.process/scripts/cli.mjs`.
+
+| Id | Score | Evidence |
+| --- | --- | --- |
+| C1 Valid and built | 3 | `cli validate a/processes` → `valid: Purchase`, no warnings; `cli build a/processes --home h` → `Purchase 1fbd451f…`; check.sh: `validate: ok; build: ok` on both copies. |
+| C2 Every path runs | 3 | 12/12 PASS on copy a and on copy b. Every expected path is covered: small `small-ordered` (+ `boundary-1000-ordered`), large `large-ordered`, manager rejects `manager-rejected`, finance rejects `finance-rejected`, send back once then approve `sendback-to-finance-ordered` (send back, edit, approve, finance, order), robustness `sendback-same-twice` (same question twice, request resubmitted unchanged, ends `rejected` as the manager decided: route `…Manager -sendBack-> Request -submitted-> Approval > Manager -sendBack-> Request -submitted-> Approval > Manager -reject-> Rejected`). |
+| C3 Fidelity | 3 | MAPPING.md rows 1–6 cover every sentence of the source; chart matches (`process.fsm.json:6-16`, `56-67`). Finance has no send-back (`:62-65`, `approval` form). "above 1000" is strict (`triggers/purchase.ts:51`, pinned by `boundary-1000-ordered`). Additions are all marked `(engine)` with a reason (rows 1a, 2a, 4b, 5a, 6a: asked-until-given loops for blank text, pass-through exits). Declines go to the source's non-success end `rejected` with `rejectedBy`/`rejectAnswer` (allowed by C3). No agent, no child process (no scope creep; every trace `children: {}`). |
+| C4 Right primitives | 3 | Four people are `asks` with roles (`requester`, `manager`, `finance`, `purchaser`); the amount decision is a trigger on `var:request` (`purchase.ts:48-52`); no agent work, no waits, no per-item work in the source. |
+| C5 Goals and events | 3 | Imperative descriptions, checkable outcomes (`process.fsm.json:4`, `:22`, `:72`), one fact per event. Composite `Approval` outcome produced by `Manager`/`AmountCheck`/`Finance`/`Approved` (MAPPING.md Goals). Minor: `Approval`'s third disjunct "question holds the manager's question" stays true after a later approve (see finding 4); `AmountCheck` names the small route `manager`, a slightly odd value. |
+| C6 Code | 3 | Each trigger reads only its `watch` key and returns one event; only `@statewalker/fsm.process/triggers` imported (`purchase.ts:1`); handlers call `ctx.form` with fixed ids, no counters; every loop has a person in it. Minor: `question` is never cleared on approve/reject, so it outlives its send-back (`purchase.ts:39-44`). |
+| C7 Reproducible | 3 | All 12 `*.path.json` and `*.trace.json` byte-identical between copies a and b (`cmp`); same ends, `children: {}` on every path. |
+| C8 Effort | 3 | LOG.md: 2 standalone validates + 2 check.sh runs, both all-PASS, no dead end, ~5 min (10:52 → 10:56:30). |
+| C9 Real agent | n/a | No agent states (expectations: "No agent states"); correctly none in RESULT.md. |
+
+Total C1–C8: **24 / 24**.
+
+## Expectations
+
+- People's steps: requester form `item`/`reason`/`amount` (`process.fsm.json:41-47`), manager `decision` approve/reject/sendBack + `question` (`:98-99`), finance approval (`:136-140`), order number (`:176`). Met.
+- Data decision `amount > 1000` (`purchase.ts:51`); ≤ 1000 straight to order (`boundary-1000-ordered`: `route: manager`, `!Finance`). Met.
+- Loop send back → edit (question shown, form pre-filled) → manager: `sendback-to-finance-ordered.txt` shows `root/Request/2/request` "Edit the request to answer: Which model, …" with `item*: [Monitor]`. Met.
+- Ends ordered (small, large), rejected by manager, rejected by finance: all four run. Met.
+- No agents, no children: met.
+- Robustness path: met (`sendback-same-twice`, `visits Manager 3, Request 3`).
+
+## Path checks
+
+No `AMBIGUOUS` line on either copy. Each path pins what makes it distinct: `route` with the distinguishing events and `!` negatives (`!Finance` on the small routes, `!Order` on rejects, `!Manager:sendBack` in `manager-unclear`), `forms` on the re-opened forms (`request#2` pre-fill and question, `review#2`/`order#2` re-ask notes), `vars` that differ between same-end paths (`rejectedBy` manager/finance/requester/purchaser, `route` manager/finance, `request.amount` 1000/1250). No vacuous check found. One check pins a stale value: `sendback-to-finance-ordered` checks `vars.question` on an `ordered` end, where that variable no longer describes the request's state.
+
+## Findings
+
+1. **skill, medium** — SKILL.md step 5 contradicts itself on decline paths. LOG: "FRICTION: Step 5 'one decline per place declines lead to (forms whose declines go the same way share one path)' vs. 'one path file per … declined form of MAPPING.md' … the two say different things when all four forms' declines lead to the same `Rejected` leaf." Fix: in SKILL.md step 5 keep one rule: "one path per distinct decline route (event + variables it sets); a decline that sends the same event with the same variables as a tested path is listed in RESULT.md instead".
+2. **skill, medium** — `reference/patterns.md` ("a decline that fits no end the source names goes to the source's end that is not a success … with a variable saying so") gives no chart shape. LOG: "FRICTION: … gives no event shape: the root's end is an event, so a withdrawal ending on `withdrawn` is a third root end the source does not name." The session invented a pass-through `Rejected` leaf. Fix: add to patterns.md the shape: route every non-success exit into one pass-through leaf (`["Rejected","rejected",""]`, trigger on `state:visit`) whose outcome reads the variable naming who ended it, so the root ends only on events the source names; show it in `example/`.
+3. **skill, medium** — `ctx.previousReason` mixes reasons from others and a trigger's own re-ask. LOG: "FRICTION: `ctx.previousReason` is one channel for two different reasons on the same form …"; result: `request-unusable` form `request#2` reads "Edit the request to answer: Say what you want to buy and why…" (wording wart acknowledged in RESULT.md:65). The session used a variable (`managerNote`, `orderNote`) for the other two re-asks but not for Request. Fix: `reference/code.md` last bullet: "an asked-until-given trigger always puts its own re-ask text in a variable (`<state>Note`), never in `facts.reason`; keep `facts.reason` / `previousReason` for what another person says (a send-back question)", regardless of whether the trigger also sends reasons to others.
+4. **skill, low** — loop variables outlive their loop: `question` stays set after the manager approves (`purchase.ts:39-44`), and a path pins it on an `ordered` end. Fix: `reference/code.md`: "a variable a loop sets for one visit (a question, a note) is cleared by the trigger's other exits"; `reference/testing.md`: "do not pin a variable whose value belongs to an earlier visit".
+5. **skill, low** — chart.md says to route engine events (`failed`, `timedOut`) in each leaf's parent, but is silent for a form-only process, and nothing covers a person who never answers. LOG: "FRICTION (minor): … Silent on whether a form-only process needs them" and "the skill asks every agent state to have a `timedOut` route but says nothing about a person never answering". Fix: chart.md: "a process with only forms and triggers needs no `failed` route; add a deadline on a form only when the source names one".
+6. **scenario, low** — expectations list "send back once then approve" as its own path; the session combined it with the finance route (`sendback-to-finance-ordered`). It covers the loop, but a plain small send-back-then-approve is not run. Fix: say whether combining loops with routes counts, or ask for the small variant explicitly.
