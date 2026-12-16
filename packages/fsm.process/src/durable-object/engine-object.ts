@@ -52,6 +52,12 @@ import { createStateViews, type StateViews } from "../hitl/index.ts";
 import { requestSurfaces } from "../views/index.ts";
 import { type AlarmClock, alarmClock } from "./clock.ts";
 import { durableObjectRunLock } from "./lock.ts";
+import {
+  DURABLE_OBJECT_MEMORY_PROFILE,
+  type DurableObjectMemoryProfile,
+  historyMemoryOptions,
+  sqlStoreOptions,
+} from "./memory-profile.ts";
 import type { WebSocketPairLike } from "./run-object.ts";
 import { eventPacer } from "./slice.ts";
 import { type SqlRunStore, sqlRunStore } from "./sql-store.ts";
@@ -60,6 +66,8 @@ import { type Channel, type HibernatingConnections, hibernatingConnections } fro
 import { type WorkerLoaderLike, workerLoaderProcessLoader } from "./worker-loader.ts";
 
 export type EngineObjectOptions = {
+  /** What the object may hold in memory (default `DURABLE_OBJECT_MEMORY_PROFILE`). */
+  memory?: DurableObjectMemoryProfile;
   /** The host's actor: the publisher of the bundles and the resumer of the runs. */
   actor: Actor;
   /** The access policy; there is no default. */
@@ -129,11 +137,15 @@ export class EngineObject {
   constructor(ctx: DurableObjectStateLike, options: EngineObjectOptions) {
     this.ctx = ctx;
     this.options = options;
-    this.store = sqlRunStore(ctx.storage);
+    const memory = options.memory ?? DURABLE_OBJECT_MEMORY_PROFILE;
+    this.store = sqlRunStore(ctx.storage, sqlStoreOptions(memory));
     const files = this.store.files;
     this.clock = alarmClock(ctx.storage);
     this.pacer = eventPacer(this.clock, options.slice);
-    this.history = createHistory(this.store, { vcs: webrunVcs({ reflog: false }) });
+    this.history = createHistory(this.store, {
+      vcs: webrunVcs({ reflog: false, ...(memory.vcs ? { memory: memory.vcs } : {}) }),
+      ...historyMemoryOptions(memory),
+    });
     this.views = createStateViews({ surfaces: requestSurfaces });
     const loader = workerLoaderProcessLoader({
       loader: options.loader,

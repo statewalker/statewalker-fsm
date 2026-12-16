@@ -13,6 +13,7 @@ import { createFilesLfsStore } from "@statewalker/vcs-transport-lfs";
 import type { RunBundle, RunFiles, RunLfsObject } from "../../history/index.ts";
 import { utf8Decode } from "../../history/index.ts";
 import { DEFAULT_BRANCH, DEFAULT_BRANCH_REF } from "./default-branch.ts";
+import { bundleImportOptions, bundleWriteOptions, type VcsMemoryProfile } from "./memory.ts";
 import { scopedFiles, webrunVcs } from "./webrun-vcs.ts";
 
 const SIGNATURE = "# v2 git bundle";
@@ -68,9 +69,14 @@ export function deltaCandidates<T extends Listed>(
  * The bundle of the repository in the run folder `dir`, and its LFS objects; throws when it has
  * no commit. The refs, the objects and the LFS objects are listed now (the bundle's moment); the
  * header, then the pack, are written as the stream is read, then each LFS object's bytes as its
- * entry is (statewalker-fsm#410, #411: nothing is held, the repository gains nothing).
+ * entry is (statewalker-fsm#410, #411: nothing is held, the repository gains nothing). `memory`
+ * bounds its delta search (statewalker-fsm#412).
  */
-export async function writeBundle(files: RunFiles, dir: string): Promise<RunBundle> {
+export async function writeBundle(
+  files: RunFiles,
+  dir: string,
+  memory?: VcsMemoryProfile,
+): Promise<RunBundle> {
   const scoped = scopedFiles(files, dir);
   const { history, objects, packs } = await createGitFilesBackend({
     files: scoped,
@@ -95,7 +101,7 @@ export async function writeBundle(files: RunFiles, dir: string): Promise<RunBund
   return {
     bundle: (async function* () {
       yield header;
-      yield* writePack(objects, deltaCandidates(listed), { packs, deltaSearch: true });
+      yield* writePack(objects, deltaCandidates(listed), { packs, ...bundleWriteOptions(memory) });
     })(),
     lfs: (async function* (): AsyncGenerator<RunLfsObject> {
       for (const oid of oids) {
@@ -192,6 +198,7 @@ export async function readBundle(
   dir: string,
   bundle: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
   lfsObjects: AsyncIterable<RunLfsObject> | Iterable<RunLfsObject> = [],
+  memory?: VcsMemoryProfile,
 ): Promise<string> {
   const { refs, pack, close } = await parseBundle(bundle);
   const head = refs.get(DEFAULT_BRANCH_REF);
@@ -208,7 +215,7 @@ export async function readBundle(
   });
   // The pack goes into index-pack as it comes (spooled to the run store, indexed from there).
   try {
-    await importPack(objects, pack, { packs });
+    await importPack(objects, pack, { packs, ...bundleImportOptions(memory) });
   } finally {
     await close();
   }

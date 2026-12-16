@@ -176,6 +176,12 @@ export type HistoryOptions = LogOptions & {
    * from the nearest one.
    */
   restoreCheckpoints?: number;
+  /**
+   * Estimated bytes those checkpoints may hold, all runs and commits together (no limit;
+   * restore-checkpoints.ts). Durable Objects pass `DURABLE_OBJECT_MEMORY_PROFILE`'s
+   * (statewalker-fsm#412).
+   */
+  restoreCheckpointBytes?: number;
 };
 
 /** A run as it was at a stamp: what a restore gives. */
@@ -478,9 +484,12 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
   // Every write of this history goes through the index cache's files: it sees its own index writes.
   const index = runIndexCache(store.files, options.runIndex);
   /** Where a restore at a stamp starts each instance from (#245). */
-  const checkpoints = restoreCheckpoints(
-    options.restoreCheckpoints !== undefined ? { every: options.restoreCheckpoints } : {},
-  );
+  const checkpoints = restoreCheckpoints({
+    ...(options.restoreCheckpoints !== undefined ? { every: options.restoreCheckpoints } : {}),
+    ...(options.restoreCheckpointBytes !== undefined
+      ? { bytes: options.restoreCheckpointBytes }
+      : {}),
+  });
   const runStore: RunStore = { ...store, files: index.files };
   const log = new HistoryLog(runStore, options);
   const logTimeout = options.logTimeout ?? DEFAULT_LOG_TIMEOUT;
@@ -1377,12 +1386,18 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           ++folded % checkpoints.every === 0 &&
           (furthest === undefined || entry.stamp > furthest)
         ) {
-          checkpoints.add(run, commit, instance, {
-            stamp: entry.stamp,
-            snapshot,
-            files: [...written].map((path) => [path, files.get(path) ?? null]),
-            shared,
-          });
+          checkpoints.add(
+            run,
+            commit,
+            instance,
+            {
+              stamp: entry.stamp,
+              snapshot,
+              files: [...written].map((path) => [path, files.get(path) ?? null]),
+              shared,
+            },
+            furthest ?? null,
+          );
           written.clear();
           furthest = entry.stamp;
         }

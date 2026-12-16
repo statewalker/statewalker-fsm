@@ -27,6 +27,7 @@ import {
 import { writeArchive } from "./archive.ts";
 import { readBundle, writeBundle } from "./bundle.ts";
 import { DEFAULT_BRANCH } from "./default-branch.ts";
+import type { VcsMemoryProfile } from "./memory.ts";
 import { readWorktreeLink, writeWorktreeLink } from "./worktree-link.ts";
 
 /**
@@ -478,6 +479,11 @@ export type VcsOptions = {
    * bytes a commit writes (statewalker-root#687, decision 16). Nothing reads it.
    */
   reflog?: boolean;
+  /**
+   * The git layer's memory limits (statewalker-fsm#412): bundles' delta search and import.
+   * Durable Objects pass `DURABLE_OBJECT_MEMORY_PROFILE.vcs`; without it, webrun-vcs's defaults.
+   */
+  memory?: VcsMemoryProfile;
 };
 
 /** The run store's git layer on webrun-vcs. */
@@ -486,8 +492,8 @@ export function webrunVcs(options: VcsOptions = {}): RunVcs {
     open: (files, dir) => open(options, files, dir),
     read: (files, dir) => read(options, files, dir),
     worktree: (files, dir, link) => linkWorktree(options, files, dir, link),
-    bundle: (files, dir) => writeBundle(files, dir),
-    unbundle: (files, dir, bundle, lfs) => readBundle(files, dir, bundle, lfs),
+    bundle: (files, dir) => writeBundle(files, dir, options.memory),
+    unbundle: (files, dir, bundle, lfs) => readBundle(files, dir, bundle, lfs, options.memory),
     archive: (format, files, archiveOptions) => writeArchive(format, files, archiveOptions),
   };
 }

@@ -16,7 +16,8 @@
 // extent while it is under `mergeBelow`, else adds one.
 //
 // Reads of up to `wholeReadLimit` bytes read their range in one query (one version of the file);
-// a longer read pages, and fails if the file is replaced while it reads.
+// a longer read pages, at most `wholeReadLimit` bytes of extents per query (16 extents at most),
+// and fails if the file is replaced while it reads.
 import type { RunStore } from "../core/index.ts";
 import type { DurableObjectStorageLike, SqlStorageLike } from "./types.ts";
 
@@ -28,7 +29,11 @@ export type SqlRunStoreOptions = {
   extentSize?: number;
   /** An append joins the last extent while it is smaller than this; default 16 KiB. */
   mergeBelow?: number;
-  /** Reads of up to this many bytes are one query; default 8 MiB. */
+  /**
+   * Reads of up to this many bytes are one query, and a longer read takes at most this many
+   * bytes of extents per query (16 extents at most); default 8 MiB. Durable Objects use 1 MiB
+   * (`DURABLE_OBJECT_MEMORY_PROFILE`).
+   */
   wholeReadLimit?: number;
 };
 
@@ -98,6 +103,8 @@ export function sqlRunStore(
   const extentSize = options.extentSize ?? 256 * 1024;
   const mergeBelow = options.mergeBelow ?? 16 * 1024;
   const wholeReadLimit = options.wholeReadLimit ?? 8 * 1024 * 1024;
+  /** Extents of one query of a paged read: within `wholeReadLimit`, at least one. */
+  const pageExtents = Math.max(1, Math.min(16, Math.floor(wholeReadLimit / extentSize)));
   const tx = <T>(fn: () => T): T => storage.transactionSync(fn);
   const rows = <T>(query: string, ...bindings: unknown[]) =>
     sql.exec<T>(query, ...bindings).toArray();
@@ -243,10 +250,10 @@ export function sqlRunStore(
           fid,
           from,
           end,
-          16,
+          pageExtents,
         );
         for (const r of page) yield slice(r);
-        if (page.length < 16) return;
+        if (page.length < pageExtents) return;
         from = page[page.length - 1].off + 1;
       }
     },
