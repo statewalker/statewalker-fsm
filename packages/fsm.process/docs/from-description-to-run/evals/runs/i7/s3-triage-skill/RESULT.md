@@ -58,7 +58,7 @@ Untested with the real agent: the grill loop (needs the `grilling` and `domain-m
 ## Runs it took
 
 - validate: 4 (`logs/01`–`04-validate.txt`; #1 only P1 as step 2 asks; #2 valid; #3 after the engine rename; #4 after adding `confirmAnswer`), plus one inside each check.sh.
-- check.sh: 2 scripted (30/31 then 31/31) + 1 with the real agent.
+- check.sh: 3 scripted (30/31, 31/31, 31/31 again after merging the engine change to the send-back reason heading) + 1 with the real agent.
 
 ## Outside resources and their fakes
 
