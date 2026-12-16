@@ -5,8 +5,10 @@ import type { ViteUserConfig } from "vitest/config";
 // workspace dependencies first, and a test never runs against a stale dist.
 // The one place this decision lives: each package's Vitest config merges it with `mergeConfig`.
 // The remaining entries are Vite's defaults, which `conditions` replaces rather than extends.
-const clientConditions = ["source", "module", "browser", "development|production"];
-const serverConditions = ["source", "module", "node", "development|production"];
+// Bundles a test builds itself (esbuild, outside Vite) resolve with the same condition.
+export const SOURCE_CONDITION = "source";
+const clientConditions = [SOURCE_CONDITION, "module", "browser", "development|production"];
+const serverConditions = [SOURCE_CONDITION, "module", "node", "development|production"];
 
 export const workspaceSources: ViteUserConfig = {
   resolve: { conditions: clientConditions },
