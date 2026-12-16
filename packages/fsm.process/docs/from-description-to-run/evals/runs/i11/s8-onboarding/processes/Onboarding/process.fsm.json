@@ -1,0 +1,350 @@
+{
+  "key": "Onboarding",
+  "description": "Onboard a new hire from the signed offer to the end of their first week.",
+  "outcome": "outbox/welcome-email.md was written three working days before the start date, the buddy met the new hire on day one and the survey is in (with a follow-up held when the rating is 2 or below), or the variable status says why the onboarding was cancelled.",
+  "transitions": [
+    ["", "*", "Request"],
+    ["Request", "submitted", "Prepare"],
+    ["Request", "incomplete", "Request"],
+    ["Request", "cancelled", ""],
+    ["Prepare", "confirmed", "WriteWelcome"],
+    ["Prepare", "overdue", "Escalate"],
+    ["Prepare", "cancelled", ""],
+    ["Escalate", "moved", "Prepare"],
+    ["Escalate", "unusable", "Escalate"],
+    ["Escalate", "cancelled", ""],
+    ["WriteWelcome", "drafted", "Review"],
+    ["WriteWelcome", "incomplete", "WriteWelcome"],
+    ["WriteWelcome", "checkFailed", ""],
+    ["WriteWelcome", "failed", ""],
+    ["WriteWelcome", "timedOut", ""],
+    ["Review", "approved", "AwaitSendDate"],
+    ["Review", "changes", "WriteWelcome"],
+    ["Review", "unclear", "Review"],
+    ["Review", "asItStands", "TellManager"],
+    ["Review", "cancelled", ""],
+    ["TellManager", "told", "AwaitSendDate"],
+    ["AwaitSendDate", "due", "SendWelcome"],
+    ["SendWelcome", "sent", "AwaitDayOne"],
+    ["AwaitDayOne", "dayOne", "BuddyCheck"],
+    ["BuddyCheck", "named", "MeetNewHire"],
+    ["BuddyCheck", "none", "AssignBuddy"],
+    ["AssignBuddy", "assigned", "MeetNewHire"],
+    ["AssignBuddy", "cancelled", ""],
+    ["MeetNewHire", "met", "AwaitWeekEnd"],
+    ["MeetNewHire", "cancelled", ""],
+    ["AwaitWeekEnd", "weekEnded", "Survey"],
+    ["Survey", "satisfied", "Completed"],
+    ["Survey", "low", "FollowUp"],
+    ["Survey", "cancelled", ""],
+    ["FollowUp", "held", "Completed"],
+    ["FollowUp", "cancelled", ""],
+    ["Completed", "completed", ""]
+  ],
+  "states": [
+    {
+      "key": "Request",
+      "description": "Have the hiring manager fill in the onboarding request; return it with a note while anything is missing.",
+      "outcome": "The variable request names the new hire's name, role, team, start date (YYYY-MM-DD) and laptop (mac or linux).",
+      "events": {
+        "submitted": "The request names every required item.",
+        "incomplete": "The request misses at least one required item.",
+        "cancelled": "The manager declined the form: the offer is withdrawn."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "request", "required": false, "description": "The answered request: name, role, team, startDate, laptop, buddy?" },
+          { "name": "startDate", "required": false, "description": "The start date, YYYY-MM-DD." },
+          { "name": "laptop", "required": false, "description": "mac or linux." },
+          { "name": "buddy", "required": false, "description": "The buddy the manager named, or empty." },
+          { "name": "requestedAt", "required": false, "description": "When the request was submitted (ms)." },
+          { "name": "note", "required": false, "description": "What is missing, shown in the next form." },
+          { "name": "status", "required": false, "description": "Why the onboarding was cancelled." }
+        ]
+      },
+      "asks": {
+        "request": {
+          "kind": "questions",
+          "message": "Fill in the onboarding request for the new hire.",
+          "addressee": { "kinds": ["person"], "roles": ["manager"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "role": { "type": "string" },
+              "team": { "type": "string" },
+              "startDate": { "type": "string", "description": "YYYY-MM-DD" },
+              "laptop": { "type": "string", "enum": ["mac", "linux"] },
+              "buddy": { "type": "string", "description": "The new hire's buddy, optional." }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "Prepare",
+      "description": "Have IT, Facilities and Payroll prepare in parallel; escalate when a team has not confirmed five working days before the start date.",
+      "outcome": "shared/teams/it.json, facilities.json and payroll.json exist and the variable deskNumber holds the desk number, or the five-working-day deadline passed with a team unconfirmed (variable missingTeams), or a team declined (variable status).",
+      "inputs": {
+        "variables": [
+          { "name": "request" },
+          { "name": "startDate" },
+          { "name": "laptop" }
+        ]
+      },
+      "spawns": ["It", "Facilities", "Payroll"],
+      "events": {
+        "confirmed": "All three teams confirmed.",
+        "overdue": "Five working days before the start date a team has not confirmed.",
+        "cancelled": "A team declined its form."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "pending", "required": false, "description": "The spawn keys of this round." },
+          { "name": "deskNumber", "required": false },
+          { "name": "assetTag", "required": false },
+          { "name": "missingTeams", "required": false },
+          { "name": "status", "required": false },
+          { "name": "tries", "required": false }
+        ]
+      }
+    },
+    {
+      "key": "Escalate",
+      "description": "Ask the Head of People to move the start date or cancel the onboarding.",
+      "outcome": "The variable startDate holds a later date (YYYY-MM-DD), or the variable status is cancelledByHead.",
+      "inputs": { "variables": [{ "name": "missingTeams" }, { "name": "startDate" }] },
+      "events": {
+        "moved": "The Head of People moved the start date to a later date.",
+        "unusable": "The Head of People chose to move without a valid later date.",
+        "cancelled": "The Head of People cancelled the onboarding or declined the form."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "startDate", "required": false },
+          { "name": "note", "required": false },
+          { "name": "status", "required": false }
+        ]
+      },
+      "asks": {
+        "escalation": {
+          "kind": "questions",
+          "message": "A team has not confirmed five working days before the start date. Move the start date or cancel the onboarding.",
+          "addressee": { "kinds": ["person"], "roles": ["headOfPeople"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": { "type": "string", "enum": ["move", "cancel"] },
+              "newStartDate": { "type": "string", "description": "YYYY-MM-DD, when moving" }
+            },
+            "required": ["decision"]
+          }
+        }
+      }
+    },
+    {
+      "key": "WriteWelcome",
+      "description": "Write the welcome email for the new hire.",
+      "outcome": "welcome.md names the start date, the start time, the desk number and the person to ask for at reception, and has a section headed '## First-week schedule'.",
+      "inputs": {
+        "variables": [
+          { "name": "request", "description": "name, role, team, startDate, laptop, buddy?" },
+          { "name": "startDate" },
+          { "name": "startTime" },
+          { "name": "deskNumber" },
+          { "name": "manager", "description": "Whom to ask for at reception." },
+          { "name": "feedback", "required": false, "description": "The manager's requested changes, on a revision." }
+        ],
+        "files": [{ "path": "welcome.md", "required": false, "description": "The previous draft, on a revision." }]
+      },
+      "outputs": {
+        "files": [{ "path": "welcome.md", "description": "The welcome email, in Markdown." }]
+      },
+      "agent": { "tools": ["read_data", "Read", "Write"] },
+      "timeout": "30m",
+      "events": {
+        "drafted": "welcome.md names every required item.",
+        "incomplete": "welcome.md misses a required item, or a requested revision left it unchanged.",
+        "checkFailed": "welcome.md failed its check three times in a row."
+      }
+    },
+    {
+      "key": "Review",
+      "description": "Have the hiring manager approve the welcome email or ask for changes, at most two rounds of changes.",
+      "outcome": "The variable reviewAnswer is approved, changes (with the variable feedback) or asItStands (two rounds of changes used up).",
+      "inputs": { "files": [{ "path": "welcome.md" }] },
+      "events": {
+        "approved": "The manager approved the welcome email.",
+        "changes": "The manager asked for changes, within two rounds.",
+        "unclear": "The manager asked for changes without saying which.",
+        "asItStands": "The manager asked for changes after two rounds.",
+        "cancelled": "The manager declined the form: the offer is withdrawn."
+      },
+      "outputs": {
+        "variables": [
+          { "name": "reviewAnswer", "required": false },
+          { "name": "feedback", "required": false },
+          { "name": "changeRounds", "required": false },
+          { "name": "note", "required": false },
+          { "name": "tries", "required": false },
+          { "name": "status", "required": false }
+        ]
+      },
+      "asks": {
+        "review": {
+          "kind": "questions",
+          "message": "Approve the welcome email, or ask for changes (say which).",
+          "addressee": { "kinds": ["person"], "roles": ["manager"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "decision": { "type": "string", "enum": ["approve", "changes"] },
+              "changes": { "type": "string" }
+            },
+            "required": ["decision"]
+          }
+        }
+      }
+    },
+    {
+      "key": "TellManager",
+      "description": "Tell the manager the welcome email goes out as it stands.",
+      "outcome": "manager-notice.md tells the manager that the two rounds of changes are used up and the email goes out as it stands.",
+      "outputs": { "files": [{ "path": "manager-notice.md" }] },
+      "events": { "told": "manager-notice.md is written." }
+    },
+    {
+      "key": "AwaitSendDate",
+      "description": "Wait until three working days before the start date.",
+      "outcome": "The clock reached three working days before the start date.",
+      "inputs": { "variables": [{ "name": "startDate" }] },
+      "events": { "due": "Three working days before the start date." }
+    },
+    {
+      "key": "SendWelcome",
+      "description": "Send the welcome email to the new hire.",
+      "outcome": "outbox/welcome-email.md holds the email addressed to the new hire.",
+      "inputs": { "files": [{ "path": "welcome.md" }] },
+      "outputs": { "files": [{ "path": "outbox/welcome-email.md" }] },
+      "events": { "sent": "outbox/welcome-email.md is written." }
+    },
+    {
+      "key": "AwaitDayOne",
+      "description": "Wait until the start date.",
+      "outcome": "The clock reached the start date.",
+      "inputs": { "variables": [{ "name": "startDate" }] },
+      "events": { "dayOne": "The start date has come." }
+    },
+    {
+      "key": "BuddyCheck",
+      "description": "Route by the buddy: the manager's, or one People Ops assigns.",
+      "outcome": "The variable buddy is a name or empty.",
+      "inputs": { "variables": [{ "name": "buddy", "required": false }] },
+      "outputs": { "variables": [{ "name": "buddyRoute", "required": false }] },
+      "events": {
+        "named": "The request named a buddy.",
+        "none": "The request named no buddy."
+      }
+    },
+    {
+      "key": "AssignBuddy",
+      "description": "Have People Ops assign a buddy from the new hire's team.",
+      "outcome": "The variable buddy names a person of the team.",
+      "events": {
+        "assigned": "People Ops named a buddy.",
+        "cancelled": "People Ops declined the form."
+      },
+      "outputs": { "variables": [{ "name": "buddy", "required": false }, { "name": "status", "required": false }] },
+      "asks": {
+        "buddy": {
+          "kind": "questions",
+          "message": "Assign a buddy from the new hire's team.",
+          "addressee": { "kinds": ["person"], "roles": ["peopleOps"] },
+          "schema": {
+            "type": "object",
+            "properties": { "buddy": { "type": "string", "minLength": 1 } },
+            "required": ["buddy"]
+          }
+        }
+      }
+    },
+    {
+      "key": "MeetNewHire",
+      "description": "Have the buddy meet the new hire on day one.",
+      "outcome": "The variable buddyMet is true.",
+      "events": {
+        "met": "The buddy met the new hire.",
+        "cancelled": "The buddy did not confirm the meeting."
+      },
+      "outputs": { "variables": [{ "name": "buddyMet", "required": false }, { "name": "status", "required": false }] },
+      "asks": {
+        "meet": {
+          "kind": "approval",
+          "message": "Meet the new hire on day one and confirm.",
+          "addressee": { "kinds": ["person"], "roles": ["buddy"] }
+        }
+      }
+    },
+    {
+      "key": "AwaitWeekEnd",
+      "description": "Wait until the end of the first week.",
+      "outcome": "The clock reached the fifth working day from the start date.",
+      "inputs": { "variables": [{ "name": "startDate" }] },
+      "events": { "weekEnded": "The first week is over." }
+    },
+    {
+      "key": "Survey",
+      "description": "Have the new hire answer the first-week survey.",
+      "outcome": "The variable survey holds a rating from 1 to 5 and a comment.",
+      "events": {
+        "satisfied": "The rating is 3 or above.",
+        "low": "The rating is 2 or below.",
+        "cancelled": "The new hire declined the survey."
+      },
+      "outputs": { "variables": [{ "name": "survey", "required": false }, { "name": "status", "required": false }] },
+      "asks": {
+        "survey": {
+          "kind": "questions",
+          "message": "How was your first week? Rate it from 1 to 5 and add a comment.",
+          "addressee": { "kinds": ["person"], "roles": ["newHire"] },
+          "schema": {
+            "type": "object",
+            "properties": {
+              "rating": { "type": "integer", "minimum": 1, "maximum": 5 },
+              "comment": { "type": "string" }
+            },
+            "required": ["rating", "comment"]
+          }
+        }
+      }
+    },
+    {
+      "key": "FollowUp",
+      "description": "Have People Ops hold a follow-up conversation with the new hire.",
+      "outcome": "The variable followUpNotes records the conversation.",
+      "events": {
+        "held": "The follow-up was held.",
+        "cancelled": "People Ops declined the form."
+      },
+      "outputs": { "variables": [{ "name": "followUpNotes", "required": false }, { "name": "status", "required": false }] },
+      "asks": {
+        "followUp": {
+          "kind": "questions",
+          "message": "The new hire rated the first week 2 or below. Hold a follow-up conversation and note what was said.",
+          "addressee": { "kinds": ["person"], "roles": ["peopleOps"] },
+          "schema": {
+            "type": "object",
+            "properties": { "notes": { "type": "string", "minLength": 1 } },
+            "required": ["notes"]
+          }
+        }
+      }
+    },
+    {
+      "key": "Completed",
+      "description": "End the onboarding as complete.",
+      "outcome": "The survey is in and any follow-up was held.",
+      "events": { "completed": "The onboarding is complete." }
+    }
+  ]
+}
