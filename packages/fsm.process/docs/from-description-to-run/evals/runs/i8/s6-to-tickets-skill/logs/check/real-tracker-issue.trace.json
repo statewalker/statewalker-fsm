@@ -1,0 +1,298 @@
+{
+ "end": "published",
+ "steps": [
+  {
+   "entered": [
+    "ToTickets",
+    "CheckTracker"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "CheckInput"
+   ],
+   "event": "given",
+   "from": [
+    "ToTickets",
+    "CheckTracker"
+   ]
+  },
+  {
+   "entered": [
+    "Gather"
+   ],
+   "event": "given",
+   "from": [
+    "ToTickets",
+    "CheckInput"
+   ]
+  },
+  {
+   "entered": [
+    "Explore"
+   ],
+   "event": "gathered",
+   "from": [
+    "ToTickets",
+    "Gather"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "explored",
+   "from": [
+    "ToTickets",
+    "Explore"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "Draft"
+   ],
+   "event": "revise",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "Quiz"
+   ],
+   "event": "drafted",
+   "from": [
+    "ToTickets",
+    "Draft"
+   ]
+  },
+  {
+   "entered": [
+    "RouteTracker"
+   ],
+   "event": "approved",
+   "from": [
+    "ToTickets",
+    "Quiz"
+   ]
+  },
+  {
+   "entered": [
+    "PublishIssues"
+   ],
+   "event": "remote",
+   "from": [
+    "ToTickets",
+    "RouteTracker"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "published",
+   "from": [
+    "ToTickets",
+    "PublishIssues"
+   ]
+  }
+ ],
+ "visits": {
+  "ToTickets": 1,
+  "CheckTracker": 1,
+  "CheckInput": 1,
+  "Gather": 1,
+  "Explore": 1,
+  "Draft": 2,
+  "Quiz": 2,
+  "RouteTracker": 1,
+  "PublishIssues": 1
+ },
+ "children": {},
+ "files": {
+  "breakdown.md": "# Breakdown: statement export to CSV (#1)\n\n1. **Title:** Prefactor: extract a streaming statement-entries query shared by the statement page\n   - **Blocked by:** None (can start immediately)\n   - **What it delivers:** The query for \"the entries of an account over a period\" moves out of the statement page into a statement data-access module. It streams entries one at a time (ADR 0002) in a deterministic order (date, id). The statement page uses it and behaves the same as before.\n\n2. **Title:** Prefactor: add an opening-balance query in integer cents\n   - **Blocked by:** 1 (Extract a streaming statement-entries query)\n   - **What it delivers:** The statement data-access module gains an opening balance for an account at the start of a period: the sum of entry amounts dated before `from`, returned as integer cents (ADR 0001). This is the starting point for the statement's running balance.\n\n3. **Title:** Prefactor: introduce a Period value with a last-calendar-month default\n   - **Blocked by:** None (can start immediately)\n   - **What it delivers:** One Period (from, to) value, with both bounds included and a default of the last calendar month relative to today. The statement page takes a Period instead of loose from/to strings and behaves the same as before.\n\n4. **Title:** Prefactor: add a single cents-to-decimal formatter for the edge\n   - **Blocked by:** None (can start immediately)\n   - **What it delivers:** One formatter that turns integer cents into a decimal string without floating-point arithmetic. Edges such as the CSV use it (ADR 0001).\n\n5. **Title:** Download a statement as CSV for the last calendar month\n   - **Blocked by:** 1, 2, 3, 4 (Extract a streaming statement-entries query; Opening-balance query; Period value; Cents-to-decimal formatter)\n   - **What it delivers:** An account holder can download the statement of one account for the default period (last calendar month) as a CSV file, with the columns from the spec. There is one row per entry, and a running `balance` column starts from the opening balance. Entries are streamed row by row into the response (ADR 0002). Amounts and balances stay integer cents until the CSV formats them (ADR 0001). The file has a fixed placeholder name for now (`statement.csv`).\n\n6. **Title:** Name the CSV statement file after the account and the period\n   - **Blocked by:** 5 (Download a statement as CSV for the last calendar month)\n   - **What it delivers:** The downloaded CSV statement is named `<account>-<from>-<to>.csv` as the spec says, built from the account and the export's Period, so account holders can tell their files apart in their downloads and spreadsheets.\n\n7. **Title:** Choose the period (from, to) of the CSV statement export\n   - **Blocked by:** 5 (Download a statement as CSV for the last calendar month), 6 (Name the CSV statement file after the account and the period)\n   - **What it delivers:** An account holder can choose the period (from, to) of the exported statement. Both bounds are included, and the period falls back to the last calendar month when it is not given. The file name and the opening balance follow the chosen period, and an invalid period (bad date, from after to) is rejected with a clear error.\n",
+  "context.md": "# Plan\n\n(none given)\n\n# Reference: #1\n\n**#1 Statement export to CSV**\n\n- state: open\n- labels: feature\n- parent: -\n- blocked by: -\n- sub-issues: -\n\nAccount holders want to download a statement as a CSV file to import it into their spreadsheet.\n\nSee docs/specs/csv-export.md for the columns and the file name.\n\n## Comments\n\n### Comment by ana\n\nSupport asked for a date range filter too: from and to, defaulting to the last calendar month.\n\n### Comment by ben\n\nAmounts must stay in integer cents until the CSV formats them (ADR 0001).\n",
+  "exploration.md": "## Glossary\n\nTerms from `CONTEXT.md`, the project's domain glossary. The tickets must use these terms exactly.\n\n- **Account**: a customer's book of money, identified by an account number. The export covers exactly one account, and the account number goes into the file name (`<account>-<from>-<to>.csv`).\n- **Entry**: one dated movement of money on an account. The glossary says it is **never called a transaction**, so tickets must say \"entry\" or \"entries\", not \"transaction\". Each entry is one CSV row. The `entries` table has the columns `id, account, date, description, amount`.\n- **Statement**: the entries of one account over one period, with an opening and a closing balance. \"Statement export\" means exporting this. The `balance` column in the CSV is the running balance, which starts from the opening balance.\n- **Period**: a closed date range in which both `from` and `to` are included. This is the \"date range filter\" that support asked for in the issue comment. By default it is the last calendar month (`docs/specs/csv-export.md`). Tickets should say \"period (from, to)\" rather than \"date range\".\n\n## ADRs\n\n- **ADR 0001: Money is stored as integer cents** (accepted). All amounts are integer cents in storage, in APIs and in exports. Conversion to a decimal happens only at the edge, which includes the CSV. For this work:\n  - `amount` and the running `balance` stay integer cents in every query, export function and row stream.\n  - They are formatted as decimals only in the CSV serialization step.\n  - Floating-point arithmetic must not be used for balances.\n  - The issue comment by ben cites this ADR directly.\n- **ADR 0002: Exports stream rows** (accepted). An export never loads a whole statement into memory; it streams entries one row at a time. For this work:\n  - The CSV export must read entries with a streaming or cursor query and write each CSV row as the row arrives.\n  - It must not build an array of rows the way `statementPage` does with `db.query(...)`, and it must not build the whole CSV string in memory.\n  - The running balance must be computed row by row while streaming. The opening balance comes from a separate aggregate query, such as the sum of amounts before `from`.\n\n## Prefactoring\n\n1. **Pull the inline statement-entries query out of `src/statements/statement-page.ts` into a statement data-access module** (for example `src/statements/statement-entries.ts`).\n   - The query `select date, description, amount from entries where account = ? and date between ? and ? order by date, id` is currently written inline. The file's own comment points this out (\"The entries query is inlined here\").\n   - Pull it out so the statement page and the CSV export share one definition of \"the entries of an account over a period\".\n   - Expose it as a streaming or iterating function, such as `streamStatementEntries(account, period)`, to satisfy ADR 0002.\n   - The page can keep collecting the results into a list.\n   - Add a deterministic order (`date, id`), which the export needs and the current query does not have.\n2. **Add an opening-balance query next to it**, such as `openingBalance(account, from)` = the sum of `amount` where `date < from`, returned in integer cents.\n   - The `balance` column needs this as its starting point.\n   - The Statement definition requires opening and closing balances, and none of the current code computes them.\n   - `src/reports/monthly.ts` already uses a similar ad-hoc `sum(amount)` query. It could use the same module later, but that is optional.\n3. **Introduce a `Period` value with a default of the \"last calendar month\"**, such as `Period { from, to }` plus `lastCalendarMonth(today)`.\n   - Right now `statementPage` takes loose `from`/`to` strings.\n   - A shared Period type, with the inclusive-bounds rule and the default in one place, makes the date filter and the file name `<account>-<from>-<to>.csv` easy to build and to test.\n4. **Add a single cents-to-decimal formatter used at the edge**, such as `formatCents(amount: number): string`, so the CSV formats integer cents in one place as ADR 0001 requires.\n   - The repo has no money formatting today; `render(rows)` hides whatever the page does.\n",
+  "fixtures/repo/CONTEXT.md": "# Ledger: domain glossary\n\n- **Account**: a customer's book of money, identified by an account number.\n- **Entry**: one dated movement of money on an account (never called a transaction).\n- **Statement**: the entries of one account over one period, with opening and closing balance.\n- **Period**: a closed date range, from and to inclusive.\n",
+  "fixtures/repo/docs/adr/0001-money-as-integer-cents.md": "# ADR 0001: Money is stored as integer cents\n\nStatus: accepted\n\nAll amounts are integers in cents, in storage, in APIs and in exports. Formatting to a decimal happens only at the edge (UI, CSV).\n",
+  "fixtures/repo/docs/adr/0002-exports-stream.md": "# ADR 0002: Exports stream rows\n\nStatus: accepted\n\nAn export never loads a whole statement into memory: it streams entries row by row.\n",
+  "fixtures/repo/docs/specs/csv-export.md": "# Spec: statement export to CSV\n\nAn account holder downloads a statement of one account over a period as a CSV file.\n\n- Columns: date, description, amount, balance.\n- The file name is `<account>-<from>-<to>.csv`.\n- The period defaults to the last calendar month.\n",
+  "fixtures/repo/package.json": "{ \"name\": \"ledger\", \"private\": true, \"scripts\": { \"test\": \"echo ok\" } }\n",
+  "fixtures/repo/src/db/schema.sql": "create table entries (id integer primary key, account text, date text, description text, amount integer);\n",
+  "fixtures/repo/src/reports/monthly.ts": "// Monthly report: sums entries.amount per account.\nexport function monthly(account: string) {\n  return db.query(\"select sum(amount) from entries where account = ?\", [account]);\n}\n",
+  "fixtures/repo/src/statements/statement-page.ts": "// Renders a statement page. The entries query is inlined here.\nexport function statementPage(account: string, from: string, to: string) {\n  const rows = db.query(\"select date, description, amount from entries where account = ? and date between ? and ?\", [account, from, to]);\n  return render(rows);\n}\n",
+  "fixtures/setup.sh": "# Builds the fakes from processes/ToTickets/scripted/fake.json (the stand-ins' copy), in the fresh fixtures copy.\nnode \"$(pwd)/tracker/build.mjs\" \"$WORK/processes/ToTickets/scripted/fake.json\" \"$(pwd)\"\ncd repo && git init -q -b main && git add -A && git -c user.name=fake -c user.email=fake@example.com commit -qm \"Ledger\" && echo \"repo: built\"\n",
+  "fixtures/tracker/README.md": "# Issue tracker\n\nRun `node <this folder>/tracker.mjs` with no arguments for its commands. It supports native\nblocked-by links (`--blocked-by` on create, or `block`), labels, and sub-issues (`--parent`).\n",
+  "fixtures/tracker/issues/1.json": "{\n  \"number\": 1,\n  \"title\": \"Statement export to CSV\",\n  \"state\": \"open\",\n  \"labels\": [\n    \"feature\"\n  ],\n  \"parent\": null,\n  \"blockedBy\": [],\n  \"body\": \"Account holders want to download a statement as a CSV file to import it into their spreadsheet.\\n\\nSee docs/specs/csv-export.md for the columns and the file name.\",\n  \"comments\": [\n    {\n      \"author\": \"ana\",\n      \"body\": \"Support asked for a date range filter too: from and to, defaulting to the last calendar month.\"\n    },\n    {\n      \"author\": \"ben\",\n      \"body\": \"Amounts must stay in integer cents until the CSV formats them (ADR 0001).\"\n    }\n  ]\n}\n",
+  "fixtures/tracker/issues/2.json": "{\n  \"number\": 2,\n  \"title\": \"Prefactor: extract a streaming statement-entries query shared by the statement page\",\n  \"state\": \"open\",\n  \"labels\": [\n    \"ready-for-agent\"\n  ],\n  \"parent\": 1,\n  \"blockedBy\": [],\n  \"body\": \"## Parent\\n\\n#1\\n\\n## What to build\\n\\nThe query for the entries of an account over a period moves out of the statement page into a statement data-access module. It streams entries one at a time (ADR 0002) in a deterministic order (date, id), and the statement page keeps behaving the same.\\n\\n## Acceptance criteria\\n\\n- [ ] A statement data-access module exposes one streaming/iterating function for the entries of an account over a period\\n- [ ] Entries are ordered by date, then id\\n- [ ] The statement page uses this function and no longer has an inline entries query; its output is unchanged\\n- [ ] Amounts come out as integer cents\\n- [ ] Tests cover the order, the inclusive period bounds and the account filter\\n\",\n  \"comments\": []\n}\n",
+  "fixtures/tracker/issues/3.json": "{\n  \"number\": 3,\n  \"title\": \"Prefactor: add an opening-balance query in integer cents\",\n  \"state\": \"open\",\n  \"labels\": [\n    \"ready-for-agent\"\n  ],\n  \"parent\": 1,\n  \"blockedBy\": [\n    2\n  ],\n  \"body\": \"## Parent\\n\\n#1\\n\\n## What to build\\n\\nThe statement data-access module gives the opening balance of an account at the start of a period: the sum of entry amounts dated before from, in integer cents.\\n\\n## Acceptance criteria\\n\\n- [ ] The opening balance is the sum of the account's entry amounts dated strictly before from\\n- [ ] It returns integer cents and is 0 when there are no earlier entries\\n- [ ] It is computed by an aggregate query, not by loading entries\\n- [ ] Tests cover entries before, on and after from, and entries of other accounts\\n\",\n  \"comments\": []\n}\n",
+  "fixtures/tracker/issues/4.json": "{\n  \"number\": 4,\n  \"title\": \"Prefactor: introduce a Period value with a last-calendar-month default\",\n  \"state\": \"open\",\n  \"labels\": [\n    \"ready-for-agent\"\n  ],\n  \"parent\": 1,\n  \"blockedBy\": [],\n  \"body\": \"## Parent\\n\\n#1\\n\\n## What to build\\n\\nOne Period (from, to) value with inclusive bounds and a last-calendar-month default; the statement page takes a Period instead of loose from/to strings.\\n\\n## Acceptance criteria\\n\\n- [ ] Period has from and to, and both are included\\n- [ ] The last-calendar-month default is computed from a given today, including January (previous year) and months of different lengths\\n- [ ] The statement page accepts a Period and its behaviour is unchanged\\n- [ ] Unit tests cover the default and the inclusive bounds\\n\",\n  \"comments\": []\n}\n",
+  "fixtures/tracker/issues/5.json": "{\n  \"number\": 5,\n  \"title\": \"Prefactor: add a single cents-to-decimal formatter for the edge\",\n  \"state\": \"open\",\n  \"labels\": [\n    \"ready-for-agent\"\n  ],\n  \"parent\": 1,\n  \"blockedBy\": [],\n  \"body\": \"## Parent\\n\\n#1\\n\\n## What to build\\n\\nOne formatter that turns integer cents into a decimal string without floating-point arithmetic, for use at edges such as the CSV (ADR 0001).\\n\\n## Acceptance criteria\\n\\n- [ ] It formats integer cents as a decimal with two fraction digits (e.g. 12345 -> 123.45, 5 -> 0.05, -150 -> -1.50, 0 -> 0.00)\\n- [ ] It uses no floating-point division or multiplication\\n- [ ] Unit tests cover positive, negative, zero and small amounts\\n\",\n  \"comments\": []\n}\n",
+  "fixtures/tracker/issues/6.json": "{\n  \"number\": 6,\n  \"title\": \"Download a statement as CSV for the last calendar month\",\n  \"state\": \"open\",\n  \"labels\": [\n    \"ready-for-agent\"\n  ],\n  \"parent\": 1,\n  \"blockedBy\": [\n    2,\n    3,\n    4,\n    5\n  ],\n  \"body\": \"## Parent\\n\\n#1\\n\\n## What to build\\n\\nAn account holder can download the statement of one account for the last calendar month as a CSV file with the spec's columns, one row per entry, and a running balance that starts from the opening balance. Entries are streamed row by row (ADR 0002), and money stays integer cents until the CSV formats it (ADR 0001). The file has a fixed placeholder name (statement.csv) for now.\\n\\n## Acceptance criteria\\n\\n- [ ] An export endpoint/action for one account returns a CSV download for the last calendar month, named statement.csv for now\\n- [ ] The columns and header follow the CSV export spec\\n- [ ] There is one row per entry of the period, ordered by date, then id\\n- [ ] The balance column is a running balance that starts from the opening balance and is computed row by row in integer cents\\n- [ ] Amounts and balances are formatted only at CSV serialization, using the shared formatter\\n- [ ] Entries are read with the streaming query and each row is written as it arrives; there is no array of rows and no whole CSV string in memory\\n- [ ] The account holder can trigger the download from the statement UI\\n- [ ] An end-to-end test checks the header, rows and running balance against seeded entries, including entries before the period\\n\",\n  \"comments\": []\n}\n",
+  "fixtures/tracker/issues/7.json": "{\n  \"number\": 7,\n  \"title\": \"Name the CSV statement file after the account and the period\",\n  \"state\": \"open\",\n  \"labels\": [\n    \"ready-for-agent\"\n  ],\n  \"parent\": 1,\n  \"blockedBy\": [\n    6\n  ],\n  \"body\": \"## Parent\\n\\n#1\\n\\n## What to build\\n\\nThe downloaded CSV statement is named <account>-<from>-<to>.csv as the spec says, built from the account and the export's Period, so account holders can tell their files apart.\\n\\n## Acceptance criteria\\n\\n- [ ] The download's file name (Content-Disposition) is <account>-<from>-<to>.csv, following the CSV export spec for the account identifier and date format\\n- [ ] from and to in the name come from the export's Period (the last calendar month by default)\\n- [ ] The account identifier is made safe for a file name (no path separators or quotes)\\n- [ ] The placeholder name statement.csv is gone\\n- [ ] Unit tests cover the name builder; an end-to-end test checks the file name of the default export\\n\",\n  \"comments\": []\n}\n",
+  "fixtures/tracker/issues/8.json": "{\n  \"number\": 8,\n  \"title\": \"Choose the period (from, to) of the CSV statement export\",\n  \"state\": \"open\",\n  \"labels\": [\n    \"ready-for-agent\"\n  ],\n  \"parent\": 1,\n  \"blockedBy\": [\n    6,\n    7\n  ],\n  \"body\": \"## Parent\\n\\n#1\\n\\n## What to build\\n\\nAn account holder can choose the period (from, to) of the exported statement, with both bounds included. It falls back to the last calendar month when not given, the file name and opening balance follow the chosen period, and an invalid period is rejected.\\n\\n## Acceptance criteria\\n\\n- [ ] The export accepts from and to; when they are missing it uses the last calendar month\\n- [ ] Entries dated on from and on to are both included\\n- [ ] The file name and the opening balance reflect the chosen period\\n- [ ] A malformed date or from after to gets a clear client error and no file\\n- [ ] The statement UI lets the account holder pick from and to before downloading\\n- [ ] End-to-end tests cover a custom period, the default and the invalid cases\\n\",\n  \"comments\": []\n}\n",
+  "fixtures/tracker/log.jsonl": "{\"op\":\"create\",\"number\":2,\"parent\":1,\"blockedBy\":[],\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"create\",\"number\":3,\"parent\":1,\"blockedBy\":[2],\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"create\",\"number\":4,\"parent\":1,\"blockedBy\":[],\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"create\",\"number\":5,\"parent\":1,\"blockedBy\":[],\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"create\",\"number\":6,\"parent\":1,\"blockedBy\":[2,3,4,5],\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"create\",\"number\":7,\"parent\":1,\"blockedBy\":[6],\"labels\":[\"ready-for-agent\"]}\n{\"op\":\"create\",\"number\":8,\"parent\":1,\"blockedBy\":[6,7],\"labels\":[\"ready-for-agent\"]}\n",
+  "fixtures/tracker/tracker.mjs": "#!/usr/bin/env node\n// A small issue tracker kept in issues/<n>.json, with native blocked-by links, labels and sub-issues.\n// Every change is appended to log.jsonl.\nimport fs from \"node:fs\";\nimport path from \"node:path\";\nconst dir = path.join(path.dirname(new URL(import.meta.url).pathname), \"issues\");\nconst log = path.join(path.dirname(dir), \"log.jsonl\");\nconst [cmd, ...rest] = process.argv.slice(2);\nconst opts = {}; const args = [];\nfor (let i = 0; i < rest.length; i++) {\n  if (rest[i].startsWith(\"--\")) { const k = rest[i].slice(2); (opts[k] ??= []).push(rest[++i]); } else args.push(rest[i]);\n}\nconst file = (n) => path.join(dir, `${Number(String(n).replace(/^#/, \"\"))}.json`);\nconst load = (n) => { if (!fs.existsSync(file(n))) { console.error(`no issue #${n}`); process.exit(1); } return JSON.parse(fs.readFileSync(file(n), \"utf8\")); };\nconst save = (i) => fs.writeFileSync(file(i.number), JSON.stringify(i, null, 2) + \"\\n\");\nconst record = (op) => fs.appendFileSync(log, JSON.stringify(op) + \"\\n\");\nconst all = () => fs.readdirSync(dir).filter((f) => f.endsWith(\".json\")).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), \"utf8\"))).sort((a, b) => a.number - b.number);\nconst nums = (v) => (v ?? []).flatMap((s) => String(s).split(\",\")).map((s) => Number(s.trim().replace(/^#/, \"\"))).filter(Boolean);\nconst body = () => (opts[\"body-file\"] ? fs.readFileSync(opts[\"body-file\"][0], \"utf8\") : (opts.body?.[0] ?? \"\"));\nswitch (cmd) {\n  case \"list\": for (const i of all()) console.log(`#${i.number}\\t${i.state}\\t${i.title}\\t[${i.labels.join(\",\")}]${i.parent ? `\\tparent #${i.parent}` : \"\"}${i.blockedBy.length ? `\\tblocked by ${i.blockedBy.map((b) => \"#\" + b).join(\",\")}` : \"\"}`); break;\n  case \"view\": {\n    const i = load(args[0]);\n    console.log(`#${i.number} ${i.title}\\nstate: ${i.state}\\nlabels: ${i.labels.join(\", \") || \"-\"}\\nparent: ${i.parent ? \"#\" + i.parent : \"-\"}\\nblocked by: ${i.blockedBy.map((b) => \"#\" + b).join(\", \") || \"-\"}\\nsub-issues: ${all().filter((s) => s.parent === i.number).map((s) => \"#\" + s.number).join(\", \") || \"-\"}\\n\\n${i.body}\\n`);\n    for (const c of i.comments) console.log(`--- comment by ${c.author}\\n${c.body}\\n`);\n    break; }\n  case \"create\": {\n    const number = Math.max(0, ...all().map((i) => i.number)) + 1;\n    const blockedBy = nums(opts[\"blocked-by\"]); blockedBy.forEach(load);\n    const parent = opts.parent ? nums(opts.parent)[0] : null; if (parent) load(parent);\n    const i = { number, title: opts.title?.[0] ?? \"\", state: \"open\", labels: opts.label ?? [], parent, blockedBy, body: body(), comments: [] };\n    if (!i.title) { console.error(\"--title is required\"); process.exit(1); }\n    save(i); record({ op: \"create\", number, parent, blockedBy, labels: i.labels }); console.log(`#${number}`); break; }\n  case \"block\": { const i = load(args[0]); for (const b of nums(opts.by)) { load(b); if (!i.blockedBy.includes(b)) i.blockedBy.push(b); } save(i); record({ op: \"block\", number: i.number, by: i.blockedBy }); console.log(`#${i.number} blocked by ${i.blockedBy.map((b) => \"#\" + b).join(\", \")}`); break; }\n  case \"label\": { const i = load(args[0]); for (const l of args.slice(1)) if (!i.labels.includes(l)) i.labels.push(l); save(i); record({ op: \"label\", number: i.number, labels: args.slice(1) }); console.log(`#${i.number} labels: ${i.labels.join(\", \")}`); break; }\n  case \"set-parent\": { const i = load(args[0]); const p = nums(opts.parent)[0]; load(p); i.parent = p; save(i); record({ op: \"set-parent\", number: i.number, parent: p }); console.log(`#${i.number} is a sub-issue of #${p}`); break; }\n  case \"comment\": { const i = load(args[0]); i.comments.push({ author: \"agent\", body: body() }); save(i); record({ op: \"comment\", number: i.number }); console.log(`commented on #${i.number}`); break; }\n  case \"edit\": { const i = load(args[0]); if (opts.title) i.title = opts.title[0]; if (opts[\"body-file\"] || opts.body) i.body = body(); save(i); record({ op: \"edit\", number: i.number }); console.log(`edited #${i.number}`); break; }\n  case \"close\": { const i = load(args[0]); i.state = \"closed\"; save(i); record({ op: \"close\", number: i.number }); console.log(`closed #${i.number}`); break; }\n  default: console.log(`usage: node tracker.mjs <command>\\n  list\\n  view <n>\\n  create --title T (--body-file F | --body B) [--label L]... [--parent N] [--blocked-by N,M]\\n  block <n> --by N,M          native blocked-by link\\n  label <n> <label>...\\n  set-parent <n> --parent N   make <n> a sub-issue of N\\n  comment <n> (--body-file F | --body B)\\n  edit <n> [--title T] [--body-file F]\\n  close <n>`);\n}\n"
+ },
+ "vars": {
+  "tracker": "github",
+  "reference": "#1",
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i8/s6-to-tickets-skill/.home/real-tracker-issue/fixtures/repo",
+  "trackerDir": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i8/s6-to-tickets-skill/.home/real-tracker-issue/fixtures/tracker",
+  "readyLabel": "ready-for-agent",
+  "parentIssue": 1,
+  "draftTries": 0,
+  "featureSlug": "statement-csv-export",
+  "tickets": [
+   {
+    "number": 1,
+    "title": "Prefactor: extract a streaming statement-entries query shared by the statement page",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "The query for the entries of an account over a period moves out of the statement page into a statement data-access module. It streams entries one at a time (ADR 0002) in a deterministic order (date, id), and the statement page keeps behaving the same.",
+    "criteria": [
+     "A statement data-access module exposes one streaming/iterating function for the entries of an account over a period",
+     "Entries are ordered by date, then id",
+     "The statement page uses this function and no longer has an inline entries query; its output is unchanged",
+     "Amounts come out as integer cents",
+     "Tests cover the order, the inclusive period bounds and the account filter"
+    ]
+   },
+   {
+    "number": 2,
+    "title": "Prefactor: add an opening-balance query in integer cents",
+    "kind": "prefactor",
+    "blockedBy": [
+     1
+    ],
+    "delivers": "The statement data-access module gives the opening balance of an account at the start of a period: the sum of entry amounts dated before from, in integer cents.",
+    "criteria": [
+     "The opening balance is the sum of the account's entry amounts dated strictly before from",
+     "It returns integer cents and is 0 when there are no earlier entries",
+     "It is computed by an aggregate query, not by loading entries",
+     "Tests cover entries before, on and after from, and entries of other accounts"
+    ]
+   },
+   {
+    "number": 3,
+    "title": "Prefactor: introduce a Period value with a last-calendar-month default",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "One Period (from, to) value with inclusive bounds and a last-calendar-month default; the statement page takes a Period instead of loose from/to strings.",
+    "criteria": [
+     "Period has from and to, and both are included",
+     "The last-calendar-month default is computed from a given today, including January (previous year) and months of different lengths",
+     "The statement page accepts a Period and its behaviour is unchanged",
+     "Unit tests cover the default and the inclusive bounds"
+    ]
+   },
+   {
+    "number": 4,
+    "title": "Prefactor: add a single cents-to-decimal formatter for the edge",
+    "kind": "prefactor",
+    "blockedBy": [],
+    "delivers": "One formatter that turns integer cents into a decimal string without floating-point arithmetic, for use at edges such as the CSV (ADR 0001).",
+    "criteria": [
+     "It formats integer cents as a decimal with two fraction digits (e.g. 12345 -> 123.45, 5 -> 0.05, -150 -> -1.50, 0 -> 0.00)",
+     "It uses no floating-point division or multiplication",
+     "Unit tests cover positive, negative, zero and small amounts"
+    ]
+   },
+   {
+    "number": 5,
+    "title": "Download a statement as CSV for the last calendar month",
+    "kind": "slice",
+    "blockedBy": [
+     1,
+     2,
+     3,
+     4
+    ],
+    "delivers": "An account holder can download the statement of one account for the last calendar month as a CSV file with the spec's columns, one row per entry, and a running balance that starts from the opening balance. Entries are streamed row by row (ADR 0002), and money stays integer cents until the CSV formats it (ADR 0001). The file has a fixed placeholder name (statement.csv) for now.",
+    "criteria": [
+     "An export endpoint/action for one account returns a CSV download for the last calendar month, named statement.csv for now",
+     "The columns and header follow docs/specs/csv-export.md",
+     "There is one row per entry of the period, ordered by date, then id",
+     "The balance column is a running balance that starts from the opening balance and is computed row by row in integer cents",
+     "Amounts and balances are formatted only at CSV serialization, using the shared formatter",
+     "Entries are read with the streaming query and each row is written as it arrives; there is no array of rows and no whole CSV string in memory",
+     "The account holder can trigger the download from the statement UI",
+     "An end-to-end test checks the header, rows and running balance against seeded entries, including entries before the period"
+    ]
+   },
+   {
+    "number": 6,
+    "title": "Name the CSV statement file after the account and the period",
+    "kind": "slice",
+    "blockedBy": [
+     5
+    ],
+    "delivers": "The downloaded CSV statement is named <account>-<from>-<to>.csv as the spec says, built from the account and the export's Period, so account holders can tell their files apart.",
+    "criteria": [
+     "The download's file name (Content-Disposition) is <account>-<from>-<to>.csv, following docs/specs/csv-export.md for the account identifier and date format",
+     "from and to in the name come from the export's Period (the last calendar month by default)",
+     "The account identifier is made safe for a file name (no path separators or quotes)",
+     "The placeholder name statement.csv is gone",
+     "Unit tests cover the name builder; an end-to-end test checks the file name of the default export"
+    ]
+   },
+   {
+    "number": 7,
+    "title": "Choose the period (from, to) of the CSV statement export",
+    "kind": "slice",
+    "blockedBy": [
+     5,
+     6
+    ],
+    "delivers": "An account holder can choose the period (from, to) of the exported statement, with both bounds included. It falls back to the last calendar month when not given, the file name and opening balance follow the chosen period, and an invalid period is rejected.",
+    "criteria": [
+     "The export accepts from and to; when they are missing it uses the last calendar month",
+     "Entries dated on from and on to are both included",
+     "The file name and the opening balance reflect the chosen period",
+     "A malformed date or from after to gets a clear client error and no file",
+     "The statement UI lets the account holder pick from and to before downloading",
+     "End-to-end tests cover a custom period, the default and the invalid cases"
+    ]
+   }
+  ],
+  "quizAnswer": {
+   "decision": "approve"
+  },
+  "note": "",
+  "issues": {
+   "1": 2,
+   "2": 3,
+   "3": 4,
+   "4": 5,
+   "5": 6,
+   "6": 7,
+   "7": 8
+  },
+  "publishedTo": "tracker"
+ },
+ "instances": {},
+ "forms": [
+  {
+   "instance": "root",
+   "id": "review",
+   "message": "Does the granularity feel right (too coarse / too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?"
+  },
+  {
+   "instance": "root",
+   "id": "review",
+   "message": "Does the granularity feel right (too coarse / too fine)? Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it? Should any tickets be merged or split further?"
+  }
+ ],
+ "errors": []
+}
