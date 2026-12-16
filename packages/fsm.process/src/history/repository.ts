@@ -111,10 +111,21 @@ export type RunVcs = {
     dir: string,
     options: { repo: string; branch: string; name: string },
   ): Promise<RunRepository>;
-  /** The repository of `dir` as one archive file (a git bundle with its LFS objects). */
-  bundle?(files: RunFiles, dir: string): Promise<Uint8Array>;
-  /** Loads an archive `bundle` wrote into `dir` (empty or absent), with its working files. */
-  unbundle?(files: RunFiles, dir: string, bytes: Uint8Array): Promise<string>;
+  /**
+   * The repository of `dir` as one archive file (a git bundle with its LFS objects), streamed:
+   * its refs and objects are fixed when this resolves, its bytes written as the stream is read
+   * (once). It is never held whole (statewalker-fsm#410).
+   */
+  bundle?(files: RunFiles, dir: string): Promise<AsyncIterable<Uint8Array>>;
+  /**
+   * Loads an archive `bundle` wrote into `dir` (empty or absent), with its working files: the
+   * bundle read as it comes, its pack straight into the repository.
+   */
+  unbundle?(
+    files: RunFiles,
+    dir: string,
+    bundle: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+  ): Promise<string>;
   /**
    * Files as one archive of `format` (git archive's zip or tar.gz), streamed as it is written:
    * neither a file above the streaming threshold nor the archive is held whole.

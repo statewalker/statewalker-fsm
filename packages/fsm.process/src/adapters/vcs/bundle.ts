@@ -37,10 +37,6 @@ async function readAll(content: AsyncIterable<Uint8Array> | Iterable<Uint8Array>
   return out;
 }
 
-async function* once(bytes: Uint8Array) {
-  yield bytes;
-}
-
 /** Every file below `dir` of `files`, as paths relative to it. */
 async function filesBelow(files: RunFiles, dir: string): Promise<string[]> {
   const out: string[] = [];
@@ -84,14 +80,16 @@ export function deltaCandidates<T extends Listed>(
 }
 
 /**
- * The bundle of the repository in the run folder `dir`; throws when it has no commit. `memory`
- * bounds its delta search (statewalker-fsm#412).
+ * The bundle of the repository in the run folder `dir`; throws when it has no commit. The refs
+ * and the objects are listed now (the bundle's moment); the header, then the pack, are written
+ * as the stream is read (statewalker/statewalker-fsm#410: the bundle is never held). `memory`
+ * bounds its delta search (statewalker/statewalker-fsm#412).
  */
 export async function writeBundle(
   files: RunFiles,
   dir: string,
   memory?: VcsMemoryProfile,
-): Promise<Uint8Array> {
+): Promise<AsyncIterable<Uint8Array>> {
   const scoped = scopedFiles(files, dir);
   const { history, objects, packs } = await createGitFilesBackend({
     files: scoped,
@@ -118,45 +116,104 @@ export async function writeBundle(
   }
   const lines = [["HEAD", main] as [string, string], ...refs].map(([name, id]) => `${id} ${name}`);
   const header = encoder.encode(`${SIGNATURE}\n${lines.join("\n")}\n\n`);
-  const pack = await readAll(
-    writePack(objects, deltaCandidates(listed), { packs, ...bundleWriteOptions(memory) }),
-  );
-  const out = new Uint8Array(header.length + pack.length);
-  out.set(header, 0);
-  out.set(pack, header.length);
-  return out;
+  return (async function* () {
+    yield header;
+    yield* writePack(objects, deltaCandidates(listed), { packs, ...bundleWriteOptions(memory) });
+  })();
 }
 
-/** A bundle's refs and pack; throws when it is not a v2 bundle without prerequisites. */
-export function parseBundle(bytes: Uint8Array): { refs: Map<string, string>; pack: Uint8Array } {
-  let end = 0;
-  while (end + 1 < bytes.length && !(bytes[end] === 10 && bytes[end + 1] === 10)) end++;
-  if (end + 1 >= bytes.length) throw new Error("not a git bundle: no end of header");
-  const [signature, ...lines] = utf8Decode(bytes.subarray(0, end)).split("\n");
-  if (signature !== SIGNATURE) throw new Error(`not a git bundle v2: ${signature}`);
-  const refs = new Map<string, string>();
-  for (const line of lines) {
-    if (line.startsWith("-")) throw new Error("a bundle with prerequisites is not a run archive");
-    const space = line.indexOf(" ");
-    refs.set(line.slice(space + 1), line.slice(0, space));
+/** The largest bundle header read (its refs): a run's branches and LFS objects. */
+const MAX_HEADER = 16 * 1024 * 1024;
+
+/**
+ * A bundle's refs and pack, read from its stream: the header up to its empty line, then the rest
+ * as the pack, read as it is iterated. Throws when it is not a v2 bundle without prerequisites.
+ */
+export async function parseBundle(
+  bundle: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+): Promise<{
+  refs: Map<string, string>;
+  pack: AsyncIterable<Uint8Array>;
+  /** Lets the bundle's stream go when the pack is left unread. */
+  close(): Promise<void>;
+}> {
+  const it = (
+    Symbol.asyncIterator in bundle
+      ? bundle[Symbol.asyncIterator]()
+      : (async function* () {
+          yield* bundle;
+        })()
+  ) as AsyncIterator<Uint8Array>;
+  let head = new Uint8Array(0);
+  let end = -1;
+  while (end < 0) {
+    const next = await it.next();
+    if (next.done) break;
+    const from = Math.max(head.length - 1, 0);
+    const grown = new Uint8Array(head.length + next.value.length);
+    grown.set(head);
+    grown.set(next.value, head.length);
+    head = grown;
+    for (let i = from; i + 1 < head.length; i++) {
+      if (head[i] === 10 && head[i + 1] === 10) {
+        end = i;
+        break;
+      }
+    }
+    if (end < 0 && head.length > MAX_HEADER) break;
   }
-  return { refs, pack: bytes.subarray(end + 2) };
+  if (end < 0) {
+    await it.return?.();
+    throw new Error("not a git bundle: no end of header");
+  }
+  const [signature, ...lines] = utf8Decode(head.subarray(0, end)).split("\n");
+  const refs = new Map<string, string>();
+  try {
+    if (signature !== SIGNATURE) throw new Error(`not a git bundle v2: ${signature}`);
+    for (const line of lines) {
+      if (line.startsWith("-")) throw new Error("a bundle with prerequisites is not a run archive");
+      const space = line.indexOf(" ");
+      refs.set(line.slice(space + 1), line.slice(0, space));
+    }
+  } catch (error) {
+    await it.return?.();
+    throw error;
+  }
+  const rest = head.slice(end + 2);
+  async function* pack() {
+    try {
+      if (rest.length) yield rest;
+      for (let next = await it.next(); !next.done; next = await it.next()) yield next.value;
+    } finally {
+      await it.return?.();
+    }
+  }
+  return {
+    refs,
+    pack: pack(),
+    close: async () => {
+      await it.return?.();
+    },
+  };
 }
 
 /**
- * Loads a bundle into the run folder `dir` (empty or absent): its objects, its branches, its LFS
- * objects, then the files of main's head written back into the folder (the run's working state).
+ * Loads a bundle, read as it comes, into the run folder `dir` (empty or absent): its objects, its
+ * branches, its LFS objects, then the files of main's head written back into the folder (the run's working state).
  * Resolves main's head.
  */
 export async function readBundle(
   files: RunFiles,
   dir: string,
-  bytes: Uint8Array,
+  bundle: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
   memory?: VcsMemoryProfile,
 ): Promise<string> {
-  const { refs, pack } = parseBundle(bytes);
+  const { refs, pack, close } = await parseBundle(bundle);
   const head = refs.get(DEFAULT_BRANCH_REF);
-  if (!head) throw new Error("the bundle has no main branch");
+  if (!head) {
+    await close();
+    throw new Error("the bundle has no main branch");
+  }
   const scoped = scopedFiles(files, dir);
   const { history, objects, packs } = await createGitFilesBackend({
     files: scoped,
@@ -164,7 +221,12 @@ export async function readBundle(
     defaultBranch: DEFAULT_BRANCH,
     logAllRefUpdates: false,
   });
-  await importPack(objects, once(pack), { packs, ...bundleImportOptions(memory) });
+  // The pack goes into index-pack as it comes (spooled to the run store, indexed from there).
+  try {
+    await importPack(objects, pack, { packs, ...bundleImportOptions(memory) });
+  } finally {
+    await close();
+  }
   const lfs = createFilesLfsStore(scoped as never, ".git");
   for (const [name, id] of refs) {
     if (name.startsWith(BRANCH_REF)) await history.refs.set(name, id);
