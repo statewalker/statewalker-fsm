@@ -1,0 +1,209 @@
+{
+ "end": "reported",
+ "steps": [
+  {
+   "entered": [
+    "CodeReview",
+    "CheckTracker"
+   ],
+   "event": "",
+   "from": []
+  },
+  {
+   "entered": [
+    "CheckFixedPoint"
+   ],
+   "event": "given",
+   "from": [
+    "CodeReview",
+    "CheckTracker"
+   ]
+  },
+  {
+   "entered": [
+    "Pin"
+   ],
+   "event": "given",
+   "from": [
+    "CodeReview",
+    "CheckFixedPoint"
+   ]
+  },
+  {
+   "entered": [
+    "FindSpec"
+   ],
+   "event": "pinned",
+   "from": [
+    "CodeReview",
+    "Pin"
+   ]
+  },
+  {
+   "entered": [
+    "AskSpec"
+   ],
+   "event": "notFound",
+   "from": [
+    "CodeReview",
+    "FindSpec"
+   ]
+  },
+  {
+   "entered": [
+    "FindStandards"
+   ],
+   "event": "declined",
+   "from": [
+    "CodeReview",
+    "AskSpec"
+   ]
+  },
+  {
+   "entered": [
+    "Review"
+   ],
+   "event": "listed",
+   "from": [
+    "CodeReview",
+    "FindStandards"
+   ]
+  },
+  {
+   "entered": [
+    "Aggregate"
+   ],
+   "event": "reviewed",
+   "from": [
+    "CodeReview",
+    "Review"
+   ]
+  },
+  {
+   "entered": [],
+   "event": "reported",
+   "from": [
+    "CodeReview",
+    "Aggregate"
+   ]
+  }
+ ],
+ "visits": {
+  "CodeReview": 1,
+  "CheckTracker": 1,
+  "CheckFixedPoint": 1,
+  "Pin": 1,
+  "FindSpec": 1,
+  "AskSpec": 1,
+  "FindStandards": 1,
+  "Review": 1,
+  "Aggregate": 1
+ },
+ "children": {
+  "StandardsReview": 1
+ },
+ "files": {
+  "report.md": "# Code review: `git diff main...HEAD`\n\n## Standards\n\n- **hard**: `src/discount.ts` uses `export default function apply_code`: CONTRIBUTING.md rule 1, \"Named exports only: no `export default`\".\n- **hard**: `apply_code` is snake_case: CONTRIBUTING.md rule 2, \"Function and variable names are camelCase\".\n- **hard**: `cart: any`: CONTRIBUTING.md rule 3, \"No `any`: give every value a type\".\n- **hard**: `code == \"SAVE10\"`: CONTRIBUTING.md rule 4, \"Compare with `===`, never `==`\".\n- **judgement call**: possible Primitive Obsession: `code: string` stands in for a discount code, `if (code == \"SAVE10\") return cartTotal(cart) * 0.9;`.\n\n## Spec\n\nno spec available\n\nSummary: Standards: 5 findings (worst: src/discount.ts uses a default export (CONTRIBUTING.md rule 1)). Spec: skipped, no spec available.\n",
+  "root.1/standards.md": "- **hard**: `src/discount.ts` uses `export default function apply_code`: CONTRIBUTING.md rule 1, \"Named exports only: no `export default`\".\n- **hard**: `apply_code` is snake_case: CONTRIBUTING.md rule 2, \"Function and variable names are camelCase\".\n- **hard**: `cart: any`: CONTRIBUTING.md rule 3, \"No `any`: give every value a type\".\n- **hard**: `code == \"SAVE10\"`: CONTRIBUTING.md rule 4, \"Compare with `===`, never `==`\".\n- **judgement call**: possible Primitive Obsession: `code: string` stands in for a discount code, `if (code == \"SAVE10\") return cartTotal(cart) * 0.9;`.\n",
+  "shared/reviews/standards.json": "{\"findings\":5,\"worst\":\"src/discount.ts uses a default export (CONTRIBUTING.md rule 1)\"}",
+  "shared/reviews/standards.md": "- **hard**: `src/discount.ts` uses `export default function apply_code`: CONTRIBUTING.md rule 1, \"Named exports only: no `export default`\".\n- **hard**: `apply_code` is snake_case: CONTRIBUTING.md rule 2, \"Function and variable names are camelCase\".\n- **hard**: `cart: any`: CONTRIBUTING.md rule 3, \"No `any`: give every value a type\".\n- **hard**: `code == \"SAVE10\"`: CONTRIBUTING.md rule 4, \"Compare with `===`, never `==`\".\n- **judgement call**: possible Primitive Obsession: `code: string` stands in for a discount code, `if (code == \"SAVE10\") return cartTotal(cart) * 0.9;`.\n",
+  "fixtures/build.mjs": "// Builds the fakes from processes/CodeReview/scripted/repos.json (the stand-ins' copy, so the two\n// cannot drift): one git repository per case under repos/<case>, HEAD on the case's feature branch,\n// main holding the base (and the case's spec file, when it has one), and the issue tracker.\nimport { execFileSync } from \"node:child_process\";\nimport { mkdirSync, writeFileSync, readFileSync } from \"node:fs\";\nimport { dirname, join } from \"node:path\";\n\nconst data = JSON.parse(readFileSync(process.argv[2], \"utf8\"));\nconst here = process.cwd();\nconst write = (root, files) => {\n  for (const [p, text] of Object.entries(files)) {\n    mkdirSync(dirname(join(root, p)), { recursive: true });\n    writeFileSync(join(root, p), text);\n  }\n};\nconst git = (cwd, ...args) => execFileSync(\"git\", args, { cwd, stdio: \"pipe\" });\n\nfor (const [name, c] of Object.entries(data.repos)) {\n  const root = join(here, \"repos\", name);\n  mkdirSync(root, { recursive: true });\n  git(root, \"init\", \"-q\", \"-b\", \"main\");\n  git(root, \"config\", \"user.email\", \"dev@example.com\");\n  git(root, \"config\", \"user.name\", \"Dev\");\n  write(root, data.base.files);\n  if (c.specAt) write(root, { [c.specAt]: data.spec });\n  git(root, \"add\", \"-A\");\n  git(root, \"commit\", \"-q\", \"-m\", data.base.message);\n  git(root, \"checkout\", \"-q\", \"-b\", c.branch);\n  write(root, data.feature.files);\n  git(root, \"add\", \"-A\");\n  git(root, \"commit\", \"-q\", \"-m\", c.message);\n}\n\nconst t = data.tracker;\nwrite(join(here, \"tracker\"), {\n  \"TRACKER.md\":\n    \"# Issue tracker\\n\\nIssues live in this folder as Markdown files: issue #N is `issues/N.md`, next to this document.\\nTo fetch an issue referenced as `#N` (or `Closes #N`), read `issues/N.md`.\\n\",\n  [`issues/${t.issue}.md`]: `# #${t.issue} ${t.title}\\n\\n${data.spec.replace(/^# .*\\n\\n/, \"\")}`,\n});\n",
+  "fixtures/repos/file/CONTRIBUTING.md": "# Contributing\n\n## Coding standards\n\n1. Named exports only: no `export default`.\n2. Function and variable names are camelCase.\n3. No `any`: give every value a type.\n4. Compare with `===`, never `==`.\n",
+  "fixtures/repos/file/README.md": "# shop\n\nA tiny shopping cart.\n",
+  "fixtures/repos/file/docs/specs/discount-codes.md": "# Discount codes\n\n- The code SAVE10 takes 10% off the cart total.\n- Codes are case-insensitive: save10 works too.\n- An unknown code throws an InvalidCodeError.\n",
+  "fixtures/repos/file/package.json": "{ \"name\": \"shop\", \"version\": \"1.0.0\", \"private\": true }\n",
+  "fixtures/repos/file/src/cart.ts": "export type Cart = { items: { price: number; qty: number }[] };\n\nexport function cartTotal(cart: Cart): number {\n  return cart.items.reduce((sum, i) => sum + i.price * i.qty, 0);\n}\n",
+  "fixtures/repos/file/src/discount.ts": "import { Cart, cartTotal } from \"./cart\";\n\nexport default function apply_code(cart: any, code: string) {\n  if (code == \"SAVE10\") return cartTotal(cart) * 0.9;\n  if (code == \"SAVE20\") return cartTotal(cart) * 0.8;\n  return cartTotal(cart);\n}\n\nexport function logCode(code: string) {\n  console.log(\"code used\", code);\n}\n",
+  "fixtures/repos/issue/CONTRIBUTING.md": "# Contributing\n\n## Coding standards\n\n1. Named exports only: no `export default`.\n2. Function and variable names are camelCase.\n3. No `any`: give every value a type.\n4. Compare with `===`, never `==`.\n",
+  "fixtures/repos/issue/README.md": "# shop\n\nA tiny shopping cart.\n",
+  "fixtures/repos/issue/package.json": "{ \"name\": \"shop\", \"version\": \"1.0.0\", \"private\": true }\n",
+  "fixtures/repos/issue/src/cart.ts": "export type Cart = { items: { price: number; qty: number }[] };\n\nexport function cartTotal(cart: Cart): number {\n  return cart.items.reduce((sum, i) => sum + i.price * i.qty, 0);\n}\n",
+  "fixtures/repos/issue/src/discount.ts": "import { Cart, cartTotal } from \"./cart\";\n\nexport default function apply_code(cart: any, code: string) {\n  if (code == \"SAVE10\") return cartTotal(cart) * 0.9;\n  if (code == \"SAVE20\") return cartTotal(cart) * 0.8;\n  return cartTotal(cart);\n}\n\nexport function logCode(code: string) {\n  console.log(\"code used\", code);\n}\n",
+  "fixtures/repos/miscount/CONTRIBUTING.md": "# Contributing\n\n## Coding standards\n\n1. Named exports only: no `export default`.\n2. Function and variable names are camelCase.\n3. No `any`: give every value a type.\n4. Compare with `===`, never `==`.\n",
+  "fixtures/repos/miscount/README.md": "# shop\n\nA tiny shopping cart.\n",
+  "fixtures/repos/miscount/docs/specs/discount-codes.md": "# Discount codes\n\n- The code SAVE10 takes 10% off the cart total.\n- Codes are case-insensitive: save10 works too.\n- An unknown code throws an InvalidCodeError.\n",
+  "fixtures/repos/miscount/package.json": "{ \"name\": \"shop\", \"version\": \"1.0.0\", \"private\": true }\n",
+  "fixtures/repos/miscount/src/cart.ts": "export type Cart = { items: { price: number; qty: number }[] };\n\nexport function cartTotal(cart: Cart): number {\n  return cart.items.reduce((sum, i) => sum + i.price * i.qty, 0);\n}\n",
+  "fixtures/repos/miscount/src/discount.ts": "import { Cart, cartTotal } from \"./cart\";\n\nexport default function apply_code(cart: any, code: string) {\n  if (code == \"SAVE10\") return cartTotal(cart) * 0.9;\n  if (code == \"SAVE20\") return cartTotal(cart) * 0.8;\n  return cartTotal(cart);\n}\n\nexport function logCode(code: string) {\n  console.log(\"code used\", code);\n}\n",
+  "fixtures/repos/nospec/CONTRIBUTING.md": "# Contributing\n\n## Coding standards\n\n1. Named exports only: no `export default`.\n2. Function and variable names are camelCase.\n3. No `any`: give every value a type.\n4. Compare with `===`, never `==`.\n",
+  "fixtures/repos/nospec/README.md": "# shop\n\nA tiny shopping cart.\n",
+  "fixtures/repos/nospec/notes/plan.md": "# Discount codes\n\n- The code SAVE10 takes 10% off the cart total.\n- Codes are case-insensitive: save10 works too.\n- An unknown code throws an InvalidCodeError.\n",
+  "fixtures/repos/nospec/package.json": "{ \"name\": \"shop\", \"version\": \"1.0.0\", \"private\": true }\n",
+  "fixtures/repos/nospec/src/cart.ts": "export type Cart = { items: { price: number; qty: number }[] };\n\nexport function cartTotal(cart: Cart): number {\n  return cart.items.reduce((sum, i) => sum + i.price * i.qty, 0);\n}\n",
+  "fixtures/repos/nospec/src/discount.ts": "import { Cart, cartTotal } from \"./cart\";\n\nexport default function apply_code(cart: any, code: string) {\n  if (code == \"SAVE10\") return cartTotal(cart) * 0.9;\n  if (code == \"SAVE20\") return cartTotal(cart) * 0.8;\n  return cartTotal(cart);\n}\n\nexport function logCode(code: string) {\n  console.log(\"code used\", code);\n}\n",
+  "fixtures/repos/path/CONTRIBUTING.md": "# Contributing\n\n## Coding standards\n\n1. Named exports only: no `export default`.\n2. Function and variable names are camelCase.\n3. No `any`: give every value a type.\n4. Compare with `===`, never `==`.\n",
+  "fixtures/repos/path/README.md": "# shop\n\nA tiny shopping cart.\n",
+  "fixtures/repos/path/design/discount.md": "# Discount codes\n\n- The code SAVE10 takes 10% off the cart total.\n- Codes are case-insensitive: save10 works too.\n- An unknown code throws an InvalidCodeError.\n",
+  "fixtures/repos/path/package.json": "{ \"name\": \"shop\", \"version\": \"1.0.0\", \"private\": true }\n",
+  "fixtures/repos/path/src/cart.ts": "export type Cart = { items: { price: number; qty: number }[] };\n\nexport function cartTotal(cart: Cart): number {\n  return cart.items.reduce((sum, i) => sum + i.price * i.qty, 0);\n}\n",
+  "fixtures/repos/path/src/discount.ts": "import { Cart, cartTotal } from \"./cart\";\n\nexport default function apply_code(cart: any, code: string) {\n  if (code == \"SAVE10\") return cartTotal(cart) * 0.9;\n  if (code == \"SAVE20\") return cartTotal(cart) * 0.8;\n  return cartTotal(cart);\n}\n\nexport function logCode(code: string) {\n  console.log(\"code used\", code);\n}\n",
+  "fixtures/repos/specbound/CONTRIBUTING.md": "# Contributing\n\n## Coding standards\n\n1. Named exports only: no `export default`.\n2. Function and variable names are camelCase.\n3. No `any`: give every value a type.\n4. Compare with `===`, never `==`.\n",
+  "fixtures/repos/specbound/README.md": "# shop\n\nA tiny shopping cart.\n",
+  "fixtures/repos/specbound/docs/specs/discount-codes.md": "# Discount codes\n\n- The code SAVE10 takes 10% off the cart total.\n- Codes are case-insensitive: save10 works too.\n- An unknown code throws an InvalidCodeError.\n",
+  "fixtures/repos/specbound/package.json": "{ \"name\": \"shop\", \"version\": \"1.0.0\", \"private\": true }\n",
+  "fixtures/repos/specbound/src/cart.ts": "export type Cart = { items: { price: number; qty: number }[] };\n\nexport function cartTotal(cart: Cart): number {\n  return cart.items.reduce((sum, i) => sum + i.price * i.qty, 0);\n}\n",
+  "fixtures/repos/specbound/src/discount.ts": "import { Cart, cartTotal } from \"./cart\";\n\nexport default function apply_code(cart: any, code: string) {\n  if (code == \"SAVE10\") return cartTotal(cart) * 0.9;\n  if (code == \"SAVE20\") return cartTotal(cart) * 0.8;\n  return cartTotal(cart);\n}\n\nexport function logCode(code: string) {\n  console.log(\"code used\", code);\n}\n",
+  "fixtures/setup.sh": "# Runs in the fresh copy of fixtures/ ($WORK is the work folder): builds the git repositories and the\n# tracker from the stand-ins' JSON.\nnode build.mjs \"$WORK/processes/CodeReview/scripted/repos.json\"\n",
+  "fixtures/tracker/TRACKER.md": "# Issue tracker\n\nIssues live in this folder as Markdown files: issue #N is `issues/N.md`, next to this document.\nTo fetch an issue referenced as `#N` (or `Closes #N`), read `issues/N.md`.\n",
+  "fixtures/tracker/issues/12.md": "# #12 Discount codes\n\n- The code SAVE10 takes 10% off the cart total.\n- Codes are case-insensitive: save10 works too.\n- An unknown code throws an InvalidCodeError.\n"
+ },
+ "vars": {
+  "repo": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i10/s4-code-review-skill/.home/no-spec-declined/fixtures/repos/nospec",
+  "tracker": "/home/user/statewalker-fsm/packages/fsm.process/docs/from-description-to-run/evals/runs/i10/s4-code-review-skill/.home/no-spec-declined/fixtures/tracker/TRACKER.md",
+  "fixedPoint": "main",
+  "pinResult": "ok",
+  "diffCommand": "git diff main...HEAD",
+  "commits": "1a2b3c4 Add discount codes",
+  "specSource": "none",
+  "askNote": "",
+  "specAnswer": "declined",
+  "standardsFiles": [
+   "CONTRIBUTING.md"
+  ],
+  "standardsList": [
+   "CONTRIBUTING.md"
+  ],
+  "pending": [
+   "standards"
+  ],
+  "summary": "Summary: Standards: 5 findings (worst: src/discount.ts uses a default export (CONTRIBUTING.md rule 1)). Spec: skipped, no spec available."
+ },
+ "instances": {
+  "root.1": [
+   {
+    "entered": [
+     "StandardsReview",
+     "StandardsCheck"
+    ],
+    "event": "",
+    "from": []
+   },
+   {
+    "entered": [
+     "StandardsPublish"
+    ],
+    "event": "checked",
+    "from": [
+     "StandardsReview",
+     "StandardsCheck"
+    ]
+   },
+   {
+    "entered": [],
+    "event": "published",
+    "from": [
+     "StandardsReview",
+     "StandardsPublish"
+    ]
+   }
+  ]
+ },
+ "forms": [
+  {
+   "instance": "root",
+   "id": "spec",
+   "message": "No spec was found in the commit messages' issues or under docs/, specs/ or .scratch/. Where is the spec? Give its path in the repository, or say there is none."
+  }
+ ],
+ "errors": []
+}
