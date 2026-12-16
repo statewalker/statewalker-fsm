@@ -91,7 +91,17 @@ export type RunIndexEntry = Omit<RunRecord, "layout"> & {
    * Archived off the run store (statewalker-root#664): when, where in the archive store, and its
    * size. The run folder is gone until the run is reloaded.
    */
-  archived?: { at: number; path: string; bytes: number };
+  archived?: {
+    at: number;
+    path: string;
+    bytes: number;
+    /**
+     * The run's LFS objects beside the bundle (statewalker-fsm#411): their folder in the archive
+     * store, one file per object named by its oid, how many and their bytes. Absent for an
+     * archive of before #411 (its LFS objects are in the bundle's pack) or a run without any.
+     */
+    lfs?: { path: string; objects: number; bytes: number };
+  };
 };
 
 export type RunQuery = { status?: RunStatus; pinned?: string; owner?: Actor };

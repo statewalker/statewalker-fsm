@@ -487,7 +487,7 @@ export function webrunVcs(options: VcsOptions = {}): RunVcs {
     read: (files, dir) => read(options, files, dir),
     worktree: (files, dir, link) => linkWorktree(options, files, dir, link),
     bundle: (files, dir) => writeBundle(files, dir),
-    unbundle: (files, dir, bytes) => readBundle(files, dir, bytes),
+    unbundle: (files, dir, bundle, lfs) => readBundle(files, dir, bundle, lfs),
     archive: (format, files, archiveOptions) => writeArchive(format, files, archiveOptions),
   };
 }

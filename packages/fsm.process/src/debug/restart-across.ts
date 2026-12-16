@@ -17,7 +17,7 @@ import {
   runFolder,
   runIndexPath,
 } from "../core/index.ts";
-import { isStamp, type RunVcs, readIndexEntry } from "../history/index.ts";
+import { isStamp, type RunLfsObject, type RunVcs, readIndexEntry } from "../history/index.ts";
 import {
   type EngineApi,
   type RestartRequest,
@@ -36,6 +36,11 @@ export type RunCopy = {
    * skip what of it is left unread.
    */
   bundle: AsyncIterable<Uint8Array>;
+  /**
+   * The run's LFS objects beside the bundle (statewalker/statewalker-fsm#411), each streamed;
+   * read after the bundle and before `working`. Absent: none.
+   */
+  lfs?: AsyncIterable<RunLfsObject>;
   /**
    * The run folder's files outside `.git`, by path in the folder, each read as it is asked for
    * (statewalker/statewalker-fsm#388: no file is held whole). Read once, in order: a file's
@@ -65,7 +70,7 @@ export async function bundleRun(
   if (!(await engine.allowed(actor, "run.restore", target))) {
     throw new AccessDeniedError(`${actor.kind}:${actor.id} may not run.restore on run ${run}`);
   }
-  const bundle = await vcs.bundle(files, folder);
+  const { bundle, lfs } = await vcs.bundle(files, folder);
   // The paths now (the bundle's moment); each file's bytes as the copy is read.
   const paths: string[] = [];
   for await (const file of files.list(folder, { recursive: true })) {
@@ -76,7 +81,7 @@ export async function bundleRun(
   async function* working(): AsyncGenerator<RunCopyFile> {
     for (const path of paths) yield { path, content: files.read(`${folder}/${path}`) };
   }
-  return { bundle, working: working() };
+  return { bundle, lfs, working: working() };
 }
 
 /**
@@ -147,7 +152,7 @@ async function restartReserved(
       const copy = await copyOf(actor, run);
       const working = copy.working[Symbol.asyncIterator]();
       try {
-        await vcs.unbundle(files, folder, copy.bundle);
+        await vcs.unbundle(files, folder, copy.bundle, copy.lfs);
         for (let next = await working.next(); !next.done; next = await working.next()) {
           await files.write(`${folder}/${next.value.path}`, next.value.content);
         }

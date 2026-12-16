@@ -312,6 +312,68 @@ describe("run copies (Restart from here across objects)", () => {
     });
   });
 
+  it("carry the LFS objects between the bundle and the files (statewalker-fsm#411)", async () => {
+    const { decodeRunCopy, encodeRunCopy } = await import("../../src/durable-object/run-calls.ts");
+    const oid = (c: string) => c.repeat(64);
+    async function* lfsOf(
+      list: Array<{ oid: string; size?: number; content: AsyncIterable<Uint8Array> }>,
+    ) {
+      yield* list;
+    }
+    const copy = () => ({
+      bundle: chunks(bytes("bundle")),
+      lfs: lfsOf([
+        { oid: oid("a"), size: 6, content: chunks(bytes("abc"), bytes("def")) },
+        { oid: oid("b"), content: chunks(bytes("x")) },
+      ]),
+      working: filesOf([{ path: "f", content: chunks(bytes("file")) }]),
+    });
+    const whole = await read(encodeRunCopy(copy()));
+    const decoded = await decodeRunCopy(byByte(whole));
+    expect(text(await all(decoded.bundle))).toBe("bundle");
+    const objects: Array<[string, number | undefined, string]> = [];
+    for await (const o of decoded.lfs ?? [])
+      objects.push([o.oid, o.size, text(await all(o.content))]);
+    expect(objects).toEqual([
+      [oid("a"), 6, "abcdef"],
+      [oid("b"), undefined, "x"],
+    ]);
+    expect(await plain({ bundle: chunks(), working: decoded.working })).toEqual({
+      bundle: "",
+      files: [["f", "file"]],
+    });
+    // Left unread, bundle and LFS objects alike, the files still come.
+    const skipping = await decodeRunCopy(chunks(whole));
+    const paths: string[] = [];
+    for await (const file of skipping.working) paths.push(file.path);
+    expect(paths).toEqual(["f"]);
+    // An LFS object read in part: the next one still comes whole.
+    const partial = await decodeRunCopy(chunks(whole));
+    await all(partial.bundle);
+    const seen: string[] = [];
+    for await (const o of partial.lfs ?? []) {
+      seen.push(o.oid);
+      for await (const _ of o.content) break;
+    }
+    expect(seen).toEqual([oid("a"), oid("b")]);
+    // An oid that is not one is refused.
+    const bad = await decodeRunCopy(
+      encodeRunCopy({
+        bundle: chunks(),
+        lfs: lfsOf([{ oid: "../x", content: chunks(bytes("x")) }]),
+        working: filesOf([]),
+      }),
+    );
+    await all(bad.bundle);
+    await expect(
+      (async () => {
+        for await (const _ of bad.lfs ?? []) {
+          // none
+        }
+      })(),
+    ).rejects.toThrow(/no oid/);
+  });
+
   it("refuses a file that leaves the run folder, and a body shorter than it says", async () => {
     const { decodeRunCopy, encodeRunCopy } = await import("../../src/durable-object/run-calls.ts");
     const of = (path: string) =>
