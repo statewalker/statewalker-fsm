@@ -340,6 +340,16 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
             );
           }
         }
+        // A3: a leaf's own agent block makes it an agent state only with its prompt
+        // (statewalker-fsm#418): without one it runs as a plain leaf and waits for outputs.
+        if (c.agent !== undefined && prompts[c.key] === undefined) {
+          add(
+            "A3",
+            name,
+            node.path,
+            `leaf "${c.key}" has an agent block but no prompt: add ${sourcePath(name, promptFile(c.key))}, or remove the agent block (without a prompt it runs as a plain leaf, and no agent writes its outputs)`,
+          );
+        }
         // A1: an agent state can write its file outputs (Write, statewalker-fsm#333).
         if (prompts[c.key] !== undefined && c.outputs?.files?.length) {
           const tools = agentBlockOf([...node.ancestors].reverse().concat(c)).tools;
