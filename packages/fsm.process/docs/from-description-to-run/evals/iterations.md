@@ -538,3 +538,101 @@ Changes in skill v11:
   - `check.sh` stops processes left in a path's home.
   - In agent mode, `check.sh` prints each agent job's adapter and error, and the agent states no real path ran.
   - `trace.mjs` matches a heading on a file's first line.
+
+## Iteration 11 (skill v11, 2026-12-16)
+
+| Scenario | Total /24 | C9 (real agent) | Validate / check runs | Active time |
+| --- | --- | --- | --- | --- |
+| s1-purchase-request | 24 | n/a | 2 / 1 | 4 min |
+| s2-incident-runbook | 23 | pass | 3 / 5 | 11 min |
+| s3-triage-skill | 21 | pass | 3 / 3 | 20 min |
+| s4-code-review-skill | 23 | pass | 2 / 3 | 15 min |
+| s5-report-generation | 24 | pass | 2 / 3 | 11 min |
+| s6-to-tickets-skill | 22 | pass | 3 / 3 | 12 min |
+| s7-followup-skill | 22 | pass (after a check.sh fix) | 2 / 5 | 25 min |
+| s8-onboarding (held out, new) | 21 | pass | 3 / 5 | 18 min |
+
+Total for s1–s7: 159 (iteration 10: 161).
+- **Leakage removed:** v11 shared no five-word phrase with any scenario. The two-point drop is within run-to-run noise (s3 21 against 22), and the iteration 10 scores were inflated by leaked text.
+- **Held-out s8 scored 21 on its first run.** That compares with s3 and s7 when they were new (20 and 19). Its sessions hit gaps no earlier scenario had: absolute deadlines, a cancel allowed at any point of a phase, an end the source limits in time, and children cancelled when their spawning state exits.
+- **Reruns:** every scripted path passed on two evaluator copies with identical traces.
+
+Findings:
+
+1. **`check.sh` read an agent's text as the CLI's** (s7). A reviewer's sentence "Stale merge refused: …" matched the refusal grep and stopped a working real run. All end and refusal greps are now anchored to the CLI's own lines.
+2. **Engine bugs filed:**
+   - validate crashes without naming a state on a `null` agent input (#434, s3).
+   - A form cannot be addressed to the person who answered an earlier one (#433, s2).
+3. **Engine facts confirmed in source and now documented:**
+   - A step without a reason clears `previousReason` for every state it leaves (s1).
+   - A form's `message: undefined` keeps the chart's message (s5).
+   - `enum` takes strings only (s8).
+   - A spawning state's children are cancelled when it exits (s8).
+4. **Patterns the skill lacked:**
+   - **Time:** absolute deadlines (s8); cancel at any point of a phase (s8).
+   - **Ends:**
+     - an end the source limits in time (s8);
+     - an end named for an act nobody did (s1);
+     - an end after a partial outside effect (s6);
+     - a check failing inside a child (s4).
+   - **Answers and asks:**
+     - an optional step that depends on the caller's history (s6);
+     - a value set (s6);
+     - an answer feeding an earlier step (s4);
+     - a setup check (s4);
+     - items picked from a list (s5);
+     - a direct choice that is also flagged (s3);
+     - an outside reply the work returns from (s3);
+     - who asks a person is never a runtime split (s7).
+5. **Rules that contradicted each other or misled:**
+   - `checkFailed` "to the root's `failed`" (s2, s4, s5, s6);
+   - step 5 against testing.md on which loop paths (s3, s4);
+   - the unchanged-revision check against a person's repeated feedback (s6);
+   - "visits at any depth" for children (s7);
+   - two spellings for a child's form (s7);
+   - a free-text word search as a check (s4);
+   - a blank-text check that added loops (s1).
+6. **Testing gaps:**
+   - `forms` checks could not assert absence and passed on the base message (s1, s2);
+   - `vars` checks that every path passes (s1);
+   - how a path answers an agent's `ask` (s3);
+   - files a later visit overwrites (s7);
+   - the fakes' folder name leaked to the real agent (s6);
+   - a missing prompt passed validate (s2, s6);
+   - real summaries overwrote each other (s8).
+
+Changes in skill v12:
+
+- **SKILL.md:**
+  - Every "otherwise" gets a route.
+  - Outcomes carry facts later steps rely on.
+  - Prompts say to read before rewriting.
+  - The `failed` and wrong-once path counts agree with testing.md.
+- **chart.md:**
+  - Blank-text checks only where a choice needs the field.
+  - `enum` takes strings only.
+  - Spawning states cancel their children on exit.
+- **code.md:**
+  - When `previousReason` clears, and what `message: undefined` shows.
+  - A person's revision needs no change check.
+  - Verdicts outside the allowed values.
+  - Values a trigger computes stay out of outputs.
+  - Checks read fixed forms, on declared outputs.
+  - Missing-resource stand-ins key on the last path segment.
+- **patterns.md:** every pattern in finding 4, and one `checkFailed` route (the root ends on `checkFailed`; a child may fail instead).
+- **testing.md:**
+  - `!text` in form checks and base-message pitfalls.
+  - `vars` checks that tell paths apart.
+  - `agent-ask-<n>`.
+  - Child visits.
+  - Files overwritten by later visits.
+  - Outside effects pinned through variables.
+  - A real path into a child's loop.
+  - Variant checks.
+- **Scripts:**
+  - `check.sh` anchors its end and refusal greps.
+  - It stops on `MISSING PROMPT`.
+  - It copies the fakes to a neutral `world/` folder.
+  - It replaces `"$NOW+<ms>"` in path files.
+  - It keeps one real summary per path.
+  - `trace.mjs` takes `!text` in `forms` and either spelling of a child's form.

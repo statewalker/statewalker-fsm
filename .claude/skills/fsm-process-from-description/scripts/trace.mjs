@@ -199,14 +199,19 @@ function mismatches(path, trace) {
   for (const [key, text] of Object.entries(path.forms ?? {})) {
     const slash = key.indexOf("/");
     const instance = slash < 0 ? "root" : key.slice(0, slash);
-    const [formId, nth] = (slash < 0 ? key : key.slice(slash + 1)).split("#");
+    // "<instance>/<ask>" or, as answers spell it, "<instance>/<State>/<ask>"
+    const [formId, nth] = (slash < 0 ? key : key.slice(key.lastIndexOf("/") + 1)).split("#");
     const opened = (trace.forms ?? []).filter((f) => f.instance === instance && f.id === formId);
     const pick = nth ? [opened[Number(nth) - 1]].filter(Boolean) : opened;
-    for (const part of Array.isArray(text) ? text : [text])
-      if (!pick.some((f) => `${f.message}\n${JSON.stringify(f.default ?? {})}`.includes(part)))
-        out.push(
-          `forms ${key}: ${pick.length ? `nothing containing ${JSON.stringify(part)}` : "never opened"}`,
-        );
+    for (const part of Array.isArray(text) ? text : [text]) {
+      const shown = (f) => `${f.message}\n${JSON.stringify(f.default ?? {})}`;
+      if (!pick.length) out.push(`forms ${key}: never opened`);
+      else if (part.startsWith("!")) {   // "!text": opened, and none of the picked openings shows it (a cleared note)
+        if (pick.some((f) => shown(f).includes(part.slice(1))))
+          out.push(`forms ${key}: shows ${JSON.stringify(part.slice(1))}`);
+      } else if (!pick.some((f) => shown(f).includes(part)))
+        out.push(`forms ${key}: nothing containing ${JSON.stringify(part)}`);
+    }
   }
   for (const [name, value] of Object.entries(path.vars ?? {})) {
     const got = name.split(".").reduce((v, k) => (v == null ? undefined : v[k]), trace.vars);
