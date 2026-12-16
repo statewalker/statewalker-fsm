@@ -1,0 +1,31 @@
+{
+  "specs": {
+    "csv-export.md": "# Spec: CSV export of reports\n\nUsers of the reports page want their data outside the app.\n\n- A user can download any single report as a CSV file from the report page.\n- The export honours the date-range filter the user picked on the page.\n- A user can subscribe to a weekly email carrying the CSV of one report.\n\nOut of scope: Excel files, exporting several reports at once.\n"
+  },
+  "tracker": {
+    "nextId": 8,
+    "issues": [
+      {
+        "number": 7,
+        "title": "Rename the cust_id column to customer_id",
+        "state": "open",
+        "labels": ["enhancement"],
+        "body": "The `cust_id` column of the `orders` table is renamed to `customer_id`. The `Order.custId` field and every query using it follow. Billing and reports both read the column.\n",
+        "comments": [
+          { "author": "dana", "body": "Billing alone has about two thousand call sites; reports a few hundred. We cannot land this in one change." },
+          { "author": "lee", "body": "Keep both columns during the move, then drop cust_id at the end." }
+        ]
+      }
+    ]
+  },
+  "repo": {
+    "CONTEXT.md": "# Domain glossary\n\n- **Report**: a saved query over orders, shown on the reports page.\n- **Customer**: the party an order is billed to (column `cust_id`, being renamed to `customer_id`).\n- **Date range**: the from/to filter a user applies to a report.\n- **Subscription**: a user's standing request to receive a report by email.\n",
+    "docs/adr/0001-reports-are-read-only.md": "# ADR 0001: Reports are read-only\n\nReports never write to the orders database; every export reads through the report query module.\n",
+    "docs/adr/0002-email-through-the-outbox.md": "# ADR 0002: Email goes through the outbox\n\nNo code sends email directly; it writes to the outbox table, which the mailer drains.\n",
+    "src/reports/page.js": "// The reports page: builds its query inline (duplicated in three handlers).\nexport function reportPage(db, id, range) {\n  return db.query(`select * from orders where report = ${id} and created between ${range.from} and ${range.to}`);\n}\n",
+    "src/billing/invoice.js": "export function invoice(order) { return { customer: order.custId, total: order.total }; }\n"
+  },
+  "explorations": {
+    "repo": "## Glossary\n\n- Report, Customer, Date range, Subscription (CONTEXT.md)\n\n## ADRs\n\n- ADR 0001: reports are read-only; exports read through the report query module.\n- ADR 0002: email goes through the outbox.\n\n## Prefactoring\n\n- The report query is built inline in src/reports/page.js: extract it into the report query module first.\n"
+  }
+}
