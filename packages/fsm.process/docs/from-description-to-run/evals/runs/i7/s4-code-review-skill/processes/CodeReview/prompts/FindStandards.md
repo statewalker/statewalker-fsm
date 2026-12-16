@@ -1,0 +1,3 @@
+Search the git repository at `repo` (its working tree) for every file that documents how code should be written: coding standards, style guides, contribution rules, lint or naming conventions written for people (for instance `CODING_STANDARDS.md`, `CONTRIBUTING.md`, `STYLE.md`, `docs/…`, an `AGENTS.md` or `CLAUDE.md` with coding rules). When `CODING_STANDARDS.md` or `CONTRIBUTING.md` exists, it must be on the list.
+
+Return `standardsFiles`: a JSON array of the files' paths relative to the repository root (no leading `/`), an empty array when the repository documents nothing. Read only; do not change the repository. If the repository cannot be read at all, return nothing at all.
