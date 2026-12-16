@@ -1,0 +1,1753 @@
+{
+  "key": "IssueTriage",
+  "description": "Move issues and external PRs through the triage roles as the maintainer's request asks.",
+  "outcome": "The request is answered: a queue is shown, or the item carries exactly one category role and one state role, with the comment its state needs posted, starting with the disclaimer.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Interpret"
+    ],
+    [
+      "Interpret",
+      "interpreted",
+      "CheckLabels"
+    ],
+    [
+      "Interpret",
+      "failed",
+      ""
+    ],
+    [
+      "Interpret",
+      "timedOut",
+      ""
+    ],
+    [
+      "CheckLabels",
+      "given",
+      "Route"
+    ],
+    [
+      "CheckLabels",
+      "missing",
+      "AskLabels"
+    ],
+    [
+      "AskLabels",
+      "given",
+      "Route"
+    ],
+    [
+      "AskLabels",
+      "unconfigured",
+      ""
+    ],
+    [
+      "Route",
+      "queue",
+      "Queue"
+    ],
+    [
+      "Route",
+      "triage",
+      "TriageItem"
+    ],
+    [
+      "Route",
+      "override",
+      "Override"
+    ],
+    [
+      "Route",
+      "unclear",
+      ""
+    ],
+    [
+      "Queue",
+      "picked",
+      "TriageItem"
+    ],
+    [
+      "Queue",
+      "listed",
+      ""
+    ],
+    [
+      "Queue",
+      "presented",
+      ""
+    ],
+    [
+      "Queue",
+      "failed",
+      ""
+    ],
+    [
+      "Queue",
+      "timedOut",
+      ""
+    ],
+    [
+      "TriageItem",
+      "apply",
+      "Apply"
+    ],
+    [
+      "TriageItem",
+      "grilled",
+      "Apply"
+    ],
+    [
+      "TriageItem",
+      "declined",
+      "Apply"
+    ],
+    [
+      "TriageItem",
+      "cancelled",
+      ""
+    ],
+    [
+      "TriageItem",
+      "failed",
+      ""
+    ],
+    [
+      "TriageItem",
+      "timedOut",
+      ""
+    ],
+    [
+      "Override",
+      "apply",
+      "Apply"
+    ],
+    [
+      "Override",
+      "approved",
+      "Apply"
+    ],
+    [
+      "Override",
+      "cancelled",
+      ""
+    ],
+    [
+      "Override",
+      "failed",
+      ""
+    ],
+    [
+      "Override",
+      "timedOut",
+      ""
+    ],
+    [
+      "Apply",
+      "readyForAgent",
+      ""
+    ],
+    [
+      "Apply",
+      "readyForHuman",
+      ""
+    ],
+    [
+      "Apply",
+      "needsInfo",
+      ""
+    ],
+    [
+      "Apply",
+      "wontfix",
+      ""
+    ],
+    [
+      "Apply",
+      "needsTriage",
+      ""
+    ],
+    [
+      "Apply",
+      "checkFailed",
+      ""
+    ],
+    [
+      "Apply",
+      "failed",
+      ""
+    ],
+    [
+      "Apply",
+      "timedOut",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Interpret",
+      "description": "Interpret the maintainer's request: which of the four kinds of triage work it asks for, which item, which target state.",
+      "outcome": "mode is attention, triage, override, ready or unknown; item is a #number for triage and override; target is a canonical state role for override.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "request",
+            "description": "The maintainer's words."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "mode",
+            "description": "attention, triage, override, ready or unknown."
+          },
+          {
+            "name": "item",
+            "description": "The item as #<number>, or \"\".",
+            "required": false
+          },
+          {
+            "name": "target",
+            "description": "The canonical state role an override moves to, or \"\".",
+            "required": false
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data"
+        ]
+      },
+      "timeout": "20m",
+      "events": {
+        "interpreted": "mode, item and target are valid for the request.",
+        "failed": "The agent's mode, item or target is not one the outcome allows."
+      }
+    },
+    {
+      "key": "CheckLabels",
+      "description": "Route by the label mapping: given when every canonical role has its label string.",
+      "outcome": "labels maps all seven canonical roles to a non-empty label string, or does not.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "labels",
+            "description": "The label mapping.",
+            "required": false
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "description": "given or missing.",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "given": "Every canonical role has a label string.",
+        "missing": "The label mapping is absent or incomplete."
+      }
+    },
+    {
+      "key": "AskLabels",
+      "description": "Ask the maintainer for the label string of each canonical role, telling them to run /setup-matt-pocock-skills.",
+      "outcome": "labels maps all seven canonical roles to a label string.",
+      "outputs": {
+        "variables": [
+          {
+            "name": "labels",
+            "description": "The label mapping the maintainer gave.",
+            "required": false
+          },
+          {
+            "name": "labelsStatus",
+            "description": "given or declined.",
+            "required": false
+          }
+        ]
+      },
+      "asks": {
+        "labels": {
+          "kind": "questions",
+          "message": "No label mapping was provided to /triage. Run /setup-matt-pocock-skills to set it up, or give the actual label string of each canonical role here.",
+          "schema": {
+            "type": "object",
+            "properties": {
+              "bug": {
+                "type": "string",
+                "minLength": 1,
+                "title": "bug"
+              },
+              "enhancement": {
+                "type": "string",
+                "minLength": 1,
+                "title": "enhancement"
+              },
+              "needsTriage": {
+                "type": "string",
+                "minLength": 1,
+                "title": "needsTriage"
+              },
+              "needsInfo": {
+                "type": "string",
+                "minLength": 1,
+                "title": "needsInfo"
+              },
+              "readyForAgent": {
+                "type": "string",
+                "minLength": 1,
+                "title": "readyForAgent"
+              },
+              "readyForHuman": {
+                "type": "string",
+                "minLength": 1,
+                "title": "readyForHuman"
+              },
+              "wontfix": {
+                "type": "string",
+                "minLength": 1,
+                "title": "wontfix"
+              }
+            },
+            "required": [
+              "bug",
+              "enhancement",
+              "needsTriage",
+              "needsInfo",
+              "readyForAgent",
+              "readyForHuman",
+              "wontfix"
+            ]
+          }
+        }
+      },
+      "events": {
+        "given": "The maintainer gave every label string.",
+        "unconfigured": "The maintainer declined: the labels stay unknown."
+      }
+    },
+    {
+      "key": "Route",
+      "description": "Route by the interpreted mode: attention and ready to the queue, triage to one item, override to the override.",
+      "outcome": "mode is one of attention, ready, triage, override, unknown.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "mode",
+            "description": "The interpreted mode."
+          }
+        ]
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "route",
+            "description": "The mode routed.",
+            "required": false
+          }
+        ]
+      },
+      "events": {
+        "queue": "mode is attention or ready.",
+        "triage": "mode is triage.",
+        "override": "mode is override.",
+        "unclear": "mode is unknown: the request is none of the four."
+      }
+    },
+    {
+      "key": "Queue",
+      "description": "Show what needs attention or what is ready for agents, and for attention let the maintainer pick.",
+      "outcome": "queue.md lists the items asked for, and for attention the maintainer picked one or none.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "Query"
+        ],
+        [
+          "Query",
+          "queued",
+          "Pick"
+        ],
+        [
+          "Query",
+          "listed",
+          ""
+        ],
+        [
+          "Query",
+          "failed",
+          ""
+        ],
+        [
+          "Query",
+          "timedOut",
+          ""
+        ],
+        [
+          "Pick",
+          "notListed",
+          "Pick"
+        ],
+        [
+          "Pick",
+          "picked",
+          ""
+        ],
+        [
+          "Pick",
+          "presented",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "Query",
+          "description": "Query the issue tracker and write the queue the mode asks for: for attention the three buckets oldest first (unlabeled; needs-triage; needs-info with reporter activity since the last triage notes), external PRs included and tagged; for ready the items in ready-for-agent.",
+          "outcome": "queue.md has, for attention, the headings `## Unlabeled (n)`, `## needs-triage (n)`, `## needs-info with reporter activity (n)`, or for ready `## ready-for-agent (n)`, one line per item tagged [PR] or [issue] with a one-line summary; items lists every #number in it.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "mode",
+                "description": "attention or ready."
+              },
+              {
+                "name": "tracker",
+                "description": "The tracker's folder."
+              },
+              {
+                "name": "labels",
+                "description": "The label mapping."
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "queue.md",
+                "description": "The buckets, one line per item."
+              }
+            ],
+            "variables": [
+              {
+                "name": "items",
+                "description": "Every #number listed, as an array of strings."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read",
+              "Write"
+            ]
+          },
+          "timeout": "20m",
+          "events": {
+            "queued": "queue.md shows the three attention buckets.",
+            "listed": "queue.md lists the items ready for agents.",
+            "failed": "queue.md or items is not as the outcome says."
+          }
+        },
+        {
+          "key": "Pick",
+          "description": "Show the maintainer the queue and let them pick an item to triage.",
+          "outcome": "item is one of the #numbers in items, or the maintainer picked none.",
+          "inputs": {
+            "files": [
+              {
+                "path": "queue.md",
+                "description": "The queue."
+              }
+            ],
+            "variables": [
+              {
+                "name": "itemList",
+                "description": "The #numbers listed."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "itemRef",
+                "description": "The picked #number.",
+                "required": false
+              },
+              {
+                "name": "pickNote",
+                "description": "Why the form is asked again, or \"\".",
+                "required": false
+              },
+              {
+                "name": "pickStatus",
+                "description": "picked or none.",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "pick": {
+              "kind": "questions",
+              "message": "Which item do you want to triage? Give its #number from the list.",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "item": {
+                    "type": "string",
+                    "minLength": 1,
+                    "title": "Item (#number)"
+                  }
+                },
+                "required": [
+                  "item"
+                ]
+              }
+            }
+          },
+          "events": {
+            "picked": "The maintainer picked an item in the list.",
+            "notListed": "The answer names no item in the list.",
+            "presented": "The maintainer picked none (declined)."
+          }
+        }
+      ]
+    },
+    {
+      "key": "TriageItem",
+      "description": "Triage one issue or PR: gather context, recommend, wait for direction, verify the claim, grill if needed.",
+      "outcome": "targetState and targetCategory hold the maintainer's choice, with context.md, recommendation.md, verify.md (and grill.md when grilled) behind it.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "Gather"
+        ],
+        [
+          "Gather",
+          "gathered",
+          "Recommend"
+        ],
+        [
+          "Gather",
+          "conflict",
+          "AskConflict"
+        ],
+        [
+          "Gather",
+          "failed",
+          ""
+        ],
+        [
+          "Gather",
+          "timedOut",
+          ""
+        ],
+        [
+          "AskConflict",
+          "resolved",
+          "Recommend"
+        ],
+        [
+          "AskConflict",
+          "cancelled",
+          ""
+        ],
+        [
+          "Recommend",
+          "recommended",
+          "Direction"
+        ],
+        [
+          "Recommend",
+          "failed",
+          ""
+        ],
+        [
+          "Recommend",
+          "timedOut",
+          ""
+        ],
+        [
+          "Direction",
+          "directed",
+          "Verify"
+        ],
+        [
+          "Direction",
+          "declined",
+          ""
+        ],
+        [
+          "Verify",
+          "verified",
+          "Decide"
+        ],
+        [
+          "Verify",
+          "failed",
+          ""
+        ],
+        [
+          "Verify",
+          "timedOut",
+          ""
+        ],
+        [
+          "Decide",
+          "grill",
+          "Grill"
+        ],
+        [
+          "Decide",
+          "apply",
+          ""
+        ],
+        [
+          "Decide",
+          "declined",
+          ""
+        ],
+        [
+          "Grill",
+          "grilled",
+          ""
+        ],
+        [
+          "Grill",
+          "failed",
+          ""
+        ],
+        [
+          "Grill",
+          "timedOut",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "Gather",
+          "description": "Gather context: read the full issue or PR (body, comments, labels, author, dates; for a PR the diff), parse prior triage notes, explore the codebase with the domain glossary and ADRs, search for an existing implementation by domain concept, and read .out-of-scope/*.md for a prior rejection.",
+          "outcome": "context.md has `## The item`, `## Prior triage notes`, `## Redundancy check` (where it looked, and found or not) and `## Prior rejections`; kind is issue or pr; stateRoles lists the canonical state roles the item carries; implementedAt is the path of an existing implementation or \"\".",
+          "inputs": {
+            "variables": [
+              {
+                "name": "itemRef",
+                "description": "The item as #<number>."
+              },
+              {
+                "name": "tracker",
+                "description": "The tracker's folder."
+              },
+              {
+                "name": "repo",
+                "description": "The codebase."
+              },
+              {
+                "name": "labels",
+                "description": "The label mapping."
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "context.md",
+                "description": "What was gathered."
+              }
+            ],
+            "variables": [
+              {
+                "name": "kind",
+                "description": "issue or pr."
+              },
+              {
+                "name": "stateRoles",
+                "description": "Canonical state roles on the item, an array."
+              },
+              {
+                "name": "implementedAt",
+                "description": "Path of an existing implementation, or \"\"."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read",
+              "Write"
+            ]
+          },
+          "timeout": "20m",
+          "events": {
+            "gathered": "The item carries at most one state role.",
+            "conflict": "The item carries more than one state role.",
+            "failed": "context.md or a variable is not as the outcome says."
+          }
+        },
+        {
+          "key": "AskConflict",
+          "description": "Flag the conflicting state roles to the maintainer and ask which state the item is in before doing anything else.",
+          "outcome": "keptState is the canonical state role the maintainer chose.",
+          "inputs": {
+            "files": [
+              {
+                "path": "context.md",
+                "description": "What was gathered."
+              }
+            ],
+            "variables": [
+              {
+                "name": "stateRoles",
+                "description": "The conflicting roles."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "keptState",
+                "description": "The state the maintainer kept.",
+                "required": false
+              },
+              {
+                "name": "conflictStatus",
+                "description": "resolved or declined.",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "conflict": {
+              "kind": "questions",
+              "message": "This item carries conflicting state roles. Which state is it in?",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "needs-triage",
+                      "needs-info",
+                      "ready-for-agent",
+                      "ready-for-human",
+                      "wontfix"
+                    ],
+                    "title": "State"
+                  }
+                },
+                "required": [
+                  "state"
+                ]
+              }
+            }
+          },
+          "events": {
+            "resolved": "The maintainer chose the state.",
+            "cancelled": "The maintainer declined: nothing is done."
+          }
+        },
+        {
+          "key": "Recommend",
+          "description": "Recommend a category and a state with reasoning, plus a brief codebase summary relevant to the request, including whether it is already implemented; with prior triage notes, present the updated picture.",
+          "outcome": "recommendation.md has `## Recommendation` (category, state, reasoning) and `## Codebase`; category is bug or enhancement; state is a canonical state role; needsGrilling is a boolean.",
+          "inputs": {
+            "files": [
+              {
+                "path": "context.md",
+                "description": "What was gathered."
+              }
+            ],
+            "variables": [
+              {
+                "name": "itemRef",
+                "description": "The item as #<number>."
+              },
+              {
+                "name": "kind",
+                "description": "issue or pr."
+              },
+              {
+                "name": "implementedAt",
+                "description": "Existing implementation or \"\"."
+              },
+              {
+                "name": "keptState",
+                "description": "The state the maintainer kept on a conflict.",
+                "required": false
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "recommendation.md",
+                "description": "The recommendation."
+              }
+            ],
+            "variables": [
+              {
+                "name": "category",
+                "description": "bug or enhancement."
+              },
+              {
+                "name": "state",
+                "description": "A canonical state role."
+              },
+              {
+                "name": "needsGrilling",
+                "description": "Whether the request needs fleshing out."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Read",
+              "Write"
+            ]
+          },
+          "timeout": "20m",
+          "events": {
+            "recommended": "category, state and recommendation.md are as the outcome says.",
+            "failed": "A value is not as the outcome says."
+          }
+        },
+        {
+          "key": "Direction",
+          "description": "Show the maintainer the recommendation and wait for their direction: the category and state they want.",
+          "outcome": "directedCategory and directedState hold the maintainer's choice.",
+          "inputs": {
+            "files": [
+              {
+                "path": "recommendation.md",
+                "description": "The recommendation."
+              }
+            ],
+            "variables": [
+              {
+                "name": "recCategory",
+                "description": "Recommended category."
+              },
+              {
+                "name": "recState",
+                "description": "Recommended state."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "directedCategory",
+                "description": "Chosen category.",
+                "required": false
+              },
+              {
+                "name": "directedState",
+                "description": "Chosen state.",
+                "required": false
+              },
+              {
+                "name": "directionNote",
+                "description": "The maintainer's note.",
+                "required": false
+              },
+              {
+                "name": "targetState",
+                "description": "needs-triage on a decline.",
+                "required": false
+              },
+              {
+                "name": "targetCategory",
+                "description": "The recommended category on a decline.",
+                "required": false
+              },
+              {
+                "name": "declined",
+                "description": "true on a decline.",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "direction": {
+              "kind": "questions",
+              "message": "Here is my recommendation. Which category and state do you want?",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "bug",
+                      "enhancement"
+                    ]
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "needs-triage",
+                      "needs-info",
+                      "ready-for-agent",
+                      "ready-for-human",
+                      "wontfix"
+                    ]
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "category",
+                  "state"
+                ]
+              }
+            }
+          },
+          "events": {
+            "directed": "The maintainer gave a category and a state.",
+            "declined": "The maintainer declined: the item stays in needs-triage."
+          }
+        },
+        {
+          "key": "Verify",
+          "description": "Verify the claim before any grilling: for a bug reproduce it from the reporter's steps; for a PR check out the diff and run the relevant tests or commands; report confirmed (with the code path), failed, or insufficient detail.",
+          "outcome": "verify.md starts with a line `Verification: confirmed|failed|insufficient` and says what was run and, when confirmed, the code path; verification holds the same value.",
+          "inputs": {
+            "files": [
+              {
+                "path": "context.md",
+                "description": "What was gathered."
+              }
+            ],
+            "variables": [
+              {
+                "name": "itemRef",
+                "description": "The item as #<number>."
+              },
+              {
+                "name": "kind",
+                "description": "issue or pr."
+              },
+              {
+                "name": "tracker",
+                "description": "The tracker's folder."
+              },
+              {
+                "name": "repo",
+                "description": "The codebase."
+              },
+              {
+                "name": "directedCategory",
+                "description": "Chosen category."
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "verify.md",
+                "description": "The verification report."
+              }
+            ],
+            "variables": [
+              {
+                "name": "verification",
+                "description": "confirmed, failed or insufficient."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read",
+              "Write"
+            ]
+          },
+          "timeout": "20m",
+          "events": {
+            "verified": "verification and verify.md agree on a valid value.",
+            "failed": "verification is not as the outcome says."
+          }
+        },
+        {
+          "key": "Decide",
+          "description": "Show the maintainer the verification and let them confirm or change the category and state, and say whether to grill the request.",
+          "outcome": "targetCategory and targetState hold the maintainer's final choice, grill whether to grill.",
+          "inputs": {
+            "files": [
+              {
+                "path": "verify.md",
+                "description": "The verification report."
+              }
+            ],
+            "variables": [
+              {
+                "name": "directedCategory",
+                "description": "Chosen category."
+              },
+              {
+                "name": "directedState",
+                "description": "Chosen state."
+              },
+              {
+                "name": "recGrill",
+                "description": "The recommendation's view."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "targetCategory",
+                "description": "Final category.",
+                "required": false
+              },
+              {
+                "name": "targetState",
+                "description": "Final state.",
+                "required": false
+              },
+              {
+                "name": "grill",
+                "description": "Whether to grill.",
+                "required": false
+              },
+              {
+                "name": "declined",
+                "description": "true on a decline.",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "decide": {
+              "kind": "questions",
+              "message": "Here is what the verification found. Confirm or change the category and state, and say whether to grill the request into shape.",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "bug",
+                      "enhancement"
+                    ]
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "needs-triage",
+                      "needs-info",
+                      "ready-for-agent",
+                      "ready-for-human",
+                      "wontfix"
+                    ]
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "grill": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "category",
+                  "state",
+                  "grill"
+                ]
+              }
+            }
+          },
+          "events": {
+            "grill": "The maintainer asked to grill the request.",
+            "apply": "The maintainer confirmed the outcome without grilling.",
+            "declined": "The maintainer declined: the item stays in needs-triage."
+          }
+        },
+        {
+          "key": "Grill",
+          "description": "Grill the request into shape a round of questions at a time with the maintainer, with the grilling and domain-modeling skills, sharpening domain terms and updating the glossary as decisions land.",
+          "outcome": "grill.md has `## Established` with one `- ` line per decision; GLOSSARY.md is the project's glossary with the sharpened terms when any changed.",
+          "inputs": {
+            "files": [
+              {
+                "path": "context.md",
+                "description": "What was gathered."
+              },
+              {
+                "path": "verify.md",
+                "description": "The verification report."
+              }
+            ],
+            "variables": [
+              {
+                "name": "itemRef",
+                "description": "The item as #<number>."
+              },
+              {
+                "name": "repo",
+                "description": "The codebase."
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "grill.md",
+                "description": "What grilling established."
+              },
+              {
+                "path": "GLOSSARY.md",
+                "description": "The updated glossary.",
+                "required": false
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Skill",
+              "ask",
+              "Bash",
+              "Read",
+              "Write"
+            ]
+          },
+          "timeout": "20m",
+          "events": {
+            "grilled": "grill.md lists what was established.",
+            "failed": "grill.md is not as the outcome says."
+          }
+        }
+      ]
+    },
+    {
+      "key": "Override",
+      "description": "Apply the maintainer's state override: confirm what will be done, flagging an unusual transition first, and for ready-for-agent ask about a brief.",
+      "outcome": "targetState is the maintainer's target, confirmed, with plan.md and the brief choice.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "Plan"
+        ],
+        [
+          "Plan",
+          "planned",
+          "Unusual"
+        ],
+        [
+          "Plan",
+          "failed",
+          ""
+        ],
+        [
+          "Plan",
+          "timedOut",
+          ""
+        ],
+        [
+          "Unusual",
+          "usual",
+          "Confirm"
+        ],
+        [
+          "Unusual",
+          "unusual",
+          "FlagUnusual"
+        ],
+        [
+          "FlagUnusual",
+          "confirmed",
+          "Unusual"
+        ],
+        [
+          "FlagUnusual",
+          "cancelled",
+          ""
+        ],
+        [
+          "Confirm",
+          "approved",
+          ""
+        ],
+        [
+          "Confirm",
+          "askBrief",
+          "AskBrief"
+        ],
+        [
+          "Confirm",
+          "cancelled",
+          ""
+        ],
+        [
+          "AskBrief",
+          "apply",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "Plan",
+          "description": "Read the item and write what the override is about to do: role changes, comment, close.",
+          "outcome": "plan.md has `## Role changes`, `## Comment` and `## Close`; currentState is the canonical state role the item carries now, or none; category is bug or enhancement.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "itemRef",
+                "description": "The item as #<number>."
+              },
+              {
+                "name": "targetRole",
+                "description": "The target state role."
+              },
+              {
+                "name": "tracker",
+                "description": "The tracker's folder."
+              },
+              {
+                "name": "labels",
+                "description": "The label mapping."
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "plan.md",
+                "description": "What the override will do."
+              }
+            ],
+            "variables": [
+              {
+                "name": "currentState",
+                "description": "The state now, or none."
+              },
+              {
+                "name": "category",
+                "description": "bug or enhancement."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read",
+              "Write"
+            ]
+          },
+          "timeout": "20m",
+          "events": {
+            "planned": "plan.md, currentState and category are as the outcome says.",
+            "failed": "A value is not as the outcome says."
+          }
+        },
+        {
+          "key": "Unusual",
+          "description": "Route by the move: usual when the state transitions allow it (unlabeled to needs-triage; needs-triage to needs-info, ready-for-agent, ready-for-human or wontfix; needs-info to needs-triage) or the maintainer confirmed it.",
+          "outcome": "The move from currentState to target is in the transition table, or confirmed is true, or neither.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "nowState",
+                "description": "The state now."
+              },
+              {
+                "name": "targetRole",
+                "description": "The target state role."
+              },
+              {
+                "name": "confirmed",
+                "description": "The maintainer confirmed an unusual move.",
+                "required": false
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "route",
+                "description": "usual or unusual.",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "usual": "The move is allowed or confirmed.",
+            "unusual": "The move is not in the transition table."
+          }
+        },
+        {
+          "key": "FlagUnusual",
+          "description": "Flag the unusual transition and ask the maintainer before proceeding.",
+          "outcome": "confirmed is true, or the maintainer refused the move.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "nowState",
+                "description": "The state now."
+              },
+              {
+                "name": "targetRole",
+                "description": "The target state role."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "confirmed",
+                "description": "true when approved.",
+                "required": false
+              },
+              {
+                "name": "overrideStatus",
+                "description": "unusual-rejected or declined.",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "unusual": {
+              "kind": "approval",
+              "message": "This transition looks unusual. Proceed anyway?"
+            }
+          },
+          "events": {
+            "confirmed": "The maintainer approved the unusual move.",
+            "cancelled": "The maintainer rejected or declined the move."
+          }
+        },
+        {
+          "key": "Confirm",
+          "description": "Confirm with the maintainer what the override is about to do (role changes, comment, close).",
+          "outcome": "The maintainer approved plan.md; targetState is target and targetCategory the item's category.",
+          "inputs": {
+            "files": [
+              {
+                "path": "plan.md",
+                "description": "What the override will do."
+              }
+            ],
+            "variables": [
+              {
+                "name": "targetRole",
+                "description": "The target state role."
+              },
+              {
+                "name": "itemCategory",
+                "description": "The item's category."
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "targetState",
+                "description": "The target state.",
+                "required": false
+              },
+              {
+                "name": "targetCategory",
+                "description": "The category.",
+                "required": false
+              },
+              {
+                "name": "overrideStatus",
+                "description": "rejected or declined.",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "confirm": {
+              "kind": "approval",
+              "message": "This is what I am about to do. Go ahead?"
+            }
+          },
+          "events": {
+            "approved": "The maintainer approved a move to a state other than ready-for-agent.",
+            "askBrief": "The maintainer approved a move to ready-for-agent.",
+            "cancelled": "The maintainer rejected or declined."
+          }
+        },
+        {
+          "key": "AskBrief",
+          "description": "Ask the maintainer whether they want an agent brief written for this move to ready-for-agent without grilling.",
+          "outcome": "writeBrief is true or false.",
+          "outputs": {
+            "variables": [
+              {
+                "name": "writeBrief",
+                "description": "Whether to write a brief.",
+                "required": false
+              }
+            ]
+          },
+          "asks": {
+            "brief": {
+              "kind": "choice",
+              "message": "Moving to ready-for-agent without a grilling session. Do you want an agent brief written?",
+              "options": [
+                {
+                  "value": "yes",
+                  "label": "Write an agent brief"
+                },
+                {
+                  "value": "no",
+                  "label": "Just apply the role"
+                }
+              ]
+            }
+          },
+          "events": {
+            "apply": "The maintainer answered (a decline is no brief)."
+          }
+        }
+      ]
+    },
+    {
+      "key": "Apply",
+      "description": "Apply the outcome: draft the comment the state needs, then post it and set the roles on the tracker.",
+      "outcome": "The tracker holds the labels, the comment and the close the action needs.",
+      "transitions": [
+        [
+          "",
+          "*",
+          "Compose"
+        ],
+        [
+          "Compose",
+          "draft",
+          "Draft"
+        ],
+        [
+          "Compose",
+          "labelsOnly",
+          "Post"
+        ],
+        [
+          "Draft",
+          "drafted",
+          "Post"
+        ],
+        [
+          "Draft",
+          "redraft",
+          "Draft"
+        ],
+        [
+          "Draft",
+          "checkFailed",
+          ""
+        ],
+        [
+          "Draft",
+          "failed",
+          ""
+        ],
+        [
+          "Draft",
+          "timedOut",
+          ""
+        ],
+        [
+          "Post",
+          "readyForAgent",
+          ""
+        ],
+        [
+          "Post",
+          "readyForHuman",
+          ""
+        ],
+        [
+          "Post",
+          "needsInfo",
+          ""
+        ],
+        [
+          "Post",
+          "wontfix",
+          ""
+        ],
+        [
+          "Post",
+          "needsTriage",
+          ""
+        ],
+        [
+          "Post",
+          "checkFailed",
+          ""
+        ],
+        [
+          "Post",
+          "failed",
+          ""
+        ],
+        [
+          "Post",
+          "timedOut",
+          ""
+        ]
+      ],
+      "states": [
+        {
+          "key": "Compose",
+          "description": "Choose the comment the outcome needs: a brief for ready-for-agent (unless an override refused one), a brief with why it can't be delegated for ready-for-human, triage notes for needs-info, by reason for wontfix (already implemented, rejected bug, rejected enhancement), a progress note for needs-triage after a verification, none otherwise.",
+          "outcome": "action is one of brief, humanBrief, notes, implemented, rejectBug, rejectEnhancement, progress, labels.",
+          "inputs": {
+            "variables": [
+              {
+                "name": "targetState",
+                "description": "Final state."
+              },
+              {
+                "name": "targetCategory",
+                "description": "Final category."
+              },
+              {
+                "name": "mode",
+                "description": "triage or override."
+              },
+              {
+                "name": "implementedAt",
+                "description": "Existing implementation.",
+                "required": false
+              },
+              {
+                "name": "writeBrief",
+                "description": "Override brief choice.",
+                "required": false
+              },
+              {
+                "name": "declined",
+                "description": "A declined direction.",
+                "required": false
+              }
+            ]
+          },
+          "outputs": {
+            "variables": [
+              {
+                "name": "action",
+                "description": "What to post.",
+                "required": false
+              }
+            ]
+          },
+          "events": {
+            "draft": "The action needs a comment.",
+            "labelsOnly": "The action is the labels alone."
+          }
+        },
+        {
+          "key": "Draft",
+          "description": "Draft the comment the action needs, starting with the AI disclaimer, and for a rejected enhancement the .out-of-scope/ entry it links to.",
+          "outcome": "comment.md starts with the line `> *This was generated by AI during triage.*` and has the parts its action needs (brief: `## Summary`, `## Current behavior`, `## Desired behavior`, `## Acceptance criteria`, `## Out of scope`; humanBrief also `## Why not delegated`; notes: `## Triage Notes`, `**What we've established so far:**`, `**What we still need from you`; implemented: the path where it lives; rejectEnhancement: a link to `.out-of-scope/<oosSlug>.md`); for rejectEnhancement out-of-scope.md starts with `# ` and oosSlug is lowercase words joined by hyphens.",
+          "inputs": {
+            "files": [
+              {
+                "path": "context.md",
+                "description": "What was gathered.",
+                "required": false
+              },
+              {
+                "path": "recommendation.md",
+                "description": "The recommendation.",
+                "required": false
+              },
+              {
+                "path": "verify.md",
+                "description": "The verification.",
+                "required": false
+              },
+              {
+                "path": "grill.md",
+                "description": "What grilling established.",
+                "required": false
+              },
+              {
+                "path": "plan.md",
+                "description": "The override plan.",
+                "required": false
+              }
+            ],
+            "variables": [
+              {
+                "name": "action",
+                "description": "What to write."
+              },
+              {
+                "name": "itemRef",
+                "description": "The item as #<number>."
+              },
+              {
+                "name": "targetState",
+                "description": "Final state."
+              },
+              {
+                "name": "targetCategory",
+                "description": "Final category."
+              },
+              {
+                "name": "implementedAt",
+                "description": "Existing implementation.",
+                "required": false
+              },
+              {
+                "name": "tracker",
+                "description": "The tracker's folder."
+              },
+              {
+                "name": "repo",
+                "description": "The codebase."
+              },
+              {
+                "name": "briefGuide",
+                "description": "AGENT-BRIEF.md."
+              },
+              {
+                "name": "outOfScopeGuide",
+                "description": "OUT-OF-SCOPE.md."
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "comment.md",
+                "description": "The comment to post."
+              },
+              {
+                "path": "out-of-scope.md",
+                "description": "The .out-of-scope/ entry.",
+                "required": false
+              }
+            ],
+            "variables": [
+              {
+                "name": "oosSlug",
+                "description": "The entry's file name without .md.",
+                "required": false
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read",
+              "Write"
+            ]
+          },
+          "timeout": "20m",
+          "events": {
+            "drafted": "comment.md has the disclaimer and the parts its action needs.",
+            "redraft": "comment.md misses a part; the reason says which.",
+            "checkFailed": "The third draft still misses a part.",
+            "failed": "The agent failed."
+          }
+        },
+        {
+          "key": "Post",
+          "description": "Apply the outcome on the tracker: set the category and state labels (actual strings, other state labels removed), post comment.md, close for wontfix, write the .out-of-scope/ entry into the repository.",
+          "outcome": "posted names the labels the item now carries (the category's and the state's), whether a comment was posted and whether the item was closed, and the .out-of-scope/ path written or \"\"; posted.md says the same.",
+          "inputs": {
+            "files": [
+              {
+                "path": "comment.md",
+                "description": "The comment.",
+                "required": false
+              },
+              {
+                "path": "out-of-scope.md",
+                "description": "The entry.",
+                "required": false
+              }
+            ],
+            "variables": [
+              {
+                "name": "itemRef",
+                "description": "The item as #<number>."
+              },
+              {
+                "name": "action",
+                "description": "What to post."
+              },
+              {
+                "name": "targetState",
+                "description": "Final state."
+              },
+              {
+                "name": "targetCategory",
+                "description": "Final category."
+              },
+              {
+                "name": "labels",
+                "description": "The label mapping."
+              },
+              {
+                "name": "tracker",
+                "description": "The tracker's folder."
+              },
+              {
+                "name": "repo",
+                "description": "The codebase."
+              },
+              {
+                "name": "oosSlug",
+                "description": "The entry's name.",
+                "required": false
+              }
+            ]
+          },
+          "outputs": {
+            "files": [
+              {
+                "path": "posted.md",
+                "description": "What the tracker now holds."
+              }
+            ],
+            "variables": [
+              {
+                "name": "posted",
+                "description": "{ labels, commented, closed, outOfScope }."
+              }
+            ]
+          },
+          "agent": {
+            "tools": [
+              "read_data",
+              "Bash",
+              "Read",
+              "Write"
+            ]
+          },
+          "timeout": "20m",
+          "events": {
+            "readyForAgent": "The item is in ready-for-agent.",
+            "readyForHuman": "The item is in ready-for-human.",
+            "needsInfo": "The item is in needs-info.",
+            "wontfix": "The item is in wontfix and closed.",
+            "needsTriage": "The item is in needs-triage.",
+            "checkFailed": "The tracker does not hold what the action needs.",
+            "failed": "The agent failed."
+          }
+        }
+      ]
+    }
+  ]
+}
