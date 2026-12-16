@@ -1,0 +1,130 @@
+{
+  "key": "SpecReview",
+  "description": "Review the diff against the originating spec, in a fresh context.",
+  "outcome": "shared/reports/spec.md holds the Spec report (under 400 words) and shared/reports/spec.json its findings count and worst finding.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "CheckSpec"
+    ],
+    [
+      "CheckSpec",
+      "reviewed",
+      "PublishSpec"
+    ],
+    [
+      "CheckSpec",
+      "tooLong",
+      "CheckSpec"
+    ],
+    [
+      "CheckSpec",
+      "failed",
+      ""
+    ],
+    [
+      "CheckSpec",
+      "timedOut",
+      ""
+    ],
+    [
+      "PublishSpec",
+      "published",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "CheckSpec",
+      "description": "Report what the spec asked for that is missing or partial, what the diff does that was not asked for, and what looks implemented but wrong.",
+      "outcome": "spec-review.md holds the report, under 400 words; findings is the number of findings (an integer, 0 or more) and worst names the worst one, or \"none\".",
+      "inputs": {
+        "variables": [
+          {
+            "name": "repo",
+            "description": "Absolute path of the repository checkout."
+          },
+          {
+            "name": "diffCommand",
+            "description": "The diff command to run in the repo."
+          },
+          {
+            "name": "commits",
+            "description": "The commit list."
+          },
+          {
+            "name": "spec",
+            "description": "The spec text (fetched contents, or the file at the path)."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Bash",
+          "Read",
+          "Write"
+        ]
+      },
+      "timeout": "30m",
+      "events": {
+        "reviewed": "spec-review.md is under 400 words, with a findings count and a worst finding.",
+        "tooLong": "spec-review.md is over 400 words, or the count or the worst finding is missing.",
+        "failed": "The report stayed unusable after three tries."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "spec-review.md",
+            "required": false,
+            "description": "The Spec report."
+          }
+        ],
+        "variables": [
+          {
+            "name": "findings",
+            "required": false,
+            "description": "How many findings the report holds."
+          },
+          {
+            "name": "worst",
+            "required": false,
+            "description": "The worst finding in one sentence, or none."
+          }
+        ]
+      }
+    },
+    {
+      "key": "PublishSpec",
+      "description": "Copy the report and its counts to the run's shared data.",
+      "outcome": "shared/reports/spec.md and shared/reports/spec.json are written.",
+      "inputs": {
+        "files": [
+          {
+            "path": "spec-review.md"
+          }
+        ],
+        "variables": [
+          {
+            "name": "findings"
+          },
+          {
+            "name": "worst"
+          }
+        ]
+      },
+      "events": {
+        "published": "The report is in the shared data."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "published",
+            "description": "The shared path written."
+          }
+        ]
+      }
+    }
+  ]
+}

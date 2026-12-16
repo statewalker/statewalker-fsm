@@ -1,0 +1,50 @@
+{
+  "key": "StandardsReview",
+  "description": "Review the diff against the repo's documented standards and the smell baseline, in a fresh context.",
+  "outcome": "shared/reports/standards.md holds the Standards report (under 400 words) and shared/reports/standards.json its findings count and worst finding.",
+  "transitions": [
+    ["", "*", "CheckStandards"],
+    ["CheckStandards", "reviewed", "PublishStandards"],
+    ["CheckStandards", "tooLong", "CheckStandards"],
+    ["CheckStandards", "failed", ""],
+    ["CheckStandards", "timedOut", ""],
+    ["PublishStandards", "published", ""]
+  ],
+  "states": [
+    {
+      "key": "CheckStandards",
+      "description": "Report every place the diff breaks a documented standard, and every baseline smell it shows.",
+      "outcome": "standards.md holds the report, under 400 words; findings is the number of findings (an integer, 0 or more) and worst names the worst one, or \"none\".",
+      "inputs": {
+        "variables": [
+          { "name": "repo", "description": "Absolute path of the repository checkout." },
+          { "name": "diffCommand", "description": "The diff command to run in the repo." },
+          { "name": "commits", "description": "The commit list." },
+          { "name": "standardsFiles", "description": "The standards files, one repo-relative path per line." }
+        ]
+      },
+      "agent": { "tools": ["read_data", "Bash", "Read", "Write"] },
+      "timeout": "30m",
+      "events": {
+        "reviewed": "standards.md is under 400 words, with a findings count and a worst finding.",
+        "tooLong": "standards.md is over 400 words, or the count or the worst finding is missing.",
+        "failed": "The report stayed unusable after three tries."
+      },
+      "outputs": {
+        "files": [{ "path": "standards.md", "required": false, "description": "The Standards report." }],
+        "variables": [
+          { "name": "findings", "required": false, "description": "How many findings the report holds." },
+          { "name": "worst", "required": false, "description": "The worst finding in one sentence, or none." }
+        ]
+      }
+    },
+    {
+      "key": "PublishStandards",
+      "description": "Copy the report and its counts to the run's shared data.",
+      "outcome": "shared/reports/standards.md and shared/reports/standards.json are written.",
+      "inputs": { "files": [{ "path": "standards.md" }], "variables": [{ "name": "findings" }, { "name": "worst" }] },
+      "events": { "published": "The report is in the shared data." },
+      "outputs": { "variables": [{ "name": "published", "description": "The shared path written." }] }
+    }
+  ]
+}
