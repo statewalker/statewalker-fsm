@@ -1,0 +1,230 @@
+{
+  "key": "Section",
+  "description": "Write one section of the report and have it reviewed.",
+  "outcome": "shared/sections/<slot>.md holds the accepted section, and shared/sections/<slot>.json its remaining reviewer notes.",
+  "transitions": [
+    [
+      "",
+      "*",
+      "Write"
+    ],
+    [
+      "Write",
+      "drafted",
+      "Review"
+    ],
+    [
+      "Write",
+      "malformed",
+      "Write"
+    ],
+    [
+      "Write",
+      "failed",
+      ""
+    ],
+    [
+      "Write",
+      "timedOut",
+      ""
+    ],
+    [
+      "Review",
+      "accept",
+      "Publish"
+    ],
+    [
+      "Review",
+      "acceptWithNotes",
+      "Publish"
+    ],
+    [
+      "Review",
+      "fix",
+      "Write"
+    ],
+    [
+      "Review",
+      "unclear",
+      "Review"
+    ],
+    [
+      "Review",
+      "failed",
+      ""
+    ],
+    [
+      "Review",
+      "timedOut",
+      ""
+    ],
+    [
+      "Publish",
+      "published",
+      ""
+    ]
+  ],
+  "states": [
+    {
+      "key": "Write",
+      "description": "Draft the section (or revise it after the reviewer's fixes or the requester's changes).",
+      "outcome": "section.md starts with the line '## <heading>' and covers each bullet for the audience.",
+      "timeout": "20m",
+      "inputs": {
+        "variables": [
+          {
+            "name": "subject",
+            "description": "The report's subject."
+          },
+          {
+            "name": "audience",
+            "description": "Who reads the report."
+          },
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "bullets",
+            "description": "What the section must say."
+          },
+          {
+            "name": "previous",
+            "required": false,
+            "description": "The section's earlier accepted text, when the requester asked for changes."
+          },
+          {
+            "name": "changes",
+            "required": false,
+            "description": "The requester's change request."
+          }
+        ],
+        "files": [
+          {
+            "path": "section.md",
+            "required": false,
+            "description": "The previous draft, after a review asked for fixes."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read",
+          "Write"
+        ]
+      },
+      "events": {
+        "drafted": "section.md starts with its heading.",
+        "malformed": "section.md is missing or does not start with '## <heading>'.",
+        "failed": "section.md was malformed three times in a row."
+      },
+      "outputs": {
+        "files": [
+          {
+            "path": "section.md",
+            "required": false,
+            "description": "The section in Markdown."
+          }
+        ],
+        "variables": [
+          {
+            "name": "summary",
+            "required": false,
+            "description": "One sentence: what this visit wrote or changed"
+          }
+        ]
+      }
+    },
+    {
+      "key": "Review",
+      "description": "Check the section against its bullet points and the audience: accept it, or list what to fix.",
+      "outcome": "verdict is accept, or fix with notes listing what to fix, one per line.",
+      "timeout": "20m",
+      "inputs": {
+        "variables": [
+          {
+            "name": "audience",
+            "description": "Who reads the report."
+          },
+          {
+            "name": "heading",
+            "description": "The section's heading."
+          },
+          {
+            "name": "bullets",
+            "description": "What the section must say."
+          }
+        ],
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The section."
+          }
+        ]
+      },
+      "agent": {
+        "tools": [
+          "read_data",
+          "Read"
+        ]
+      },
+      "events": {
+        "accept": "The reviewer accepted the section.",
+        "fix": "The reviewer listed fixes, and fewer than two rounds of fixes were made.",
+        "acceptWithNotes": "The reviewer listed fixes after two rounds of fixes: the section is accepted as it is, the notes kept.",
+        "unclear": "The verdict is neither accept nor fix with notes.",
+        "failed": "The verdict was unclear three times in a row."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "verdict",
+            "required": false,
+            "description": "accept or fix."
+          },
+          {
+            "name": "notes",
+            "required": false,
+            "description": "What to fix, one per line; empty when accepted."
+          }
+        ]
+      }
+    },
+    {
+      "key": "Publish",
+      "description": "Put the accepted section and its remaining reviewer notes in the run's shared data.",
+      "outcome": "shared/sections/<slot>.md holds the section and shared/sections/<slot>.json its remaining notes.",
+      "inputs": {
+        "variables": [
+          {
+            "name": "slot",
+            "description": "The section's number."
+          },
+          {
+            "name": "remainingNotes",
+            "required": false,
+            "description": "Notes kept beside an accepted section."
+          }
+        ],
+        "files": [
+          {
+            "path": "section.md",
+            "description": "The accepted section."
+          }
+        ]
+      },
+      "events": {
+        "published": "The section is in the shared data."
+      },
+      "outputs": {
+        "variables": [
+          {
+            "name": "published",
+            "description": "The shared path and visit."
+          }
+        ]
+      }
+    }
+  ]
+}
