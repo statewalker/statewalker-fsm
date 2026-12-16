@@ -3,11 +3,11 @@
 ## process.json
 
 ```json
-{ "name": "Incident", "version": 1, "description": "One sentence.",
-  "parameters": { "type": "object", "properties": { "repo": { "type": "string" }, "ackWindowMs": { "type": "integer", "default": 900000 } }, "required": ["repo"] } }
+{ "name": "Delivery", "version": 1, "description": "One sentence.",
+  "parameters": { "type": "object", "properties": { "repo": { "type": "string" }, "replyWindowMs": { "type": "integer", "default": 900000 } }, "required": ["repo"] } }
 ```
 
-`name` is the folder name. `parameters` (a JSON Schema object) is the input at start: for a child, what its parent passes; for a root, what `--params` gives (outside resources, test knobs such as timer lengths). Each parameter given becomes a variable of the instance. A parameter not given takes the schema's `default` (put the source's value there: code.md, `Page`).
+`name` is the folder name. `parameters` (a JSON Schema object) is the input at start: for a child, what its parent passes; for a root, what `--params` gives (outside resources, test knobs such as timer lengths). Each parameter given becomes a variable of the instance. A parameter not given takes the schema's `default` (put the source's value there: code.md, `AwaitReply`).
 
 ## process.fsm.json
 

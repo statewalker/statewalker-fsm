@@ -189,7 +189,7 @@ function mismatches(path, trace) {
       if (file.slice(1) in trace.files) out.push(`files ${file}: exists`);
     } else
       for (const part of Array.isArray(text) ? text : [text]) {
-        const body = trace.files[file] ?? "";
+        const body = `\n${trace.files[file] ?? ""}`;   // a heading on the first line matches "\n# Title" too
         if (!(file in trace.files)) out.push(`files ${file}: missing`);
         else if (part.startsWith("!")) {
           if (body.includes(part.slice(1))) out.push(`files ${file}: contains ${JSON.stringify(part.slice(1))}`);

@@ -463,3 +463,78 @@ Changes in skill v10:
 - **Scripts:**
   - `trace.mjs` collects child files as `<instance>/<path>`.
   - `check.sh` prints its usage and restarts under bash when run with `sh`.
+
+## Iteration 10 (skill v10, 2026-12-16)
+
+| Scenario | Total /24 | C9 (real agent) | Validate / check runs | Active time |
+| --- | --- | --- | --- | --- |
+| s1-purchase-request | 24 | n/a | 2 / 1 | 4 min |
+| s2-incident-runbook | 23 | pass | 2 / 2 | 10 min |
+| s3-triage-skill | 22 | pass | 5 / 3 | 19 min |
+| s4-code-review-skill | 24 | pass | 2 / 7 | 19 min |
+| s5-report-generation | 23 | pass | 3 / 3 | 14 min |
+| s6-to-tickets-skill | 23 | pass | 3 / 2 | 12 min |
+| s7-followup-skill | 22 | pass | 2 / 3 | 15 min |
+
+Total 161 (iteration 9: 159), the highest so far.
+- **Reruns:** every scripted path passed on two evaluator copies, and every real-agent rerun ended as expected.
+- **Effort:** sessions used 19 validate runs (21 in iteration 9). s7 took 15 minutes (34 in iteration 9).
+- **Leakage:** examples in v10 quoted s2, s3, s4, s6 and s7 sources (Incident, ackWindowMs, "because lanes have no Agent tool"), so some scores are inflated. `overlap.py` now lists five-word phrases the skill shares with each scenario. v11 shares none. s8-onboarding is held out to measure fairly.
+
+Findings:
+
+1. **Rule 1 was still wrong** (s3, confirmed in `agents.ts`): an all-optional agent fails only when it neither changes an output file nor submits an output variable. A submitted variable counts whatever its value, `""` included.
+2. **A child that ends on `timedOut` has ended, not failed** (s4, confirmed in `instance.ts`): only `failed` makes a failed child. To fail the parent, route `timedOut` to a leaf that returns `failed`.
+3. **Where the skill had no answer:**
+   - a fact only an outside resource can show (s4);
+   - a decline of a value that feeds one option of several (s4: the review stopped);
+   - an approval gate for something unusual (s3);
+   - a field only one answer needs (s3);
+   - when to send back and when to fail at once (s3);
+   - routing in the classifying agent's own trigger, as the example does (s3).
+4. **Testing gaps:**
+   - Real paths covered 2 of 11 agent states (s7), and nothing said so.
+   - A "done when" with alternatives was checked by text another step always writes (s7).
+   - No path had parallel children ending differently (s7, as in iteration 9).
+   - No path checked a variant (the pull-request case, s3).
+   - Wrong-once paths: "many checks" was undefined (s4).
+   - A heading on a file's first line did not match `"\n# Title"` (s5).
+5. **A leftover agent process** from a stopped run wrote into the next run's home (s3).
+6. **Bounded review:** a self-contradicting rule (`accept` at the bound and `limit`), and whether `state:visit` counts per instance (s5).
+7. **Wording:** a decision's outcome named the route ("the route is given or missing"), and events joined two facts with "and" (s3, s7).
+
+Changes in skill v11:
+
+- **SKILL.md:**
+  - Rule 1 is corrected.
+  - Rule 3 lists `read_data`.
+  - Rule 5 covers a child's `timedOut`.
+  - Step 1 adds a row per moved or left-out sentence.
+  - Step 2 says outcomes name facts, and an "and" in an event means two events.
+  - Step 4 covers facts only outside resources show.
+  - Step 5: wrong-once paths first when there are more than three checks.
+- **patterns.md:**
+  - One rule at a review's bound; `state:visit` counts per instance.
+  - Re-ask notes go in a variable.
+  - The bound goes to the source's end, else `failed`.
+  - A decline of a one-option value goes on.
+  - The approval gate and the field only one answer needs.
+  - Send back or fail at once.
+  - The router may route in the agent's own trigger.
+  - Leaked examples are rewritten.
+- **code.md:**
+  - Helpers return problems as arrays, never bare strings (P2).
+  - Safer JSON parsing.
+  - Neutral examples.
+- **testing.md:**
+  - Branch-per-alternative and parallel-differing paths.
+  - Variant checks; a `childFailed` path.
+  - A revise round asks for something new.
+  - Outside refusals are fake cases.
+  - Linked-doc fakes go in `fixtures/docs/`.
+  - A git-host fake recipe.
+  - One real path through a child's chain.
+- **Scripts:**
+  - `check.sh` stops processes left in a path's home.
+  - In agent mode, `check.sh` prints each agent job's adapter and error, and the agent states no real path ran.
+  - `trace.mjs` matches a heading on a file's first line.

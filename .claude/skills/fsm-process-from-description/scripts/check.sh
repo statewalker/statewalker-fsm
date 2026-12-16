@@ -26,6 +26,9 @@ rm -rf "$work/.home/_build"
 node "$cli" build "$work/processes" --home "$work/.home/_build" > "$logs/build.txt" 2>&1 || {
   echo "BUILD FAILED (logs/check/build.txt)"; tail -5 "$logs/build.txt"; exit 1; }
 echo "validate: ok; build: ok"
+real_homes=()
+kill_left() { for d in /proc/[0-9]*; do   # an agent left running in a home (an interrupted check) would write into the next run
+  case "$(readlink "$d/cwd" 2>/dev/null)" in "$1"|"$1"/*) kill "${d#/proc/}" 2>/dev/null;; esac; done; }
 summary=$([ "$agent" != scripted ] && echo "summary-$agent.txt" || { [ $# -gt 0 ] && echo summary-some.txt || echo summary.txt; })   # a scripted run of some paths keeps the full summary
 exec > >(tee "$logs/$summary")
 if [ $# -gt 0 ]; then files=(); for n in "$@"; do files+=("$work/paths/$n.json"); done
@@ -35,6 +38,7 @@ for file in "${files[@]}"; do
   name=$(basename "$file" .json)
   home="$work/.home/$name"; out="$logs/$name.txt"; path="$logs/$name.path.json"
   [ "$agent" != scripted ] && [ -s "$out" ] && mv "$out" "$logs/$name.prev.txt"   # a real run's log is kept once
+  kill_left "$home"
   rm -rf "$home"; mkdir -p "$home"; : > "$out"
   if [ -d "$work/fixtures" ]; then
     cp -r "$work/fixtures" "$home/fixtures"
@@ -46,6 +50,7 @@ for file in "${files[@]}"; do
   params=$(node -e 'console.log(JSON.stringify(require(process.argv[1]).params ?? {}))' "$path")
   ( for _ in $(seq 1 $((limit * 2))); do grep -q "ended (\|refused:" "$out" && break; sleep 0.5; done; echo quit ) \
     | node "$cli" run "$process" --library "$work/processes" --answers "$path" --params "$params" --home "$home" --agent "$agent" >> "$out" 2>&1
+  kill_left "$home"
   got=$(grep -o "ended ([a-zA-Z]*)" "$out" | tail -1 | sed 's/ended (\(.*\))/\1/')
   if [ -z "$got" ] && grep -q "refused:" "$out"; then
     echo "REFUSED    $name ($(grep -m1 'refused:' "$out" | sed 's/^ *//' | cut -c1-200): an answer breaks the form's schema)"; status=1; continue; fi
@@ -58,10 +63,15 @@ for file in "${files[@]}"; do
   elif ! node "$here/trace.mjs" check "$path" "$logs/$name.trace.json" >> "$out" 2>&1; then
     echo "FAIL       $name ($(grep '^mismatch' "$out" | head -3 | sed 's/^mismatch: //' | paste -sd ';'))"; status=1
   else echo "PASS       $name ($got)"; fi
-  if [ "$agent" != scripted ] && [ "$got" != "$expect" ]; then   # a real agent's own failure (a usage limit) is only in its job file
+  if [ "$agent" != scripted ]; then   # which adapter ran each agent state, and its own failure (a usage limit), only in the job files
     for j in "$home"/runs/*/instances/*/jobs/agent.*.json; do [ -f "$j" ] || continue
-      e=$(node -e 'const j=require(process.argv[1]);const e=j.outcome?.call?.error??j.error;if(e)console.log(String(e).slice(0,200))' "$j" 2>/dev/null)
-      [ -n "$e" ] && echo "  agent    $(basename "$j"): $e"; done; fi
+      e=$(node -e 'const j=require(process.argv[1]);const c=j.outcome?.call??{};const e=c.error??j.error;console.log(`${c.adapter??"?"}${e?": "+String(e).slice(0,200):""}`)' "$j" 2>/dev/null)
+      echo "  agent    $(basename "$j"): $e"; done; real_homes+=("$home"); fi
 done
+if [ "$agent" != scripted ]; then   # agent states (those with a prompt) none of these paths ran: real paths together pass through each one that changes an outside system
+  missed=$(for f in "$work"/processes/*/prompts/*.md; do [ -f "$f" ] || continue; s=$(basename "$f" .md)
+    hit=; for h in "${real_homes[@]}"; do ls "$h"/runs/*/instances/*/jobs/agent."$s".*.json >/dev/null 2>&1 && hit=1; done
+    [ -n "$hit" ] || echo "$s"; done | sort -u | paste -sd ' ')
+  [ -n "$missed" ] && echo "  not run by a real agent here: $missed"; fi
 if [ ${#files[@]} -gt 1 ] && [ $# -eq 0 ]; then node "$here/trace.mjs" ambiguous "$logs" || status=1; fi
 exit $status
