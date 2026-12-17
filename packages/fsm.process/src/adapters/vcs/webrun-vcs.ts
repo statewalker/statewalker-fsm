@@ -216,7 +216,7 @@ async function applyChanges(
 
 const isObjectId = (value: string) => /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(value);
 
-/** Commits a repack reads for its objects' paths at most (`pathsOf`). */
+/** Commits of each branch a repack reads for its objects' paths at most (`commitsOf`). */
 const HINT_COMMITS = 2_000;
 
 /** Loose objects a capped repack lists and walks for, in batches of its `maxObjects`. */
@@ -305,37 +305,40 @@ async function repository(
     (await history.refs.resolve(`refs/heads/${branch}`))?.objectId;
 
   /**
-   * The type and path of each of `loose` that the loose commits reach, for a repack's delta
-   * search: from each branch's head down while its commits are loose (at most `HINT_COMMITS`),
-   * into the trees that are loose only, so it reads what is new, never the history before. Only a
-   * hint: what it cannot read is packed without one.
+   * The objects each unpacked commit brings, with their types and paths, for a repack's batch and
+   * delta search: from each branch's head down to its first packed commit (at most `HINT_COMMITS`
+   * each), into the unpacked trees only, so it reads what is new, never the history before. Oldest
+   * commit first. Only a hint: what it cannot read is packed without one.
    */
-  const pathsOf = async (loose: ReadonlySet<string>) => {
-    const hints = new Map<string, Listed>();
-    const visit = async (tree: string, prefix: string) => {
+  const commitsOf = async () => {
+    const seen = new Set<string>();
+    const groups: Listed[][] = [];
+    const unpacked = async (id: string) => !seen.has(id) && !(await backend.packs.has(id));
+    const visit = async (tree: string, prefix: string, group: Listed[]) => {
       const entries = await history.trees.load(tree);
       if (!entries) return;
       for await (const entry of entries) {
-        if (!loose.has(entry.id) || hints.has(entry.id)) continue;
+        if (!(await unpacked(entry.id))) continue;
+        seen.add(entry.id);
         const path = prefix ? `${prefix}/${entry.name}` : entry.name;
         const isTree = entry.mode === MODE_TREE;
-        hints.set(entry.id, { id: entry.id, type: isTree ? "tree" : "blob", path });
-        if (isTree) await visit(entry.id, path);
+        group.push({ id: entry.id, type: isTree ? "tree" : "blob", path });
+        if (isTree) await visit(entry.id, path, group);
       }
     };
     try {
-      let walked = 0;
       for await (const ref of history.refs.list("refs/heads/")) {
         let id = (await history.refs.resolve(ref.name))?.objectId;
-        // Through packed commits too (a capped repack packs some, older ones stay loose), until
-        // every loose object has its path.
-        while (id && !hints.has(id) && hints.size < loose.size && walked++ < HINT_COMMITS) {
+        for (let walked = 0; id && walked < HINT_COMMITS && (await unpacked(id)); walked++) {
+          seen.add(id);
+          const group: Listed[] = [{ id, type: "commit" }];
+          groups.push(group);
           const commit = await history.commits.load(id);
           if (!commit) break;
-          if (loose.has(id)) hints.set(id, { id, type: "commit" });
-          if (loose.has(commit.tree) && !hints.has(commit.tree)) {
-            hints.set(commit.tree, { id: commit.tree, type: "tree", path: "" });
-            await visit(commit.tree, "");
+          if (await unpacked(commit.tree)) {
+            seen.add(commit.tree);
+            group.push({ id: commit.tree, type: "tree", path: "" });
+            await visit(commit.tree, "", group);
           }
           id = commit.parents[0];
         }
@@ -343,7 +346,7 @@ async function repository(
     } catch {
       // packed without the hints not read
     }
-    return hints;
+    return groups.reverse();
   };
 
   /** The entry at `path` in `commit`'s tree (the root tree for `""`). */
@@ -491,8 +494,10 @@ async function repository(
     // misses one looks in its packs again (open-packs.ts). One repack of a folder at a time.
     repack(options: RepackOptions = {}) {
       return serialized(where.repoDir, async () => {
-        // The loose objects (up to WALKED_LOOSE batches' worth), then their paths, then the
-        // batch: whole commits in the walk's order first, so each version meets the others.
+        // The loose objects (up to WALKED_LOOSE batches' worth), admitted at what it packs, then
+        // what each loose commit brings, for their paths and the batch: whole commits, oldest
+        // first (the head last, so the commits left loose are still counted from it), then the
+        // objects no loose commit brings.
         const max = options.maxObjects ?? Number.POSITIVE_INFINITY;
         const loose = new Set<string>();
         for await (const key of backend.looseStorage.keys()) {
@@ -500,17 +505,23 @@ async function repository(
           if (isObjectId(key)) loose.add(key);
         }
         if (loose.size === 0) return undefined;
-        // Each one's type and path where the loose commits give it: its delta search compares
-        // the versions of a path, as a bundle's does.
-        const hints = await pathsOf(loose);
-        const ids =
-          loose.size <= max
-            ? [...loose]
-            : [...hints.keys(), ...[...loose].filter((id) => !hints.has(id))].slice(0, max);
+        await options.admit?.(Math.min(loose.size, max));
+        const groups = await commitsOf();
+        const brought = new Set(groups.flatMap((group) => group.map((o) => o.id)));
+        const batch: Listed[] = [];
+        for (const group of groups) {
+          if (batch.length > 0 && batch.length + group.length > max) break;
+          batch.push(...group);
+        }
+        for (const id of loose) {
+          if (batch.length >= max) break;
+          if (!brought.has(id)) batch.push({ id });
+        }
+        const more = loose.size >= max * WALKED_LOOSE || batch.length < loose.size;
         loose.clear();
-        await options.admit?.(ids.length);
-        const refs = deltaCandidates(ids.map((id) => hints.get(id) ?? { id }));
-        hints.clear();
+        brought.clear();
+        const ids = batch.map((o) => o.id);
+        const refs = deltaCandidates(batch);
         await backend.packs.install(
           writePack(objects, refs, { packs: backend.packs, ...bundleWriteOptions(vcs.memory) }),
         );
@@ -520,7 +531,7 @@ async function repository(
           backend.packs,
           objectFormatOf(backend.objects),
         );
-        return { objects: ids.length, looseRemoved };
+        return { objects: ids.length, looseRemoved, more };
       });
     },
     async unpackedCommits(limit: number) {

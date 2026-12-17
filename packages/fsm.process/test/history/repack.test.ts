@@ -181,7 +181,7 @@ describe("a run repository's repack", () => {
         ...(await vcs.open(files, dir)),
         repack: async () => {
           calls++;
-          return { objects: REPACK_MAX_OBJECTS, looseRemoved: 0 };
+          return { objects: REPACK_MAX_OBJECTS, looseRemoved: 0, more: true };
         },
       }),
     };

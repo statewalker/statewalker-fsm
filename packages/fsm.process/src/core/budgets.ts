@@ -79,7 +79,7 @@ const MEASURED_WORK = {
   appends: 104_616,
   // The repacks of the run repositories (statewalker-fsm#414): the loose commits and trees are read
   // for the paths, each loose object packed is read, then removed. 20,640 reads and 4 removes before (22,239 and 14 measured on main just before).
-  reads: 31_701,
+  reads: 31_698,
   lists: 6_060,
   exists: 22_541,
   removes: 5_542,

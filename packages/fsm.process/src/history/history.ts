@@ -867,7 +867,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
             },
           });
           // Done, or nothing left it can remove: no pass again over the same objects.
-          if (!stats || stats.objects < REPACK_MAX_OBJECTS || stats.looseRemoved === 0) break;
+          if (!stats?.more || stats.looseRemoved === 0) break;
         }
       } catch (error) {
         (repackSettings.onError ?? reportRepackError)(error, run);

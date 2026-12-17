@@ -79,7 +79,10 @@ export type RunRepository = RunRepositoryReader & {
 
 /** How much one repack packs, and what admits it. */
 export type RepackOptions = {
-  /** Loose objects packed at most (default: all); the rest stay loose for the next repack. */
+  /**
+   * Loose objects packed at most (default: all), whole commits, oldest first (one commit's at
+   * least); the rest stay loose for the next repack.
+   */
   maxObjects?: number;
   /** Asked once the objects to pack are listed, before any is read: a promise makes it wait. */
   admit?(objects: number): Promise<void> | undefined;
@@ -91,6 +94,8 @@ export type RepackStats = {
   objects: number;
   /** Loose objects (stored files) removed: the pack holds them. */
   looseRemoved: number;
+  /** Whether loose objects are left for another repack (`maxObjects`). */
+  more?: boolean;
 };
 
 /** The formats a folder downloads in (statewalker-root#649). */

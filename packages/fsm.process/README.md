@@ -703,14 +703,15 @@ repack, not with the run). It streams them through webrun-vcs's `writePack` into
 bundle's, under the memory profile's delta limits; existing packs stay. Their loose copies are
 removed once the pack is installed, and a reader whose lookup then finds nothing rescans its packs
 and looks again (`adapters/vcs/open-packs.ts`). One repack packs at most `REPACK_MAX_OBJECTS`
-(25,000: one slice's), admitted first by `repack.pace` at the commits since the last repack, at
-least one per 25 objects (`repackCost`); more are packed by the repacks after it (a repository
-loose from before, whose later batches may miss their paths). It is part of the commit that makes
+(25,000: one slice's), whole commits oldest first, admitted first by `repack.pace` at the commits
+since the last repack, at least one per 25 objects (`repackCost`); more are packed by the repacks
+after it (a repository loose from before this). It is part of the commit that makes
 it due, so a run's `finished` still means its history writes no more; one that fails leaves the
 commit standing, is told to `repack.onError` (`console.error` by default), and the next comes
 `every` commits later or at the run's end. Measured
 (`test/scale/repack.scale.test.ts`, 1,000 commits of 20 random 1 KiB files, the worst case):
-9.3-10.2 s of CPU against the commits' 13.4-14.5 s, the same after a longer history, 11.5 MB
+at most 75% of the CPU the commits took (9.3-10.2 s against 13.4-14.5 s on one machine,
+13.3-14.3 s against 18.4-21.2 s on a slower one), the same after a longer history, 9.6-12.2 MB
 retained at its peak. A run's bundle is as large from its packs as from its loose objects (316.6
 KB against 314.2 KB for 300 commits of JSON files repacked every 100). A long run keeps one pack per
 repack: they are not folded together.
