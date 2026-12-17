@@ -226,6 +226,9 @@ export const REPACK_OBJECTS_PER_COMMIT = 25;
 const reportRepackError = (error: unknown, run: string) =>
   console.error(`repack of run ${run} failed:`, error);
 
+/** The fewest objects a commit writes: itself, its root tree and what changed. */
+const LEAST_OBJECTS_PER_COMMIT = 3;
+
 /** A repack's cost in commits, for the pacer: `REPACK_MAX_OBJECTS` cost a whole slice. */
 export const repackCost = (objects: number) => Math.ceil(objects / REPACK_OBJECTS_PER_COMMIT);
 
@@ -504,7 +507,7 @@ type Recording = {
   queue: Promise<unknown>;
   /**
    * Commits since the repository's last repack: from 0 for a run started here, else counted from
-   * its loose objects at the first commit.
+   * its loose objects at the first commit (3 to a commit, the fewest one writes).
    */
   sinceRepack?: number;
 };
@@ -844,12 +847,13 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       const repo = state.repo;
       if (!repackSettings || !repo?.repack) return;
       const every = repackSettings.every ?? REPACK_EVERY;
-      // A repository this history did not start counts its loose objects once, as commits.
+      // A repository this history did not start counts its loose objects once, as commits of
+      // the fewest objects a commit writes: it is repacked early rather than late.
       const commits =
         state.sinceRepack === undefined
           ? Math.ceil(
-              ((await repo.looseObjects?.(every * REPACK_OBJECTS_PER_COMMIT)) ?? 0) /
-                REPACK_OBJECTS_PER_COMMIT,
+              ((await repo.looseObjects?.(every * LEAST_OBJECTS_PER_COMMIT)) ?? 0) /
+                LEAST_OBJECTS_PER_COMMIT,
             )
           : state.sinceRepack + 1;
       // The run's end: no commit follows (children outliving the root commit their ends first).
