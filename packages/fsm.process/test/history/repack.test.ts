@@ -192,6 +192,33 @@ describe("a run repository's repack", () => {
     expect(await objectFiles(s.runStore.files)).toMatchObject({ loose: 0 });
   });
 
+  it("packs at the run's end what a failed repack left, counted under `atEnd`", async () => {
+    const vcs = webrunVcs({ reflog: false });
+    let calls = 0;
+    const failingFirst: RunVcs = {
+      ...vcs,
+      open: async (files, dir) => {
+        const repo = await vcs.open(files, dir);
+        const repack = repo.repack?.bind(repo);
+        return {
+          ...repo,
+          repack: (options) => {
+            if (calls++ === 0) return Promise.reject(new Error("the store refused a write"));
+            return repack?.(options) ?? Promise.resolve(undefined);
+          },
+        };
+      },
+    };
+    // the first repack is due at 80 objects and fails; the run writes fewer than 80 more, and
+    // its end needs 100 loose: only with what the failed one left
+    const s = await finishedRun(
+      { repack: { every: 1_000, objects: 80, atEnd: 100, onError: () => {} } },
+      failingFirst,
+    );
+    expect(calls).toBe(2);
+    expect(await objectFiles(s.runStore.files)).toMatchObject({ loose: 0 });
+  });
+
   it("does not repack the same objects again when a full repack removed none", async () => {
     const vcs = webrunVcs({ reflog: false });
     let calls = 0;

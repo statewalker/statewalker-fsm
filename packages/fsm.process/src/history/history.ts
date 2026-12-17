@@ -211,8 +211,8 @@ export type RepackSettings = {
   pace?(cost: number): Promise<void> | undefined;
   /**
    * Told of a repack that failed (the store refused a write): the commit stands, the objects stay
-   * loose, and the next repack comes `every` commits later or at the run's end. By default
-   * `console.error`.
+   * loose (still counted), and the next repack comes `every` commits later or at the run's end.
+   * By default `console.error`.
    */
   onError?(error: unknown, run: string): void;
 };
@@ -519,6 +519,8 @@ type Recording = {
   looseBase?: number;
   /** `objectsWritten` at the last repack. */
   writtenAtRepack?: number;
+  /** Whether the last repack failed: the loose objects alone do not make the next one due. */
+  repackBackoff?: boolean;
 };
 
 /** The engine events of a run: `settled` looks again after each. */
@@ -875,16 +877,14 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       state.sinceRepack = commits;
       const due =
         commits >= every ||
-        objects >= (repackSettings.objects ?? REPACK_MAX_OBJECTS) ||
+        (!state.repackBackoff && objects >= (repackSettings.objects ?? REPACK_MAX_OBJECTS)) ||
         (ended && objects >= (repackSettings.atEnd ?? REPACK_AT_END));
       if (!due) return;
       // Packed by repacks of at most a slice's cost each, each admitted first (the commits since
-      // the last repack counted once). One that fails backs off: what it left loose is packed by
-      // the next repack due (`every` commits, `objects` written, or the run's end).
+      // the last repack counted once).
       state.sinceRepack = 0;
-      state.looseBase = 0;
-      state.writtenAtRepack = written;
       let unpacked = commits;
+      let packed = false;
       try {
         for (;;) {
           const stats = await repo.repack({
@@ -895,11 +895,24 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
               return repackSettings.pace?.(cost);
             },
           });
-          // Done, or nothing left it can remove: no pass again over the same objects.
-          if (!stats?.more || stats.looseRemoved === 0) break;
+          if (!stats?.more) {
+            packed = true;
+            break;
+          }
+          // Nothing it could remove: no pass again over the same objects.
+          if (stats.looseRemoved === 0) break;
         }
       } catch (error) {
         (repackSettings.onError ?? reportRepackError)(error, run);
+      }
+      if (packed) {
+        state.looseBase = 0;
+        state.writtenAtRepack = written;
+        state.repackBackoff = false;
+      } else {
+        // Backs off: what it left loose still counts (the run's end packs it), but only `every`
+        // commits make the next repack due, not each commit.
+        state.repackBackoff = true;
       }
     };
 
