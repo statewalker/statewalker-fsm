@@ -124,6 +124,37 @@ describe("a run repository's repack", () => {
     expect(await storedFiles(files, "/runs/r1/.git/objects")).toBeLessThan(5);
   });
 
+  it("bundles a repository repacked as it goes about as small as the same one loose: deltas between a path's versions", async () => {
+    const json = (i: number, k: number) =>
+      JSON.stringify(
+        {
+          step: i,
+          items: Array.from({ length: 30 }, (_, j) => ({ j, v: j === i % 30 ? i : j * 7, k })),
+        },
+        null,
+        1,
+      );
+    const build = async (every: number) => {
+      const files = new MemFilesApi();
+      const vcs = webrunVcs({ reflog: false });
+      const repo = await vcs.open(files, "/runs/r1");
+      for (let i = 0; i < 60; i++) {
+        const paths = [0, 1, 2].map((k) => `instances/root.${k}/data/state.json`);
+        for (const [k, p] of paths.entries())
+          await files.write(`/runs/r1/${p}`, [encoder.encode(json(i, k))]);
+        await repo.commit({ paths, message: `c${i}`, time: T0 + i * 1000 });
+        if (every && (i + 1) % every === 0) await repo.repack?.();
+      }
+      let bytes = 0;
+      for await (const chunk of (await vcs.bundle?.(files, "/runs/r1"))?.bundle ?? [])
+        bytes += chunk.length;
+      return bytes;
+    };
+    const loose = await build(0);
+    const packed = await build(20);
+    expect(packed).toBeLessThan(loose * 1.05);
+  });
+
   it("counts the commits made since the last repack, up to a limit", async () => {
     const files = new MemFilesApi();
     const vcs = webrunVcs({ reflog: false });

@@ -3,13 +3,7 @@
 // changed paths to its parent's tree, loading and storing only the trees on their way, so the
 // folders of untouched instances keep their tree ids. No index and no worktree are written: the
 // run folder's files are the run's working state, read at each commit.
-import {
-  type History,
-  listObjects,
-  objectFormatOf,
-  type TreeEntry,
-  writePack,
-} from "@statewalker/vcs-core";
+import { type History, objectFormatOf, type TreeEntry, writePack } from "@statewalker/vcs-core";
 import { createGitFilesBackend, prunePacked } from "@statewalker/vcs-store-files";
 import {
   createFilesLfsStore,
@@ -222,6 +216,12 @@ async function applyChanges(
 
 const isObjectId = (value: string) => /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(value);
 
+/** Commits a repack reads for its objects' paths at most (`pathsOf`). */
+const HINT_COMMITS = 2_000;
+
+/** An object to pack, with its type and path when known. */
+type Listed = { id: string; type?: "blob" | "commit" | "tree" | "tag"; path?: string };
+
 /**
  * Links the run folder `dir` to the repository of the run folder `repo` as a linked worktree on
  * `branch` (see worktree-link.ts); the branch is born by its first commit.
@@ -301,24 +301,44 @@ async function repository(
   const head = async (branch = DEFAULT) =>
     (await history.refs.resolve(`refs/heads/${branch}`))?.objectId;
 
-  /** The newest packed commit below `id` (itself included); undefined when none is. */
-  const lastPacked = async (id: string | undefined) => {
-    while (id && !(await backend.packs.has(id))) id = (await history.commits.load(id))?.parents[0];
-    return id;
-  };
-
-  /** Every branch's head, and the newest packed commit of each: what came since is listed. */
-  const sinceLastPacked = async () => {
-    const wants: string[] = [];
-    const haves: string[] = [];
-    for await (const ref of history.refs.list("refs/heads/")) {
-      const id = (await history.refs.resolve(ref.name))?.objectId;
-      if (!id) continue;
-      wants.push(id);
-      const packed = await lastPacked(id);
-      if (packed) haves.push(packed);
+  /**
+   * The type and path of each of `loose` that the loose commits reach, for a repack's delta
+   * search: from each branch's head down while its commits are loose (at most `HINT_COMMITS`),
+   * into the trees that are loose only, so it reads what is new, never the history before. Only a
+   * hint: what it cannot read is packed without one.
+   */
+  const pathsOf = async (loose: ReadonlySet<string>) => {
+    const hints = new Map<string, Listed>();
+    const visit = async (tree: string, prefix: string) => {
+      const entries = await history.trees.load(tree);
+      if (!entries) return;
+      for await (const entry of entries) {
+        if (!loose.has(entry.id) || hints.has(entry.id)) continue;
+        const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+        const isTree = entry.mode === MODE_TREE;
+        hints.set(entry.id, { id: entry.id, type: isTree ? "tree" : "blob", path });
+        if (isTree) await visit(entry.id, path);
+      }
+    };
+    try {
+      let walked = 0;
+      for await (const ref of history.refs.list("refs/heads/")) {
+        let id = (await history.refs.resolve(ref.name))?.objectId;
+        while (id && loose.has(id) && !hints.has(id) && walked++ < HINT_COMMITS) {
+          hints.set(id, { id, type: "commit" });
+          const commit = await history.commits.load(id);
+          if (!commit) break;
+          if (loose.has(commit.tree) && !hints.has(commit.tree)) {
+            hints.set(commit.tree, { id: commit.tree, type: "tree", path: "" });
+            await visit(commit.tree, "");
+          }
+          id = commit.parents[0];
+        }
+      }
+    } catch {
+      // packed without the hints not read
     }
-    return { wants, haves };
+    return hints;
   };
 
   /** The entry at `path` in `commit`'s tree (the root tree for `""`). */
@@ -473,15 +493,11 @@ async function repository(
         }
         if (ids.length === 0) return undefined;
         await options.admit?.(ids.length);
-        // Each one's type and path, from the commits since each branch's last packed one: its
-        // delta search compares the versions of a path, as a bundle's does.
-        const listed = new Map<
-          string,
-          { id: string; type?: "blob" | "commit" | "tree" | "tag"; path?: string }
-        >();
-        for await (const o of listObjects(objects, await sinceLastPacked())) listed.set(o.id, o);
-        const refs = deltaCandidates(ids.map((id) => listed.get(id) ?? { id }));
-        listed.clear();
+        // Each one's type and path where the loose commits give it: its delta search compares
+        // the versions of a path, as a bundle's does.
+        const hints = await pathsOf(new Set(ids));
+        const refs = deltaCandidates(ids.map((id) => hints.get(id) ?? { id }));
+        hints.clear();
         await backend.packs.install(
           writePack(objects, refs, { packs: backend.packs, ...bundleWriteOptions(vcs.memory) }),
         );

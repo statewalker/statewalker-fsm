@@ -25,7 +25,7 @@ const ROUNDS = 2;
 const FILE_SIZE = 1024;
 /**
  * What a repack may retain at its peak: the profile's delta window and cache (24 MiB) at most;
- * 14.3 MB measured after three slices (the slice's objects are listed, never the history).
+ * 11.5 MB measured after three slices (the slice's objects are listed, never the history).
  */
 const MEMORY_BUDGET = 32 * MiB;
 
