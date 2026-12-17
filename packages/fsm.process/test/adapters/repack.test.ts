@@ -148,17 +148,17 @@ describe("a run repository's repack", () => {
   it("packs capped batches in the order of their commits, oldest first: the commits left loose are still counted from the head", async () => {
     const files = new MemFilesApi();
     const repo = await webrunVcs({ reflog: false }).open(files, "/runs/r1");
-    // 12 commits of about 7 objects: all listed (four batches' worth)
+    // 12 commits of about 7 objects: more than four batches' worth, so not all listed at first
     const ids = await commits(files, repo, 12);
     const reads = await readsOf(repo, ids);
     const admitted: number[] = [];
-    await repo.repack?.({ maxObjects: 25, admit: (n) => void admitted.push(n) });
-    expect(admitted).toEqual([25]);
+    await repo.repack?.({ maxObjects: 20, admit: (n) => void admitted.push(n) });
+    expect(admitted).toEqual([20]);
     // the newest commits are still loose, counted down from the head
     const left = (await repo.unpackedCommits?.(100)) ?? 0;
     expect(left).toBeGreaterThan(0);
     expect(left).toBeLessThan(12);
-    while (await repo.repack?.({ maxObjects: 25 })) {}
+    while (await repo.repack?.({ maxObjects: 20 })) {}
     expect(await repo.unpackedCommits?.(100)).toBe(0);
     expect(await readsOf(repo, ids)).toEqual(reads);
     expect(await storedFiles(files, "/runs/r1/.git/objects")).toBeLessThan(30);
