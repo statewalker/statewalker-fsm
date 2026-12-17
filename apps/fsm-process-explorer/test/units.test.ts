@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, inject, it, vi } from "vitest";
 import { bufferedSource } from "../src/buffered-source.ts";
 import { decodeLibrary, encodeLibrary, fetchLibrary } from "../src/library-file.ts";
 
@@ -35,5 +37,16 @@ describe("the library file", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("the tests' build of the app", () => {
+  // React's development build spent the tests' time budget on its own checks and render logging
+  // (statewalker/statewalker-fsm#450): the tests time React's production build.
+  it("takes React's production build, unminified", async () => {
+    const main = await readFile(join(inject("builtApp"), "main.js"), "utf8");
+    // A function of React DOM's development build only; and the indentation of a build not minified.
+    expect(main.includes("runWithFiberInDEV"), "React's development build").toBe(false);
+    expect(main.includes("\n  "), "an unminified build").toBe(true);
   });
 });
