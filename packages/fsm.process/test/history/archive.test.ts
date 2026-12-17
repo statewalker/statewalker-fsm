@@ -8,9 +8,11 @@ import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { afterEach, describe, expect, it } from "vitest";
 import { webrunVcs } from "../../src/adapters/vcs/index.ts";
+import { grantsPolicy } from "../../src/conformance/api-scenarios.ts";
 import { setup, user } from "../../src/conformance/index.ts";
 import { fanLibrary } from "../../src/conformance/spawn-scenarios.ts";
 import {
+  type AccessPolicy,
   archiveLfsFolder,
   archivePath,
   createEngine,
@@ -18,6 +20,7 @@ import {
   runFolder,
   singleUserPolicy,
 } from "../../src/core/index.ts";
+import { createEngineApi } from "../../src/debug/index.ts";
 import {
   ArchivedRunError,
   ArchiveRefusedError,
@@ -34,6 +37,7 @@ afterEach(async () => {
 /** A finished fan-out run `r1` with three children and a 1.5 MiB file (an LFS object). */
 async function finishedRun(
   runStore: () => ReturnType<typeof nodeRunStore> | ReturnType<typeof filesRunStore>,
+  policy: AccessPolicy = singleUserPolicy(user),
 ) {
   const files = fanLibrary();
   // The first child writes a large file of its own, one byte above the 1 MiB LFS threshold:
@@ -50,7 +54,7 @@ async function finishedRun(
   });
   const engine = createEngine({
     ...s.engine.ports,
-    policy: singleUserPolicy(user),
+    policy,
     extensions: [history.extension],
   });
   const handle = await engine.start({
@@ -177,5 +181,63 @@ describe("archive", () => {
     });
     await history.settled("r2");
     await expect(history.archive("r2")).rejects.toBeInstanceOf(ArchiveRefusedError);
+  });
+});
+
+describe("the engine API's archive and reload (statewalker-fsm#451)", () => {
+  it("archives an ended run and reloads it, for an actor allowed run.archive", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "fsm-archive-"));
+    dirs.push(dir);
+    const reader = { kind: "person" as const, id: "reader" };
+    const s = await finishedRun(
+      () => nodeRunStore(dir),
+      grantsPolicy({ [user.id]: ["*"], reader: ["run.read"] }),
+    );
+    const changes: string[] = [];
+    const api = createEngineApi({
+      engine: s.engine,
+      history: s.history,
+      archiveChanged: (run, archived) => {
+        changes.push(`${run}:${archived}`);
+      },
+    });
+    const before = await everyRestore(s.history, "r1");
+    await expect(api.archive(reader, "r1")).rejects.toMatchObject({ name: "AccessDeniedError" });
+    const archived = await api.archive(user, "r1");
+    expect(archived.archived).toMatchObject({ path: archivePath("r1") });
+    expect(archived.archived?.bytes).toBeGreaterThan(0);
+    expect((await api.run(reader, "r1")).archived?.path).toBe(archivePath("r1"));
+    await expect(s.history.restore("r1")).rejects.toBeInstanceOf(ArchivedRunError);
+    await expect(api.reload(reader, "r1")).rejects.toMatchObject({ name: "AccessDeniedError" });
+    const reloaded = await api.reload(user, "r1");
+    expect(reloaded.archived).toBeUndefined();
+    expect(reloaded.status).toBe("completed");
+    expect(await everyRestore(s.history, "r1")).toEqual(before);
+    expect(changes).toEqual(["r1:true", "r1:false"]);
+  });
+
+  it("refuses both on a host without an archive store", async () => {
+    const files = fanLibrary();
+    const s = await setup(
+      { bundler: nodeBundler(), runStore: () => filesRunStore(new MemFilesApi()) },
+      files,
+    );
+    const history = createHistory(s.runStore, { vcs: webrunVcs({ reflog: false }) });
+    const engine = createEngine({
+      ...s.engine.ports,
+      policy: singleUserPolicy(user),
+      extensions: [history.extension],
+    });
+    const handle = await engine.start({
+      process: s.hashes.get("Fan") as string,
+      actor: user,
+      parameters: { items: ["a"], prefix: "p" },
+      runId: "r1",
+    });
+    await handle.finished;
+    await history.settled("r1");
+    const api = createEngineApi({ engine, history });
+    await expect(api.archive(user, "r1")).rejects.toThrow(/no archive store/);
+    expect((await api.run(user, "r1")).archived).toBeUndefined();
   });
 });

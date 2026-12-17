@@ -294,6 +294,7 @@ export class RunObject {
       // Only the object's own run (or its first, an alternative restarted into it): an open or a
       // restart of any other would put a second run in this object.
       resume: (_actor, run, { paused, prepare }) => this.resumeRun(run, paused === true, prepare),
+      archiveChanged: (run, archived) => this.archiveChanged(run, archived),
     });
     this.debuggers = createDebuggerViews(this.spanning(), options.debugger);
     this.connections = hibernatingConnections((channel, route, actor) =>
@@ -360,6 +361,16 @@ export class RunObject {
       },
       alt,
     );
+  }
+
+  /**
+   * The object's run was archived or reloaded (the engine API's `archive`, `reload`): the
+   * directory is told. A reload of the run the object claimed makes it the object's run again,
+   * also when the object was created again while the run was archived (load() found no run).
+   */
+  private async archiveChanged(run: string, archived: boolean): Promise<void> {
+    if (!archived && !this.runId && (await this.ownRun()) === run) this.runId = run;
+    if (this.runId === run) this.change();
   }
 
   /** The run the object claimed (OWN_RUN), if it kept one. */

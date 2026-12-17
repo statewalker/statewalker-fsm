@@ -467,22 +467,8 @@ export class FsmRun {
       },
     });
   }
-  async fetch(request: Request) {
+  fetch(request: Request) {
     const url = new URL(request.url);
-    const archiving = url.pathname.match(/\/([^/]+)\/(archive|reload)$/);
-    if (archiving) {
-      // The run's history archives and reloads it: what the host's archive store is for
-      // (statewalker/statewalker-fsm#451).
-      const [, run, action] = archiving;
-      try {
-        await this.run.fetch(new Request(url.href.replace(/(archive|reload)$/, "status")));
-        if (action === "archive") return Response.json(await this.run.history.archive(run));
-        await this.run.history.reload(run);
-        return Response.json({ reloaded: run });
-      } catch (error) {
-        return new Response(errorText(error), { status: 409 });
-      }
-    }
     if (url.pathname.endsWith("/rehydrate")) {
       // What CellB's hibernation does (statewalker-fsm#114): a new object over the same state.
       this.run = this.create(this.ctx, this.env);
