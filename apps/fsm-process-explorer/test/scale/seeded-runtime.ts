@@ -128,6 +128,8 @@ export async function startSeededRuntime(
     const runtime = await startRuntime(name, app, {
       workerdHost: seedHostOf(name),
       browser,
+      // A seeded app's runtime starts once: no spare behind it (statewalker/cellb.dev#491).
+      spare: false,
       ...(options.inspectorPort ? { inspectorPort: options.inspectorPort } : {}),
       ...(options.archiveBucket ? { archiveBucket: true } : {}),
     });

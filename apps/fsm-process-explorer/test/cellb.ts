@@ -303,10 +303,13 @@ const servedKey = (entry: string, project: string) =>
 
 /**
  * The built project `project` on CellB, from the spare process started for it ahead (or a new
- * one); the next spare starts meanwhile.
+ * one); the next spare starts meanwhile, unless `spare` is false.
  */
-export const servedCellb = (entry: string, project: string): Promise<ServedCellb> =>
-  spares.take(servedKey(entry, project));
+export const servedCellb = (
+  entry: string,
+  project: string,
+  { spare = true }: { spare?: boolean } = {},
+): Promise<ServedCellb> => spares.take(servedKey(entry, project), { next: spare });
 
 /** Starts the spare process for `project` ahead of the first `servedCellb`, and waits for it. */
 export const prepareServedCellb = (entry: string, project: string): Promise<void> =>

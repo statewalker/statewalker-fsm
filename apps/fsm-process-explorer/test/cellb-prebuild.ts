@@ -3,8 +3,8 @@
 // processes read (`inject("cellbCache")`, runtimes.ts). A suite's setup then only starts its
 // spare process or tab: the builds took a suite's beforeAll past the 3 s limit on a GitHub runner.
 // Not in watch mode (a rerun keeps its first global setup). The scale tests' seeding host is bundled
-// there too; its project, over a suite's seeded app, is built by the first test process that
-// needs them.
+// there too, and its project over each seeded app the setup made (ci-seeds.ts); a suite's own
+// seeded app is built by the first test process that needs it.
 //
 // The setup also makes the run's folder (`inject("cellbRun")`), where the test processes make their
 // CellB folders (the built projects and tab files of `cellb.ts` and `cellb-browser.ts`) and which
@@ -49,12 +49,14 @@ export async function cellbRunFolder(project: SetupProject): Promise<() => Promi
 
 /**
  * A global setup's step: where CellB is, makes the run's folder and provides it; where a CellB
- * runtime runs, also builds the host's project over the built app `app` into the run's cache and
- * provides it. Resolves the run folder's removal.
+ * runtime runs, also builds the host's project over the built app `app`, and the seeding host's
+ * over each of `seededApps`, into the run's cache and provides it. Resolves the run folder's
+ * removal.
  */
 export async function prebuildCellb(
   project: SetupProject,
   app: string,
+  { seededApps = [] }: { seededApps?: string[] } = {},
 ): Promise<() => Promise<void>> {
   const entry = cellbEntry();
   if (!entry) return async () => {};
@@ -73,7 +75,11 @@ export async function prebuildCellb(
       bundleHost(ENGINE_HOST, cache).then((script) =>
         cachedCellbProject(cache, entry, app, script),
       ),
-      bundleHost(SEED_HOST, cache),
+      // The CI-scale suites' seeded apps (statewalker/cellb.dev#491): built in their setup, which
+      // has no retry, it took 0.5 s of their 3 s.
+      bundleHost(SEED_HOST, cache).then((script) =>
+        Promise.all(seededApps.map((seeded) => cachedCellbProject(cache, entry, seeded, script))),
+      ),
       // cellb-browser's tab files: each test process bundled its own in its first setup (0.5 s).
       RUNTIMES.includes("cellb-browser") ? buildTab(entry, cache) : undefined,
     ]);
