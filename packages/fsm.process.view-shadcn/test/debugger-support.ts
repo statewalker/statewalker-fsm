@@ -57,6 +57,7 @@ function processFiles(
 /**
  * `Steps`: Main holds Prep → Inner → Final; Inner holds A → B; every leaf proposes at once.
  * `Fan`: Spread spawns `count` Leaf children and rests; a Leaf rests in Rest.
+ * `Notes`: Draft writes `notes.md` ("draft"), Final writes it again ("final"); each proposes at once.
  */
 export function library(count = 5): Record<string, string> {
   return {
@@ -123,6 +124,36 @@ export function library(count = 5): Record<string, string> {
       },
     ),
     ...processFiles(
+      "Notes",
+      {
+        transitions: [
+          ["", "*", "Draft"],
+          ["Draft", "next", "Final"],
+          ["Final", "done", ""],
+        ],
+        states: [
+          {
+            key: "Draft",
+            outputs: { files: [{ path: "notes.md", description: "The notes." }] },
+            events: { next: "Drafted." },
+          },
+          {
+            key: "Final",
+            outputs: { files: [{ path: "notes.md", description: "The notes." }] },
+            events: { done: "Finished." },
+          },
+        ],
+      },
+      {
+        "handlers/main/notes.ts": [
+          `export async function Draft(ctx: any) {\n  await ctx.files.write("notes.md", "draft");\n}\n`,
+          `export async function Final(ctx: any) {\n  await ctx.files.write("notes.md", "final");\n}\n`,
+        ].join(""),
+        "triggers/draft.ts": proposes("Draft", "next"),
+        "triggers/final.ts": proposes("Final", "done"),
+      },
+    ),
+    ...processFiles(
       "Leaf",
       { transitions: [["", "*", "Rest"]], states: [{ key: "Rest", events: {} }] },
       { "triggers/rest.ts": rests("Rest") },
@@ -184,6 +215,7 @@ export async function setup(
 
   return {
     api,
+    history,
     connect,
     async close() {
       for (const c of closers) c();
