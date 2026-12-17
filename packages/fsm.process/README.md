@@ -1118,11 +1118,26 @@ dropped. Rows carry stamps a debugger can jump to.
 
 **Limits** (statewalker-root#639: history queries run within the run limits). A query reads at
 most `maxEntries` history entries (100,000) and runs within the engine's `maxFacts` (1,000,000,
-the facts of the entries included), `maxIterations` (100) and `maxTimeMs` (2 s):
-`HISTORY_QUERY_LIMITS`. The host sets its own with `createEngineApi({ queryLimits })`; a query's
-`limits` only narrow them. Past one, the query throws a `HistoryQueryLimitError` naming it
-(`TooManyEntries`, `TooManyFacts`, `TooManyIterations`, `Timeout`). A query reads the history
-from its first entry each time; free-form rules are not offered on the API yet.
+the facts of the tables the query reads included: `life` and `start` for `alive`, `visit` for
+`visits`, `change` for `lastWrite`, `NAMED_QUERY_TABLES`), `maxIterations` (100) and `maxTimeMs`
+(2 s): `HISTORY_QUERY_LIMITS`. The host sets its own with `createEngineApi({ queryLimits })`; a
+query's `limits` only narrow them. Past one, the query throws a `HistoryQueryLimitError` naming it
+(`TooManyEntries`, `TooManyFacts`, `TooManyIterations`, `Timeout`). Free-form rules are not
+offered on the API yet.
+
+**Kept facts** (statewalker-fsm#348). The engine API keeps each run's facts between queries
+(`debug/query-facts.ts`) as a `HistoryFactFold`: the tables the named queries read, each entry's
+stamp and the values its variables were set to, never the entries. A query folds on from the
+fold's last entry, reading a page of the history `since` its stamp (for a running run, the last
+chunk of each instance still running); a run that ended logs nothing more, so once its fold reached
+its last entry a query reads no log chunk at all. While a run runs, an entry one instance stamped
+before another's last may be stored after it, and a fold read on from there passes it over: an
+answer on a running run can lack it, until the first query that finds the run ended, which folds
+it again from its first entry, once. The folds kept stay within a budget of their estimated bytes
+across runs (`HistoryFactFold.bytes`: `FOLD_ENTRY_BYTES` an entry, about 0.37 KB measured, and the
+values' text), the runs queried last kept (`createEngineApi({ queryFacts: { bytes } })`,
+`QUERY_FACTS_BYTES` = 40 MB; 20 MiB in `DURABLE_OBJECT_MEMORY_PROFILE`); a run over it on its own
+is answered and not kept. Archiving a run drops its fold.
 
 ## The explorer
 

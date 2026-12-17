@@ -74,6 +74,7 @@ import {
   DURABLE_OBJECT_MEMORY_PROFILE,
   type DurableObjectMemoryProfile,
   historyMemoryOptions,
+  queryFactsOptions,
   sqlStoreOptions,
 } from "./memory-profile.ts";
 import {
@@ -299,6 +300,7 @@ export class RunObject {
       // restart of any other would put a second run in this object.
       resume: (_actor, run, { paused, prepare }) => this.resumeRun(run, paused === true, prepare),
       archiveChanged: (run, archived) => this.archiveChanged(run, archived),
+      queryFacts: queryFactsOptions(memory),
     });
     this.debuggers = createDebuggerViews(this.spanning(), options.debugger);
     this.connections = hibernatingConnections((channel, route, actor) =>
