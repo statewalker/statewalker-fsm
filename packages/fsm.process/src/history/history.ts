@@ -869,7 +869,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         return;
       }
       // Packed by repacks of at most a slice's cost each, each admitted first (the commits since
-      // the last repack counted once). One that fails leaves the objects loose for the next one.
+      // the last repack counted once). One that fails backs off: what it left loose is packed by
+      // the next repack due (`every` commits, `objects` written, or the run's end).
       state.sinceRepack = 0;
       state.looseBase = 0;
       state.writtenAtRepack = written;
