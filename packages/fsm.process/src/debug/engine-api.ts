@@ -99,6 +99,11 @@ export type RunInfo = {
   live: boolean;
   /** An alternative's origin: the run it restarted from, and the step it restarted at. */
   alternativeOf?: Pick<AlternativeOf, "run" | "stamp">;
+  /**
+   * Archived off the run store (statewalker-fsm#451): when, where in the archive store, and the
+   * bundle's bytes. It is read again once reloaded ({@link EngineApi.reload}).
+   */
+  archived?: { at: number; path: string; bytes: number };
 };
 
 /** Restart from here: where, as which run, with which agents. */
@@ -231,6 +236,11 @@ export type EngineApiOptions = {
     run: string,
     options: { paused?: boolean; prepare(): Promise<void> },
   ): Promise<RunHandle>;
+  /**
+   * Told once `run` was archived (`archived`) or reloaded into the run store: a run object takes
+   * its run back after a reload, and tells the run directory (statewalker-fsm#451).
+   */
+  archiveChanged?(run: string, archived: boolean): void | Promise<void>;
 };
 
 export type EngineApi = {
@@ -387,6 +397,22 @@ export type EngineApi = {
    * applied by an actor who is not a person, too). Undo: Restart from here before it.
    */
   migrate(actor: Actor, run: string, request: MigrationRequest): Promise<MigrationReport>;
+  /**
+   * Archives an ended run (`run.archive`, statewalker-fsm#451): its repository goes to the host's
+   * archive store as one bundle (its LFS objects beside it), its run folder leaves the run store,
+   * and its run index entry says `archived`. Refused (`ArchiveRefusedError`) for a run that has
+   * not ended, an alternative (its folder is a branch of its original's repository, not one of its
+   * own), and a run whose alternative is in the run store; on a host without an archive store
+   * (`NoArchiveStoreError`).
+   */
+  archive(actor: Actor, run: string): Promise<RunInfo>;
+  /**
+   * Reloads an archived run (`run.archive`) from its bundle into the run store: it reads as before
+   * the archive, and is no longer archived. The bundle stays in the archive store. Refused
+   * (`ReloadRefusedError`) for a run that is not archived or whose folder is in the run store; on
+   * a host without an archive store (`NoArchiveStoreError`).
+   */
+  reload(actor: Actor, run: string): Promise<RunInfo>;
   /** The same operations, each made by `actor`: what a connection serves for its peer. */
   as(actor: Actor): ActorApi;
 };
@@ -463,6 +489,8 @@ export const ENGINE_API_METHODS = [
   "detach",
   "dryRunMigration",
   "migrate",
+  "archive",
+  "reload",
 ] as const satisfies ReadonlyArray<keyof ActorApi>;
 
 /** Fails to compile while an operation of the API is missing from {@link ENGINE_API_METHODS}. */
@@ -644,6 +672,15 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     live: !!handle,
     ...(entry.alternativeOf
       ? { alternativeOf: { run: entry.alternativeOf.run, stamp: entry.alternativeOf.stamp } }
+      : {}),
+    ...(entry.archived
+      ? {
+          archived: {
+            at: entry.archived.at,
+            path: entry.archived.path,
+            bytes: entry.archived.bytes,
+          },
+        }
       : {}),
   });
 
@@ -1304,6 +1341,18 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       } finally {
         migrating.delete(run);
       }
+    },
+    async archive(actor, run) {
+      await onRun(actor, "run.archive", run);
+      await history.archive(run);
+      await options.archiveChanged?.(run, true);
+      return infoOf(run);
+    },
+    async reload(actor, run) {
+      await onRun(actor, "run.archive", run);
+      await history.reload(run);
+      await options.archiveChanged?.(run, false);
+      return infoOf(run);
     },
     async setBreakpoints(actor, run, breakpoints) {
       const control = await controlOf(await onLive(actor, "run.control", run));

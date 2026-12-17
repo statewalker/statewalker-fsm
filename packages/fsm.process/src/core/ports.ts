@@ -26,6 +26,7 @@ export type Act =
   | "run.change"
   | "run.restore"
   | "run.migrate"
+  | "run.archive"
   | "run.cancel"
   | "run.terminate";
 

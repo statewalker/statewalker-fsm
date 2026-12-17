@@ -72,6 +72,41 @@ const runsOf = (client: ClientStub) =>
   );
 
 describe("run directory and run objects in workerd", { timeout: 60_000 }, () => {
+  it("archives an ended run through the engine API and reloads it, its object evicted between", async () => {
+    // statewalker/statewalker-fsm#451: the run object's archive store (a folder of its own storage),
+    // reached through the directory's engine API.
+    const connection = await connect();
+    const api = connectEngineApi(await connection.open("api"));
+    const run = runId("ar1");
+    await api.start({ process: "Nap", runId: run });
+    expect(await until(async () => (await api.run(run)).status === "completed")).toBe(true);
+    const before = (await api.history(run)).entries.map((e) => e.stamp);
+    expect(before.length).toBeGreaterThan(0);
+    const archived = await api.archive(run);
+    expect(archived.archived).toMatchObject({ path: `/runs/${run}.bundle` });
+    expect((await api.runs()).find((r) => r.run === run)?.archived).toBeDefined();
+    // Archived again: refused, with the archive's error.
+    await expect(api.archive(run)).rejects.toMatchObject({ name: "ArchiveRefusedError" });
+    // The object goes while its run is archived; created again, it finds no run of its own.
+    await workerd.evict("RUN", run);
+    const reloaded = await api.reload(run);
+    expect(reloaded.archived).toBeUndefined();
+    expect(reloaded.status).toBe("completed");
+    expect((await api.history(run)).entries.map((e) => e.stamp)).toEqual(before);
+    // Reloaded again: refused, a refusal over the wire (409), not the object failing (500).
+    await expect(api.reload(run)).rejects.toMatchObject({ name: "ReloadRefusedError" });
+    const call = await workerd.mf.dispatchFetch(`http://workerd/runs/${run}/api`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ method: "reload", args: [run] }),
+    });
+    expect(call.status).toBe(409);
+    await call.text();
+    const status = await workerd.call<{ status: string }>(`/runs/${run}/status`);
+    expect(status.status).toBe("completed");
+    await connection.close();
+  });
+
   it("starts a run in its own object and answers its calls there", async () => {
     const connection = await connect();
     const api = connectEngineApi(await connection.open("api"));

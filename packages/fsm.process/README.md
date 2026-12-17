@@ -989,6 +989,7 @@ the actor (what a connection serves for its peer).
 | `force(run, { event, instance?, facts? })`, `fireNow(run, { timer, instance? })`, `move(run, { path, instance? })`, `edit(run, { variables?, files?, instance? })`, `answer(run, address, write, { as })` | `run.change` |
 | `cancel(run, { grace? })`, `terminate(run)` | `run.cancel`, `run.terminate` |
 | `restartFrom(run, { at, runId?, agents?, paused? })` | `run.restore` (`paused`: also `run.control`) |
+| `archive(run)`: an ended run's repository to the host's archive store as one bundle, its folder off the run store, its index entry `archived` (`RunInfo.archived`); `reload(run)`: back into the run store from its bundle. A host without an archive store refuses both (statewalker-fsm#451) | `run.archive` |
 | `open(run, { paused? })`: a stopped run, resumed by this engine through the host's `resume` (the Node host takes its lease: `RunLockedError` while another host holds it), paused as its debugger left it unless `paused` says otherwise; a live run as it is; an ended one refused (`RangeError`) | `run.control` |
 
 At a host's start, `resumeRunning(api, actor)` opens every run the index shows running that the
