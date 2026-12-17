@@ -1,6 +1,7 @@
 import { FsmProcess } from "../src/core/fsm-process.ts";
-import { setProcessPrinter } from "../src/trace/printer.ts";
-import { setProcessTracer } from "../src/trace/tracer.ts";
+import { FsmProcessSync } from "../src/core/fsm-process-sync.ts";
+import { getPrinter, setProcessPrinter } from "../src/trace/printer.ts";
+import { setProcessTracer, setStateTracer } from "../src/trace/tracer.ts";
 import { describe, expect, it } from "./deps.ts";
 import config from "./process.ProductCatalog.ts";
 
@@ -116,5 +117,82 @@ describe("newProcessLogger", () => {
       'abc[10]  <ProductCatalog event="back">',
       'abc[11]    <ProductList event="back">',
     );
+  });
+
+  // #81: the disposer used to remove only the `onStateCreate` hook, so the states
+  // already created (the active stack) kept tracing after the call.
+  it("the disposer stops the states it already set up", async () => {
+    const lines: string[] = [];
+    const process = new FsmProcess(config);
+    const stop = setProcessTracer(process, (...args) => lines.push(args.join("")));
+
+    await process.dispatch("start");
+    expect(lines).toEqual([
+      '<App event="start">',
+      '<ProductCatalog event="start">',
+      '<ProductList event="start">',
+    ]);
+
+    stop();
+    await process.dispatch("showBasket");
+    await process.dispatch("exit");
+    expect(lines).toHaveLength(3);
+  });
+
+  it("the disposer stops the states it already set up (sync engine)", () => {
+    const lines: string[] = [];
+    const process = new FsmProcessSync(config);
+    const stop = setProcessTracer(process, (...args) => lines.push(args.join("")));
+    process.dispatch("start");
+    expect(lines).toHaveLength(3);
+    stop();
+    process.dispatch("showBasket");
+    process.dispatch("exit");
+    expect(lines).toHaveLength(3);
+  });
+
+  it("a second tracer keeps tracing after the first is disposed", async () => {
+    const first: string[] = [];
+    const second: string[] = [];
+    const process = new FsmProcess(config);
+    const stop = setProcessTracer(process, (...args) => first.push(args.join("")));
+    setProcessTracer(process, (...args) => second.push(args.join("")));
+    await process.dispatch("start");
+    stop();
+    await process.dispatch("showBasket");
+    expect(first).toHaveLength(3);
+    expect(second).toEqual([
+      '<App event="start">',
+      '<ProductCatalog event="start">',
+      '<ProductList event="start">',
+      '</ProductList> <!-- event="showBasket" -->',
+      '</ProductCatalog> <!-- event="showBasket" -->',
+      '<ProductBasket event="showBasket">',
+      '<ShowSelectedProducts event="showBasket">',
+    ]);
+  });
+
+  it("setStateTracer returns a disposer for that state", async () => {
+    const lines: string[] = [];
+    const process = new FsmProcess(config);
+    process.onStateCreate((state) => {
+      if (state.key !== "ProductCatalog") return;
+      const stop = setStateTracer(state, (...args) => lines.push(args.join("")));
+      state.onEnter(stop);
+    });
+    await process.dispatch("start");
+    await process.dispatch("showBasket");
+    expect(lines).toEqual(['<ProductCatalog event="start">']);
+  });
+
+  // #81: `getPrinter(state)` is the process's printer; no per-state printer exists.
+  it("getPrinter(state) returns the process printer, else console.log", async () => {
+    const process = new FsmProcess(config);
+    const seen: unknown[] = [];
+    process.onStateCreate((state) => {
+      seen.push(getPrinter(state));
+    });
+    await process.dispatch("start");
+    expect(seen.every((p) => p === console.log)).toBe(true);
   });
 });

@@ -18,7 +18,7 @@ export type PrinterConfig = {
   lineNumbers?: boolean;
 };
 
-const printerStore = new WeakMap<object, Printer>();
+const printerStore = new WeakMap<FsmAnyProcess, Printer>();
 
 /**
  * Build a `Printer` bound to `process` that indents each line by the current state
@@ -57,7 +57,11 @@ export function getProcessPrinter(process: FsmAnyProcess): Printer {
   return printerStore.get(process) || console.log;
 }
 
-/** The printer for a state — its own if set, else its process's (see {@link getProcessPrinter}). */
+/**
+ * The printer for a state: its process's printer (see {@link getProcessPrinter}).
+ * Printers are per process; to send one state's trace elsewhere, pass a `print`
+ * sink to `setStateTracer`.
+ */
 export function getPrinter(state: { process: FsmAnyProcess }): Printer {
-  return printerStore.get(state) || getProcessPrinter(state.process);
+  return getProcessPrinter(state.process);
 }

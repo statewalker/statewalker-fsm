@@ -181,7 +181,7 @@ Read-only helpers over the graph — for a UI that needs to know which events ca
 
 See [Tracing and logging](/documentation/core-library/tracing/) for the full guide.
 
-- **`setProcessTracer(process, print?)`** — trace every state: emits `<key event="…">` on enter and `</key>` on exit, so nested states read as nested tags. Returns a disposer.
-- **`setStateTracer(state, print?)`** — trace a single state's lifecycle.
+- **`setProcessTracer(process, print?)`** — trace every state: emits `<key event="…">` on enter and `</key>` on exit, so nested states read as nested tags. Returns a disposer that stops every state it traced, the active ones included.
+- **`setStateTracer(state, print?)`** — trace a single state's lifecycle. Returns a disposer.
 - **`setProcessPrinter(process, config?)`** — attach a printer that indents each line by state depth. `PrinterConfig` accepts `prefix`, `print` (defaults to `console.log`), and `lineNumbers`.
-- **`getProcessPrinter(process)` / `getPrinter(state)`** — retrieve the process's printer, or `console.log` when none is attached.
+- **`getProcessPrinter(process)` / `getPrinter(state)`** — retrieve the process's printer, or `console.log` when none is attached. Printers are per process; to send one state's trace elsewhere, pass `print` to `setStateTracer`.
