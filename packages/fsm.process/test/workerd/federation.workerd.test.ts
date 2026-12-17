@@ -93,6 +93,15 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     expect(reloaded.archived).toBeUndefined();
     expect(reloaded.status).toBe("completed");
     expect((await api.history(run)).entries.map((e) => e.stamp)).toEqual(before);
+    // Reloaded again: refused, a refusal over the wire (409), not the object failing (500).
+    await expect(api.reload(run)).rejects.toMatchObject({ name: "ReloadRefusedError" });
+    const call = await workerd.mf.dispatchFetch(`http://workerd/runs/${run}/api`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ method: "reload", args: [run] }),
+    });
+    expect(call.status).toBe(409);
+    await call.text();
     const status = await workerd.call<{ status: string }>(`/runs/${run}/status`);
     expect(status.status).toBe("completed");
     await connection.close();

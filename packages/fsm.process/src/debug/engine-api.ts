@@ -400,13 +400,17 @@ export type EngineApi = {
   /**
    * Archives an ended run (`run.archive`, statewalker-fsm#451): its repository goes to the host's
    * archive store as one bundle (its LFS objects beside it), its run folder leaves the run store,
-   * and its run index entry says `archived`. Refused for a run that has not ended, has an
-   * alternative in the run store, or on a host without an archive store.
+   * and its run index entry says `archived`. Refused (`ArchiveRefusedError`) for a run that has
+   * not ended, an alternative (its folder is a branch of its original's repository, not one of its
+   * own), and a run whose alternative is in the run store; on a host without an archive store
+   * (`NoArchiveStoreError`).
    */
   archive(actor: Actor, run: string): Promise<RunInfo>;
   /**
    * Reloads an archived run (`run.archive`) from its bundle into the run store: it reads as before
-   * the archive, and is no longer archived. The bundle stays in the archive store.
+   * the archive, and is no longer archived. The bundle stays in the archive store. Refused
+   * (`ReloadRefusedError`) for a run that is not archived or whose folder is in the run store; on
+   * a host without an archive store (`NoArchiveStoreError`).
    */
   reload(actor: Actor, run: string): Promise<RunInfo>;
   /** The same operations, each made by `actor`: what a connection serves for its peer. */

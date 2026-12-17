@@ -26,6 +26,8 @@ import {
   ArchiveRefusedError,
   createHistory,
   type History,
+  NoArchiveStoreError,
+  ReloadRefusedError,
 } from "../../src/history/index.ts";
 import { nodeBundler, nodeRunStore } from "../../src/node/index.ts";
 
@@ -211,6 +213,8 @@ describe("the engine API's archive and reload (statewalker-fsm#451)", () => {
     await expect(api.reload(reader, "r1")).rejects.toMatchObject({ name: "AccessDeniedError" });
     const reloaded = await api.reload(user, "r1");
     expect(reloaded.archived).toBeUndefined();
+    // Reloaded already: refused, as a run that is not archived.
+    await expect(api.reload(user, "r1")).rejects.toBeInstanceOf(ReloadRefusedError);
     expect(reloaded.status).toBe("completed");
     expect(await everyRestore(s.history, "r1")).toEqual(before);
     expect(changes).toEqual(["r1:true", "r1:false"]);
@@ -237,7 +241,8 @@ describe("the engine API's archive and reload (statewalker-fsm#451)", () => {
     await handle.finished;
     await history.settled("r1");
     const api = createEngineApi({ engine, history });
-    await expect(api.archive(user, "r1")).rejects.toThrow(/no archive store/);
+    await expect(api.archive(user, "r1")).rejects.toBeInstanceOf(NoArchiveStoreError);
+    await expect(api.reload(user, "r1")).rejects.toBeInstanceOf(NoArchiveStoreError);
     expect((await api.run(user, "r1")).archived).toBeUndefined();
   });
 });

@@ -34,6 +34,22 @@ export class ArchiveRefusedError extends Error {
   }
 }
 
+/** A run that cannot be reloaded now, and why: it is not archived, or its folder is there. */
+export class ReloadRefusedError extends Error {
+  constructor(run: string, why: string) {
+    super(`run ${run} cannot be reloaded: ${why}`);
+    this.name = "ReloadRefusedError";
+  }
+}
+
+/** A history without an archive store: it neither archives nor reloads a run. */
+export class NoArchiveStoreError extends Error {
+  constructor() {
+    super("this history has no archive store");
+    this.name = "NoArchiveStoreError";
+  }
+}
+
 /** The host's archive store (a port): where finished runs' bundles go, cold storage or not. */
 export type ArchiveStore = { files: RunFiles };
 
@@ -152,10 +168,10 @@ export async function reloadRun(
   const { runStore, vcs, archive } = ctx;
   if (!vcs.unbundle) throw new Error("the vcs layer cannot read bundles");
   const entry = await readIndexEntry(runStore.files, run);
-  if (!entry?.archived) throw new Error(`run ${run} is not archived`);
+  if (!entry?.archived) throw new ReloadRefusedError(run, "it is not archived");
   const target = options.into ?? runStore;
   if (await target.files.exists(runFolder(run))) {
-    throw new Error(`run ${run} has a folder in the store it would be reloaded into`);
+    throw new ReloadRefusedError(run, "it has a folder in the store it would be reloaded into");
   }
   // Read as it is loaded: the pack goes into the repository as it comes (statewalker-fsm#410),
   // then each LFS object beside it into the LFS store (#411).

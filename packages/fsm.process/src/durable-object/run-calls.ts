@@ -62,6 +62,8 @@ const STATUS: Record<string, number> = {
   RunIdError: 409,
   ArchivedRunError: 409,
   ArchiveRefusedError: 409,
+  ReloadRefusedError: 409,
+  NoArchiveStoreError: 409,
   RangeError: 400,
 };
 

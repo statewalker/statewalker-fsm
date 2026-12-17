@@ -68,6 +68,7 @@ import {
   type ArchiveStore,
   archiveRun,
   checkNotArchived,
+  NoArchiveStoreError,
   reloadRun,
 } from "./archive.ts";
 import { mapAtOnce } from "./at-once.ts";
@@ -2138,7 +2139,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
   }
 
   const archiveContext = (): ArchiveContext => {
-    if (!options.archive) throw new Error("this history has no archive store");
+    if (!options.archive) throw new NoArchiveStoreError();
     return {
       runStore,
       vcs: vcs(),
