@@ -23,7 +23,8 @@ const buildModule = new URL("../build.mjs", import.meta.url).href;
 export function buildAppOnce(library?: string) {
   return async (project: TestProject) => {
     const outdir = await mkdtemp(join(tmpdir(), "fsm-process-debugger-"));
-    const options = JSON.stringify({ outdir, ...(library ? { library } : {}) });
+    // React's production build, unminified: the tests time the app, not React's development checks.
+    const options = JSON.stringify({ outdir, production: true, ...(library ? { library } : {}) });
     const script = `const { build } = await import(${JSON.stringify(buildModule)}); await build(${options});`;
     await promisify(execFile)(process.execPath, ["--input-type=module", "-e", script]).catch(
       async (error) => {

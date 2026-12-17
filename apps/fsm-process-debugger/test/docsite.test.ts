@@ -2,6 +2,8 @@
 // seeded with DocSite's registered run: one real run kept in git (webrun-vcs, written by claude),
 // and its scenarios, alternatives of it on branches of its repository whose agent states replay
 // the run's recorded calls. No agent is called: each test opens a scenario and drives one flow.
+// A test that changes its scenario opens it by its attempt (docSiteScenario): the time budget's
+// retry finds a copy as fresh as the first attempt found the scenario (#435).
 // With DOCSITE_SHOTS=<folder> each flow also writes its screenshot there (deviceScaleFactor 2):
 // `pnpm test:docsite:shots` writes the example README's screenshots.
 import type { ProcessBundle } from "@statewalker/fsm.process";
@@ -19,7 +21,11 @@ import {
   type Page,
 } from "playwright/test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, inject, it } from "vitest";
-import { seedDocSiteRun } from "../../../packages/fsm.process/examples/docsite-run.ts";
+import {
+  docSiteScenario,
+  seedDocSiteRun,
+} from "../../../packages/fsm.process/examples/docsite-run.ts";
+import { testAttempt } from "../../../vitest.test-budget.attempt.ts";
 
 const expect = baseExpect.configure({ timeout: 20_000 });
 const SHOTS = process.env.DOCSITE_SHOTS;
@@ -31,13 +37,14 @@ let runtime: Runtime;
 let page: Page;
 let errors: string[] = [];
 
-// One host for the file, seeded once: each test opens a scenario of its own.
+// One host for the file, seeded once: each test opens a scenario of its own, and the time budget's
+// one retry of a test its own copy of it (vitest.test-budget.check.ts, testBudgetRetry).
 beforeAll(async () => {
   bundles = await exampleBundles();
   browser = await chromium.launch();
   runtime = await startRuntime("node", inject("builtApp"), {
     home: async (home) => {
-      await seedDocSiteRun(home);
+      await seedDocSiteRun(home, { attempts: 2 });
     },
   });
   // Restarted, the host resumes the runs it finds running: the seeded scenarios.
@@ -70,6 +77,9 @@ const tree = () => region("Run tree");
 const cards = (text: RegExp) =>
   region("Requests").locator("section[data-surface]").filter({ hasText: text });
 
+/** The scenario this attempt of the running test changes: its own copy on a retry. */
+const scenario = (id: string) => docSiteScenario(id, testAttempt());
+
 /** Opens a run of the seeded home in the debugger. */
 async function open(run: string) {
   await page.goto(`${runtime.url}#run=${run}`);
@@ -95,7 +105,7 @@ async function widthShare(locator: Locator) {
 
 describe("DocSite's registered run in the debugger", () => {
   it("stops at a breakpoint on a section's Draft while three sections run, and steps", async () => {
-    await open("scenario-sections");
+    await open(scenario("scenario-sections"));
     await expect(toolbar()).toContainText("live, paused");
     // DocSite's chart is wide: it scrolls in its column, and the run tree and the right column
     // (requests, data) keep their share of the page.
@@ -182,12 +192,11 @@ describe("DocSite's registered run in the debugger", () => {
     await scale("time");
   });
 
-  it("parks failed sections on a person, and retries them from the UI", async () => {
+  it("parks failed sections on a person", async () => {
     await open("scenario-recovery");
-    const failed = cards(/the agent failed/);
-    await expect(failed.first()).toBeVisible();
-    // a branched scenario reads best one step per event (shown for the screenshots only: this
-    // test is near its time budget)
+    await expect(cards(/the agent failed/).first()).toBeVisible();
+    // a branched scenario reads best one step per event (shown for the screenshots only: the
+    // retries' test is near its time budget)
     if (SHOTS) await scale("events");
     await tree().getByRole("button", { name: "Expand" }).click();
     await tree()
@@ -195,6 +204,15 @@ describe("DocSite's registered run in the debugger", () => {
       .click();
     await expect(region("State chart").locator("[data-process='DocSection']")).toBeVisible();
     await shot("07-failed-sections");
+  });
+
+  // Apart from the one above, each within the time budget: together they went over its limit, and
+  // the retry then found the sections already retried (#435).
+  it("retries the parked sections from the UI", async () => {
+    await open(scenario("scenario-recovery"));
+    const failed = cards(/the agent failed/);
+    await expect(failed.first()).toBeVisible();
+    if (SHOTS) await scale("events");
     const label = labelsOf(bundles);
     // Each failed section is retried; its recorded calls replay until the site asks to publish.
     const publish = cards(/Publish the webrun-vcs documentation site/);
@@ -217,7 +235,7 @@ describe("DocSite's registered run in the debugger", () => {
   });
 
   it("takes the publish approval in the UI, and the run ends", async () => {
-    await open("scenario-approval");
+    await open(scenario("scenario-approval"));
     const approval = cards(/Publish the webrun-vcs documentation site/);
     await expect(approval).toHaveCount(1);
     await approval.getByLabel(/^Comment/).fill("Reviewed: 11 pages, links checked.");
