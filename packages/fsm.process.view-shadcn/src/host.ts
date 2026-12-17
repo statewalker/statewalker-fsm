@@ -22,6 +22,19 @@ export type OpenedArchive = { name: string; type: string; content: AsyncIterable
 /** The formats a folder downloads in. */
 export type ArchiveFormat = "zip" | "tar.gz";
 
+/**
+ * The file name the engine gives a folder's archive (`<run>-<instance>[-<path…>][-<stamp>].<format>`),
+ * to suggest it before the archive is opened (the save picker comes first, `saveStream`).
+ */
+export function archiveFileName(
+  run: string,
+  folder: { scope: string; path?: string; at?: string },
+  format: ArchiveFormat,
+): string {
+  const name = [run, folder.scope, ...(folder.path ? folder.path.split("/") : [])].join("-");
+  return `${name}${folder.at ? `-${folder.at}` : ""}.${format}`;
+}
+
 export type ExplorerHost = {
   /** Connects to a run's state views, as the explorer's actor. */
   connectRun(run: string): RunConnection;

@@ -108,6 +108,11 @@ describe.each(RUNTIMES)("the explorer, its engine on %s", { retry: stepRetry }, 
     page.setDefaultTimeout(STEP_MS);
     errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    // Downloads take the Blob path: headless Chromium has showSaveFilePicker, but its picker
+    // cancels at once, without a person to choose a file (statewalker/statewalker-fsm#359).
+    await page.addInitScript(() => {
+      delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
+    });
     await page.goto(runtime.url);
   });
 
