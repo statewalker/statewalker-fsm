@@ -5,15 +5,19 @@
 //
 // Prints the restart's wall time and, above their level before:
 // - the isolate's peak JavaScript heap, asserted within BOUND;
-// - the heap with its ArrayBuffers' backing stores. Not asserted: it grows with the run's pack, and
-//   counts stores already freed but not yet released (#452);
-// - the workerd process's resident memory. Not asserted either: it holds both objects, their
-//   SQLite and workerd's own, and grows with the pack too (#452).
+// - the heap with its ArrayBuffers' backing stores at their peak, asserted under an object's
+//   128 MB (OBJECT): it counts stores already freed but not yet collected;
+// - the backing stores still live after the restart, once a full collection has run, asserted
+//   within LIVE_BOUND (#452: the pack window cache kept 64 KiB views of 256 KiB run store
+//   extents, four times the bytes it counted, and so grew with the run's pack);
+// - the workerd process's resident memory. Not asserted: it holds both objects, their SQLite and
+//   workerd's own memory outside the isolate. A body streamed between two objects alone, without
+//   our code, leaves it 50 to 100 MiB higher after a full collection (#452).
 // One local process holds every object: both objects' share, an upper bound of either's.
 //
 // Archive and reload (#451) run on the same run, in the run's object: to the host's archive store
 // in the object's own storage (the apps' local default), and to a local R2 bucket (`ARCHIVE`).
-// Each prints its wall time and the same samples, the heap asserted within BOUND.
+// Each prints its wall time and the same samples, asserted within the same bounds.
 // `FSM_LARGE_RUN_FILES` and `FSM_LARGE_RUN_LFS` (counts) give another run.
 import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -24,7 +28,10 @@ import { type Browser, chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { webrunVcs } from "../../../../packages/fsm.process/src/adapters/vcs/index.ts";
-import { sampleHeap } from "../../../../packages/fsm.process/test/scale/sweep/inspector.ts";
+import {
+  liveHeap,
+  sampleHeap,
+} from "../../../../packages/fsm.process/test/scale/sweep/inspector.ts";
 // @ts-expect-error: a plain ES module without declarations
 import { build } from "../../build.mjs";
 import { freePort, sampleRss } from "./measure-workerd.ts";
@@ -40,6 +47,13 @@ const LFS_FILES = Number(process.env.FSM_LARGE_RUN_LFS ?? 8);
 const LFS_SIZE = 6 * MiB;
 /** What the restart may add to the isolate's peak heap, above its level before. */
 const BOUND = 64 * MiB;
+/** An object's memory on Cloudflare (128 MB): the peak of the heap with its backing stores. */
+const OBJECT = 128 * 1000 * 1000;
+/**
+ * The backing stores the restart may leave live: the pack window cache's limit (webrun-vcs keeps
+ * 32 MiB of pack windows across every pack an isolate opens), the one cache kept after a restart.
+ */
+const LIVE_BOUND = 32 * MiB;
 
 /** `size` pseudo-random bytes (xorshift32). */
 function randomBytes(seed: number, size: number): Uint8Array {
@@ -143,6 +157,7 @@ async function measured<T>(inspectorPort: number, label: string, work: () => Pro
   const idle = await sampleHeap(inspectorPort, /^core:user:/);
   await new Promise((resolve) => setTimeout(resolve, 500));
   const before = await idle.stop();
+  const liveBefore = await liveHeap(inspectorPort, /^core:user:/);
   const heap = await sampleHeap(inspectorPort, /^core:user:/);
   const rss = sampleRss();
   const begin = performance.now();
@@ -150,20 +165,23 @@ async function measured<T>(inspectorPort: number, label: string, work: () => Pro
   const ms = performance.now() - begin;
   const resident = rss.stop();
   const { peakBytes, peakWithBuffersBytes, samples } = await heap.stop();
+  const live = await liveHeap(inspectorPort, /^core:user:/);
+  const liveAbove = live.backingStoreBytes - liveBefore.backingStoreBytes;
   const heapAbove = peakBytes - before.peakBytes;
   const buffersAbove = peakWithBuffersBytes - before.peakWithBuffersBytes;
   console.log(
     `| ${label} | workerd-runs | ${runSize()} | ` +
       `${Math.round(ms)} ms | heap ${mib(before.peakBytes)} MiB, peak +${mib(heapAbove)} MiB | ` +
       `with buffers peak +${mib(buffersAbove)} MiB (${samples} samples) | ` +
+      `backing stores live after +${mib(liveAbove)} MiB | ` +
       `workerd RSS ${mib(resident.base)} MiB, peak +${mib(resident.above)} MiB |`,
   );
-  return { result, heapAbove };
+  return { result, heapAbove, withBuffers: peakWithBuffersBytes, liveAbove };
 }
 
 describe("a run larger than an object's memory, on workerd-runs", () => {
   for (const store of ["object", "r2"] as const) {
-    it(`archives the run and reloads it (${store === "r2" ? "a local R2 bucket" : "the object's own storage"}), its heap bounded`, async () => {
+    it(`archives the run and reloads it (${store === "r2" ? "a local R2 bucket" : "the object's own storage"}), its heap and backing stores bounded`, async () => {
       const host = await seededApi({ archiveBucket: store === "r2" });
       try {
         const [original] = await host.api.runs();
@@ -179,15 +197,18 @@ describe("a run larger than an object's memory, on workerd-runs", () => {
         );
         expect(reload.result.archived).toBeUndefined();
         expect((await host.api.history(original.run)).entries.length).toBe(before);
-        expect(archive.heapAbove).toBeLessThan(BOUND);
-        expect(reload.heapAbove).toBeLessThan(BOUND);
+        for (const step of [archive, reload]) {
+          expect(step.heapAbove).toBeLessThan(BOUND);
+          expect(step.withBuffers).toBeLessThan(OBJECT);
+          expect(step.liveAbove).toBeLessThan(LIVE_BOUND);
+        }
       } finally {
         await host.close();
       }
     });
   }
 
-  it("restarts from here into another object, its heap bounded", async () => {
+  it("restarts from here into another object, its heap and backing stores bounded", async () => {
     const app = await seededApp(built, seed);
     const inspectorPort = await freePort();
     const runtime = await startSeededRuntime("workerd-runs", app, seed, browser, { inspectorPort });
@@ -207,6 +228,7 @@ describe("a run larger than an object's memory, on workerd-runs", () => {
       const idle = await sampleHeap(inspectorPort, /^core:user:/);
       await new Promise((resolve) => setTimeout(resolve, 500));
       const before = await idle.stop();
+      const liveBefore = await liveHeap(inspectorPort, /^core:user:/);
       const heap = await sampleHeap(inspectorPort, /^core:user:/);
       const rss = sampleRss();
       const begin = performance.now();
@@ -219,6 +241,8 @@ describe("a run larger than an object's memory, on workerd-runs", () => {
       const resident = rss.stop();
       const { peakBytes, peakWithBuffersBytes, samples } = await heap.stop();
       expect(alt.alternativeOf?.run).toBe(original.run);
+      const live = await liveHeap(inspectorPort, /^core:user:/);
+      const liveAbove = live.backingStoreBytes - liveBefore.backingStoreBytes;
       const heapAbove = peakBytes - before.peakBytes;
       const buffersAbove = peakWithBuffersBytes - before.peakWithBuffersBytes;
       const mib = (bytes: number) => (bytes / MiB).toFixed(1);
@@ -226,9 +250,12 @@ describe("a run larger than an object's memory, on workerd-runs", () => {
         `| restart | workerd-runs | ${mib(FILES * FILE_SIZE)} MiB pack + ${mib(LFS_FILES * LFS_SIZE)} MiB LFS | ` +
           `${Math.round(ms)} ms | heap ${mib(before.peakBytes)} MiB, peak +${mib(heapAbove)} MiB | ` +
           `with buffers peak +${mib(buffersAbove)} MiB (${samples} samples) | ` +
+          `backing stores live after +${mib(liveAbove)} MiB | ` +
           `workerd RSS ${mib(resident.base)} MiB, peak +${mib(resident.above)} MiB |`,
       );
       expect(heapAbove).toBeLessThan(BOUND);
+      expect(peakWithBuffersBytes).toBeLessThan(OBJECT);
+      expect(liveAbove).toBeLessThan(LIVE_BOUND);
     } finally {
       await connection.close();
       await runtime.close();

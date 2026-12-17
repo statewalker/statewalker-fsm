@@ -23,6 +23,61 @@ export type HeapSampler = {
   stop(): Promise<{ peakBytes: number; peakWithBuffersBytes: number; samples: number }>;
 };
 
+/**
+ * The live heap and ArrayBuffer backing stores of the matching targets, after a full
+ * collection (statewalker-fsm#452): workerd never answers `HeapProfiler.collectGarbage`, but a heap
+ * snapshot collects first (its chunks are dropped). Ask it only while the isolate is idle: a
+ * snapshot asked during a long copy may not be answered for minutes.
+ */
+export async function liveHeap(
+  port: number,
+  pattern: RegExp,
+): Promise<{ usedBytes: number; backingStoreBytes: number }> {
+  const targets = await targetsOf(port, pattern);
+  if (!targets.length) throw new Error(`no inspector target matches ${pattern}`);
+  let usedBytes = 0;
+  let backingStoreBytes = 0;
+  for (const target of targets) {
+    const usage = await collectedUsage(target);
+    usedBytes += usage.usedBytes;
+    backingStoreBytes += usage.backingStoreBytes;
+  }
+  return { usedBytes, backingStoreBytes };
+}
+
+/** One target's `Runtime.getHeapUsage` after the full collection of a heap snapshot. */
+async function collectedUsage(target: Target) {
+  const socket = new WebSocket(target.webSocketDebuggerUrl.replaceAll("#", "%23"));
+  await new Promise<void>((resolve, reject) => {
+    socket.once("open", () => resolve());
+    socket.once("error", reject);
+  });
+  let id = 0;
+  const call = (method: string) =>
+    new Promise<Record<string, unknown>>((resolve) => {
+      const asked = ++id;
+      const answer = (data: unknown) => {
+        const message = JSON.parse(String(data)) as { id?: number; result?: object };
+        if (message.id !== asked) return;
+        socket.off("message", answer);
+        resolve((message.result ?? {}) as Record<string, unknown>);
+      };
+      socket.on("message", answer);
+      socket.send(JSON.stringify({ id: asked, method }));
+    });
+  try {
+    await call("HeapProfiler.enable");
+    await call("HeapProfiler.takeHeapSnapshot");
+    const usage = await call("Runtime.getHeapUsage");
+    return {
+      usedBytes: Number(usage.usedSize ?? 0),
+      backingStoreBytes: Number(usage.backingStorageSize ?? 0),
+    };
+  } finally {
+    socket.close();
+  }
+}
+
 /** Samples `Runtime.getHeapUsage` of the matching targets every `everyMs`, keeping the peak. */
 export async function sampleHeap(
   port: number,
