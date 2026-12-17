@@ -13,10 +13,10 @@ export type DurableObjectMemoryProfile = {
   /** The git layer's limits (`VcsOptions.memory`): bundles' delta search and import. */
   vcs?: VcsMemoryProfile;
   /**
-   * History entries the facts kept between history queries hold at most, across runs
-   * (`QueryFactsOptions.entries`, statewalker-fsm#348).
+   * Estimated bytes the facts kept between history queries hold at most, across runs
+   * (`QueryFactsOptions.bytes`, statewalker-fsm#348).
    */
-  queryFactEntries?: number;
+  queryFactBytes?: number;
 };
 
 const MiB = 1024 * 1024;
@@ -24,14 +24,13 @@ const MiB = 1024 * 1024;
 /**
  * The profile for 128 MB objects: run-store reads of 1 MiB per query, 16 MiB of restore
  * checkpoints, bundles with a 16 MiB delta window, an 8 MiB delta cache, a 16 MiB base cache
- * when imported, and no delta search over 1 MiB (the run store's LFS threshold), and the facts of
- * 50,000 history entries kept for history queries (about 18 MiB at the 0.37 KB an entry
- * test/debug/query-facts.test.ts measures).
+ * when imported, and no delta search over 1 MiB (the run store's LFS threshold), and 20 MiB of facts
+ * kept for history queries, as the folds estimate them (50,000 entries with small values).
  */
 export const DURABLE_OBJECT_MEMORY_PROFILE = Object.freeze({
   wholeReadLimit: 1 * MiB,
   restoreCheckpointBytes: 16 * MiB,
-  queryFactEntries: 50_000,
+  queryFactBytes: 20 * MiB,
   vcs: Object.freeze({
     deltaWindow: 16 * MiB,
     deltaCache: 8 * MiB,
@@ -46,8 +45,8 @@ export function sqlStoreOptions(memory: DurableObjectMemoryProfile): { wholeRead
 }
 
 /** The engine API's `queryFacts` under `memory`. */
-export function queryFactsOptions(memory: DurableObjectMemoryProfile): { entries?: number } {
-  return memory.queryFactEntries !== undefined ? { entries: memory.queryFactEntries } : {};
+export function queryFactsOptions(memory: DurableObjectMemoryProfile): { bytes?: number } {
+  return memory.queryFactBytes !== undefined ? { bytes: memory.queryFactBytes } : {};
 }
 
 /** `createHistory`'s options under `memory`. */

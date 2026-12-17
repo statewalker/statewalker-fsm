@@ -8,10 +8,11 @@ import { describe, expect, it } from "vitest";
 import { webrunVcs } from "../../src/adapters/vcs/index.ts";
 import { chartLibrary } from "../../src/conformance/control-scenarios.ts";
 import { filesRunStore, type RunStore } from "../../src/core/index.ts";
-import { createEngineApi, createQueryFacts, QUERY_FACTS_ENTRIES } from "../../src/debug/index.ts";
+import { createEngineApi, createQueryFacts } from "../../src/debug/index.ts";
 import {
   createHistory,
   createStamper,
+  FOLD_ENTRY_BYTES,
   HISTORY_QUERY_LIMITS,
   type HistoryEntry,
   HistoryFactFold,
@@ -265,11 +266,34 @@ describe("the facts kept for history queries", () => {
     ended = "c1";
     pages.reads.length = 0;
     await check();
-    expect(pages.reads.map((r) => r.given)).toEqual([3]);
+    // Folded while it ran, the run is folded again once from its first entry when found ended
+    // (an entry stored late is not passed over); then never read again.
+    expect(pages.reads.map((r) => r.given)).toEqual([run.entries.length]);
     // An ended run's facts never change: nothing is read for it again.
     pages.reads.length = 0;
     await check();
     expect(pages.reads).toEqual([]);
+  });
+
+  it("hold no entry stored late, once the run ended", async () => {
+    // Instances log at once: `root.3`'s step is stamped before `root`'s last but stored after it.
+    const run = growing();
+    run.log(3, true);
+    run.log(2);
+    const late = run.entries.findIndex((e) => e.instance === "root.3" && e.type === "step");
+    const stored = run.entries.filter((_, i) => i !== late);
+    const pages = pagesOf(stored);
+    let ended: string | undefined;
+    const facts = createQueryFacts({ history: pages, endedAt: async () => ended });
+    const query = { name: "lastWrite", instance: "root.3", variable: "n" } as const;
+    await facts.query("r", query, LIMITS);
+    // Now stored, before the last entry folded; the run ends.
+    stored.splice(late, 0, run.entries[late]);
+    run.end();
+    stored.push(run.entries.at(-1) as HistoryEntry);
+    ended = "c1";
+    expect(await facts.query("r", query, LIMITS)).toEqual(queryHistory(run.entries, query));
+    expect((await facts.query("r", query, LIMITS)).rows[0]).toMatchObject({ value: "child" });
   });
 
   it("are a fold equal to the facts derived at once, cut at any entry", () => {
@@ -305,7 +329,7 @@ describe("the facts kept for history queries", () => {
     expect(pages.reads[1]).toEqual({ since: run.entries[4].stamp, given: 6 });
   });
 
-  it("keep the runs queried last within their budget of entries", async () => {
+  it("keep the runs queried last within their budget of bytes", async () => {
     const runs = new Map<string, ReturnType<typeof growing>>();
     for (const [name, rounds] of [
       ["a", 9],
@@ -324,16 +348,21 @@ describe("the facts kept for history queries", () => {
         },
         endedAt: async () => undefined,
       },
-      { entries: 12 },
+      // Room for 12 entries with their short values.
+      { bytes: 12 * (FOLD_ENTRY_BYTES + 4) },
     );
+    const entries = (kept: Map<string, { entries: number }>) =>
+      new Map([...kept].map(([run, { entries }]) => [run, entries]));
     const query = { name: "alive" } as const;
     await facts.query("a", query, LIMITS);
-    expect(facts.kept()).toEqual(new Map([["a", 10]]));
+    expect(entries(facts.kept())).toEqual(new Map([["a", 10]]));
+    // Its entries, and 4 bytes a character of the values' text ("1", "{at:[3]}", ...).
+    expect(facts.kept().get("a")?.bytes).toBe(10 * FOLD_ENTRY_BYTES + 4 * 1 + 4 * (6 * 1 + 3 * 8));
     await facts.query("b", query, LIMITS);
     // a (10) and b (5) are over 12: a, queried longer ago, is dropped.
-    expect(facts.kept()).toEqual(new Map([["b", 5]]));
+    expect(entries(facts.kept())).toEqual(new Map([["b", 5]]));
     await facts.query("c", query, LIMITS);
-    expect(facts.kept()).toEqual(
+    expect(entries(facts.kept())).toEqual(
       new Map([
         ["b", 5],
         ["c", 5],
@@ -342,32 +371,55 @@ describe("the facts kept for history queries", () => {
     // A run over the budget on its own is answered, not kept.
     runs.get("b")?.log(10);
     expect((await facts.query("b", query, LIMITS)).rows).toHaveLength(1);
-    expect(facts.kept()).toEqual(new Map([["c", 5]]));
+    expect(entries(facts.kept())).toEqual(new Map([["c", 5]]));
     facts.drop("c");
     expect(facts.kept()).toEqual(new Map());
   });
 
-  it("hold about 0.37 KB an entry: a Durable Object's 50,000 in under 25 MiB", () => {
+  /** The heap a fold of `entries` holds once they are gone, and the fold. */
+  function heldBy(log: (run: ReturnType<typeof growing>) => void) {
     setFlagsFromString("--expose-gc");
     const gc = runInNewContext("gc") as () => void;
-    // A long run at the history query limits: steps that set a variable, and a child per 100.
     gc();
     const before = process.memoryUsage().heapUsed;
     const fold = new HistoryFactFold(NAMED_TABLES);
     {
       const run = growing();
-      while (run.entries.length < QUERY_FACTS_ENTRIES - 200) run.log(100, true);
-      for (const entry of run.entries) fold.add(entry);
-      // The entries go: what stays is what the fold holds (their stamps among it).
+      log(run);
+      // As read from a log: parsed, nothing shared with the test's own values.
+      for (const entry of run.entries) fold.add(JSON.parse(JSON.stringify(entry)));
       run.entries.length = 0;
     }
     gc();
-    const held = process.memoryUsage().heapUsed - before;
-    expect(fold.count).toBeGreaterThan(QUERY_FACTS_ENTRIES - 200);
+    return { held: process.memoryUsage().heapUsed - before, fold };
+  }
+
+  it("hold about 0.37 KB an entry with small values, within their own estimate", () => {
+    // A long run at the history query limits: steps that set a variable, and a child per 100.
+    const { held, fold } = heldBy((run) => {
+      while (run.entries.length < 100_000 - 200) run.log(100, true);
+    });
     const perEntry = held / fold.count;
-    // About 0.37 KB an entry, which `QUERY_FACTS_ENTRIES` and the Durable Object profile's 50,000
-    // are sized by; 0.5 KB at most.
-    expect(perEntry).toBeLessThan(512);
     console.log(`query facts: ${Math.round(perEntry)} B/entry, ${(held / 2 ** 20).toFixed(1)} MiB`);
+    // About 0.37 KB an entry, which `FOLD_ENTRY_BYTES` rounds up.
+    expect(perEntry).toBeLessThan(FOLD_ENTRY_BYTES);
+    expect(held).toBeLessThan(fold.bytes);
+  });
+
+  it("count the values they keep: large ones within their own estimate too", () => {
+    const { held, fold } = heldBy((run) => {
+      run.log(1);
+      for (let i = 0; i < 20_000; i++) {
+        const last = run.entries.at(-1) as HistoryEntry & { variables: { set: object } };
+        run.log(1);
+        // Each step sets `n` to a 1 KB text of its own.
+        (run.entries.at(-1) as typeof last).variables = {
+          set: { n: `${i}`.padEnd(1024, "x") },
+        };
+      }
+    });
+    console.log(`query facts, 1 KB values: ${Math.round(held / fold.count)} B/entry`);
+    expect(held).toBeGreaterThan(fold.count * 1024);
+    expect(held).toBeLessThan(fold.bytes);
   });
 });

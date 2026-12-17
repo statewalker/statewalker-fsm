@@ -1126,14 +1126,18 @@ query's `limits` only narrow them. Past one, the query throws a `HistoryQueryLim
 offered on the API yet.
 
 **Kept facts** (statewalker-fsm#348). The engine API keeps each run's facts between queries
-(`debug/query-facts.ts`) as a `HistoryFactFold`: the tables the named queries read and each
-entry's stamp, never the entries. A query folds on from the fold's last entry, reading a page of
-the history `since` its stamp (for a running run, the last chunk of each instance still running);
-a run that ended logs nothing more, so once its fold reached its last entry a query reads no log
-chunk at all. The folds kept stay within a budget of entries across runs, the runs queried last
-kept (`createEngineApi({ queryFacts: { entries } })`, `QUERY_FACTS_ENTRIES` = 100,000, about
-0.37 KB an entry; 50,000 in `DURABLE_OBJECT_MEMORY_PROFILE`); a run over it on its own is
-answered and not kept. Archiving a run drops its fold.
+(`debug/query-facts.ts`) as a `HistoryFactFold`: the tables the named queries read, each entry's
+stamp and the values its variables were set to, never the entries. A query folds on from the
+fold's last entry, reading a page of the history `since` its stamp (for a running run, the last
+chunk of each instance still running); a run that ended logs nothing more, so once its fold reached
+its last entry a query reads no log chunk at all. While a run runs, an entry one instance stamped
+before another's last may be stored after it, and a fold read on from there passes it over: an
+answer on a running run can lack it, until the first query that finds the run ended, which folds
+it again from its first entry, once. The folds kept stay within a budget of their estimated bytes
+across runs (`HistoryFactFold.bytes`: `FOLD_ENTRY_BYTES` an entry, about 0.37 KB measured, and the
+values' text), the runs queried last kept (`createEngineApi({ queryFacts: { bytes } })`,
+`QUERY_FACTS_BYTES` = 40 MB; 20 MiB in `DURABLE_OBJECT_MEMORY_PROFILE`); a run over it on its own
+is answered and not kept. Archiving a run drops its fold.
 
 ## The explorer
 

@@ -160,6 +160,12 @@ export const NAMED_TABLES: readonly HistoryFactTable[] = [
   ...new Set(Object.values(NAMED_QUERY_TABLES).flat()),
 ];
 
+/**
+ * The bytes a fold of the named queries' tables holds an entry, beside its values: 369 measured
+ * (test/debug/query-facts.test.ts), rounded up.
+ */
+export const FOLD_ENTRY_BYTES = 400;
+
 /** One change of a variable: set (with its value) or removed, until its next change. */
 type Change = {
   n: number;
@@ -200,6 +206,8 @@ export class HistoryFactFold {
   private readonly active = new Map<string, Map<string, Visit>>();
   /** Facts held: rows, spans and changes. */
   private held = 0;
+  /** Characters of the values' text held: each value kept, and its text. */
+  private valueChars = 0;
 
   constructor(tables: Iterable<HistoryFactTable> = HISTORY_FACT_TABLES) {
     this.tables = new Set(tables);
@@ -218,6 +226,16 @@ export class HistoryFactFold {
   /** The facts the fold holds, of every table it keeps. */
   get facts(): number {
     return this.held;
+  }
+
+  /**
+   * An estimate of the bytes the fold holds (statewalker-fsm#348): `FOLD_ENTRY_BYTES` an entry,
+   * and 4 bytes a character of each variable value's text (the value kept, and its text), so a
+   * run that writes large values counts for them. Never less than the heap it holds, as
+   * test/debug/query-facts.test.ts measures.
+   */
+  get bytes(): number {
+    return this.stamps.length * FOLD_ENTRY_BYTES + this.valueChars * 4;
   }
 
   private put(table: HistoryFactTable, ...values: ParamValue[]) {
@@ -359,7 +377,11 @@ export class HistoryFactFold {
     const set = change.set ?? {};
     const unset = change.unset ?? [];
     for (const name of unset) vars.delete(name);
-    for (const [name, value] of Object.entries(set)) vars.set(name, textOf(value));
+    for (const [name, value] of Object.entries(set)) {
+      const text = textOf(value);
+      vars.set(name, text);
+      this.valueChars += text.length;
+    }
     if (this.tables.has("change")) {
       const touched: [string, { value: unknown } | undefined][] = [
         ...Object.entries(set).map(([name, value]): [string, { value: unknown }] => [

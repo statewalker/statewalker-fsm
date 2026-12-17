@@ -31,6 +31,7 @@ export { HistoryLog, type LogOptions, type LogWriter, type ReadOptions } from ".
 export type { HistoryPage, LastPageQuery, PageQuery } from "./pages.ts";
 export {
   checkHistoryQuery,
+  FOLD_ENTRY_BYTES,
   HISTORY_FACT_TABLES,
   HISTORY_QUERY_LIMITS,
   HistoryFactFold,
