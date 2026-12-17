@@ -37,6 +37,8 @@ export const workerThreadRuntime: IsolateRuntime = {
         thread.on("error", handler);
         thread.on("exit", (code) => handler(new Error(`the worker thread exited (${code})`)));
       },
+      // Node drains the worker's ports before `exit`: every message it sent is delivered first.
+      onExit: (handler) => void thread.once("exit", () => handler()),
       terminate: () => thread.terminate(),
     };
     threads.set(worker, thread);

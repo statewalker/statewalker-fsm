@@ -20,6 +20,7 @@
 //                    { t: "call", id, method, args, hosts }  hosts: arg index → function names
 //                    { t: "host-result", hid, value?, error? }
 //   worker → engine  { t: "loaded", error? }
+//                    { t: "took", id }                       a call taken up, before any of it runs
 //                    { t: "result", id, value?, error? }
 //                    { t: "host", id, hid, arg, name, args } a call of a host function argument
 // An error crosses as data (`{ name, message, ...own properties }`) and is thrown again.
@@ -42,6 +43,12 @@ export type IsolateWorker = {
   onMessage(handler: (message: unknown) => void): void;
   /** The worker failed or exited on its own. */
   onError(handler: (error: unknown) => void): void;
+  /**
+   * Called once the worker has stopped, after every message it sent was delivered (Node's `exit`
+   * comes after its ports drained; an `error` may come before). Only where the runtime gives it
+   * does the pool run again a call the dead worker never took up (statewalker-fsm#467).
+   */
+  onExit?(handler: () => void): void;
   terminate(): unknown;
 };
 
@@ -117,6 +124,7 @@ listen(async (m) => {
       post({ t: "loaded", error: errorData(e) });
     }
   } else if (m.t === "call") {
+    post({ t: "took", id: m.id });
     const args = [...m.args];
     for (const [i, names] of Object.entries(m.hosts)) args[i] = hostOf(m.id, Number(i), names);
     try {
@@ -151,12 +159,11 @@ const isHost = (value: unknown): value is Record<string, (...args: unknown[]) =>
   Object.values(value).every((v) => typeof v === "function");
 
 /**
- * A call's worker died before it sent anything back for it (statewalker-fsm#467): no host call,
- * no result, so the call had no effect outside the dead worker. A worker that died while idle (an
- * uncaught error a call left behind) is seen dead only once its error reaches this thread: on a
- * busy machine, after the next call was lent to it.
+ * A call's worker died before it took the call up (statewalker-fsm#467): none of the call ran. A
+ * worker that died while idle (an uncaught error a call left behind) is seen dead only once its
+ * error reaches this thread: on a busy machine, after the next call was lent to it.
  */
-class UnansweredCallError extends Error {
+class UntakenCallError extends Error {
   constructor(readonly failure: Error) {
     super(failure.message);
   }
@@ -169,12 +176,17 @@ class PooledWorker {
   private current?: {
     id: number;
     hosts: Record<number, Record<string, (...args: unknown[]) => unknown>>;
-    /** Whether the worker sent anything back for the call (a host call, its result). */
-    heard: boolean;
+    /**
+     * Whether the worker took the call up: it says so before any of the call runs, so a call it
+     * did not take up had no effect, wherever the worker died.
+     */
+    took: boolean;
     settle(error: unknown, value?: unknown): void;
   };
   private loading?: (error?: Record<string, unknown>) => void;
   alive = true;
+  /** Once the worker stopped, every message it sent delivered; absent where the runtime cannot tell. */
+  private readonly exited?: Promise<void>;
   /** Ends the worker once it has been idle too long. */
   idleTimer?: ReturnType<typeof setTimeout>;
 
@@ -185,6 +197,9 @@ class PooledWorker {
     private readonly onDied: (worker: PooledWorker) => void,
   ) {
     this.worker = runtime.spawn();
+    const worker = this.worker;
+    if (worker.onExit)
+      this.exited = new Promise<void>((resolve) => worker.onExit?.(() => resolve()));
     this.worker.onMessage((m) => this.receive(m as Message));
     this.worker.onError((error) => this.died(error));
   }
@@ -235,7 +250,7 @@ class PooledWorker {
       this.current = {
         id,
         hosts,
-        heard: false,
+        took: false,
         settle: (error, value) => {
           clearTimeout(wall);
           clearTimeout(sample);
@@ -263,7 +278,8 @@ class PooledWorker {
     if (m.t === "loaded") return this.loading?.(m.error as Record<string, unknown> | undefined);
     const current = this.current;
     if (!current || m.id !== current.id) return;
-    current.heard = true;
+    current.took = true;
+    if (m.t === "took") return;
     if (m.t === "result") {
       return current.settle(
         m.error ? toError(m.error as Record<string, unknown>) : undefined,
@@ -293,7 +309,14 @@ class PooledWorker {
     const failure = error instanceof Error ? error : new Error(`the worker failed: ${error}`);
     this.loading?.(errorData(failure));
     const current = this.current;
-    current?.settle(current.heard ? failure : new UnansweredCallError(failure));
+    if (current && this.exited) {
+      // Whether it took the call up is known once every message it sent is in: a result may
+      // still come, too.
+      void this.exited.then(() => {
+        if (this.current === current)
+          current.settle(current.took ? failure : new UntakenCallError(failure));
+      });
+    } else current?.settle(failure);
     this.onDied(this);
   }
 
@@ -372,11 +395,10 @@ class Pool {
   }
 
   /**
-   * Runs a call on a worker of the pool. A call whose worker died before it sent anything back
-   * for it runs once more, on another worker (statewalker-fsm#467): it had no effect outside the
-   * dead worker, which most likely died of an earlier call's leftover while idle. Each run has the
-   * whole budget; a run the budget stops is not run again. A call that kills its worker itself
-   * kills the next one too, and then fails.
+   * Runs a call on a worker of the pool. A call whose worker died before it took the call up
+   * runs once more, on another worker (statewalker-fsm#467): none of it ran, so nothing of it (a
+   * write, an agent call, a job) can run twice. A call the worker took up and did not answer
+   * fails, as does a run the budget stops. Each run has the whole budget.
    */
   async call(method: string, args: unknown[]): Promise<unknown> {
     for (let again = true; ; again = false) {
@@ -384,7 +406,7 @@ class Pool {
       try {
         return await worker.call(method, args);
       } catch (error) {
-        if (!(error instanceof UnansweredCallError)) throw error;
+        if (!(error instanceof UntakenCallError)) throw error;
         if (!again) throw error.failure;
       } finally {
         this.release(worker);

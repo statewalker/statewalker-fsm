@@ -104,9 +104,9 @@ describe("the isolated loader's pool", () => {
     await loader.close();
   }, 20_000);
 
-  it("fails a call whose worker died again on the other worker it ran on", async () => {
+  it("never runs again a call its worker took up, though it died without answering", async () => {
     const files = oneLeafProcess("P");
-    // Each evaluation ends its worker thread before it answers.
+    // Each evaluation ends its worker thread before it answers: it ran, and may have done things.
     files["P/triggers/work.ts"] =
       "export const Work = { watch: [], observe: () => { process.exit(3); } };\n";
     const built = await buildLibrary(files, { bundler: nodeBundler() });
@@ -114,9 +114,11 @@ describe("the isolated loader's pool", () => {
     const { runtime, counts } = counting();
     const loader = isolatedLoader(runtime, { source: async () => bundle, poolSize: 1 });
     const { module } = await loader.load(bundle.manifest.hash);
-    await expect(module.triggers.Work.evaluate(input)).rejects.toThrow("exited (3)");
-    // Run twice: on the first worker, then once more on another.
-    expect(counts.spawned).toBe(2);
+    for (let i = 0; i < 20; i++) {
+      await expect(module.triggers.Work.evaluate(input)).rejects.toThrow("exited (3)");
+      // Run once, on one worker each time.
+      expect(counts.spawned).toBe(i + 1);
+    }
     await loader.close();
   }, 20_000);
 
