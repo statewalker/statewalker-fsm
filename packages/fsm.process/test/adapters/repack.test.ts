@@ -145,7 +145,7 @@ describe("a run repository's repack", () => {
     expect(capped).toBeLessThan(once * 1.25);
   });
 
-  it("packs capped batches in the order of their commits, oldest first: the commits left loose are still counted from the head", async () => {
+  it("packs capped batches until none is loose, every commit reading the same", async () => {
     const files = new MemFilesApi();
     const repo = await webrunVcs({ reflog: false }).open(files, "/runs/r1");
     // 12 commits of about 7 objects: more than four batches' worth, so not all listed at first
@@ -154,12 +154,9 @@ describe("a run repository's repack", () => {
     const admitted: number[] = [];
     await repo.repack?.({ maxObjects: 20, admit: (n) => void admitted.push(n) });
     expect(admitted).toEqual([20]);
-    // the newest commits are still loose, counted down from the head
-    const left = (await repo.unpackedCommits?.(100)) ?? 0;
-    expect(left).toBeGreaterThan(0);
-    expect(left).toBeLessThan(12);
+    expect(await repo.looseObjects?.(1_000)).toBeGreaterThan(50);
     while (await repo.repack?.({ maxObjects: 20 })) {}
-    expect(await repo.unpackedCommits?.(100)).toBe(0);
+    expect(await repo.looseObjects?.(1_000)).toBe(0);
     expect(await readsOf(repo, ids)).toEqual(reads);
     expect(await storedFiles(files, "/runs/r1/.git/objects")).toBeLessThan(30);
   });
@@ -209,19 +206,19 @@ describe("a run repository's repack", () => {
     expect(packed).toBeLessThan(loose * 1.05);
   });
 
-  it("counts the commits made since the last repack, up to a limit", async () => {
+  it("counts its loose objects, up to a limit, as a repository opened afresh does", async () => {
     const files = new MemFilesApi();
     const vcs = webrunVcs({ reflog: false });
     const repo = await vcs.open(files, "/runs/r1");
-    expect(await repo.unpackedCommits?.(100)).toBe(0);
+    expect(await repo.looseObjects?.(100)).toBe(0);
     await commits(files, repo, 7);
-    expect(await repo.unpackedCommits?.(100)).toBe(7);
-    expect(await repo.unpackedCommits?.(5)).toBe(5);
+    const loose = (await repo.looseObjects?.(1_000)) ?? 0;
+    expect(loose).toBeGreaterThan(7 * 4);
+    expect(await repo.looseObjects?.(5)).toBe(5);
     await repo.repack?.();
-    expect(await repo.unpackedCommits?.(100)).toBe(0);
+    expect(await repo.looseObjects?.(100)).toBe(0);
     await commits(files, repo, 3, 7);
-    // persisted in the repository: a repository opened afresh counts the same
-    expect(await (await vcs.open(files, "/runs/r1")).unpackedCommits?.(100)).toBe(3);
+    expect(await (await vcs.open(files, "/runs/r1")).looseObjects?.(1_000)).toBeGreaterThan(3 * 4);
   });
 
   it("keeps a reader and a bundle opened before it reading: their packs are refreshed before a loose object goes", async () => {

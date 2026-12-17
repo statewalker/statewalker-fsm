@@ -69,20 +69,13 @@ export type RunRepository = RunRepositoryReader & {
    * nothing was loose.
    */
   repack?(options?: RepackOptions): Promise<RepackStats | undefined>;
-  /**
-   * The commits of the branch made since its last repack (whose commit is not in a pack yet),
-   * counted from its head down to `limit`: read from the repository, so a repository opened
-   * afresh counts the same.
-   */
-  unpackedCommits?(limit: number): Promise<number>;
+  /** Its loose objects (one stored file each), counted up to `limit`. */
+  looseObjects?(limit: number): Promise<number>;
 };
 
 /** How much one repack packs, and what admits it. */
 export type RepackOptions = {
-  /**
-   * Loose objects packed at most (default: all), in the order of the commits that brought them,
-   * oldest first; the rest stay loose for the next repack.
-   */
+  /** Loose objects packed at most (default: all); the rest stay loose for the next repack. */
   maxObjects?: number;
   /**
    * Asked with how many objects it packs, once they are listed and before any is read: a

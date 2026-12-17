@@ -216,7 +216,7 @@ async function applyChanges(
 
 const isObjectId = (value: string) => /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(value);
 
-/** Commits of each branch a repack reads for its objects' paths at most (`orderOf`). */
+/** Commits a repack reads for its objects' paths at most, all branches together (`orderOf`). */
 const HINT_COMMITS = 2_000;
 
 /** Loose objects a capped repack lists and walks for, in batches of its `maxObjects`. */
@@ -268,7 +268,7 @@ async function read(
     commit: _commit,
     storeObject: _store,
     repack: _repack,
-    unpackedCommits: _unpacked,
+    looseObjects: _loose,
     ...reader
   } = await repository(vcs, files, dir, where, false);
   return reader;
@@ -305,54 +305,45 @@ async function repository(
     (await history.refs.resolve(`refs/heads/${branch}`))?.objectId;
 
   /**
-   * The objects of `loose` in the order of the commits that brought them, with their types and
-   * paths, for a repack's batch and delta search: each branch's unpacked commits from its head
-   * down (its own branch first, `HINT_COMMITS` each), then visited oldest first, each into its
-   * unpacked trees only, so an object goes with the commit that added it and nothing but what is
-   * new is read. Only a hint: what it cannot read is packed without one.
+   * The listed loose objects in the order of the commits that brought them, with their types and
+   * paths, for a repack's delta search: each branch's loose commits from its head down
+   * (`HINT_COMMITS` in all), then visited oldest first, each into its loose trees only, so an
+   * object goes with the commit that added it and nothing but what is listed is read. Only a
+   * hint, and an order for quality alone: what it does not reach is packed without one.
    */
   const orderOf = async (loose: ReadonlySet<string>) => {
     const ordered: Listed[] = [];
     const seen = new Set<string>();
-    const unpacked = async (id: string) =>
-      !seen.has(id) && (loose.has(id) || !(await backend.packs.has(id)));
-    const take = (o: Listed) => {
-      if (loose.has(o.id)) ordered.push(o);
-    };
     const visit = async (tree: string, prefix: string) => {
       const entries = await history.trees.load(tree);
       if (!entries) return;
       for await (const entry of entries) {
-        const isTree = entry.mode === MODE_TREE;
-        if (!(isTree ? await unpacked(entry.id) : loose.has(entry.id) && !seen.has(entry.id))) {
-          continue;
-        }
+        if (!loose.has(entry.id) || seen.has(entry.id)) continue;
         seen.add(entry.id);
         const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-        take({ id: entry.id, type: isTree ? "tree" : "blob", path });
+        const isTree = entry.mode === MODE_TREE;
+        ordered.push({ id: entry.id, type: isTree ? "tree" : "blob", path });
         if (isTree) await visit(entry.id, path);
       }
     };
     try {
-      const branches: string[] = [];
-      for await (const ref of history.refs.list("refs/heads/")) branches.push(ref.name);
-      const own = `refs/heads/${DEFAULT}`;
-      branches.sort((a, b) => (a === own ? -1 : b === own ? 1 : 0));
-      for (const name of branches) {
+      let walked = 0;
+      for await (const ref of history.refs.list("refs/heads/")) {
         const chain: Array<{ id: string; tree: string }> = [];
-        let id = (await history.refs.resolve(name))?.objectId;
-        while (id && chain.length < HINT_COMMITS && (await unpacked(id))) {
+        let id = (await history.refs.resolve(ref.name))?.objectId;
+        while (id && loose.has(id) && !seen.has(id) && walked < HINT_COMMITS) {
           const commit = await history.commits.load(id);
           if (!commit) break;
+          walked++;
           seen.add(id);
           chain.push({ id, tree: commit.tree });
           id = commit.parents[0];
         }
         for (const { id: commit, tree } of chain.reverse()) {
-          take({ id: commit, type: "commit" });
-          if (await unpacked(tree)) {
+          ordered.push({ id: commit, type: "commit" });
+          if (loose.has(tree) && !seen.has(tree)) {
             seen.add(tree);
-            take({ id: tree, type: "tree", path: "" });
+            ordered.push({ id: tree, type: "tree", path: "" });
             await visit(tree, "");
           }
         }
@@ -508,10 +499,9 @@ async function repository(
     // misses one looks in its packs again (open-packs.ts). One repack of a folder at a time.
     repack(options: RepackOptions = {}) {
       return serialized(where.repoDir, async () => {
-        // The loose objects (up to WALKED_LOOSE batches' worth), admitted at what it packs; then
-        // those no walked commit brought, then the rest in the order of the commits that brought
-        // them, oldest first: the head is packed last, so the commits left loose are still counted
-        // from it.
+        // The loose objects (up to WALKED_LOOSE batches' worth), admitted at what it packs, in the
+        // order of the commits that brought them (oldest first), then those no walked commit
+        // brought: an order for the deltas' sake only.
         const max = options.maxObjects ?? Number.POSITIVE_INFINITY;
         const loose = new Set<string>();
         for await (const key of backend.looseStorage.keys()) {
@@ -524,8 +514,7 @@ async function repository(
         await options.admit?.(size);
         const ordered = await orderOf(loose);
         for (const o of ordered) loose.delete(o.id);
-        // What no walked commit brought (older than the walk, or no commit's) first: the head last.
-        const batch = [...[...loose].map((id) => ({ id })), ...ordered].slice(0, size);
+        const batch = [...ordered, ...[...loose].map((id) => ({ id }))].slice(0, size);
         const more = !listedAll || loose.size + ordered.length > size;
         loose.clear();
         const ids = batch.map((o) => o.id);
@@ -542,12 +531,11 @@ async function repository(
         return { objects: ids.length, looseRemoved, more };
       });
     },
-    async unpackedCommits(limit: number) {
+    async looseObjects(limit: number) {
       let count = 0;
-      let id = await head();
-      while (id && count < limit && !(await backend.packs.has(id))) {
-        count++;
-        id = (await history.commits.load(id))?.parents[0];
+      for await (const key of backend.looseStorage.keys()) {
+        if (count >= limit) break;
+        if (isObjectId(key)) count++;
       }
       return count;
     },

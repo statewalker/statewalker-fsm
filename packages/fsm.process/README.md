@@ -703,11 +703,12 @@ repack, not with the run). It streams them through webrun-vcs's `writePack` into
 bundle's, under the memory profile's delta limits; existing packs stay. Their loose copies are
 removed once the pack is installed, and a reader whose lookup then finds nothing rescans its packs
 and looks again (`adapters/vcs/open-packs.ts`). One repack packs at most `REPACK_MAX_OBJECTS`
-(25,000: one slice's), in the order of the commits that brought them, oldest first, admitted first
-by `repack.pace` at the commits since the last repack, at least one per 25 objects (`repackCost`);
-more are packed by the repacks after it (a repository loose from before this; one with more than
-four batches loose is packed in batches without paths at first). It is part of the commit that makes
-it due, so a run's `finished` still means its history writes no more; one that fails leaves the
+(25,000: one slice's), admitted first by `repack.pace` at the commits since the last repack (a run
+the history did not start counts its loose objects once, 25 to a commit), at least one per 25
+objects (`repackCost`); more are packed by the repacks after it (a repository loose from before
+this; one with more than four batches loose is packed in batches without paths at first). It is
+part of the commit that makes it due, so a run's `finished` still means its history writes no
+more; one that fails leaves the
 commit standing, is told to `repack.onError` (`console.error` by default), and the next comes
 `every` commits later or at the run's end. Measured
 (`test/scale/repack.scale.test.ts`, 1,000 commits of 20 random 1 KiB files, the worst case):

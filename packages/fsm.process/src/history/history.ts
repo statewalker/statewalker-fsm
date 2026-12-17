@@ -502,7 +502,10 @@ type Recording = {
   lastOf: Map<string, string>;
   /** Serializes this run's commits. */
   queue: Promise<unknown>;
-  /** Commits since the repository's last repack; counted from it at the first commit. */
+  /**
+   * Commits since the repository's last repack: from 0 for a run started here, else counted from
+   * its loose objects at the first commit.
+   */
   sinceRepack?: number;
 };
 
@@ -839,10 +842,16 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
      */
     const repackIfDue = async (run: string, state: Recording) => {
       const repo = state.repo;
-      if (!repackSettings || !repo?.repack || !repo.unpackedCommits) return;
+      if (!repackSettings || !repo?.repack) return;
       const every = repackSettings.every ?? REPACK_EVERY;
+      // A repository this history did not start counts its loose objects once, as commits.
       const commits =
-        state.sinceRepack === undefined ? await repo.unpackedCommits(every) : state.sinceRepack + 1;
+        state.sinceRepack === undefined
+          ? Math.ceil(
+              ((await repo.looseObjects?.(every * REPACK_OBJECTS_PER_COMMIT)) ?? 0) /
+                REPACK_OBJECTS_PER_COMMIT,
+            )
+          : state.sinceRepack + 1;
       // The run's end: no commit follows (children outliving the root commit their ends first).
       const ended =
         state.record?.status !== "running" &&
@@ -908,6 +917,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       const state = recording(run);
       // A continuation's carried files are committed with its start.
       for (const path of carried ?? []) state.dirty.add(path);
+      // A run started here: its repository's objects since its last repack are its commits'.
+      state.sinceRepack ??= 0;
       state.record = {
         layout: LAYOUT_VERSION,
         run,
