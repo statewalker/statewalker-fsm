@@ -219,6 +219,35 @@ describe("a run repository's repack", () => {
     expect(await objectFiles(s.runStore.files)).toMatchObject({ loose: 0 });
   });
 
+  it("repacks again once `objects` more are written after a failed repack, never at each commit", async () => {
+    const vcs = webrunVcs({ reflog: false });
+    const at: number[] = [];
+    let written = () => 0;
+    const failingFirst: RunVcs = {
+      ...vcs,
+      open: async (files, dir) => {
+        const repo = await vcs.open(files, dir);
+        const repack = repo.repack?.bind(repo);
+        written = () => repo.objectsWritten?.() ?? 0;
+        return {
+          ...repo,
+          repack: (options) => {
+            at.push(written());
+            if (at.length === 1) return Promise.reject(new Error("the store refused a write"));
+            return repack?.(options) ?? Promise.resolve(undefined);
+          },
+        };
+      },
+    };
+    await finishedRun(
+      { repack: { every: 1_000_000, objects: 30, atEnd: 1_000_000, onError: () => {} } },
+      failingFirst,
+    );
+    // the second comes once 30 more objects are written after the failure, not at the next commit
+    expect(at.length).toBeGreaterThanOrEqual(2);
+    expect(at[1] - at[0]).toBeGreaterThanOrEqual(30);
+  });
+
   it("does not repack the same objects again when a full repack removed none", async () => {
     const vcs = webrunVcs({ reflog: false });
     let calls = 0;
