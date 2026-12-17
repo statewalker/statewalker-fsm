@@ -228,9 +228,13 @@ export function sqlRunStore(
           fid,
           start,
         )[0]?.off ?? 0;
+      // A whole extent goes out as it came; a part of one is copied out (statewalker-fsm#452): a
+      // view would keep the whole extent alive for as long as its reader keeps the part (a pack's
+      // window cache keeps its 64 KiB reads: views of 256 KiB extents held four times its bytes).
       const slice = (r: { off: number; data: unknown }) => {
         const data = toBytes(r.data);
-        return data.subarray(Math.max(0, start - r.off), Math.min(data.length, end - r.off));
+        const part = data.subarray(Math.max(0, start - r.off), Math.min(data.length, end - r.off));
+        return part.length < data.buffer.byteLength ? part.slice() : part;
       };
       if (end - start <= wholeReadLimit) {
         const all = rows<{ off: number; data: unknown }>(
