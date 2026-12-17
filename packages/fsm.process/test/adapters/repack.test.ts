@@ -104,11 +104,9 @@ describe("a run repository's repack", () => {
       if (!stats) break;
       packed.push(stats.objects);
     }
-    // whole commits of up to 15 objects (a commit here is fewer)
     expect(packed.length).toBeGreaterThan(2);
-    expect(packed.every((n) => n <= 15)).toBe(true);
-    expect(admitted.every((n) => n <= 15)).toBe(true);
-    expect(admitted.length).toBe(packed.length);
+    expect(packed.slice(0, -1).every((n) => n === 15)).toBe(true);
+    expect(admitted).toEqual(packed);
     expect(await readsOf(repo, ids)).toEqual(reads);
   });
 
@@ -147,19 +145,20 @@ describe("a run repository's repack", () => {
     expect(capped).toBeLessThan(once * 1.25);
   });
 
-  it("packs capped batches oldest commit first: the commits left loose are still counted from the head", async () => {
+  it("packs capped batches in the order of their commits, oldest first: the commits left loose are still counted from the head", async () => {
     const files = new MemFilesApi();
     const repo = await webrunVcs({ reflog: false }).open(files, "/runs/r1");
+    // 12 commits of about 7 objects: all listed (four batches' worth)
     const ids = await commits(files, repo, 12);
     const reads = await readsOf(repo, ids);
     const admitted: number[] = [];
-    await repo.repack?.({ maxObjects: 20, admit: (n) => void admitted.push(n) });
-    expect(admitted).toEqual([20]);
+    await repo.repack?.({ maxObjects: 25, admit: (n) => void admitted.push(n) });
+    expect(admitted).toEqual([25]);
     // the newest commits are still loose, counted down from the head
     const left = (await repo.unpackedCommits?.(100)) ?? 0;
     expect(left).toBeGreaterThan(0);
     expect(left).toBeLessThan(12);
-    while (await repo.repack?.({ maxObjects: 20 })) {}
+    while (await repo.repack?.({ maxObjects: 25 })) {}
     expect(await repo.unpackedCommits?.(100)).toBe(0);
     expect(await readsOf(repo, ids)).toEqual(reads);
     expect(await storedFiles(files, "/runs/r1/.git/objects")).toBeLessThan(30);
