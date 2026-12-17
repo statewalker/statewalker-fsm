@@ -8,7 +8,10 @@
 //
 // Bindings: ENGINE (Durable Object class FsmEngine, SQLite), LOADER (Worker Loader), ASSETS (the
 // app's build: Workers static assets, or any fetcher of its files), HOSTS (optional: the host
-// names a deployment answers to; a local host answers only to localhost, 127.0.0.1 and [::1]).
+// names a deployment answers to; a local host answers only to localhost, 127.0.0.1 and [::1]),
+// ARCHIVE (optional: the R2 bucket of the engine's archive store, where an archived run's bundle
+// goes, statewalker/statewalker-fsm#451; without it, a folder of the
+// object's own storage, so a local host archives with no cloud account).
 import {
   type Actor,
   createAgents,
@@ -21,6 +24,9 @@ import {
   type DurableObjectStateLike,
   EngineObject,
   type HibernatableWebSocketLike,
+  objectArchive,
+  type R2BucketLike,
+  r2ArchiveStore,
   type WorkerLoaderLike,
 } from "@statewalker/fsm.process/durable-object";
 import { decodeLibrary, LIBRARY_FILE } from "../src/library-file.ts";
@@ -34,6 +40,8 @@ type Env = {
   ASSETS: Fetcher;
   /** The host names a deployment answers to, comma-separated; local names only when unset. */
   HOSTS?: string;
+  /** The R2 bucket of the archive; the object's own storage when unset. */
+  ARCHIVE?: R2BucketLike;
 };
 
 /** The one person of a local host. */
@@ -57,6 +65,8 @@ export class FsmEngine {
         return decodeLibrary(await response.text());
       },
       debugger: { maxTracks: 20 },
+      // The archive store: the ARCHIVE bucket, or a folder of the object's own storage.
+      archive: env.ARCHIVE ? r2ArchiveStore(env.ARCHIVE) : objectArchive(),
       // Agent states play the processes' scripted stand-ins (`scripted/`): no agent CLI runs here.
       agents: (loader) => createAgents({ adapters: { scripted: scriptedAdapter({ loader }) } }),
     });

@@ -50,6 +50,7 @@ import { createExplorer, type Explorer } from "../explorer/index.ts";
 import { createHistory, type History } from "../history/index.ts";
 import { createStateViews, type StateViews } from "../hitl/index.ts";
 import { requestSurfaces } from "../views/index.ts";
+import { type ArchiveOption, archiveOf } from "./archive-store.ts";
 import { type AlarmClock, alarmClock } from "./clock.ts";
 import { durableObjectRunLock } from "./lock.ts";
 import {
@@ -92,6 +93,12 @@ export type EngineObjectOptions = {
   limits?: EngineLimits;
   /** The host's job executors, by kind (see RunObject's: a long job runs in a runner object). */
   jobs?: Record<string, JobExecutor>;
+  /**
+   * The host's archive store (statewalker/statewalker-fsm#451), as RunObject's: an R2 bucket
+   * (`r2ArchiveStore`), or a folder of the object's own SQLite store (`objectArchive()`). Without
+   * it, no run is archived or reloaded.
+   */
+  archive?: ArchiveOption;
   /** The loaded workers' compatibility date. */
   compatibilityDate?: string;
   /** Makes a WebSocket pair; the runtime's `WebSocketPair` by default. */
@@ -147,6 +154,7 @@ export class EngineObject {
       ...historyMemoryOptions(memory),
       // A repack's CPU counts in the event's slice (statewalker-fsm#414).
       repack: { pace: (cost) => this.pacer.admit(cost) },
+      ...(options.archive ? { archive: archiveOf(options.archive, this.store) } : {}),
     });
     this.views = createStateViews({ surfaces: requestSurfaces });
     const loader = workerLoaderProcessLoader({

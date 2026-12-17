@@ -32,8 +32,11 @@ import {
   type FetcherLike,
   type HibernatableWebSocketLike,
   JobRunner,
+  objectArchive,
+  type R2BucketLike,
   RunDirectory,
   RunObject,
+  r2ArchiveStore,
   runnerExecutor,
   SQL_LAYOUT_VERSION,
   sqlRunStore,
@@ -41,6 +44,7 @@ import {
   workerLoaderProcessLoader,
 } from "../../src/durable-object/index.ts";
 import { bench } from "../checkpoint/bench.ts";
+import { archiveStoreContract } from "../durable-object/archive-store-contract.ts";
 import { type FullFiles, filesContract } from "../durable-object/files-contract.ts";
 import { runExample } from "../examples/run-example.ts";
 
@@ -58,6 +62,8 @@ type Env = {
   /** A run whose Run control the run objects store as a debugger's pause before they load it. */
   PAUSE_RUN?: string;
   ENGINE: DurableObjectNamespaceLike;
+  /** The archive's R2 bucket (local, in Miniflare). */
+  ARCHIVE: R2BucketLike;
   /** The bundles each engine object publishes at start. */
   LIBRARY?: ProcessBundle[];
   /** How much of a run one event of the run and engine objects carries (their `slice`). */
@@ -231,6 +237,20 @@ export class PortHarness {
       }
       case "sql store":
         return sqlStoreTest(this.state, name);
+      case "archive store: object":
+      case "archive store: r2": {
+        const test = archiveStoreContract.find((t) => t.name === name);
+        if (!test) throw new Error(`no archive store case "${name}"`);
+        // R2's bucket is the Worker's: each test under a prefix of its own. Parts of R2's least.
+        const store =
+          suite === "archive store: r2"
+            ? r2ArchiveStore(this.env.ARCHIVE, {
+                prefix: `${crypto.randomUUID()}/`,
+                partSize: 5 * 1024 * 1024,
+              })
+            : objectArchive()(sqlRunStore(this.state.storage));
+        return test.run(store);
+      }
       case "run store":
         return find(runStoreSuite).run({ runStore: sqlRunStore(this.state.storage) });
       case "process loader":
@@ -420,6 +440,8 @@ export class FsmRun {
         const id = request.headers.get("x-actor") ?? "me";
         return { kind: "person", id };
       },
+      // The host's archive: a folder of the object's own storage (the apps' local default).
+      archive: objectArchive(),
       api(channel, actor, run) {
         channel.addEventListener("message", (event) => {
           // `{start}`: a start through the run's engine API, as a host serving it here would.
@@ -445,8 +467,22 @@ export class FsmRun {
       },
     });
   }
-  fetch(request: Request) {
+  async fetch(request: Request) {
     const url = new URL(request.url);
+    const archiving = url.pathname.match(/\/([^/]+)\/(archive|reload)$/);
+    if (archiving) {
+      // The run's history archives and reloads it: what the host's archive store is for
+      // (statewalker/statewalker-fsm#451).
+      const [, run, action] = archiving;
+      try {
+        await this.run.fetch(new Request(url.href.replace(/(archive|reload)$/, "status")));
+        if (action === "archive") return Response.json(await this.run.history.archive(run));
+        await this.run.history.reload(run);
+        return Response.json({ reloaded: run });
+      } catch (error) {
+        return new Response(errorText(error), { status: 409 });
+      }
+    }
     if (url.pathname.endsWith("/rehydrate")) {
       // What CellB's hibernation does (statewalker-fsm#114): a new object over the same state.
       this.run = this.create(this.ctx, this.env);
