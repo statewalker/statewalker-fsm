@@ -92,6 +92,11 @@ export type RuntimeOptions = {
   workerdHost?: string;
   /** workerd: opens the isolates' V8 inspector on this port (a scale test samples the heap). */
   inspectorPort?: number;
+  /**
+   * workerd: binds the host's `ARCHIVE` R2 bucket (Miniflare's local R2, kept with the objects'
+   * storage), so the run objects archive there instead of in their own storage (#451).
+   */
+  archiveBucket?: boolean;
 };
 
 /** The one person of a local engine, as the apps' Workers have it. */
@@ -239,6 +244,7 @@ async function workerdRuntime(
       workerLoaders: { LOADER: {} },
       serviceBindings: { ASSETS: assetsOf(app) },
       ...(options.inspectorPort ? { inspectorPort: options.inspectorPort } : {}),
+      ...(options.archiveBucket ? { r2Buckets: ["ARCHIVE"], r2Persist: join(persist, "r2") } : {}),
       port,
     });
     const ready = await started.ready;

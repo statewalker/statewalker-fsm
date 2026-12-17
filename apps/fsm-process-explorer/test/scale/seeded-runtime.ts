@@ -111,6 +111,8 @@ export async function startSeededRuntime(
     settle?: boolean;
     /** workerd: the isolates' V8 inspector port (`RuntimeOptions.inspectorPort`). */
     inspectorPort?: number;
+    /** workerd: the host's archive in a local R2 bucket (`RuntimeOptions.archiveBucket`). */
+    archiveBucket?: boolean;
   } = {},
 ): Promise<RuntimeInContext> {
   if (name === "node") {
@@ -127,6 +129,7 @@ export async function startSeededRuntime(
       workerdHost: seedHostOf(name),
       browser,
       ...(options.inspectorPort ? { inspectorPort: options.inspectorPort } : {}),
+      ...(options.archiveBucket ? { archiveBucket: true } : {}),
     });
     // cellb-browser's host is reached from its tab only; the others' at their address.
     const post =

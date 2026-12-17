@@ -11,7 +11,9 @@
 //   SQLite and workerd's own, and grows with the pack too (#452).
 // One local process holds every object: both objects' share, an upper bound of either's.
 //
-// Archive and reload are not here: no Durable Object host has an archive store yet (#451).
+// Archive and reload (#451) run on the same run, in the run's object: to the host's archive store
+// in the object's own storage (the apps' local default), and to a local R2 bucket (`ARCHIVE`).
+// Each prints its wall time and the same samples, the heap asserted within BOUND.
 // `FSM_LARGE_RUN_FILES` and `FSM_LARGE_RUN_LFS` (counts) give another run.
 import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -101,7 +103,90 @@ afterAll(async () => {
   if (seed) await rm(seed.dir, { recursive: true, force: true });
 });
 
+const mib = (bytes: number) => (bytes / MiB).toFixed(1);
+const runSize = () => `${mib(FILES * FILE_SIZE)} MiB pack + ${mib(LFS_FILES * LFS_SIZE)} MiB LFS`;
+
+/** The engine API of the seeded app on workerd-runs, over its directory's WebSocket. */
+async function seededApi(options: { archiveBucket?: boolean } = {}) {
+  const app = await seededApp(built, seed);
+  const inspectorPort = await freePort();
+  const runtime = await startSeededRuntime("workerd-runs", app, seed, browser, {
+    inspectorPort,
+    ...options,
+  });
+  const url = new URL("connect", runtime.url);
+  url.protocol = "ws:";
+  const socket = new WebSocket(url);
+  await new Promise<void>((resolve, reject) => {
+    socket.once("open", () => resolve());
+    socket.once("error", reject);
+  });
+  const connection = connectChannels(webSocketTransport(socket));
+  const api = connectEngineApi(await connection.open("api"));
+  return {
+    api,
+    inspectorPort,
+    async close() {
+      await connection.close();
+      await runtime.close();
+      await removeSeededApp(app);
+    },
+  };
+}
+
+/**
+ * Runs `work` and measures it: its wall time, and above their level before, the isolate's peak
+ * heap, with buffers, and workerd's resident memory. Prints a row; resolves the heap above.
+ */
+async function measured<T>(inspectorPort: number, label: string, work: () => Promise<T>) {
+  // The isolate's level before (one sampler at a time: two on one isolate get no answers).
+  const idle = await sampleHeap(inspectorPort, /^core:user:/);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const before = await idle.stop();
+  const heap = await sampleHeap(inspectorPort, /^core:user:/);
+  const rss = sampleRss();
+  const begin = performance.now();
+  const result = await work();
+  const ms = performance.now() - begin;
+  const resident = rss.stop();
+  const { peakBytes, peakWithBuffersBytes, samples } = await heap.stop();
+  const heapAbove = peakBytes - before.peakBytes;
+  const buffersAbove = peakWithBuffersBytes - before.peakWithBuffersBytes;
+  console.log(
+    `| ${label} | workerd-runs | ${runSize()} | ` +
+      `${Math.round(ms)} ms | heap ${mib(before.peakBytes)} MiB, peak +${mib(heapAbove)} MiB | ` +
+      `with buffers peak +${mib(buffersAbove)} MiB (${samples} samples) | ` +
+      `workerd RSS ${mib(resident.base)} MiB, peak +${mib(resident.above)} MiB |`,
+  );
+  return { result, heapAbove };
+}
+
 describe("a run larger than an object's memory, on workerd-runs", () => {
+  for (const store of ["object", "r2"] as const) {
+    it(`archives the run and reloads it (${store === "r2" ? "a local R2 bucket" : "the object's own storage"}), its heap bounded`, async () => {
+      const host = await seededApi({ archiveBucket: store === "r2" });
+      try {
+        const [original] = await host.api.runs();
+        expect(original?.status).not.toBe("running");
+        const before = (await host.api.history(original.run)).entries.length;
+        const archive = await measured(host.inspectorPort, `archive (${store})`, () =>
+          host.api.archive(original.run),
+        );
+        // The bundle holds the pack, and the LFS objects lie beside it: at least the pack's size.
+        expect(archive.result.archived?.bytes).toBeGreaterThan(FILES * FILE_SIZE);
+        const reload = await measured(host.inspectorPort, `reload (${store})`, () =>
+          host.api.reload(original.run),
+        );
+        expect(reload.result.archived).toBeUndefined();
+        expect((await host.api.history(original.run)).entries.length).toBe(before);
+        expect(archive.heapAbove).toBeLessThan(BOUND);
+        expect(reload.heapAbove).toBeLessThan(BOUND);
+      } finally {
+        await host.close();
+      }
+    });
+  }
+
   it("restarts from here into another object, its heap bounded", async () => {
     const app = await seededApp(built, seed);
     const inspectorPort = await freePort();
