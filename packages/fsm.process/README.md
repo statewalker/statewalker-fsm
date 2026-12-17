@@ -1536,6 +1536,16 @@ beside them.
   are refused but one. The run directory's API does this for `restartFrom`
   (`restartAcrossObjects`). `…/bundle` and `…/restart` are calls between objects: a host routes
   neither from outside (the apps' run-objects host routes only `…/connect`).
+- **The archive store** (statewalker-fsm#451; `durable-object/archive-store.ts`): `RunObjectOptions.archive`
+  and `EngineObjectOptions.archive` give the object's history its archive store, which the
+  history's `archive` and `reload` use. `objectArchive()` keeps the archive in a folder of the object's own
+  SQLite store (`/archive`, outside the run store's layout), so a local workerd archives with no
+  cloud account. It frees the run's repository, not the object's storage. `r2ArchiveStore(bucket,
+  { prefix?, partSize? })` keeps it in an R2 bucket binding: a key per file, and a write of more
+  than one part as a multipart upload, one part (8 MiB by default, 5 MiB at least) in memory at a
+  time. `folderArchiveStore(files, folder)` is any files' folder as an archive store. The apps'
+  workerd hosts archive to their `ARCHIVE` bucket when it is bound, and otherwise to each object's
+  own storage. Without an archive store, a history's `archive` and `reload` are refused.
 - **Hibernating WebSockets** (`hibernatingConnections`): a socket carries channels through
   webrun-rpc's multiplexer, as the Node connectors do. `a2ui:<run>` (this object's run only) is an
   A2UI profile connection as the socket's actor, and `api` goes to the host's `api` handler (it is

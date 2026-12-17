@@ -115,6 +115,8 @@ export async function startWorkerd(
       ENGINE: { className: "FsmEngine", useSQLite: true },
     },
     workerLoaders: { LOADER: {} },
+    // The archive's bucket: R2 kept by Miniflare (in memory), no cloud account.
+    r2Buckets: ["ARCHIVE"],
     // esbuild cannot run in workerd: the worker's bundler calls the Node one.
     serviceBindings: { BUNDLER: bundleService, SLOW: slowService },
   });

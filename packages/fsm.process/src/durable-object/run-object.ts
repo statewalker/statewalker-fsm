@@ -59,6 +59,7 @@ import {
 } from "../history/index.ts";
 import { createStateViews, type StateViews } from "../hitl/index.ts";
 import { requestSurfaces } from "../views/index.ts";
+import { type ArchiveOption, archiveOf } from "./archive-store.ts";
 import { type AlarmClock, alarmClock } from "./clock.ts";
 import {
   directoryLibrary,
@@ -138,6 +139,13 @@ export type RunObjectOptions = {
   jobs?: Record<string, JobExecutor>;
   /** A run commit happens at the next step once this many ms passed since the last. */
   logTimeout?: number;
+  /**
+   * The host's archive store (statewalker/statewalker-fsm#451): where the history's `archive`
+   * puts the run's bundle once it ended, and `reload` reads it back. An R2 bucket
+   * (`r2ArchiveStore`), or a folder of the object's own SQLite store (`objectArchive()`). Without
+   * it, the run is neither archived nor reloaded.
+   */
+  archive?: ArchiveOption;
   /** The loaded workers' compatibility date. */
   compatibilityDate?: string;
   /** What the object may hold in memory (default `DURABLE_OBJECT_MEMORY_PROFILE`). */
@@ -244,6 +252,7 @@ export class RunObject {
       // A repack's CPU counts in the event's slice (statewalker-fsm#414).
       repack: { pace: (cost) => this.pacer.admit(cost) },
       ...(options.logTimeout !== undefined ? { logTimeout: options.logTimeout } : {}),
+      ...(options.archive ? { archive: archiveOf(options.archive, this.store) } : {}),
     });
     this.views = createStateViews({ surfaces: requestSurfaces });
     const loader = workerLoaderProcessLoader({
