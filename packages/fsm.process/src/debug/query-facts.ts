@@ -7,14 +7,18 @@
 // API, for the runs queried last, within a budget of estimated bytes across runs.
 //
 // While a run runs, its instances log at once, each in its own order: an entry stamped before
-// another instance's may be stored after it, and a fold read on from the later stamp misses it
-// (statewalker-fsm#348 review). The answers on a running run can lack such an entry; the first
-// query that finds the run ended folds it again from its first entry, once, so an ended run's
-// answers are exact.
+// another instance's may be stored after it, and a fold read on from the later stamp would miss it
+// (statewalker-fsm#466). So a running run's fold keeps only the entries up to the history's
+// `storedThrough` stamp, read before the page: every entry stamped up to it was stored then. The
+// entries after it are folded for the one query (`HistoryFactFold.extended`) and read again by
+// the next: few, as the history stores each entry as soon as it can. A run the history records
+// nothing of has no such stamp: its fold keeps every entry read, and the first query that finds
+// it ended folds it again from its first entry, once, so an ended run's answers are exact.
 import {
   checkHistoryQuery,
   FOLD_ENTRY_BYTES,
   type History,
+  type HistoryEntry,
   HistoryFactFold,
   type HistoryQueryLimits,
   type HistoryQueryResult,
@@ -52,15 +56,18 @@ type Kept = {
   fold: HistoryFactFold;
   /** The run's last commit, once the fold reached the end of a run that ended there. */
   complete?: string;
-  /** Whether the fold began once the run had ended: no entry stored late was passed over. */
-  exact?: boolean;
+  /**
+   * Whether no entry stored late can have been passed over: false once the fold kept entries of
+   * a running run past what the history knew stored.
+   */
+  exact: boolean;
   /** The queries on it, one at a time: two folds of one run never interleave. */
   busy: Promise<unknown>;
 };
 
 export function createQueryFacts(
   source: {
-    history: Pick<History, "page">;
+    history: Pick<History, "page" | "storedThrough">;
     /** The run's last commit when it ended (it logs nothing more); undefined while it runs. */
     endedAt(run: string): Promise<string | undefined>;
   },
@@ -73,7 +80,7 @@ export function createQueryFacts(
   const keptOf = (run: string): Kept => {
     let kept = runs.get(run);
     if (kept) runs.delete(run);
-    else kept = { fold: new HistoryFactFold(NAMED_TABLES), busy: Promise.resolve() };
+    else kept = { fold: new HistoryFactFold(NAMED_TABLES), exact: true, busy: Promise.resolve() };
     runs.set(run, kept);
     return kept;
   };
@@ -96,27 +103,37 @@ export function createQueryFacts(
     }
   }
 
-  /** Folds on through the entries logged since the fold's last one, as far as `limit` allows. */
-  async function foldOn(run: string, kept: Kept, maxEntries: number) {
+  /**
+   * Folds on through the entries logged since the fold's last one, as far as `limit` allows.
+   * Returns those it does not keep: logged after one not stored yet, for this query only.
+   */
+  async function foldOn(run: string, kept: Kept, maxEntries: number): Promise<HistoryEntry[]> {
     const endedAt = await source.endedAt(run);
-    if (kept.complete !== undefined && kept.complete === endedAt) return;
+    if (kept.complete !== undefined && kept.complete === endedAt) return [];
     kept.complete = undefined;
-    if (endedAt === undefined) kept.exact = false;
-    else if (!kept.exact) {
-      // Folded while the run ran: an entry stored after a later one was folded is not in it.
+    if (endedAt !== undefined && !kept.exact) {
+      // Kept past what was known stored: an entry stored after a later one is not in it.
       if (kept.fold.count) kept.fold = new HistoryFactFold(NAMED_TABLES);
       kept.exact = true;
     }
+    // An ended run logs nothing more: all of it is stored.
+    const through = endedAt === undefined ? source.history.storedThrough(run) : undefined;
     // One entry past the limit tells a history too long from one that fits.
     const room = maxEntries + 1 - kept.fold.count;
-    if (room <= 0) return;
+    if (room <= 0) return [];
     const since = kept.fold.last;
     const page = await source.history.page(run, {
       limit: room,
       ...(since !== undefined ? { since } : {}),
     });
-    for (const entry of page.entries) kept.fold.add(entry);
+    let keep = 0;
+    if (through === undefined) {
+      keep = page.entries.length;
+      if (endedAt === undefined && keep) kept.exact = false;
+    } else while (keep < page.entries.length && page.entries[keep].stamp <= through) keep++;
+    for (let i = 0; i < keep; i++) kept.fold.add(page.entries[i]);
     if (endedAt !== undefined && page.next === undefined) kept.complete = endedAt;
+    return page.entries.slice(keep);
   }
 
   return {
@@ -124,15 +141,17 @@ export function createQueryFacts(
       checkHistoryQuery(query);
       const kept = keptOf(run);
       const work = async () => {
+        let after: HistoryEntry[];
         try {
-          await foldOn(run, kept, limits.maxEntries);
+          after = await foldOn(run, kept, limits.maxEntries);
         } catch (error) {
           // A fold that cannot go on (a run's logs replaced under it) is not kept.
           if (runs.get(run) === kept) runs.delete(run);
           throw error;
         }
         if (runs.get(run) === kept) trim(run);
-        return queryFacts(kept.fold, query, limits);
+        if (!after.length) return queryFacts(kept.fold, query, limits);
+        return kept.fold.extended(after, (fold) => queryFacts(fold, query, limits));
       };
       const next = kept.busy.then(work);
       kept.busy = next.catch(() => {});
