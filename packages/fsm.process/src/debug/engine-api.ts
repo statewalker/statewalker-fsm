@@ -47,6 +47,7 @@ import {
 } from "../core/index.ts";
 import {
   type AlternativeOf,
+  ArchivedRunError,
   HISTORY_QUERY_LIMITS,
   type History,
   type HistoryEntry,
@@ -379,7 +380,9 @@ export type EngineApi = {
   ): Promise<GroupedTimeline>;
   /**
    * Restart from here (`run.restore`): a new run, owned by the actor, continuing the run from a
-   * point of its history on a branch of its run repository. The original is not changed.
+   * point of its history on a branch of its run repository. The original is not changed. Of an
+   * archived original whose repository is not in the run store: refused (`ArchivedRunError`),
+   * reload it first (across run objects, its object serves its archived bundle: #458).
    */
   restartFrom(actor: Actor, run: string, request: RestartRequest): Promise<RunInfo>;
   /** Ends the actor's session. */
@@ -400,10 +403,11 @@ export type EngineApi = {
   /**
    * Archives an ended run (`run.archive`, statewalker-fsm#451): its repository goes to the host's
    * archive store as one bundle (its LFS objects beside it), its run folder leaves the run store,
-   * and its run index entry says `archived`. Refused (`ArchiveRefusedError`) for a run that has
-   * not ended, an alternative (its folder is a branch of its original's repository, not one of its
-   * own), and a run whose alternative is in the run store; on a host without an archive store
-   * (`NoArchiveStoreError`).
+   * and its run index entry says `archived`. An alternative (a branch of its original's
+   * repository) is archived as its branch alone, with the history it shares: a repository of its
+   * own, which reloads alone (statewalker-fsm#458). Refused (`ArchiveRefusedError`) for a run that
+   * has not ended, and a run with an alternative linked to its repository in the run store; on a
+   * host without an archive store (`NoArchiveStoreError`).
    */
   archive(actor: Actor, run: string): Promise<RunInfo>;
   /**
@@ -1261,6 +1265,11 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       const policy = jobs === undefined ? undefined : jobBranchPolicy(jobs);
       const info = await onRun(actor, "run.restore", run);
       if (paused) await demand(actor, "run.control", { run, process: info.process });
+      // An archived original: its repository, which the alternative would be a branch of, is not
+      // in the run store (a copy of it is, beside an alternative restarted across objects).
+      if (info.archived && !(await files.exists(runFolder(run)))) {
+        throw new ArchivedRunError(run, info.archived.path);
+      }
       const alt = runId ?? crypto.randomUUID();
       if (!isRunId(alt)) throw new RunIdError(alt, "is not a valid run id");
       // Claimed before anything is awaited: a second restart with the id is refused at once.

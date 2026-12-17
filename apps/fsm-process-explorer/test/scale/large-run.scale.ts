@@ -17,7 +17,8 @@
 //
 // Archive and reload (#451) run on the same run, in the run's object: to the host's archive store
 // in the object's own storage (the apps' local default), and to a local R2 bucket (`ARCHIVE`).
-// Each prints its wall time and the same samples, asserted within the same bounds.
+// Each prints its wall time and the same samples, asserted within the same bounds. So do Restart
+// from here of the run archived, and the archive of that alternative (#458).
 // `FSM_LARGE_RUN_FILES` and `FSM_LARGE_RUN_LFS` (counts) give another run.
 import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -207,6 +208,50 @@ describe("a run larger than an object's memory, on workerd-runs", () => {
       }
     });
   }
+
+  it("restarts from here of the archived run, then archives the alternative, its heap and backing stores bounded", async () => {
+    // statewalker/statewalker-fsm#458: the original's object serves the archived bundle as the
+    // copy (the run stays archived); the alternative archives as its branch alone, with the
+    // history it shares: a repository of its own.
+    const host = await seededApi();
+    try {
+      const [original] = await host.api.runs();
+      expect(original?.stamp).toBeTruthy();
+      await host.api.archive(original.run);
+      const restart = await measured(host.inspectorPort, "restart (archived)", () =>
+        host.api.restartFrom(original.run, {
+          at: original.stamp as string,
+          runId: "restarted",
+          paused: true,
+        }),
+      );
+      expect(restart.result.alternativeOf?.run).toBe(original.run);
+      expect((await host.api.run(original.run)).archived).toBeDefined();
+      // Ended for its archive: cancelled when the point left it running.
+      if ((await host.api.run("restarted")).status === "running") {
+        await host.api.cancel("restarted");
+      }
+      expect((await host.api.run("restarted")).status).not.toBe("running");
+      const entries = (await host.api.history("restarted")).entries.length;
+      const archive = await measured(host.inspectorPort, "archive (alternative)", () =>
+        host.api.archive("restarted"),
+      );
+      // Its branch reaches the original's commits up to the point (before the large files'
+      // commit, which has no stamp), and the LFS objects of the repository it shared go beside
+      // it. It reloads alone, its history as before.
+      expect(archive.result.archived?.bytes).toBeGreaterThan(0);
+      const reloaded = await host.api.reload("restarted");
+      expect(reloaded.archived).toBeUndefined();
+      expect((await host.api.history("restarted")).entries.length).toBe(entries);
+      for (const step of [restart, archive]) {
+        expect(step.heapAbove).toBeLessThan(BOUND);
+        expect(step.withBuffers).toBeLessThan(OBJECT);
+        expect(step.liveAbove).toBeLessThan(LIVE_BOUND);
+      }
+    } finally {
+      await host.close();
+    }
+  });
 
   it("restarts from here into another object, its heap and backing stores bounded", async () => {
     const app = await seededApp(built, seed);

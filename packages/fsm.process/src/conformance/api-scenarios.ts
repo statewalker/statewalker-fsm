@@ -24,7 +24,7 @@ import {
   type EngineApiOptions,
 } from "../debug/index.ts";
 import { buildLibrary, type ProcessBundle } from "../definitions/index.ts";
-import { createHistory, type History } from "../history/index.ts";
+import { type ArchiveStore, createHistory, type History } from "../history/index.ts";
 import { chartLibrary, stepsLibrary } from "./control-scenarios.ts";
 import { linearLibrary } from "./engine-scenarios.ts";
 import { localFederation } from "./federation.ts";
@@ -78,6 +78,8 @@ export async function apiSetup(
     versions?: Array<Record<string, string>>;
     /** The host's migration agent (statewalker-root#663). */
     migrationAgent?: EngineApiOptions["migrationAgent"];
+    /** The host's archive store (`archive`, `reload`); none when absent. */
+    archive?: ArchiveStore;
   } = {},
 ): Promise<ApiSetup> {
   const built = await buildLibrary(files, { bundler: host.bundler });
@@ -103,7 +105,10 @@ export async function apiSetup(
     recordAudit = false,
     wrap: (loader: ProcessLoader) => ProcessLoader = (l) => l,
   ) => {
-    const made = createHistory(store, { vcs: webrunVcs({ reflog: false }) });
+    const made = createHistory(store, {
+      vcs: webrunVcs({ reflog: false }),
+      ...(options.archive ? { archive: options.archive } : {}),
+    });
     const madeEngine = createEngine({
       runStore: store,
       clock: engineClock,

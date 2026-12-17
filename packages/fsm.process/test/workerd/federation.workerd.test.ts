@@ -107,6 +107,38 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     await connection.close();
   });
 
+  it("archives an alternative, and restarts from an archived original (statewalker-fsm#458)", async () => {
+    const connection = await connect();
+    const api = connectEngineApi(await connection.open("api"));
+    const run = runId("pa1");
+    await api.start({ process: "Nap", runId: run });
+    expect(await until(async () => (await api.run(run)).status === "completed")).toBe(true);
+    const into = (await api.history(run)).entries.find((e) => e.type === "step")?.stamp as string;
+    const alt = runId("pa1-alt");
+    await api.restartFrom(run, { at: into, runId: alt });
+    expect(await until(async () => (await api.run(alt)).status === "completed")).toBe(true);
+    const altBefore = (await api.history(alt)).entries.map((e) => e.stamp);
+    // The alternative archives as a repository of its own; its object keeps no copy of its
+    // original then. Reloaded, its history reads as before.
+    const archived = await api.archive(alt);
+    expect(archived.archived).toMatchObject({ path: `/runs/${alt}.bundle` });
+    const held = await workerd.call<{ runs: string[] }>(`/runs/${alt}/run-folders`);
+    expect(held.runs).toEqual([]);
+    await workerd.evict("RUN", alt);
+    const reloaded = await api.reload(alt);
+    expect(reloaded).toMatchObject({ status: "completed", alternativeOf: { run } });
+    expect(reloaded.archived).toBeUndefined();
+    expect((await api.history(alt)).entries.map((e) => e.stamp)).toEqual(altBefore);
+    // Restart from here of the archived original: its object serves the archived bundle, and the
+    // original stays archived.
+    await api.archive(run);
+    const again = runId("pa1-again");
+    await api.restartFrom(run, { at: into, runId: again });
+    expect(await until(async () => (await api.run(again)).status === "completed")).toBe(true);
+    expect((await api.run(run)).archived).toBeDefined();
+    await connection.close();
+  });
+
   it("starts a run in its own object and answers its calls there", async () => {
     const connection = await connect();
     const api = connectEngineApi(await connection.open("api"));

@@ -79,7 +79,10 @@ async function storedLength(files: RunFiles, path: string, length: number): Prom
 /**
  * Archives a finished run: writes its bundle as it is made, checks the stored length, marks its index entry,
  * then removes its run folder. Refused for a run that runs, is live, has no commit, or has an
- * alternative still in the run store (an alternative is a branch of its repository).
+ * alternative linked to its repository still in the run store. An alternative (a branch of its
+ * original's repository) is archived as its branch alone, with the history it shares: a
+ * repository of its own, which reloads alone; its link and branch then leave the original's
+ * repository (statewalker-fsm#458).
  */
 export async function archiveRun(
   ctx: ArchiveContext,
@@ -96,22 +99,33 @@ export async function archiveRun(
   if (record.status === "running" || ctx.live(run)) {
     throw new ArchiveRefusedError(run, "it has not ended");
   }
-  const repo = await vcs.read(files, runFolder(run));
+  const folder = runFolder(run);
+  const repo = await vcs.read(files, folder);
   const commit = await repo?.head();
-  if (!repo || !commit || repo.folder !== runFolder(run)) {
+  if (!repo || !commit) throw new ArchiveRefusedError(run, "its folder holds no repository");
+  // An alternative linked to its original's repository: archived as its branch alone, then
+  // unlinked from it (statewalker-fsm#458).
+  const linked = repo.folder !== folder;
+  if (linked && (!record.alternativeOf || !vcs.unlink)) {
     throw new ArchiveRefusedError(run, "its folder holds no repository of its own");
   }
   for await (const other of files.list(RUNS_ROOT)) {
     if (other.kind !== "directory" || other.name === run) continue;
     const otherRecord = await readRunRecord(files, other.name).catch(() => undefined);
-    if (otherRecord?.alternativeOf?.run === run) {
+    if (!otherRecord?.alternativeOf) continue;
+    // An alternative is a branch of the repository it links to (its original's, or the one its
+    // original links to): refused while one is linked to this run's, or is an alternative of
+    // this run (an alternative of an alternative needs its original's history).
+    const otherRepo = await vcs.read(files, runFolder(other.name)).catch(() => undefined);
+    if (otherRecord.alternativeOf.run === run || otherRepo?.folder === folder) {
+      if (otherRepo && otherRepo.folder === runFolder(other.name)) continue;
       throw new ArchiveRefusedError(run, `its alternative ${other.name} is in the run store`);
     }
   }
   // Streamed into the archive store as it is written, counted on the way: never held whole
   // (statewalker-fsm#410). Each stored file is checked before anything is removed: as long as
   // what was written (its last byte there, nothing after it), without reading it back.
-  const { bundle, lfs } = await vcs.bundle(files, runFolder(run));
+  const { bundle, lfs } = await vcs.bundle(files, folder);
   const store = async (path: string, content: AsyncIterable<Uint8Array>) => {
     let bytes = 0;
     await archive.files.write(
@@ -152,7 +166,8 @@ export async function archiveRun(
     },
   };
   await writeIndexEntry(files, archived);
-  await files.remove(runFolder(run));
+  if (linked) await vcs.unlink?.(files, folder);
+  await files.remove(folder);
   return { bytes, commit, path };
 }
 
