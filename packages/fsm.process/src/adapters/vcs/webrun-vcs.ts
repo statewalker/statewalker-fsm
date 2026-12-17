@@ -3,8 +3,8 @@
 // changed paths to its parent's tree, loading and storing only the trees on their way, so the
 // folders of untouched instances keep their tree ids. No index and no worktree are written: the
 // run folder's files are the run's working state, read at each commit.
-import type { History, TreeEntry } from "@statewalker/vcs-core";
-import { createGitFilesBackend } from "@statewalker/vcs-store-files";
+import { type History, objectFormatOf, type TreeEntry, writePack } from "@statewalker/vcs-core";
+import { createGitFilesBackend, prunePacked } from "@statewalker/vcs-store-files";
 import {
   createFilesLfsStore,
   createLfsPointer,
@@ -17,6 +17,7 @@ import {
   type CommitOptions,
   type OpenedBlob,
   REF_THRESHOLD,
+  type RepackOptions,
   type RunCommitInfo,
   type RunFiles,
   type RunRepository,
@@ -25,9 +26,10 @@ import {
   utf8Decode,
 } from "../../history/index.ts";
 import { writeArchive } from "./archive.ts";
-import { readBundle, writeBundle } from "./bundle.ts";
+import { deltaCandidates, readBundle, writeBundle } from "./bundle.ts";
 import { DEFAULT_BRANCH } from "./default-branch.ts";
-import type { VcsMemoryProfile } from "./memory.ts";
+import { bundleWriteOptions, type VcsMemoryProfile } from "./memory.ts";
+import { noteRepack, packsSeen, retryingAfterRepack, serialized } from "./open-packs.ts";
 import { readWorktreeLink, writeWorktreeLink } from "./worktree-link.ts";
 
 /**
@@ -214,6 +216,15 @@ async function applyChanges(
 
 const isObjectId = (value: string) => /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(value);
 
+/** Commits a repack reads for its objects' paths at most, all branches together (`orderOf`). */
+const HINT_COMMITS = 2_000;
+
+/** Loose objects a capped repack lists and walks for, in batches of its `maxObjects`. */
+const WALKED_LOOSE = 4;
+
+/** An object to pack, with its type and path when known. */
+type Listed = { id: string; type?: "blob" | "commit" | "tree" | "tag"; path?: string };
+
 /**
  * Links the run folder `dir` to the repository of the run folder `repo` as a linked worktree on
  * `branch` (see worktree-link.ts); the branch is born by its first commit.
@@ -256,6 +267,9 @@ async function read(
   const {
     commit: _commit,
     storeObject: _store,
+    repack: _repack,
+    looseObjects: _loose,
+    objectsWritten: _written,
     ...reader
   } = await repository(vcs, files, dir, where, false);
   return reader;
@@ -269,17 +283,90 @@ async function repository(
   create: boolean,
 ): Promise<RunRepository> {
   const DEFAULT = where.branch;
-  const { history } = await createGitFilesBackend({
+  // Before the backend scans its packs: a repack counted meanwhile is one it may not have seen.
+  const seen = packsSeen();
+  const backend = await createGitFilesBackend({
     files: scopedFiles(files, where.repoDir),
     create,
     defaultBranch: DEFAULT_BRANCH,
     // A FilesApi has no append: each reflog line would rewrite the whole reflog (decision 16).
     ...(vcs.reflog === false ? { logAllRefUpdates: false } : {}),
   });
+  // Its lookups of objects look again after a repack elsewhere moved them (open-packs.ts).
+  const objects = retryingAfterRepack(backend.objects, backend.packs, seen);
+  // The objects its commits store, counted (a repack is due once a batch's worth are loose).
+  let written = 0;
+  const counted = <T extends object>(api: T): T =>
+    new Proxy(api, {
+      get(object, key) {
+        const value = Reflect.get(object, key, object);
+        if (key !== "store" || typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          written++;
+          return value.apply(object, args);
+        };
+      },
+    });
+  const history = {
+    refs: backend.history.refs,
+    commits: counted(retryingAfterRepack(backend.history.commits, backend.packs, seen)),
+    trees: counted(retryingAfterRepack(backend.history.trees, backend.packs, seen)),
+    blobs: counted(retryingAfterRepack(backend.history.blobs, backend.packs, seen)),
+  } as unknown as History;
   const base = `/${trimSlashes(dir)}`;
 
   const head = async (branch = DEFAULT) =>
     (await history.refs.resolve(`refs/heads/${branch}`))?.objectId;
+
+  /**
+   * The listed loose objects in the order of the commits that brought them, with their types and
+   * paths, for a repack's delta search: each branch's loose commits from its head down
+   * (`HINT_COMMITS` in all), then visited oldest first, each into its loose trees only, so an
+   * object goes with the commit that added it and nothing but what is listed is read. Only a
+   * hint, and an order for quality alone: what it does not reach is packed without one.
+   */
+  const orderOf = async (loose: ReadonlySet<string>) => {
+    const ordered: Listed[] = [];
+    const seen = new Set<string>();
+    const visit = async (tree: string, prefix: string) => {
+      const entries = await history.trees.load(tree);
+      if (!entries) return;
+      for await (const entry of entries) {
+        if (!loose.has(entry.id) || seen.has(entry.id)) continue;
+        seen.add(entry.id);
+        const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+        const isTree = entry.mode === MODE_TREE;
+        ordered.push({ id: entry.id, type: isTree ? "tree" : "blob", path });
+        if (isTree) await visit(entry.id, path);
+      }
+    };
+    try {
+      let walked = 0;
+      for await (const ref of history.refs.list("refs/heads/")) {
+        const chain: Array<{ id: string; tree: string }> = [];
+        let id = (await history.refs.resolve(ref.name))?.objectId;
+        while (id && loose.has(id) && !seen.has(id) && walked < HINT_COMMITS) {
+          const commit = await history.commits.load(id);
+          if (!commit) break;
+          walked++;
+          seen.add(id);
+          chain.push({ id, tree: commit.tree });
+          id = commit.parents[0];
+        }
+        for (const { id: commit, tree } of chain.reverse()) {
+          ordered.push({ id: commit, type: "commit" });
+          if (loose.has(tree) && !seen.has(tree)) {
+            seen.add(tree);
+            ordered.push({ id: tree, type: "tree", path: "" });
+            await visit(tree, "");
+          }
+        }
+      }
+    } catch {
+      // packed without the hints not read
+    }
+    return ordered;
+  };
 
   /** The entry at `path` in `commit`'s tree (the root tree for `""`). */
   const entryAt = async (commit: string, path: string): Promise<TreeEntry | undefined> => {
@@ -418,6 +505,54 @@ async function repository(
         message: `commit: ${message.split("\n")[0]}`,
       });
       return id;
+    },
+    // Packing the loose objects (statewalker-fsm#414): listed from the loose store, not walked from
+    // the refs (a walk grows with the history; the loose objects only with the commits since the
+    // last repack), then `writePack` streams them into the pack set's `install` (no pack held in
+    // memory). Their loose copies go once the pack is installed and counted: a reader that then
+    // misses one looks in its packs again (open-packs.ts). One repack of a folder at a time.
+    repack(options: RepackOptions = {}) {
+      return serialized(where.repoDir, async () => {
+        // The loose objects (up to WALKED_LOOSE batches' worth), admitted at what it packs, in the
+        // order of the commits that brought them (oldest first), then those no walked commit
+        // brought: an order for the deltas' sake only.
+        const max = options.maxObjects ?? Number.POSITIVE_INFINITY;
+        const loose = new Set<string>();
+        for await (const key of backend.looseStorage.keys()) {
+          if (loose.size >= max * WALKED_LOOSE) break;
+          if (isObjectId(key)) loose.add(key);
+        }
+        if (loose.size === 0) return undefined;
+        const listedAll = loose.size < max * WALKED_LOOSE;
+        const size = Math.min(loose.size, max);
+        await options.admit?.(size);
+        const ordered = await orderOf(loose);
+        for (const o of ordered) loose.delete(o.id);
+        const batch = [...ordered, ...[...loose].map((id) => ({ id }))].slice(0, size);
+        const more = !listedAll || loose.size + ordered.length > size;
+        loose.clear();
+        const ids = batch.map((o) => o.id);
+        const refs = deltaCandidates(batch);
+        await backend.packs.install(
+          writePack(objects, refs, { packs: backend.packs, ...bundleWriteOptions(vcs.memory) }),
+        );
+        noteRepack();
+        const looseRemoved = await prunePacked(
+          backend.looseStorage,
+          backend.packs,
+          objectFormatOf(backend.objects),
+        );
+        return { objects: ids.length, looseRemoved, more };
+      });
+    },
+    objectsWritten: () => written,
+    async looseObjects(limit: number) {
+      let count = 0;
+      for await (const key of backend.looseStorage.keys()) {
+        if (count >= limit) break;
+        if (isObjectId(key)) count++;
+      }
+      return count;
     },
     async *log(from?: string): AsyncGenerator<RunCommitInfo> {
       let id = from && isObjectId(from) ? from : await head(from);

@@ -63,6 +63,37 @@ export type RunRepository = RunRepositoryReader & {
    * gave (a source rewritten meanwhile is stored as read then, never read again).
    */
   storeObject(content: () => Iterable<Uint8Array> | AsyncIterable<Uint8Array>): Promise<ContentRef>;
+  /**
+   * Packs the repository's loose objects (statewalker-fsm#414), streamed: they go into a new pack
+   * as they are written, then their loose copies are removed. Existing packs stay. Undefined when
+   * nothing was loose.
+   */
+  repack?(options?: RepackOptions): Promise<RepackStats | undefined>;
+  /** Its loose objects (one stored file each), counted up to `limit`. */
+  looseObjects?(limit: number): Promise<number>;
+  /** Git objects its commits stored since it was opened (a stored one counted again). */
+  objectsWritten?(): number;
+};
+
+/** How much one repack packs, and what admits it. */
+export type RepackOptions = {
+  /** Loose objects packed at most (default: all); the rest stay loose for the next repack. */
+  maxObjects?: number;
+  /**
+   * Asked with how many objects it packs, once they are listed and before any is read: a
+   * promise makes it wait.
+   */
+  admit?(objects: number): Promise<void> | undefined;
+};
+
+/** What a repack did. */
+export type RepackStats = {
+  /** Objects written into the new pack. */
+  objects: number;
+  /** Loose objects (stored files) removed: the pack holds them. */
+  looseRemoved: number;
+  /** Whether loose objects are left for another repack (`maxObjects`). */
+  more: boolean;
 };
 
 /** The formats a folder downloads in (statewalker-root#649). */
