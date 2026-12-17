@@ -345,7 +345,8 @@ export type History = {
   /**
    * Archives a finished run off the run store into the archive store, as one bundle; its run
    * index entry stays, marked `archived`. Refused for a run that has not ended, or that has an
-   * alternative in the run store.
+   * alternative linked to its repository in the run store. An alternative is archived as its
+   * branch alone, a repository of its own (statewalker-fsm#458).
    */
   archive(run: string): Promise<{ bytes: number; commit: string; path: string }>;
   /**

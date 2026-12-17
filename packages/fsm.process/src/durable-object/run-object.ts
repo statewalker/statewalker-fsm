@@ -51,6 +51,7 @@ import {
 } from "../debug/index.ts";
 import { EXPLORER_EVENTS } from "../explorer/index.ts";
 import {
+  type ArchiveStore,
   createHistory,
   type History,
   type RunRecord,
@@ -207,6 +208,8 @@ export class RunObject {
   readonly history: History;
   /** The run repository's vcs (Restart from here bundles and unbundles with it). */
   readonly vcs: RunVcs;
+  /** The host's archive store, if it has one: the history's, and the copies' of an archived run. */
+  readonly archive?: ArchiveStore;
   readonly views: StateViews;
   readonly engine: Engine;
   readonly connections: HibernatingConnections;
@@ -243,6 +246,7 @@ export class RunObject {
     this.store = sqlRunStore(ctx.storage, sqlStoreOptions(memory));
     this.vcs = webrunVcs({ reflog: false, ...(memory.vcs ? { memory: memory.vcs } : {}) });
     this.directory = runDirectoryClient(options.directory);
+    this.archive = options.archive ? archiveOf(options.archive, this.store) : undefined;
     const runStore = mountedRunStore(this.store, { [RUN_INDEX]: this.directory.indexFiles });
     this.clock = alarmClock(ctx.storage);
     this.pacer = eventPacer(this.clock, options.slice);
@@ -252,7 +256,7 @@ export class RunObject {
       // A repack's CPU counts in the event's slice (statewalker-fsm#414).
       repack: { pace: (cost) => this.pacer.admit(cost) },
       ...(options.logTimeout !== undefined ? { logTimeout: options.logTimeout } : {}),
-      ...(options.archive ? { archive: archiveOf(options.archive, this.store) } : {}),
+      ...(this.archive ? { archive: this.archive } : {}),
     });
     this.views = createStateViews({ surfaces: requestSurfaces });
     const loader = workerLoaderProcessLoader({
@@ -369,6 +373,15 @@ export class RunObject {
    * also when the object was created again while the run was archived (load() found no run).
    */
   private async archiveChanged(run: string, archived: boolean): Promise<void> {
+    if (archived && (this.runId ?? (await this.ownRun())) === run) {
+      // Its own run archived (as a repository of its own, an alternative too): a copy of an
+      // original kept beside it, the base of its history, is needed no more (statewalker-fsm#458).
+      const copies: string[] = [];
+      for await (const entry of this.store.files.list(RUNS_ROOT)) {
+        if (entry.kind === "directory" && entry.name !== run) copies.push(entry.path);
+      }
+      for (const path of copies) await this.store.files.remove(path);
+    }
     if (!archived && !this.runId && (await this.ownRun()) === run) this.runId = run;
     if (this.runId === run) this.change();
   }
@@ -580,7 +593,17 @@ export class RunObject {
       case RUN_BUNDLE:
         // The run's repository for Restart from here in another object (`run.restore`).
         if (request.method !== "POST") return text("POST to bundle", 405);
-        return serveRunBundle(() => bundleRun({ engine: this.engine, vcs: this.vcs }, actor, run));
+        return serveRunBundle(() =>
+          bundleRun(
+            {
+              engine: this.engine,
+              vcs: this.vcs,
+              ...(this.archive ? { archive: this.archive } : {}),
+            },
+            actor,
+            run,
+          ),
+        );
       case RUN_RESTART: {
         // Restart from here into this object: the original's copy, fetched from its object, then
         // the alternative `run`.

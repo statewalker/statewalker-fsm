@@ -161,10 +161,17 @@ export type RunVcs = {
     options: { repo: string; branch: string; name: string },
   ): Promise<RunRepository>;
   /**
+   * Unlinks the run folder `dir`, a linked worktree, from the repository it is a branch of: its
+   * link and its branch leave that repository (whose objects stay). False when `dir` is not linked.
+   */
+  unlink?(files: RunFiles, dir: string): Promise<boolean>;
+  /**
    * The repository of `dir` as a git bundle and its LFS objects beside it, streamed: its refs,
    * objects and LFS objects are fixed when this resolves, the bundle's bytes written as it is
    * read, then each LFS object's (read in that order, once). Nothing is held whole
-   * (statewalker-fsm#410, #411).
+   * (statewalker-fsm#410, #411). Of a linked worktree (an alternative's run folder): its branch
+   * alone, as `main`, with the history it shares, so that the bundle is a repository of its own
+   * (statewalker-fsm#458).
    */
   bundle?(files: RunFiles, dir: string): Promise<RunBundle>;
   /**

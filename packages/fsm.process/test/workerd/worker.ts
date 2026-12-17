@@ -474,6 +474,16 @@ export class FsmRun {
       this.run = this.create(this.ctx, this.env);
       return this.run.fetch(new Request(url.href.replace(/rehydrate$/, "status")));
     }
+    if (url.pathname.endsWith("/run-folders")) {
+      // The run folders the object's storage holds: its run, and a copy of an original.
+      return (async () => {
+        const runs: string[] = [];
+        for await (const entry of this.run.store.files.list("/runs")) {
+          if (entry.kind === "directory") runs.push(entry.name);
+        }
+        return Response.json({ runs: runs.sort() });
+      })();
+    }
     return this.run.fetch(request);
   }
   alarm() {

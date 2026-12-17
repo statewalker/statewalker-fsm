@@ -2,7 +2,9 @@
 // v2 (`# v2 git bundle`, then one `<id> <ref>` line per ref, an empty line, then a pack) of every
 // object reachable from the repository's branches, written with a delta search between the
 // versions of each path (`deltaCandidates`). The branches are `HEAD` and every `refs/heads/*`
-// (an alternative's included). Native git reads it (`git bundle verify`, `git clone`). Decided on
+// (an alternative's included). Of an alternative's run folder (a linked worktree), its branch
+// alone, as `main`, with every commit it shares with its original: a repository of its own that
+// reloads alone (statewalker-fsm#458). Native git reads it (`git bundle verify`, `git clone`). Decided on
 // #664 (the human approved the recommended format, 2026-12-10). Git LFS objects go beside the
 // bundle, each streamed from the LFS store (statewalker-fsm#411): they are never turned into git
 // blobs. Bundles of before #411 carried them in the pack as extra blobs named by
@@ -16,6 +18,7 @@ import { DEFAULT_BRANCH, DEFAULT_BRANCH_REF } from "./default-branch.ts";
 import { bundleImportOptions, bundleWriteOptions, type VcsMemoryProfile } from "./memory.ts";
 import { packsSeen, retryingAfterRepack } from "./open-packs.ts";
 import { scopedFiles, webrunVcs } from "./webrun-vcs.ts";
+import { readWorktreeLink } from "./worktree-link.ts";
 
 const SIGNATURE = "# v2 git bundle";
 const LFS_REF = "refs/lfs/";
@@ -78,7 +81,10 @@ export async function writeBundle(
   dir: string,
   memory?: VcsMemoryProfile,
 ): Promise<RunBundle> {
-  const scoped = scopedFiles(files, dir);
+  // An alternative's folder: its branch of the repository it links to.
+  const link = await readWorktreeLink(files, dir);
+  const repoDir = link?.repoDir ?? dir;
+  const scoped = scopedFiles(files, repoDir);
   // Before the backend scans its packs: a repack counted meanwhile is one it may not have seen.
   const seen = packsSeen();
   const backend = await createGitFilesBackend({
@@ -90,9 +96,14 @@ export async function writeBundle(
   // An object a repack moves into a new pack while the bundle is made is looked up again there.
   const objects = retryingAfterRepack(backend.objects, packs, seen);
   const refs: Array<[string, string]> = [];
-  for await (const ref of history.refs.list(BRANCH_REF)) {
-    const resolved = await history.refs.resolve(ref.name);
-    if (resolved?.objectId) refs.push([ref.name, resolved.objectId]);
+  if (link) {
+    const resolved = await history.refs.resolve(`${BRANCH_REF}${link.branch}`);
+    if (resolved?.objectId) refs.push([DEFAULT_BRANCH_REF, resolved.objectId]);
+  } else {
+    for await (const ref of history.refs.list(BRANCH_REF)) {
+      const resolved = await history.refs.resolve(ref.name);
+      if (resolved?.objectId) refs.push([ref.name, resolved.objectId]);
+    }
   }
   refs.sort(([a], [b]) => (a < b ? -1 : 1));
   const main = refs.find(([name]) => name === DEFAULT_BRANCH_REF)?.[1];
@@ -100,7 +111,9 @@ export async function writeBundle(
   const listed: Listed[] = [];
   for await (const o of listObjects(objects, { wants: refs.map(([, id]) => id) })) listed.push(o);
   const lfs = createFilesLfsStore(scoped as never, ".git");
-  const lfsDir = `/${dir.replace(/^\/+|\/+$/g, "")}/.git/lfs/objects`;
+  // Of an alternative: every LFS object of the repository (its inherited log can name any of the
+  // original's content refs from before the point).
+  const lfsDir = `/${repoDir.replace(/^\/+|\/+$/g, "")}/.git/lfs/objects`;
   const oids = (await filesBelow(files, lfsDir)).map((path) => path.split("/").pop() as string);
   const lines = [["HEAD", main] as [string, string], ...refs].map(([name, id]) => `${id} ${name}`);
   const header = encoder.encode(`${SIGNATURE}\n${lines.join("\n")}\n\n`);

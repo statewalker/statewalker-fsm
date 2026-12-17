@@ -2,13 +2,14 @@
 // git bundle (LFS objects inside), its run index entry says `archived`, its folder leaves the run
 // store; a reload brings it back, and every restore reads as before. Native git reads the bundle.
 import { spawnSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { afterEach, describe, expect, it } from "vitest";
 import { webrunVcs } from "../../src/adapters/vcs/index.ts";
-import { grantsPolicy } from "../../src/conformance/api-scenarios.ts";
+import { alice, apiSetup, grantsPolicy, until } from "../../src/conformance/api-scenarios.ts";
+import { loopLibrary } from "../../src/conformance/breakpoint-scenarios.ts";
 import { setup, user } from "../../src/conformance/index.ts";
 import { fanLibrary } from "../../src/conformance/spawn-scenarios.ts";
 import {
@@ -244,5 +245,100 @@ describe("the engine API's archive and reload (statewalker-fsm#451)", () => {
     await expect(api.archive(user, "r1")).rejects.toBeInstanceOf(NoArchiveStoreError);
     await expect(api.reload(user, "r1")).rejects.toBeInstanceOf(NoArchiveStoreError);
     expect((await api.run(user, "r1")).archived).toBeUndefined();
+  });
+});
+
+describe("archiving alternatives (statewalker-fsm#458)", () => {
+  const git = (cwd: string, ...args: string[]) =>
+    spawnSync("git", args, {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+    });
+
+  /** `r1` ended, and its alternative `r2` from its second step, ended too. */
+  async function withAlternative() {
+    const root = await mkdtemp(join(tmpdir(), "fsm-archive-"));
+    dirs.push(root);
+    const archive = new MemFilesApi();
+    const s = await apiSetup(
+      { bundler: nodeBundler(), runStore: () => nodeRunStore(root) },
+      loopLibrary(),
+      undefined,
+      { archive: { files: archive } },
+    );
+    await s.api.publish(alice, s.bundles);
+    const ended = (run: string) =>
+      until(async () => (await s.api.run(alice, run)).status !== "running", `the end of ${run}`);
+    await s.api.start(alice, { process: "Loop", runId: "r1" });
+    await ended("r1");
+    const steps = (await s.api.history(alice, "r1")).entries.filter((e) => e.type === "step");
+    await s.api.restartFrom(alice, "r1", { at: steps[1].stamp, runId: "r2" });
+    await ended("r2");
+    await s.history.settled("r2");
+    return { ...s, root, archive, at: steps[1].stamp };
+  }
+
+  it("archives an alternative as a repository of its own, which reloads on its own", async () => {
+    const s = await withAlternative();
+    const original = join(s.root, "runs", "r1");
+    const before = await everyRestore(s.history, "r2");
+    const r1Before = await everyRestore(s.history, "r1");
+    const r1Head = git(original, "rev-parse", "main").stdout.trim();
+
+    const forkedFrom = JSON.parse(await readFile(join(s.root, "runs", "r2", "run.json"), "utf8"))
+      .alternativeOf.commit as string;
+    expect(forkedFrom).toMatch(/^[0-9a-f]{40}$/);
+    const archived = await s.api.archive(alice, "r2");
+    expect(archived.archived?.path).toBe(archivePath("r2"));
+    expect(await s.runStore.files.exists(runFolder("r2"))).toBe(false);
+    // The original keeps its history, but no longer the alternative's link or branch.
+    expect(git(original, "rev-parse", "main").stdout.trim()).toBe(r1Head);
+    expect(git(original, "branch", "--list", "alternatives/*").stdout.trim()).toBe("");
+    expect(await s.runStore.files.exists(`${runFolder("r1")}/.git/worktrees/r2`)).toBe(false);
+    const fsck = git(original, "fsck", "--strict");
+    expect(fsck.status, fsck.stderr).toBe(0);
+    expect(await everyRestore(s.history, "r1")).toEqual(r1Before);
+
+    // The bundle is a whole repository: native git clones it alone, the shared history with it.
+    const bundle = join(s.root, "r2.bundle");
+    const parts: Uint8Array[] = [];
+    for await (const part of s.archive.read(archivePath("r2"))) parts.push(part);
+    await writeFile(bundle, Buffer.concat(parts));
+    const clone = git(s.root, "clone", "-q", bundle, join(s.root, "clone"));
+    expect(clone.status, clone.stderr).toBe(0);
+    const cloned = join(s.root, "clone");
+    expect(git(cloned, "fsck", "--strict").status).toBe(0);
+    expect(git(cloned, "branch", "-a").stdout).not.toContain("alternatives/");
+    // The original's commit it forked from is in it, as in the original's repository.
+    expect(git(cloned, "cat-file", "-t", forkedFrom).stdout.trim()).toBe("commit");
+    expect(git(cloned, "merge-base", "--is-ancestor", forkedFrom, "main").status).toBe(0);
+    expect(git(original, "merge-base", "--is-ancestor", forkedFrom, "main").status).toBe(0);
+
+    // Reloaded, its history reads as before, from a repository of its own; the original then
+    // archives, the reloaded alternative no longer linked to it.
+    await s.api.reload(alice, "r2");
+    expect(await s.runStore.files.exists(`${runFolder("r2")}/.git/HEAD`)).toBe(true);
+    expect(await everyRestore(s.history, "r2")).toEqual(before);
+    await s.api.archive(alice, "r1");
+    expect(await everyRestore(s.history, "r2")).toEqual(before);
+  });
+
+  it("refuses an original while an alternative linked to it is in the run store", async () => {
+    const s = await withAlternative();
+    await expect(s.api.archive(alice, "r1")).rejects.toBeInstanceOf(ArchiveRefusedError);
+    await s.api.archive(alice, "r2");
+    await s.api.archive(alice, "r1");
+    expect((await s.api.run(alice, "r1")).archived).toBeDefined();
+  });
+
+  it("refuses Restart from here of an archived original in one engine as archived", async () => {
+    const s = await withAlternative();
+    await s.api.archive(alice, "r2");
+    await s.api.archive(alice, "r1");
+    await expect(s.api.restartFrom(alice, "r1", { at: s.at, runId: "r3" })).rejects.toBeInstanceOf(
+      ArchivedRunError,
+    );
+    expect(await s.runStore.files.exists(runFolder("r3"))).toBe(false);
   });
 });
