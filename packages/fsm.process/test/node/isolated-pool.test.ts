@@ -11,16 +11,26 @@ import {
 import { buildLibrary } from "../../src/definitions/index.ts";
 import { nodeBundler, workerThreadRuntime } from "../../src/node/index.ts";
 
-/** Worker threads, counting the workers started and terminated. */
-function counting() {
+/**
+ * Worker threads, counting the workers started and terminated. With `diedLateMs`, a worker's
+ * error and exit reach the pool that much later, as on a busy machine.
+ */
+function counting(options: { diedLateMs?: number } = {}) {
   const counts = { spawned: 0, terminated: 0 };
   const runtime: IsolateRuntime = {
     ...workerThreadRuntime,
     spawn() {
       counts.spawned++;
       const worker = workerThreadRuntime.spawn();
+      const late = options.diedLateMs;
       return {
         ...worker,
+        ...(late
+          ? {
+              onError: (handler: (error: unknown) => void) =>
+                worker.onError((error) => setTimeout(() => handler(error), late)),
+            }
+          : {}),
         terminate: () => {
           counts.terminated++;
           return worker.terminate();
@@ -70,6 +80,43 @@ describe("the isolated loader's pool", () => {
     }
     // Each dead worker was terminated (a browser's error event does not end its worker).
     expect(counts.terminated).toBeGreaterThanOrEqual(3);
+    await loader.close();
+  }, 20_000);
+
+  it("runs a call on another worker when its worker died before taking it up (statewalker-fsm#467)", async () => {
+    const files = oneLeafProcess("P");
+    // Each evaluation answers, then kills its worker (an uncaught error once it is idle).
+    files["P/triggers/work.ts"] =
+      'export const Work = { watch: [], observe: () => { setTimeout(() => { throw new Error("late"); }, 5); return "done"; } };\n';
+    const built = await buildLibrary(files, { bundler: nodeBundler() });
+    const bundle = built.bundles[0];
+    // The pool learns of each death 300 ms late: the next call is lent to the dead worker first.
+    const { runtime, counts } = counting({ diedLateMs: 300 });
+    const loader = isolatedLoader(runtime, { source: async () => bundle, poolSize: 1 });
+    const { module } = await loader.load(bundle.manifest.hash);
+    for (let i = 0; i < 3; i++) {
+      const result = await module.triggers.Work.evaluate(input);
+      expect(result.proposal).toEqual({ event: "done" });
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    // The first call's worker, then the one each later call was lent to first, died.
+    expect(counts.spawned).toBe(3);
+    await loader.close();
+  }, 20_000);
+
+  it("fails a call whose worker died again on the other worker it ran on", async () => {
+    const files = oneLeafProcess("P");
+    // Each evaluation ends its worker thread before it answers.
+    files["P/triggers/work.ts"] =
+      "export const Work = { watch: [], observe: () => { process.exit(3); } };\n";
+    const built = await buildLibrary(files, { bundler: nodeBundler() });
+    const bundle = built.bundles[0];
+    const { runtime, counts } = counting();
+    const loader = isolatedLoader(runtime, { source: async () => bundle, poolSize: 1 });
+    const { module } = await loader.load(bundle.manifest.hash);
+    await expect(module.triggers.Work.evaluate(input)).rejects.toThrow("exited (3)");
+    // Run twice: on the first worker, then once more on another.
+    expect(counts.spawned).toBe(2);
     await loader.close();
   }, 20_000);
 

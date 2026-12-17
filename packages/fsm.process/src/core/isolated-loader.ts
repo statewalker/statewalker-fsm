@@ -150,6 +150,18 @@ const isHost = (value: unknown): value is Record<string, (...args: unknown[]) =>
   Object.keys(value).length > 0 &&
   Object.values(value).every((v) => typeof v === "function");
 
+/**
+ * A call's worker died before it sent anything back for it (statewalker-fsm#467): no host call,
+ * no result, so the call had no effect outside the dead worker. A worker that died while idle (an
+ * uncaught error a call left behind) is seen dead only once its error reaches this thread: on a
+ * busy machine, after the next call was lent to it.
+ */
+class UnansweredCallError extends Error {
+  constructor(readonly failure: Error) {
+    super(failure.message);
+  }
+}
+
 /** One worker of a pool, loaded with its bundle, running one call at a time. */
 class PooledWorker {
   private readonly worker: IsolateWorker;
@@ -157,6 +169,8 @@ class PooledWorker {
   private current?: {
     id: number;
     hosts: Record<number, Record<string, (...args: unknown[]) => unknown>>;
+    /** Whether the worker sent anything back for the call (a host call, its result). */
+    heard: boolean;
     settle(error: unknown, value?: unknown): void;
   };
   private loading?: (error?: Record<string, unknown>) => void;
@@ -221,6 +235,7 @@ class PooledWorker {
       this.current = {
         id,
         hosts,
+        heard: false,
         settle: (error, value) => {
           clearTimeout(wall);
           clearTimeout(sample);
@@ -248,6 +263,7 @@ class PooledWorker {
     if (m.t === "loaded") return this.loading?.(m.error as Record<string, unknown> | undefined);
     const current = this.current;
     if (!current || m.id !== current.id) return;
+    current.heard = true;
     if (m.t === "result") {
       return current.settle(
         m.error ? toError(m.error as Record<string, unknown>) : undefined,
@@ -276,7 +292,8 @@ class PooledWorker {
     this.kill();
     const failure = error instanceof Error ? error : new Error(`the worker failed: ${error}`);
     this.loading?.(errorData(failure));
-    this.current?.settle(failure);
+    const current = this.current;
+    current?.settle(current.heard ? failure : new UnansweredCallError(failure));
     this.onDied(this);
   }
 
@@ -354,12 +371,24 @@ class Pool {
     this.waiting.shift()?.();
   }
 
+  /**
+   * Runs a call on a worker of the pool. A call whose worker died before it sent anything back
+   * for it runs once more, on another worker (statewalker-fsm#467): it had no effect outside the
+   * dead worker, which most likely died of an earlier call's leftover while idle. Each run has the
+   * whole budget; a run the budget stops is not run again. A call that kills its worker itself
+   * kills the next one too, and then fails.
+   */
   async call(method: string, args: unknown[]): Promise<unknown> {
-    const worker = await this.acquire();
-    try {
-      return await worker.call(method, args);
-    } finally {
-      this.release(worker);
+    for (let again = true; ; again = false) {
+      const worker = await this.acquire();
+      try {
+        return await worker.call(method, args);
+      } catch (error) {
+        if (!(error instanceof UnansweredCallError)) throw error;
+        if (!again) throw error.failure;
+      } finally {
+        this.release(worker);
+      }
     }
   }
 
