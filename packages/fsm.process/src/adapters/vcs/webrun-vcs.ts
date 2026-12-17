@@ -3,7 +3,13 @@
 // changed paths to its parent's tree, loading and storing only the trees on their way, so the
 // folders of untouched instances keep their tree ids. No index and no worktree are written: the
 // run folder's files are the run's working state, read at each commit.
-import { type History, objectFormatOf, type TreeEntry, writePack } from "@statewalker/vcs-core";
+import {
+  type History,
+  listObjects,
+  objectFormatOf,
+  type TreeEntry,
+  writePack,
+} from "@statewalker/vcs-core";
 import { createGitFilesBackend, prunePacked } from "@statewalker/vcs-store-files";
 import {
   createFilesLfsStore,
@@ -26,7 +32,7 @@ import {
   utf8Decode,
 } from "../../history/index.ts";
 import { writeArchive } from "./archive.ts";
-import { readBundle, writeBundle } from "./bundle.ts";
+import { deltaCandidates, readBundle, writeBundle } from "./bundle.ts";
 import { DEFAULT_BRANCH } from "./default-branch.ts";
 import { bundleWriteOptions, type VcsMemoryProfile } from "./memory.ts";
 import { noteRepack, packsSeen, retryingAfterRepack, serialized } from "./open-packs.ts";
@@ -295,6 +301,26 @@ async function repository(
   const head = async (branch = DEFAULT) =>
     (await history.refs.resolve(`refs/heads/${branch}`))?.objectId;
 
+  /** The newest packed commit below `id` (itself included); undefined when none is. */
+  const lastPacked = async (id: string | undefined) => {
+    while (id && !(await backend.packs.has(id))) id = (await history.commits.load(id))?.parents[0];
+    return id;
+  };
+
+  /** Every branch's head, and the newest packed commit of each: what came since is listed. */
+  const sinceLastPacked = async () => {
+    const wants: string[] = [];
+    const haves: string[] = [];
+    for await (const ref of history.refs.list("refs/heads/")) {
+      const id = (await history.refs.resolve(ref.name))?.objectId;
+      if (!id) continue;
+      wants.push(id);
+      const packed = await lastPacked(id);
+      if (packed) haves.push(packed);
+    }
+    return { wants, haves };
+  };
+
   /** The entry at `path` in `commit`'s tree (the root tree for `""`). */
   const entryAt = async (commit: string, path: string): Promise<TreeEntry | undefined> => {
     const root = await history.commits.getTree(commit);
@@ -447,8 +473,17 @@ async function repository(
         }
         if (ids.length === 0) return undefined;
         await options.admit?.(ids.length);
+        // Each one's type and path, from the commits since each branch's last packed one: its
+        // delta search compares the versions of a path, as a bundle's does.
+        const listed = new Map<
+          string,
+          { id: string; type?: "blob" | "commit" | "tree" | "tag"; path?: string }
+        >();
+        for await (const o of listObjects(objects, await sinceLastPacked())) listed.set(o.id, o);
+        const refs = deltaCandidates(ids.map((id) => listed.get(id) ?? { id }));
+        listed.clear();
         await backend.packs.install(
-          writePack(objects, ids, { packs: backend.packs, ...bundleWriteOptions(vcs.memory) }),
+          writePack(objects, refs, { packs: backend.packs, ...bundleWriteOptions(vcs.memory) }),
         );
         noteRepack();
         const looseRemoved = await prunePacked(

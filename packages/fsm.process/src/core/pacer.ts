@@ -84,7 +84,9 @@ export class Pacer {
     this.waiting = staying;
     if (staying.length > 0) {
       this.reported = true;
-      this.options.onSpent?.();
+      // After the caller's own handling of the event that began the slice (an object's alarm
+      // fires its clock next, which would forget a wake-up asked for now).
+      queueMicrotask(() => this.options.onSpent?.());
     }
     for (const resolve of going) resolve();
   }

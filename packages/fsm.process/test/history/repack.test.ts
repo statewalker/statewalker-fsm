@@ -18,6 +18,7 @@ import {
   createHistory,
   type History,
   type HistoryOptions,
+  REPACK_MAX_OBJECTS,
   REPACK_OBJECTS_PER_COMMIT,
   type RunVcs,
 } from "../../src/history/index.ts";
@@ -114,13 +115,12 @@ describe("a run repository's repack", () => {
     // a repack every 2 commits while it ran, and one at its end: each a pack of its own
     expect(costs.length).toBeGreaterThanOrEqual(Math.floor(commits / 2));
     expect(await objectFiles(s.runStore.files)).toEqual({ loose: 0, packs: costs.length });
-    // its cost: one commit per REPACK_OBJECTS_PER_COMMIT objects it packed
+    // each costs its commits (2), or one per REPACK_OBJECTS_PER_COMMIT objects when more
     const loose = await objectFiles((await finishedRun({ repack: false })).runStore.files);
     const total = costs.reduce((a, b) => a + b, 0);
+    expect(costs.slice(0, -1).every((c) => c >= 2)).toBe(true);
+    expect(total).toBeGreaterThanOrEqual(commits);
     expect(total).toBeGreaterThanOrEqual(Math.ceil(loose.loose / REPACK_OBJECTS_PER_COMMIT));
-    expect(total).toBeLessThanOrEqual(
-      Math.ceil(loose.loose / REPACK_OBJECTS_PER_COMMIT) + costs.length,
-    );
   });
 
   it("waits for the pacer: a repack goes on once `pace` resolves", async () => {
@@ -144,9 +144,10 @@ describe("a run repository's repack", () => {
     expect(await objectFiles(runStore.files)).toEqual({ loose: 0, packs: paced });
   });
 
-  it("lets a commit stand when its repack fails, and repacks at the next commit", async () => {
+  it("lets a commit stand when its repack fails, tells `onError`, and repacks later", async () => {
     const vcs = webrunVcs({ reflog: false });
-    let failures = 0;
+    let calls = 0;
+    const errors: string[] = [];
     const failingOnce: RunVcs = {
       ...vcs,
       open: async (files, dir) => {
@@ -155,16 +156,39 @@ describe("a run repository's repack", () => {
         return {
           ...repo,
           repack: (options) => {
-            if (failures++ === 0) return Promise.reject(new Error("the store refused a write"));
+            if (calls++ === 0) return Promise.reject(new Error("the store refused a write"));
             return repack?.(options) ?? Promise.resolve(undefined);
           },
         };
       },
     };
-    const s = await finishedRun({ repack: { every: 2 } }, failingOnce);
-    expect(failures).toBeGreaterThan(1);
+    const s = await finishedRun(
+      { repack: { every: 2, onError: (error, run) => errors.push(`${run}: ${error}`) } },
+      failingOnce,
+    );
+    expect(errors).toEqual(["r1: Error: the store refused a write"]);
+    expect(calls).toBeGreaterThan(1);
     expect((await s.history.record("r1"))?.status).toBe("completed");
     expect(await objectFiles(s.runStore.files)).toMatchObject({ loose: 0 });
+  });
+
+  it("does not repack the same objects again when a full repack removed none", async () => {
+    const vcs = webrunVcs({ reflog: false });
+    let calls = 0;
+    const stuck: RunVcs = {
+      ...vcs,
+      open: async (files, dir) => ({
+        ...(await vcs.open(files, dir)),
+        repack: async () => {
+          calls++;
+          return { objects: REPACK_MAX_OBJECTS, looseRemoved: 0 };
+        },
+      }),
+    };
+    const s = await finishedRun({ repack: { every: 2 } }, stuck);
+    // one pass for each repack due: every 2 commits, and at the end
+    const commits = await commitCount(s.runStore.files);
+    expect(calls).toBeLessThanOrEqual(Math.floor(commits / 2) + 1);
   });
 
   it("archives and reloads a repacked run to the same history", async () => {

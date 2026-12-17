@@ -112,6 +112,8 @@ describe("Pacer", () => {
     await Promise.all([a, c]);
     // a fits; b does not after it and waits for the slice after, asked for; the commit goes on
     expect(order).toEqual(["a", "c"]);
+    // asked for once the caller is done with the event that began the slice
+    await Promise.resolve();
     expect(spent).toBe(2);
     expect(pacer.spent).toBe(true);
     pacer.begin();

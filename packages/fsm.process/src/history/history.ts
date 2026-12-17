@@ -195,10 +195,18 @@ export type RepackSettings = {
   every?: number;
   /**
    * Admits a repack at `cost` commits (the engine's pacer, `Pacer.admit`): a promise makes it
-   * wait for the next slice. A repack costs one commit per `REPACK_OBJECTS_PER_COMMIT` objects it
-   * packs, and packs at most `REPACK_MAX_OBJECTS`: one slice (statewalker-fsm#414).
+   * wait for the next slice. A repack costs the commits since the last one (packing an object
+   * takes no more than the commit that wrote it: read, deflated again), and at least one commit
+   * per `REPACK_OBJECTS_PER_COMMIT` objects it packs; it packs at most `REPACK_MAX_OBJECTS`, one
+   * slice (statewalker-fsm#414).
    */
   pace?(cost: number): Promise<void> | undefined;
+  /**
+   * Told of a repack that failed (the store refused a write): the commit stands, the objects stay
+   * loose, and the next repack comes `every` commits later or at the run's end. By default
+   * `console.error`.
+   */
+  onError?(error: unknown, run: string): void;
 };
 
 /** Commits between two repacks of a running run, by default. */
@@ -213,6 +221,10 @@ export const REPACK_MAX_OBJECTS = 25_000;
 
 /** Objects a repack packs in the CPU of one commit: the measured slice's 25 per commit. */
 export const REPACK_OBJECTS_PER_COMMIT = 25;
+
+/** How a repack's failure is told, unless the host says otherwise. */
+const reportRepackError = (error: unknown, run: string) =>
+  console.error(`repack of run ${run} failed:`, error);
 
 /** A repack's cost in commits, for the pacer: `REPACK_MAX_OBJECTS` cost a whole slice. */
 export const repackCost = (objects: number) => Math.ceil(objects / REPACK_OBJECTS_PER_COMMIT);
@@ -840,20 +852,25 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           .some((instance) => instance.status === "running");
       state.sinceRepack = commits;
       if (commits === 0 || (!ended && commits < every)) return;
-      // Packed by repacks of at most a slice's cost each, each admitted first. One that fails
-      // (the store refused a write) leaves the count, and the next commit tries again: the commit
-      // itself stands.
+      // Packed by repacks of at most a slice's cost each, each admitted first (the commits since
+      // the last repack counted once). One that fails leaves the objects loose for the next one.
+      state.sinceRepack = 0;
+      let unpacked = commits;
       try {
         for (;;) {
           const stats = await repo.repack({
             maxObjects: REPACK_MAX_OBJECTS,
-            admit: (objects) => repackSettings.pace?.(repackCost(objects)),
+            admit: (objects) => {
+              const cost = Math.max(repackCost(objects), unpacked);
+              unpacked = 0;
+              return repackSettings.pace?.(cost);
+            },
           });
-          if (!stats || stats.objects < REPACK_MAX_OBJECTS) break;
+          // Done, or nothing left it can remove: no pass again over the same objects.
+          if (!stats || stats.objects < REPACK_MAX_OBJECTS || stats.looseRemoved === 0) break;
         }
-        state.sinceRepack = 0;
-      } catch {
-        // retried as said
+      } catch (error) {
+        (repackSettings.onError ?? reportRepackError)(error, run);
       }
     };
 

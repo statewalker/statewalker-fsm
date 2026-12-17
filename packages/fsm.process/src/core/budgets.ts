@@ -77,9 +77,9 @@ const WORK_HEADROOM = 1.1;
 const MEASURED_WORK = {
   writes: 111_551,
   appends: 104_616,
-  // The repacks of the run repositories (statewalker-fsm#414): each loose object packed is read,
-  // then removed. 20,640 reads and 4 removes before (22,239 and 14 measured on main just before).
-  reads: 34_843,
+  // The repacks of the run repositories (statewalker-fsm#414): the commits since the last one are
+  // listed with their trees, each loose object packed is read, then removed. 20,640 reads and 4 removes before (22,239 and 14 measured on main just before).
+  reads: 33_789,
   lists: 6_060,
   exists: 22_541,
   removes: 5_542,
@@ -160,10 +160,10 @@ const MEASURED_CI_WORK = {
   writes: 1_212,
   appends: 1_108,
   // The repack at the run's end (statewalker-fsm#414): listing the loose objects and pruning
-  // them list the loose-object folders, each loose object packed is read, then removed (189
-  // here). 397 reads, 118 lists and 4 removes before.
-  reads: 696,
-  lists: 355,
+  // them list the loose-object folders, the commits are listed with their trees, each loose object
+  // packed is read, then removed (189 here). 397 reads, 118 lists and 4 removes before.
+  reads: 697,
+  lists: 359,
   exists: 416,
   removes: 193,
   bytesWritten: 118_749,

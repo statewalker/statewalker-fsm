@@ -696,18 +696,23 @@ A run's commits leave **loose objects**, one stored file each (a SQLite row on a
 The history **repacks** the run repository (statewalker-fsm#414; `repack` of `createHistory`'s
 options, `false` for never): every `REPACK_EVERY` commits (1,000) while it runs, and at the commit
 of its end (once no instance of it runs), so an archived run's bundle reuses stored pack entries.
-A repack lists the loose objects (never walks the history: its cost grows with the commits since
-the last one, not with the run) and streams them through webrun-vcs's `writePack` into the pack
-set's `install` (no pack held in memory), under the memory profile's delta limits; existing packs
-stay. Their loose copies are removed once the pack is installed, and a reader whose lookup then
-finds nothing rescans its packs and looks again (`adapters/vcs/open-packs.ts`). One repack packs at
-most `REPACK_MAX_OBJECTS` (25,000: one slice's), and is admitted by `repack.pace` at `repackCost`
-commits (one per 25 objects) first; more are packed by the repacks after it. It is part of the
+A repack lists the loose objects, and the commits since each branch's last packed one with their
+trees for each object's path (never the whole history: its cost grows with the commits since the
+last repack, not with the run). It streams them through webrun-vcs's `writePack` into the pack
+set's `install` (no pack held in memory), its delta search between the versions of a path as a
+bundle's, under the memory profile's delta limits; existing packs stay. Their loose copies are
+removed once the pack is installed, and a reader whose lookup then finds nothing rescans its packs
+and looks again (`adapters/vcs/open-packs.ts`). One repack packs at most `REPACK_MAX_OBJECTS`
+(25,000: one slice's), admitted first by `repack.pace` at the commits since the last repack, at
+least one per 25 objects (`repackCost`); more are packed by the repacks after it. It is part of the
 commit that makes it due, so a run's `finished` still means its history writes no more; one that
-fails leaves the commit standing and is tried again at the next. Measured
+fails leaves the commit standing, is told to `repack.onError` (`console.error` by default), and
+the next comes `every` commits later or at the run's end. Measured
 (`test/scale/repack.scale.test.ts`, 1,000 commits of 20 random 1 KiB files, the worst case):
-10.2-10.9 s of CPU against the commits' 14.7-16 s, the same after a longer history, 7.4 MB
-retained at its peak. A long run keeps one pack per repack: they are not folded together.
+10.6-10.8 s of CPU against the commits' 14.3-15.3 s, the same after a longer history, 14.3 MB
+retained at its peak. A run's bundle is as large from its packs as from its loose objects (316.6
+KB against 314.2 KB for 300 commits of JSON files repacked every 100). A long run keeps one pack per
+repack: they are not folded together.
 
 The **run index entry** follows the checkpoint: rewritten at each run commit and whenever the run
 starts or stops waiting for an answer (an open request), not at every step; its `stamp` is the
