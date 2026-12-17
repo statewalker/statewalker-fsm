@@ -449,6 +449,41 @@ describe("run object in workerd", () => {
     await connection.close();
   });
 
+  it("archives an ended run to its host's archive store, and reloads it from there", async () => {
+    // statewalker/statewalker-fsm#451: the run object's history has the host's archive store (here
+    // a folder of the object's own storage, the apps' local default).
+    const run = runId("v1");
+    await workerd.call(`/runs/${run}/start`, { process: "Note" });
+    expect(await until(async () => (await statusOf(run)) === "completed", 10_000)).toBe(true);
+    const archived = await workerd.call<{ bytes: number; path: string }>(`/runs/${run}/archive`);
+    expect(archived.path).toBe(`/runs/${run}.bundle`);
+    expect(archived.bytes).toBeGreaterThan(0);
+    const entryOf = async () =>
+      (
+        await workerd.call<Array<IndexEntry & { archived?: { path: string } }>>(
+          "/directory/runs",
+          {},
+        )
+      ).find((e) => e.run === run);
+    expect((await entryOf())?.archived?.path).toBe(archived.path);
+    // Its folder left the object: nothing to read until it is reloaded.
+    await expect(workerd.call(`/runs/${run}/status`)).rejects.toThrow(/404/);
+    await workerd.call(`/runs/${run}/reload`);
+    expect((await entryOf())?.archived).toBeUndefined();
+    const status = await workerd.call<{ status: string }>(`/runs/${run}/status`);
+    expect(status.status).toBe("completed");
+    const connection = await connect(run);
+    const files = fileTransfersClient(await connection.open(`a2ui:${run}`));
+    try {
+      const opened = await files.openFile("run:root/data/note.txt");
+      let text = "";
+      for await (const part of opened.content) text += new TextDecoder().decode(part);
+      expect(text).toBe("noted");
+    } finally {
+      await connection.close();
+    }
+  });
+
   it("an ended run's files download over its views channel once its object let it go", async () => {
     // statewalker/statewalker-fsm#389: the object refused `a2ui:<run>` without a live run.
     const run = runId("e1");
