@@ -71,6 +71,8 @@ export type RunRepository = RunRepositoryReader & {
   repack?(options?: RepackOptions): Promise<RepackStats | undefined>;
   /** Its loose objects (one stored file each), counted up to `limit`. */
   looseObjects?(limit: number): Promise<number>;
+  /** Git objects its commits stored since it was opened (a stored one counted again). */
+  objectsWritten?(): number;
 };
 
 /** How much one repack packs, and what admits it. */

@@ -206,6 +206,16 @@ describe("a run repository's repack", () => {
     expect(packed).toBeLessThan(loose * 1.05);
   });
 
+  it("counts the objects its commits store since it was opened", async () => {
+    const files = new MemFilesApi();
+    const repo = await webrunVcs({ reflog: false }).open(files, "/runs/r1");
+    expect(repo.objectsWritten?.()).toBe(0);
+    await commits(files, repo, 1);
+    // two blobs, the data, instance, instances and root trees, the commit
+    expect(repo.objectsWritten?.()).toBe(7);
+    expect(await repo.looseObjects?.(100)).toBe(7);
+  });
+
   it("counts its loose objects, up to a limit, as a repository opened afresh does", async () => {
     const files = new MemFilesApi();
     const vcs = webrunVcs({ reflog: false });

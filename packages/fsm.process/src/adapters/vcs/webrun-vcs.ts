@@ -269,6 +269,7 @@ async function read(
     storeObject: _store,
     repack: _repack,
     looseObjects: _loose,
+    objectsWritten: _written,
     ...reader
   } = await repository(vcs, files, dir, where, false);
   return reader;
@@ -293,11 +294,24 @@ async function repository(
   });
   // Its lookups of objects look again after a repack elsewhere moved them (open-packs.ts).
   const objects = retryingAfterRepack(backend.objects, backend.packs, seen);
+  // The objects its commits store, counted (a repack is due once a batch's worth are loose).
+  let written = 0;
+  const counted = <T extends object>(api: T): T =>
+    new Proxy(api, {
+      get(object, key) {
+        const value = Reflect.get(object, key, object);
+        if (key !== "store" || typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          written++;
+          return value.apply(object, args);
+        };
+      },
+    });
   const history = {
     refs: backend.history.refs,
-    commits: retryingAfterRepack(backend.history.commits, backend.packs, seen),
-    trees: retryingAfterRepack(backend.history.trees, backend.packs, seen),
-    blobs: retryingAfterRepack(backend.history.blobs, backend.packs, seen),
+    commits: counted(retryingAfterRepack(backend.history.commits, backend.packs, seen)),
+    trees: counted(retryingAfterRepack(backend.history.trees, backend.packs, seen)),
+    blobs: counted(retryingAfterRepack(backend.history.blobs, backend.packs, seen)),
   } as unknown as History;
   const base = `/${trimSlashes(dir)}`;
 
@@ -531,6 +545,7 @@ async function repository(
         return { objects: ids.length, looseRemoved, more };
       });
     },
+    objectsWritten: () => written,
     async looseObjects(limit: number) {
       let count = 0;
       for await (const key of backend.looseStorage.keys()) {

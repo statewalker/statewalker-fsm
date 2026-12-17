@@ -694,23 +694,23 @@ FilesApi has no append, so each reflog line rewrote the whole reflog.
 
 A run's commits leave **loose objects**, one stored file each (a SQLite row on a Durable Object).
 The history **repacks** the run repository (statewalker-fsm#414; `repack` of `createHistory`'s
-options, `false` for never): every `REPACK_EVERY` commits (1,000) while it runs, and at the commit
-of its end (once no instance of it runs), so an archived run's bundle reuses stored pack entries.
-A repack lists the loose objects, and reads the loose commits and the loose trees below them for
-each object's path (never the history before: its cost grows with the commits since the last
-repack, not with the run). It streams them through webrun-vcs's `writePack` into the pack set's
-`install` (no pack held in memory), its delta search between the versions of a path as a
-bundle's, under the memory profile's delta limits; existing packs stay. Their loose copies are
-removed once the pack is installed, and a reader whose lookup then finds nothing rescans its packs
-and looks again (`adapters/vcs/open-packs.ts`). One repack packs at most `REPACK_MAX_OBJECTS`
-(25,000: one slice's), admitted first by `repack.pace` at the commits since the last repack (a run
-the history did not start counts its loose objects once, 3 to a commit: early rather than late), at least one per 25
-objects (`repackCost`); more are packed by the repacks after it (a repository loose from before
-this; one with more than four batches loose is packed in batches without paths at first). It is
-part of the commit that makes it due, so a run's `finished` still means its history writes no
-more; one that fails leaves the
-commit standing, is told to `repack.onError` (`console.error` by default), and the next comes
-`every` commits later or at the run's end. Measured
+options, `false` for never): every `REPACK_EVERY` commits (1,000) while it runs, once a batch's
+worth of objects is loose (`objects`, 25,000: those its commits stored, counted as they are, and
+those a run it reopens held, listed once), and at the commit of its end (once no instance of it
+runs), so an archived run's bundle reuses stored pack entries. A repack lists the loose objects, and
+reads the loose commits and the loose trees below them for each object's path (never the history
+before: its cost grows with the commits since the last repack, not with the run). It streams them
+through webrun-vcs's `writePack` into the pack set's `install` (no pack held in memory), its delta
+search between the versions of a path as a bundle's, under the memory profile's delta limits;
+existing packs stay. Their loose copies are removed once the pack is installed, and a reader whose
+lookup then finds nothing rescans its packs and looks again (`adapters/vcs/open-packs.ts`). One
+repack packs at most `REPACK_MAX_OBJECTS` (25,000: one slice's), admitted first by `repack.pace` at
+the commits since the last repack, at least one per 25 objects (`repackCost`); more are packed by
+the repacks after it (a repository loose from before this; one with more than four batches loose is
+packed in batches without paths at first). It is part of the commit that makes it due, so a run's
+`finished` still means its history writes no more; one that fails leaves the commit standing, is
+told to `repack.onError` (`console.error` by default), and the next comes `every` commits later or
+at the run's end. Measured
 (`test/scale/repack.scale.test.ts`, 1,000 commits of 20 random 1 KiB files, the worst case):
 at most 75% of the CPU the commits took (9.3-10.2 s against 13.4-14.5 s on one machine,
 13.3-14.3 s against 18.4-21.2 s on a slower one), the same after a longer history, 9.6-12.2 MB

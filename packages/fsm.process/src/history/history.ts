@@ -184,7 +184,8 @@ export type HistoryOptions = LogOptions & {
   restoreCheckpointBytes?: number;
   /**
    * Repacking run repositories (statewalker-fsm#414): a run's loose objects (one stored file
-   * each) go into a pack every `every` commits (1,000) and at the run's end; false never repacks.
+   * each) go into a pack every `every` commits (1,000), once `objects` are loose (25,000), and at
+   * the run's end; false never repacks.
    */
   repack?: RepackSettings | false;
 };
@@ -193,6 +194,8 @@ export type HistoryOptions = LogOptions & {
 export type RepackSettings = {
   /** Commits between two repacks of a running run (1,000: one event's slice on a Durable Object). */
   every?: number;
+  /** Loose objects that make a repack due as well (`REPACK_MAX_OBJECTS`: one repack's batch). */
+  objects?: number;
   /**
    * Admits a repack at `cost` commits (the engine's pacer, `Pacer.admit`): a promise makes it
    * wait for the next slice. A repack costs the commits since the last one (packing an object
@@ -225,9 +228,6 @@ export const REPACK_OBJECTS_PER_COMMIT = 25;
 /** How a repack's failure is told, unless the host says otherwise. */
 const reportRepackError = (error: unknown, run: string) =>
   console.error(`repack of run ${run} failed:`, error);
-
-/** The fewest objects a commit writes: itself, its root tree and what changed. */
-const LEAST_OBJECTS_PER_COMMIT = 3;
 
 /** A repack's cost in commits, for the pacer: `REPACK_MAX_OBJECTS` cost a whole slice. */
 export const repackCost = (objects: number) => Math.ceil(objects / REPACK_OBJECTS_PER_COMMIT);
@@ -505,11 +505,12 @@ type Recording = {
   lastOf: Map<string, string>;
   /** Serializes this run's commits. */
   queue: Promise<unknown>;
-  /**
-   * Commits since the repository's last repack: from 0 for a run started here, else counted from
-   * its loose objects at the first commit (3 to a commit, the fewest one writes).
-   */
+  /** Commits since the repository's last repack (or since it was opened here). */
   sinceRepack?: number;
+  /** Loose objects the repository held beyond what its commits here wrote: counted once. */
+  looseBase?: number;
+  /** `objectsWritten` at the last repack. */
+  writtenAtRepack?: number;
 };
 
 /** The engine events of a run: `settled` looks again after each. */
@@ -847,15 +848,15 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       const repo = state.repo;
       if (!repackSettings || !repo?.repack) return;
       const every = repackSettings.every ?? REPACK_EVERY;
-      // A repository this history did not start counts its loose objects once, as commits of
-      // the fewest objects a commit writes: it is repacked early rather than late.
-      const commits =
-        state.sinceRepack === undefined
-          ? Math.ceil(
-              ((await repo.looseObjects?.(every * LEAST_OBJECTS_PER_COMMIT)) ?? 0) /
-                LEAST_OBJECTS_PER_COMMIT,
-            )
-          : state.sinceRepack + 1;
+      const commits = (state.sinceRepack ?? 0) + 1;
+      // Its loose objects: those a repository this history did not start held (counted once, up
+      // to a batch), and those its commits wrote since.
+      const written = repo.objectsWritten?.() ?? 0;
+      if (state.looseBase === undefined) {
+        const loose = (await repo.looseObjects?.(REPACK_MAX_OBJECTS)) ?? 0;
+        state.looseBase = Math.max(0, loose - written);
+      }
+      const objects = state.looseBase + written - (state.writtenAtRepack ?? 0);
       // The run's end: no commit follows (children outliving the root commit their ends first).
       const ended =
         state.record?.status !== "running" &&
@@ -864,10 +865,14 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           ?.snapshot()
           .some((instance) => instance.status === "running");
       state.sinceRepack = commits;
-      if (commits === 0 || (!ended && commits < every)) return;
+      if (!ended && commits < every && objects < (repackSettings.objects ?? REPACK_MAX_OBJECTS)) {
+        return;
+      }
       // Packed by repacks of at most a slice's cost each, each admitted first (the commits since
       // the last repack counted once). One that fails leaves the objects loose for the next one.
       state.sinceRepack = 0;
+      state.looseBase = 0;
+      state.writtenAtRepack = written;
       let unpacked = commits;
       try {
         for (;;) {
@@ -921,8 +926,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       const state = recording(run);
       // A continuation's carried files are committed with its start.
       for (const path of carried ?? []) state.dirty.add(path);
-      // A run started here: its repository's objects since its last repack are its commits'.
-      state.sinceRepack ??= 0;
+      // A run started here: its repository's loose objects are its commits'.
+      state.looseBase ??= 0;
       state.record = {
         layout: LAYOUT_VERSION,
         run,

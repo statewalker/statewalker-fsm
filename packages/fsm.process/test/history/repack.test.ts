@@ -123,6 +123,16 @@ describe("a run repository's repack", () => {
     expect(total).toBeGreaterThanOrEqual(Math.ceil(loose.loose / REPACK_OBJECTS_PER_COMMIT));
   });
 
+  it("repacks once `objects` are loose, however few the commits", async () => {
+    const costs: number[] = [];
+    const s = await finishedRun({
+      repack: { every: 1_000, objects: 30, pace: (cost) => void costs.push(cost) },
+    });
+    // repacks while it ran, besides the one at its end
+    expect(costs.length).toBeGreaterThan(1);
+    expect(await objectFiles(s.runStore.files)).toEqual({ loose: 0, packs: costs.length });
+  });
+
   it("waits for the pacer: a repack goes on once `pace` resolves", async () => {
     const waits: Array<() => void> = [];
     let paced = 0;
