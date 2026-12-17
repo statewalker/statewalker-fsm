@@ -185,7 +185,7 @@ export type HistoryOptions = LogOptions & {
   /**
    * Repacking run repositories (statewalker-fsm#414): a run's loose objects (one stored file
    * each) go into a pack every `every` commits (1,000), once `objects` are loose (25,000), and at
-   * the run's end; false never repacks.
+   * the run's end when `atEnd` are (1,000); false never repacks.
    */
   repack?: RepackSettings | false;
 };
@@ -196,6 +196,11 @@ export type RepackSettings = {
   every?: number;
   /** Loose objects that make a repack due as well (`REPACK_MAX_OBJECTS`: one repack's batch). */
   objects?: number;
+  /**
+   * Loose objects a run's end repacks from (`REPACK_AT_END`, 1,000): a short run's few stay loose,
+   * as packing them costs more than they do (about 0.4 s for 800 objects on the Node store).
+   */
+  atEnd?: number;
   /**
    * Admits a repack at `cost` commits (the engine's pacer, `Pacer.admit`): a promise makes it
    * wait for the next slice. A repack costs the commits since the last one (packing an object
@@ -214,6 +219,9 @@ export type RepackSettings = {
 
 /** Commits between two repacks of a running run, by default. */
 export const REPACK_EVERY = 1_000;
+
+/** Loose objects a run's end repacks from, by default. */
+export const REPACK_AT_END = 1_000;
 
 /**
  * Loose objects one repack packs at most: a slice's 1,000 commits of 20 files and their trees
@@ -865,9 +873,11 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           ?.snapshot()
           .some((instance) => instance.status === "running");
       state.sinceRepack = commits;
-      if (!ended && commits < every && objects < (repackSettings.objects ?? REPACK_MAX_OBJECTS)) {
-        return;
-      }
+      const due =
+        commits >= every ||
+        objects >= (repackSettings.objects ?? REPACK_MAX_OBJECTS) ||
+        (ended && objects >= (repackSettings.atEnd ?? REPACK_AT_END));
+      if (!due) return;
       // Packed by repacks of at most a slice's cost each, each admitted first (the commits since
       // the last repack counted once). One that fails backs off: what it left loose is packed by
       // the next repack due (`every` commits, `objects` written, or the run's end).

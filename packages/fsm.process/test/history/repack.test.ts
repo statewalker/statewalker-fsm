@@ -18,6 +18,7 @@ import {
   createHistory,
   type History,
   type HistoryOptions,
+  REPACK_AT_END,
   REPACK_MAX_OBJECTS,
   REPACK_OBJECTS_PER_COMMIT,
   type RunVcs,
@@ -38,7 +39,8 @@ async function finishedRun(
     vcs,
     archive: { files: archive },
     commitEntries: 1,
-    ...options,
+    // A short run's end repacks only from `atEnd` loose objects: here from any.
+    repack: options.repack === false ? false : { atEnd: 0, ...options.repack },
   });
   const engine = createEngine({
     ...s.engine.ports,
@@ -97,6 +99,14 @@ describe("a run repository's repack", () => {
     expect(await objectFiles(s.runStore.files)).toEqual({ loose: 0, packs: 1 });
     expect(await commitCount(s.runStore.files)).toBe(await commitCount(without.runStore.files));
     expect(await everyRestore(s.history, "r1")).toEqual(await everyRestore(without.history, "r1"));
+  });
+
+  it("leaves a short run's few loose objects at its end, under `atEnd` (REPACK_AT_END by default)", async () => {
+    const short = await finishedRun({ repack: { atEnd: REPACK_AT_END } });
+    expect((await objectFiles(short.runStore.files)).loose).toBeGreaterThan(100);
+    expect(REPACK_AT_END).toBe(1_000);
+    const s = await finishedRun({ repack: { atEnd: 100 } });
+    expect(await objectFiles(s.runStore.files)).toEqual({ loose: 0, packs: 1 });
   });
 
   it("repacks every 2 commits while the run goes on, each admitted by `pace` at its cost", async () => {

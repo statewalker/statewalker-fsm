@@ -79,10 +79,10 @@ const MEASURED_WORK = {
   appends: 104_616,
   // The repacks of the run repositories (statewalker-fsm#414): the loose commits and trees are read
   // for the paths, each loose object packed is read, then removed. 20,640 reads and 4 removes before (22,239 and 14 measured on main just before).
-  reads: 31_694,
+  reads: 31_628,
   lists: 6_060,
   exists: 22_541,
-  removes: 5_542,
+  removes: 5_496,
   bytesWritten: 10_697_235,
   bytesAppended: 12_913_603,
   bytesRead: 49_732_943,
@@ -159,14 +159,13 @@ export const REPLAY_SCALE_SIZE = { children: 5, waiting: 1, entries: 25 } as con
 const MEASURED_CI_WORK = {
   writes: 1_212,
   appends: 1_108,
-  // The repack at the run's end (statewalker-fsm#414): listing the loose objects and pruning
-  // them list the loose-object folders (and counting them, once, where a run is reopened), the
-  // loose commits and trees are read for the paths, each loose object packed is read, then
-  // removed (189 here). 397 reads, 118 lists and 4 removes before.
-  reads: 646,
-  lists: 425,
+  // Repacking run repositories (statewalker-fsm#414): the run is reopened, and counts its loose
+  // objects once (the loose-object folders listed); its 189 stay loose at its end (under
+  // `REPACK_AT_END`). 397 reads and 118 lists before.
+  reads: 422,
+  lists: 151,
   exists: 416,
-  removes: 193,
+  removes: 4,
   bytesWritten: 118_749,
   bytesAppended: 135_201,
   bytesRead: 1_773_522,

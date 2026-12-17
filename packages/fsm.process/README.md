@@ -697,7 +697,8 @@ The history **repacks** the run repository (statewalker-fsm#414; `repack` of `cr
 options, `false` for never): every `REPACK_EVERY` commits (1,000) while it runs, once a batch's
 worth of objects is loose (`objects`, 25,000: those its commits stored, counted as they are, and
 those a run it reopens held, listed once), and at the commit of its end (once no instance of it
-runs), so an archived run's bundle reuses stored pack entries. A repack lists the loose objects, and
+runs) when `atEnd` objects are loose (1,000: a short run's few stay loose, cheaper than packing
+them), so an archived run's bundle reuses stored pack entries. A repack lists the loose objects, and
 reads the loose commits and the loose trees below them for each object's path (never the history
 before: its cost grows with the commits since the last repack, not with the run). It streams them
 through webrun-vcs's `writePack` into the pack set's `install` (no pack held in memory), its delta

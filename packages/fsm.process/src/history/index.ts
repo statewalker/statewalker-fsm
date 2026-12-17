@@ -13,6 +13,7 @@ export {
   type HistoryOptions,
   type OpenedArchive,
   type OpenedFile,
+  REPACK_AT_END,
   REPACK_EVERY,
   REPACK_MAX_OBJECTS,
   REPACK_OBJECTS_PER_COMMIT,
