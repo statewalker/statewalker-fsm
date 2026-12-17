@@ -370,7 +370,8 @@ function DebuggerBody({
   const mirror = useDebuggerMirror(client);
   useClient(client);
   const session = (client.model("toolbar") as { context?: { session?: string } }).context?.session;
-  const host = useMemo(() => ({ open }), [open]);
+  // The History list downloads an instance's files at an entry over the runs' connections (#360).
+  const host = useMemo(() => ({ open, openArchive: runs.openArchive?.bind(runs) }), [open]);
   if (!mirror) return null;
   return (
     <DebuggerHostContext.Provider value={host}>
