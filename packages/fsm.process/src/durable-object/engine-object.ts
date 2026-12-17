@@ -57,6 +57,7 @@ import {
   DURABLE_OBJECT_MEMORY_PROFILE,
   type DurableObjectMemoryProfile,
   historyMemoryOptions,
+  queryFactsOptions,
   sqlStoreOptions,
 } from "./memory-profile.ts";
 import type { WebSocketPairLike } from "./run-object.ts";
@@ -201,6 +202,7 @@ export class EngineObject {
         lock: durableObjectRunLock(this),
         actor: options.actor,
         ...(options.bundles ? { bundles: options.bundles() } : {}),
+        queryFacts: queryFactsOptions(memory),
       });
       this.api = api;
       this.explorer = createExplorer({ api, engine: this.engine });

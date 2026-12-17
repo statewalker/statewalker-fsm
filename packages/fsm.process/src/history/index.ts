@@ -30,16 +30,23 @@ export {
 export { HistoryLog, type LogOptions, type LogWriter, type ReadOptions } from "./log.ts";
 export type { HistoryPage, LastPageQuery, PageQuery } from "./pages.ts";
 export {
+  checkHistoryQuery,
+  HISTORY_FACT_TABLES,
   HISTORY_QUERY_LIMITS,
+  HistoryFactFold,
+  type HistoryFactTable,
   HistoryQueryLimitError,
   type HistoryQueryLimits,
   type HistoryQueryResult,
   type HistoryQueryRows,
   historyFacts,
+  NAMED_QUERY_TABLES,
+  NAMED_TABLES,
   type NamedHistoryQuery,
   narrowLimits,
   OPEN,
   positionAt,
+  queryFacts,
   queryHistory,
 } from "./queries.ts";
 export * from "./records.ts";

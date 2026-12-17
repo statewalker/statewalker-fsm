@@ -14,6 +14,7 @@ import {
 } from "../core/index.ts";
 import type { History } from "../history/index.ts";
 import { createEngineApi, type EngineApi } from "./engine-api.ts";
+import type { QueryFactsOptions } from "./query-facts.ts";
 import { type ResumedRuns, resumeRunning } from "./resume-running.ts";
 
 export type EngineHostOptions = {
@@ -26,6 +27,8 @@ export type EngineHostOptions = {
   actor: Actor;
   /** Published before the runs are resumed. */
   bundles?: ProcessBundle[] | Promise<ProcessBundle[]>;
+  /** The facts kept between history queries: their budget (`EngineApiOptions.queryFacts`). */
+  queryFacts?: QueryFactsOptions;
 };
 
 export type EngineHost = {
@@ -60,6 +63,7 @@ export async function hostEngine(options: EngineHostOptions): Promise<EngineHost
     engine,
     history,
     library,
+    ...(options.queryFacts ? { queryFacts: options.queryFacts } : {}),
     start: (starter, request) => {
       const runId = request.runId ?? crypto.randomUUID();
       return leased(runId, () =>
