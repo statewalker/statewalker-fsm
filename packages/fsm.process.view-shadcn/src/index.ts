@@ -23,6 +23,7 @@ export {
 export { Explorer, type ExplorerProps, explorerRegistry } from "./explorer.tsx";
 export {
   type ArchiveFormat,
+  archiveFileName,
   connectionHost,
   type ExplorerHost,
   ExplorerHostContext,
@@ -38,6 +39,13 @@ export {
   RunRequests,
   RunView,
 } from "./panels.tsx";
+export {
+  type FileWritable,
+  type SaveFilePicker,
+  type SaveStreamOptions,
+  type StreamedFile,
+  saveStream,
+} from "./save-file.ts";
 export { StateChart, type StateChartProps } from "./state-chart.tsx";
 export {
   applyTheme,

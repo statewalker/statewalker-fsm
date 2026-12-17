@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { Explorer } from "../src/index.ts";
+import { Explorer, type SaveFilePicker } from "../src/index.ts";
 import { setup } from "./support.ts";
 
 let env: Awaited<ReturnType<typeof setup>> | undefined;
@@ -114,6 +114,38 @@ describe("the explorer", () => {
     } finally {
       URL.createObjectURL = createObjectURL;
       HTMLAnchorElement.prototype.click = click;
+    }
+
+    // where the page has the File System Access API, the archive is written to the picked file
+    // as it comes, and never gathered into a Blob (#359)
+    const g = globalThis as { showSaveFilePicker?: SaveFilePicker };
+    const picked: { name?: string; parts: Uint8Array[]; closed?: boolean } = { parts: [] };
+    g.showSaveFilePicker = async ({ suggestedName }) => {
+      picked.name = suggestedName;
+      return {
+        createWritable: async () => ({
+          write: async (part: Uint8Array) => void picked.parts.push(part),
+          close: async () => {
+            picked.closed = true;
+          },
+          abort: async () => {},
+        }),
+      };
+    };
+    URL.createObjectURL = () => {
+      throw new Error("the archive was gathered into a Blob");
+    };
+    try {
+      const root = screen.getAllByTestId("instance-download")[0];
+      fireEvent.click(within(root).getByRole("button", { name: "Download files (zip)" }));
+      await waitFor(() => expect(picked.closed).toBe(true), opts);
+      expect(picked.name).toBe(`${runId}-root.zip`);
+      const bytes = new Uint8Array(await new Blob(picked.parts as BlobPart[]).arrayBuffer());
+      expect(String.fromCharCode(bytes[0], bytes[1])).toBe("PK");
+      expect(new TextDecoder().decode(bytes)).toContain("root/data/greeting.md");
+    } finally {
+      delete g.showSaveFilePicker;
+      URL.createObjectURL = createObjectURL;
     }
   });
 
