@@ -14,8 +14,13 @@ async function targetsOf(port: number, pattern: RegExp): Promise<Target[]> {
 }
 
 export type HeapSampler = {
-  /** Stops sampling: the largest used heap answered (bytes), and how many answers came. */
-  stop(): Promise<{ peakBytes: number; samples: number }>;
+  /**
+   * Stops sampling: the largest used heap answered (bytes), the largest used heap with its
+   * ArrayBuffers' backing stores (where streamed bytes are, left out of the used heap; it counts
+   * stores already freed but not yet released, so it is no proof of what is live), and how many
+   * answers came.
+   */
+  stop(): Promise<{ peakBytes: number; peakWithBuffersBytes: number; samples: number }>;
 };
 
 /** Samples `Runtime.getHeapUsage` of the matching targets every `everyMs`, keeping the peak. */
@@ -38,15 +43,22 @@ export async function sampleHeap(
     ),
   );
   let peakBytes = 0;
+  let peakWithBuffersBytes = 0;
   let samples = 0;
   let id = 0;
   for (const socket of sockets) {
     socket.on("message", (data) => {
-      const used = (JSON.parse(String(data)) as { result?: { usedSize?: number } }).result
-        ?.usedSize;
+      const result = (
+        JSON.parse(String(data)) as { result?: { usedSize?: number; backingStorageSize?: number } }
+      ).result;
+      const used = result?.usedSize;
       if (used === undefined) return;
       samples++;
       peakBytes = Math.max(peakBytes, used);
+      peakWithBuffersBytes = Math.max(
+        peakWithBuffersBytes,
+        used + (result?.backingStorageSize ?? 0),
+      );
     });
   }
   const ask = () => {
@@ -63,7 +75,7 @@ export async function sampleHeap(
       // The last answers.
       await new Promise((resolve) => setTimeout(resolve, 4 * everyMs));
       for (const socket of sockets) socket.close();
-      return { peakBytes, samples };
+      return { peakBytes, peakWithBuffersBytes, samples };
     },
   };
 }

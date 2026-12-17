@@ -1,0 +1,153 @@
+// A run larger than a Durable Object's memory on workerd-runs (statewalker/statewalker-fsm#426),
+// run only explicitly: `pnpm test:scale`. The run's repository holds incompressible files under
+// the 1 MiB LFS threshold (its pack) and LFS objects above it, more than an object may hold
+// (128 MB). Restart from here copies it into another run object, streamed (#419, #425).
+//
+// Prints the restart's wall time and, above their level before:
+// - the isolate's peak JavaScript heap, asserted within BOUND;
+// - the heap with its ArrayBuffers' backing stores. Not asserted: it grows with the run's pack, and
+//   counts stores already freed but not yet released (#452);
+// - the workerd process's resident memory. Not asserted either: it holds both objects, their
+//   SQLite and workerd's own, and grows with the pack too (#452).
+// One local process holds every object: both objects' share, an upper bound of either's.
+//
+// Archive and reload are not here: no Durable Object host has an archive store yet (#451).
+// `FSM_LARGE_RUN_FILES` and `FSM_LARGE_RUN_LFS` (counts) give another run.
+import { cp, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { connectEngineApi } from "@statewalker/fsm.process";
+import { connectChannels, nodeRunStore, webSocketTransport } from "@statewalker/fsm.process/node";
+import { type Browser, chromium } from "playwright";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
+import { webrunVcs } from "../../../../packages/fsm.process/src/adapters/vcs/index.ts";
+import { sampleHeap } from "../../../../packages/fsm.process/test/scale/sweep/inspector.ts";
+// @ts-expect-error: a plain ES module without declarations
+import { build } from "../../build.mjs";
+import { freePort, sampleRss } from "./measure-workerd.ts";
+import { type Seed, seedShape } from "./seed.ts";
+import { removeSeededApp, seededApp, startSeededRuntime } from "./seeded-runtime.ts";
+
+const MiB = 1024 * 1024;
+/** Incompressible files under the LFS threshold, never delta-searched: 100 MiB packed. */
+const FILES = Number(process.env.FSM_LARGE_RUN_FILES ?? 160);
+const FILE_SIZE = 640 * 1024;
+/** LFS objects: 48 MiB beside the pack. */
+const LFS_FILES = Number(process.env.FSM_LARGE_RUN_LFS ?? 8);
+const LFS_SIZE = 6 * MiB;
+/** What the restart may add to the isolate's peak heap, above its level before. */
+const BOUND = 64 * MiB;
+
+/** `size` pseudo-random bytes (xorshift32). */
+function randomBytes(seed: number, size: number): Uint8Array {
+  const out = new Uint8Array(size);
+  const words = new Uint32Array(out.buffer, 0, size >>> 2);
+  let x = (seed * 2 + 1) >>> 0;
+  for (let i = 0; i < words.length; i++) {
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    words[i] = x >>> 0;
+  }
+  return out;
+}
+
+/**
+ * The harness's one-run seed, its run's repository grown by one commit of the large files: a copy
+ * in a folder of its own (the cached seed stays as it is).
+ */
+async function largeSeed(): Promise<Seed> {
+  const base = await seedShape({});
+  const dir = await mkdtemp(join(tmpdir(), "fsm-large-run-"));
+  await cp(base.dir, dir, { recursive: true });
+  const store = nodeRunStore(dir);
+  let run = "";
+  for await (const entry of store.files.list("/runs")) {
+    if (entry.kind === "directory") run = entry.name;
+  }
+  if (!run) throw new Error("the seed holds no run");
+  const repo = await webrunVcs({ reflog: false }).open(store.files, `/runs/${run}`);
+  const paths: string[] = [];
+  const add = async (path: string, bytes: Uint8Array) => {
+    await store.files.write(`/runs/${run}/${path}`, [bytes]);
+    paths.push(path);
+  };
+  for (let i = 0; i < FILES; i++) {
+    const path = `instances/root/data/large/${String(i).padStart(3, "0")}.bin`;
+    await add(path, randomBytes(i, FILE_SIZE));
+  }
+  for (let i = 0; i < LFS_FILES; i++) {
+    await add(`instances/root/data/lfs/${i}.bin`, randomBytes(1000 + i, LFS_SIZE));
+  }
+  await repo.commit({ paths, message: "large files", time: Date.UTC(2026, 0, 1) });
+  return { ...base, dir };
+}
+
+let browser: Browser;
+let built: string;
+let seed: Seed;
+
+beforeAll(async () => {
+  built = await mkdtemp(join(tmpdir(), "fsm-large-run-app-"));
+  await build({ outdir: built });
+  browser = await chromium.launch();
+  seed = await largeSeed();
+});
+
+afterAll(async () => {
+  await browser?.close();
+  await rm(built, { recursive: true, force: true });
+  if (seed) await rm(seed.dir, { recursive: true, force: true });
+});
+
+describe("a run larger than an object's memory, on workerd-runs", () => {
+  it("restarts from here into another object, its heap bounded", async () => {
+    const app = await seededApp(built, seed);
+    const inspectorPort = await freePort();
+    const runtime = await startSeededRuntime("workerd-runs", app, seed, browser, { inspectorPort });
+    const url = new URL("connect", runtime.url);
+    url.protocol = "ws:";
+    const socket = new WebSocket(url);
+    await new Promise<void>((resolve, reject) => {
+      socket.once("open", () => resolve());
+      socket.once("error", reject);
+    });
+    const connection = connectChannels(webSocketTransport(socket));
+    try {
+      const api = connectEngineApi(await connection.open("api"));
+      const [original] = await api.runs();
+      expect(original?.stamp).toBeTruthy();
+      // The isolate's level before (one sampler at a time: two on one isolate get no answers).
+      const idle = await sampleHeap(inspectorPort, /^core:user:/);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const before = await idle.stop();
+      const heap = await sampleHeap(inspectorPort, /^core:user:/);
+      const rss = sampleRss();
+      const begin = performance.now();
+      const alt = await api.restartFrom(original.run, {
+        at: original.stamp as string,
+        runId: "restarted",
+        paused: true,
+      });
+      const ms = performance.now() - begin;
+      const resident = rss.stop();
+      const { peakBytes, peakWithBuffersBytes, samples } = await heap.stop();
+      expect(alt.alternativeOf?.run).toBe(original.run);
+      const heapAbove = peakBytes - before.peakBytes;
+      const buffersAbove = peakWithBuffersBytes - before.peakWithBuffersBytes;
+      const mib = (bytes: number) => (bytes / MiB).toFixed(1);
+      console.log(
+        `| restart | workerd-runs | ${mib(FILES * FILE_SIZE)} MiB pack + ${mib(LFS_FILES * LFS_SIZE)} MiB LFS | ` +
+          `${Math.round(ms)} ms | heap ${mib(before.peakBytes)} MiB, peak +${mib(heapAbove)} MiB | ` +
+          `with buffers peak +${mib(buffersAbove)} MiB (${samples} samples) | ` +
+          `workerd RSS ${mib(resident.base)} MiB, peak +${mib(resident.above)} MiB |`,
+      );
+      expect(heapAbove).toBeLessThan(BOUND);
+    } finally {
+      await connection.close();
+      await runtime.close();
+      await removeSeededApp(app);
+    }
+  });
+});
