@@ -13,6 +13,7 @@ export * from "./ended-runs.ts";
 export * from "./engine-api.ts";
 export * from "./engine-host.ts";
 export * from "./federated-api.ts";
+export * from "./query-facts.ts";
 export * from "./recorded-calls.ts";
 export * from "./restart-across.ts";
 export * from "./resume-running.ts";

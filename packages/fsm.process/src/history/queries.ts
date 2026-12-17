@@ -12,7 +12,6 @@ import {
   type RunLimits,
 } from "../datalog/index.ts";
 import type { HistoryEntry, VariableChanges } from "./entries.ts";
-import { VisitFold } from "./visits.ts";
 
 /** The end of a span still open at the history's last entry. */
 export const OPEN = Number.MAX_SAFE_INTEGER;
@@ -107,17 +106,263 @@ function textOf(value: unknown): string {
   return typeof value === "string" ? `"${value}"` : String(value);
 }
 
+/** The tables of a history's facts (see `historyFacts`). */
+export type HistoryFactTable =
+  | "entry"
+  | "start"
+  | "child"
+  | "life"
+  | "ended"
+  | "step"
+  | "entered"
+  | "visit"
+  | "change"
+  | "value"
+  | "wrote"
+  | "removed"
+  | "request"
+  | "answered"
+  | "closed"
+  | "agent";
+
+/** Every table of a history's facts. */
+export const HISTORY_FACT_TABLES: readonly HistoryFactTable[] = [
+  "entry",
+  "start",
+  "child",
+  "life",
+  "ended",
+  "step",
+  "entered",
+  "visit",
+  "change",
+  "value",
+  "wrote",
+  "removed",
+  "request",
+  "answered",
+  "closed",
+  "agent",
+];
+
 /**
- * The variable changes each entry made, by position: a start's variables are all set; an entry
- * with `variables` carries its own; a migration (statewalker-root#663) changed those its snapshot
- * holds with another value and removed those it no longer holds, found against each instance's
- * variables as folded so far.
+ * The tables each named query reads (statewalker-fsm#348): a query's database holds only these,
+ * and a fold kept for the named queries only the tables any of them reads.
  */
-function variableChanges(entries: readonly HistoryEntry[]): (VariableChanges | undefined)[] {
-  const now = new Map<string, Map<string, string>>();
-  return entries.map((entry) => {
-    const vars = now.get(entry.instance) ?? new Map<string, string>();
-    now.set(entry.instance, vars);
+export const NAMED_QUERY_TABLES: Record<NamedHistoryQuery["name"], readonly HistoryFactTable[]> = {
+  alive: ["life", "start"],
+  visits: ["visit"],
+  lastWrite: ["change"],
+};
+
+/** The tables any named query reads. */
+export const NAMED_TABLES: readonly HistoryFactTable[] = [
+  ...new Set(Object.values(NAMED_QUERY_TABLES).flat()),
+];
+
+/**
+ * The bytes a fold of the named queries' tables holds an entry, beside its values: 369 measured
+ * (test/debug/query-facts.test.ts), rounded up.
+ */
+export const FOLD_ENTRY_BYTES = 400;
+
+/** One change of a variable: set (with its value) or removed, until its next change. */
+type Change = {
+  n: number;
+  instance: string;
+  variable: string;
+  until: number;
+  /** Whether it set the variable (to `value`), not removed it. */
+  set: boolean;
+  value?: unknown;
+};
+
+/** One visit of a state, from the entry that entered it to the one that left it (or OPEN). */
+type Visit = { instance: string; state: string; visit: number; from: number; to: number };
+
+/**
+ * A history's facts, folded from its entries one at a time in stamp order (statewalker-fsm#348):
+ * a fold kept between queries goes on with the entries logged since its last one, and nothing
+ * folded is derived again. Spans (an instance's life, a visit, a variable's value) close as later
+ * entries come, and become facts only when a database is made. It keeps the tables it is made for
+ * and each entry's stamp, never the entries.
+ */
+export class HistoryFactFold {
+  /** Each folded entry's stamp, by position. */
+  readonly stamps: string[] = [];
+  private readonly tables: ReadonlySet<HistoryFactTable>;
+  /** The facts no later entry changes, by table. */
+  private readonly rows = new Map<HistoryFactTable, ParamValue[][]>();
+  private readonly born = new Map<string, number>();
+  private readonly died = new Map<string, number>();
+  /** Every variable change, in order; each one's `until` is set by the next change of it. */
+  private readonly changes: Change[] = [];
+  /** The last change of each instance's variable, by instance and variable. */
+  private readonly lastChange = new Map<string, Change>();
+  /** Each instance's variables as folded so far (their text), to find what a migration changed. */
+  private readonly variables = new Map<string, Map<string, string>>();
+  /** Every visit, and each instance's active visits by state. */
+  private readonly visits: Visit[] = [];
+  private readonly active = new Map<string, Map<string, Visit>>();
+  /** Facts held: rows, spans and changes. */
+  private held = 0;
+  /** Characters of the values' text held: each value kept, and its text. */
+  private valueChars = 0;
+
+  constructor(tables: Iterable<HistoryFactTable> = HISTORY_FACT_TABLES) {
+    this.tables = new Set(tables);
+  }
+
+  /** Entries folded. */
+  get count(): number {
+    return this.stamps.length;
+  }
+
+  /** The last folded entry's stamp. */
+  get last(): string | undefined {
+    return this.stamps.at(-1);
+  }
+
+  /** The facts the fold holds, of every table it keeps. */
+  get facts(): number {
+    return this.held;
+  }
+
+  /**
+   * An estimate of the bytes the fold holds (statewalker-fsm#348): `FOLD_ENTRY_BYTES` an entry,
+   * and 4 bytes a character of each variable value's text (the value kept, and its text), so a
+   * run that writes large values counts for them. Never less than the heap it holds, as
+   * test/debug/query-facts.test.ts measures.
+   */
+  get bytes(): number {
+    return this.stamps.length * FOLD_ENTRY_BYTES + this.valueChars * 4;
+  }
+
+  private put(table: HistoryFactTable, ...values: ParamValue[]) {
+    if (!this.tables.has(table)) return;
+    let rows = this.rows.get(table);
+    if (!rows) {
+      rows = [];
+      this.rows.set(table, rows);
+    }
+    rows.push(values);
+    this.held++;
+  }
+
+  /** Folds the next entry: it follows the last one folded. */
+  add(entry: HistoryEntry): this {
+    const last = this.last;
+    if (last !== undefined && entry.stamp <= last)
+      throw new RangeError(`history entry ${entry.stamp} does not follow ${last}`);
+    const n = this.stamps.length;
+    this.stamps.push(entry.stamp);
+    const { instance } = entry;
+    this.put("entry", n, entry.stamp, instance, entry.type);
+    if (this.tables.has("visit")) this.addVisits(n, entry);
+    if (this.tables.has("change") || this.tables.has("value")) this.addChanges(n, entry);
+    switch (entry.type) {
+      case "start":
+        if (this.tables.has("life") && !this.born.has(instance)) this.held++;
+        this.born.set(instance, n);
+        this.put("start", n, instance, entry.process, entry.hash);
+        if (entry.parent)
+          this.put(
+            "child",
+            instance,
+            entry.parent.instance,
+            entry.parent.state,
+            entry.parent.visit,
+          );
+        break;
+      case "end":
+        this.died.set(instance, n);
+        this.put("ended", n, instance, entry.status);
+        break;
+      case "step":
+        this.put("step", n, instance, entry.step, entry.event, entry.source);
+        for (const [state, visit] of Object.entries(entry.visits))
+          this.put("entered", n, instance, state, visit);
+        break;
+      case "write":
+        this.put(
+          entry.content === null ? "removed" : "wrote",
+          n,
+          instance,
+          entry.path,
+          entry.shared === true,
+        );
+        break;
+      case "request":
+        this.put("request", n, instance, entry.state, entry.visit, entry.request.id);
+        break;
+      case "answer":
+        this.put("answered", n, instance, entry.id);
+        break;
+      case "close":
+        this.put("closed", n, instance, entry.id, entry.status);
+        break;
+      case "agent":
+        this.put("agent", n, instance, entry.state, entry.visit);
+        break;
+    }
+    return this;
+  }
+
+  /**
+   * The visits an entry began and ended, as the timeline's `VisitFold` folds them, by position: a
+   * step leaves the states not on its path and those it enters again, and enters its `visits`; an
+   * end leaves every state; a migration leaves the states not on its new path and enters those of
+   * it not active yet.
+   */
+  private addVisits(n: number, entry: HistoryEntry) {
+    const { instance } = entry;
+    let open = this.active.get(instance);
+    if (!open) {
+      open = new Map();
+      this.active.set(instance, open);
+    }
+    const active = open;
+    const close = (state: string) => {
+      const visit = active.get(state);
+      if (!visit) return;
+      visit.to = n;
+      active.delete(state);
+    };
+    const enter = (state: string, visit: number) => {
+      const row: Visit = { instance, state, visit, from: n, to: OPEN };
+      active.set(state, row);
+      this.visits.push(row);
+      this.held++;
+    };
+    if (entry.type === "step") {
+      const to = new Set(entry.to);
+      for (const state of [...active.keys()])
+        if (!to.has(state) || Object.hasOwn(entry.visits, state)) close(state);
+      for (const [state, visit] of Object.entries(entry.visits)) enter(state, visit);
+    } else if (entry.type === "end") {
+      for (const state of [...active.keys()]) close(state);
+      this.active.delete(instance);
+    } else if (entry.type === "migrate") {
+      const path = entry.snapshot.machine.path;
+      for (const state of [...active.keys()]) if (!path.includes(state)) close(state);
+      for (const state of path)
+        if (!active.has(state)) enter(state, entry.snapshot.visits[state] ?? 1);
+    }
+  }
+
+  /**
+   * The variable changes an entry made: a start's variables are all set; an entry with
+   * `variables` carries its own; a migration (statewalker-root#663) changed those its snapshot
+   * holds with another value and removed those it no longer holds, found against the instance's
+   * variables as folded so far.
+   */
+  private addChanges(n: number, entry: HistoryEntry) {
+    const { instance } = entry;
+    let vars = this.variables.get(instance);
+    if (!vars) {
+      vars = new Map();
+      this.variables.set(instance, vars);
+    }
     let change: VariableChanges | undefined;
     if (entry.type === "start") change = { set: entry.variables };
     else if (entry.type === "migrate") {
@@ -128,10 +373,86 @@ function variableChanges(entries: readonly HistoryEntry[]): (VariableChanges | u
       const unset = [...vars.keys()].filter((name) => !Object.hasOwn(after, name));
       change = { set, unset };
     } else if ("variables" in entry && entry.variables) change = entry.variables as VariableChanges;
-    for (const name of change?.unset ?? []) vars.delete(name);
-    for (const [name, value] of Object.entries(change?.set ?? {})) vars.set(name, textOf(value));
-    return change;
-  });
+    if (!change) return;
+    const set = change.set ?? {};
+    const unset = change.unset ?? [];
+    for (const name of unset) vars.delete(name);
+    for (const [name, value] of Object.entries(set)) {
+      const text = textOf(value);
+      vars.set(name, text);
+      this.valueChars += text.length;
+    }
+    if (this.tables.has("change")) {
+      const touched: [string, { value: unknown } | undefined][] = [
+        ...Object.entries(set).map(([name, value]): [string, { value: unknown }] => [
+          name,
+          { value },
+        ]),
+        ...unset.map((name): [string, undefined] => [name, undefined]),
+      ];
+      for (const [variable, value] of touched) {
+        const key = `${instance}\u0000${variable}`;
+        const previous = this.lastChange.get(key);
+        if (previous) previous.until = n;
+        const next: Change = value
+          ? { n, instance, variable, until: OPEN, set: true, value: value.value }
+          : { n, instance, variable, until: OPEN, set: false };
+        this.lastChange.set(key, next);
+        this.changes.push(next);
+        this.held++;
+      }
+    }
+    for (const [variable, value] of Object.entries(set))
+      this.put("value", n, instance, variable, termOf(value));
+  }
+
+  /** The stamp at a position (undefined for OPEN). */
+  stampOf(n: unknown): string | undefined {
+    return n === OPEN ? undefined : this.stamps[n as number];
+  }
+
+  /** The change of an instance's variable that the entry at position `n` made, if any. */
+  changeAt(n: number, instance: string, variable: string): Change | undefined {
+    let lo = 0;
+    let hi = this.changes.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.changes[mid].n < n) lo = mid + 1;
+      else hi = mid;
+    }
+    for (let i = lo; i < this.changes.length && this.changes[i].n === n; i++) {
+      const change = this.changes[i];
+      if (change.instance === instance && change.variable === variable) return change;
+    }
+    return undefined;
+  }
+
+  /** The facts of `tables` (every table the fold keeps when absent), as a Datalog database. */
+  database(
+    limits: Partial<RunLimits> = {},
+    tables: Iterable<HistoryFactTable> = this.tables,
+  ): Database {
+    const db = new Database(limits);
+    for (const table of tables) {
+      if (!this.tables.has(table)) throw new RangeError(`this fold keeps no ${table} facts`);
+      switch (table) {
+        case "life":
+          for (const [instance, from] of this.born)
+            db.add("life", instance, from, this.died.get(instance) ?? OPEN);
+          break;
+        case "change":
+          for (const { n, instance, variable, until } of this.changes)
+            db.add("change", n, instance, variable, until);
+          break;
+        case "visit":
+          for (const v of this.visits) db.add("visit", v.instance, v.state, v.visit, v.from, v.to);
+          break;
+        default:
+          for (const row of this.rows.get(table) ?? []) db.add(table, ...row);
+      }
+    }
+    return db;
+  }
 }
 
 /**
@@ -156,97 +477,20 @@ export function historyFacts(
   entries: readonly HistoryEntry[],
   limits: Partial<RunLimits> = {},
 ): Database {
-  const db = new Database(limits);
-  const position = new Map<string, number>();
-  entries.forEach((entry, n) => {
-    position.set(entry.stamp, n);
-  });
-  const at = (stamp: string | undefined) =>
-    stamp === undefined ? OPEN : (position.get(stamp) ?? OPEN);
-
-  const born = new Map<string, number>();
-  const died = new Map<string, number>();
-  /** Every variable change, in order; each one's `until` is set by the next change of it. */
-  const changes: { n: number; instance: string; variable: string; until: number }[] = [];
-  /** The last change of each instance's variable, by instance and variable. */
-  const lastChange = new Map<string, (typeof changes)[number]>();
-  const visits = new VisitFold();
-  const variables = variableChanges(entries);
-
-  entries.forEach((entry, n) => {
-    const { instance } = entry;
-    db.add("entry", n, entry.stamp, instance, entry.type);
-    visits.add(entry);
-    const change = variables[n];
-    if (change) {
-      const touched = [...Object.keys(change.set ?? {}), ...(change.unset ?? [])];
-      for (const variable of touched) {
-        const key = `${instance}\u0000${variable}`;
-        const previous = lastChange.get(key);
-        if (previous) previous.until = n;
-        const next = { n, instance, variable, until: OPEN };
-        lastChange.set(key, next);
-        changes.push(next);
-      }
-      for (const [variable, value] of Object.entries(change.set ?? {}))
-        db.add("value", n, instance, variable, termOf(value));
-    }
-    switch (entry.type) {
-      case "start":
-        born.set(instance, n);
-        db.add("start", n, instance, entry.process, entry.hash);
-        if (entry.parent)
-          db.add("child", instance, entry.parent.instance, entry.parent.state, entry.parent.visit);
-        break;
-      case "end":
-        died.set(instance, n);
-        db.add("ended", n, instance, entry.status);
-        break;
-      case "step":
-        db.add("step", n, instance, entry.step, entry.event, entry.source);
-        for (const [state, visit] of Object.entries(entry.visits))
-          db.add("entered", n, instance, state, visit);
-        break;
-      case "write":
-        db.add(
-          entry.content === null ? "removed" : "wrote",
-          n,
-          instance,
-          entry.path,
-          entry.shared === true,
-        );
-        break;
-      case "request":
-        db.add("request", n, instance, entry.state, entry.visit, entry.request.id);
-        break;
-      case "answer":
-        db.add("answered", n, instance, entry.id);
-        break;
-      case "close":
-        db.add("closed", n, instance, entry.id, entry.status);
-        break;
-      case "agent":
-        db.add("agent", n, instance, entry.state, entry.visit);
-        break;
-    }
-  });
-
-  for (const [instance, from] of born) db.add("life", instance, from, died.get(instance) ?? OPEN);
-  for (const { n, instance, variable, until } of changes)
-    db.add("change", n, instance, variable, until);
-  for (const v of visits.visits)
-    db.add("visit", v.instance, v.state, v.visit, at(v.from), at(v.to));
-  return db;
+  const fold = new HistoryFactFold();
+  for (const entry of entries) fold.add(entry);
+  return fold.database(limits);
 }
 
 /** The position of the last entry at or before `stamp` (-1: before the first; last when absent). */
-export function positionAt(entries: readonly HistoryEntry[], stamp?: string): number {
+export function positionAt(entries: readonly (HistoryEntry | string)[], stamp?: string): number {
   if (stamp === undefined) return entries.length - 1;
+  const stampOf = (x: HistoryEntry | string) => (typeof x === "string" ? x : x.stamp);
   let lo = 0;
   let hi = entries.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (entries[mid].stamp <= stamp) lo = mid + 1;
+    if (stampOf(entries[mid]) <= stamp) lo = mid + 1;
     else hi = mid;
   }
   return lo - 1;
@@ -260,7 +504,7 @@ const ARGUMENTS: Record<NamedHistoryQuery["name"], Record<string, boolean>> = {
 };
 
 /** Refuses a query that is not one of the named ones, as a caller across a wire may send. */
-function checkQuery(query: NamedHistoryQuery) {
+export function checkHistoryQuery(query: NamedHistoryQuery) {
   const args = Object.hasOwn(ARGUMENTS, query?.name) ? ARGUMENTS[query.name] : undefined;
   if (!args) throw new TypeError(`no history query named ${String(query?.name)}`);
   for (const [key, value] of Object.entries(query)) {
@@ -281,13 +525,29 @@ export function queryHistory<Q extends NamedHistoryQuery>(
   query: Q,
   limits: HistoryQueryLimits = HISTORY_QUERY_LIMITS,
 ): HistoryQueryResult<Q> {
-  checkQuery(query);
+  checkHistoryQuery(query);
   if (entries.length > limits.maxEntries) throw new HistoryQueryLimitError("TooManyEntries");
+  const fold = new HistoryFactFold(NAMED_QUERY_TABLES[query.name]);
+  for (const entry of entries) fold.add(entry);
+  return queryFacts(fold, query, limits);
+}
+
+/**
+ * A named query over a fold of a history's facts (statewalker-fsm#348), within `limits`: the
+ * fold's entries count against `maxEntries`, and the facts of the tables the query reads
+ * (`NAMED_QUERY_TABLES`, which the fold must keep) against `maxFacts`.
+ */
+export function queryFacts<Q extends NamedHistoryQuery>(
+  fold: HistoryFactFold,
+  query: Q,
+  limits: HistoryQueryLimits = HISTORY_QUERY_LIMITS,
+): HistoryQueryResult<Q> {
+  checkHistoryQuery(query);
+  if (fold.count > limits.maxEntries) throw new HistoryQueryLimitError("TooManyEntries");
   const { maxEntries: _entries, ...run } = limits;
-  const stampOf = (n: unknown) => (n === OPEN ? undefined : entries[n as number].stamp);
   try {
-    const db = historyFacts(entries, run);
-    const rows = namedRows(db, entries, query, stampOf);
+    const db = fold.database(run, NAMED_QUERY_TABLES[query.name]);
+    const rows = namedRows(db, fold, query);
     return { name: query.name, rows } as HistoryQueryResult<Q>;
   } catch (error) {
     if (
@@ -303,13 +563,13 @@ export function queryHistory<Q extends NamedHistoryQuery>(
 
 function namedRows(
   db: Database,
-  entries: readonly HistoryEntry[],
+  fold: HistoryFactFold,
   query: NamedHistoryQuery,
-  stampOf: (n: unknown) => string | undefined,
 ): HistoryQueryRows[keyof HistoryQueryRows] {
+  const stampOf = (n: unknown) => fold.stampOf(n);
   switch (query.name) {
     case "alive": {
-      const at = positionAt(entries, query.at);
+      const at = positionAt(fold.stamps, query.at);
       return db
         .query("r($i, $p, $a) <- life($i, $a, $b), start($a, $i, $p, $h), $a <= {at}, $b > {at}", {
           params: { at },
@@ -344,17 +604,17 @@ function namedRows(
         .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
     }
     case "lastWrite": {
-      const at = positionAt(entries, query.at);
+      const at = positionAt(fold.stamps, query.at);
       return db
         .query("r($n) <- change($n, {instance}, {variable}, $u), $n <= {at}, $u > {at}", {
           params: { instance: query.instance, variable: query.variable, at },
         })
         .map(([n]) => {
-          const set = variableChanges(entries)[n as number]?.set ?? {};
+          const change = fold.changeAt(n as number, query.instance, query.variable);
           const stamp = stampOf(n) as string;
           const base = { instance: query.instance, variable: query.variable, stamp };
-          return query.variable in set
-            ? { ...base, value: structuredClone(set[query.variable]) }
+          return change?.set
+            ? { ...base, value: structuredClone(change.value) }
             : { ...base, removed: true as const };
         });
     }
