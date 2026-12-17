@@ -110,6 +110,41 @@ describe("a run repository's repack", () => {
     expect(await readsOf(repo, ids)).toEqual(reads);
   });
 
+  it("packs capped batches of whole commits, each a path's versions together: as small as one repack", async () => {
+    // one file's versions among unrelated blobs of the same size: only its path groups them
+    const json = (i: number) =>
+      JSON.stringify({
+        step: i,
+        items: Array.from({ length: 120 }, (_, j) => ({ j, v: j === i % 120 ? i : j * 7 })),
+      });
+    const noise = (i: number) =>
+      Array.from({ length: 300 }, (_, j) => ((i * 7919 + j * 104729) % 1000003).toString(36)).join(
+        ",",
+      );
+    const build = async (maxObjects?: number) => {
+      const files = new MemFilesApi();
+      const vcs = webrunVcs({ reflog: false });
+      const repo = await vcs.open(files, "/runs/r1");
+      for (let i = 0; i < 80; i++) {
+        const paths = ["instances/root/data/state.json", `instances/root/data/n${i}.txt`];
+        await files.write(`/runs/r1/${paths[0]}`, [encoder.encode(json(i))]);
+        await files.write(`/runs/r1/${paths[1]}`, [encoder.encode(noise(i))]);
+        await repo.commit({ paths, message: `c${i}`, time: T0 + i * 1000 });
+      }
+      while (await repo.repack?.(maxObjects === undefined ? {} : { maxObjects })) {}
+      let bytes = 0;
+      for await (const e of files.list("/runs/r1/.git/objects/pack")) {
+        if (e.name.endsWith(".pack"))
+          bytes += ((await files.stats(e.path)) as { size: number }).size;
+      }
+      return bytes;
+    };
+    const once = await build();
+    // 80 commits of 6 objects: two batches
+    const capped = await build(250);
+    expect(capped).toBeLessThan(once * 1.25);
+  });
+
   it("packs nothing until `admit` resolves", async () => {
     const files = new MemFilesApi();
     const repo = await webrunVcs({ reflog: false }).open(files, "/runs/r1");

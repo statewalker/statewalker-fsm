@@ -219,6 +219,9 @@ const isObjectId = (value: string) => /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(value
 /** Commits a repack reads for its objects' paths at most (`pathsOf`). */
 const HINT_COMMITS = 2_000;
 
+/** Loose objects a capped repack lists and walks for, in batches of its `maxObjects`. */
+const WALKED_LOOSE = 4;
+
 /** An object to pack, with its type and path when known. */
 type Listed = { id: string; type?: "blob" | "commit" | "tree" | "tag"; path?: string };
 
@@ -324,10 +327,12 @@ async function repository(
       let walked = 0;
       for await (const ref of history.refs.list("refs/heads/")) {
         let id = (await history.refs.resolve(ref.name))?.objectId;
-        while (id && loose.has(id) && !hints.has(id) && walked++ < HINT_COMMITS) {
-          hints.set(id, { id, type: "commit" });
+        // Through packed commits too (a capped repack packs some, older ones stay loose), until
+        // every loose object has its path.
+        while (id && !hints.has(id) && hints.size < loose.size && walked++ < HINT_COMMITS) {
           const commit = await history.commits.load(id);
           if (!commit) break;
+          if (loose.has(id)) hints.set(id, { id, type: "commit" });
           if (loose.has(commit.tree) && !hints.has(commit.tree)) {
             hints.set(commit.tree, { id: commit.tree, type: "tree", path: "" });
             await visit(commit.tree, "");
@@ -486,16 +491,24 @@ async function repository(
     // misses one looks in its packs again (open-packs.ts). One repack of a folder at a time.
     repack(options: RepackOptions = {}) {
       return serialized(where.repoDir, async () => {
-        const ids: string[] = [];
+        // The loose objects (up to WALKED_LOOSE batches' worth), then their paths, then the
+        // batch: whole commits in the walk's order first, so each version meets the others.
+        const max = options.maxObjects ?? Number.POSITIVE_INFINITY;
+        const loose = new Set<string>();
         for await (const key of backend.looseStorage.keys()) {
-          if (options.maxObjects !== undefined && ids.length >= options.maxObjects) break;
-          if (isObjectId(key)) ids.push(key);
+          if (loose.size >= max * WALKED_LOOSE) break;
+          if (isObjectId(key)) loose.add(key);
         }
-        if (ids.length === 0) return undefined;
-        await options.admit?.(ids.length);
+        if (loose.size === 0) return undefined;
         // Each one's type and path where the loose commits give it: its delta search compares
         // the versions of a path, as a bundle's does.
-        const hints = await pathsOf(new Set(ids));
+        const hints = await pathsOf(loose);
+        const ids =
+          loose.size <= max
+            ? [...loose]
+            : [...hints.keys(), ...[...loose].filter((id) => !hints.has(id))].slice(0, max);
+        loose.clear();
+        await options.admit?.(ids.length);
         const refs = deltaCandidates(ids.map((id) => hints.get(id) ?? { id }));
         hints.clear();
         await backend.packs.install(
