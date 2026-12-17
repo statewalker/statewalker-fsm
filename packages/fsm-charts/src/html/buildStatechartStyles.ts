@@ -36,7 +36,14 @@ export function buildStateDetailsStyle({ root = ":root" }: { root?: string }): C
       // --------------------------
       // Panels
 
+      // The outer panel is as wide as its chart and its nested panels, not as its container;
+      // a nested panel fills its parent. No panel scrolls: the host's container scrolls when
+      // the chart is wider than it, so there is one scroll region, not one per panel.
       ".state-details": {
+        width: "fit-content",
+        "& .state-details": {
+          width: "auto",
+        },
         backgroundColor: "var(--state-background-color, white)",
         border: "var(--state-border-width, 1px) solid var(--state-border-color, currentColor)",
         borderRadius: "0.5em",
@@ -53,10 +60,12 @@ export function buildStateDetailsStyle({ root = ":root" }: { root?: string }): C
         flexDirection: "column",
         gap: "0.5em",
       },
-      ".state-details__chart": {
-        maxWidth: "100%",
-        overflow: "auto",
-        scrollbarWidth: "thin",
+      // Block, so the panel ends at the drawing's bottom edge, with no line-box gap under it.
+      ".state-details__chart > svg": {
+        display: "block",
+      },
+      ".state-details__description:empty": {
+        display: "none",
       },
     },
   };
