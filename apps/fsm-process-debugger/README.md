@@ -35,8 +35,9 @@ panels). Not published.
 Samples: `Hello` (a question, answered in the debugger as in the explorer), `Steps` (nested
 states, each moving on at once), `Trio` (spawns 3 `Item`s: sub-processes
 in the run tree), `Crowd` (spawns 24 `Item`s: its items grouped per spawning state, and a grouped
-timeline) and `Batch` (spawns 120 `Item`s: the run tree at scale, a page of a group at a time;
-its test runs only with `pnpm test:e2e:full`).
+timeline), `Batch` (spawns 120 `Item`s: the run tree at scale, a page of a group at a time;
+its test runs only with `pnpm test:e2e:full`) and `Notes` (writes `notes.md` twice: the History
+list's download at an entry gives the file as it was then).
 
 ## Run it
 
@@ -62,7 +63,9 @@ live again, to the end; a breakpoint, a watch and the console; Restart from here
 alternative run; a run cancelled and another terminated; a finished run read-only after a
 reload; a run's many sub-processes grouped in the run tree and the timeline (`Crowd`, 24 items);
 the run tree at scale (`Batch`, 120 items, a page of 100 members and the next page; only with
-`pnpm test:e2e:full`); each panel in a tab of its own following the picked state.
+`pnpm test:e2e:full`); each panel in a tab of its own following the picked state; an instance's
+files downloaded as they were at a history entry (`Notes`, the Blob download: headless
+Chromium's save picker cancels at once).
 
 `test/examples.test.ts` (`pnpm test:examples`): fsm.process's example processes
 (statewalker-root#769) on every runtime, each opened as a definition, started with its parameters

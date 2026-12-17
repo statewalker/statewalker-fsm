@@ -1,6 +1,7 @@
 // End-to-end: the built debugger in Chromium, its engine on each runtime (the explorer's
 // test/runtimes.ts): the page's Worker on OPFS, or a Node host over a WebSocket. Each test has its
 // own browser context (its own OPFS) and its own engine.
+import { archiveFiles, downloadedBytes } from "@statewalker/fsm-process-explorer/test/archives.ts";
 import {
   prepareRuntime,
   RUNTIMES,
@@ -120,6 +121,11 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", { retry: stepRetry }, 
     page.setDefaultTimeout(STEP_MS);
     errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
+    // Downloads take the Blob path: headless Chromium has showSaveFilePicker, but its picker
+    // cancels at once, without a person to choose a file (statewalker/statewalker-fsm#359).
+    await page.addInitScript(() => {
+      delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
+    });
     await page.goto(runtime.url);
   });
 
@@ -194,6 +200,30 @@ describe.each(RUNTIMES)("the debugger, its engine on %s", { retry: stepRetry }, 
     await requests.getByRole("checkbox", { name: "Loud" }).check();
     await requests.getByRole("button", { name: "Submit" }).click();
     await expect(toolbar()).toContainText("finished: read-only");
+  });
+
+  it("downloads an instance's files as they were at a history entry", async () => {
+    // statewalker/statewalker-fsm#360: Notes writes notes.md twice, a draft and then the final.
+    await start("Notes", false);
+    await expect(toolbar()).toContainText("finished: read-only");
+    await page.getByRole("tab", { name: "Event log" }).click();
+    const writes = region("History").locator("li[data-type='write']");
+    await soon.count(writes, 2);
+    for (const [i, notes] of [
+      [0, "draft"],
+      [1, "final"],
+    ] as const) {
+      const download = page.waitForEvent("download");
+      await writes
+        .nth(i)
+        .getByRole("button", { name: "Download files at this entry (root)" })
+        .click();
+      const saved = await download;
+      const stamp = await writes.nth(i).getAttribute("data-stamp");
+      baseExpect(saved.suggestedFilename()).toMatch(new RegExp(`-root-${stamp}\\.zip$`));
+      const files = await archiveFiles("zip", await downloadedBytes(saved));
+      baseExpect(files["root/data/notes.md"]).toBe(`# Notes\n\n${notes}\n`);
+    }
   });
 
   // In the browser the reload starts the page's Worker cold (OPFS, the library), longer than a
