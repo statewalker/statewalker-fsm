@@ -1,6 +1,6 @@
 // Repacking run repositories (statewalker-fsm#414) within one Durable Object event. A running
 // run's repository is repacked every `REPACK_EVERY` commits (one event's slice, `EVENT_SLICE`),
-// admitted by the pacer at `repackCost` commits (a whole slice: an event of its own). Measured on
+// admitted by the pacer at `repackCost` commits (its objects: a slice's are a whole slice). Measured on
 // slices of the harness's longest visits (`SHAPE_WRITES_PER_VISIT` files each, random bytes: the
 // worst case for compression and deltas) under the Durable Object memory profile: each repack's
 // CPU against its commits' and an event's 30 s, a later repack against the first (it must not
@@ -15,7 +15,7 @@ import { afterAll, expect, it } from "vitest";
 import { webrunVcs } from "../../src/adapters/vcs/index.ts";
 import { SHAPE_WRITES_PER_VISIT } from "../../src/core/index.ts";
 import { DURABLE_OBJECT_MEMORY_PROFILE, EVENT_SLICE } from "../../src/durable-object/index.ts";
-import { REPACK_EVERY, repackCost } from "../../src/history/index.ts";
+import { REPACK_EVERY, REPACK_MAX_OBJECTS, repackCost } from "../../src/history/index.ts";
 import { nodeRunStore } from "../../src/node/index.ts";
 
 const MiB = 1024 * 1024;
@@ -24,10 +24,10 @@ const EVENT_CPU_MS = 30_000;
 const ROUNDS = 2;
 const FILE_SIZE = 1024;
 /**
- * What a repack may retain at its peak: the profile's delta window and cache (24 MiB) and the
- * listing of a slice's objects; 37.6 MB measured, whatever the history before it.
+ * What a repack may retain at its peak: the profile's delta window and cache (24 MiB) at most;
+ * 7.4 MB measured after three slices (the loose objects are listed, never the history).
  */
-const MEMORY_BUDGET = 48 * MiB;
+const MEMORY_BUDGET = 32 * MiB;
 
 setFlagsFromString("--expose-gc");
 const gc = runInNewContext("gc") as () => void;
@@ -115,9 +115,12 @@ it("repacks a slice's commits within the CPU of the commits it is counted as, no
   peak = Math.max(peak, retained() - base);
   process.stderr.write(`repack scale: ${JSON.stringify({ rounds, peak })}\n`);
   for (const r of rounds) {
+    // a slice's loose objects: what one repack packs at most, at a whole slice's cost
     expect(r.objects).toBeGreaterThan(REPACK_EVERY * SHAPE_WRITES_PER_VISIT);
-    // counted as repackCost(REPACK_EVERY) commits: it takes less than they would (75% here)
-    expect(r.repackMs).toBeLessThan((r.commitsMs * repackCost(REPACK_EVERY)) / REPACK_EVERY);
+    expect(r.objects).toBeLessThanOrEqual(REPACK_MAX_OBJECTS);
+    expect(repackCost(r.objects)).toBeLessThanOrEqual(REPACK_EVERY);
+    // counted as repackCost(objects) commits: it takes less than they would (75% here)
+    expect(r.repackMs).toBeLessThan((r.commitsMs * repackCost(r.objects)) / REPACK_EVERY);
     expect(r.repackMs).toBeLessThan(EVENT_CPU_MS / 2);
   }
   expect(peak).toBeLessThan(MEMORY_BUDGET);

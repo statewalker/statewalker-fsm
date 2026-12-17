@@ -3,8 +3,8 @@
 // changed paths to its parent's tree, loading and storing only the trees on their way, so the
 // folders of untouched instances keep their tree ids. No index and no worktree are written: the
 // run folder's files are the run's working state, read at each commit.
-import { type History, objectFormatOf, type TreeEntry } from "@statewalker/vcs-core";
-import { createGitFilesBackend, prunePacked, repack } from "@statewalker/vcs-store-files";
+import { type History, objectFormatOf, type TreeEntry, writePack } from "@statewalker/vcs-core";
+import { createGitFilesBackend, prunePacked } from "@statewalker/vcs-store-files";
 import {
   createFilesLfsStore,
   createLfsPointer,
@@ -17,6 +17,7 @@ import {
   type CommitOptions,
   type OpenedBlob,
   REF_THRESHOLD,
+  type RepackOptions,
   type RunCommitInfo,
   type RunFiles,
   type RunRepository,
@@ -27,8 +28,8 @@ import {
 import { writeArchive } from "./archive.ts";
 import { readBundle, writeBundle } from "./bundle.ts";
 import { DEFAULT_BRANCH } from "./default-branch.ts";
-import { repackOptions, type VcsMemoryProfile } from "./memory.ts";
-import { noteRepack, packsSeen, retryingAfterRepack } from "./open-packs.ts";
+import { bundleWriteOptions, type VcsMemoryProfile } from "./memory.ts";
+import { noteRepack, packsSeen, retryingAfterRepack, serialized } from "./open-packs.ts";
 import { readWorktreeLink, writeWorktreeLink } from "./worktree-link.ts";
 
 /**
@@ -272,6 +273,8 @@ async function repository(
   create: boolean,
 ): Promise<RunRepository> {
   const DEFAULT = where.branch;
+  // Before the backend scans its packs: a repack counted meanwhile is one it may not have seen.
+  const seen = packsSeen();
   const backend = await createGitFilesBackend({
     files: scopedFiles(files, where.repoDir),
     create,
@@ -280,7 +283,7 @@ async function repository(
     ...(vcs.reflog === false ? { logAllRefUpdates: false } : {}),
   });
   // Its lookups of objects look again after a repack elsewhere moved them (open-packs.ts).
-  const seen = packsSeen();
+  const objects = retryingAfterRepack(backend.objects, backend.packs, seen);
   const history = {
     refs: backend.history.refs,
     commits: retryingAfterRepack(backend.history.commits, backend.packs, seen),
@@ -430,24 +433,31 @@ async function repository(
       });
       return id;
     },
-    // The streamed repack (statewalker-fsm#414): listObjects, then writePack into the pack set as
-    // it is listed (no pack held in memory). Its loose copies are removed once the pack is
-    // installed and counted: a reader that then misses one looks in its packs again (open-packs.ts).
-    async repack() {
-      const result = await repack({
-        ...backend,
-        ...repackOptions(vcs.memory),
-        all: false,
-        deleteRedundant: false,
+    // Packing the loose objects (statewalker-fsm#414): listed from the loose store, not walked from
+    // the refs (a walk grows with the history; the loose objects only with the commits since the
+    // last repack), then `writePack` streams them into the pack set's `install` (no pack held in
+    // memory). Their loose copies go once the pack is installed and counted: a reader that then
+    // misses one looks in its packs again (open-packs.ts). One repack of a folder at a time.
+    repack(options: RepackOptions = {}) {
+      return serialized(where.repoDir, async () => {
+        const ids: string[] = [];
+        for await (const key of backend.looseStorage.keys()) {
+          if (options.maxObjects !== undefined && ids.length >= options.maxObjects) break;
+          if (isObjectId(key)) ids.push(key);
+        }
+        if (ids.length === 0) return undefined;
+        await options.admit?.(ids.length);
+        await backend.packs.install(
+          writePack(objects, ids, { packs: backend.packs, ...bundleWriteOptions(vcs.memory) }),
+        );
+        noteRepack();
+        const looseRemoved = await prunePacked(
+          backend.looseStorage,
+          backend.packs,
+          objectFormatOf(backend.objects),
+        );
+        return { objects: ids.length, looseRemoved };
       });
-      if (!result || result.objectCount === 0) return undefined;
-      noteRepack();
-      const looseRemoved = await prunePacked(
-        backend.looseStorage,
-        backend.packs,
-        objectFormatOf(backend.objects),
-      );
-      return { objects: result.objectCount, looseRemoved };
     },
     async unpackedCommits(limit: number) {
       let count = 0;

@@ -79,6 +79,8 @@ export async function writeBundle(
   memory?: VcsMemoryProfile,
 ): Promise<RunBundle> {
   const scoped = scopedFiles(files, dir);
+  // Before the backend scans its packs: a repack counted meanwhile is one it may not have seen.
+  const seen = packsSeen();
   const backend = await createGitFilesBackend({
     files: scoped,
     create: false,
@@ -86,7 +88,7 @@ export async function writeBundle(
   });
   const { history, packs } = backend;
   // An object a repack moves into a new pack while the bundle is made is looked up again there.
-  const objects = retryingAfterRepack(backend.objects, packs, packsSeen());
+  const objects = retryingAfterRepack(backend.objects, packs, seen);
   const refs: Array<[string, string]> = [];
   for await (const ref of history.refs.list(BRANCH_REF)) {
     const resolved = await history.refs.resolve(ref.name);

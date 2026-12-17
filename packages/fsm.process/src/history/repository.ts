@@ -64,17 +64,25 @@ export type RunRepository = RunRepositoryReader & {
    */
   storeObject(content: () => Iterable<Uint8Array> | AsyncIterable<Uint8Array>): Promise<ContentRef>;
   /**
-   * Repacks the repository (statewalker-fsm#414), streamed: its loose objects (one stored file
-   * each) go into a new pack, written as they are listed, then their loose copies are removed.
-   * Existing packs stay. Undefined when nothing was loose.
+   * Packs the repository's loose objects (statewalker-fsm#414), streamed: they go into a new pack
+   * as they are written, then their loose copies are removed. Existing packs stay. Undefined when
+   * nothing was loose.
    */
-  repack?(): Promise<RepackStats | undefined>;
+  repack?(options?: RepackOptions): Promise<RepackStats | undefined>;
   /**
    * The commits of the branch made since its last repack (whose commit is not in a pack yet),
    * counted from its head down to `limit`: read from the repository, so a repository opened
    * afresh counts the same.
    */
   unpackedCommits?(limit: number): Promise<number>;
+};
+
+/** How much one repack packs, and what admits it. */
+export type RepackOptions = {
+  /** Loose objects packed at most (default: all); the rest stay loose for the next repack. */
+  maxObjects?: number;
+  /** Asked once the objects to pack are listed, before any is read: a promise makes it wait. */
+  admit?(objects: number): Promise<void> | undefined;
 };
 
 /** What a repack did. */

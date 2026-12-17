@@ -49,3 +49,20 @@ export function retryingAfterRepack<T extends object>(
     },
   });
 }
+
+const running = new Map<string, Promise<unknown>>();
+
+/**
+ * Runs `work` once the work queued before it for `key` (a repository's folder) is done: two runs
+ * sharing a repository (an alternative's worktree) never repack it at once.
+ */
+export function serialized<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const before = running.get(key) ?? Promise.resolve();
+  const next = before.then(work, work);
+  const settled = next.catch(() => {});
+  running.set(key, settled);
+  void settled.then(() => {
+    if (running.get(key) === settled) running.delete(key);
+  });
+  return next;
+}

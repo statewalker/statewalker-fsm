@@ -1,7 +1,7 @@
-// Repacking run repositories (statewalker-fsm#414): webrun-vcs's streamed repack (`listObjects` →
-// `writePack` → install, no pack held in memory) turns a run's loose objects (one stored file
-// each) into a pack, and their loose copies are removed once every reader open on the repository
-// sees it. Every commit reads as before; native git reads the repository.
+// Repacking run repositories (statewalker-fsm#414): a run's loose objects (one stored file each),
+// listed from the loose store, are streamed by webrun-vcs's `writePack` into the pack set's
+// `install` (no pack held in memory), then their loose copies are removed; a reader opened before
+// finds them in the new pack. Every commit reads as before; native git reads the repository.
 import { spawnSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,14 +9,13 @@ import { join } from "node:path";
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import { afterEach, describe, expect, it } from "vitest";
-import { repackOptions, webrunVcs } from "../../src/adapters/vcs/index.ts";
+import { webrunVcs } from "../../src/adapters/vcs/index.ts";
 import type { RunFiles } from "../../src/core/index.ts";
 import type { RunRepository } from "../../src/history/index.ts";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const T0 = Date.UTC(2026, 0, 1);
-const MiB = 1024 * 1024;
 
 /** Stored files below `dir`: what a run repository costs its store (a SQL row each on a DO). */
 async function storedFiles(files: RunFiles, dir: string) {
@@ -89,6 +88,42 @@ describe("a run repository's repack", () => {
     expect(await repo.repack?.()).toBeUndefined();
   });
 
+  it("packs at most `maxObjects`, admitted first at their count; the next repacks pack the rest", async () => {
+    const files = new MemFilesApi();
+    const repo = await webrunVcs({ reflog: false }).open(files, "/runs/r1");
+    const ids = await commits(files, repo, 10);
+    const reads = await readsOf(repo, ids);
+    const admitted: number[] = [];
+    const admit = (objects: number) => {
+      admitted.push(objects);
+      return undefined;
+    };
+    const packed: number[] = [];
+    for (;;) {
+      const stats = await repo.repack?.({ maxObjects: 15, admit });
+      if (!stats) break;
+      packed.push(stats.objects);
+    }
+    expect(packed.length).toBeGreaterThan(2);
+    expect(packed.slice(0, -1).every((n) => n === 15)).toBe(true);
+    expect(admitted).toEqual(packed);
+    expect(await readsOf(repo, ids)).toEqual(reads);
+  });
+
+  it("packs nothing until `admit` resolves", async () => {
+    const files = new MemFilesApi();
+    const repo = await webrunVcs({ reflog: false }).open(files, "/runs/r1");
+    await commits(files, repo, 3);
+    let release = () => {};
+    const repack = repo.repack?.({ admit: () => new Promise<void>((r) => (release = r)) });
+    await new Promise((r) => setTimeout(r, 5));
+    const before = await storedFiles(files, "/runs/r1/.git/objects");
+    expect(before).toBeGreaterThan(20);
+    release();
+    expect((await repack)?.objects).toBeGreaterThan(20);
+    expect(await storedFiles(files, "/runs/r1/.git/objects")).toBeLessThan(5);
+  });
+
   it("counts the commits made since the last repack, up to a limit", async () => {
     const files = new MemFilesApi();
     const vcs = webrunVcs({ reflog: false });
@@ -132,23 +167,5 @@ describe("a run repository's repack", () => {
     expect(git("fsck", "--full").status).toBe(0);
     expect(git("count-objects", "-v").stdout).toMatch(/^count: 0$/m);
     expect(git("rev-parse", "HEAD").stdout.trim()).toBe(ids.at(-1));
-  });
-});
-
-describe("repackOptions", () => {
-  it("bounds the repack's delta search by the memory profile, and writes no extra files", () => {
-    const options = repackOptions({
-      deltaWindow: 16 * MiB,
-      deltaCache: 8 * MiB,
-      bigFileThreshold: MiB,
-    });
-    expect(options).toMatchObject({
-      deltaSearch: { windowMemory: 16 * MiB, deltaCacheSize: 8 * MiB },
-      bigFileThreshold: MiB,
-      writeBitmaps: false,
-      updateServerInfo: false,
-    });
-    expect(repackOptions({ deltaSearch: false }).deltaSearch).toBe(false);
-    expect(repackOptions(undefined).deltaSearch).toBe(true);
   });
 });

@@ -47,13 +47,3 @@ export function bundleImportOptions(memory: VcsMemoryProfile | undefined): {
     ? { baseCacheBytes: memory.resolvedBaseCache }
     : {};
 }
-
-/**
- * `repack`'s options of a run repository under `memory` (statewalker-fsm#414): its delta search
- * bounded as a bundle's, and no bitmap or server info written (more stored files, nothing reads them).
- */
-export function repackOptions(
-  memory: VcsMemoryProfile | undefined,
-): ReturnType<typeof bundleWriteOptions> & { writeBitmaps: false; updateServerInfo: false } {
-  return { ...bundleWriteOptions(memory), writeBitmaps: false, updateServerInfo: false };
-}

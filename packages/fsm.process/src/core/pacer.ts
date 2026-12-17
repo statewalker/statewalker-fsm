@@ -61,12 +61,31 @@ export class Pacer {
     return next;
   }
 
-  /** Begins a new slice: the commits waiting go on, counted in it. */
+  /**
+   * Begins a new slice: the commits waiting go on, counted in it. Other work waiting (a cost above
+   * one) goes on when the slice holds it after what went before it, or when it is the first; else
+   * it waits for the slice after, which is asked for, first in line.
+   */
   begin(): void {
-    const waiting = this.waiting.splice(0);
-    this.commits = waiting.reduce((sum, w) => sum + w.cost, 0);
+    this.commits = 0;
     this.began = this.now();
     this.reported = false;
-    for (const { resolve } of waiting) resolve();
+    const going: Array<() => void> = [];
+    const staying: typeof this.waiting = [];
+    for (const waiter of this.waiting.splice(0)) {
+      const fits = this.commits === 0 || this.commits + waiter.cost <= this.slice.commits;
+      if (waiter.cost > 1 && (!fits || staying.length > 0)) {
+        staying.push(waiter);
+        continue;
+      }
+      this.commits += waiter.cost;
+      going.push(waiter.resolve);
+    }
+    this.waiting = staying;
+    if (staying.length > 0) {
+      this.reported = true;
+      this.options.onSpent?.();
+    }
+    for (const resolve of going) resolve();
   }
 }

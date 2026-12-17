@@ -14,6 +14,8 @@ export {
   type OpenedArchive,
   type OpenedFile,
   REPACK_EVERY,
+  REPACK_MAX_OBJECTS,
+  REPACK_OBJECTS_PER_COMMIT,
   type RepackSettings,
   type RunState,
   repackCost,

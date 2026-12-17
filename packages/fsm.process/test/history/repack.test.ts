@@ -14,18 +14,27 @@ import {
   runFolder,
   singleUserPolicy,
 } from "../../src/core/index.ts";
-import { createHistory, type History, type HistoryOptions } from "../../src/history/index.ts";
+import {
+  createHistory,
+  type History,
+  type HistoryOptions,
+  REPACK_OBJECTS_PER_COMMIT,
+  type RunVcs,
+} from "../../src/history/index.ts";
 import { nodeBundler } from "../../src/node/index.ts";
 
 /** A finished fan-out run `r1` of six children, a run commit about every entry. */
-async function finishedRun(options: Pick<HistoryOptions, "repack">) {
+async function finishedRun(
+  options: Pick<HistoryOptions, "repack">,
+  vcs: RunVcs = webrunVcs({ reflog: false }),
+) {
   const s = await setup(
     { bundler: nodeBundler(), runStore: () => filesRunStore(new MemFilesApi()) },
     fanLibrary(),
   );
   const archive = new MemFilesApi();
   const history = createHistory(s.runStore, {
-    vcs: webrunVcs({ reflog: false }),
+    vcs,
     archive: { files: archive },
     commitEntries: 1,
     ...options,
@@ -102,12 +111,16 @@ describe("a run repository's repack", () => {
     });
     const commits = await commitCount(s.runStore.files);
     expect(commits).toBeGreaterThan(4);
-    // the repacks while it ran: every 2 commits, each costing its commits; then those at its
-    // end, of what was left: every commit counted once
-    expect(costs.slice(0, Math.floor(commits / 2) - 1).every((c) => c === 2)).toBe(true);
-    expect(costs.reduce((a, b) => a + b, 0)).toBe(commits);
-    // a pack each, of its commits' loose objects alone: none is written again
+    // a repack every 2 commits while it ran, and one at its end: each a pack of its own
+    expect(costs.length).toBeGreaterThanOrEqual(Math.floor(commits / 2));
     expect(await objectFiles(s.runStore.files)).toEqual({ loose: 0, packs: costs.length });
+    // its cost: one commit per REPACK_OBJECTS_PER_COMMIT objects it packed
+    const loose = await objectFiles((await finishedRun({ repack: false })).runStore.files);
+    const total = costs.reduce((a, b) => a + b, 0);
+    expect(total).toBeGreaterThanOrEqual(Math.ceil(loose.loose / REPACK_OBJECTS_PER_COMMIT));
+    expect(total).toBeLessThanOrEqual(
+      Math.ceil(loose.loose / REPACK_OBJECTS_PER_COMMIT) + costs.length,
+    );
   });
 
   it("waits for the pacer: a repack goes on once `pace` resolves", async () => {
@@ -129,6 +142,29 @@ describe("a run repository's repack", () => {
     const { runStore } = await s;
     expect(paced).toBeGreaterThan(1);
     expect(await objectFiles(runStore.files)).toEqual({ loose: 0, packs: paced });
+  });
+
+  it("lets a commit stand when its repack fails, and repacks at the next commit", async () => {
+    const vcs = webrunVcs({ reflog: false });
+    let failures = 0;
+    const failingOnce: RunVcs = {
+      ...vcs,
+      open: async (files, dir) => {
+        const repo = await vcs.open(files, dir);
+        const repack = repo.repack?.bind(repo);
+        return {
+          ...repo,
+          repack: (options) => {
+            if (failures++ === 0) return Promise.reject(new Error("the store refused a write"));
+            return repack?.(options) ?? Promise.resolve(undefined);
+          },
+        };
+      },
+    };
+    const s = await finishedRun({ repack: { every: 2 } }, failingOnce);
+    expect(failures).toBeGreaterThan(1);
+    expect((await s.history.record("r1"))?.status).toBe("completed");
+    expect(await objectFiles(s.runStore.files)).toMatchObject({ loose: 0 });
   });
 
   it("archives and reloads a repacked run to the same history", async () => {
