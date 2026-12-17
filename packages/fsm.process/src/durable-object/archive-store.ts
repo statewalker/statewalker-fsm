@@ -162,14 +162,15 @@ export function r2ArchiveStore(
     },
     async write(path, content) {
       const key = keyOf(path);
-      // One part in memory at a time; a content of one part or less is a plain put.
+      // One part in memory at a time (sent as a view of the buffer, reused only once its upload
+      // resolved); a content of one part or less is a plain put.
       const part = new Uint8Array(partSize);
       let filled = 0;
       let upload: R2MultipartUploadLike | undefined;
       const parts: Array<{ partNumber: number; etag: string }> = [];
       const flush = async () => {
         upload ??= await bucket.createMultipartUpload(key);
-        parts.push(await upload.uploadPart(parts.length + 1, part.slice(0, filled)));
+        parts.push(await upload.uploadPart(parts.length + 1, part.subarray(0, filled)));
         filled = 0;
       };
       try {
@@ -184,7 +185,7 @@ export function r2ArchiveStore(
           }
         }
         if (!upload) {
-          await bucket.put(key, part.slice(0, filled));
+          await bucket.put(key, part.subarray(0, filled));
           return;
         }
         if (filled > 0) await flush();
