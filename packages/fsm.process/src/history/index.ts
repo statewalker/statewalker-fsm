@@ -13,7 +13,13 @@ export {
   type HistoryOptions,
   type OpenedArchive,
   type OpenedFile,
+  REPACK_AT_END,
+  REPACK_EVERY,
+  REPACK_MAX_OBJECTS,
+  REPACK_OBJECTS_PER_COMMIT,
+  type RepackSettings,
   type RunState,
+  repackCost,
 } from "./history.ts";
 export { HistoryLog, type LogOptions, type LogWriter, type ReadOptions } from "./log.ts";
 export type { HistoryPage, LastPageQuery, PageQuery } from "./pages.ts";

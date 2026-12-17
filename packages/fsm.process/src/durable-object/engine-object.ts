@@ -145,6 +145,8 @@ export class EngineObject {
     this.history = createHistory(this.store, {
       vcs: webrunVcs({ reflog: false, ...(memory.vcs ? { memory: memory.vcs } : {}) }),
       ...historyMemoryOptions(memory),
+      // A repack's CPU counts in the event's slice (statewalker-fsm#414).
+      repack: { pace: (cost) => this.pacer.admit(cost) },
     });
     this.views = createStateViews({ surfaces: requestSurfaces });
     const loader = workerLoaderProcessLoader({

@@ -14,6 +14,7 @@ import type { RunBundle, RunFiles, RunLfsObject } from "../../history/index.ts";
 import { utf8Decode } from "../../history/index.ts";
 import { DEFAULT_BRANCH, DEFAULT_BRANCH_REF } from "./default-branch.ts";
 import { bundleImportOptions, bundleWriteOptions, type VcsMemoryProfile } from "./memory.ts";
+import { packsSeen, retryingAfterRepack } from "./open-packs.ts";
 import { scopedFiles, webrunVcs } from "./webrun-vcs.ts";
 
 const SIGNATURE = "# v2 git bundle";
@@ -78,11 +79,16 @@ export async function writeBundle(
   memory?: VcsMemoryProfile,
 ): Promise<RunBundle> {
   const scoped = scopedFiles(files, dir);
-  const { history, objects, packs } = await createGitFilesBackend({
+  // Before the backend scans its packs: a repack counted meanwhile is one it may not have seen.
+  const seen = packsSeen();
+  const backend = await createGitFilesBackend({
     files: scoped,
     create: false,
     logAllRefUpdates: false,
   });
+  const { history, packs } = backend;
+  // An object a repack moves into a new pack while the bundle is made is looked up again there.
+  const objects = retryingAfterRepack(backend.objects, packs, seen);
   const refs: Array<[string, string]> = [];
   for await (const ref of history.refs.list(BRANCH_REF)) {
     const resolved = await history.refs.resolve(ref.name);
