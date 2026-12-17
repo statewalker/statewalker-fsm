@@ -9,7 +9,8 @@
 // Bindings: ENGINE (Durable Object class FsmEngine, SQLite), LOADER (Worker Loader), ASSETS (the
 // app's build: Workers static assets, or any fetcher of its files), HOSTS (optional: the host
 // names a deployment answers to; a local host answers only to localhost, 127.0.0.1 and [::1]),
-// ARCHIVE (optional: an R2 bucket the engine archives ended runs to; without it, a folder of the
+// ARCHIVE (optional: the R2 bucket of the engine's archive store, where an archived run's bundle
+// goes, statewalker/statewalker-fsm#451; without it, a folder of the
 // object's own storage, so a local host archives with no cloud account).
 import {
   type Actor,
@@ -64,7 +65,7 @@ export class FsmEngine {
         return decodeLibrary(await response.text());
       },
       debugger: { maxTracks: 20 },
-      // Ended runs archive to the ARCHIVE bucket, or to the object's own storage.
+      // The archive store: the ARCHIVE bucket, or a folder of the object's own storage.
       archive: env.ARCHIVE ? r2ArchiveStore(env.ARCHIVE) : objectArchive(),
       // Agent states play the processes' scripted stand-ins (`scripted/`): no agent CLI runs here.
       agents: (loader) => createAgents({ adapters: { scripted: scriptedAdapter({ loader }) } }),

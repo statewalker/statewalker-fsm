@@ -16,7 +16,8 @@
 // Bindings: DIRECTORY (Durable Object class FsmDirectory, SQLite), RUN (class FsmRun, SQLite),
 // LOADER (Worker Loader), ASSETS (the app's build), HOSTS (optional: the host names a deployment
 // answers to; a local host answers only to localhost, 127.0.0.1 and [::1]; connect.ts), ARCHIVE
-// (optional: an R2 bucket the run objects archive their ended runs to; without it, a folder of
+// (optional: the R2 bucket of the run objects' archive store, where an archived run's bundle goes,
+// statewalker/statewalker-fsm#451; without it, a folder of
 // each run object's own storage, so a local host archives with no cloud account).
 import {
   type Actor,
@@ -111,7 +112,7 @@ export class FsmRun {
       actorOf: () => me,
       federation: { runObject: runObjectOf(env), actorHeaders },
       debugger: { maxTracks: 20 },
-      // An ended run archives to the ARCHIVE bucket, or to its object's own storage.
+      // The archive store: the ARCHIVE bucket, or a folder of the object's own storage.
       archive: env.ARCHIVE ? r2ArchiveStore(env.ARCHIVE) : objectArchive(),
       // Agent states play the processes' scripted stand-ins (`scripted/`): no agent CLI runs here.
       agents: (loader) => createAgents({ adapters: { scripted: scriptedAdapter({ loader }) } }),

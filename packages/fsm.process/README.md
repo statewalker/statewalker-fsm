@@ -1544,8 +1544,9 @@ beside them.
   { prefix?, partSize? })` keeps it in an R2 bucket binding: a key per file, and a write of more
   than one part as a multipart upload, one part (8 MiB by default, 5 MiB at least) in memory at a
   time. `folderArchiveStore(files, folder)` is any files' folder as an archive store. The apps'
-  workerd hosts archive to their `ARCHIVE` bucket when it is bound, and otherwise to each object's
-  own storage. Without an archive store, a history's `archive` and `reload` are refused.
+  workerd hosts give their objects an archive store: their `ARCHIVE` bucket when it is bound, and
+  otherwise each object's own storage. Nothing archives a run by itself: a run is archived when
+  its history's `archive` is called. Without an archive store, `archive` and `reload` are refused.
 - **Hibernating WebSockets** (`hibernatingConnections`): a socket carries channels through
   webrun-rpc's multiplexer, as the Node connectors do. `a2ui:<run>` (this object's run only) is an
   A2UI profile connection as the socket's actor, and `api` goes to the host's `api` handler (it is
