@@ -7,9 +7,7 @@
 // heap and the workerd process's resident memory above its level before the restart (the heap's
 // usage leaves out ArrayBuffers, where a run copy's bytes are). One local process holds every
 // object: both objects' share, an upper bound of either's.
-import { readdirSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { APP_SCALE, connectEngineApi, type ScaleShape } from "@statewalker/fsm.process";
@@ -21,6 +19,7 @@ import { sampleHeap } from "../../../../packages/fsm.process/test/scale/sweep/in
 // @ts-expect-error: a plain ES module without declarations
 import { build } from "../../build.mjs";
 import { RUNTIMES, scaleRuntimeOf } from "../runtimes.ts";
+import { freePort, sampleRss } from "./measure-workerd.ts";
 import { seedShape } from "./seed.ts";
 import { removeSeededApp, seededApp, startSeededRuntime } from "./seeded-runtime.ts";
 
@@ -40,47 +39,6 @@ afterAll(async () => {
   await browser?.close();
   await rm(built, { recursive: true, force: true });
 });
-
-/** The workerd processes' resident memory (Linux `/proc`), in bytes. */
-function workerdRss(): number {
-  let total = 0;
-  for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
-    try {
-      if (!readFileSync(`/proc/${pid}/cmdline`, "utf8").includes("workerd")) continue;
-      const rss = /VmRSS:\s+(\d+) kB/.exec(readFileSync(`/proc/${pid}/status`, "utf8"));
-      if (rss) total += Number(rss[1]) * 1024;
-    } catch {
-      // Gone meanwhile.
-    }
-  }
-  return total;
-}
-
-/** Samples `workerdRss` every `everyMs` until stopped: the peak above the level at its start. */
-function sampleRss(everyMs = 10) {
-  const base = workerdRss();
-  let peak = base;
-  const timer = setInterval(() => {
-    peak = Math.max(peak, workerdRss());
-  }, everyMs);
-  return {
-    stop() {
-      clearInterval(timer);
-      peak = Math.max(peak, workerdRss());
-      return { base, above: peak - base };
-    },
-  };
-}
-
-const freePort = () =>
-  new Promise<number>((resolve, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen(0, () => {
-      const { port } = server.address() as { port: number };
-      server.close(() => resolve(port));
-    });
-  });
 
 describe.each(RUNTIMES.filter((name) => WORKERD.includes(name)))(
   "Restart from here at full scale, its engine on %s",
