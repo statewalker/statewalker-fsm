@@ -2,7 +2,10 @@
 // that takes it, as Miniflare's process or CellB's isolates are kept warm: the CellB runtimes'
 // first start then costs a test no more than its next ones.
 
-/** A pool of one spare: `take(key)` gives the spare made for `key` and makes the next one. */
+/**
+ * A pool of one spare: `take(key)` gives the spare made for `key` and makes the next one, unless
+ * told no next take of `key` comes (`next: false`, a seeded app's runtime: statewalker/cellb.dev#491).
+ */
 export function sparePool<T>(
   make: (key: string) => Promise<T>,
   discard: (made: T) => Promise<void>,
@@ -14,15 +17,17 @@ export function sparePool<T>(
       () => {},
     );
   return {
-    async take(key: string): Promise<T> {
+    async take(key: string, { next = true }: { next?: boolean } = {}): Promise<T> {
       const ready = spare?.key === key ? spare.made : undefined;
       if (spare && !ready) drop(spare.made);
       spare = undefined;
       // A spare that failed is no answer: a fresh one is, or its error.
       const taken = ready ? await ready.catch(() => make(key)) : await make(key);
-      const next = make(key);
-      next.catch(() => {});
-      spare = { key, made: next };
+      if (next) {
+        const made = make(key);
+        made.catch(() => {});
+        spare = { key, made };
+      }
       return taken;
     },
     /** Makes the spare for `key` (and waits for it) unless there is one; a failure is the take's. */

@@ -5,26 +5,19 @@ import { CI_APP_SCALE } from "@statewalker/fsm.process";
 import type { Browser } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vitest";
 import { RUNTIMES, type RuntimeInContext } from "./runtimes.ts";
+import { ciSeed } from "./scale/ci-seed.ts";
 import { explorerAtScale } from "./scale/explorer-scenario.ts";
-import { type Seed, seedShape } from "./scale/seed.ts";
-import {
-  prepareSeededRuntime,
-  removeSeededApp,
-  seededApp,
-  startSeededRuntime,
-} from "./scale/seeded-runtime.ts";
+import type { Seed } from "./scale/seed.ts";
+import { prepareSeededRuntime, startSeededRuntime } from "./scale/seeded-runtime.ts";
 import { connectBrowser } from "./shared-browser.ts";
 
 let browser: Browser;
 let built: string;
-let seeded: Promise<{ seed: Seed; app: string }> | undefined;
+let seeded: ReturnType<typeof ciSeed> | undefined;
 
-/** The seed and its seeded app: made by the first suite that needs it (in its own hook). */
+/** The seed and its seeded app: the run's global setup's, or made by the first suite that needs it. */
 function seedOnce() {
-  seeded ??= seedShape(CI_APP_SCALE.runs).then(async (seed) => ({
-    seed,
-    app: await seededApp(built, seed),
-  }));
+  seeded ??= ciSeed("runs", built);
   return seeded;
 }
 
@@ -35,7 +28,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-  if (seeded) await removeSeededApp((await seeded).app);
+  if (seeded) await (await seeded).remove();
 });
 
 let runtime: RuntimeInContext | undefined;

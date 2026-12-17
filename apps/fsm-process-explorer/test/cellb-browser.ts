@@ -178,10 +178,14 @@ function sparesOf(browser: Browser) {
 
 /**
  * `site`'s project running in a host tab of a new context of `browser`: the spare one made while
- * the previous test ran, when there is one for `site`.
+ * the previous test ran, when there is one for `site`. The next spare starts meanwhile, unless
+ * `spare` is false.
  */
-export const hostedSite = (browser: Browser, site: CellbSite): Promise<HostedSite> =>
-  sparesOf(browser).take(JSON.stringify(site));
+export const hostedSite = (
+  browser: Browser,
+  site: CellbSite,
+  { spare = true }: { spare?: boolean } = {},
+): Promise<HostedSite> => sparesOf(browser).take(JSON.stringify(site), { next: spare });
 
 /** Makes the spare hosted site for `site` in `browser` ahead of the first test that takes it. */
 export const prepareHostedSite = (browser: Browser, site: CellbSite): Promise<void> =>

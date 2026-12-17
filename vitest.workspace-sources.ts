@@ -13,4 +13,8 @@ const serverConditions = [SOURCE_CONDITION, "module", "node", "development|produ
 export const workspaceSources: ViteUserConfig = {
   resolve: { conditions: clientConditions },
   ssr: { resolve: { conditions: serverConditions } },
+  // Global setups run in Vitest's own `__vitest__` environment, which starts from Vite's default
+  // conditions: there too, so that a setup can make what the tests need from the sources (the
+  // apps' CI-scale seeds, statewalker/cellb.dev#491).
+  environments: { __vitest__: { resolve: { conditions: serverConditions } } },
 };

@@ -97,6 +97,12 @@ export type RuntimeOptions = {
    * storage), so the run objects archive there instead of in their own storage (#451).
    */
   archiveBucket?: boolean;
+  /**
+   * The CellB runtimes: whether to start a spare process or host tab for the next start over the
+   * same app (default: yes). A seeded app's runtime starts once: a spare would only take CPU from
+   * the suite's setup (statewalker/cellb.dev#491).
+   */
+  spare?: boolean;
 };
 
 /** The one person of a local engine, as the apps' Workers have it. */
@@ -290,7 +296,7 @@ async function cellbBuilt(app: string, options: RuntimeOptions) {
  */
 async function cellbRuntime(app: string, options: RuntimeOptions = {}): Promise<Runtime> {
   const { entry, project } = await cellbBuilt(app, options);
-  const cellb = await servedCellb(entry, project);
+  const cellb = await servedCellb(entry, project, { spare: options.spare });
   return {
     name: "cellb",
     url: `http://localhost:${cellb.port}/`,
@@ -338,7 +344,7 @@ export async function prepareRuntime(
  */
 async function cellbBrowserRuntime(app: string, options: RuntimeOptions = {}): Promise<Runtime> {
   const { browser, site } = await cellbBrowserSite(app, options);
-  const hosted = await hostedSite(browser, site);
+  const hosted = await hostedSite(browser, site, { spare: options.spare });
   return {
     name: "cellb-browser",
     url: hosted.url,

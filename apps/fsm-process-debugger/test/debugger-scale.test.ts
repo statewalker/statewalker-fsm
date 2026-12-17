@@ -7,13 +7,9 @@ import {
   RUNTIMES,
   type RuntimeInContext,
 } from "@statewalker/fsm-process-explorer/test/runtimes.ts";
+import { ciSeed } from "@statewalker/fsm-process-explorer/test/scale/ci-seed.ts";
 import type { AppMeasure } from "@statewalker/fsm-process-explorer/test/scale/measure.ts";
-import { type Seed, seedShape } from "@statewalker/fsm-process-explorer/test/scale/seed.ts";
-import {
-  removeSeededApp,
-  seededApp,
-  startSeededRuntime,
-} from "@statewalker/fsm-process-explorer/test/scale/seeded-runtime.ts";
+import { startSeededRuntime } from "@statewalker/fsm-process-explorer/test/scale/seeded-runtime.ts";
 import { connectBrowser } from "@statewalker/fsm-process-explorer/test/shared-browser.ts";
 import type { Browser, Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
@@ -28,16 +24,16 @@ type Kind = "tree" | "history";
 
 let browser: Browser;
 let built: string;
-const seeds = new Map<Kind, Promise<{ seed: Seed; app: string }>>();
+const seeds = new Map<Kind, ReturnType<typeof ciSeed>>();
 
-/** The seed of a kind of run and its seeded app: made by the first suite that needs it. */
+/**
+ * The seed of a kind of run and its seeded app: the run's global setup's, or made by the first
+ * suite that needs it.
+ */
 function seedOf(kind: Kind) {
   let made = seeds.get(kind);
   if (!made) {
-    made = seedShape(CI_APP_SCALE[kind]).then(async (seed) => ({
-      seed,
-      app: await seededApp(built, seed),
-    }));
+    made = ciSeed(kind, built);
     seeds.set(kind, made);
   }
   return made;
@@ -50,7 +46,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-  for (const made of seeds.values()) await removeSeededApp((await made).app);
+  for (const made of seeds.values()) await (await made).remove();
 });
 
 /** A seeded runtime and a page for one suite, opened in its beforeAll. */

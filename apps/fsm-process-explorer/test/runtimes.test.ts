@@ -124,6 +124,15 @@ describe("the spare host of the cellb-browser runtime", () => {
     expect(log).toEqual(["make a#1", "make a#2", "make a#3"]);
   });
 
+  it("makes no next spare when no next take of the key comes (a seeded app, statewalker/cellb.dev#491)", async () => {
+    const { pool, log } = made();
+    await pool.prepare("seeded");
+    expect(await pool.take("seeded", { next: false })).toBe("seeded#1");
+    expect(await pool.take("a", { next: false })).toBe("a#2");
+    expect(log).toEqual(["make seeded#1", "make a#2"]);
+    expect(pool.spare()).toBeUndefined();
+  });
+
   it("prepares a spare ahead of the first take, once", async () => {
     const { pool, log } = made();
     await pool.prepare("a");
