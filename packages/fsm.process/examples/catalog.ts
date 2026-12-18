@@ -82,8 +82,8 @@ export const EXAMPLES: ExampleSpec[] = [
     children: ["DocSection"],
     parameters: { source: "/tmp/webrun-vcs", project: "webrun-vcs" },
     // 11 sub-processes in a tab's Worker on OPFS: about 4 s; through the fake agent CLI, about
-    // 30 agent processes: over 3 s on CI's runners. Its debugger flows run on Node in CI
-    // (apps/fsm-process-debugger's `pnpm test:docsite`), its stand-ins in test/examples.
+    // 30 agent processes: over 3 s on CI's runners. Its debugger flows run on statewalker-platform
+    // (apps/processes, tests/docsite.test.ts), its stand-ins in test/examples.
     overBudgetOn: ["browser", "cellb-browser", "fake-cli"],
     ends: { status: "completed", event: "approve" },
     variables: { round: 1, revised: { "tutorial-first-repo": "written" } },
