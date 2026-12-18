@@ -5,6 +5,15 @@ import { describe, expect, it } from "vitest";
 import { NonRetryableError } from "../../src/workflows/index.ts";
 import { memoryJournal, memoryPort, types } from "./memory-port.ts";
 
+/**
+ * A step's own error as workflow code sees it: across workerd's RPC, an `Error` whose message
+ * names it (`acrossRpc`).
+ */
+const seen = (name: string, message: string) => ({
+  name: "Error",
+  message: `${name}: ${message}`,
+});
+
 describe("step.do", () => {
   it("runs a step once and returns its result; a replay returns the record", async () => {
     const journal = memoryJournal();
@@ -111,7 +120,8 @@ describe("step.do", () => {
         throw new NonRetryableError("bad input");
       })
       .catch((x) => x);
-    expect(e.name).toBe("NonRetryableError");
+    // Across workerd's RPC, run() sees it as an Error naming it in its message.
+    expect(e).toMatchObject(seen("NonRetryableError", "bad input"));
     expect(p.store.logged.find((x) => x.type === "attempt_errored")).toEqual({
       type: "attempt_errored",
       stepName: "s-1",
@@ -134,23 +144,20 @@ describe("step.do", () => {
       .catch((e: Error) => e);
     await p.advance(1000);
     const e = (await done) as Error;
-    expect(e.name).toBe("WorkflowTimeoutError");
-    expect(e.message).toBe("Execution timed out after 1000ms");
+    expect(e).toMatchObject(seen("WorkflowTimeoutError", "Execution timed out after 1000ms"));
   });
 
   it("refuses a bad config and a missing callback as fatal errors", async () => {
     const p = memoryPort(memoryJournal());
     await expect(p.step.do("c", { retries: { limit: 1 } } as never, () => 1)).rejects.toMatchObject(
-      {
-        name: "WorkflowFatalError",
-        message:
-          'Step config for "c" is in a invalid format. See https://developers.cloudflare.com/workflows/build/sleeping-and-retrying/',
-      },
+      seen(
+        "WorkflowFatalError",
+        'Step config for "c" is in a invalid format. See https://developers.cloudflare.com/workflows/build/sleeping-and-retrying/',
+      ),
     );
-    await expect(p.step.do("d", {} as never)).rejects.toMatchObject({
-      name: "WorkflowFatalError",
-      message: 'Step "d" requires a callback function',
-    });
+    await expect(p.step.do("d", {} as never)).rejects.toMatchObject(
+      seen("WorkflowFatalError", 'Step "d" requires a callback function'),
+    );
   });
 
   it("retries an attempt the host stopped in at once, as a failed attempt", async () => {
@@ -159,7 +166,9 @@ describe("step.do", () => {
     const stopped = first.step.do("effect", () => new Promise(() => {})).catch((e: Error) => e);
     await first.settle();
     first.abort();
-    expect(await stopped).toMatchObject({ name: "WorkflowAbortedError" });
+    expect(await stopped).toMatchObject(
+      seen("WorkflowAbortedError", "This run of the instance has ended"),
+    );
     // The host stopped mid-attempt: the record says attempt 1 started.
     expect(journal.saved.records["s:do:1:effect"]).toMatchObject({ attempts: 1 });
     const second = memoryPort(journal);
@@ -193,22 +202,25 @@ describe("step.do", () => {
     const stopped = first.step.do("pay", () => new Promise(() => {})).catch((e: Error) => e);
     await first.settle();
     first.abort();
-    expect(await stopped).toMatchObject({ name: "WorkflowAbortedError" });
+    expect(await stopped).toMatchObject(
+      seen("WorkflowAbortedError", "This run of the instance has ended"),
+    );
     const second = memoryPort(journal);
     const step = (await import("../../src/workflows/index.ts")).createWorkflowStep({
       ...second.port,
       recovery: "fail",
     });
-    await expect(step.do("pay", () => "paid twice")).rejects.toMatchObject({
-      name: "WorkflowInternalError",
-      message: 'Attempt 1 of step "pay" did not finish',
-    });
+    await expect(step.do("pay", () => "paid twice")).rejects.toMatchObject(
+      seen("WorkflowInternalError", 'Attempt 1 of step "pay" did not finish'),
+    );
   });
 
   it("throws WorkflowAbortedError once its run ended", async () => {
     const p = memoryPort(memoryJournal());
     p.abort();
-    await expect(p.step.do("x", () => 1)).rejects.toMatchObject({ name: "WorkflowAbortedError" });
+    await expect(p.step.do("x", () => 1)).rejects.toMatchObject(
+      seen("WorkflowAbortedError", "This run of the instance has ended"),
+    );
   });
 
   it("redacts a sensitive output in its log", async () => {
@@ -234,7 +246,9 @@ describe("step.sleep and step.sleepUntil", () => {
     await first.advance(30_000);
     expect(woke).toBe(false);
     first.abort();
-    expect(await stopped).toMatchObject({ name: "WorkflowAbortedError" });
+    expect(await stopped).toMatchObject(
+      seen("WorkflowAbortedError", "This run of the instance has ended"),
+    );
     expect(first.store.logged).toEqual([
       { type: "sleep_started", stepName: "nap-1", durationMs: 60_000 },
     ]);
@@ -296,8 +310,7 @@ describe("step.waitForEvent", () => {
     const done = p.step.waitForEvent("w", { type: "never" }).catch((e) => e);
     await p.advance(24 * 60 * 60 * 1000);
     const e = await done;
-    expect(e.name).toBe("WorkflowTimeoutError");
-    expect(e.message).toBe("Execution timed out after 86400000ms");
+    expect(e).toMatchObject(seen("WorkflowTimeoutError", "Execution timed out after 86400000ms"));
     expect(types(p.store.logged)).toEqual(["wait_started w-1", "wait_timed_out w-1"]);
   });
 });

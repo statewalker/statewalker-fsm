@@ -16,6 +16,9 @@ export default mergeConfig(
       },
     },
     test: {
+      // CellB, the conformance tests' Workflows host (test/workflows/cellb/), is run through
+      // Vite: its dependencies resolve to their TypeScript sources under the `source` condition.
+      server: { deps: { inline: [/@statewalker[+/]cellb/] } },
       // test/browser runs in Chromium (vitest.browser.config.ts), test/workerd in workerd
       // (vitest.workerd.config.ts), test/scale alone (vitest.scale.config.ts).
       exclude: [

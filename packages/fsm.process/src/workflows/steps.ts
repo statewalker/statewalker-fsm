@@ -11,7 +11,8 @@
 // retried at once, as workerd does (W:795-817, recovery `retry`); with recovery `fail` it fails
 // instead, never running the effect twice (the FSM engine's own policy, job-records.ts). The
 // events it logs and the errors it throws are workerd's, so that the same code observes the same
-// steps on both engines.
+// steps on both engines. Errors cross between the code and the runtime as across workerd's RPC
+// (`acrossRpc`): a step's own error types reach `run()` as `Error: <name>: <message>`.
 //
 // Differences: step results are kept in the host's journal, which stores JSON (a FSM run's files):
 // a result must survive a JSON round trip. ReadableStream results and rollbacks are not supported
@@ -27,6 +28,7 @@ import type {
 } from "./api.ts";
 import {
   abortedError,
+  acrossRpc,
   backoffDelay,
   checkStepName,
   DELAY_FN_MS,
@@ -165,7 +167,14 @@ export function createWorkflowStep(port: StepPort): WorkflowStep {
     const timeout = port.wait(port.now() + DELAY_FN_MS);
     let d: unknown;
     try {
-      d = await Promise.race([delay({ ctx, error: failure }), timeout.promise.then(() => TIMEOUT)]);
+      d = await Promise.race([
+        Promise.resolve()
+          .then(() => delay({ ctx, error: failure }))
+          .catch((e) => {
+            throw acrossRpc(e);
+          }),
+        timeout.promise.then(() => TIMEOUT),
+      ]);
     } catch (e) {
       throw fail(`threw an error: ${(e as Error)?.message}`);
     } finally {
@@ -271,7 +280,11 @@ export function createWorkflowStep(port: StepPort): WorkflowStep {
       let failed = false;
       try {
         value = await Promise.race([
-          Promise.resolve().then(() => run(ctx(attempt))),
+          Promise.resolve()
+            .then(() => run(ctx(attempt)))
+            .catch((e) => {
+              throw acrossRpc(e);
+            }),
           timeout.promise.then(
             () => {
               throw namedError("WorkflowTimeoutError", `Execution timed out after ${ms}ms`);
@@ -397,10 +410,16 @@ export function createWorkflowStep(port: StepPort): WorkflowStep {
     }
   }
 
+  // What `run()` sees thrown: errors as they cross workerd's RPC from the engine (rules.ts).
+  const rethrow = (e: unknown): never => {
+    throw acrossRpc(e);
+  };
   return {
-    do: doStep as WorkflowStep["do"],
-    sleep: (name, duration) => sleep(name, duration),
-    sleepUntil: (name, timestamp) => sleep(name, undefined, timestamp),
-    waitForEvent: waitForEvent as WorkflowStep["waitForEvent"],
+    do: ((...args: Parameters<typeof doStep>) =>
+      doStep(...args).catch(rethrow)) as WorkflowStep["do"],
+    sleep: (name, duration) => sleep(name, duration).catch(rethrow),
+    sleepUntil: (name, timestamp) => sleep(name, undefined, timestamp).catch(rethrow),
+    waitForEvent: ((name: string, options: { type: string; timeout?: unknown }) =>
+      waitForEvent(name, options).catch(rethrow)) as WorkflowStep["waitForEvent"],
   };
 }

@@ -67,7 +67,7 @@ export async function workflowProcess(
       end = { status: "complete", output: structuredClone(output) ?? null };
     } catch (e) {
       // The visit exited (its steps were aborted): nothing to record.
-      if ((e as Error)?.name === "WorkflowAbortedError") return;
+      if (String((e as Error)?.message).startsWith("WorkflowAbortedError")) return;
       end = { status: "errored", error: failureOf(e) };
     }
     ctx.variables.workflow = end;

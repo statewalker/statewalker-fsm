@@ -1460,6 +1460,11 @@ export async function Charge(ctx: StateContext) {
 - Events come from `RunHandle.sendEvent` (`run.answer`), buffered until a wait of their type takes
   them, oldest first.
 - Once the visit exits or times out, its steps throw `WorkflowAbortedError`.
+- Errors cross between the code and the steps as across workerd's RPC (`acrossRpc`): JavaScript's
+  own error types keep their type; any other arrives as an `Error` whose message names it, so a
+  step that times out throws `Error: WorkflowTimeoutError: Execution timed out after …ms` into the
+  code, as on workerd and CellB. The binding's errors reach its callers the same way
+  (`Error: WorkflowError: (instance.not_found) …`).
 - Differences from workerd: results are stored as JSON. Rollbacks and `ReadableStream` results are
   refused. `ctx.step` is not offered to handlers run in another isolate (the Worker Loader, the
   isolated pool).
@@ -1481,10 +1486,14 @@ its root variables), `get(id)`, and an instance's `status()`, `pause()`, `resume
 
 An ended run is known only to the engine that ran it, and cannot be restarted.
 
-**Conformance.** `test/workflows/conformance.test.ts` runs the same workflow code on workerd's
-engine (`workflows.js`, vendored unchanged as a test fixture and hosted in-process, as CellB hosts
-it: `test/workflows/workerd/`), on the step runtime, and inside an FSM state. All three must
-observe the same steps (`subscribe()`'s step events), statuses, outputs and errors.
+**Conformance.** `test/workflows/conformance.test.ts` runs the same workflow code as a Workflow on
+CellB (`test/workflows/cellb/`: a project run in-process on a manual clock; CellB is a dev
+dependency pinned to cellb.dev `7ab9010`, which runs workerd's engine since
+statewalker/cellb.dev#494), on workerd's engine hosted in-process (`workflows.js` vendored
+unchanged as a test fixture, `test/workflows/workerd/`), on the step runtime, and inside an FSM
+state. All four must observe the same steps (`subscribe()`'s step events), statuses, outputs and
+errors. CellB's catalog dependencies are pinned by overrides in `pnpm-workspace.yaml`, since pnpm
+does not resolve another workspace's catalog.
 
 ## Durable Object runtime (`./durable-object`)
 

@@ -1,8 +1,10 @@
-// The same workflow code on workerd's Workflows engine (workflows.js v1.20261207.1, the
-// reference) and on the FSM engine's step runtime: the same steps and the same results
-// (statewalker/statewalker-root#884).
+// The same workflow code as a Workflow on CellB (cellb.dev 7ab9010, which runs workerd's
+// Workflows engine since statewalker/cellb.dev#494) and on workerd's engine in-process
+// (workflows.js v1.20261207.1), and on the FSM engine: its step runtime, and inside an FSM state
+// with `ctx.step`. All observe the same steps and the same results (statewalker/statewalker-root#884).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { failureOf } from "../../src/workflows/index.ts";
+import { onCellb } from "./cellb/harness.ts";
 import { workflowProcess } from "./fsm-host.ts";
 import { memoryJournal, memoryPort } from "./memory-port.ts";
 import { type Observed, type Scenario, scenarios } from "./scenarios.ts";
@@ -62,8 +64,9 @@ async function inFsmState(s: Scenario): Promise<Observed> {
 
 describe("the step API conforms to workerd's engine", () => {
   for (const s of scenarios) {
-    it(s.name, async () => {
+    it(s.name, { timeout: 60_000 }, async () => {
       const reference = await onReference(s);
+      expect(await onCellb(s, T0)).toEqual(reference);
       vi.setSystemTime(T0);
       const runtime = await onRuntime(s);
       expect(reference.status).toMatch(/complete|errored/);

@@ -2,6 +2,7 @@
 // (src/workerd/server/workflows/workflows.js at v1.20261207.1).
 import { describe, expect, it } from "vitest";
 import {
+  acrossRpc,
   backoffDelay,
   durationMs,
   failureOf,
@@ -108,5 +109,26 @@ describe("instance ids", () => {
     expect(validInstanceId("-run")).toBe(false);
     expect(validInstanceId("a".repeat(101))).toBe(false);
     expect(validInstanceId("a b")).toBe(false);
+  });
+});
+
+describe("errors across workerd's RPC", () => {
+  it("keeps JavaScript's own error types and names any other in an Error's message", () => {
+    const type = new TypeError("bad");
+    expect(acrossRpc(type)).toBe(type);
+    const plain = new Error("plain");
+    expect(acrossRpc(plain)).toBe(plain);
+    const timeout = acrossRpc(
+      Object.assign(new Error("Execution timed out after 5ms"), {
+        name: "WorkflowTimeoutError",
+      }),
+    ) as Error;
+    expect(timeout).toBeInstanceOf(Error);
+    expect([timeout.name, timeout.message]).toEqual([
+      "Error",
+      "WorkflowTimeoutError: Execution timed out after 5ms",
+    ]);
+    expect((acrossRpc(new NonRetryableError("no")) as Error).message).toBe("NonRetryableError: no");
+    expect(acrossRpc("a string")).toBe("a string");
   });
 });

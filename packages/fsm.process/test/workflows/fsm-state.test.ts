@@ -89,7 +89,10 @@ describe("ctx.step in a state", () => {
     const run = await host.engine.start({ process: host.hash, actor: user, runId: "r1" });
     await host.advance(10_000);
     expect(await run.finished).toEqual({ status: "completed", event: "late" });
-    expect(thrown).toMatchObject({ name: "WorkflowAbortedError" });
+    expect(thrown).toMatchObject({
+      name: "Error",
+      message: "WorkflowAbortedError: This run of the instance has ended",
+    });
   });
 
   it("a new visit of a state runs its code afresh; events go to the run's waits", async () => {
