@@ -4,7 +4,7 @@
 // lines.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BenchResult } from "../checkpoint/bench.ts";
-import { openWorker } from "./opfs-util.ts";
+import { openWorker } from "./test-worker.ts";
 
 const env = (import.meta as unknown as { env: Record<string, string | undefined> }).env;
 

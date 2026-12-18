@@ -4,7 +4,8 @@ import { BrowserFilesApi } from "@statewalker/webrun-files-browser";
 import { beforeAll, describe, expect, it } from "vitest";
 import { opfsRunStore } from "../../src/adapters/browser/index.ts";
 import { runStoreSuite } from "../../src/conformance/index.ts";
-import { freshDir, inWorker } from "./opfs-util.ts";
+import { freshDir } from "./opfs-util.ts";
+import { inWorker } from "./test-worker.ts";
 
 const encode = (text: string) => new TextEncoder().encode(text);
 async function readText(store: Awaited<ReturnType<typeof opfsRunStore>>, path: string) {

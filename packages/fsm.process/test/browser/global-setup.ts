@@ -34,6 +34,7 @@ const WORKER_SCRIPTS = {
   engine: "./engine-worker.ts",
   host: "./host-worker.ts",
   sweep: "../scale/sweep/browser-worker.ts",
+  tests: "./worker-tests.ts",
 } as const;
 export type WorkerScript = keyof typeof WORKER_SCRIPTS;
 
