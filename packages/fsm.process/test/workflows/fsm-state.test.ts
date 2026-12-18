@@ -58,6 +58,42 @@ describe("ctx.step in a state", () => {
     ]);
   });
 
+  it("works while any step call runs beside a wait; rests once every call only waits", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const code = {
+      async run(_e: unknown, step: WorkflowStep) {
+        // A step's callback at work beside a sleep: the handler is not resting.
+        const [, v] = await Promise.all([
+          step.sleep("nap", "1 hour"),
+          step.do("work", async () => {
+            await gate;
+            return 1;
+          }),
+        ]);
+        // Two waits and nothing else: it rests.
+        await Promise.all([step.sleep("a", "1 hour"), step.sleep("b", "2 hours")]);
+        return v;
+      },
+    };
+    const host = await workflowProcess(code, { start: T0 });
+    await host.engine.start({ process: host.hash, actor: user, runId: "r1" });
+    await host.settle();
+    expect(host.engine.rests("r1")).toBe(false);
+    expect(host.engine.working("r1")).toEqual(["root"]);
+    release();
+    await host.settle();
+    // The work is done; only the sleep is left.
+    expect(host.engine.rests("r1")).toBe(true);
+    await host.advance(HOUR);
+    expect(host.engine.rests("r1")).toBe(true);
+    expect(host.engine.working("r1")).toEqual([]);
+    await host.advance(2 * HOUR);
+    expect(host.engine.snapshot("r1")).toBeUndefined();
+  });
+
   it("ends the steps of a visit that exits: they throw WorkflowAbortedError", async () => {
     let thrown: unknown;
     const code = {

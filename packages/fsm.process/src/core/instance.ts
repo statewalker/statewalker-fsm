@@ -469,7 +469,10 @@ export class Instance {
   private readonly cleanups: CleanupRecord[] = [];
   /** Visits whose handlers are running (runVisit). */
   private runningHandlers = 0;
-  /** Handlers that only wait in the step API (a sleep, a retry's delay, an event): resting. */
+  /**
+   * Handlers that only wait in the step API: every step call they have in flight is in a resting
+   * wait (a sleep, a retry's delay, an event), none runs a callback. They rest.
+   */
   private restingSteps = 0;
   /** Its step journal (`ctx.step`), loaded when first used. */
   private stepJournal: Promise<StepJournal> | undefined;
@@ -1632,13 +1635,27 @@ export class Instance {
   private stepApi(visit: Visit): WorkflowStep {
     let inner: Promise<WorkflowStep> | undefined;
     const signal = visit.controller.signal;
+    // This handler's step calls in flight, and its resting waits among them: it rests while it
+    // has calls in flight and every one only waits (steps may run in parallel, Promise.all).
+    let calls = 0;
+    let waits = 0;
+    let resting = false;
+    const update = () => {
+      const now = calls > 0 && waits >= calls;
+      if (now !== resting) this.restingSteps += now ? 1 : -1;
+      resting = now;
+    };
+    const unrest = (waiter: StepWaiter) => {
+      if (waiter.rest) waits--;
+      waiter.rest = false;
+      update();
+    };
     const wait = (at: number, type: string | undefined, rest = false): StepWait => {
       let waiter!: StepWaiter;
       const promise = new Promise<"timeout" | "event">((resolve, reject) => {
         const done = () => {
           signal.removeEventListener("abort", aborted);
-          if (waiter.rest) this.restingSteps--;
-          waiter.rest = false;
+          unrest(waiter);
         };
         const aborted = () => {
           visit.stepWaits.delete(waiter);
@@ -1657,15 +1674,15 @@ export class Instance {
         if (signal.aborted) return aborted();
         signal.addEventListener("abort", aborted, { once: true });
         visit.stepWaits.add(waiter);
-        if (rest) this.restingSteps++;
+        if (rest) waits++;
+        update();
       });
       this.options.onTimers?.();
       return {
         promise,
         cancel: () => {
           if (!visit.stepWaits.delete(waiter)) return;
-          if (waiter.rest) this.restingSteps--;
-          waiter.rest = false;
+          unrest(waiter);
           this.options.onTimers?.();
         },
       };
@@ -1679,13 +1696,26 @@ export class Instance {
           wait,
         }),
       ));
+    /** A step call, counted in flight until it settles. */
+    const call = async <T>(run: (s: WorkflowStep) => Promise<T>): Promise<T> => {
+      calls++;
+      update();
+      try {
+        return await run(await step());
+      } finally {
+        calls--;
+        update();
+      }
+    };
     return {
-      do: (async (...args: unknown[]) =>
-        ((await step()).do as (...a: unknown[]) => unknown)(...args)) as WorkflowStep["do"],
-      sleep: async (name, duration) => (await step()).sleep(name, duration),
-      sleepUntil: async (name, timestamp) => (await step()).sleepUntil(name, timestamp),
-      waitForEvent: (async (name: string, options: { type: string }) =>
-        (await step()).waitForEvent(name, options)) as WorkflowStep["waitForEvent"],
+      do: ((...args: unknown[]) =>
+        call((s) =>
+          (s.do as (...a: unknown[]) => Promise<unknown>)(...args),
+        )) as WorkflowStep["do"],
+      sleep: (name, duration) => call((s) => s.sleep(name, duration)),
+      sleepUntil: (name, timestamp) => call((s) => s.sleepUntil(name, timestamp)),
+      waitForEvent: ((name: string, options: { type: string }) =>
+        call((s) => s.waitForEvent(name, options))) as WorkflowStep["waitForEvent"],
     };
   }
 
