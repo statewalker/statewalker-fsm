@@ -1,5 +1,5 @@
-// The browser engine host (statewalker/statewalker-fsm#172): the one set-up both apps' Workers
-// run. Here on Node, over an in-memory run store, with one in-memory lock per "origin" standing in
+// The browser engine host (statewalker/statewalker-fsm#172): the one set-up an app's page Worker
+// runs. Here on Node, over an in-memory run store, with one in-memory lock per "origin" standing in
 // for the tabs' shared Web Locks (test/browser covers the real OPFS and Web Locks).
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";

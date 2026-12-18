@@ -28,10 +28,11 @@ pnpm example Summarize --answers --fake claude   # no model: the fake CLI as `cl
 command line runs, and the fake plays `examples/agent.json` (the call whose `match` the prompt
 contains) in that CLI's output format. The tests run it so, with no model and no network.
 
-In the explorer app (`apps/fsm-process-explorer`, built with this library: `pnpm dev --library
-../../packages/fsm.process/examples/processes`), start **Summarize** from the library and answer
-its requests in the run's Requests panel. The explorer runs in the browser, where no CLI can
-run: its engine plays the scripted stand-in.
+In statewalker-platform's examples application (its processes application,
+[apps/processes](https://github.com/statewalker/statewalker-platform/tree/main/apps/processes), on this library),
+start **Summarize** from the library and answer its
+requests in the run's view. There its engine plays the scripted
+stand-in.
 
 ## What the user sees
 
