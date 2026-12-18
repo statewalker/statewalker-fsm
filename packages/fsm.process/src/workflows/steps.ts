@@ -91,9 +91,11 @@ export type StepPort = {
   now(): number;
   /**
    * Waits until `at` on the host's clock, or until an event of `type` is sent. Rejects once
-   * `signal` is aborted.
+   * `signal` is aborted. `rest`: the code does nothing else meanwhile (a sleep, a retry's delay,
+   * an event wait), so its host may count it as resting; otherwise the wait guards work under way
+   * (an attempt's timeout).
    */
-  wait(at: number, type?: string): StepWait;
+  wait(at: number, type?: string, rest?: boolean): StepWait;
   /** Aborted when this run of the code ends (its host stopped it): its steps throw. */
   signal: AbortSignal;
   /** Resolves when steps may go on (while the host is paused, once it resumes). */
@@ -253,7 +255,7 @@ export function createWorkflowStep(port: StepPort): WorkflowStep {
     }
     for (;;) {
       if ((r.retryAt as number) > port.now()) {
-        const wait = port.wait(r.retryAt as number);
+        const wait = port.wait(r.retryAt as number, undefined, true);
         await waitFor(wait);
       }
       await enter();
@@ -343,7 +345,7 @@ export function createWorkflowStep(port: StepPort): WorkflowStep {
       store.log({ type: "sleep_started", stepName, durationMs: r.deadline - now });
       await put(key, r);
     }
-    if (r.deadline > port.now()) await waitFor(port.wait(r.deadline));
+    if (r.deadline > port.now()) await waitFor(port.wait(r.deadline, undefined, true));
     await enter();
     r.done = true;
     store.log({ type: "sleep_completed", stepName });
@@ -381,7 +383,7 @@ export function createWorkflowStep(port: StepPort): WorkflowStep {
         return received(event);
       }
       if (r.deadline > port.now()) {
-        if ((await waitFor(port.wait(r.deadline, type))) !== TIMEOUT) continue;
+        if ((await waitFor(port.wait(r.deadline, type, true))) !== TIMEOUT) continue;
       }
       await enter();
       const e = namedError(

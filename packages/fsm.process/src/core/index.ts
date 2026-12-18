@@ -195,6 +195,11 @@ export {
 export { type StagedChange, type StagedFiles, stagedFiles } from "./staged-files.ts";
 export { createStamper, isStamp, stampTime } from "./stamps.ts";
 export { type GuardedInputs, guardInputs, guardInputsSource } from "./stand-in-inputs.ts";
+export {
+  loadStepJournal,
+  STEP_JOURNAL_VERSION,
+  type StepJournal,
+} from "./step-journal.ts";
 export { TIMED_OUT, type Timer } from "./timers.ts";
 export {
   copyRecord,
