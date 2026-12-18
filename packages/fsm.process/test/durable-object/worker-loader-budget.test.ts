@@ -5,7 +5,13 @@
 // leaves its worker behind.
 import { describe, expect, it } from "vitest";
 import { oneLeafProcess } from "../../src/conformance/util.ts";
-import { StepBudgetError, StepBudgetUnsupportedError } from "../../src/core/index.ts";
+import {
+  STEP_HOST,
+  type StateContext,
+  StepBudgetError,
+  StepBudgetUnsupportedError,
+  type StepHost,
+} from "../../src/core/index.ts";
 import { buildLibrary, type ProcessBundle } from "../../src/definitions/index.ts";
 import {
   type WorkerCodeLike,
@@ -101,5 +107,60 @@ describe("workerLoaderProcessLoader's step budget", () => {
     });
     const { module } = await processes.load(b.manifest.hash);
     await expect(module.triggers.Work.evaluate(input)).rejects.toThrow("boom");
+  });
+
+  it("does not run the wall budget while a handler rests in its steps (statewalker-fsm#474)", async () => {
+    const b = await bundle();
+    const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    // The handler's step host: the test says when its handler rests.
+    let resting = false;
+    const listeners = new Set<(resting: boolean) => void>();
+    const rest = (now: boolean) => {
+      resting = now;
+      for (const listener of listeners) listener(now);
+    };
+    const stepHost = {
+      resting: () => resting,
+      onRest: (listener: (resting: boolean) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    } as Partial<StepHost> as StepHost;
+    const symbols: number[] = [];
+    // The handler works 40 ms, rests 200 ms, works 40 ms: more than its 100 ms of wall in all.
+    const loader: WorkerLoaderLike = {
+      get: () => ({
+        getEntrypoint: () => ({
+          describe: async () => ({ triggers: {}, handlers: { main: ["Work"] } }),
+          async run(_kind: string, _layer: string, _key: string, _d: unknown, host: object) {
+            symbols.push(Object.getOwnPropertySymbols(host).length);
+            await pause(40);
+            rest(true);
+            await pause(200);
+            rest(false);
+            await pause(40);
+            return {};
+          },
+        }),
+      }),
+    };
+    const processes = workerLoaderProcessLoader({
+      loader,
+      source: async () => b,
+      budget: { wallMs: 100 },
+      runtimeLimits: true,
+    });
+    const { module } = await processes.load(b.manifest.hash);
+    const ctx = {
+      state: { key: "Work" },
+      visit: 1,
+      variables: {},
+      now: () => 0,
+      [STEP_HOST]: stepHost,
+    } as unknown as StateContext;
+    await expect(module.handlers.main.Work(ctx)).resolves.toBeUndefined();
+    // What marks a call's rests stays on the engine's side of RPC.
+    expect(symbols).toEqual([0]);
+    expect(listeners.size).toBe(0);
   });
 });

@@ -1,12 +1,9 @@
 // The conformance scenarios of the step API (statewalker/statewalker-root#884): workflow code
 // written against Cloudflare's API, and what is done to its instance meanwhile. Each engine runs
-// the same code and must observe the same steps and results.
-import {
-  NonRetryableError,
-  type WorkflowCode,
-  type WorkflowStep,
-  type WorkflowStepEvent,
-} from "../../src/workflows/index.ts";
+// the same code and must observe the same steps and results. The code is also shipped as source
+// to the isolates that run process code (statewalker/statewalker-fsm#474): it refers to nothing
+// but its parameters and the globals.
+import type { WorkflowCode, WorkflowStep, WorkflowStepEvent } from "../../src/workflows/index.ts";
 
 /** What a scenario does to a running instance. */
 export type Driver = {
@@ -104,7 +101,9 @@ export const scenarios: Scenario[] = [
     name: "a NonRetryableError not handled",
     code: code(async (_event, step) => {
       await step.do("validate", async () => {
-        throw new NonRetryableError("bad input");
+        // Cloudflare's NonRetryableError, which every engine knows by its name: made here, as
+        // the code may not refer to anything outside it.
+        throw Object.assign(new Error("bad input"), { name: "NonRetryableError" });
       });
       return "unreachable";
     }),
