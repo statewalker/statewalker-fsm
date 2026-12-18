@@ -5,6 +5,7 @@ import {
   type StepRecord,
   type StepStore,
   type StoredEvent,
+  type WorkflowStep,
   type WorkflowStepEvent,
 } from "../../src/workflows/index.ts";
 
@@ -54,8 +55,15 @@ export function memoryJournal() {
   };
 }
 
-/** A port over `journal` and a manual clock; `advance` fires due waits. */
-export function memoryPort(journal: ReturnType<typeof memoryJournal>, start = 0) {
+/**
+ * A port over `journal` and a manual clock; `advance` fires due waits. `make` gives the step API
+ * over the port (the step runtime's own by default).
+ */
+export function memoryPort(
+  journal: ReturnType<typeof memoryJournal>,
+  start = 0,
+  make: (port: StepPort) => WorkflowStep = createWorkflowStep,
+) {
   let time = start;
   const waiters = new Set<Waiter>();
   const controller = new AbortController();
@@ -83,7 +91,7 @@ export function memoryPort(journal: ReturnType<typeof memoryJournal>, start = 0)
   return {
     port,
     store,
-    step: createWorkflowStep(port),
+    step: make(port),
     settle,
     /** Moves time by `ms`, waking each due wait in time order, letting the code run in between. */
     async advance(ms: number) {
