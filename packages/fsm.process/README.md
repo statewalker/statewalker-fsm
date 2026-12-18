@@ -231,8 +231,8 @@ a response's `.json()`, or a `JSON.stringify` whose text goes to storage or the 
 encoder, a send, a `Response` or a request body, or pretty-printed) in a file that owns no JSON
 format. JSON that belongs to no format (`jsonExempt`: command-line arguments, what a person typed)
 is exempt by file, with why. The guard reads this package's sources and those `formatPlaces`
-names: the view package's and the apps'. The conformance scenarios check the stored bytes on
-their own and are not read.
+names: the view package's and the VS Code extension's. The conformance scenarios check the stored
+bytes on their own and are not read.
 
 | Format | Owner | Functions |
 |---|---|---|
@@ -283,7 +283,6 @@ their own and are not read.
 | Engine API calls | `adapters/wire/engine-api.ts` | the engine API's RPC names on the `api` channel (`fsm-process.api`, `fsm-process.api.watch`): `serveEngineApi`, `connectEngineApi` |
 | Run repository branch | `adapters/vcs/default-branch.ts` | the branch a run repository's history is on and a run archive's `HEAD` names: `DEFAULT_BRANCH`, `DEFAULT_BRANCH_REF` |
 | Statewalker A2UI frames the engine reads and writes (the profile and its frame codec are @statewalker/webrun-views') | `hitl/a2ui-frames.ts` | a client's `hello` and the surface a server frame creates or deletes, read and written outside the view objects' server and client, as text through webrun-views' frame codec (`frameText`, `parseFrameText`): `decodeFrame`, `helloOf`, `encodeHello`, `surfaceChangeOf`, `withHelloClient` |
-| Explorer library file (the sample library the explorer app publishes at start) | `apps/fsm-process-explorer/src/library-file.ts` (in the explorer app) | `library.json` beside the page, `{ format: 1, bundles }`: `LIBRARY_FILE`, `encodeLibrary`, `decodeLibrary`, `fetchLibrary` |
 | Process bundles | `definitions/bundle.ts` | a published bundle's stored files (`BUNDLE_FILES`: manifest, chart, module, surfaces): `bundleFiles`, `loadBundle`, `decodeBundleManifest`, `definitionHash` |
 | File transfer frames | `adapters/wire/file-transfers.ts` | a transfer stream's frames (a length-prefixed JSON header, then the bytes): `serveFileTransfers`, `fileTransfersClient` |
 | Agent CLI call contract (the MCP configuration, the outputs schema and the tools server's MCP messages) | `node/cli-agent/contract.ts`, `node/cli-agent/mcp.ts` | what a CLI agent call is handed (`encodeMcpConfig`, `encodeOutputsSchema`) and the MCP messages its tools server answers (`serveMcp`) |
