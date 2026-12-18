@@ -13,7 +13,7 @@ import {
 } from "../../src/conformance/index.ts";
 import { CI_SCALE, filesRunStore, systemClock } from "../../src/core/index.ts";
 import { esbuildBundler } from "../../src/definitions/index.ts";
-import { openWorker } from "./opfs-util.ts";
+import { openWorker } from "./test-worker.ts";
 
 /** The isolating loader of the budget scenarios: Web Workers, wall time only (statewalker-fsm#115). */
 const budgetLoader: ScenarioHost["budgetLoader"] = (bundles, budget) =>
