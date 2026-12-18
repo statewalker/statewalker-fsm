@@ -208,6 +208,8 @@ export class HistoryFactFold {
   private held = 0;
   /** Characters of the values' text held: each value kept, and its text. */
   private valueChars = 0;
+  /** While `extended` folds: how to undo each change of a fact folded before (newest last). */
+  private undo?: (() => void)[];
 
   constructor(tables: Iterable<HistoryFactTable> = HISTORY_FACT_TABLES) {
     this.tables = new Set(tables);
@@ -249,6 +251,88 @@ export class HistoryFactFold {
     this.held++;
   }
 
+  /**
+   * `read` over the fold extended with `entries`, which follow its last one; the fold is then
+   * left as it was (statewalker-fsm#466). A kept fold of a running run holds only the entries
+   * before the first one still being stored: those after it are folded for one query this way.
+   */
+  extended<T>(entries: readonly HistoryEntry[], read: (fold: this) => T): T {
+    if (this.undo) throw new Error("a fold is extended one read at a time");
+    const lengths = {
+      stamps: this.stamps.length,
+      changes: this.changes.length,
+      visits: this.visits.length,
+      held: this.held,
+      valueChars: this.valueChars,
+      rows: new Map([...this.rows].map(([table, rows]) => [table, rows.length])),
+    };
+    const undo: (() => void)[] = [];
+    this.undo = undo;
+    try {
+      for (const entry of entries) this.add(entry);
+      return read(this);
+    } finally {
+      this.undo = undefined;
+      for (let i = undo.length - 1; i >= 0; i--) undo[i]();
+      this.stamps.length = lengths.stamps;
+      this.changes.length = lengths.changes;
+      this.visits.length = lengths.visits;
+      this.held = lengths.held;
+      this.valueChars = lengths.valueChars;
+      for (const [table, rows] of this.rows) rows.length = lengths.rows.get(table) ?? 0;
+    }
+  }
+
+  /** Sets a map's key, undoably while `extended` folds. */
+  private setIn<K, V>(map: Map<K, V>, key: K, value: V) {
+    if (this.undo) {
+      if (map.has(key)) {
+        const was = map.get(key) as V;
+        this.undo.push(() => map.set(key, was));
+      } else this.undo.push(() => map.delete(key));
+    }
+    map.set(key, value);
+  }
+
+  /** Deletes a map's key, undoably while `extended` folds (its place in the order aside). */
+  private deleteIn<K, V>(map: Map<K, V>, key: K) {
+    if (this.undo && map.has(key)) {
+      const was = map.get(key) as V;
+      this.undo.push(() => map.set(key, was));
+    }
+    map.delete(key);
+  }
+
+  /**
+   * A map whose order a query's facts follow, about to change while `extended` folds: it is put
+   * back whole, in its order.
+   */
+  private keep<K, V>(map: Map<K, V>) {
+    if (!this.undo) return;
+    const was = [...map];
+    this.undo.push(() => {
+      map.clear();
+      for (const [key, value] of was) map.set(key, value);
+    });
+  }
+
+  /** Sets where a span folded before ends, undoably while `extended` folds. */
+  private closeAt(span: { to: number } | { until: number }, n: number) {
+    if ("to" in span) {
+      const was = span.to;
+      this.undo?.push(() => {
+        span.to = was;
+      });
+      span.to = n;
+    } else {
+      const was = span.until;
+      this.undo?.push(() => {
+        span.until = was;
+      });
+      span.until = n;
+    }
+  }
+
   /** Folds the next entry: it follows the last one folded. */
   add(entry: HistoryEntry): this {
     const last = this.last;
@@ -263,7 +347,7 @@ export class HistoryFactFold {
     switch (entry.type) {
       case "start":
         if (this.tables.has("life") && !this.born.has(instance)) this.held++;
-        this.born.set(instance, n);
+        this.setIn(this.born, instance, n);
         this.put("start", n, instance, entry.process, entry.hash);
         if (entry.parent)
           this.put(
@@ -275,7 +359,7 @@ export class HistoryFactFold {
           );
         break;
       case "end":
-        this.died.set(instance, n);
+        this.setIn(this.died, instance, n);
         this.put("ended", n, instance, entry.status);
         break;
       case "step":
@@ -319,13 +403,13 @@ export class HistoryFactFold {
     let open = this.active.get(instance);
     if (!open) {
       open = new Map();
-      this.active.set(instance, open);
-    }
+      this.setIn(this.active, instance, open);
+    } else this.keep(open);
     const active = open;
     const close = (state: string) => {
       const visit = active.get(state);
       if (!visit) return;
-      visit.to = n;
+      this.closeAt(visit, n);
       active.delete(state);
     };
     const enter = (state: string, visit: number) => {
@@ -341,7 +425,7 @@ export class HistoryFactFold {
       for (const [state, visit] of Object.entries(entry.visits)) enter(state, visit);
     } else if (entry.type === "end") {
       for (const state of [...active.keys()]) close(state);
-      this.active.delete(instance);
+      this.deleteIn(this.active, instance);
     } else if (entry.type === "migrate") {
       const path = entry.snapshot.machine.path;
       for (const state of [...active.keys()]) if (!path.includes(state)) close(state);
@@ -361,7 +445,7 @@ export class HistoryFactFold {
     let vars = this.variables.get(instance);
     if (!vars) {
       vars = new Map();
-      this.variables.set(instance, vars);
+      this.setIn(this.variables, instance, vars);
     }
     let change: VariableChanges | undefined;
     if (entry.type === "start") change = { set: entry.variables };
@@ -374,6 +458,7 @@ export class HistoryFactFold {
       change = { set, unset };
     } else if ("variables" in entry && entry.variables) change = entry.variables as VariableChanges;
     if (!change) return;
+    this.keep(vars);
     const set = change.set ?? {};
     const unset = change.unset ?? [];
     for (const name of unset) vars.delete(name);
@@ -393,11 +478,11 @@ export class HistoryFactFold {
       for (const [variable, value] of touched) {
         const key = `${instance}\u0000${variable}`;
         const previous = this.lastChange.get(key);
-        if (previous) previous.until = n;
+        if (previous) this.closeAt(previous, n);
         const next: Change = value
           ? { n, instance, variable, until: OPEN, set: true, value: value.value }
           : { n, instance, variable, until: OPEN, set: false };
-        this.lastChange.set(key, next);
+        this.setIn(this.lastChange, key, next);
         this.changes.push(next);
         this.held++;
       }
