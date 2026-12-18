@@ -11,6 +11,11 @@
 //     awaits the engine (its context's files, shared data) or a timer uses no CPU;
 //   - a call that exceeds either is stopped by terminating its worker, and rejects with a
 //     `StepBudgetError`; the pool starts another worker for the next call.
+// A call whose handler only waits in its steps (`ctx.step`'s sleeps, retry delays and event waits,
+// statewalker-fsm#474) rests: its wall budget stops while it rests (its CPU budget runs on: code may
+// work beside a step wait it did not await), and each stretch of work after a rest has the whole
+// budget again, as each event of a Durable Object does; its worker leaves the pool's count of busy
+// workers meanwhile, so resting handlers never hold up other calls of the bundle.
 // Loading a bundle in a worker (starting it, the shim and the module's top-level code) is bounded
 // by the larger of the calls' wall budget and LOAD_WALL_FLOOR_MS: a cold worker on a busy machine
 // is the runtime's time, not the process code's (statewalker/statewalker-fsm#211).
@@ -28,6 +33,7 @@ import { bundleFiles, loadBundle, type ProcessBundle } from "../definitions/inde
 import type { BundleSource } from "./adapters.ts";
 import { LOAD_WALL_FLOOR_MS, type StepBudget, StepBudgetError, stepBudgetOf } from "./budgets.ts";
 import {
+  callRestsOf,
   type Description,
   type Entrypoint,
   errorData,
@@ -185,6 +191,8 @@ class PooledWorker {
   };
   private loading?: (error?: Record<string, unknown>) => void;
   alive = true;
+  /** Whether its call rests (its handler only waits in its steps). */
+  resting = false;
   /** Once the worker stopped, every message it sent delivered; absent where the runtime cannot tell. */
   private readonly exited?: Promise<void>;
   /** Ends the worker once it has been idle too long. */
@@ -195,6 +203,8 @@ class PooledWorker {
     private readonly budget: StepBudget,
     /** Called once when the worker dies on its own (an error, an exit): the pool drops it. */
     private readonly onDied: (worker: PooledWorker) => void,
+    /** Called when its call starts or stops resting. */
+    private readonly onRest: (worker: PooledWorker) => void = () => {},
   ) {
     this.worker = runtime.spawn();
     const worker = this.worker;
@@ -229,7 +239,8 @@ class PooledWorker {
   async call(method: string, args: unknown[]): Promise<unknown> {
     const { wallMs, cpuMs } = this.budget;
     const measure = cpuMs && this.runtime.cpuMs ? this.runtime.cpuMs : undefined;
-    const base = measure ? await measure(this.worker) : 0;
+    /** The worker's CPU time when the call's current stretch of work started. */
+    let base = measure ? await measure(this.worker) : 0;
     const id = ++this.nextId;
     const hosts: Record<number, Record<string, (...args: unknown[]) => unknown>> = {};
     const names: Record<number, string[]> = {};
@@ -239,13 +250,46 @@ class PooledWorker {
       names[i] = Object.keys(arg);
       return null;
     });
+    const rests = callRestsOf(args);
     return new Promise((resolve, reject) => {
       let wall: ReturnType<typeof setTimeout> | undefined;
       let sample: ReturnType<typeof setTimeout> | undefined;
+      let unlisten: (() => void) | undefined;
       const stop = (error: StepBudgetError) => {
         if (this.current?.id !== id) return;
         this.kill();
         this.current.settle(error);
+      };
+      const startWall = () => {
+        if (wallMs) wall = setTimeout(() => stop(new StepBudgetError("wall", wallMs)), wallMs);
+      };
+      /** The stretch of work the call is in, and the one `base` is the start of. */
+      let stretch = 0;
+      let baseOf = 0;
+      /**
+       * Its handler starts or stops resting. The wall budget stops while it rests; the CPU
+       * budget never does (code may work on beside a step wait it did not await), and each
+       * stretch of work after a rest has the whole budget again.
+       */
+      const rest = (resting: boolean) => {
+        if (this.current?.id !== id || resting === this.resting) return;
+        this.resting = resting;
+        clearTimeout(wall);
+        if (!resting) {
+          stretch++;
+          startWall();
+          if (measure) {
+            const at = stretch;
+            void measure(this.worker)
+              .catch(() => base)
+              .then((cpu) => {
+                if (stretch !== at) return;
+                base = cpu;
+                baseOf = at;
+              });
+          }
+        }
+        this.onRest(this);
       };
       this.current = {
         id,
@@ -254,21 +298,34 @@ class PooledWorker {
         settle: (error, value) => {
           clearTimeout(wall);
           clearTimeout(sample);
+          unlisten?.();
           this.current = undefined;
+          if (this.resting) {
+            this.resting = false;
+            this.onRest(this);
+          }
           error ? reject(error) : resolve(value);
         },
       };
-      if (wallMs) wall = setTimeout(() => stop(new StepBudgetError("wall", wallMs)), wallMs);
+      startWall();
       if (measure && cpuMs) {
         const tick = () => {
           sample = setTimeout(async () => {
             if (this.current?.id !== id) return;
-            const used = (await measure(this.worker).catch(() => base)) - base;
+            const at = stretch;
+            const cpu = await measure(this.worker).catch(() => base);
+            // A sample across a wake, or before the new stretch's start is known, counts nothing.
+            if (stretch !== at || baseOf !== at) return tick();
+            const used = cpu - base;
             if (used > cpuMs) stop(new StepBudgetError("cpu", cpuMs));
             else tick();
           }, CPU_SAMPLE_MS);
         };
         tick();
+      }
+      if (rests) {
+        unlisten = rests.onRest(rest);
+        if (rests.resting()) rest(true);
       }
       this.worker.post({ t: "call", id, method, args: sent, hosts: names });
     });
@@ -332,6 +389,8 @@ class Pool {
   private readonly idle: PooledWorker[] = [];
   private readonly all = new Set<PooledWorker>();
   private readonly waiting: Array<() => void> = [];
+  /** Lent workers whose call rests: not counted against the pool's size. */
+  private resting = 0;
 
   constructor(
     private readonly runtime: IsolateRuntime,
@@ -350,8 +409,13 @@ class Pool {
         this.discard(idle);
         continue;
       }
-      if (this.all.size < this.size) {
-        const worker = new PooledWorker(this.runtime, this.budget, (dead) => this.dropDead(dead));
+      if (this.all.size - this.resting < this.size) {
+        const worker = new PooledWorker(
+          this.runtime,
+          this.budget,
+          (dead) => this.dropDead(dead),
+          (w) => this.rested(w),
+        );
         this.all.add(worker);
         try {
           await worker.load(this.process);
@@ -365,8 +429,15 @@ class Pool {
     }
   }
 
+  /** A lent worker's call started or stopped resting: a resting one frees its place. */
+  private rested(worker: PooledWorker) {
+    this.resting += worker.resting ? 1 : -1;
+    if (worker.resting) this.waiting.shift()?.();
+  }
+
   private release(worker: PooledWorker) {
-    if (!worker.alive) this.discard(worker);
+    // Beyond the pool's size (it grew while calls rested): not kept.
+    if (!worker.alive || this.all.size - this.resting > this.size) this.discard(worker);
     else {
       this.idle.push(worker);
       worker.idleTimer = setTimeout(() => {

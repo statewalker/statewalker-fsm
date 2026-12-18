@@ -9,6 +9,16 @@ import { workspaceSources } from "../../vitest.workspace-sources.ts";
 export default mergeConfig(
   mergeConfig(workspaceSources, testBudget),
   defineConfig({
+    resolve: {
+      // workerd's Workflows engine, the reference of the step API's conformance in workerd
+      // (test/workerd/workflows.workerd.test.ts), runs in Node over this stand-in.
+      alias: {
+        "cloudflare:workers": new URL(
+          "./test/workflows/workerd/cloudflare-workers.ts",
+          import.meta.url,
+        ).pathname,
+      },
+    },
     test: {
       include: ["test/workerd/**/*.workerd.test.ts"],
       // The test worker, bundled once for the run.

@@ -114,6 +114,9 @@ export {
   type VisitRef,
 } from "./instance.ts";
 export {
+  CALL_RESTS,
+  type CallRests,
+  callRestsOf,
   type Description as IsolateDescription,
   type Entrypoint,
   moduleOf,
@@ -195,6 +198,15 @@ export {
 export { type StagedChange, type StagedFiles, stagedFiles } from "./staged-files.ts";
 export { createStamper, isStamp, stampTime } from "./stamps.ts";
 export { type GuardedInputs, guardInputs, guardInputsSource } from "./stand-in-inputs.ts";
+export {
+  remoteStepWith,
+  STEP_HOST,
+  type StepAnswer,
+  type StepHost,
+  type StepOp,
+  stepHostCalls,
+  stepHostSource,
+} from "./step-host.ts";
 export {
   loadStepJournal,
   STEP_JOURNAL_VERSION,

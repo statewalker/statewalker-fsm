@@ -314,3 +314,84 @@ describe("step.waitForEvent", () => {
     expect(types(p.store.logged)).toEqual(["wait_started w-1", "wait_timed_out w-1"]);
   });
 });
+
+describe("the store and the port (statewalker/statewalker-fsm#474)", () => {
+  it("takes an event and records the wait in one save, whatever saves run beside it", async () => {
+    // A save beside the wait (another step's) must never write the event gone and the wait open.
+    for (const steps of [0, 1, 3]) {
+      const journal = memoryJournal();
+      journal.send({ type: "go", payload: 1, timestamp: 0 });
+      const p = memoryPort(journal);
+      const save = p.store.save.bind(p.store);
+      const torn: unknown[] = [];
+      // What each save wrote, read as it is written (a later save replaces it).
+      p.store.save = () => {
+        const saving = save();
+        const { events, records } = journal.saved;
+        const wait = records["s:waitForEvent:1:w"];
+        if (events.length === 0 && !wait?.done) torn.push(structuredClone(journal.saved));
+        return saving;
+      };
+      await Promise.all([
+        p.step.waitForEvent("w", { type: "go" }),
+        ...Array.from({ length: steps }, (_, i) => p.step.do(`d${i}`, async () => i)),
+      ]);
+      expect(torn).toEqual([]);
+    }
+  });
+
+  it("reads the host's clock again after an attempt, over a port across an isolate", async () => {
+    // The attempt takes 5 s of the host's time: its retry's delay counts from its failure.
+    const p = memoryPort(memoryJournal(), 0, undefined, { remote: true });
+    const done = p.step.do(
+      "slow",
+      { retries: { limit: 1, delay: 1000, backoff: "constant" } },
+      async (ctx) => {
+        if (ctx.attempt === 1) {
+          await p.advance(5000);
+          throw new Error("down");
+        }
+        return ctx.attempt;
+      },
+    );
+    const started = () => p.store.logged.filter((e) => e.type === "attempt_started").length;
+    for (let i = 0; i < 100 && !p.store.logged.some((e) => e.type === "attempt_errored"); i++) {
+      await p.settle();
+    }
+    expect(p.time).toBe(5000);
+    await p.advance(999);
+    expect(started()).toBe(1);
+    await p.advance(1);
+    expect(await done).toBe(2);
+  });
+
+  it("runs every conformance scenario the same over a port across an isolate", async () => {
+    // Its take answers later, and its clock is the host's as of its last answer: `sync` must
+    // come before the runtime reads the time after the code ran.
+    const { scenarios } = await import("./scenarios.ts");
+    const { failureOf } = await import("../../src/workflows/index.ts");
+    const observe = async (s: (typeof scenarios)[number], remote: boolean) => {
+      const p = memoryPort(memoryJournal(), 1_000, undefined, { remote });
+      let end: unknown = { status: "running" };
+      Promise.resolve()
+        .then(() =>
+          s.code.run(
+            { payload: s.params ?? {}, timestamp: new Date(1_000), instanceId: "i1" },
+            p.step,
+          ),
+        )
+        .then(
+          (output) => (end = { status: "complete", output }),
+          (e) => (end = { status: "errored", error: failureOf(e) }),
+        );
+      await p.settle();
+      await s.drive(p);
+      await p.settle();
+      return { end, steps: p.store.logged };
+    };
+    for (const s of scenarios) {
+      const local = await observe(s, false);
+      expect(await observe(s, true), s.name).toEqual(local);
+    }
+  });
+});

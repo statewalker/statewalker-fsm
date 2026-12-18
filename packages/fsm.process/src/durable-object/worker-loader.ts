@@ -3,9 +3,14 @@
 // runtime's Worker Loader, and the engine calls it over Workers RPC.
 //
 // The shim and the engine's side of its calls are core's (core/isolate.ts), shared with the
-// worker-thread and Web Worker loaders.
+// worker-thread and Web Worker loaders. A handler's `ctx.step` runs in the loaded worker, over the
+// engine's journal, clock and waits (core/step-host.ts, statewalker-fsm#474); while it only waits
+// in its steps, the call rests: the wall budget does not run, and each stretch of work after a
+// rest has the whole budget again (the CPU limit is the runtime's, which waits do not use).
 import {
   type BundleSource,
+  type CallRests,
+  callRestsOf,
   type Entrypoint,
   isStepBudgetError,
   type LoadedProcess,
@@ -107,11 +112,21 @@ export function workerLoaderProcessLoader(
     };
     const call = (method: keyof Entrypoint, args: unknown[]) => {
       const entry = entryNow();
-      const running = (entry[method] as (...a: unknown[]) => Promise<unknown>)(...args);
+      const rests = callRestsOf(args);
+      // Only the host's calls cross to the worker (an object's own string keys).
+      const sent = rests
+        ? args.map((a) => (callRestsOf([a]) ? Object.fromEntries(Object.entries(a as object)) : a))
+        : args;
+      const running = (entry[method] as (...a: unknown[]) => Promise<unknown>)(...sent);
       if (!budget) return running;
-      return budgeted(running, budget, () => {
-        generation++;
-      });
+      return budgeted(
+        running,
+        budget,
+        () => {
+          generation++;
+        },
+        rests,
+      );
     };
     const entry = new Proxy({} as Entrypoint, {
       get:
@@ -139,17 +154,28 @@ export function workerLoaderProcessLoader(
 /**
  * A call under its budget: its worker's CPU limit stops it (the runtime's error becomes a
  * `StepBudgetError`), and a race against the wall budget abandons it. Either way the worker is
- * left behind (`abandon`).
+ * left behind (`abandon`). While the call rests (`rests`), its wall budget does not run; it starts
+ * over when the call works again.
  */
 async function budgeted<T>(
   running: Promise<T>,
   budget: StepBudget,
   abandon: () => void,
+  rests?: CallRests,
 ): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let unlisten: (() => void) | undefined;
   const wall = budget.wallMs;
   const late = new Promise<never>((_, reject) => {
-    if (wall) timer = setTimeout(() => reject(new StepBudgetError("wall", wall)), wall);
+    if (!wall) return;
+    const start = () => {
+      timer = setTimeout(() => reject(new StepBudgetError("wall", wall)), wall);
+    };
+    if (!rests?.resting()) start();
+    unlisten = rests?.onRest((resting) => {
+      clearTimeout(timer);
+      if (!resting) start();
+    });
   });
   running.catch(() => {});
   try {
@@ -166,6 +192,7 @@ async function budgeted<T>(
     throw error;
   } finally {
     clearTimeout(timer);
+    unlisten?.();
   }
 }
 
