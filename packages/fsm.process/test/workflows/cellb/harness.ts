@@ -23,8 +23,12 @@ const cellb = (await import(
 
 const PROJECT = new URL(".", import.meta.url).pathname;
 
-/** CellB's clock (its `Clock` port), moved only by `advance`; `Date` follows it. */
+/**
+ * CellB's clock (its `Clock` port), moved only by `advance`; `Date` follows it. Between timers it
+ * waits for CellB to be quiet (`quiet`), however slow the machine.
+ */
 class ManualClock {
+  quiet: () => Promise<void> = settle;
   #timers = new Map<number, { at: number; fn: () => void }>();
   #id = 0;
   constructor(public t: number) {
@@ -45,10 +49,17 @@ class ManualClock {
     this.t = t;
     vi.setSystemTime(t);
   }
+  /** The armed timers, as a comparable text. */
+  get armed(): string {
+    return [...this.#timers.values()]
+      .map((x) => x.at)
+      .sort()
+      .join(",");
+  }
   async advance(ms: number) {
     const end = this.t + ms;
     for (;;) {
-      await settle();
+      await this.quiet();
       const next = [...this.#timers]
         .filter(([, x]) => x.at <= end)
         .sort((a, b) => a[1].at - b[1].at)[0];
@@ -58,7 +69,7 @@ class ManualClock {
       next[1].fn();
     }
     this.#set(end);
-    await settle();
+    await this.quiet();
   }
 }
 
@@ -75,8 +86,6 @@ export async function onCellb(s: Scenario, start: number): Promise<Observed> {
     files: new MemFilesApi(),
     clock,
     hibernateAfterMs: false,
-    // A scenario leaves an attempt that never settles (its timeout is the point): do not wait.
-    closeGraceMs: 0,
   });
   const call = async (path: string, body?: unknown) => {
     const response = await runtime.fetch(
@@ -88,18 +97,36 @@ export async function onCellb(s: Scenario, start: number): Promise<Observed> {
     if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`);
     return response.json();
   };
+  /** The instance's state as far as the test can see it: its event count and the armed timers. */
+  const seen = async () =>
+    `${((await call("/count?id=i1")) as { count: number }).count}|${clock.armed}`;
+  // Quiet: nothing changed over three rounds of real time (CellB's storage and RPC run on it).
+  clock.quiet = async () => {
+    let last = "";
+    for (let stable = 0, round = 0; stable < 3 && round < 200; round++) {
+      await settle();
+      await new Promise((r) => setTimeout(r, 10));
+      const now = await seen();
+      stable = now === last ? stable + 1 : 0;
+      last = now;
+    }
+  };
   try {
     await call("/create?id=i1", s.params ?? {});
-    await settle();
+    await clock.quiet();
     await s.drive({
       advance: (ms) => clock.advance(ms),
       send: async (type, payload) => {
         await call("/event?id=i1", { type, payload });
-        await settle();
+        await clock.quiet();
       },
     });
-    await settle();
+    await clock.quiet();
     const { status, output, error } = (await call("/status?id=i1")) as Observed;
+    // Its feed ends only at a final event: an instance still live would block the read.
+    if (!["complete", "errored", "terminated"].includes(status)) {
+      throw new Error(`the instance did not finish: ${status}`);
+    }
     const events = (await call("/events?id=i1")) as Array<Record<string, unknown>>;
     const steps = events
       .map(({ instanceId: _i, eventId: _e, timestamp: _t, ...rest }) => rest as WorkflowStepEvent)

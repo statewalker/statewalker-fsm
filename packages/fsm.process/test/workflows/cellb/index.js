@@ -45,6 +45,22 @@ async function route(request, env) {
       await instance.sendEvent(await request.json());
       return Response.json({});
     }
+    if (url.pathname === "/count") {
+      // How many events the instance has logged so far, without waiting for more (a read of the
+      // feed that stops at the first `next()` not answered within a moment of real time).
+      const subscription = await instance.subscribe();
+      let count = 0;
+      for (;;) {
+        const next = await Promise.race([
+          subscription.next(),
+          new Promise((resolve) => setTimeout(() => resolve(undefined), 5)),
+        ]);
+        if (!next || next.done) break;
+        count++;
+      }
+      subscription[Symbol.dispose]?.();
+      return Response.json({ count });
+    }
     if (url.pathname === "/events") {
       // The instance has finished: its feed ends at its final event.
       const events = [];
