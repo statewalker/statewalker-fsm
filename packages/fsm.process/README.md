@@ -211,8 +211,9 @@ needs the CLI in a process of its own calls `bundleCli(outfile)` from that scrip
 
 ## Modules
 
-`src/` is split into modules (`definitions`, `core`, `datalog`, `history`, `hitl`, `agents`, `debug`,
-`views`, `explorer`, `adapters/vcs`, `adapters/wire`, the `node` and `conformance` entries).
+`src/` is split into modules (`definitions`, `workflows`, `core`, `datalog`, `history`, `hitl`,
+`agents`, `debug`, `views`, `explorer`, `adapters/vcs`, `adapters/wire`, the `node` and
+`conformance` entries).
 `datalog` is a local copy of `@statewalker/webrun-datalog` (statewalker-root#647) until that
 package is published: change it there, not here. Each imports
 another only through its `index.ts`, along the graph in [`modules.json`](modules.json), which also
@@ -1424,6 +1425,66 @@ runs again (`live`, the default) or keeps the original's outcome (`AlternativeOp
 `{ [kind]: "recorded" }`; a different input still supersedes it). A spawn whose child is in the
 alternative keeps that child, running or ended as it was. Recorded agents still replay through the
 host's `recorded` adapter (their calls are recorded as its calls).
+
+## Cloudflare Workflows' API
+
+The engine offers Cloudflare Workflows' API on its own records, with no Workflows engine
+(statewalker/statewalker-root#884; decision 6 of statewalker-root's ADR "jobs as workflows"). The
+names, argument shapes, status values, errors and step config (`retries` with `limit`, `delay` and
+`backoff`; `timeout`; `sensitive`) are Cloudflare's, taken from workerd's open-source engine
+(`src/workerd/server/workflows/workflows.js` v1.20261207.1, Apache-2.0) and `workflows.d.ts`; the
+sources cite the lines (`src/workflows/`).
+
+**The step API in a state.** A handler gets `ctx.step`: `do(name, [config], callback)`,
+`sleep(name, duration)`, `sleepUntil(name, timestamp)` and `waitForEvent(name, {type, timeout})`,
+as a `WorkflowEntrypoint`'s `run(event, step)` does, so workflow code runs unchanged in a state:
+
+```ts
+export async function Charge(ctx: StateContext) {
+  const order = await ctx.step.do("read", async () => loadOrder(ctx.variables.id));
+  await ctx.step.do("charge", { retries: { limit: 3, delay: "10 seconds" } }, () => charge(order));
+  const receipt = await ctx.step.waitForEvent("receipt", { type: "receipt", timeout: "1 day" });
+  ctx.variables.receipt = receipt.payload;
+}
+```
+
+- Its records are the visit's, in the instance's step journal (`instances/<instance>/steps.json`,
+  `core/step-journal.ts`). A handler run again (a resumed run) replays from the top, as workerd's
+  engine does: a step that completed returns its result, a failed one throws its error, a wait
+  keeps its deadline. A new visit of the state starts afresh.
+- An attempt is recorded before its callback runs. One found started (the host stopped in it)
+  counts as a failed attempt and is retried at once, workerd's behaviour.
+- Waits run on the engine's clock (a `step` timer on its one alarm). A handler that only sleeps,
+  waits out a retry's delay or waits for an event rests: the run rests, may be released and
+  resumed elsewhere.
+- Events come from `RunHandle.sendEvent` (`run.answer`), buffered until a wait of their type takes
+  them, oldest first.
+- Once the visit exits or times out, its steps throw `WorkflowAbortedError`.
+- Differences from workerd: results are stored as JSON. Rollbacks and `ReadableStream` results are
+  refused. `ctx.step` is not offered to handlers run in another isolate (the Worker Loader, the
+  isolated pool).
+- The step runtime itself (`createWorkflowStep`) runs on any port: a journal, a clock, waits.
+
+**The instance API.** `fsmWorkflow(engine, { process, actor })` is a Workflow binding over the
+engine's runs of a process: `create({ id, params })` starts a run (the id is the run id, `params`
+its root variables), `get(id)`, and an instance's `status()`, `pause()`, `resume()`,
+`terminate()`, `restart({ from })` and `sendEvent({ type, payload })`.
+
+| Instance API | On the run |
+|---|---|
+| `status()` | `paused` (gate held), `running` (the engine at work), `waiting` (resting: a request, a timer, a step's wait), `complete` (output: the root's variables), `errored`, `terminated` |
+| `pause()`, `resume()` | hold and release the run's gate (`run.control`) |
+| `sendEvent` | answers the open input request whose id is `type`, accepting `payload`; otherwise goes to the step API's waits |
+| `restart()` | resets the root's variables to `params` and moves back to the start (`run.change`) |
+| `restart({ from: { name } })` | moves to the state `name`, keeping the data |
+| `terminate()` | terminates the run: its exit handlers unwind it |
+
+An ended run is known only to the engine that ran it, and cannot be restarted.
+
+**Conformance.** `test/workflows/conformance.test.ts` runs the same workflow code on workerd's
+engine (`workflows.js`, vendored unchanged as a test fixture and hosted in-process, as CellB hosts
+it: `test/workflows/workerd/`), on the step runtime, and inside an FSM state. All three must
+observe the same steps (`subscribe()`'s step events), statuses, outputs and errors.
 
 ## Durable Object runtime (`./durable-object`)
 
