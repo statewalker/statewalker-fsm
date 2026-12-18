@@ -781,8 +781,9 @@ call that exceeds its budget is stopped (its worker is terminated) and rejects w
 (starting it, its module's top-level code) is bounded by the larger of the calls' wall budget and
 `LOAD_WALL_FLOOR_MS` (10 s): a cold worker on a busy machine is the runtime's time, not the process
 code's. The Worker Loader's isolate loads inside its first call, under that call's budget. A
-handler that only waits in its steps (`ctx.step`) rests: its wait is under no budget, each stretch
-of work after it has the whole budget, and its worker leaves the pool's count meanwhile
+handler that only waits in its steps (`ctx.step`) rests: its wait is under no wall budget (its CPU
+is still counted, in case code works beside a step wait it did not await), each stretch of work
+after it has the whole budget, and its worker leaves the pool's count meanwhile
 (statewalker-fsm#474). A call over its budget, by kind:
 
 - a handler or a trigger: its visit fails the `budget` step check. The `failed` step's facts are
@@ -1479,8 +1480,8 @@ export async function Charge(ctx: StateContext) {
   engine's clock and its `step` timer's waits, and the visit's abort. Steps are journaled through
   the engine before their effect runs, and a call whose worker took it up is never run again. So a
   step that started is not started twice by the pool. While such a handler only waits in its
-  steps, its call rests: no budget runs, and each stretch of work after a rest has the whole budget
-  again. Its worker does not count against the pool's size meanwhile.
+  steps, its call rests: no wall budget runs (CPU is still counted), and each stretch of work after
+  a rest has the whole budget again. Its worker does not count against the pool's size meanwhile.
 
 **The instance API.** `fsmWorkflow(engine, { process, actor })` is a Workflow binding over the
 engine's runs of a process: `create({ id, params })` starts a run (the id is the run id, `params`

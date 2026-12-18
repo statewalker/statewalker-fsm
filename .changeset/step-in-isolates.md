@@ -9,5 +9,6 @@ worker threads and Web Workers (statewalker/statewalker-fsm#474).
   host calls (`core/step-host.ts`).
 - An event a step takes stays in the instance's step journal until the save that records it, so
   the take and its record are written together.
-- A handler that only waits in its steps rests. Its call runs no budget meanwhile, each stretch of
-  work after a rest has the whole budget again, and its worker leaves the pool's count.
+- A handler that only waits in its steps rests. Its call runs no wall budget meanwhile (its CPU is
+  still counted), each stretch of work after a rest has the whole budget again, and its worker
+  leaves the pool's count.

@@ -12,9 +12,10 @@
 //   - a call that exceeds either is stopped by terminating its worker, and rejects with a
 //     `StepBudgetError`; the pool starts another worker for the next call.
 // A call whose handler only waits in its steps (`ctx.step`'s sleeps, retry delays and event waits,
-// statewalker-fsm#474) rests: no budget runs while it rests, and each stretch of work after a rest
-// has the whole budget again, as each event of a Durable Object does; its worker leaves the pool's
-// count of busy workers meanwhile, so resting handlers never hold up other calls of the bundle.
+// statewalker-fsm#474) rests: its wall budget stops while it rests (its CPU budget runs on: code may
+// work beside a step wait it did not await), and each stretch of work after a rest has the whole
+// budget again, as each event of a Durable Object does; its worker leaves the pool's count of busy
+// workers meanwhile, so resting handlers never hold up other calls of the bundle.
 // Loading a bundle in a worker (starting it, the shim and the module's top-level code) is bounded
 // by the larger of the calls' wall budget and LOAD_WALL_FLOOR_MS: a cold worker on a busy machine
 // is the runtime's time, not the process code's (statewalker/statewalker-fsm#211).
@@ -265,13 +266,17 @@ class PooledWorker {
       /** The stretch of work the call is in, and the one `base` is the start of. */
       let stretch = 0;
       let baseOf = 0;
-      /** Its handler starts or stops resting: a new stretch of work has the whole budget. */
+      /**
+       * Its handler starts or stops resting. The wall budget stops while it rests; the CPU
+       * budget never does (code may work on beside a step wait it did not await), and each
+       * stretch of work after a rest has the whole budget again.
+       */
       const rest = (resting: boolean) => {
         if (this.current?.id !== id || resting === this.resting) return;
         this.resting = resting;
-        stretch++;
         clearTimeout(wall);
         if (!resting) {
+          stretch++;
           startWall();
           if (measure) {
             const at = stretch;
@@ -308,10 +313,9 @@ class PooledWorker {
           sample = setTimeout(async () => {
             if (this.current?.id !== id) return;
             const at = stretch;
-            if (this.resting) return tick();
             const cpu = await measure(this.worker).catch(() => base);
-            // A sample across a rest, or before the new stretch's start is known, counts nothing.
-            if (stretch !== at || baseOf !== at || this.resting) return tick();
+            // A sample across a wake, or before the new stretch's start is known, counts nothing.
+            if (stretch !== at || baseOf !== at) return tick();
             const used = cpu - base;
             if (used > cpuMs) stop(new StepBudgetError("cpu", cpuMs));
             else tick();
