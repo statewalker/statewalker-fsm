@@ -47,6 +47,8 @@ import { bench } from "../checkpoint/bench.ts";
 import { archiveStoreContract } from "../durable-object/archive-store-contract.ts";
 import { type FullFiles, filesContract } from "../durable-object/files-contract.ts";
 import { runExample } from "../examples/run-example.ts";
+import { observeIn, workflowFiles, workflowHost, workSource } from "../workflows/fsm-run.ts";
+import { scenarios as workflowScenarios } from "../workflows/scenarios.ts";
 
 type Env = {
   HARNESS: DurableObjectNamespaceLike;
@@ -113,6 +115,9 @@ export class PortHarness {
     };
     try {
       if (suite === "bench") return Response.json({ ok: true, result: await this.bench(test) });
+      if (suite === "workflow") {
+        return Response.json({ ok: true, result: await this.workflow(test) });
+      }
       if (suite === "example") {
         return Response.json({ ok: true, result: await this.example(test, files ?? {}) });
       }
@@ -145,6 +150,27 @@ export class PortHarness {
       exampleOf(name),
     );
     return { end: outcome.end, unused: outcome.unused, variables: outcome.variables };
+  }
+
+  /**
+   * Runs a conformance scenario of the step API (test/workflows/scenarios.ts) in an FSM state
+   * whose handler runs in a Worker Loader's worker (statewalker/statewalker-fsm#474), on this
+   * object's storage and a manual clock from the scenarios' start; returns what it observed.
+   */
+  async workflow(name: string) {
+    const scenario = workflowScenarios.find((s) => s.name === name);
+    if (!scenario) throw new Error(`no workflow scenario "${name}"`);
+    const host = await workflowHost(workflowFiles(workSource(scenario.code)), {
+      start: Date.UTC(2026, 0, 1),
+      bundler: serviceBundler(this.env),
+      loader: (bundles) =>
+        workerLoaderProcessLoader({
+          loader: this.env.LOADER,
+          source: async (hash) => bundles.get(hash),
+        }),
+      runStore: inFolder(sqlRunStore(this.state.storage), "/workflow"),
+    });
+    return observeIn(host, scenario);
   }
 
   /** Runs one engine scenario in this object, the scale ones at `CI_SCALE`; with `replay`, in that mode. */

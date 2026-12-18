@@ -87,6 +87,7 @@ import {
 } from "./outputs.ts";
 import type { Actor, LoadedProcess, RunFiles } from "./ports.ts";
 import { SPAWN_JOB, type SpawnInput, spawnJob } from "./spawn-jobs.ts";
+import { STEP_HOST, type StepHost } from "./step-host.ts";
 import { loadStepJournal, type StepJournal } from "./step-journal.ts";
 import {
   byFireAt,
@@ -1554,6 +1555,7 @@ export class Instance {
         return version;
       },
     };
+    const stepHost = this.stepHost(visit);
     const ctx: StateContext = {
       state: visit.info,
       visit: visit.number,
@@ -1599,7 +1601,7 @@ export class Instance {
         return this.data.offer(visit.info.key, visit.number, name, label, options.on ?? "actions");
       },
       job: (key, request) => this.requestJob(visit, key, request),
-      step: this.stepApi(visit),
+      step: this.stepApi(stepHost),
       onExit: (key, kind, params) => {
         if (this.ended || !visit.active) throw new Error(`${visit.info.key} exited`);
         void this.recordCleanup(newCleanup(visit.info.key, visit.number, key, kind, params));
@@ -1607,8 +1609,10 @@ export class Instance {
       log: (message, data) => this.options.log(visit.info.path, message, data),
       now: () => this.options.now(),
     };
-    // What a loader that runs handlers elsewhere ships with each call (worker-loader.ts).
+    // What a loader that runs handlers elsewhere ships with each call (worker-loader.ts), and
+    // the step host it serves their steps through (step-host.ts).
     return Object.assign(ctx, {
+      [STEP_HOST]: stepHost,
       [CONTEXT_DATA]: () =>
         contextData(
           this.data,
@@ -1627,23 +1631,25 @@ export class Instance {
   }
 
   /**
-   * The step API of a visit's handlers (statewalker/statewalker-root#884): Cloudflare Workflows'
-   * `step`, on the visit's records in the instance's step journal and the engine's clock. Its
-   * waits are this visit's `step` timer; they end, and its steps throw, once the visit exits or
-   * times out (its controller aborts).
+   * The step host of a visit's handler (statewalker/statewalker-root#884): the visit's records in
+   * the instance's step journal, the engine's clock, waits on the visit's `step` timer. Its waits
+   * end once the visit exits or times out (its controller aborts). It counts the handler's step
+   * calls in flight: the handler rests while it has calls in flight and every one only waits
+   * (steps may run in parallel, Promise.all). A handler in another isolate is served through it
+   * (step-host.ts, statewalker/statewalker-fsm#474).
    */
-  private stepApi(visit: Visit): WorkflowStep {
-    let inner: Promise<WorkflowStep> | undefined;
+  private stepHost(visit: Visit): StepHost {
     const signal = visit.controller.signal;
-    // This handler's step calls in flight, and its resting waits among them: it rests while it
-    // has calls in flight and every one only waits (steps may run in parallel, Promise.all).
     let calls = 0;
     let waits = 0;
     let resting = false;
+    const listeners = new Set<(resting: boolean) => void>();
     const update = () => {
       const now = calls > 0 && waits >= calls;
-      if (now !== resting) this.restingSteps += now ? 1 : -1;
+      if (now === resting) return;
+      this.restingSteps += now ? 1 : -1;
       resting = now;
+      for (const listener of listeners) listener(now);
     };
     const unrest = (waiter: StepWaiter) => {
       if (waiter.rest) waits--;
@@ -1687,24 +1693,43 @@ export class Instance {
         },
       };
     };
+    return {
+      store: async () => (await this.steps()).store(visit.info.key, visit.number),
+      now: () => this.options.now(),
+      wait,
+      signal,
+      begin: () => {
+        calls++;
+        update();
+      },
+      end: () => {
+        calls--;
+        update();
+      },
+      resting: () => resting,
+      onRest: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+  }
+
+  /** The step API of a visit's handler, in the engine's isolate, over its step host. */
+  private stepApi(host: StepHost): WorkflowStep {
+    let inner: Promise<WorkflowStep> | undefined;
     const step = () =>
-      (inner ??= this.steps().then((journal) =>
-        createWorkflowStep({
-          store: journal.store(visit.info.key, visit.number),
-          now: () => this.options.now(),
-          signal,
-          wait,
-        }),
-      ));
+      (inner ??= host
+        .store()
+        .then((store) =>
+          createWorkflowStep({ store, now: host.now, signal: host.signal, wait: host.wait }),
+        ));
     /** A step call, counted in flight until it settles. */
     const call = async <T>(run: (s: WorkflowStep) => Promise<T>): Promise<T> => {
-      calls++;
-      update();
+      host.begin();
       try {
         return await run(await step());
       } finally {
-        calls--;
-        update();
+        host.end();
       }
     };
     return {

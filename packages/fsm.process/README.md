@@ -241,7 +241,8 @@ bytes on their own and are not read.
 | Data keys | `definitions/data-keys.ts`, `definitions/trigger-api.ts` | what a trigger watches and reads (`var:`, `file:/`, `shared:/`, `form:`, `child:`, `state:`, `clock`, folder and kind patterns) and the one matching rule: `parseKey`, `kindOf`, `dataKey`, `folderPattern`, `isDataKey`, `isWatch`, `affects`, `covers`, `listCovered`, `KEY_RULES` |
 | Trigger declarations and the trigger helpers module | `definitions/trigger-api.ts` | `observe`, `subscribe`, `watchFolder`, `isTriggerDecl`, `evaluateTrigger`; `@statewalker/fsm.process/triggers` as the bundler serves it: `TRIGGERS_MODULE`, `triggersModuleSource`, `triggerRuntimeSource` |
 | Job records | `core/job-records.ts` | `instances/<instance>/jobs/<key>.json`, versioned and written ahead: `jobStore`, `encodeJobRecord`, `decodeJobRecord`, `newJobRecord`, `jobDigest`, `checkJobKey`, `recoveryOf` |
-| Step journals | `core/step-journal.ts` | `instances/<instance>/steps.json`: the step API's records by visit, and the events sent to the instance not yet taken (statewalker-root#884): `loadStepJournal` |
+| Step journals | `core/step-journal.ts` | `instances/<instance>/steps.json`: the step API's records by visit, and the events sent to the instance not yet taken (statewalker-root#884); an event a store took stays until that store's save records it: `loadStepJournal` |
+| Step calls of a handler in another isolate (statewalker-fsm#474) | `core/step-host.ts` | the `step` host call: `begin`, `end`, `sync`, `records`, `take`, `save`, `wait`, `cancel`, each answered with the engine's time and the visit's abort; the isolate's side generated from its source: `STEP_HOST`, `stepHostCalls`, `remoteStepWith`, `stepHostSource` |
 | Agent call transcripts | `core/agent-transcript.ts` | a turn's slice in an agent job's outcome (`transcript`), versioned: what the call did before the ask that ended its turn, the ask, the files it touched first; joined, the transcript a later turn is given: `encodeSlice`, `decodeSlice`, `pendingOf`, `sliceWriter`, `joinSlices`, `asksIn`, `transcriptUsage`, `toolReplay` |
 | Remote handler context data (what a Worker Loader shim answers form, action, job and spawn from) | `core/context-runtime.ts` | what the engine ships with each handler call and the shim answers from, with the owners' own rules generated from their source: `CONTEXT_DATA`, `contextData`, `localAnswersWith`, `contextRuntimeSource` |
 | Job tasks and deliveries | `durable-object/job-runner.ts` | what a run object hands a runner and the runner posts back: `encodeMessage`, `decodeTask`, `decodeDelivery`, `deliveryOf`, `taskId` |
@@ -779,7 +780,10 @@ call that exceeds its budget is stopped (its worker is terminated) and rejects w
 `StepBudgetError`. In the worker-thread and Web Worker loaders, loading a bundle in a new worker
 (starting it, its module's top-level code) is bounded by the larger of the calls' wall budget and
 `LOAD_WALL_FLOOR_MS` (10 s): a cold worker on a busy machine is the runtime's time, not the process
-code's. The Worker Loader's isolate loads inside its first call, under that call's budget. A call:
+code's. The Worker Loader's isolate loads inside its first call, under that call's budget. A
+handler that only waits in its steps (`ctx.step`) rests: its wait is under no budget, each stretch
+of work after it has the whole budget, and its worker leaves the pool's count meanwhile
+(statewalker-fsm#474). A call over its budget, by kind:
 
 - a handler or a trigger: its visit fails the `budget` step check. The `failed` step's facts are
   `{ check: "budget", message, budget: { call, state, resource, limitMs } }` (`readBudgetRecord`),
@@ -1466,9 +1470,17 @@ export async function Charge(ctx: StateContext) {
   code, as on workerd and CellB. The binding's errors reach its callers the same way
   (`Error: WorkflowError: (instance.not_found) …`).
 - Differences from workerd: results are stored as JSON. Rollbacks and `ReadableStream` results are
-  refused. `ctx.step` is not offered to handlers run in another isolate (the Worker Loader, the
-  isolated pool).
+  refused.
 - The step runtime itself (`createWorkflowStep`) runs on any port: a journal, a clock, waits.
+- A handler run in another isolate (the Worker Loader, the isolated pool's workers) gets the same
+  `ctx.step` (statewalker-fsm#474). The step runtime runs there, next to the code, generated from
+  its own source (`stepRuntimeSource`, `stepHostSource`), and the engine serves it a port over the
+  handler's calls (`core/step-host.ts`). The port gives the visit's records and events, the
+  engine's clock and its `step` timer's waits, and the visit's abort. Steps are journaled through
+  the engine before their effect runs, and a call whose worker took it up is never run again. So a
+  step that started is not started twice by the pool. While such a handler only waits in its
+  steps, its call rests: no budget runs, and each stretch of work after a rest has the whole budget
+  again. Its worker does not count against the pool's size meanwhile.
 
 **The instance API.** `fsmWorkflow(engine, { process, actor })` is a Workflow binding over the
 engine's runs of a process: `create({ id, params })` starts a run (the id is the run id, `params`

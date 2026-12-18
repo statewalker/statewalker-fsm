@@ -1,11 +1,16 @@
 // The same workflow code as a Workflow on CellB (cellb.dev 7ab9010, which runs workerd's
 // Workflows engine since statewalker/cellb.dev#494) and on workerd's engine in-process
 // (workflows.js v1.20261207.1), and on the FSM engine: its step runtime, and inside an FSM state
-// with `ctx.step`. All observe the same steps and the same results (statewalker/statewalker-root#884).
+// with `ctx.step`, in the engine's isolate and in the isolates that run process code: the isolated
+// pool's worker threads here, a Worker Loader's worker in test/workerd/workflows.workerd.test.ts
+// (statewalker/statewalker-fsm#474). All observe the same steps and the same results
+// (statewalker/statewalker-root#884).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { workerThreadLoader } from "../../src/node/index.ts";
 import { failureOf } from "../../src/workflows/index.ts";
 import { onCellb } from "./cellb/harness.ts";
 import { workflowProcess } from "./fsm-host.ts";
+import { observeIn } from "./fsm-run.ts";
 import { memoryJournal, memoryPort } from "./memory-port.ts";
 import { type Observed, type Scenario, scenarios } from "./scenarios.ts";
 import { onReference } from "./workerd/harness.ts";
@@ -37,29 +42,21 @@ async function onRuntime(s: Scenario): Promise<Observed> {
   return { ...end, steps: p.store.logged };
 }
 
-/** The scenario inside an FSM state: its handler runs the code with `ctx.step`. */
-async function inFsmState(s: Scenario): Promise<Observed> {
-  const host = await workflowProcess(s.code, { start: T0 });
-  const run = await host.engine.start({
-    process: host.hash,
-    actor: { kind: "person", id: "me" },
-    parameters: { params: s.params ?? {} },
-    runId: "r1",
+/**
+ * The scenario inside an FSM state: its handler runs the code with `ctx.step`, in the engine's
+ * isolate, or as the bundle's source in the isolated pool's worker threads (`pool`).
+ */
+async function inFsmState(s: Scenario, options: { pool?: boolean } = {}): Promise<Observed> {
+  const host = await workflowProcess(s.code, {
+    start: T0,
+    ...(options.pool
+      ? {
+          isolate: (bundles) =>
+            workerThreadLoader({ source: async (hash) => bundles.get(hash), idleMs: 500 }),
+        }
+      : {}),
   });
-  await host.settle();
-  await s.drive({
-    advance: (ms) => host.advance(ms),
-    send: async (type, payload) => {
-      await run.sendEvent({ type, payload }, { actor: run.owner });
-      await host.settle();
-    },
-  });
-  await host.settle();
-  const steps = await host.steps("r1");
-  const end = await Promise.race([run.finished, host.settle().then(() => undefined)]);
-  if (!end) throw new Error("the run did not end");
-  const workflow = run.snapshot()[0]?.variables.workflow as Observed;
-  return { ...workflow, steps };
+  return observeIn(host, s);
 }
 
 describe("the step API conforms to workerd's engine", () => {
@@ -73,6 +70,8 @@ describe("the step API conforms to workerd's engine", () => {
       expect(runtime).toEqual(reference);
       vi.setSystemTime(T0);
       expect(await inFsmState(s)).toEqual(reference);
+      vi.setSystemTime(T0);
+      expect(await inFsmState(s, { pool: true })).toEqual(reference);
     });
   }
 });
