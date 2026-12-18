@@ -320,6 +320,14 @@ export type History = {
    */
   settled(run: string): Promise<void>;
   /**
+   * Runs `task` between the run's commits (statewalker-fsm#476): once the run commits and
+   * working checkpoints this history is writing are written, and before any it queues meanwhile.
+   * The run's repository and working checkpoint do not move while `task` reads them (a copy of
+   * the run store is whole). The run's logs and data files are written as usual. `task` must not
+   * wait for a commit of the run: that commit waits for it.
+   */
+  betweenCommits<T>(run: string, task: () => Promise<T>): Promise<T>;
+  /**
    * A page of the run's history: the entries of its instances (or those asked) after `since`,
    * merged by stamp, up to `limit`. Reads only as far as the page needs.
    */
@@ -2253,6 +2261,13 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     restore,
     resume,
     settled,
+    betweenCommits(run, task) {
+      const state = recordings.get(run);
+      if (!state) return task();
+      const next = state.queue.then(task);
+      state.queue = next.catch(() => {});
+      return next;
+    },
     storedThrough(run) {
       const state = recordings.get(run);
       if (!state || state.storedUnknown) return undefined;
