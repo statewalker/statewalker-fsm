@@ -1,6 +1,7 @@
 // An FSM run driven through Cloudflare Workflows' instance API (statewalker/statewalker-root#884):
 // `create`, `get`, `status`, `pause`, `resume`, `terminate`, `restart`, `sendEvent`; an input
-// request is answered by `sendEvent`, a `step.waitForEvent` takes the others.
+// request is answered by `sendEvent`, a `step.waitForEvent` takes the others. The errors are the
+// texts a caller gets from the binding on CellB (workerd's engine across its RPC).
 import { describe, expect, it } from "vitest";
 import { fsmWorkflow } from "../../src/core/index.ts";
 import { engineFor, library, user } from "../helpers.ts";
@@ -68,8 +69,9 @@ describe("an FSM run through the Workflow instance API", () => {
     await instance.resume();
     expect((await instance.status()).status).toBe("waiting");
     await expect(instance.resume()).rejects.toMatchObject({
-      name: "WorkflowError",
-      message: '(instance.cannot_resume) Cannot resume instance with status "waiting"',
+      name: "Error",
+      message:
+        'WorkflowError: (instance.cannot_resume) Cannot resume instance with status "waiting"',
     });
 
     // The request's id is the event's type; its payload is the answer.
@@ -92,7 +94,8 @@ describe("an FSM run through the Workflow instance API", () => {
       error: undefined,
     });
     await expect(same.terminate()).rejects.toMatchObject({
-      message: "(instance.cannot_terminate) Cannot terminate instance since its on a finite state",
+      message:
+        "WorkflowError: (instance.cannot_terminate) Cannot terminate instance since its on a finite state",
     });
   });
 
@@ -101,12 +104,13 @@ describe("an FSM run through the Workflow instance API", () => {
     const workflow = fsmWorkflow(engine, { process: hash, actor: user });
     await workflow.create({ id: "a" });
     await expect(workflow.create({ id: "a" })).rejects.toMatchObject({
-      name: "WorkflowError",
-      message: '(instance.already_exists) Workflow instance with id "a" already exists',
+      name: "Error",
+      message:
+        'WorkflowError: (instance.already_exists) Workflow instance with id "a" already exists',
     });
     await expect(workflow.create({ id: "-bad id" })).rejects.toMatchObject({
-      name: "WorkflowError",
-      message: "Workflow instance has invalid id",
+      name: "Error",
+      message: "WorkflowError: Workflow instance has invalid id",
     });
     await expect(workflow.get("nope")).rejects.toThrow("instance.not_found");
     const generated = await workflow.create();
@@ -153,7 +157,8 @@ describe("an FSM run through the Workflow instance API", () => {
     expect(root()?.visits.Pay).toBe(3);
     expect(root()?.variables).toEqual({ amount: 5, decision: "approve" });
     await expect(instance.restart({ from: { name: "Nowhere" } })).rejects.toMatchObject({
-      message: '(instance.cannot_restart) Step "Nowhere" not found in execution history',
+      message:
+        'WorkflowError: (instance.cannot_restart) Step "Nowhere" not found in execution history',
     });
   });
 });

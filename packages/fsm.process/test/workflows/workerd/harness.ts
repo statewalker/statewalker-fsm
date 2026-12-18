@@ -1,13 +1,58 @@
 // workerd's Workflows engine (workflows.js v1.20261207.1) hosted in-process, test-only: one
-// `Engine` per instance over a storage in memory, as workerd and CellB host it. `Date` is the
+// `Engine` per instance over a storage in memory, as workerd and CellB host it; errors between
+// the engine and `run()` cross as over workerd's RPC. `Date` is the
 // tests' (vi.useFakeTimers): `advance` moves it and fires the instance's alarm when due.
 import { vi } from "vitest";
-import type { WorkflowCode, WorkflowStepEvent } from "../../../src/workflows/index.ts";
+import {
+  acrossRpc,
+  type WorkflowCode,
+  type WorkflowStep,
+  type WorkflowStepEvent,
+} from "../../../src/workflows/index.ts";
 import type { Observed, Scenario } from "../scenarios.ts";
 // @ts-expect-error: plain JavaScript, Cloudflare's, without types.
 import { Engine } from "./workflows.js";
 
 type Kv = Map<string, unknown>;
+
+type Fn = (...args: never[]) => unknown;
+/** `fn` called across workerd's RPC: what it throws arrives as `acrossRpc` makes it. */
+const overRpc =
+  <F extends Fn>(fn: F) =>
+  async (...args: Parameters<F>) => {
+    try {
+      return await fn(...args);
+    } catch (e) {
+      throw acrossRpc(e);
+    }
+  };
+
+/**
+ * The engine's `step` as `run()` gets it on workerd: over the loopback RPC between the engine and
+ * the Worker, both ways (the step's errors to `run()`, a callback's to the engine).
+ */
+function stepOverRpc(step: WorkflowStep): WorkflowStep {
+  const call = step as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  return {
+    do: overRpc((name: string, ...rest: unknown[]) => {
+      if (typeof rest[0] === "function") rest = [{}, ...rest];
+      const [config, callback, rollback] = rest as [Record<string, unknown>, Fn, unknown];
+      const retries = config?.retries as { delay?: unknown } | undefined;
+      const cfg =
+        typeof retries?.delay === "function"
+          ? { ...config, retries: { ...retries, delay: overRpc(retries.delay as Fn) } }
+          : config;
+      return call.do(name, cfg, overRpc(callback), ...(rollback ? [rollback] : []));
+    }) as WorkflowStep["do"],
+    sleep: overRpc((name: string, d: unknown) => call.sleep(name, d)) as WorkflowStep["sleep"],
+    sleepUntil: overRpc((name: string, t: unknown) =>
+      call.sleepUntil(name, t),
+    ) as WorkflowStep["sleepUntil"],
+    waitForEvent: overRpc((name: string, o: unknown) =>
+      call.waitForEvent(name, o),
+    ) as WorkflowStep["waitForEvent"],
+  };
+}
 
 function storage(kv: Kv, alarm: { at: number | null }) {
   const sorted = () => [...kv.keys()].sort();
@@ -58,7 +103,9 @@ export async function referenceInstance(
     abort: () => {},
     props: {
       workflowClass: {
-        run: (event: unknown, step: unknown) => code.run(event as never, step as never),
+        run: overRpc(async (event: unknown, step: unknown) =>
+          code.run(event as never, stepOverRpc(step as WorkflowStep)),
+        ),
       },
       workflowName: options.workflowName ?? "test",
     },

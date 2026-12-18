@@ -183,3 +183,28 @@ export function checkStepName(name: unknown): asserts name is string {
     );
   }
 }
+
+/** JavaScript's own error types: they keep their type across workerd's RPC. */
+const BUILTIN_ERRORS = new Set([
+  "Error",
+  "EvalError",
+  "RangeError",
+  "ReferenceError",
+  "SyntaxError",
+  "TypeError",
+  "URIError",
+  "AggregateError",
+]);
+
+/**
+ * An error as it arrives across workerd's RPC, which separates the engine, the binding and the
+ * Worker running `run()`: one of JavaScript's own error types keeps its type; any other arrives as
+ * an `Error` whose message is `<name>: <message>`. So workflow code catching a step's
+ * `WorkflowTimeoutError` sees `Error: WorkflowTimeoutError: …`, and a caller of the binding sees
+ * `Error: WorkflowError: (instance.not_found) …` (as on `workerd serve` and CellB; cellb.dev
+ * docs/services/workflows.md, "How CellB hosts it").
+ */
+export function acrossRpc(e: unknown): unknown {
+  if (!(e instanceof Error) || BUILTIN_ERRORS.has(e.name)) return e;
+  return new Error(`${e.name}: ${e.message}`);
+}

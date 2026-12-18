@@ -19,10 +19,12 @@
 //     way the states that enter start new visits, whose steps run afresh;
 //   - `terminate()` terminates the run: its states unwind, their exit handlers run (the FSM's own
 //     compensation, so `{rollback}` asks nothing more).
+// Errors reach the caller as across workerd's RPC: `Error: WorkflowError: (<code>) <message>`.
 // Differences: an ended run is known only to the engine that ran it (the binding does not read
 // the run history), and it cannot be restarted; `params` must be an object.
 import type { ProcessState } from "../definitions/index.ts";
 import {
+  acrossRpc,
   type InstanceStatus,
   namedError,
   validInstanceId,
@@ -124,7 +126,7 @@ export function fsmWorkflow(engine: Engine, options: FsmWorkflowOptions): Workfl
   }
 
   function instance(id: string): WorkflowInstance {
-    return {
+    return overRpc({
       id,
       async status() {
         return statusOf(id);
@@ -217,10 +219,10 @@ export function fsmWorkflow(engine: Engine, options: FsmWorkflowOptions): Workfl
         }
         await handle.sendEvent({ type, payload }, { actor });
       },
-    };
+    });
   }
 
-  return {
+  return overRpc({
     async create(create: WorkflowInstanceCreateOptions = {}) {
       const id = "id" in create && create.id !== undefined ? create.id : crypto.randomUUID();
       if (!validInstanceId(id))
@@ -265,5 +267,26 @@ export function fsmWorkflow(engine: Engine, options: FsmWorkflowOptions): Workfl
       }
       return instance(id);
     },
-  };
+  });
+}
+
+/**
+ * The methods of `target`, throwing what a caller sees across workerd's RPC (`acrossRpc`): an
+ * `Error` whose message names a `WorkflowError` and its code, as on `workerd serve` and CellB.
+ */
+function overRpc<T extends object>(target: T): T {
+  const out = {} as Record<string, unknown>;
+  for (const [key, value] of Object.entries(target)) {
+    out[key] =
+      typeof value === "function"
+        ? async (...args: unknown[]) => {
+            try {
+              return await value(...args);
+            } catch (e) {
+              throw acrossRpc(e);
+            }
+          }
+        : value;
+  }
+  return out as T;
 }
