@@ -236,3 +236,4 @@ export {
   type UploadInfo,
   type UploadOptions,
 } from "./uploads.ts";
+export { type FsmWorkflowOptions, fsmWorkflow } from "./workflow-binding.ts";
