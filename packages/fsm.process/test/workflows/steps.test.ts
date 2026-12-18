@@ -156,9 +156,10 @@ describe("step.do", () => {
   it("retries an attempt the host stopped in at once, as a failed attempt", async () => {
     const journal = memoryJournal();
     const first = memoryPort(journal);
-    void first.step.do("effect", () => new Promise(() => {}));
+    const stopped = first.step.do("effect", () => new Promise(() => {})).catch((e: Error) => e);
     await first.settle();
     first.abort();
+    expect(await stopped).toMatchObject({ name: "WorkflowAbortedError" });
     // The host stopped mid-attempt: the record says attempt 1 started.
     expect(journal.saved.records["s:do:1:effect"]).toMatchObject({ attempts: 1 });
     const second = memoryPort(journal);
@@ -189,9 +190,10 @@ describe("step.do", () => {
   it("with recovery `fail`, fails an interrupted step instead of running it again", async () => {
     const journal = memoryJournal();
     const first = memoryPort(journal);
-    void first.step.do("pay", () => new Promise(() => {}));
+    const stopped = first.step.do("pay", () => new Promise(() => {})).catch((e: Error) => e);
     await first.settle();
     first.abort();
+    expect(await stopped).toMatchObject({ name: "WorkflowAbortedError" });
     const second = memoryPort(journal);
     const step = (await import("../../src/workflows/index.ts")).createWorkflowStep({
       ...second.port,
@@ -225,10 +227,14 @@ describe("step.sleep and step.sleepUntil", () => {
     const journal = memoryJournal();
     const first = memoryPort(journal, 1000);
     let woke = false;
-    void first.step.sleep("nap", "1 minute").then(() => (woke = true));
+    const stopped = first.step.sleep("nap", "1 minute").then(
+      () => (woke = true),
+      (e: Error) => e,
+    );
     await first.advance(30_000);
     expect(woke).toBe(false);
     first.abort();
+    expect(await stopped).toMatchObject({ name: "WorkflowAbortedError" });
     expect(first.store.logged).toEqual([
       { type: "sleep_started", stepName: "nap-1", durationMs: 60_000 },
     ]);
