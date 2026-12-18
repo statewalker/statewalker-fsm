@@ -9,7 +9,10 @@
 //
 // Each visit runs its handlers' workflow code against its own records: a new visit of a state
 // starts afresh, a visit run again (a resumed run) replays. The whole journal is written at once,
-// so taking an event and recording it are one write. Values are stored as JSON.
+// so taking an event and recording it are one write: an event a store took stays in the journal,
+// reserved for that store, until the store's next save, which writes it gone with the record
+// that took it (a store in another isolate takes and saves in two calls, statewalker-fsm#474).
+// Values are stored as JSON.
 import type { StepRecord, StepStore, StoredEvent, WorkflowStepEvent } from "../workflows/index.ts";
 import { utf8Text } from "./extents.ts";
 import { stepJournalPath } from "./layout.ts";
@@ -27,8 +30,11 @@ type JournalDoc = {
 
 /** An instance's step journal, loaded. */
 export type StepJournal = {
-  /** The store of one visit's workflow code: its records and log, the instance's events. */
-  store(state: string, visit: number): StepStore;
+  /**
+   * The store of one visit's workflow code: its records and log, the instance's events.
+   * `release` gives back the events it took and did not save.
+   */
+  store(state: string, visit: number): StepStore & { release(): void };
   /** The step log of a visit (`subscribe()`'s step events), as recorded. */
   log(state: string, visit: number): WorkflowStepEvent[];
   /** Buffers an event sent to the instance; resolves once stored. */
@@ -70,19 +76,35 @@ export async function loadStepJournal(
     doc.visits[key] ??= { records: {}, log: [] };
     return doc.visits[key];
   };
+  /** The events taken by a store and not saved yet: still written, skipped by other takes. */
+  const reserved = new Set<StoredEvent>();
   return {
     store(state, visit) {
       const v = visitOf(state, visit);
+      const taken: StoredEvent[] = [];
       return {
         records: v.records,
         takeEvent(type) {
-          const i = doc.events.findIndex((e) => e.type === type);
-          return i < 0 ? undefined : doc.events.splice(i, 1)[0];
+          const event = doc.events.find((e) => e.type === type && !reserved.has(e));
+          if (!event) return undefined;
+          reserved.add(event);
+          taken.push(event);
+          return structuredClone(event);
         },
         log(event) {
           v.log.push(structuredClone(event));
         },
-        save,
+        save() {
+          // The events this store took leave the journal in the write that records them.
+          for (const event of taken.splice(0)) {
+            reserved.delete(event);
+            doc.events.splice(doc.events.indexOf(event), 1);
+          }
+          return save();
+        },
+        release() {
+          for (const event of taken.splice(0)) reserved.delete(event);
+        },
       };
     },
     log: (state, visit) => structuredClone(doc.visits[visitKey(state, visit)]?.log ?? []),

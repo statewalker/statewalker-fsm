@@ -146,6 +146,33 @@ describe.each(Object.keys(BUILDS))("an engine built with %s", (name) => {
     });
   });
 
+  it("runs a handler's ctx.step, the step runtime in the worker (statewalker-fsm#474)", async () => {
+    const shim = await entrypoint(
+      built[name],
+      `{ handlers: { main: { Pay: async (ctx) => {
+        ctx.variables.paid = await ctx.step.do("pay", async (c) => ({ attempt: c.attempt }));
+      } } } }`,
+    );
+    // The engine's step calls, in memory: what was saved, each answered with the time.
+    const saved: Record<string, unknown> = {};
+    const ops: Record<string, (...args: never[]) => unknown> = {
+      records: () => ({}),
+      save: (records: Record<string, unknown>) => void Object.assign(saved, records),
+      // The attempt's timeout: not reached.
+      wait: () => new Promise(() => {}),
+    };
+    const host = {
+      call: async (_diff: unknown, call: string, op: string, ...args: never[]) => {
+        if (call !== "step") return { value: undefined };
+        return { value: { value: await ops[op]?.(...args), now: 5, aborted: false } };
+      },
+    };
+    const d = { state: { key: "Pay" }, visit: 1, variables: {}, now: 5 };
+    const result = await shim.run("handler", "main", "Pay", d, host);
+    expect(result.vars.set.paid).toEqual({ attempt: 1 });
+    expect(saved["s:do:1:pay"]).toMatchObject({ done: true, value: { attempt: 1 } });
+  });
+
   it("gives process code trigger helpers that run", async () => {
     const helpers = await importSource(built[name].triggersModuleSource());
     const folder = helpers.watchFolder("inbox", { added: "received" });
