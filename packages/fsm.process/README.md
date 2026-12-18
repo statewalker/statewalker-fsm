@@ -161,7 +161,7 @@ channel. A WebSocket server is the host's (for example `ws`'s `WebSocketServer`,
 `serveConnection` on each connection with the actor it authenticated).
 
 **The Node engine server.** `serveEngine({ host, app?, port?, webSockets, actorOf?, debugger? })`
-serves an app's build (the explorer's or the debugger's) over a Node host: the app's files, the
+serves an app's build (a page that reaches its engine with `locateEngine`) over a Node host: the app's files, the
 engine file, and on `/connect` a WebSocket per page carrying every channel above. The WebSocket
 server is the caller's (`new WebSocketServer({ noServer: true })` of `ws`): the engine depends on
 no WebSocket library. Every page is the host's actor unless `actorOf` authenticates it, so the
@@ -171,7 +171,7 @@ another site's page (its `Origin`): it answers to the address it listens on, `lo
 
 ## Apps and their engine
 
-Both apps reach their engine through one connection contract, `EngineConnection`
+An app's page reaches its engine through one connection contract, `EngineConnection`
 (`adapters/wire/engine-connection.ts`): `explorer()`, `views(run)` (a run's A2UI views and its file
 transfers on one port) and `debugger(target)`, each a port given at once, whose `close()` also
 ends what it was opened for on the engine's side. `workerConnection(worker)` is the page's own
@@ -231,8 +231,8 @@ a response's `.json()`, or a `JSON.stringify` whose text goes to storage or the 
 encoder, a send, a `Response` or a request body, or pretty-printed) in a file that owns no JSON
 format. JSON that belongs to no format (`jsonExempt`: command-line arguments, what a person typed)
 is exempt by file, with why. The guard reads this package's sources and those `formatPlaces`
-names: the view package's and the apps'. The conformance scenarios check the stored bytes on
-their own and are not read.
+names: the view package's and the VS Code extension's. The conformance scenarios check the stored
+bytes on their own and are not read.
 
 | Format | Owner | Functions |
 |---|---|---|
@@ -283,7 +283,6 @@ their own and are not read.
 | Engine API calls | `adapters/wire/engine-api.ts` | the engine API's RPC names on the `api` channel (`fsm-process.api`, `fsm-process.api.watch`): `serveEngineApi`, `connectEngineApi` |
 | Run repository branch | `adapters/vcs/default-branch.ts` | the branch a run repository's history is on and a run archive's `HEAD` names: `DEFAULT_BRANCH`, `DEFAULT_BRANCH_REF` |
 | Statewalker A2UI frames the engine reads and writes (the profile and its frame codec are @statewalker/webrun-views') | `hitl/a2ui-frames.ts` | a client's `hello` and the surface a server frame creates or deletes, read and written outside the view objects' server and client, as text through webrun-views' frame codec (`frameText`, `parseFrameText`): `decodeFrame`, `helloOf`, `encodeHello`, `surfaceChangeOf`, `withHelloClient` |
-| Explorer library file (the sample library the explorer app publishes at start) | `apps/fsm-process-explorer/src/library-file.ts` (in the explorer app) | `library.json` beside the page, `{ format: 1, bundles }`: `LIBRARY_FILE`, `encodeLibrary`, `decodeLibrary`, `fetchLibrary` |
 | Process bundles | `definitions/bundle.ts` | a published bundle's stored files (`BUNDLE_FILES`: manifest, chart, module, surfaces): `bundleFiles`, `loadBundle`, `decodeBundleManifest`, `definitionHash` |
 | File transfer frames | `adapters/wire/file-transfers.ts` | a transfer stream's frames (a length-prefixed JSON header, then the bytes): `serveFileTransfers`, `fileTransfersClient` |
 | Agent CLI call contract (the MCP configuration, the outputs schema and the tools server's MCP messages) | `node/cli-agent/contract.ts`, `node/cli-agent/mcp.ts` | what a CLI agent call is handed (`encodeMcpConfig`, `encodeOutputsSchema`) and the MCP messages its tools server answers (`serveMcp`) |
@@ -996,7 +995,7 @@ At a host's start, `resumeRunning(api, actor)` opens every run the index shows r
 engine does not advance yet, through `open` (so through the host's `resume`, which takes the
 lease, and with the run's stored Run control): it resolves `{ opened, locked, failed }`, a run
 another host holds (`RunLockedError`, exported by the main entry) in `locked`, never throwing for
-one run. The explorer app runs it at its Worker's start.
+one run. The browser host (`createBrowserEngineHost`) runs it at its Worker's start.
 
 `run.migrate` is checked by the operations of migration (`dryRunMigration`, `migrate`: see [Migrating runs](#migrating-runs)). The **process library** behind `publish` is portable:
 `filesProcessLibrary(files)` keeps `bundles/<hash>/` and `index/processes/<name>.json` in any
@@ -1076,7 +1075,7 @@ A2UI profile (after `run.debug`): its own hub with a `session` surface (fields `
 checked by the engine API as the connection's actor. Closing the connection detaches the session.
 
 **The debugger's surfaces** (statewalker-root#668): `createDebuggerViews(api).connect(target, actor,
-port)` serves the debugger app's panels, one surface per panel, each projecting one engine object
+port)` serves the debugger's panels, one surface per panel, each projecting one engine object
 through its custom component; the contract (panels, components, fields, actions and their inputs)
 is `debug/debugger-contract.ts`, imported by the engine and the renderers alike. The target is a
 run (attaching a Debug session, or joining one by `session`: the connections of one session show
@@ -1196,7 +1195,7 @@ const client = new ClientStub("page").connect(connectViews(worker, runId));
 
 - **`createBrowserEngineHost({ actor, bundles, extensions })`**
   (`src/adapters/browser/host.ts`, statewalker/statewalker-fsm#172): the one browser host set-up,
-  what both apps' Workers run. It puts the runs on OPFS (`opfsRunStore`), history without a
+  what an app's page Worker runs. It puts the runs on OPFS (`opfsRunStore`), history without a
   reflog (OPFS has no append), the page-lifetime clock and `singleUserPolicy(actor)`, and builds
   the engine API whose start and resume take the run's Web Lock first (`RunLockedError` when
   another tab holds it), release it when the run ends, and at once when the start fails. At start
@@ -1493,9 +1492,10 @@ export class FsmRun {
 }
 ```
 
-The apps' default workerd host (`apps/fsm-process-explorer/workerd/runs-host.ts`,
-statewalker/statewalker-fsm#392) is such a pair of classes, the app's build and the engine file
-beside them.
+The explorer and debugger apps' default workerd host was such a pair of classes, the app's build
+and the engine file beside them (statewalker/statewalker-fsm#392). The apps now run on
+statewalker-platform as its processes application ([apps/processes](https://github.com/statewalker/statewalker-platform/tree/main/apps/processes),
+statewalker/statewalker-fsm#470).
 
 - **`RunObject`** serves `…/<run>/start` (`POST {process, parameters?, paused?}`: a published
   name or hash, started paused when asked, which needs `run.control` too; 409 once the object holds a run or a start is under way; a run id is one path segment
@@ -1543,7 +1543,8 @@ beside them.
   whole, once on each side. So a restart's memory follows the run repository's packed size, not
   its files': restarting from a run with 8 files of 16 MiB took workerd +174 MiB of resident memory
   (+973 MiB before), and from `APP_SCALE`'s 100,000-entry history +169 MiB, in 2.7 s (local
-  workerd, both objects in one process: `apps/fsm-process-explorer/test/scale/restart.scale.ts`).
+  workerd, both objects in one process: the explorer app's `test/scale/restart.scale.ts`, which
+  left with the app, statewalker/statewalker-fsm#470).
   A run whose packed repository nears the 128 MB of an object cannot be restarted in another. The
   copy is only the base of the alternative's history: the object
   advances the alternative alone, also when it loads again (it keeps its own run's id at
@@ -1551,7 +1552,7 @@ beside them.
   copy a refused restart wrote is removed, and two restarts into one alternative's id at once
   are refused but one. The run directory's API does this for `restartFrom`
   (`restartAcrossObjects`). `…/bundle` and `…/restart` are calls between objects: a host routes
-  neither from outside (the apps' run-objects host routes only `…/connect`).
+  neither from outside (the apps' run-objects host routed only `…/connect`).
 - **The archive store** (statewalker-fsm#451; `durable-object/archive-store.ts`): `RunObjectOptions.archive`
   and `EngineObjectOptions.archive` give the object's history its archive store, which the
   history's `archive` and `reload` use. `objectArchive()` keeps the archive in a folder of the object's own
@@ -1560,7 +1561,7 @@ beside them.
   { prefix?, partSize? })` keeps it in an R2 bucket binding: a key per file, and a write of more
   than one part as a multipart upload, one part (8 MiB by default, 5 MiB at least) in memory at a
   time. `folderArchiveStore(files, folder)` is any files' folder as an archive store. The apps'
-  workerd hosts give their objects an archive store: their `ARCHIVE` bucket when it is bound, and
+  workerd hosts gave their objects an archive store: their `ARCHIVE` bucket when it is bound, and
   otherwise each object's own storage. Nothing archives a run by itself: a run is archived when
   its history's `archive` is called. Without an archive store, `archive` and `reload` are refused.
 - **Hibernating WebSockets** (`hibernatingConnections`): a socket carries channels through
@@ -1593,9 +1594,9 @@ user) in its own SQLite store, its timers on its one alarm, processes through th
 from the bundles it holds (statewalker/statewalker-root#768): with every run in one engine,
 sub-processes, Restart from here and the Start of a definition stay local. It gives up what the run
 objects give, a run scaled and isolated apart from the others: one object's thread, CPU and storage
-serve the whole tenant. The apps' default workerd host is the run objects
-(`apps/fsm-process-explorer/workerd/runs-host.ts`, statewalker/statewalker-fsm#392); the engine
-object is their second shape, for a single-tenant deployment and CellB.
+serve the whole tenant. The explorer and debugger apps' default workerd host was the run objects
+(statewalker/statewalker-fsm#392); the engine object was their second shape, for a single-tenant
+deployment and CellB.
 
 ```ts
 export class FsmEngine {
@@ -1616,8 +1617,7 @@ the run's file transfers) and `api`. Whenever it is created it publishes `bundle
 runs left running (debug's `hostEngine`, the browser host's set-up too), then takes over the
 WebSockets that outlived its earlier instance. Each event ends once the engine has been quiet for
 `quietFor` ms, and carries at most one slice of its runs (`EVENT_SLICE`), as the run object's do. The apps' second workerd host
-(`apps/fsm-process-explorer/workerd/host.ts`) is such a class, the app's build and the engine file
-beside it.
+was such a class, the app's build and the engine file beside it.
 
 **Tests:** `pnpm test:workerd` runs the port suites of these adapters, a FilesApi contract and
 every engine scenario (scale `CI_SCALE`, each in its own Durable Object, on the SQLite store, processes

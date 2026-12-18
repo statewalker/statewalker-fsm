@@ -22,9 +22,10 @@ pnpm example LeaveRequest              # answer each form in the terminal
 pnpm example LeaveRequest --answers    # play the scripted answers (examples/answers.json)
 ```
 
-In the explorer app (`apps/fsm-process-explorer`, built with this library: `pnpm dev --library
-../../packages/fsm.process/examples/processes`), start **LeaveRequest** from the library and answer
-its requests in the run's Requests panel.
+In statewalker-platform's examples application (its processes application,
+[apps/processes](https://github.com/statewalker/statewalker-platform/tree/main/apps/processes), on this library),
+start **LeaveRequest** from the library and answer its
+requests in the run's view.
 
 ## What the user sees
 

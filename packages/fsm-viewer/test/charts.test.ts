@@ -274,3 +274,64 @@ describe("disposal (#42)", () => {
     expect(typeof chart.dispose).toBe("function");
   });
 });
+
+// #80: a leaf state (no `states`, no `transitions`) is drawn as an empty panel.
+describe("leaf states get no panel (#80)", () => {
+  const coffee: FsmStateConfig = {
+    key: "Coffee",
+    transitions: [
+      ["", "*", "Waiting"],
+      ["Waiting", "select", "Check"],
+      ["Check", "ok", "Waiting"],
+    ],
+    states: [
+      {
+        key: "Waiting",
+        transitions: [
+          ["", "*", "Welcome"],
+          ["Welcome", "touch", "Options"],
+        ],
+        states: [{ key: "Welcome" }],
+      },
+      { key: "Check" },
+    ],
+  };
+  const panelLabels = (chart: HTMLElement) =>
+    [...chart.querySelectorAll("details.state-details > summary")].map((s) => s.textContent);
+
+  it("draws panels for the composite states only", () => {
+    const chart = newProcessCharts({ config: coffee, lodash });
+    expect(panelLabels(chart)).toEqual(["Coffee", "Waiting"]);
+  });
+
+  it("keeps a leaf's panel when the renderer describes that leaf", () => {
+    const renderer = (stack: string[]) => {
+      if (stack.at(-1) !== "Check") return undefined;
+      return Object.assign(document.createElement("p"), { textContent: "Checks the stock." });
+    };
+    const chart = newProcessCharts({ config: coffee, lodash, renderer });
+    expect(panelLabels(chart)).toEqual(["Coffee", "Waiting", "Check"]);
+    expect(chart.textContent).toContain("Checks the stock.");
+  });
+
+  it("follows a process into a leaf without a panel", () => {
+    const process = new FsmProcessSync(coffee);
+    const chart = renderStateCharts({ process, lodash });
+    process.dispatch("");
+    process.dispatch("select");
+    expect(stackOf(process)).toEqual(["Coffee", "Check"]);
+    const active = [...chart.querySelectorAll("g.state--active")];
+    expect(active.length).toBeGreaterThan(0);
+    chart.dispose();
+  });
+});
+
+// #80: the chart scrolls as one region; no panel is a scroll box of its own.
+describe("one scroll region (#80)", () => {
+  it("lets the chart's own element scroll, not its panels", () => {
+    const chart = newProcessCharts({ config: player, lodash });
+    const css = chart.querySelector("style")?.textContent ?? "";
+    expect(css).toMatch(new RegExp(`:where\\(#${chart.id}\\) \\{[^}]*overflow-x: auto`));
+    expect(css).not.toMatch(/state-details__chart \{[^}]*overflow/);
+  });
+});
