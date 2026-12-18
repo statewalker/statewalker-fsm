@@ -70,9 +70,11 @@ elements and need a browser or a DOM implementation such as jsdom.
 
 **HTML and CSS**
 
-- `buildStatechartsPanel({ statechart, newId, println })` - write nested `<details>`
-  panels, one per state (the root and every nested `states` entry), with an SVG chart in
-  each state that has transitions.
+- `buildStatechartsPanel({ statechart, newId, println, leafPanel? })` - write nested
+  `<details>` panels, one for the root and one for every nested `states` entry that has
+  transitions or sub-states, with its SVG chart. A leaf state gets no panel, which would be
+  empty, unless `leafPanel(chart)` returns true. Each panel is as wide as its chart and no
+  panel scrolls: a chart wider than its container overflows it, so let the container scroll.
 - `buildStatechartSvg({ graph, newId, println, ... })` - write the SVG of one chart.
 - `buildStatechartCss({ prefix })` - the stylesheet for the charts, scoped to `prefix`
   (default `:root`). `buildStatechartStyles`, `buildStatechartStylesWithModifier`,

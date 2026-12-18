@@ -42,8 +42,8 @@ DOM implementation such as jsdom.
 
 `newProcessCharts` and `renderStateCharts` also take `onStateClick(statesStack)`,
 `onEventClick(edge)`, `renderer` (takes a stack of state keys and returns a DOM node
-with a description, shown in that state's panel; the renderer of
-`prepareStateDescriptions` fits) and `invalidation` (a promise; when it resolves, the
+with a description, shown in that state's panel; a leaf state gets a panel only when the
+renderer describes it; the renderer of `prepareStateDescriptions` fits) and `invalidation` (a promise; when it resolves, the
 chart is disposed). `dispose()` on the returned element removes the click listeners
 and, for `renderStateCharts`, the process subscription.
 

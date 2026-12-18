@@ -18,9 +18,10 @@ pnpm example Triage --agent claude         # Claude Code
 pnpm example Triage --answers --fake codex # no model: the fake CLI as `codex`
 ```
 
-In the explorer app (`apps/fsm-process-explorer`, built with this library: `pnpm dev --library
-../../packages/fsm.process/examples/processes`), start **Triage** from the library and answer
-its requests in the run's Requests panel. Its engine plays the scripted stand-in, which asks the
+In statewalker-platform's examples application (its processes application,
+[apps/processes](https://github.com/statewalker/statewalker-platform/tree/main/apps/processes), on this library),
+start **Triage** from the library and answer its
+requests in the run's view. Its engine plays the scripted stand-in, which asks the
 same question.
 
 ## What the user sees
