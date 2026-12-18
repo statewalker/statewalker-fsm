@@ -18,6 +18,12 @@
 // a result must survive a JSON round trip. ReadableStream results and rollbacks are not supported
 // (each refused with a `WorkflowFatalError`); waits always wait in memory, the host running the
 // code again after a restart.
+// One definition, also run where this module cannot be imported (statewalker/statewalker-fsm#474):
+// an isolate that runs process code (a Worker Loader's worker, a worker of the isolated pool) gets
+// the runtime generated from these functions' own source (`stepRuntimeSource`), so they keep to
+// trigger-api.ts' constraints: no reference to module scope, methods rather than named functions,
+// the rules given as a parameter.
+//
 import type {
   WorkflowReceivedEvent,
   WorkflowRollback,
@@ -27,24 +33,13 @@ import type {
   WorkflowStepEvent,
 } from "./api.ts";
 import {
-  abortedError,
-  acrossRpc,
-  backoffDelay,
-  checkStepName,
   DELAY_FN_MS,
-  durationMs,
-  durationOrNaN,
   EVENT_TIMEOUT,
   type FullStepConfig,
-  fatalError,
-  isNonRetryable,
-  namedError,
-  nonRetryableError,
-  plainError,
   STEP_LIMIT,
-  shownConfig,
-  stepConfig,
-  validStepConfig,
+  STEP_RULE_DATA,
+  type StepRules,
+  stepRulesWith,
 } from "./rules.ts";
 
 export type StepType = "do" | "sleep" | "waitForEvent";
@@ -75,8 +70,12 @@ export type StoredEvent = { type: string; payload: unknown; timestamp: number };
 export type StepStore = {
   /** The step records, by key; the runtime changes them in place, then saves. */
   readonly records: Record<string, StepRecord>;
-  /** Removes and returns the oldest buffered event of `type`; saved with the next `save`. */
-  takeEvent(type: string): StoredEvent | undefined;
+  /**
+   * Removes and returns the oldest buffered event of `type`; durable with the next `save`. A
+   * store elsewhere answers asynchronously: it must keep the event in what other saves write
+   * until the save that records its take (step-journal.ts reserves it).
+   */
+  takeEvent(type: string): StoredEvent | undefined | Promise<StoredEvent | undefined>;
   /** Appends to the run's step log (saved with the next `save`). */
   log(event: WorkflowStepEvent): void;
   /** Stores the records, the buffered events and the log together; resolves once durable. */
@@ -102,13 +101,16 @@ export type StepPort = {
   signal: AbortSignal;
   /** Resolves when steps may go on (while the host is paused, once it resumes). */
   enter?(): Promise<void>;
+  /**
+   * Brings `now()` up to the host's clock, where it is elsewhere (an isolate's port): called
+   * after the code ran (a callback, a delay function), before the time is read again.
+   */
+  sync?(): Promise<void>;
   /** What an interrupted attempt does: `retry` (workerd's behaviour, the default) or `fail`. */
   recovery?: "retry" | "fail";
   /** The step limit (W:62, 763-769). */
   stepLimit?: number;
 };
-
-const TIMEOUT = "timeout";
 
 /** The key of the n-th step of `type` named `name` (W:641). */
 export const stepKey = (type: StepType, count: number, name: string) =>
@@ -116,310 +118,420 @@ export const stepKey = (type: StepType, count: number, name: string) =>
 
 /** The step API over `port`: one per run of the code (counts start at 1). */
 export function createWorkflowStep(port: StepPort): WorkflowStep {
+  return workflowStepWith(port, stepRulesWith(STEP_RULE_DATA), {
+    stepLimit: STEP_LIMIT,
+    delayFnMs: DELAY_FN_MS,
+    eventTimeout: EVENT_TIMEOUT,
+  });
+}
+
+/** The runtime's constants (rules.ts). */
+export type StepLimits = { stepLimit: number; delayFnMs: number; eventTimeout: string };
+
+/**
+ * The step API over `port`, on `rules` (stepRulesWith). Self-contained: it is also shipped as
+ * source (`stepRuntimeSource`).
+ */
+export function workflowStepWith(
+  port: StepPort,
+  rules: StepRules,
+  limits: StepLimits,
+): WorkflowStep {
   const { store } = port;
   const counts = new Map<string, number>();
-  let steps = 0;
-
-  const ended = () => port.signal.aborted;
-  async function enter() {
-    if (ended()) throw abortedError();
-    await port.enter?.();
-    if (ended()) throw abortedError();
-  }
-  /** Waits on the host; a run that ended meanwhile throws WorkflowAbortedError. */
-  async function waitFor(wait: StepWait): Promise<"timeout" | "event"> {
-    try {
-      return await wait.promise;
-    } catch {
-      throw abortedError();
-    }
-  }
-  function record(type: StepType, name: string) {
-    checkStepName(name);
-    const k = `${type}:${name}`;
-    const count = (counts.get(k) ?? 0) + 1;
-    counts.set(k, count);
-    const key = stepKey(type, count, name);
-    let r = store.records[key];
-    if (!r) {
-      const ord = Object.keys(store.records).length + 1;
-      r = { ord, type, name, count };
-    }
-    return { key, count, record: r };
-  }
-  async function put(key: string, r: StepRecord) {
-    (store.records as Record<string, StepRecord>)[key] = r;
-    await store.save();
-  }
-
-  async function retryDelay(
-    cfg: FullStepConfig,
-    failure: unknown,
-    ctx: WorkflowStepContext,
-    attempt: number,
-  ): Promise<number> {
-    const { delay } = cfg.retries;
-    if (typeof delay !== "function") return backoffDelay(cfg.retries, attempt);
-    // A delay function has DELAY_FN_MS to return a duration (W:961-988).
-    const step = `${ctx.step.name}-${ctx.step.count}`;
-    const fail = (message: string) =>
-      namedError("NonRetryableDelayError", `The delay function for step "${step}" ${message}`);
-    const timeout = port.wait(port.now() + DELAY_FN_MS);
-    let d: unknown;
-    try {
-      d = await Promise.race([
-        Promise.resolve()
-          .then(() => delay({ ctx, error: failure }))
-          .catch((e) => {
-            throw acrossRpc(e);
-          }),
-        timeout.promise.then(() => TIMEOUT),
-      ]);
-    } catch (e) {
-      throw fail(`threw an error: ${(e as Error)?.message}`);
-    } finally {
-      timeout.cancel();
-    }
-    if (d === TIMEOUT) throw fail("did not return within 5 seconds");
-    const value = typeof d === "string" ? durationOrNaN(d) : (d as number);
-    if (!Number.isFinite(value) || value < 0) {
-      throw fail(
-        'returned an invalid delay value (expected a number of ms or a duration string like "30 seconds")',
-      );
-    }
-    return value;
-  }
-
-  async function doStep(
-    name: string,
-    config: WorkflowStepConfig | ((ctx: WorkflowStepContext) => unknown),
-    callback?: ((ctx: WorkflowStepContext) => unknown) | WorkflowRollback,
-    rollback?: WorkflowRollback,
-  ): Promise<unknown> {
-    if (typeof config === "function") {
-      [config, callback, rollback] = [{}, config, callback as WorkflowRollback | undefined];
-    }
-    if (typeof callback !== "function") {
-      throw fatalError(`Step "${name}" requires a callback function`);
-    }
-    if (!validStepConfig(config)) {
-      throw fatalError(
-        `Step config for "${name}" is in a invalid format. See ` +
-          "https://developers.cloudflare.com/workflows/build/sleeping-and-retrying/",
-      );
-    }
-    if (rollback !== undefined) {
-      throw fatalError(`Step "${name}" registers a rollback, which this engine does not run`);
-    }
-    const run = callback as (ctx: WorkflowStepContext) => unknown;
-    await enter();
-    const limit = port.stepLimit ?? STEP_LIMIT;
-    if (++steps > limit) {
-      throw fatalError(
-        `The limit of ${limit} steps has been reached. This limit can be changed in your worker configuration.`,
-      );
-    }
-    const cfg = stepConfig(config);
-    const shown = shownConfig(cfg);
-    const { key, count, record: r } = record("do", name);
-    const ctx = (attempt: number): WorkflowStepContext => ({
-      step: { name, count },
-      attempt,
-      config: shown as WorkflowStepConfig,
-    });
-    const stepName = `${name}-${count}`;
-    if (r.done) return r.value;
-    if (r.error) throw namedError(r.error.name, r.error.message);
-    if (r.attempts === undefined) {
-      r.attempts = 0;
-      const logged = { ...shown, retries: { ...shown.retries } };
-      if (typeof cfg.retries.delay === "function") logged.retries.delay = "[dynamic]";
-      store.log({ type: "step_started", stepName, config: logged });
-      await put(key, r);
-    }
-    // An attempt the host stopped in (W:795-817).
-    if (r.attempts > 0 && r.retryAt === undefined) {
-      const attempt = r.attempts;
-      store.log({
-        type: "attempt_errored",
-        stepName,
-        attempt,
-        error: {
-          name: "WorkflowInternalError",
-          message: "Attempt failed due to internal workflows error",
-        },
-      });
-      if (port.recovery === "fail" || attempt > cfg.retries.limit) {
-        const e = namedError(
-          "WorkflowInternalError",
-          `Attempt ${attempt} of step "${name}" did not finish`,
-        );
-        r.error = plainError(e);
-        store.log({ type: "step_errored", stepName });
-        await put(key, r);
-        throw e;
-      }
-      r.retryAt = port.now();
-      await put(key, r);
-    }
-    for (;;) {
-      if ((r.retryAt as number) > port.now()) {
-        const wait = port.wait(r.retryAt as number, undefined, true);
-        await waitFor(wait);
-      }
-      await enter();
-      const attempt = ++(r.attempts as number);
-      delete r.retryAt;
-      store.log({ type: "attempt_started", stepName, attempt });
-      await put(key, r); // write-ahead: the attempt is recorded before its effect
-      if (ended()) throw abortedError();
-      const ms = durationMs(cfg.timeout);
-      const timeout = port.wait(port.now() + ms);
-      let value: unknown;
-      let failure: unknown;
-      let failed = false;
+  const state = { steps: 0 };
+  const rt = {
+    ended(): boolean {
+      return port.signal.aborted;
+    },
+    async enter() {
+      if (rt.ended()) throw rules.abortedError();
+      await port.enter?.();
+      if (rt.ended()) throw rules.abortedError();
+    },
+    async sync() {
+      await port.sync?.();
+    },
+    /** Waits on the host; a run that ended meanwhile throws WorkflowAbortedError. */
+    async waitFor(wait: StepWait): Promise<"timeout" | "event"> {
       try {
-        value = await Promise.race([
+        return await wait.promise;
+      } catch {
+        throw rules.abortedError();
+      }
+    },
+    record(type: StepType, name: string) {
+      rules.checkStepName(name);
+      const k = `${type}:${name}`;
+      const count = (counts.get(k) ?? 0) + 1;
+      counts.set(k, count);
+      const key = `s:${type}:${count}:${name}`;
+      let r = store.records[key];
+      if (!r) {
+        const ord = Object.keys(store.records).length + 1;
+        r = { ord, type, name, count };
+      }
+      return { key, count, record: r };
+    },
+    async put(key: string, r: StepRecord) {
+      (store.records as Record<string, StepRecord>)[key] = r;
+      await store.save();
+    },
+
+    /** What a `do` step's callback is given. */
+    context(
+      name: string,
+      count: number,
+      shown: FullStepConfig,
+      attempt: number,
+    ): WorkflowStepContext {
+      return { step: { name, count }, attempt, config: shown as WorkflowStepConfig };
+    },
+
+    async retryDelay(
+      cfg: FullStepConfig,
+      failure: unknown,
+      ctx: WorkflowStepContext,
+      attempt: number,
+    ): Promise<number> {
+      const { delay } = cfg.retries;
+      if (typeof delay !== "function") return rules.backoffDelay(cfg.retries, attempt);
+      // A delay function has DELAY_FN_MS to return a duration (W:961-988).
+      const step = `${ctx.step.name}-${ctx.step.count}`;
+      const prefix = `The delay function for step "${step}" `;
+      const timeout = port.wait(port.now() + limits.delayFnMs);
+      let d: unknown;
+      try {
+        d = await Promise.race([
           Promise.resolve()
-            .then(() => run(ctx(attempt)))
+            .then(() => delay({ ctx, error: failure }))
             .catch((e) => {
-              throw acrossRpc(e);
+              throw rules.acrossRpc(e);
             }),
-          timeout.promise.then(
-            () => {
-              throw namedError("WorkflowTimeoutError", `Execution timed out after ${ms}ms`);
-            },
-            () => {
-              throw abortedError();
-            },
-          ),
+          timeout.promise.then(() => "timeout"),
         ]);
       } catch (e) {
-        failure = e;
-        failed = true;
+        throw rules.namedError(
+          "NonRetryableDelayError",
+          `${prefix}threw an error: ${(e as Error)?.message}`,
+        );
       } finally {
         timeout.cancel();
       }
-      if (ended()) throw abortedError();
-      if (!failed) {
-        try {
-          value = structuredClone(value);
-        } catch {
-          throw fatalError(
-            `The execution of the Workflow instance was terminated, as the step "${name}" returned a value which is not serialisable`,
-          );
-        }
-        r.done = true;
-        r.value = value;
-        store.log({ type: "attempt_completed", stepName, attempt });
-        const output = cfg.sensitive === "output" ? "[REDACTED]" : value;
+      if (d === "timeout") {
+        throw rules.namedError(
+          "NonRetryableDelayError",
+          `${prefix}did not return within 5 seconds`,
+        );
+      }
+      const value = typeof d === "string" ? rules.durationOrNaN(d) : (d as number);
+      if (!Number.isFinite(value) || value < 0) {
+        throw rules.namedError(
+          "NonRetryableDelayError",
+          `${prefix}returned an invalid delay value (expected a number of ms or a duration string like "30 seconds")`,
+        );
+      }
+      return value;
+    },
+
+    async doStep(
+      name: string,
+      config: WorkflowStepConfig | ((ctx: WorkflowStepContext) => unknown),
+      callback?: ((ctx: WorkflowStepContext) => unknown) | WorkflowRollback,
+      rollback?: WorkflowRollback,
+    ): Promise<unknown> {
+      if (typeof config === "function") {
+        [config, callback, rollback] = [{}, config, callback as WorkflowRollback | undefined];
+      }
+      if (typeof callback !== "function") {
+        throw rules.fatalError(`Step "${name}" requires a callback function`);
+      }
+      if (!rules.validStepConfig(config)) {
+        throw rules.fatalError(
+          `Step config for "${name}" is in a invalid format. See ` +
+            "https://developers.cloudflare.com/workflows/build/sleeping-and-retrying/",
+        );
+      }
+      if (rollback !== undefined) {
+        throw rules.fatalError(
+          `Step "${name}" registers a rollback, which this engine does not run`,
+        );
+      }
+      const run = callback as (ctx: WorkflowStepContext) => unknown;
+      await rt.enter();
+      const limit = port.stepLimit ?? limits.stepLimit;
+      if (++state.steps > limit) {
+        throw rules.fatalError(
+          `The limit of ${limit} steps has been reached. This limit can be changed in your worker configuration.`,
+        );
+      }
+      const cfg = rules.stepConfig(config);
+      const shown = rules.shownConfig(cfg);
+      const { key, count, record: r } = rt.record("do", name);
+      const stepName = `${name}-${count}`;
+      if (r.done) return r.value;
+      if (r.error) throw rules.namedError(r.error.name, r.error.message);
+      if (r.attempts === undefined) {
+        r.attempts = 0;
+        const logged = { ...shown, retries: { ...shown.retries } };
+        if (typeof cfg.retries.delay === "function") logged.retries.delay = "[dynamic]";
+        store.log({ type: "step_started", stepName, config: logged });
+        await rt.put(key, r);
+      }
+      // An attempt the host stopped in (W:795-817).
+      if (r.attempts > 0 && r.retryAt === undefined) {
+        const attempt = r.attempts;
         store.log({
-          type: "step_completed",
+          type: "attempt_errored",
           stepName,
-          ...(output === undefined ? {} : { output }),
+          attempt,
+          error: {
+            name: "WorkflowInternalError",
+            message: "Attempt failed due to internal workflows error",
+          },
         });
-        await put(key, r);
-        return value;
+        if (port.recovery === "fail" || attempt > cfg.retries.limit) {
+          const e = rules.namedError(
+            "WorkflowInternalError",
+            `Attempt ${attempt} of step "${name}" did not finish`,
+          );
+          r.error = rules.plainError(e);
+          store.log({ type: "step_errored", stepName });
+          await rt.put(key, r);
+          throw e;
+        }
+        r.retryAt = port.now();
+        await rt.put(key, r);
       }
-      const plain = plainError(failure);
-      const fail = async (thrown: unknown) => {
-        r.error = plainError(thrown);
-        const error = isNonRetryable(failure) ? nonRetryableError(failure, attempt) : plain;
-        store.log({ type: "attempt_errored", stepName, attempt, error });
-        store.log({ type: "step_errored", stepName });
-        await put(key, r);
-        return thrown;
-      };
-      if (isNonRetryable(failure) || attempt > cfg.retries.limit) throw await fail(failure);
-      let retryDelayMs: number;
-      try {
-        retryDelayMs = await retryDelay(cfg, failure, ctx(attempt), attempt);
-      } catch (e) {
-        if (ended()) throw abortedError();
-        throw await fail(e);
+      for (;;) {
+        if ((r.retryAt as number) > port.now()) {
+          await rt.waitFor(port.wait(r.retryAt as number, undefined, true));
+        }
+        await rt.enter();
+        const attempt = ++(r.attempts as number);
+        delete r.retryAt;
+        store.log({ type: "attempt_started", stepName, attempt });
+        await rt.put(key, r); // write-ahead: the attempt is recorded before its effect
+        if (rt.ended()) throw rules.abortedError();
+        const ms = rules.durationMs(cfg.timeout);
+        const timeout = port.wait(port.now() + ms);
+        let value: unknown;
+        let failure: unknown;
+        let failed = false;
+        try {
+          value = await Promise.race([
+            Promise.resolve()
+              .then(() => run(rt.context(name, count, shown, attempt)))
+              .catch((e) => {
+                throw rules.acrossRpc(e);
+              }),
+            timeout.promise.then(
+              () => {
+                throw rules.namedError("WorkflowTimeoutError", `Execution timed out after ${ms}ms`);
+              },
+              () => {
+                throw rules.abortedError();
+              },
+            ),
+          ]);
+        } catch (e) {
+          failure = e;
+          failed = true;
+        } finally {
+          timeout.cancel();
+        }
+        if (rt.ended()) throw rules.abortedError();
+        if (!failed) {
+          try {
+            value = structuredClone(value);
+          } catch {
+            throw rules.fatalError(
+              `The execution of the Workflow instance was terminated, as the step "${name}" returned a value which is not serialisable`,
+            );
+          }
+          r.done = true;
+          r.value = value;
+          store.log({ type: "attempt_completed", stepName, attempt });
+          const output = cfg.sensitive === "output" ? "[REDACTED]" : value;
+          store.log({
+            type: "step_completed",
+            stepName,
+            ...(output === undefined ? {} : { output }),
+          });
+          await rt.put(key, r);
+          return value;
+        }
+        await rt.sync();
+        if (rules.isNonRetryable(failure) || attempt > cfg.retries.limit) {
+          throw await rt.failStep(key, r, stepName, attempt, failure, failure);
+        }
+        let retryDelayMs: number;
+        try {
+          retryDelayMs = await rt.retryDelay(
+            cfg,
+            failure,
+            rt.context(name, count, shown, attempt),
+            attempt,
+          );
+        } catch (e) {
+          if (rt.ended()) throw rules.abortedError();
+          throw await rt.failStep(key, r, stepName, attempt, failure, e);
+        }
+        await rt.sync();
+        r.retryAt = port.now() + retryDelayMs;
+        store.log({
+          type: "attempt_errored",
+          stepName,
+          attempt,
+          retryDelayMs,
+          error: rules.plainError(failure),
+        });
+        await rt.put(key, r);
       }
-      r.retryAt = port.now() + retryDelayMs;
-      store.log({ type: "attempt_errored", stepName, attempt, retryDelayMs, error: plain });
-      await put(key, r);
-    }
-  }
+    },
 
-  async function sleep(name: string, duration: unknown, until?: Date | number) {
-    await enter();
-    const { key, count, record: r } = record("sleep", name);
-    if (r.done) return;
-    const stepName = `${name}-${count}`;
-    if (r.deadline === undefined) {
-      const now = port.now();
-      r.deadline = until === undefined ? now + durationMs(duration) : +new Date(until);
-      if (r.deadline < now) {
-        throw new Error("You can't sleep until a time in the past, time-traveler");
-      }
-      store.log({ type: "sleep_started", stepName, durationMs: r.deadline - now });
-      await put(key, r);
-    }
-    if (r.deadline > port.now()) await waitFor(port.wait(r.deadline, undefined, true));
-    await enter();
-    r.done = true;
-    store.log({ type: "sleep_completed", stepName });
-    await put(key, r);
-  }
+    /** A step's last attempt failed with `failure`: it fails with `thrown`, recorded. */
+    async failStep(
+      key: string,
+      r: StepRecord,
+      stepName: string,
+      attempt: number,
+      failure: unknown,
+      thrown: unknown,
+    ): Promise<unknown> {
+      r.error = rules.plainError(thrown);
+      const error = rules.isNonRetryable(failure)
+        ? rules.nonRetryableError(failure, attempt)
+        : rules.plainError(failure);
+      store.log({ type: "attempt_errored", stepName, attempt, error });
+      store.log({ type: "step_errored", stepName });
+      await rt.put(key, r);
+      return thrown;
+    },
 
-  const received = (value: unknown): WorkflowReceivedEvent => {
-    const e = value as StoredEvent;
-    return { type: e.type, payload: e.payload, timestamp: new Date(e.timestamp) };
+    async sleep(name: string, duration: unknown, until?: Date | number) {
+      await rt.enter();
+      const { key, count, record: r } = rt.record("sleep", name);
+      if (r.done) return;
+      const stepName = `${name}-${count}`;
+      if (r.deadline === undefined) {
+        const now = port.now();
+        r.deadline = until === undefined ? now + rules.durationMs(duration) : +new Date(until);
+        if (r.deadline < now) {
+          throw new Error("You can't sleep until a time in the past, time-traveler");
+        }
+        store.log({ type: "sleep_started", stepName, durationMs: r.deadline - now });
+        await rt.put(key, r);
+      }
+      if (r.deadline > port.now()) await rt.waitFor(port.wait(r.deadline, undefined, true));
+      await rt.enter();
+      r.done = true;
+      store.log({ type: "sleep_completed", stepName });
+      await rt.put(key, r);
+    },
+
+    received(value: unknown): WorkflowReceivedEvent {
+      const e = value as StoredEvent;
+      return { type: e.type, payload: e.payload, timestamp: new Date(e.timestamp) };
+    },
+
+    async waitForEvent(
+      name: string,
+      options: { type: string; timeout?: unknown } = { type: "" },
+    ): Promise<WorkflowReceivedEvent> {
+      const { type } = options;
+      const timeout = options.timeout === undefined ? limits.eventTimeout : options.timeout;
+      await rt.enter();
+      const { key, count, record: r } = rt.record("waitForEvent", name);
+      if (r.done) return rt.received(r.value);
+      if (r.error) throw rules.namedError(r.error.name, r.error.message);
+      const stepName = `${name}-${count}`;
+      if (r.deadline === undefined) {
+        r.deadline = port.now() + rules.durationMs(timeout);
+        store.log({ type: "wait_started", stepName, eventType: type });
+        await rt.put(key, r);
+      }
+      for (;;) {
+        await rt.enter();
+        // Taken and recorded in one save, so a crash keeps one or the other (W:1037-1043): a
+        // store that answers at once is not awaited, so no other save comes in between.
+        const taking = store.takeEvent(type);
+        const event =
+          typeof (taking as Promise<unknown> | undefined)?.then === "function"
+            ? await taking
+            : (taking as StoredEvent | undefined);
+        if (event) {
+          r.done = true;
+          r.value = event;
+          store.log({ type: "wait_completed", stepName });
+          await rt.put(key, r);
+          return rt.received(event);
+        }
+        if (r.deadline > port.now()) {
+          const why = await rt.waitFor(port.wait(r.deadline, type, true));
+          if (why !== "timeout") continue;
+        }
+        await rt.enter();
+        const e = rules.namedError(
+          "WorkflowTimeoutError",
+          `Execution timed out after ${rules.durationMs(timeout)}ms`,
+        );
+        r.error = rules.plainError(e);
+        store.log({ type: "wait_timed_out", stepName });
+        await rt.put(key, r);
+        throw e;
+      }
+    },
   };
-
-  async function waitForEvent(
-    name: string,
-    { type, timeout = EVENT_TIMEOUT }: { type: string; timeout?: unknown } = { type: "" },
-  ): Promise<WorkflowReceivedEvent> {
-    await enter();
-    const { key, count, record: r } = record("waitForEvent", name);
-    if (r.done) return received(r.value);
-    if (r.error) throw namedError(r.error.name, r.error.message);
-    const stepName = `${name}-${count}`;
-    if (r.deadline === undefined) {
-      r.deadline = port.now() + durationMs(timeout);
-      store.log({ type: "wait_started", stepName, eventType: type });
-      await put(key, r);
-    }
-    for (;;) {
-      await enter();
-      // Taken and recorded in one save, so a crash keeps one or the other (W:1037-1043).
-      const event = store.takeEvent(type);
-      if (event) {
-        r.done = true;
-        r.value = event;
-        store.log({ type: "wait_completed", stepName });
-        await put(key, r);
-        return received(event);
-      }
-      if (r.deadline > port.now()) {
-        if ((await waitFor(port.wait(r.deadline, type, true))) !== TIMEOUT) continue;
-      }
-      await enter();
-      const e = namedError(
-        "WorkflowTimeoutError",
-        `Execution timed out after ${durationMs(timeout)}ms`,
-      );
-      r.error = plainError(e);
-      store.log({ type: "wait_timed_out", stepName });
-      await put(key, r);
-      throw e;
-    }
-  }
 
   // What `run()` sees thrown: errors as they cross workerd's RPC from the engine (rules.ts).
-  const rethrow = (e: unknown): never => {
-    throw acrossRpc(e);
+  const api = {
+    do(...args: Parameters<typeof rt.doStep>) {
+      return rt.doStep(...args).catch((e) => {
+        throw rules.acrossRpc(e);
+      });
+    },
+    sleep(name: string, duration: unknown) {
+      return rt.sleep(name, duration).catch((e) => {
+        throw rules.acrossRpc(e);
+      });
+    },
+    sleepUntil(name: string, timestamp: Date | number) {
+      return rt.sleep(name, undefined, timestamp).catch((e) => {
+        throw rules.acrossRpc(e);
+      });
+    },
+    waitForEvent(name: string, options: { type: string; timeout?: unknown }) {
+      return rt.waitForEvent(name, options).catch((e) => {
+        throw rules.acrossRpc(e);
+      });
+    },
   };
-  return {
-    do: ((...args: Parameters<typeof doStep>) =>
-      doStep(...args).catch(rethrow)) as WorkflowStep["do"],
-    sleep: (name, duration) => sleep(name, duration).catch(rethrow),
-    sleepUntil: (name, timestamp) => sleep(name, undefined, timestamp).catch(rethrow),
-    waitForEvent: ((name: string, options: { type: string; timeout?: unknown }) =>
-      waitForEvent(name, options).catch(rethrow)) as WorkflowStep["waitForEvent"],
+  return api as unknown as WorkflowStep;
+}
+
+/** A function's own source, bound to `name` (a build may have renamed the function). */
+const defined = (name: string, fn: (...args: never[]) => unknown) =>
+  `const ${name} = (${fn.toString()});\n`;
+
+/**
+ * The source of the step runtime for an isolate that cannot import this module: it defines
+ * `workflowStep(port)`, the step API over a port (`createWorkflowStep`'s). It spreads objects: a
+ * build of the engine below ES2018 is refused where the isolate's source is made, which also
+ * ships the trigger evaluator (definitions/shipped-source.ts).
+ */
+export function stepRuntimeSource(): string {
+  const limits: StepLimits = {
+    stepLimit: STEP_LIMIT,
+    delayFnMs: DELAY_FN_MS,
+    eventTimeout: EVENT_TIMEOUT,
   };
+  return (
+    `const __STEP_RULE_DATA = ${JSON.stringify(STEP_RULE_DATA)};\n` +
+    `const __STEP_LIMITS = ${JSON.stringify(limits)};\n` +
+    defined("__stepRulesWith", stepRulesWith) +
+    defined("__workflowStepWith", workflowStepWith) +
+    "const workflowStep = (port) =>\n" +
+    "  __workflowStepWith(port, __stepRulesWith(__STEP_RULE_DATA), __STEP_LIMITS);\n"
+  );
 }
