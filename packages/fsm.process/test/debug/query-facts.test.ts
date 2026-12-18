@@ -256,6 +256,58 @@ describe("history queries on the engine API while instances log at once (statewa
     for (const query of [mark("root.1"), mark("root.2"), { name: "alive" } as const])
       expect(await api.query(user, "r1", query)).toEqual(queryHistory(all, query));
   });
+
+  it("know nothing stored once an append failed: its line may be stored with the next (merge gate of #472)", async () => {
+    // A store without `append` rewrites the whole chunk: a failed write leaves its line in the
+    // chunk held, and the instance's next entry stores it, after entries stamped later.
+    const base = filesRunStore(new MemFilesApi());
+    const decoder = new TextDecoder();
+    let failed: string | undefined;
+    let seen: string | undefined | null = null;
+    let history: ReturnType<typeof createHistory> | undefined;
+    const files = new Proxy(base.files, {
+      get(target, prop, receiver) {
+        if (prop !== "write") return Reflect.get(target, prop, receiver);
+        return async (path: string, content: Iterable<Uint8Array>, ...rest: unknown[]) => {
+          if (failed === undefined && path.includes("/instances/root.1/log/")) {
+            const extents = [...content];
+            const text = extents
+              .map((e) => decoder.decode(e))
+              .join("")
+              .trimEnd();
+            const last = JSON.parse(text.split("\n").at(-1) as string) as HistoryEntry;
+            content = extents;
+            if (last.type === "write") {
+              failed = last.stamp;
+              // Looked at once the history knows the append failed.
+              setTimeout(() => {
+                seen = history?.storedThrough("r1");
+              }, 0);
+              throw new Error("a store that failed once");
+            }
+          }
+          return (target.write as (...args: unknown[]) => Promise<unknown>)(path, content, ...rest);
+        };
+      },
+    });
+    const store = { ...base, files } as RunStore;
+    history = createHistory(store, { vcs: webrunVcs({ reflog: false }) });
+    const setup = await engineFor(markLibrary(), {
+      runStore: store,
+      extensions: () => [(history as ReturnType<typeof createHistory>).extension],
+    });
+    const fan = [...setup.bundles.values()].find((b) => b.manifest.name === "Fan");
+    const handle = await setup.engine.start({
+      process: fan?.manifest.hash as string,
+      actor: user,
+      runId: "r1",
+      parameters: { items: ["a", "b"] },
+    });
+    await handle.finished;
+    await history.settled("r1");
+    expect(failed).toBeDefined();
+    expect(seen).toBeUndefined();
+  });
 });
 
 /** A history `root` writes as it runs: a step into `Work` per round, each setting `n`. */

@@ -330,7 +330,7 @@ export type History = {
    * now on is stamped after it. Its instances log at once, each through its own log: an entry
    * may be stored after one stamped later, so a page read now may lack an entry before its last.
    * Undefined when this history has stamped no entry of the run since it took it up (it does not
-   * know who else writes it).
+   * know who else writes it), or once an append of the run failed (its line may be stored later).
    */
   storedThrough(run: string): string | undefined;
   /**
@@ -495,6 +495,12 @@ type Recording = {
    * every entry stamped up to that one is stored (statewalker-fsm#466).
    */
   storing: { stamp: string; before?: string }[];
+  /**
+   * An append failed: its line may still be stored with the instance's next entry (a store
+   * without `append` rewrites the whole chunk), after entries stamped later. What is stored
+   * without a gap is not known from then on.
+   */
+  storedUnknown?: boolean;
   writers: Map<string, LogWriter>;
   /** Each instance's variables as its last entry left them. */
   variables: Map<string, Record<string, unknown>>;
@@ -767,6 +773,9 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       state.storing.push(storing);
       try {
         await writer.append(stamped);
+      } catch (error) {
+        state.storedUnknown = true;
+        throw error;
       } finally {
         state.storing.splice(state.storing.indexOf(storing), 1);
       }
@@ -2246,7 +2255,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     settled,
     storedThrough(run) {
       const state = recordings.get(run);
-      if (!state) return undefined;
+      if (!state || state.storedUnknown) return undefined;
       const [first] = state.storing;
       // Nothing before the first entry being stored is known stored when this recording gave it
       // its first stamp: "" is before every stamp.
