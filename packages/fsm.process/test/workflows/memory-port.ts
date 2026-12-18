@@ -5,6 +5,7 @@ import {
   type StepRecord,
   type StepStore,
   type StoredEvent,
+  type WorkflowStep,
   type WorkflowStepEvent,
 } from "../../src/workflows/index.ts";
 
@@ -54,15 +55,45 @@ export function memoryJournal() {
   };
 }
 
-/** A port over `journal` and a manual clock; `advance` fires due waits. */
-export function memoryPort(journal: ReturnType<typeof memoryJournal>, start = 0) {
+/**
+ * A port over `journal` and a manual clock; `advance` fires due waits. `make` gives the step API
+ * over the port (the step runtime's own by default).
+ */
+export function memoryPort(
+  journal: ReturnType<typeof memoryJournal>,
+  start = 0,
+  make: (port: StepPort) => WorkflowStep = createWorkflowStep,
+  options: { remote?: boolean } = {},
+) {
   let time = start;
   const waiters = new Set<Waiter>();
   const controller = new AbortController();
   const store = journal.load();
+  /**
+   * `remote`: as a port across an isolate sees it. Its take answers asynchronously, and its clock
+   * is the host's as of the last answer (a take, a save, a wait, `enter` or `sync`).
+   */
+  let seen = start;
+  const answered = <T>(value: T): T => {
+    seen = time;
+    return value;
+  };
+  const remote: Partial<StepPort> = {
+    enter: async () => answered(undefined),
+    sync: async () => answered(undefined),
+  };
+  const remoteStore = {
+    get records() {
+      return store.records;
+    },
+    takeEvent: async (type: string) => answered(store.takeEvent(type)),
+    log: (event: WorkflowStepEvent) => store.log(event),
+    save: async () => answered(await store.save()),
+  };
   const port: StepPort = {
-    store,
-    now: () => time,
+    store: options.remote ? remoteStore : store,
+    now: () => (options.remote ? seen : time),
+    ...(options.remote ? remote : {}),
     signal: controller.signal,
     wait(at, type) {
       let waiter!: Waiter;
@@ -74,7 +105,7 @@ export function memoryPort(journal: ReturnType<typeof memoryJournal>, start = 0)
         });
       });
       waiters.add(waiter);
-      return { promise, cancel: () => waiters.delete(waiter) };
+      return { promise: promise.then(answered), cancel: () => waiters.delete(waiter) };
     },
   };
   const settle = async () => {
@@ -83,7 +114,7 @@ export function memoryPort(journal: ReturnType<typeof memoryJournal>, start = 0)
   return {
     port,
     store,
-    step: createWorkflowStep(port),
+    step: make(port),
     settle,
     /** Moves time by `ms`, waking each due wait in time order, letting the code run in between. */
     async advance(ms: number) {
