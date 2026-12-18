@@ -10,6 +10,7 @@ import type {
   OnExpiry,
   RequestKind,
 } from "../definitions/index.ts";
+import type { WorkflowStep } from "../workflows/index.ts";
 import type { FormDraft } from "./forms.ts";
 import type { JobRequest } from "./job-records.ts";
 import type { JobView } from "./jobs.ts";
@@ -133,6 +134,16 @@ export type StateContext = {
    * the same key supersedes the job; the exit of the visit cancels it while it is pending.
    */
   job(key: string, request: JobRequest): JobView;
+  /**
+   * Cloudflare Workflows' step API (statewalker/statewalker-root#884): `do`, `sleep`, `sleepUntil`
+   * and `waitForEvent`, as a `WorkflowEntrypoint`'s `run(event, step)` gets them, so workflow code
+   * runs unchanged in a state. Its records are this visit's (the instance's step journal): when
+   * the handler runs again (a resumed run), a completed step returns its result and a wait keeps
+   * its deadline; a new visit starts afresh. Waits run on the engine's clock; events come from
+   * the run's `sendEvent`. Once the visit exits or times out, its steps throw
+   * `WorkflowAbortedError`. Step results are stored as JSON.
+   */
+  readonly step: WorkflowStep;
   /**
    * Records a cleanup that runs when this visit's state exits, even after the run was unloaded and
    * reloaded (statewalker-root#695): `kind` is a built-in (`removeFolder` and `removeFile`, with

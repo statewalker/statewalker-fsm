@@ -3,6 +3,7 @@
 // (statewalker/statewalker-root#884).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { failureOf } from "../../src/workflows/index.ts";
+import { workflowProcess } from "./fsm-host.ts";
 import { memoryJournal, memoryPort } from "./memory-port.ts";
 import { type Observed, type Scenario, scenarios } from "./scenarios.ts";
 import { onReference } from "./workerd/harness.ts";
@@ -34,6 +35,31 @@ async function onRuntime(s: Scenario): Promise<Observed> {
   return { ...end, steps: p.store.logged };
 }
 
+/** The scenario inside an FSM state: its handler runs the code with `ctx.step`. */
+async function inFsmState(s: Scenario): Promise<Observed> {
+  const host = await workflowProcess(s.code, { start: T0 });
+  const run = await host.engine.start({
+    process: host.hash,
+    actor: { kind: "person", id: "me" },
+    parameters: { params: s.params ?? {} },
+    runId: "r1",
+  });
+  await host.settle();
+  await s.drive({
+    advance: (ms) => host.advance(ms),
+    send: async (type, payload) => {
+      await run.sendEvent({ type, payload }, { actor: run.owner });
+      await host.settle();
+    },
+  });
+  await host.settle();
+  const steps = await host.steps("r1");
+  const end = await Promise.race([run.finished, host.settle().then(() => undefined)]);
+  if (!end) throw new Error("the run did not end");
+  const workflow = run.snapshot()[0]?.variables.workflow as Observed;
+  return { ...workflow, steps };
+}
+
 describe("the step API conforms to workerd's engine", () => {
   for (const s of scenarios) {
     it(s.name, async () => {
@@ -42,6 +68,8 @@ describe("the step API conforms to workerd's engine", () => {
       const runtime = await onRuntime(s);
       expect(reference.status).toMatch(/complete|errored/);
       expect(runtime).toEqual(reference);
+      vi.setSystemTime(T0);
+      expect(await inFsmState(s)).toEqual(reference);
     });
   }
 });
