@@ -71,8 +71,9 @@ export type StepStore = {
   /** The step records, by key; the runtime changes them in place, then saves. */
   readonly records: Record<string, StepRecord>;
   /**
-   * Removes and returns the oldest buffered event of `type`; durable with the next `save`, and
-   * only then (a store elsewhere answers it asynchronously).
+   * Removes and returns the oldest buffered event of `type`; durable with the next `save`. A
+   * store elsewhere answers asynchronously: it must keep the event in what other saves write
+   * until the save that records its take (step-journal.ts reserves it).
    */
   takeEvent(type: string): StoredEvent | undefined | Promise<StoredEvent | undefined>;
   /** Appends to the run's step log (saved with the next `save`). */
@@ -452,8 +453,13 @@ export function workflowStepWith(
       }
       for (;;) {
         await rt.enter();
-        // Taken and recorded in one save, so a crash keeps one or the other (W:1037-1043).
-        const event = await store.takeEvent(type);
+        // Taken and recorded in one save, so a crash keeps one or the other (W:1037-1043): a
+        // store that answers at once is not awaited, so no other save comes in between.
+        const taking = store.takeEvent(type);
+        const event =
+          typeof (taking as Promise<unknown> | undefined)?.then === "function"
+            ? await taking
+            : (taking as StoredEvent | undefined);
         if (event) {
           r.done = true;
           r.value = event;
