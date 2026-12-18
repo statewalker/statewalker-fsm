@@ -143,6 +143,7 @@ export async function apiSetup(
   // Checked in the replay-everything mode when the host asks (as `setup` does).
   host.replay?.attach(engine, {
     runStore,
+    history,
     clock,
     copyStore: host.runStore,
     engines: (store, engineClock, wrap) => engines(store, engineClock, false, wrap),
