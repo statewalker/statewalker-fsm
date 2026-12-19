@@ -192,6 +192,18 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     const dir = path === "/" ? "/" : `${path}/`;
     for (const key of [...proven.keys()]) if (key.startsWith(dir)) proven.delete(key);
   };
+  /**
+   * Runs a change of `paths`, dropping their proven `File`s before and after it: a `File` an
+   * exists or stats takes while the change runs (an append opening its file, say) is dropped too.
+   */
+  async function changing<T>(paths: string[], change: () => Promise<T>): Promise<T> {
+    for (const path of paths) unprove(path);
+    try {
+      return await change();
+    } finally {
+      for (const path of paths) unprove(path);
+    }
+  }
   const takeProven = (path: string) => {
     const found = proven.get(path);
     if (!found) return undefined;
@@ -548,10 +560,11 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     try {
       await handle.move(parent, basename(target));
     } catch {
+      // Not moved (a source another context removed, a folder at the target…): `move` looks both
+      // paths up and decides. Nothing here tells a removed source from one moved before an error.
       handles.forgetFile(source);
       handles.forgetFile(target);
-      // The move may have happened before the error was raised; otherwise `move` decides.
-      return !(await exists(source)) && (await exists(target));
+      return false;
     }
     handles.forgetFile(source);
     handles.remember(target, handle);
@@ -608,11 +621,12 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
       const p = normalizePath(path);
       if (p === "/") return Promise.reject(new Error(`"${path}" names no file`));
       unprove(p);
-      return queued(p, async () => {
-        closeHandle(p);
-        unprove(p);
-        await writeFile(p, content);
-      });
+      return queued(p, () =>
+        changing([p], async () => {
+          closeHandle(p);
+          await writeFile(p, content);
+        }),
+      );
     },
     list: (path, listOptions) => listInPathOrder(normalizePath(path), readChildren, listOptions),
     exists: (path) => exists(normalizePath(path)),
@@ -623,41 +637,44 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     },
     createExclusive(path, content) {
       const p = normalizePath(path);
-      return queued(p, async () => {
-        closeHandle(p);
-        unprove(p);
-        return createExclusive(p, content);
-      });
+      return queued(p, () =>
+        changing([p], async () => {
+          closeHandle(p);
+          return createExclusive(p, content);
+        }),
+      );
     },
     remove(path) {
       const p = normalizePath(path);
       unprove(p);
-      return queued(p, async () => {
-        closeUnder(p);
-        unprove(p);
-        return remove(p);
-      });
+      return queued(p, () =>
+        changing([p], async () => {
+          closeUnder(p);
+          return remove(p);
+        }),
+      );
     },
     move(source, target) {
       const [s, t] = [normalizePath(source), normalizePath(target)];
       unprove(s);
       unprove(t);
-      return queued(s, async () => {
-        closeUnder(s);
-        closeUnder(t);
-        unprove(s);
-        unprove(t);
-        return move(s, t);
-      });
+      return queued(s, () =>
+        changing([s, t], async () => {
+          closeUnder(s);
+          closeUnder(t);
+          return move(s, t);
+        }),
+      );
     },
     copy(source, target) {
       const [s, t] = [normalizePath(source), normalizePath(target)];
       unprove(t);
-      return queued(t, async () => {
-        closeUnder(t);
-        unprove(t);
-        return copy(s, t);
-      });
+      return queued(t, () =>
+        changing([t], async () => {
+          closeUnder(t);
+          return copy(s, t);
+        }),
+      );
     },
   };
 
@@ -666,12 +683,13 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     append(path, bytes) {
       const p = normalizePath(path);
       unprove(p);
-      return queued(p, async () => {
-        unprove(p);
-        // An open handle needs no lookup: the file is ours while it is open.
-        if (open.has(p) || syncAvailable) return appendSync(p, bytes);
-        await appendWritable(p, bytes);
-      });
+      return queued(p, () =>
+        changing([p], async () => {
+          // An open handle needs no lookup: the file is ours while it is open.
+          if (open.has(p) || syncAvailable) return appendSync(p, bytes);
+          await appendWritable(p, bytes);
+        }),
+      );
     },
     async close() {
       await Promise.all([...queues.values()]);

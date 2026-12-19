@@ -254,6 +254,13 @@ describe("opfsRunStore with another store over its root", () => {
       expect(await b.files.remove("/m/c")).toBe(true);
       expect(await a.files.move?.("/m/c", "/m/e")).toBe(false);
       expect(await a.files.exists("/m/e")).toBe(false);
+      // Nor onto a file there: nothing moved (review of #486).
+      await a.files.write("/m/f", [encode("f")]);
+      expect(await readText(a, "/m/f")).toBe("f");
+      await a.files.write("/m/g", [encode("unrelated")]);
+      expect(await b.files.remove("/m/f")).toBe(true);
+      expect(await a.files.move?.("/m/f", "/m/g")).toBe(false);
+      expect(await readText(b, "/m/g")).toBe("unrelated");
       await b.files.write("/m/c", [encode("again")]);
       expect(await a.files.move?.("/m/c", "/m/e")).toBe(true);
       expect(await readText(b, "/m/e")).toBe("again");

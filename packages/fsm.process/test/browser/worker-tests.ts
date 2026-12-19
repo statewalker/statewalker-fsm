@@ -197,8 +197,29 @@ function readAfterAppendTests(dir: string) {
             store.append?.("/log/a.jsonl", encode("4\n")),
           ]);
           const afterRace = await text();
-          const expected = ["1\n2\n", "1\n2\n3\n", "1\n2\n3\n4\n"];
-          const got = [afterExists, afterStats, afterRace];
+          // An exists started while an append opens its file (no handle open yet): what it takes
+          // must not answer the read after the append (review of #486). Several times: the
+          // order of the two round trips is the browser's.
+          let late = "1\n2\n3\n4\n";
+          let afterLate = "";
+          for (
+            let n = 5;
+            n < 15 && afterLate === late.slice(0, afterLate.length) && !afterLate.endsWith("!");
+            n++
+          ) {
+            await store.close();
+            const line = `${n}\n`;
+            const appended = store.append?.("/log/a.jsonl", encode(line));
+            for (let i = 0; i < 4; i++) await Promise.resolve();
+            const checked = files.exists("/log/a.jsonl");
+            await appended;
+            await checked;
+            late += line;
+            afterLate = await text();
+            if (afterLate !== late) afterLate += "!";
+          }
+          const expected = ["1\n2\n", "1\n2\n3\n", "1\n2\n3\n4\n", late];
+          const got = [afterExists, afterStats, afterRace, afterLate];
           if (JSON.stringify(got) !== JSON.stringify(expected)) {
             throw new Error(`expected ${JSON.stringify(expected)}, got ${JSON.stringify(got)}`);
           }
