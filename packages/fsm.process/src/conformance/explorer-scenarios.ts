@@ -575,15 +575,9 @@ export const explorerScenarios: Scenario[] = [
           (m) => rows(m, "runs").length === 2 && (a.client.version("runs") ?? 0) > seen,
           "the second run listed, a newer version",
         );
-        // with the version seen before, an action is refused stale: why navigation sends none
-        const based = await a.client.run("runs", {
-          name: "open",
-          context: { base: seen, run: "g1" },
-        });
-        check(
-          !based.accepted && "refusal" in based && based.refusal === "stale",
-          `based: ${json(based)}`,
-        );
+        // whether an action based on the version seen before is refused stale is the views
+        // layer's rule, not the engine's (since statewalker/webrun-views#30 only a versioned
+        // change refuses it), so the scenario checks only that navigation without a base runs
         const opened = await a.run("runs", "open", { run: "g1" });
         check(opened.accepted, `open without a base: ${json(opened)}`);
         await a.until("run", (m) => (m.run as Row | undefined)?.run === "g1", "g1 shown");
