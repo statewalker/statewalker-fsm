@@ -10,9 +10,16 @@ import { esbuildBundler } from "../../src/definitions/index.ts";
 import { bench } from "../checkpoint/bench.ts";
 import { esbuildReady } from "./esbuild-ready.ts";
 import { freshDir } from "./opfs-util.ts";
+import { roundTripTests } from "./round-trip-tests.ts";
 
 export type WorkerTestRequest = {
-  suite: "run store" | "torn lines" | "scenarios on OPFS" | "bench on OPFS";
+  suite:
+    | "run store"
+    | "torn lines"
+    | "scenarios on OPFS"
+    | "bench on OPFS"
+    | "round trips"
+    | "reads after appends";
   dir: string;
   /** esbuild-wasm's binary, by its absolute URL (test-worker.ts). */
   wasmURL: string;
@@ -40,6 +47,8 @@ async function tests(request: WorkerTestRequest) {
     }));
   }
   if (request.suite === "torn lines") return tornLineTests(request.dir);
+  if (request.suite === "reads after appends") return readAfterAppendTests(request.dir);
+  if (request.suite === "round trips") return roundTripTests(request.dir);
   await esbuildReady(request.wasmURL);
   if (request.suite === "bench on OPFS") return benchTests(request.dir, request.steps ?? 100);
   // The scale scenario's process code awaits each of its ~1,200 file writes in turn, about 1 ms
@@ -153,4 +162,50 @@ function tornLineTests(dir: string) {
       }
     },
   }));
+}
+
+/**
+ * A read after exists or stats reads this store's appends made since: an append through a sync
+ * access handle leaves the `File` taken before it readable, as the version before the append
+ * (statewalker-fsm#484).
+ */
+function readAfterAppendTests(dir: string) {
+  return [
+    {
+      name: "a read after exists or stats reads the appends made since",
+      run: async () => {
+        const store = await opfsRunStore({ root: await freshDir(`${dir}/appends`) });
+        const files = store.files as typeof store.files & { stats(path: string): Promise<unknown> };
+        const text = async () => {
+          let out = "";
+          for await (const bytes of store.files.read("/log/a.jsonl")) {
+            out += new TextDecoder().decode(bytes);
+          }
+          return out;
+        };
+        try {
+          await store.append?.("/log/a.jsonl", encode("1\n"));
+          await files.exists("/log/a.jsonl");
+          await store.append?.("/log/a.jsonl", encode("2\n"));
+          const afterExists = await text();
+          await files.stats("/log/a.jsonl");
+          await store.append?.("/log/a.jsonl", encode("3\n"));
+          const afterStats = await text();
+          // An exists racing the append: what it takes must not answer the read after it.
+          await Promise.all([
+            files.exists("/log/a.jsonl"),
+            store.append?.("/log/a.jsonl", encode("4\n")),
+          ]);
+          const afterRace = await text();
+          const expected = ["1\n2\n", "1\n2\n3\n", "1\n2\n3\n4\n"];
+          const got = [afterExists, afterStats, afterRace];
+          if (JSON.stringify(got) !== JSON.stringify(expected)) {
+            throw new Error(`expected ${JSON.stringify(expected)}, got ${JSON.stringify(got)}`);
+          }
+        } finally {
+          await store.close();
+        }
+      },
+    },
+  ];
 }

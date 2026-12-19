@@ -37,6 +37,8 @@ const TEMP_PREFIX = ".~opfs-new-";
  */
 const SWAP_SUFFIX = ".crswap";
 const READ_ATTEMPTS = 5;
+/** How long a `File` an exists or stats call took answers the next read of its file, in ms. */
+const PROVEN_FOR_MS = 250;
 /** Files of a folder whose sizes and times a list asks for at once. */
 const LIST_AT_ONCE = 64;
 
@@ -164,7 +166,48 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     typeof FileSystemFileHandle !== "undefined" &&
     "createSyncAccessHandle" in FileSystemFileHandle.prototype;
 
+  /**
+   * The `File` an `exists` or `stats` call just took of a file, by path: the next read of that path
+   * reads it instead of taking another (one round trip less: an exists, stats, read of the same
+   * file is how a commit reads each changed file; statewalker-fsm#484). Safe because reading a
+   * `File` fails once its file was rewritten, replaced, moved over or removed since (the read then
+   * looks again); only an append in place (a sync access handle, this store's own) leaves it
+   * readable, as the version before the append. So it is used once, at most
+   * {@link PROVEN_FOR_MS} after it was taken, and dropped by every change this store makes there.
+   */
+  const proven = new Map<string, { file: File; at: number }>();
+  /**
+   * Changes this store started: a `File` taken during one is not kept (an append in place would
+   * leave it reading the version before it).
+   */
+  let changes = 0;
+  const prove = (path: string, file: File | undefined, since: number) => {
+    if (file && since === changes) proven.set(path, { file, at: performance.now() });
+  };
+  /** Drops the proven `File`s of `path` and of the files under it. */
+  const unprove = (path: string) => {
+    changes++;
+    if (!proven.size) return;
+    proven.delete(path);
+    const dir = path === "/" ? "/" : `${path}/`;
+    for (const key of [...proven.keys()]) if (key.startsWith(dir)) proven.delete(key);
+  };
+  const takeProven = (path: string) => {
+    const found = proven.get(path);
+    if (!found) return undefined;
+    proven.delete(path);
+    return performance.now() - found.at <= PROVEN_FOR_MS ? found.file : undefined;
+  };
+
   async function readWhole(path: string): Promise<Uint8Array | undefined> {
+    const known = takeProven(path);
+    if (known) {
+      try {
+        return new Uint8Array(await known.arrayBuffer());
+      } catch {
+        // Changed since it was proved: read as below.
+      }
+    }
     for (let attempt = 1; ; attempt++) {
       const file = await handles.file(path, false);
       if (!file) return undefined;
@@ -224,24 +267,61 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     }
   }
 
+  /**
+   * Fills a new (hidden) file: in a Worker through a sync access handle, one round trip to open
+   * where a writable stream takes three (open, write, close: statewalker-fsm#484); elsewhere
+   * through a writable stream. Nobody else knows the file: in-place writes tear nothing.
+   */
+  async function newFileSink(file: FileHandle): Promise<{ fill(content: Content): Promise<void> }> {
+    if (syncAvailable && file.createSyncAccessHandle) {
+      const handle = (await file.createSyncAccessHandle()) as SyncHandle;
+      return {
+        async fill(content) {
+          try {
+            let at = 0;
+            for await (const chunk of content) {
+              for (let done = 0; done < chunk.length; ) {
+                done += handle.write(chunk.subarray(done), { at: at + done });
+              }
+              at += chunk.length;
+            }
+            handle.flush();
+          } finally {
+            handle.close();
+          }
+        },
+      };
+    }
+    const writable = await file.createWritable();
+    return {
+      async fill(content) {
+        let closing = false;
+        try {
+          for await (const chunk of content) await writable.write(chunk as Uint8Array<ArrayBuffer>);
+          closing = true;
+          await writable.close();
+        } catch (error) {
+          if (!closing) await writable.abort().catch(() => {});
+          throw error;
+        }
+      },
+    };
+  }
+
   async function createNew(path: string, content: Content, exclusive: boolean): Promise<boolean> {
     const name = basename(path);
     const tempName = `${TEMP_PREFIX}${crypto.randomUUID()}`;
     // Only the opening is tried again after another context removed the folder (a stale cached
     // handle): nothing of `content` is consumed before it succeeds.
-    const { parent, temp, writable } = await handles.retryRemoved(path, async () => {
+    const { parent, temp, sink } = await handles.retryRemoved(path, async () => {
       const parent = (await handles.dir(dirname(path), true)) as FileSystemDirectoryHandle;
       const temp = (await parent.getFileHandle(tempName, { create: true })) as FileHandle;
-      return { parent, temp, writable: await temp.createWritable() };
+      return { parent, temp, sink: await newFileSink(temp) };
     });
     const dropTemp = () => parent.removeEntry(tempName).catch(() => {});
-    let closing = false;
     try {
-      for await (const chunk of content) await writable.write(chunk as Uint8Array<ArrayBuffer>);
-      closing = true;
-      await writable.close();
+      await sink.fill(content);
     } catch (error) {
-      if (!closing) await writable.abort().catch(() => {});
       await dropTemp();
       throw error;
     }
@@ -262,6 +342,8 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
       }
       try {
         await movable.move(parent, name);
+        // The temporary file's handle now names `path`: kept, a move of it looks nothing up.
+        handles.remember(path, temp);
         return true;
       } catch (error) {
         // A file another writer created meanwhile, which this Chromium refuses to overwrite: the
@@ -271,9 +353,10 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
         await dropTemp();
         return placeByRewrite(path, bytes);
       }
-    } finally {
+    } catch (error) {
       // The path's own file handle only: a scan of the whole cache per new file grew with it.
       handles.forgetFile(path);
+      throw error;
     }
   }
 
@@ -336,16 +419,23 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
   }
 
   async function stats(path: string): Promise<FileStats | undefined> {
+    const since = changes;
     const found = await handles.entry(path);
     if (found?.kind !== "file") return found && { kind: "directory" };
     try {
       const file = found.file ?? (await found.handle.getFile());
+      prove(path, file, since);
       return { kind: "file", size: file.size, lastModified: file.lastModified };
     } catch {
       return undefined;
     }
   }
-  const exists = async (path: string) => (await handles.entry(path)) !== undefined;
+  async function exists(path: string): Promise<boolean> {
+    const since = changes;
+    const found = await handles.entry(path);
+    if (found?.kind === "file") prove(path, found.file, since);
+    return found !== undefined;
+  }
 
   async function remove(path: string): Promise<boolean> {
     if (path === "/") return false;
@@ -387,11 +477,19 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
    * directory an empty directory; anything else returns false and changes nothing.
    */
   async function move(source: string, target: string): Promise<boolean> {
-    const from = await handles.entry(source);
+    if (
+      source !== target &&
+      !target.startsWith(`${source}/`) &&
+      (await moveKnownFile(source, target))
+    ) {
+      return true;
+    }
+    if (source === target || source === "/" || target.startsWith(`${source}/`)) {
+      return (await handles.entry(source)) !== undefined && source === target;
+    }
+    // Both looked up at once: one round trip of waiting instead of two (statewalker-fsm#484).
+    const [from, to] = await Promise.all([handles.entry(source), handles.entry(target)]);
     if (!from) return false;
-    if (source === target) return true;
-    if (source === "/" || target.startsWith(`${source}/`)) return false;
-    const to = await handles.entry(target);
     if (to) {
       if (to.kind !== from.kind) return false;
       if (to.kind === "directory" && (await readChildren(target)).length > 0) return false;
@@ -410,9 +508,15 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
       } catch (error) {
         failure = { error };
       }
-      // The moved handle object now names the target: drop both paths' cached handles.
-      handles.forget(source);
-      handles.forget(target);
+      // The moved handle object now names the target: drop both paths' cached handles (a file's
+      // own only: a scan of the whole cache per move grew with it).
+      if (from.kind === "file" && to?.kind !== "directory") {
+        handles.forgetFile(source);
+        handles.forgetFile(target);
+      } else {
+        handles.forget(source);
+        handles.forget(target);
+      }
       if (!failure) return true;
       // The move may have happened before the error was raised.
       if (!(await exists(source)) && (await exists(target))) return true;
@@ -420,6 +524,37 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     }
     if (!(await copy(source, target))) return false;
     await removeMovedSource({ remove, exists }, source, target);
+    return true;
+  }
+
+  /**
+   * Moves a file whose handle is cached with the native `move()` alone, looking nothing up first
+   * (a git layer moves each new object into place: statewalker-fsm#484). The native move does what
+   * {@link move} checks for on success: it refuses a missing source and a folder at the target,
+   * and replaces a file there. False when it did not move: {@link move} then looks both paths up
+   * and decides as before.
+   */
+  async function moveKnownFile(source: string, target: string): Promise<boolean> {
+    const handle = handles.cachedFile(source) as
+      | (FileHandle & {
+          move?(destination: FileSystemDirectoryHandle, name: string): Promise<void>;
+        })
+      | undefined;
+    if (typeof handle?.move !== "function") return false;
+    const parent = await handles
+      .retryRemoved(target, () => handles.dir(dirname(target), true))
+      .catch(() => undefined);
+    if (!parent) return false;
+    try {
+      await handle.move(parent, basename(target));
+    } catch {
+      handles.forgetFile(source);
+      handles.forgetFile(target);
+      // The move may have happened before the error was raised; otherwise `move` decides.
+      return !(await exists(source)) && (await exists(target));
+    }
+    handles.forgetFile(source);
+    handles.remember(target, handle);
     return true;
   }
 
@@ -438,10 +573,8 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
 
   async function createExclusive(path: string, content: Content): Promise<boolean> {
     if (path === "/") return false;
-    const create = async () => {
-      if (await handles.entry(path)) return false;
-      return writeFile(path, content, true);
-    };
+    // Checked once, just before the new file is moved in (createNew): `move()` overwrites a file.
+    const create = () => writeFile(path, content, true);
     const locks = globalThis.navigator?.locks;
     if (!locks) return withLocalLock(path, create);
     return locks.request(await exclusiveLock(path), LOCK_REQUEST, (lock) =>
@@ -474,8 +607,10 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     write(path, content) {
       const p = normalizePath(path);
       if (p === "/") return Promise.reject(new Error(`"${path}" names no file`));
+      unprove(p);
       return queued(p, async () => {
         closeHandle(p);
+        unprove(p);
         await writeFile(p, content);
       });
     },
@@ -490,28 +625,37 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
       const p = normalizePath(path);
       return queued(p, async () => {
         closeHandle(p);
+        unprove(p);
         return createExclusive(p, content);
       });
     },
     remove(path) {
       const p = normalizePath(path);
+      unprove(p);
       return queued(p, async () => {
         closeUnder(p);
+        unprove(p);
         return remove(p);
       });
     },
     move(source, target) {
       const [s, t] = [normalizePath(source), normalizePath(target)];
+      unprove(s);
+      unprove(t);
       return queued(s, async () => {
         closeUnder(s);
         closeUnder(t);
+        unprove(s);
+        unprove(t);
         return move(s, t);
       });
     },
     copy(source, target) {
       const [s, t] = [normalizePath(source), normalizePath(target)];
+      unprove(t);
       return queued(t, async () => {
         closeUnder(t);
+        unprove(t);
         return copy(s, t);
       });
     },
@@ -521,7 +665,9 @@ export async function opfsRunStore(options: OpfsRunStoreOptions = {}): Promise<O
     files,
     append(path, bytes) {
       const p = normalizePath(path);
+      unprove(p);
       return queued(p, async () => {
+        unprove(p);
         // An open handle needs no lookup: the file is ours while it is open.
         if (open.has(p) || syncAvailable) return appendSync(p, bytes);
         await appendWritable(p, bytes);
