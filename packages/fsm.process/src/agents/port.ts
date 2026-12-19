@@ -47,6 +47,13 @@ export type AgentCall = {
    * what the prompt shows. A scripted stand-in reading another name gets a warning (#312).
    */
   inputs: Record<string, unknown>;
+  /**
+   * How the state's previous visit ended (`ctx.previousReason`): set exactly when the prompt shows
+   * it, so a stand-in or adapter reads it without depending on the prompt's wording (#417).
+   */
+  previousReason?: string;
+  /** On a first visit, why the process came here (`ctx.enteredReason`), as the prompt shows it. */
+  enteredReason?: string;
   /** The agent options, the model alias resolved. */
   agent: AgentOptions;
   source: AgentCallSource;

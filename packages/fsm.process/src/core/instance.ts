@@ -6,6 +6,7 @@
 // Their proposals go to the gate; the gate commits them here, one at a time, after the step checks.
 import { FsmProcess, type FsmState, isStateTransitionEnabled, STATUS_LEAF } from "@statewalker/fsm";
 import {
+  ACTOR_KINDS,
   affects,
   type ChartEvent,
   type DataKey,
@@ -15,6 +16,7 @@ import {
   instancePathProblem,
   kindOf,
   type ListEntry,
+  listMatching,
   notAnInstancePath,
   type ProcessState,
   parseDuration,
@@ -71,7 +73,7 @@ import {
 } from "./exit-records.ts";
 import { attemptContext, exitContext, runCleanup } from "./exits.ts";
 import { utf8Extents, utf8Text } from "./extents.ts";
-import { answerOf, type FormChangeKind } from "./forms.ts";
+import { answerOf, type FormChangeKind, formToProblem } from "./forms.ts";
 import type { Gate, PendingProposal } from "./gate.ts";
 import { checkJobKey, type JobRecord, type JobRequest } from "./job-records.ts";
 import { type JobExecutor, Jobs, type JobView } from "./jobs.ts";
@@ -1591,6 +1593,12 @@ export class Instance {
           this.fail(visit, "ask", message);
           throw new Error(message);
         }
+        const problem = formToProblem(id, spec, overrides, ACTOR_KINDS);
+        if (problem) {
+          const message = `${visit.info.key}: ${problem}`;
+          this.fail(visit, "ask", message);
+          throw new Error(message);
+        }
         if (!visit.active) throw new Error(`${visit.info.key} exited`);
         const ms = parseDuration(spec.deadline);
         return this.data.open(visit.info.key, visit.number, id, spec, overrides, ms);
@@ -2368,7 +2376,13 @@ export class Instance {
   /** The current value of each declared output: file text, or a variable's JSON. */
   private readOutputs(outputs: DataSpecs | undefined, assign?: Record<string, unknown>) {
     const variables = assign ? { ...this.options.variables, ...assign } : this.options.variables;
-    return readOutputDigests(outputs, (path) => this.files.read(path), variables);
+    const folder = dataFolder(this.options.run, this.options.id);
+    return readOutputDigests(
+      outputs,
+      (path) => this.files.read(path),
+      variables,
+      (pattern) => listMatching(this.options.files, folder, pattern),
+    );
   }
 
   /** A failed check when `event` is not declared on the path or leads nowhere. */

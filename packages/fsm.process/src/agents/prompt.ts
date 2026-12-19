@@ -1,6 +1,6 @@
 // The prompt builder: an agent state's prompt from what the chart declares (as process-with-history
 // built it), and its declared output variables as a JSON Schema.
-import type { DataSpecs, JsonSchema, StateInfo } from "../core/index.ts";
+import { type DataSpecs, isPathPattern, type JsonSchema, type StateInfo } from "../core/index.ts";
 
 export type PromptInput = {
   state: StateInfo;
@@ -55,6 +55,11 @@ export function buildPrompt(input: PromptInput): string {
   lines.push("## Outputs", "");
   const outputs = state.outputs ?? {};
   for (const f of outputs.files ?? []) {
+    if (isPathPattern(f.path)) {
+      const kind = f.required === false ? "optional" : "at least one";
+      lines.push(`- any file matching \`${f.path}\` (${kind})${about(f.description)}`);
+      continue;
+    }
     lines.push(
       `- \`${f.path}\`${f.required === false ? " (optional)" : ""}${about(f.description)}`,
     );
@@ -66,7 +71,13 @@ export function buildPrompt(input: PromptInput): string {
     );
   }
   if (!outputs.files?.length && !outputs.variables?.length) lines.push("- none");
-  lines.push("", "Change no other file: other changes are not kept.", "");
+  lines.push("");
+  if (outputs.files?.some((f) => isPathPattern(f.path))) {
+    lines.push(
+      "In a pattern, `*` matches any name within one folder, `?` one character, and `**` any folders below.",
+    );
+  }
+  lines.push("Change no other file: other changes are not kept.", "");
 
   if (input.previousReason) {
     lines.push(

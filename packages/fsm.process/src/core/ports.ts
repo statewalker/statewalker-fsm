@@ -1,6 +1,6 @@
 // The four required ports of the engine. A host gives one adapter of each; the engine refuses to
 // start without them. Portable adapters: ./adapters.ts.
-import type { Migrate, ProcessBundle } from "../definitions/index.ts";
+import type { ActorKind, Migrate, ProcessBundle } from "../definitions/index.ts";
 import type { CleanupHandler, ExitHandler, StateHandler } from "./context.ts";
 import type { LoadedTrigger } from "./triggers.ts";
 
@@ -9,7 +9,7 @@ import type { LoadedTrigger } from "./triggers.ts";
  * acting for the run) or the autopilot (the scripted answerer).
  */
 export type Actor = {
-  kind: "person" | "agent" | "service" | "autopilot";
+  kind: ActorKind;
   id: string;
   name?: string;
 };

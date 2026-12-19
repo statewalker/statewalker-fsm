@@ -634,7 +634,8 @@ the first states; each step lists the states it entered with their visit numbers
 file written or removed (its text inline; `shared: true` for the run's shared data); `outputs`
 when a leaf visit with declared outputs starts, before its handlers run: `{ state, visit, entry }`,
 the SHA-256 of each declared output (`file:<path>`, `variable:<name>` of its JSON; `null` when
-absent), so a resumed visit checks its outputs against its first start; `end`. Steps and writes carry the variables changed
+absent; for an output pattern, `file:<pattern>` is the SHA-256 of the lines `<path>\n<sha256>\n` of
+its matching files sorted by path, `null` when none matches), so a resumed visit checks its outputs against its first start; `end`. Steps and writes carry the variables changed
 since the instance's previous entry. A state's visit starts only once the step that entered it is
 recorded, so its writes always follow that step (and its checkpoint is written). A chunk closes
 at a run commit, 1 MiB or 10,000 entries. An entry other than `start` and `end` carries `triggers`, the instance's whole
@@ -858,12 +859,19 @@ observes the answer (`form:<id>`, or `form:<view>` for actions) and binds it to 
 `Proposal.assign`, in the step it commits.
 
 - `ctx.show(key, content)`: content (Markdown, a block or blocks) shown under `key`;
-- `ctx.form(id, { message?, default?, display? })`: opens the form the state declares as
+- `ctx.form(id, { message?, default?, display?, to? })`: opens the form the state declares as
   `asks[id]`, or returns the one this visit opened before, as it is now: its envelope, with
   `status` and, once answered, `answer`, `answeredBy` and `answeredAt`. Overrides apply when it
   opens. Opening an undeclared id fails the visit (`check: "ask"`). An edit-document opens with its
   document's text as its default, and file blocks of its display get their references, both before
-  its opening is published (the envelope the first call returns may not carry them yet);
+  its opening is published (the envelope the first call returns may not carry them yet). `to`
+  addresses the form to one actor, typically an earlier form's `answeredBy` that a trigger bound to
+  a variable (statewalker-fsm#433): the envelope's addressee gets `actors: [{ kind, id }]`, and only
+  that actor may answer, and only while it still passes the ask's `kinds` and `roles`. It narrows,
+  never widens. When the actor has left the role, nobody can answer: the form waits for its
+  deadline or its withdrawal (an operator can still answer for someone with `by`), and the run's
+  log says so when the form opens. Give such forms a `deadline`. A `to` that is not an actor
+  (`"deadline"`, `undefined` given explicitly) or of a kind the ask does not take fails the visit;
 - `ctx.action(name, { label?, on? })`: offers an action on the view `on` (default `actions`) and
   returns it, `{ label, run? }`, with its first run `{ input, actor, at }` once a person ran it;
   later runs are refused `disabled`.
@@ -1288,6 +1296,8 @@ below). The call carries:
   scopes it otherwise);
 - the call's `tools`, and `ownTools`: the agent's own tool names;
 - the agent options;
+- `previousReason` or `enteredReason`, the reason the prompt shows, set exactly when it does: a
+  stand-in reads it there, never from the prompt's wording (statewalker-fsm#417);
 - the call's `source`: run, instance, process, state and visit.
 
 The signal aborts when the state exits, on cancel, or at the timeout. `eventStream(start, signal)`
@@ -1297,7 +1307,12 @@ turns a push source (a child process's output, RPC notifications) into such a st
 **What is kept.**
 - Only declared output variables are kept.
 - The call's own file changes (made through `call.files`; another visit's writes are never
-  touched) are kept for declared output files, recorded as writes and committed with the step;
+  touched) are kept for declared output files, recorded as writes and committed with the step.
+  An output path may be a pattern (statewalker-fsm#428; `definitions/path-patterns.ts` owns it): `*` matches
+  within one folder, `?` one character, `**` (a whole segment) any folders below; every other
+  character is literal. `{ "path": "issues/*.md" }` keeps every file the agent writes that
+  matches, each recorded as its own write; a required pattern needs at least one matching file
+  after the call. Input paths are never patterns (P5);
   every other change is undone. An aborted call's changes are all undone, and its files refuse
   writes once it has ended. An adapter writes through `call.files` (a CLI adapter syncs its
   directory back through it).
