@@ -15,7 +15,6 @@ import {
   callRestsOf,
   callWall,
   type Entrypoint,
-  isCallSuspended,
   isStepBudgetError,
   type LoadedProcess,
   moduleOf,
@@ -176,7 +175,6 @@ async function budgeted<T>(
   try {
     return await Promise.race([running, late]);
   } catch (error) {
-    if (isCallSuspended(error)) throw error;
     if (isStepBudgetError(error)) {
       abandon();
       throw error;

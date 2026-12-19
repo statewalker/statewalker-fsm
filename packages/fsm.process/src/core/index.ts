@@ -60,7 +60,6 @@ export {
   CallSuspendedError,
   callRestsOf,
   callWall,
-  isCallSuspended,
 } from "./call-rests.ts";
 export {
   type ChildrenSummary,

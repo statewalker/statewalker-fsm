@@ -37,7 +37,7 @@ import {
   type TriggerResult,
   triggerRuntimeSource,
 } from "../definitions/index.ts";
-import { CALL_RESTS, isCallSuspended } from "./call-rests.ts";
+import { CALL_RESTS, type CallRests } from "./call-rests.ts";
 import type {
   CleanupHandler,
   ExitContext,
@@ -195,6 +195,8 @@ export function applyDiff(variables: Record<string, unknown>, diff: VariablesDif
 export function hostOf(ctx: ExitContext & Partial<StateContext>) {
   /** Once its call was suspended or ended: what its code still sends is refused. */
   let revoked = false;
+  /** Its loader ended the call in a rest (call-rests.ts): the only mark that runs it again. */
+  let suspendedByLoader = false;
   const apply = (diff: VariablesDiff) => {
     if (!revoked) applyDiff(ctx.variables, diff);
   };
@@ -243,6 +245,8 @@ export function hostOf(ctx: ExitContext & Partial<StateContext>) {
       revoked = true;
       steps?.close();
     },
+    /** Whether its loader ended the call in a rest (whatever error the call ended with). */
+    wasSuspended: () => suspendedByLoader,
     /**
      * Its call was suspended (call-rests.ts): what its code still sends is refused, and this
      * resolves once a wait it rested in wakes (its timer, its event), or rejects with the visit's
@@ -264,7 +268,18 @@ export function hostOf(ctx: ExitContext & Partial<StateContext>) {
       });
     },
     host: {
-      ...(stepHost ? { [CALL_RESTS]: { resting: stepHost.resting, onRest: stepHost.onRest } } : {}),
+      ...(stepHost
+        ? {
+            [CALL_RESTS]: {
+              resting: stepHost.resting,
+              onRest: stepHost.onRest,
+              suspend: () => {
+                revoked = true;
+                suspendedByLoader = true;
+              },
+            } satisfies CallRests,
+          }
+        : {}),
       /**
        * Every call carries the variables' diff since the shim's last call. It answers
        * `{ value }`, or `{ error }` with the error's own properties (an error's `code`, like a
@@ -335,15 +350,16 @@ export function moduleOf(entry: Entrypoint, description: Description): ProcessMo
     params?: Record<string, unknown>,
   ) => {
     // A call its loader suspended (it rested past its wall budget, call-rests.ts) runs again,
-    // whole, once a wait it rested in wakes: its steps replay from the journal.
+    // whole, once a wait it rested in wakes: its steps replay from the journal. Only the loader's
+    // mark counts: an error's name comes from the code.
     for (;;) {
-      const { apply, host, close, suspended } = hostOf(ctx);
+      const { apply, host, close, suspended, wasSuspended } = hostOf(ctx);
       try {
         const result = await entry.run(kind, layer, key, describeContext(ctx), host, params);
         apply(result.vars);
         return;
       } catch (error) {
-        if (!isCallSuspended(error)) throw error;
+        if (!wasSuspended()) throw error;
         await suspended();
       } finally {
         close();

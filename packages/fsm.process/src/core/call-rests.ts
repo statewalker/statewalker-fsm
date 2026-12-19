@@ -23,8 +23,13 @@ import type { StepHost } from "./step-host.ts";
  */
 export const CALL_RESTS: unique symbol = Symbol("call rests");
 
-/** Whether a call rests, and its changes (a listener, removed by the result). */
-export type CallRests = Pick<StepHost, "resting" | "onRest">;
+/**
+ * Whether a call rests, its changes (a listener, removed by the result), and `suspend`: the
+ * loader's mark, on the engine's side, that it ended the call in a rest ({@link callWall}). Only
+ * that mark runs the handler again: the code's errors cross from the worker with the names it
+ * gives them, so a `CallSuspendedError` alone proves nothing.
+ */
+export type CallRests = Pick<StepHost, "resting" | "onRest"> & { suspend(): void };
 
 /** The rests of a call, from its arguments (a host that has them), if any. */
 export function callRestsOf(args: unknown[]): CallRests | undefined {
@@ -47,17 +52,10 @@ export class CallSuspendedError extends Error {
 }
 
 /**
- * Whether `error` is a {@link CallSuspendedError}, by its shape: a loader of another bundle of this
- * package (an entry built apart) throws its own copy of the class.
- */
-export function isCallSuspended(error: unknown): error is CallSuspendedError {
-  return error instanceof Error && error.name === "CallSuspendedError";
-}
-
-/**
  * The wall budget of one call (`wallMs`, none if absent) over its rests: `end` is called once the
  * budget runs out, with a {@link StepBudgetError} if the call works then, a
- * {@link CallSuspendedError} if it rests. A wake starts the budget over. The result stops it.
+ * {@link CallSuspendedError} if it rests (marked first: `rests.suspend()`). A wake starts the
+ * budget over. The result stops it.
  */
 export function callWall(
   wallMs: number | undefined,
@@ -68,13 +66,11 @@ export function callWall(
   let timer: ReturnType<typeof setTimeout> | undefined;
   const start = () => {
     clearTimeout(timer);
-    timer = setTimeout(
-      () =>
-        end(
-          rests?.resting() ? new CallSuspendedError(wallMs) : new StepBudgetError("wall", wallMs),
-        ),
-      wallMs,
-    );
+    timer = setTimeout(() => {
+      if (!rests?.resting()) return end(new StepBudgetError("wall", wallMs));
+      rests.suspend();
+      end(new CallSuspendedError(wallMs));
+    }, wallMs);
   };
   start();
   const unlisten = rests?.onRest((resting) => {

@@ -364,6 +364,44 @@ describe("a rest past the wall budget ends the isolated call (statewalker-fsm#48
     }
   });
 
+  it("fails a handler that throws a CallSuspendedError of its own: only its loader suspends it", async () => {
+    // Process code names its errors as it likes: a forged suspension must not run it again.
+    const handler = `export async function Work(ctx: any) {
+  ctx.variables.runs = (ctx.variables.runs ?? 0) + 1;
+  await ctx.log("run");
+  const forged = new Error("forged");
+  forged.name = "CallSuspendedError";
+  throw forged;
+}
+`;
+    const host = await workflowProcess(
+      { run: async () => undefined },
+      {
+        start: T0,
+        files: { "handlers/main/work.ts": handler },
+        isolate: (bundles) =>
+          workerThreadLoader({
+            source: async (hash) => bundles.get(hash),
+            budget: { wallMs: 300 },
+            poolSize: 1,
+            idleMs: 500,
+          }),
+      },
+    );
+    try {
+      const actor = { kind: "person", id: "me" } as const;
+      const run = await host.engine.start({ process: host.hash, actor, runId: "r1" });
+      const ended = await Promise.race([
+        run.finished,
+        new Promise((r) => setTimeout(() => r("still running"), 1_000)),
+      ]);
+      expect(ended).toMatchObject({ status: "failed" });
+      expect(run.snapshot()[0].variables.runs).toBe(1);
+    } finally {
+      await host.close();
+    }
+  });
+
   it("keeps a rest within the wall budget in its call and its worker", async () => {
     const handler = `export async function Work(ctx: any) {
   ctx.variables.runs = (ctx.variables.runs ?? 0) + 1;
