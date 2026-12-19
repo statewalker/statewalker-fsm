@@ -14,7 +14,10 @@ import {
   agentTimeoutMs,
   asksIn,
   type DataSpecs,
+  declaredFileOf,
   isAgentState,
+  isPathPattern,
+  listMatching,
   type PendingAsk,
   type ProcessState,
   type RunFiles,
@@ -191,10 +194,6 @@ export function summarise(events: AgentEvent[]): AgentEventSummary[] {
   }
   return out;
 }
-
-/** Why a path matches no declared output file path. */
-const declaredPath = (paths: string[], path: string) =>
-  paths.some((p) => p.replace(/^\.?\/+/, "") === path);
 
 const message = (error: unknown) => (error as Error)?.message ?? String(error);
 
@@ -441,12 +440,12 @@ export function createAgents(options: AgentsOptions): AgentStates {
 
       // Files the call changed: declared outputs are recorded, every other change is undone.
       tracked.close();
-      const outputPaths = (state.outputs?.files ?? []).map((f) => f.path);
+      const outputFiles = state.outputs?.files ?? [];
       let wroteOutput = false;
       for (const [path, was] of tracked.touched) {
         const now = await textOf(store, path);
         if (was === now) continue;
-        if (declaredPath(outputPaths, path)) {
+        if (declaredFileOf(outputFiles, path)) {
           wroteOutput = true;
           await visit.wrote(path, now ?? null);
         } else {
@@ -468,9 +467,12 @@ export function createAgents(options: AgentsOptions): AgentStates {
           ...declared.filter((v) => v.required !== false && !(v.name in kept)).map((v) => v.name),
         ];
         for (const f of state.outputs?.files ?? []) {
-          if (f.required !== false && !(await store.exists(`/${relative(f.path)}`))) {
-            missing.push(f.path);
-          }
+          if (f.required === false) continue;
+          // A pattern is there when a file matches it now, whoever wrote it (#428).
+          const there = isPathPattern(f.path)
+            ? (await listMatching(store, "/", f.path)).length > 0
+            : await store.exists(`/${relative(f.path)}`);
+          if (!there) missing.push(f.path);
         }
         if (missing.length) error = `the agent left outputs missing: ${missing.join(", ")}`;
         else if (allOptional(state.outputs) && !wroteOutput && !Object.keys(kept).length) {

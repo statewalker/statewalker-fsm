@@ -634,7 +634,8 @@ the first states; each step lists the states it entered with their visit numbers
 file written or removed (its text inline; `shared: true` for the run's shared data); `outputs`
 when a leaf visit with declared outputs starts, before its handlers run: `{ state, visit, entry }`,
 the SHA-256 of each declared output (`file:<path>`, `variable:<name>` of its JSON; `null` when
-absent), so a resumed visit checks its outputs against its first start; `end`. Steps and writes carry the variables changed
+absent; for an output pattern, `file:<pattern>` is the SHA-256 of the lines `<path>\n<sha256>\n` of
+its matching files sorted by path, `null` when none matches), so a resumed visit checks its outputs against its first start; `end`. Steps and writes carry the variables changed
 since the instance's previous entry. A state's visit starts only once the step that entered it is
 recorded, so its writes always follow that step (and its checkpoint is written). A chunk closes
 at a run commit, 1 MiB or 10,000 entries. An entry other than `start` and `end` carries `triggers`, the instance's whole
@@ -1299,7 +1300,12 @@ turns a push source (a child process's output, RPC notifications) into such a st
 **What is kept.**
 - Only declared output variables are kept.
 - The call's own file changes (made through `call.files`; another visit's writes are never
-  touched) are kept for declared output files, recorded as writes and committed with the step;
+  touched) are kept for declared output files, recorded as writes and committed with the step.
+  An output path may be a pattern (statewalker-fsm#428; `definitions/path-patterns.ts` owns it): `*` matches
+  within one folder, `?` one character, `**` (a whole segment) any folders below; every other
+  character is literal. `{ "path": "issues/*.md" }` keeps every file the agent writes that
+  matches, each recorded as its own write; a required pattern needs at least one matching file
+  after the call. Input paths are never patterns (P5);
   every other change is undone. An aborted call's changes are all undone, and its files refuse
   writes once it has ended. An adapter writes through `call.files` (a CLI adapter syncs its
   directory back through it).

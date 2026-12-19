@@ -89,6 +89,15 @@ export {
 } from "./migrations.ts";
 export { ParametersError, startParameters } from "./parameters.ts";
 export {
+  declaredFileOf,
+  isPathPattern,
+  type ListableFiles,
+  listMatching,
+  matchesPathPattern,
+  pathPatternProblem,
+  patternFolder,
+} from "./path-patterns.ts";
+export {
   type Addressee,
   ANSWERER_KINDS,
   type AnswererKind,
