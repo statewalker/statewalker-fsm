@@ -55,6 +55,14 @@ export * from "./budget-records.ts";
 export * from "./budgets.ts";
 export * from "./bus.ts";
 export {
+  CALL_RESTS,
+  type CallRests,
+  CallSuspendedError,
+  callRestsOf,
+  callWall,
+  isCallSuspended,
+} from "./call-rests.ts";
+export {
   type ChildrenSummary,
   type ChildStatus,
   emptySummary,
@@ -118,9 +126,6 @@ export {
   type VisitRef,
 } from "./instance.ts";
 export {
-  CALL_RESTS,
-  type CallRests,
-  callRestsOf,
   type Description as IsolateDescription,
   type Entrypoint,
   moduleOf,

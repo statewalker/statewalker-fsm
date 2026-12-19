@@ -5,13 +5,17 @@
 // The shim and the engine's side of its calls are core's (core/isolate.ts), shared with the
 // worker-thread and Web Worker loaders. A handler's `ctx.step` runs in the loaded worker, over the
 // engine's journal, clock and waits (core/step-host.ts, statewalker-fsm#474); while it only waits
-// in its steps, the call rests: the wall budget does not run, and each stretch of work after a
-// rest has the whole budget again (the CPU limit is the runtime's, which waits do not use).
+// in its steps, the call rests. Its wall budget runs on (core/call-rests.ts): a rest that outlasts
+// it ends the call, whose host then refuses what its code still sends, and the engine runs the
+// handler again at the wake (statewalker-fsm#482); each stretch of work after a wake has the whole
+// budget again (the CPU limit is the runtime's, which waits do not use).
 import {
   type BundleSource,
   type CallRests,
   callRestsOf,
+  callWall,
   type Entrypoint,
+  isCallSuspended,
   isStepBudgetError,
   type LoadedProcess,
   moduleOf,
@@ -154,8 +158,9 @@ export function workerLoaderProcessLoader(
 /**
  * A call under its budget: its worker's CPU limit stops it (the runtime's error becomes a
  * `StepBudgetError`), and a race against the wall budget abandons it. Either way the worker is
- * left behind (`abandon`). While the call rests (`rests`), its wall budget does not run; it starts
- * over when the call works again.
+ * left behind (`abandon`). A call that rests (`rests`) past its wall budget ends with a
+ * `CallSuspendedError` instead (core/call-rests.ts): its worker is kept, and its host, revoked by
+ * the engine, refuses what its code still sends.
  */
 async function budgeted<T>(
   running: Promise<T>,
@@ -163,24 +168,15 @@ async function budgeted<T>(
   abandon: () => void,
   rests?: CallRests,
 ): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let unlisten: (() => void) | undefined;
-  const wall = budget.wallMs;
+  let stopWall = () => {};
   const late = new Promise<never>((_, reject) => {
-    if (!wall) return;
-    const start = () => {
-      timer = setTimeout(() => reject(new StepBudgetError("wall", wall)), wall);
-    };
-    if (!rests?.resting()) start();
-    unlisten = rests?.onRest((resting) => {
-      clearTimeout(timer);
-      if (!resting) start();
-    });
+    stopWall = callWall(budget.wallMs, rests, reject);
   });
   running.catch(() => {});
   try {
     return await Promise.race([running, late]);
   } catch (error) {
+    if (isCallSuspended(error)) throw error;
     if (isStepBudgetError(error)) {
       abandon();
       throw error;
@@ -191,8 +187,7 @@ async function budgeted<T>(
     }
     throw error;
   } finally {
-    clearTimeout(timer);
-    unlisten?.();
+    stopWall();
   }
 }
 
