@@ -7,6 +7,7 @@ import {
   runLockSuite,
   runStoreSuite,
 } from "../../src/conformance/index.ts";
+import { archiveStoreContract } from "../durable-object/archive-store-contract.ts";
 import { filesContract } from "../durable-object/files-contract.ts";
 import { expectPassed, type Outcome, startWorkerd, type Workerd } from "./harness.ts";
 
@@ -51,3 +52,20 @@ describe("sqlRunStore in workerd: its storage", () => {
     });
   }
 });
+
+// The archive stores of the Durable Object hosts (statewalker/statewalker-fsm#451): a folder of the
+// object's own SQLite store, and an R2 bucket (Miniflare's local R2).
+for (const kind of ["object", "r2"]) {
+  describe(`the archive store in workerd: ${kind}`, () => {
+    for (const test of archiveStoreContract) {
+      it(test.name, async () => {
+        expectPassed(
+          await workerd.call<Outcome>("/port", {
+            suite: `archive store: ${kind}`,
+            test: test.name,
+          }),
+        );
+      });
+    }
+  });
+}

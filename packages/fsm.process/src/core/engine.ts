@@ -285,6 +285,15 @@ export type RunHandle = {
    * (`file:/inbox/a.txt`, `shared:/votes.json`): the triggers watching them are evaluated.
    */
   notify(keys: DataKey[], options?: { instance?: string }): Promise<void>;
+  /**
+   * Sends an event to the step API of an instance's handlers (the root by default): a
+   * `step.waitForEvent` of its `type` takes it, oldest first (statewalker/statewalker-root#884).
+   * Checked as an answer: `actor` needs `run.answer`.
+   */
+  sendEvent(
+    event: { type: string; payload: unknown },
+    options: { actor: Actor; instance?: string },
+  ): Promise<void>;
 };
 
 /**
@@ -1952,6 +1961,16 @@ export function createEngine(options: EngineOptions): Engine {
         const member = await hotMember(instance);
         if (!member) throw new RunChangeError(`no running instance ${instance}`);
         member.instance.notify(keys);
+      },
+      async sendEvent(event, { actor, instance = ROOT_INSTANCE }) {
+        if (!(await allowed(actor, "run.answer", target))) {
+          throw new AccessDeniedError(
+            `${actor.kind}:${actor.id} may not send events to run ${run}`,
+          );
+        }
+        const member = await hotMember(instance);
+        if (!member) throw new RunChangeError(`no running instance ${instance}`);
+        await member.instance.sendEvent(event);
       },
       async terminate({ actor }) {
         if (!(await allowed(actor, "run.terminate", target))) {

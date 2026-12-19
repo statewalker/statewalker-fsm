@@ -20,6 +20,12 @@ import {
   parseDuration,
   parseKey,
 } from "../definitions/index.ts";
+import {
+  createWorkflowStep,
+  type StepWait,
+  type StoredEvent,
+  type WorkflowStep,
+} from "../workflows/index.ts";
 import { AGENT_JOB, type AgentOutcome, agentExecutor, agentTurnKey } from "./agent-jobs.ts";
 import {
   type AgentBinding,
@@ -81,12 +87,15 @@ import {
 } from "./outputs.ts";
 import type { Actor, LoadedProcess, RunFiles } from "./ports.ts";
 import { SPAWN_JOB, type SpawnInput, spawnJob } from "./spawn-jobs.ts";
+import { STEP_HOST, type StepHost } from "./step-host.ts";
+import { loadStepJournal, type StepJournal } from "./step-journal.ts";
 import {
   byFireAt,
   deadlineRequest,
   graceTimer,
   requestTimers,
   stateTimers,
+  stepWakeTimer,
   type Timer,
   timeoutTimerId,
   timerKind,
@@ -352,12 +361,22 @@ type Visit = {
   armBudget?: StepBudgetError;
   /** The wake-up times its trigger's last evaluation gave. */
   wakes: number[];
+  /** The waits of the step API in its handlers (`ctx.step`), woken by its `step` timer. */
+  stepWaits: Set<StepWaiter>;
   /** The proposal its trigger made and the gate has not committed or dropped yet (its JSON). */
   proposed?: string;
   /** What its trigger's evaluations keep from one to the next (triggers.ts). */
   snapshot?: TriggerSnapshot;
   /** Its evaluation of changed data, queued and not started: later changes are read by it. */
   queued?: Promise<void>;
+};
+
+/** A wait of the step API: until `at`, or an event of `type`; `rest` when the code only waits. */
+type StepWaiter = {
+  at: number;
+  type?: string;
+  rest: boolean;
+  wake(why: "timeout" | "event"): void;
 };
 
 /** The key of a visit's agent calls. */
@@ -451,6 +470,13 @@ export class Instance {
   private readonly cleanups: CleanupRecord[] = [];
   /** Visits whose handlers are running (runVisit). */
   private runningHandlers = 0;
+  /**
+   * Handlers that only wait in the step API: every step call they have in flight is in a resting
+   * wait (a sleep, a retry's delay, an event), none runs a callback. They rest.
+   */
+  private restingSteps = 0;
+  /** Its step journal (`ctx.step`), loaded when first used. */
+  private stepJournal: Promise<StepJournal> | undefined;
   /** Retries of cleanups a failed attempt left pending, one at a time. */
   private retrying: Promise<void> = Promise.resolve();
   /** The transition under way, from its store before its first exit to its step (or end). */
@@ -860,6 +886,10 @@ export class Instance {
       if (visit.wakes.length && !visit.committed) {
         timers.push(triggerWakeTimer(visit.record, Math.min(...visit.wakes)));
       }
+      if (visit.stepWaits.size) {
+        const at = Math.min(...[...visit.stepWaits].map((w) => w.at));
+        timers.push(stepWakeTimer(visit.info.key, at));
+      }
     }
     timers.push(...requestTimers(this.data.live()));
     if (this.graceUntil !== undefined) {
@@ -901,6 +931,15 @@ export class Instance {
       void this.evaluate(visit);
       return;
     }
+    if (timerKind(timer) === "step") {
+      for (const w of [...visit.stepWaits]) {
+        if (w.at > firedAt) continue;
+        visit.stepWaits.delete(w);
+        w.wake("timeout");
+      }
+      this.options.onTimers?.();
+      return;
+    }
     this.firing.add(timer.id);
     if (timerKind(timer) === "cancel") {
       this.options.onGraceOver?.();
@@ -929,7 +968,7 @@ export class Instance {
     const now = this.options.now();
     if (timer.fireAt > now) return;
     for (const due of this.dueTimers(now)) {
-      if (timerKind(due) !== "trigger") this.fire(due, now);
+      if (timerKind(due) !== "trigger" && timerKind(due) !== "step") this.fire(due, now);
     }
     this.options.onTimers?.();
   }
@@ -1269,6 +1308,7 @@ export class Instance {
       record,
       ready: false,
       wakes: [],
+      stepWaits: new Set(),
       info,
       number,
       active: true,
@@ -1515,6 +1555,7 @@ export class Instance {
         return version;
       },
     };
+    const stepHost = this.stepHost(visit);
     const ctx: StateContext = {
       state: visit.info,
       visit: visit.number,
@@ -1560,6 +1601,7 @@ export class Instance {
         return this.data.offer(visit.info.key, visit.number, name, label, options.on ?? "actions");
       },
       job: (key, request) => this.requestJob(visit, key, request),
+      step: this.stepApi(stepHost),
       onExit: (key, kind, params) => {
         if (this.ended || !visit.active) throw new Error(`${visit.info.key} exited`);
         void this.recordCleanup(newCleanup(visit.info.key, visit.number, key, kind, params));
@@ -1567,8 +1609,10 @@ export class Instance {
       log: (message, data) => this.options.log(visit.info.path, message, data),
       now: () => this.options.now(),
     };
-    // What a loader that runs handlers elsewhere ships with each call (worker-loader.ts).
+    // What a loader that runs handlers elsewhere ships with each call (worker-loader.ts), and
+    // the step host it serves their steps through (step-host.ts).
     return Object.assign(ctx, {
+      [STEP_HOST]: stepHost,
       [CONTEXT_DATA]: () =>
         contextData(
           this.data,
@@ -1578,6 +1622,154 @@ export class Instance {
           this.jobTable?.recorded(),
         ),
     });
+  }
+
+  /** Its step journal, loaded once. */
+  private steps(): Promise<StepJournal> {
+    this.stepJournal ??= loadStepJournal(this.options.files, this.options.run, this.id);
+    return this.stepJournal;
+  }
+
+  /**
+   * The step host of a visit's handler (statewalker/statewalker-root#884): the visit's records in
+   * the instance's step journal, the engine's clock, waits on the visit's `step` timer. Its waits
+   * end once the visit exits or times out (its controller aborts). It counts the handler's step
+   * calls in flight: the handler rests while it has calls in flight and every one only waits
+   * (steps may run in parallel, Promise.all). A handler in another isolate is served through it
+   * (step-host.ts, statewalker/statewalker-fsm#474).
+   */
+  private stepHost(visit: Visit): StepHost {
+    const signal = visit.controller.signal;
+    let calls = 0;
+    let waits = 0;
+    let resting = false;
+    const listeners = new Set<(resting: boolean) => void>();
+    const update = () => {
+      const now = calls > 0 && waits >= calls;
+      if (now === resting) return;
+      this.restingSteps += now ? 1 : -1;
+      resting = now;
+      for (const listener of listeners) listener(now);
+    };
+    const unrest = (waiter: StepWaiter) => {
+      if (waiter.rest) waits--;
+      waiter.rest = false;
+      update();
+    };
+    const wait = (at: number, type: string | undefined, rest = false): StepWait => {
+      let waiter!: StepWaiter;
+      const promise = new Promise<"timeout" | "event">((resolve, reject) => {
+        const done = () => {
+          signal.removeEventListener("abort", aborted);
+          unrest(waiter);
+        };
+        const aborted = () => {
+          visit.stepWaits.delete(waiter);
+          done();
+          reject(signal.reason ?? new Error(`${visit.info.key} exited`));
+        };
+        waiter = {
+          at,
+          type,
+          rest,
+          wake: (why) => {
+            done();
+            resolve(why);
+          },
+        };
+        if (signal.aborted) return aborted();
+        signal.addEventListener("abort", aborted, { once: true });
+        visit.stepWaits.add(waiter);
+        if (rest) waits++;
+        update();
+      });
+      this.options.onTimers?.();
+      return {
+        promise,
+        cancel: () => {
+          if (!visit.stepWaits.delete(waiter)) return;
+          unrest(waiter);
+          this.options.onTimers?.();
+        },
+      };
+    };
+    return {
+      store: async () => (await this.steps()).store(visit.info.key, visit.number),
+      now: () => this.options.now(),
+      wait,
+      signal,
+      begin: () => {
+        calls++;
+        update();
+      },
+      end: () => {
+        calls--;
+        update();
+      },
+      resting: () => resting,
+      onRest: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+  }
+
+  /** The step API of a visit's handler, in the engine's isolate, over its step host. */
+  private stepApi(host: StepHost): WorkflowStep {
+    let inner: Promise<WorkflowStep> | undefined;
+    const step = () =>
+      (inner ??= host
+        .store()
+        .then((store) =>
+          createWorkflowStep({ store, now: host.now, signal: host.signal, wait: host.wait }),
+        ));
+    /** A step call, counted in flight until it settles. */
+    const call = async <T>(run: (s: WorkflowStep) => Promise<T>): Promise<T> => {
+      host.begin();
+      try {
+        return await run(await step());
+      } finally {
+        host.end();
+      }
+    };
+    return {
+      do: ((...args: unknown[]) =>
+        call((s) =>
+          (s.do as (...a: unknown[]) => Promise<unknown>)(...args),
+        )) as WorkflowStep["do"],
+      sleep: (name, duration) => call((s) => s.sleep(name, duration)),
+      sleepUntil: (name, timestamp) => call((s) => s.sleepUntil(name, timestamp)),
+      waitForEvent: ((name: string, options: { type: string }) =>
+        call((s) => s.waitForEvent(name, options))) as WorkflowStep["waitForEvent"],
+    };
+  }
+
+  /**
+   * Sends an event to the step API of the instance's handlers (`step.waitForEvent`): buffered in
+   * its step journal until a wait of its type takes it, oldest first; one waiting now wakes.
+   */
+  async sendEvent(event: { type: string; payload: unknown }): Promise<void> {
+    const journal = await this.steps();
+    const stored: StoredEvent = {
+      type: event.type,
+      payload: structuredClone(event.payload),
+      timestamp: this.options.now(),
+    };
+    await journal.send(stored);
+    for (const visit of this.visits.values()) {
+      for (const w of visit.stepWaits) {
+        if (w.type !== event.type) continue;
+        visit.stepWaits.delete(w);
+        w.wake("event");
+        this.options.onTimers?.();
+        return;
+      }
+    }
+  }
+
+  /** The step events a visit's handlers logged (`subscribe()`'s step events). */
+  async stepLog(state: string, visit: number) {
+    return (await this.steps()).log(state, visit);
   }
 
   /** Loads its job records (recovering interrupted ones): `job` is synchronous after it. */
@@ -1865,11 +2057,15 @@ export class Instance {
    * #115). Code in another isolate takes long enough for a host to see it.
    */
   get busy(): boolean {
-    return this.runningHandlers > 0 || this.pendingEvaluations > 0;
+    return this.runningHandlers - this.restingSteps > 0 || this.pendingEvaluations > 0;
   }
 
   waitsForData(): boolean {
     if (this.ended || this.pendingEvaluations > 0) return false;
+    // Every running handler only waits in the step API: for the clock or an event.
+    if (this.runningHandlers > 0 && this.runningHandlers === this.restingSteps) {
+      return !this.jobTable?.starting;
+    }
     // A job being started (a child being created) is work under way, not a wait.
     if (this.jobTable?.starting) return false;
     for (const visit of this.visits.values()) {

@@ -5,15 +5,15 @@ import { workspaceSources } from "../../vitest.workspace-sources.ts";
 
 /**
  * The modules the browser tests start Workers of (`new Worker(new URL(…))`), compiled by the dev
- * server as it starts (Vite's warm-up). The engine, about 240 modules, is compiled once per run,
- * and a file that opens a Worker waits for that in its setup: compiled on the first Worker's
- * request, the files that start first all waited for it in their `beforeAll`, over the 3 s limit
- * on loaded runners (#374, #375). Started with the server, the compile runs while Chromium starts
- * and the files load. test/browser-warmup.test.ts keeps the list whole. The engine's Worker and
- * the sweep's are not here: their scripts are bundled once for the run (test/browser/global-setup.ts)
- * and started from a Blob URL, one script instead of the engine's modules one by one (#444, #445).
+ * server as it starts (Vite's warm-up): compiled on the first Worker's request, the files that
+ * start first all waited for it in their `beforeAll`, over the 3 s limit on loaded runners (#374,
+ * #375). test/browser-warmup.test.ts keeps the list whole. A Worker that runs the engine is not
+ * here: its script is bundled once for the run (test/browser/global-setup.ts) and started from a
+ * Blob URL. Even compiled, the engine's ~250 modules loaded one request at a time took a fresh
+ * Worker 1.5 to 2.7 s on a loaded machine, in the setup of each file that opened it (#444, #445,
+ * #468).
  */
-export const workerModules = ["./test/browser/lock-holder.ts", "./test/browser/worker-tests.ts"];
+export const workerModules = ["./test/browser/lock-holder.ts"];
 
 // The browser runtime's tests (`pnpm test:browser`): every engine scenario and the browser
 // adapters in headless Chromium through Playwright. CI installs the Chromium of the locked

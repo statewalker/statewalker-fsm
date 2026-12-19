@@ -161,7 +161,7 @@ channel. A WebSocket server is the host's (for example `ws`'s `WebSocketServer`,
 `serveConnection` on each connection with the actor it authenticated).
 
 **The Node engine server.** `serveEngine({ host, app?, port?, webSockets, actorOf?, debugger? })`
-serves an app's build (the explorer's or the debugger's) over a Node host: the app's files, the
+serves an app's build (a page that reaches its engine with `locateEngine`) over a Node host: the app's files, the
 engine file, and on `/connect` a WebSocket per page carrying every channel above. The WebSocket
 server is the caller's (`new WebSocketServer({ noServer: true })` of `ws`): the engine depends on
 no WebSocket library. Every page is the host's actor unless `actorOf` authenticates it, so the
@@ -171,7 +171,7 @@ another site's page (its `Origin`): it answers to the address it listens on, `lo
 
 ## Apps and their engine
 
-Both apps reach their engine through one connection contract, `EngineConnection`
+An app's page reaches its engine through one connection contract, `EngineConnection`
 (`adapters/wire/engine-connection.ts`): `explorer()`, `views(run)` (a run's A2UI views and its file
 transfers on one port) and `debugger(target)`, each a port given at once, whose `close()` also
 ends what it was opened for on the engine's side. `workerConnection(worker)` is the page's own
@@ -211,8 +211,9 @@ needs the CLI in a process of its own calls `bundleCli(outfile)` from that scrip
 
 ## Modules
 
-`src/` is split into modules (`definitions`, `core`, `datalog`, `history`, `hitl`, `agents`, `debug`,
-`views`, `explorer`, `adapters/vcs`, `adapters/wire`, the `node` and `conformance` entries).
+`src/` is split into modules (`definitions`, `workflows`, `core`, `datalog`, `history`, `hitl`,
+`agents`, `debug`, `views`, `explorer`, `adapters/vcs`, `adapters/wire`, the `node` and
+`conformance` entries).
 `datalog` is a local copy of `@statewalker/webrun-datalog` (statewalker-root#647) until that
 package is published: change it there, not here. Each imports
 another only through its `index.ts`, along the graph in [`modules.json`](modules.json), which also
@@ -231,8 +232,8 @@ a response's `.json()`, or a `JSON.stringify` whose text goes to storage or the 
 encoder, a send, a `Response` or a request body, or pretty-printed) in a file that owns no JSON
 format. JSON that belongs to no format (`jsonExempt`: command-line arguments, what a person typed)
 is exempt by file, with why. The guard reads this package's sources and those `formatPlaces`
-names: the view package's and the apps'. The conformance scenarios check the stored bytes on
-their own and are not read.
+names: the view package's and the VS Code extension's. The conformance scenarios check the stored
+bytes on their own and are not read.
 
 | Format | Owner | Functions |
 |---|---|---|
@@ -240,6 +241,8 @@ their own and are not read.
 | Data keys | `definitions/data-keys.ts`, `definitions/trigger-api.ts` | what a trigger watches and reads (`var:`, `file:/`, `shared:/`, `form:`, `child:`, `state:`, `clock`, folder and kind patterns) and the one matching rule: `parseKey`, `kindOf`, `dataKey`, `folderPattern`, `isDataKey`, `isWatch`, `affects`, `covers`, `listCovered`, `KEY_RULES` |
 | Trigger declarations and the trigger helpers module | `definitions/trigger-api.ts` | `observe`, `subscribe`, `watchFolder`, `isTriggerDecl`, `evaluateTrigger`; `@statewalker/fsm.process/triggers` as the bundler serves it: `TRIGGERS_MODULE`, `triggersModuleSource`, `triggerRuntimeSource` |
 | Job records | `core/job-records.ts` | `instances/<instance>/jobs/<key>.json`, versioned and written ahead: `jobStore`, `encodeJobRecord`, `decodeJobRecord`, `newJobRecord`, `jobDigest`, `checkJobKey`, `recoveryOf` |
+| Step journals | `core/step-journal.ts` | `instances/<instance>/steps.json`: the step API's records by visit, and the events sent to the instance not yet taken (statewalker-root#884); an event a store took stays until that store's save records it: `loadStepJournal` |
+| Step calls of a handler in another isolate (statewalker-fsm#474) | `core/step-host.ts` | the `step` host call: `begin`, `end`, `sync`, `records`, `take`, `save`, `wait`, `cancel`, each answered with the engine's time and the visit's abort; the isolate's side generated from its source: `STEP_HOST`, `stepHostCalls`, `remoteStepWith`, `stepHostSource` |
 | Agent call transcripts | `core/agent-transcript.ts` | a turn's slice in an agent job's outcome (`transcript`), versioned: what the call did before the ask that ended its turn, the ask, the files it touched first; joined, the transcript a later turn is given: `encodeSlice`, `decodeSlice`, `pendingOf`, `sliceWriter`, `joinSlices`, `asksIn`, `transcriptUsage`, `toolReplay` |
 | Remote handler context data (what a Worker Loader shim answers form, action, job and spawn from) | `core/context-runtime.ts` | what the engine ships with each handler call and the shim answers from, with the owners' own rules generated from their source: `CONTEXT_DATA`, `contextData`, `localAnswersWith`, `contextRuntimeSource` |
 | Job tasks and deliveries | `durable-object/job-runner.ts` | what a run object hands a runner and the runner posts back: `encodeMessage`, `decodeTask`, `decodeDelivery`, `deliveryOf`, `taskId` |
@@ -251,7 +254,7 @@ their own and are not read.
 | Built-in cleanup kinds | `definitions/cleanup-kinds.ts` | `BUILT_IN_CLEANUPS` (`removeFolder`, `removeFile`), `BUILT_IN_CLEANUP_KINDS` |
 | Run records | `history/run-files.ts` | `run.json`, `snapshot.json`, run index entries: `readRunRecord`/`writeRunRecord`, `decodeRunRecord`, `decodeSnapshot`/`readSnapshot`/`writeSnapshot`, `readIndexEntry`/`writeIndexEntry`/`listIndexedRuns`, `indexEntryOf`, `isHistoryPath` |
 | Snapshot blobs (large inline data moved out of snapshots, named by their refs) | `history/snapshot-blobs.ts` | `externalize` (above `INLINE_DATA_LIMIT`, values of 4 KiB or more move out, the largest first, to `instances/<i>/blobs/<sha256>.json`; the snapshot's `refs` names them by JSON pointer), `resolveRefs`; read and written through `history/run-files.ts`'s `writeSnapshot`/`readSnapshot`/`resolveSnapshot` |
-| Run archives (a git bundle v2 with its LFS objects) | `adapters/vcs/bundle.ts` | `writeBundle`, `readBundle`, `parseBundle` (`RunVcs.bundle`/`unbundle`, streams: the pack is written and read as it goes, never held): `HEAD` and every `refs/heads/*`, a delta-searched pack, the LFS objects beside it (`RunBundle.lfs`, archived one file each under `archiveLfsFolder`; bundles of before #411 carried them as blobs named `refs/lfs/<sha256>`, still read); the archive's lifecycle (index entry `archived`, removal, reload) is `history/archive.ts`'s, its path `core/layout.ts`'s `archivePath` |
+| Run archives (a git bundle v2 with its LFS objects) | `adapters/vcs/bundle.ts` | `writeBundle`, `readBundle`, `parseBundle` (`RunVcs.bundle`/`unbundle`, streams: the pack is written and read as it goes, never held): `HEAD` and every `refs/heads/*` (of an alternative's linked worktree: its branch alone, as `main`, with the history it shares, a repository of its own: #458), a delta-searched pack, the LFS objects beside it (`RunBundle.lfs`, archived one file each under `archiveLfsFolder`; bundles of before #411 carried them as blobs named `refs/lfs/<sha256>`, still read); the archive's lifecycle (index entry `archived`, removal, reload) is `history/archive.ts`'s, its path `core/layout.ts`'s `archivePath` |
 | Continuation chart key (the root's `continue` end events) and continuation ids | `definitions/continuation.ts` | the chart's root `"continue": ["<end event>"]`: `continuingEvents`, `continuesOn`, `continuationProblems` (rule C1), `continuationId` (`r` → `r.2` → `r.3`); the links `continuedFrom`/`continuedAs` are run record fields (`history/run-files.ts`) |
 | Scale budgets and size bounds | `core/budgets.ts` | `SCALE_BUDGETS` (the scale scenario's size and budgets, checked on demand by `pnpm test:scale`), `CI_SCALE` and `CI_TEST_WALL_MS` (the CI scale gate: every scale test in a pull request's CI fits about 2 s), `LOG_CHUNK_LIMITS`, `INLINE_DATA_LIMIT` |
 | Write content references (a large file's write entry refers to the run's object, statewalker-fsm#227, layout 3) | `history/write-refs.ts` | a `write` entry's `ref` (SHA-256) and `size` in place of `content` above `REF_THRESHOLD` (1 MiB, the LFS threshold) from run layout `REF_LAYOUT` (3): `refersToText`, `contentFields`, `loggedContent`, `writeRefOf`, `loggedBytes`, `loggedText`; the object is stored by `RunRepository.storeObject` and read by `openObject`; `History.writeContent` gives an entry's text |
@@ -283,7 +286,6 @@ their own and are not read.
 | Engine API calls | `adapters/wire/engine-api.ts` | the engine API's RPC names on the `api` channel (`fsm-process.api`, `fsm-process.api.watch`): `serveEngineApi`, `connectEngineApi` |
 | Run repository branch | `adapters/vcs/default-branch.ts` | the branch a run repository's history is on and a run archive's `HEAD` names: `DEFAULT_BRANCH`, `DEFAULT_BRANCH_REF` |
 | Statewalker A2UI frames the engine reads and writes (the profile and its frame codec are @statewalker/webrun-views') | `hitl/a2ui-frames.ts` | a client's `hello` and the surface a server frame creates or deletes, read and written outside the view objects' server and client, as text through webrun-views' frame codec (`frameText`, `parseFrameText`): `decodeFrame`, `helloOf`, `encodeHello`, `surfaceChangeOf`, `withHelloClient` |
-| Explorer library file (the sample library the explorer app publishes at start) | `apps/fsm-process-explorer/src/library-file.ts` (in the explorer app) | `library.json` beside the page, `{ format: 1, bundles }`: `LIBRARY_FILE`, `encodeLibrary`, `decodeLibrary`, `fetchLibrary` |
 | Process bundles | `definitions/bundle.ts` | a published bundle's stored files (`BUNDLE_FILES`: manifest, chart, module, surfaces): `bundleFiles`, `loadBundle`, `decodeBundleManifest`, `definitionHash` |
 | File transfer frames | `adapters/wire/file-transfers.ts` | a transfer stream's frames (a length-prefixed JSON header, then the bytes): `serveFileTransfers`, `fileTransfersClient` |
 | Agent CLI call contract (the MCP configuration, the outputs schema and the tools server's MCP messages) | `node/cli-agent/contract.ts`, `node/cli-agent/mcp.ts` | what a CLI agent call is handed (`encodeMcpConfig`, `encodeOutputsSchema`) and the MCP messages its tools server answers (`serveMcp`) |
@@ -692,6 +694,33 @@ stamp it covers. Native `git fsck --strict` accepts it. Run repositories keep no
 (`webrunVcs({ reflog: false })`: the Node host, the run object and the conformance setup): a
 FilesApi has no append, so each reflog line rewrote the whole reflog.
 
+A run's commits leave **loose objects**, one stored file each (a SQLite row on a Durable Object).
+The history **repacks** the run repository (statewalker-fsm#414; `repack` of `createHistory`'s
+options, `false` for never): every `REPACK_EVERY` commits (1,000) while it runs, once a batch's
+worth of objects is loose (`objects`, 25,000: those its commits stored, counted as they are, and
+those a run it reopens held, listed once), and at the commit of its end (once no instance of it
+runs) when `atEnd` objects are loose (1,000: a short run's few stay loose, cheaper than packing
+them), so an archived run's bundle reuses stored pack entries. A repack lists the loose objects, and
+reads the loose commits and the loose trees below them for each object's path (never the history
+before: its cost grows with the commits since the last repack, not with the run). It streams them
+through webrun-vcs's `writePack` into the pack set's `install` (no pack held in memory), its delta
+search between the versions of a path as a bundle's, under the memory profile's delta limits;
+existing packs stay. Their loose copies are removed once the pack is installed, and a reader whose
+lookup then finds nothing rescans its packs and looks again (`adapters/vcs/open-packs.ts`). One
+repack packs at most `REPACK_MAX_OBJECTS` (25,000: one slice's), admitted first by `repack.pace` at
+the commits since the last repack, at least one per 25 objects (`repackCost`); more are packed by
+the repacks after it (a repository loose from before this; one with more than four batches loose is
+packed in batches without paths at first). It is part of the commit that makes it due, so a run's
+`finished` still means its history writes no more; one that fails leaves the commit standing, is
+told to `repack.onError` (`console.error` by default), and the next comes `every` commits later or
+at the run's end. Measured
+(`test/scale/repack.scale.test.ts`, 1,000 commits of 20 random 1 KiB files, the worst case):
+at most 75% of the CPU the commits took (9.3-10.2 s against 13.4-14.5 s on one machine,
+13.3-14.3 s against 18.4-21.2 s on a slower one), the same after a longer history, 9.6-12.2 MB
+retained at its peak. A run's bundle is as large from its packs as from its loose objects (316.6
+KB against 314.2 KB for 300 commits of JSON files repacked every 100). A long run keeps one pack per
+repack: they are not folded together.
+
 The **run index entry** follows the checkpoint: rewritten at each run commit and whenever the run
 starts or stops waiting for an answer (an open request), not at every step; its `stamp` is the
 last checkpoint's, its `commit` the last run commit. `history.record(run)` reads the working
@@ -751,7 +780,11 @@ call that exceeds its budget is stopped (its worker is terminated) and rejects w
 `StepBudgetError`. In the worker-thread and Web Worker loaders, loading a bundle in a new worker
 (starting it, its module's top-level code) is bounded by the larger of the calls' wall budget and
 `LOAD_WALL_FLOOR_MS` (10 s): a cold worker on a busy machine is the runtime's time, not the process
-code's. The Worker Loader's isolate loads inside its first call, under that call's budget. A call:
+code's. The Worker Loader's isolate loads inside its first call, under that call's budget. A
+handler that only waits in its steps (`ctx.step`) rests: its wait is under no wall budget (its CPU
+is still counted, in case code works beside a step wait it did not await), each stretch of work
+after it has the whole budget, and its worker leaves the pool's count meanwhile
+(statewalker-fsm#474). A call over its budget, by kind:
 
 - a handler or a trigger: its visit fails the `budget` step check. The `failed` step's facts are
   `{ check: "budget", message, budget: { call, state, resource, limitMs } }` (`readBudgetRecord`),
@@ -962,13 +995,14 @@ the actor (what a connection serves for its peer).
 | `force(run, { event, instance?, facts? })`, `fireNow(run, { timer, instance? })`, `move(run, { path, instance? })`, `edit(run, { variables?, files?, instance? })`, `answer(run, address, write, { as })` | `run.change` |
 | `cancel(run, { grace? })`, `terminate(run)` | `run.cancel`, `run.terminate` |
 | `restartFrom(run, { at, runId?, agents?, paused? })` | `run.restore` (`paused`: also `run.control`) |
+| `archive(run)`: an ended run's repository to the host's archive store as one bundle, its folder off the run store, its index entry `archived` (`RunInfo.archived`); `reload(run)`: back into the run store from its bundle. A host without an archive store refuses both (statewalker-fsm#451) | `run.archive` |
 | `open(run, { paused? })`: a stopped run, resumed by this engine through the host's `resume` (the Node host takes its lease: `RunLockedError` while another host holds it), paused as its debugger left it unless `paused` says otherwise; a live run as it is; an ended one refused (`RangeError`) | `run.control` |
 
 At a host's start, `resumeRunning(api, actor)` opens every run the index shows running that the
 engine does not advance yet, through `open` (so through the host's `resume`, which takes the
 lease, and with the run's stored Run control): it resolves `{ opened, locked, failed }`, a run
 another host holds (`RunLockedError`, exported by the main entry) in `locked`, never throwing for
-one run. The explorer app runs it at its Worker's start.
+one run. The browser host (`createBrowserEngineHost`) runs it at its Worker's start.
 
 `run.migrate` is checked by the operations of migration (`dryRunMigration`, `migrate`: see [Migrating runs](#migrating-runs)). The **process library** behind `publish` is portable:
 `filesProcessLibrary(files)` keeps `bundles/<hash>/` and `index/processes/<name>.json` in any
@@ -1048,7 +1082,7 @@ A2UI profile (after `run.debug`): its own hub with a `session` surface (fields `
 checked by the engine API as the connection's actor. Closing the connection detaches the session.
 
 **The debugger's surfaces** (statewalker-root#668): `createDebuggerViews(api).connect(target, actor,
-port)` serves the debugger app's panels, one surface per panel, each projecting one engine object
+port)` serves the debugger's panels, one surface per panel, each projecting one engine object
 through its custom component; the contract (panels, components, fields, actions and their inputs)
 is `debug/debugger-contract.ts`, imported by the engine and the renderers alike. The target is a
 run (attaching a Debug session, or joining one by `session`: the connections of one session show
@@ -1090,11 +1124,26 @@ dropped. Rows carry stamps a debugger can jump to.
 
 **Limits** (statewalker-root#639: history queries run within the run limits). A query reads at
 most `maxEntries` history entries (100,000) and runs within the engine's `maxFacts` (1,000,000,
-the facts of the entries included), `maxIterations` (100) and `maxTimeMs` (2 s):
-`HISTORY_QUERY_LIMITS`. The host sets its own with `createEngineApi({ queryLimits })`; a query's
-`limits` only narrow them. Past one, the query throws a `HistoryQueryLimitError` naming it
-(`TooManyEntries`, `TooManyFacts`, `TooManyIterations`, `Timeout`). A query reads the history
-from its first entry each time; free-form rules are not offered on the API yet.
+the facts of the tables the query reads included: `life` and `start` for `alive`, `visit` for
+`visits`, `change` for `lastWrite`, `NAMED_QUERY_TABLES`), `maxIterations` (100) and `maxTimeMs`
+(2 s): `HISTORY_QUERY_LIMITS`. The host sets its own with `createEngineApi({ queryLimits })`; a
+query's `limits` only narrow them. Past one, the query throws a `HistoryQueryLimitError` naming it
+(`TooManyEntries`, `TooManyFacts`, `TooManyIterations`, `Timeout`). Free-form rules are not
+offered on the API yet.
+
+**Kept facts** (statewalker-fsm#348). The engine API keeps each run's facts between queries
+(`debug/query-facts.ts`) as a `HistoryFactFold`: the tables the named queries read, each entry's
+stamp and the values its variables were set to, never the entries. A query folds on from the
+fold's last entry, reading a page of the history `since` its stamp (for a running run, the last
+chunk of each instance still running); a run that ended logs nothing more, so once its fold reached
+its last entry a query reads no log chunk at all. While a run runs, an entry one instance stamped
+before another's last may be stored after it, and a fold read on from there passes it over: an
+answer on a running run can lack it, until the first query that finds the run ended, which folds
+it again from its first entry, once. The folds kept stay within a budget of their estimated bytes
+across runs (`HistoryFactFold.bytes`: `FOLD_ENTRY_BYTES` an entry, about 0.37 KB measured, and the
+values' text), the runs queried last kept (`createEngineApi({ queryFacts: { bytes } })`,
+`QUERY_FACTS_BYTES` = 40 MB; 20 MiB in `DURABLE_OBJECT_MEMORY_PROFILE`); a run over it on its own
+is answered and not kept. Archiving a run drops its fold.
 
 ## The explorer
 
@@ -1153,7 +1202,7 @@ const client = new ClientStub("page").connect(connectViews(worker, runId));
 
 - **`createBrowserEngineHost({ actor, bundles, extensions })`**
   (`src/adapters/browser/host.ts`, statewalker/statewalker-fsm#172): the one browser host set-up,
-  what both apps' Workers run. It puts the runs on OPFS (`opfsRunStore`), history without a
+  what an app's page Worker runs. It puts the runs on OPFS (`opfsRunStore`), history without a
   reflog (OPFS has no append), the page-lifetime clock and `singleUserPolicy(actor)`, and builds
   the engine API whose start and resume take the run's Web Lock first (`RunLockedError` when
   another tab holds it), release it when the run ends, and at once when the start fails. At start
@@ -1384,6 +1433,83 @@ runs again (`live`, the default) or keeps the original's outcome (`AlternativeOp
 alternative keeps that child, running or ended as it was. Recorded agents still replay through the
 host's `recorded` adapter (their calls are recorded as its calls).
 
+## Cloudflare Workflows' API
+
+The engine offers Cloudflare Workflows' API on its own records, with no Workflows engine
+(statewalker/statewalker-root#884; decision 6 of statewalker-root's ADR "jobs as workflows"). The
+names, argument shapes, status values, errors and step config (`retries` with `limit`, `delay` and
+`backoff`; `timeout`; `sensitive`) are Cloudflare's, taken from workerd's open-source engine
+(`src/workerd/server/workflows/workflows.js` v1.20261207.1, Apache-2.0) and `workflows.d.ts`; the
+sources cite the lines (`src/workflows/`).
+
+**The step API in a state.** A handler gets `ctx.step`: `do(name, [config], callback)`,
+`sleep(name, duration)`, `sleepUntil(name, timestamp)` and `waitForEvent(name, {type, timeout})`,
+as a `WorkflowEntrypoint`'s `run(event, step)` does, so workflow code runs unchanged in a state:
+
+```ts
+export async function Charge(ctx: StateContext) {
+  const order = await ctx.step.do("read", async () => loadOrder(ctx.variables.id));
+  await ctx.step.do("charge", { retries: { limit: 3, delay: "10 seconds" } }, () => charge(order));
+  const receipt = await ctx.step.waitForEvent("receipt", { type: "receipt", timeout: "1 day" });
+  ctx.variables.receipt = receipt.payload;
+}
+```
+
+- Its records are the visit's, in the instance's step journal (`instances/<instance>/steps.json`,
+  `core/step-journal.ts`). A handler run again (a resumed run) replays from the top, as workerd's
+  engine does: a step that completed returns its result, a failed one throws its error, a wait
+  keeps its deadline. A new visit of the state starts afresh.
+- An attempt is recorded before its callback runs. One found started (the host stopped in it)
+  counts as a failed attempt and is retried at once, workerd's behaviour.
+- Waits run on the engine's clock (a `step` timer on its one alarm). A handler that only sleeps,
+  waits out a retry's delay or waits for an event rests: the run rests, may be released and
+  resumed elsewhere.
+- Events come from `RunHandle.sendEvent` (`run.answer`), buffered until a wait of their type takes
+  them, oldest first.
+- Once the visit exits or times out, its steps throw `WorkflowAbortedError`.
+- Errors cross between the code and the steps as across workerd's RPC (`acrossRpc`): JavaScript's
+  own error types keep their type; any other arrives as an `Error` whose message names it, so a
+  step that times out throws `Error: WorkflowTimeoutError: Execution timed out after …ms` into the
+  code, as on workerd and CellB. The binding's errors reach its callers the same way
+  (`Error: WorkflowError: (instance.not_found) …`).
+- Differences from workerd: results are stored as JSON. Rollbacks and `ReadableStream` results are
+  refused.
+- The step runtime itself (`createWorkflowStep`) runs on any port: a journal, a clock, waits.
+- A handler run in another isolate (the Worker Loader, the isolated pool's workers) gets the same
+  `ctx.step` (statewalker-fsm#474). The step runtime runs there, next to the code, generated from
+  its own source (`stepRuntimeSource`, `stepHostSource`), and the engine serves it a port over the
+  handler's calls (`core/step-host.ts`). The port gives the visit's records and events, the
+  engine's clock and its `step` timer's waits, and the visit's abort. Steps are journaled through
+  the engine before their effect runs, and a call whose worker took it up is never run again. So a
+  step that started is not started twice by the pool. While such a handler only waits in its
+  steps, its call rests: no wall budget runs (CPU is still counted), and each stretch of work after
+  a rest has the whole budget again. Its worker does not count against the pool's size meanwhile.
+
+**The instance API.** `fsmWorkflow(engine, { process, actor })` is a Workflow binding over the
+engine's runs of a process: `create({ id, params })` starts a run (the id is the run id, `params`
+its root variables), `get(id)`, and an instance's `status()`, `pause()`, `resume()`,
+`terminate()`, `restart({ from })` and `sendEvent({ type, payload })`.
+
+| Instance API | On the run |
+|---|---|
+| `status()` | `paused` (gate held), `running` (the engine at work), `waiting` (resting: a request, a timer, a step's wait), `complete` (output: the root's variables), `errored`, `terminated` |
+| `pause()`, `resume()` | hold and release the run's gate (`run.control`) |
+| `sendEvent` | answers the open input request whose id is `type`, accepting `payload`; otherwise goes to the step API's waits |
+| `restart()` | resets the root's variables to `params` and moves back to the start (`run.change`) |
+| `restart({ from: { name } })` | moves to the state `name`, keeping the data |
+| `terminate()` | terminates the run: its exit handlers unwind it |
+
+An ended run is known only to the engine that ran it, and cannot be restarted.
+
+**Conformance.** `test/workflows/conformance.test.ts` runs the same workflow code as a Workflow on
+CellB (`test/workflows/cellb/`: a project run in-process on a manual clock; CellB is a dev
+dependency pinned to cellb.dev `7ab9010`, which runs workerd's engine since
+statewalker/cellb.dev#494), on workerd's engine hosted in-process (`workflows.js` vendored
+unchanged as a test fixture, `test/workflows/workerd/`), on the step runtime, and inside an FSM
+state. All four must observe the same steps (`subscribe()`'s step events), statuses, outputs and
+errors. CellB's catalog dependencies are pinned by overrides in `pnpm-workspace.yaml`, since pnpm
+does not resolve another workspace's catalog.
+
 ## Durable Object runtime (`./durable-object`)
 
 For workerd, CellD and CellB. The entry imports nothing from Cloudflare: the runtime's objects
@@ -1452,9 +1578,10 @@ export class FsmRun {
 }
 ```
 
-The apps' default workerd host (`apps/fsm-process-explorer/workerd/runs-host.ts`,
-statewalker/statewalker-fsm#392) is such a pair of classes, the app's build and the engine file
-beside them.
+The explorer and debugger apps' default workerd host was such a pair of classes, the app's build
+and the engine file beside them (statewalker/statewalker-fsm#392). The apps now run on
+statewalker-platform as its processes application ([apps/processes](https://github.com/statewalker/statewalker-platform/tree/main/apps/processes),
+statewalker/statewalker-fsm#470).
 
 - **`RunObject`** serves `…/<run>/start` (`POST {process, parameters?, paused?}`: a published
   name or hash, started paused when asked, which needs `run.control` too; 409 once the object holds a run or a start is under way; a run id is one path segment
@@ -1473,7 +1600,10 @@ beside them.
   alarm), and the alarm's event begins the next slice. An object evicted in between is created
   again by that alarm and resumes the run from its storage. On workerd time passes only across
   I/O, so the commit count bounds a slice of pure CPU. A run of 104,770 history entries takes 8
-  events of at most 9.6 s of CPU each (the limit is 30 s per event).
+  events of at most 9.6 s of CPU each (the limit is 30 s per event). The run repository's repacks
+  (every 1,000 commits and at the run's end, statewalker-fsm#414) are admitted by the same pacer at
+  their cost in commits (`Pacer.admit(cost)`): a slice's repack takes an event of its own, and a
+  slice begins only the work waiting that it holds.
 - **`RunDirectory`** keeps the published bundles (by hash, with each name's index; nothing is
   removed) and the run index, in its own SQLite store, in the Node host's layout. Run objects
   reach it over `fetch` (`runDirectoryClient`).
@@ -1499,7 +1629,8 @@ beside them.
   whole, once on each side. So a restart's memory follows the run repository's packed size, not
   its files': restarting from a run with 8 files of 16 MiB took workerd +174 MiB of resident memory
   (+973 MiB before), and from `APP_SCALE`'s 100,000-entry history +169 MiB, in 2.7 s (local
-  workerd, both objects in one process: `apps/fsm-process-explorer/test/scale/restart.scale.ts`).
+  workerd, both objects in one process: the explorer app's `test/scale/restart.scale.ts`, which
+  left with the app, statewalker/statewalker-fsm#470).
   A run whose packed repository nears the 128 MB of an object cannot be restarted in another. The
   copy is only the base of the alternative's history: the object
   advances the alternative alone, also when it loads again (it keeps its own run's id at
@@ -1507,7 +1638,18 @@ beside them.
   copy a refused restart wrote is removed, and two restarts into one alternative's id at once
   are refused but one. The run directory's API does this for `restartFrom`
   (`restartAcrossObjects`). `…/bundle` and `…/restart` are calls between objects: a host routes
-  neither from outside (the apps' run-objects host routes only `…/connect`).
+  neither from outside (the apps' run-objects host routed only `…/connect`).
+- **The archive store** (statewalker-fsm#451; `durable-object/archive-store.ts`): `RunObjectOptions.archive`
+  and `EngineObjectOptions.archive` give the object's history its archive store, which the
+  history's `archive` and `reload` use. `objectArchive()` keeps the archive in a folder of the object's own
+  SQLite store (`/archive`, outside the run store's layout), so a local workerd archives with no
+  cloud account. It frees the run's repository, not the object's storage. `r2ArchiveStore(bucket,
+  { prefix?, partSize? })` keeps it in an R2 bucket binding: a key per file, and a write of more
+  than one part as a multipart upload, one part (8 MiB by default, 5 MiB at least) in memory at a
+  time. `folderArchiveStore(files, folder)` is any files' folder as an archive store. The apps'
+  workerd hosts gave their objects an archive store: their `ARCHIVE` bucket when it is bound, and
+  otherwise each object's own storage. Nothing archives a run by itself: a run is archived when
+  its history's `archive` is called. Without an archive store, `archive` and `reload` are refused.
 - **Hibernating WebSockets** (`hibernatingConnections`): a socket carries channels through
   webrun-rpc's multiplexer, as the Node connectors do. `a2ui:<run>` (this object's run only) is an
   A2UI profile connection as the socket's actor, and `api` goes to the host's `api` handler (it is
@@ -1538,9 +1680,9 @@ user) in its own SQLite store, its timers on its one alarm, processes through th
 from the bundles it holds (statewalker/statewalker-root#768): with every run in one engine,
 sub-processes, Restart from here and the Start of a definition stay local. It gives up what the run
 objects give, a run scaled and isolated apart from the others: one object's thread, CPU and storage
-serve the whole tenant. The apps' default workerd host is the run objects
-(`apps/fsm-process-explorer/workerd/runs-host.ts`, statewalker/statewalker-fsm#392); the engine
-object is their second shape, for a single-tenant deployment and CellB.
+serve the whole tenant. The explorer and debugger apps' default workerd host was the run objects
+(statewalker/statewalker-fsm#392); the engine object was their second shape, for a single-tenant
+deployment and CellB.
 
 ```ts
 export class FsmEngine {
@@ -1561,8 +1703,7 @@ the run's file transfers) and `api`. Whenever it is created it publishes `bundle
 runs left running (debug's `hostEngine`, the browser host's set-up too), then takes over the
 WebSockets that outlived its earlier instance. Each event ends once the engine has been quiet for
 `quietFor` ms, and carries at most one slice of its runs (`EVENT_SLICE`), as the run object's do. The apps' second workerd host
-(`apps/fsm-process-explorer/workerd/host.ts`) is such a class, the app's build and the engine file
-beside it.
+was such a class, the app's build and the engine file beside it.
 
 **Tests:** `pnpm test:workerd` runs the port suites of these adapters, a FilesApi contract and
 every engine scenario (scale `CI_SCALE`, each in its own Durable Object, on the SQLite store, processes

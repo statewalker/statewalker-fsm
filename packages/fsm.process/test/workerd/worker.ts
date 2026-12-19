@@ -32,8 +32,11 @@ import {
   type FetcherLike,
   type HibernatableWebSocketLike,
   JobRunner,
+  objectArchive,
+  type R2BucketLike,
   RunDirectory,
   RunObject,
+  r2ArchiveStore,
   runnerExecutor,
   SQL_LAYOUT_VERSION,
   sqlRunStore,
@@ -41,8 +44,11 @@ import {
   workerLoaderProcessLoader,
 } from "../../src/durable-object/index.ts";
 import { bench } from "../checkpoint/bench.ts";
+import { archiveStoreContract } from "../durable-object/archive-store-contract.ts";
 import { type FullFiles, filesContract } from "../durable-object/files-contract.ts";
 import { runExample } from "../examples/run-example.ts";
+import { observeIn, workflowFiles, workflowHost, workSource } from "../workflows/fsm-run.ts";
+import { scenarios as workflowScenarios } from "../workflows/scenarios.ts";
 
 type Env = {
   HARNESS: DurableObjectNamespaceLike;
@@ -58,6 +64,8 @@ type Env = {
   /** A run whose Run control the run objects store as a debugger's pause before they load it. */
   PAUSE_RUN?: string;
   ENGINE: DurableObjectNamespaceLike;
+  /** The archive's R2 bucket (local, in Miniflare). */
+  ARCHIVE: R2BucketLike;
   /** The bundles each engine object publishes at start. */
   LIBRARY?: ProcessBundle[];
   /** How much of a run one event of the run and engine objects carries (their `slice`). */
@@ -107,6 +115,9 @@ export class PortHarness {
     };
     try {
       if (suite === "bench") return Response.json({ ok: true, result: await this.bench(test) });
+      if (suite === "workflow") {
+        return Response.json({ ok: true, result: await this.workflow(test) });
+      }
       if (suite === "example") {
         return Response.json({ ok: true, result: await this.example(test, files ?? {}) });
       }
@@ -139,6 +150,27 @@ export class PortHarness {
       exampleOf(name),
     );
     return { end: outcome.end, unused: outcome.unused, variables: outcome.variables };
+  }
+
+  /**
+   * Runs a conformance scenario of the step API (test/workflows/scenarios.ts) in an FSM state
+   * whose handler runs in a Worker Loader's worker (statewalker/statewalker-fsm#474), on this
+   * object's storage and a manual clock from the scenarios' start; returns what it observed.
+   */
+  async workflow(name: string) {
+    const scenario = workflowScenarios.find((s) => s.name === name);
+    if (!scenario) throw new Error(`no workflow scenario "${name}"`);
+    const host = await workflowHost(workflowFiles(workSource(scenario.code)), {
+      start: Date.UTC(2026, 0, 1),
+      bundler: serviceBundler(this.env),
+      loader: (bundles) =>
+        workerLoaderProcessLoader({
+          loader: this.env.LOADER,
+          source: async (hash) => bundles.get(hash),
+        }),
+      runStore: inFolder(sqlRunStore(this.state.storage), "/workflow"),
+    });
+    return observeIn(host, scenario);
   }
 
   /** Runs one engine scenario in this object, the scale ones at `CI_SCALE`; with `replay`, in that mode. */
@@ -231,6 +263,20 @@ export class PortHarness {
       }
       case "sql store":
         return sqlStoreTest(this.state, name);
+      case "archive store: object":
+      case "archive store: r2": {
+        const test = archiveStoreContract.find((t) => t.name === name);
+        if (!test) throw new Error(`no archive store case "${name}"`);
+        // R2's bucket is the Worker's: each test under a prefix of its own. Parts of R2's least.
+        const store =
+          suite === "archive store: r2"
+            ? r2ArchiveStore(this.env.ARCHIVE, {
+                prefix: `${crypto.randomUUID()}/`,
+                partSize: 5 * 1024 * 1024,
+              })
+            : objectArchive()(sqlRunStore(this.state.storage));
+        return test.run(store);
+      }
       case "run store":
         return find(runStoreSuite).run({ runStore: sqlRunStore(this.state.storage) });
       case "process loader":
@@ -420,6 +466,8 @@ export class FsmRun {
         const id = request.headers.get("x-actor") ?? "me";
         return { kind: "person", id };
       },
+      // The host's archive: a folder of the object's own storage (the apps' local default).
+      archive: objectArchive(),
       api(channel, actor, run) {
         channel.addEventListener("message", (event) => {
           // `{start}`: a start through the run's engine API, as a host serving it here would.
@@ -451,6 +499,16 @@ export class FsmRun {
       // What CellB's hibernation does (statewalker-fsm#114): a new object over the same state.
       this.run = this.create(this.ctx, this.env);
       return this.run.fetch(new Request(url.href.replace(/rehydrate$/, "status")));
+    }
+    if (url.pathname.endsWith("/run-folders")) {
+      // The run folders the object's storage holds: its run, and a copy of an original.
+      return (async () => {
+        const runs: string[] = [];
+        for await (const entry of this.run.store.files.list("/runs")) {
+          if (entry.kind === "directory") runs.push(entry.name);
+        }
+        return Response.json({ runs: runs.sort() });
+      })();
     }
     return this.run.fetch(request);
   }

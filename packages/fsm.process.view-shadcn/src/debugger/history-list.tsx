@@ -1,15 +1,29 @@
 // The History list: the entries of the Debug session's window, each with the active path after
 // it and the variables it changed; a step moves the cursor there; Live returns to the live edge.
+// Where the host opens archives, each entry downloads its instance's files as they were at it.
 
 import {
   DEBUGGER_ACTIONS,
+  formatRunFolderUri,
   type HistoryEntry,
   type VariableChanges,
 } from "@statewalker/fsm.process";
 import { Button, cn } from "@statewalker/ui.view.shadcn";
 import type { ComponentProps } from "@statewalker/webrun-views-react";
-import { ChevronsDownIcon, CornerDownRightIcon, RadioIcon } from "lucide-react";
-import { act, listOf, PanelEmpty, PanelShell, stampClock, text, usePanelModel } from "./common.tsx";
+import { ChevronsDownIcon, CornerDownRightIcon, DownloadIcon, RadioIcon } from "lucide-react";
+import { useContext, useState } from "react";
+import { archiveFileName } from "../host.ts";
+import { saveStream } from "../save-file.ts";
+import {
+  act,
+  DebuggerHostContext,
+  listOf,
+  PanelEmpty,
+  PanelShell,
+  stampClock,
+  text,
+  usePanelModel,
+} from "./common.tsx";
 
 const A = DEBUGGER_ACTIONS.history;
 
@@ -41,10 +55,43 @@ function diffOf(e: HistoryEntry): string[] {
   ];
 }
 
+/**
+ * Downloads an instance's files (its data and inputs) as they were at a history entry: the
+ * engine's archive of `run:<instance>?at=<stamp>`, saved as it streams in (`saveStream`).
+ * Returns the download (absent where the host opens no archives), what it is doing, and why the
+ * last one failed.
+ */
+function useDownloadAt(run: string | undefined) {
+  const host = useContext(DebuggerHostContext);
+  const [state, setState] = useState<{ busy?: string; error?: string }>({});
+  const openArchive = host?.openArchive?.bind(host);
+  if (!run || !openArchive) return { state };
+  const download = async (instance: string, stamp: string) => {
+    setState({ busy: stamp });
+    try {
+      const folder = { scope: instance, path: "", at: stamp };
+      await saveStream(archiveFileName(run, folder, "zip"), () =>
+        openArchive(run, formatRunFolderUri(folder), "zip"),
+      );
+      setState({});
+    } catch (error) {
+      const code = (error as { code?: unknown })?.code;
+      setState({
+        error:
+          code === "not-found"
+            ? `No files of ${instance} at this entry.`
+            : String((error as Error)?.message ?? error),
+      });
+    }
+  };
+  return { state, download };
+}
+
 export function HistoryList(p: ComponentProps) {
   const { context, entries, next } = usePanelModel(p, "history");
   const list = listOf<HistoryEntry>(entries);
   const at = context.cursor ?? context.stamp;
+  const { state: downloading, download } = useDownloadAt(context.run);
   if (!list.length) {
     return (
       <PanelShell panel="history" context={context}>
@@ -75,6 +122,11 @@ export function HistoryList(p: ComponentProps) {
             <ChevronsDownIcon data-icon="inline-start" />
             Later entries
           </Button>
+        ) : null}
+        {downloading.error ? (
+          <span role="status" className="text-xs text-muted-foreground">
+            {downloading.error}
+          </span>
         ) : null}
       </div>
       <ol className="flex flex-col">
@@ -114,6 +166,21 @@ export function HistoryList(p: ComponentProps) {
                 >
                   <CornerDownRightIcon data-icon="inline-start" />
                   Go
+                </Button>
+              ) : null}
+              {download ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  className={e.type === "step" ? undefined : "ml-auto"}
+                  disabled={downloading.busy !== undefined}
+                  aria-label={`Download files at this entry (${e.instance})`}
+                  title={`Download the files of ${e.instance} as they were at this entry`}
+                  onClick={() => void download(e.instance, e.stamp)}
+                >
+                  <DownloadIcon data-icon="inline-start" />
+                  Files
                 </Button>
               ) : null}
               {diff.length ? (

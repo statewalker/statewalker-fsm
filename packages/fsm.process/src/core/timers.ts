@@ -11,8 +11,9 @@ import type { TriggerRecord } from "./trigger-records.ts";
 /**
  * A pending timer, as computed now. `id` is unique in its instance: `<state>/after/<duration>`,
  * `<state>/at/<path>`, `<state>/timeout`, `<state>/ask/<request id>` (a request's deadline),
- * `<state>/cancel` (a cancelled run's grace period) or `<state>/trigger` (a wake-up time of the
- * leaf's trigger: it evaluates the trigger again). `event` is what its firing sends: a chart event
+ * `<state>/cancel` (a cancelled run's grace period), `<state>/trigger` (a wake-up time of the
+ * leaf's trigger: it evaluates the trigger again) or `<state>/step` (the earliest wait of the step
+ * API in the state's handlers: it wakes the waits that came due). `event` is what its firing sends: a chart event
  * (`after`, `at`), `timedOut`, the request's `onExpiry` (`expire` or `default`), or `terminate`.
  */
 export type Timer = { id: string; armingState: string; fireAt: number; event: string };
@@ -21,7 +22,7 @@ export type Timer = { id: string; armingState: string; fireAt: number; event: st
 export const TIMED_OUT = ENGINE_EVENTS.timedOut;
 
 /** What firing a timer does, read from its id. */
-export type TimerKind = "after" | "at" | "timeout" | "ask" | "cancel" | "trigger";
+export type TimerKind = "after" | "at" | "timeout" | "ask" | "cancel" | "trigger" | "step";
 
 export function timerKind(timer: Timer): TimerKind {
   const rest = timer.id.slice(timer.armingState.length + 1);
@@ -132,6 +133,14 @@ export const graceTimer = (rootState: string, until: number): Timer => ({
 export const triggerWakeTimer = (record: TriggerRecord, fireAt: number): Timer => ({
   id: `${record.state}/trigger`,
   armingState: record.state,
+  fireAt,
+  event: "",
+});
+
+/** The earliest wait of the step API in a state's handlers (a sleep, a retry's delay, a timeout). */
+export const stepWakeTimer = (state: string, fireAt: number): Timer => ({
+  id: `${state}/step`,
+  armingState: state,
   fireAt,
   event: "",
 });

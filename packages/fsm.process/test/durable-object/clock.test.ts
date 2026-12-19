@@ -2,6 +2,7 @@
 // shared by the engine's timers and the object's own wake-ups (its next slice of a long run).
 import { describe, expect, it } from "vitest";
 import { alarmClock } from "../../src/durable-object/clock.ts";
+import { eventPacer } from "../../src/durable-object/slice.ts";
 
 function fakeStorage() {
   const calls: Array<number | "delete"> = [];
@@ -71,5 +72,26 @@ describe("alarmClock", () => {
     clock.setAlarm(undefined);
     await flush();
     expect(s.calls).toEqual([7_000, "delete"]);
+  });
+
+  it("is woken again when an alarm's new slice leaves work waiting (a repack, statewalker-fsm#414)", async () => {
+    const s = fakeStorage();
+    const now = 1_000;
+    const clock = alarmClock(s.storage, { now: () => now });
+    const pacer = eventPacer(clock, { commits: 10, ms: 60_000 });
+    expect(pacer.admit(10)).toBeUndefined();
+    void pacer.admit(8);
+    const repack = pacer.admit(8);
+    await flush();
+    expect(s.alarm()).toBe(1_000);
+    // The alarm's event, as the objects handle it: the new slice, then the clock fires.
+    pacer.begin();
+    clock.fire();
+    await flush();
+    // The second repack stays for the slice after: the object is woken for it.
+    expect(s.alarm()).toBe(1_000);
+    pacer.begin();
+    clock.fire();
+    await repack;
   });
 });

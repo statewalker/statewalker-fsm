@@ -39,9 +39,10 @@ function processFiles(
   name: string,
   chart: { transitions: string[][]; states: ChartState[] },
   code: Record<string, string>,
+  meta: Record<string, unknown> = {},
 ) {
   const files: Record<string, string> = {
-    [`${name}/process.json`]: file({ name, version: 1, description: `${name}.` }),
+    [`${name}/process.json`]: file({ name, version: 1, description: `${name}.`, ...meta }),
     [`${name}/process.fsm.json`]: file({
       key: name,
       description: `${name}.`,
@@ -57,6 +58,8 @@ function processFiles(
 /**
  * `Steps`: Main holds Prep → Inner → Final; Inner holds A → B; every leaf proposes at once.
  * `Fan`: Spread spawns `count` Leaf children and rests; a Leaf rests in Rest.
+ * `Notes`: Draft writes `notes.md` ("draft"), Final writes it again ("final"); each proposes at once.
+ * `Hello`: one resting state, Greet; its parameters a text, a boolean and a choice.
  */
 export function library(count = 5): Record<string, string> {
   return {
@@ -123,6 +126,51 @@ export function library(count = 5): Record<string, string> {
       },
     ),
     ...processFiles(
+      "Notes",
+      {
+        transitions: [
+          ["", "*", "Draft"],
+          ["Draft", "next", "Final"],
+          ["Final", "done", ""],
+        ],
+        states: [
+          {
+            key: "Draft",
+            outputs: { files: [{ path: "notes.md", description: "The notes." }] },
+            events: { next: "Drafted." },
+          },
+          {
+            key: "Final",
+            outputs: { files: [{ path: "notes.md", description: "The notes." }] },
+            events: { done: "Finished." },
+          },
+        ],
+      },
+      {
+        "handlers/main/notes.ts": [
+          `export async function Draft(ctx: any) {\n  await ctx.files.write("notes.md", "draft");\n}\n`,
+          `export async function Final(ctx: any) {\n  await ctx.files.write("notes.md", "final");\n}\n`,
+        ].join(""),
+        "triggers/draft.ts": proposes("Draft", "next"),
+        "triggers/final.ts": proposes("Final", "done"),
+      },
+    ),
+    ...processFiles(
+      "Hello",
+      { transitions: [["", "*", "Greet"]], states: [{ key: "Greet", events: {} }] },
+      { "triggers/greet.ts": rests("Greet") },
+      {
+        parameters: {
+          type: "object",
+          properties: {
+            name: { type: "string", title: "Name" },
+            loud: { type: "boolean", title: "Loud" },
+            greeting: { enum: ["Hi", "Hello"], title: "Greeting" },
+          },
+        },
+      },
+    ),
+    ...processFiles(
       "Leaf",
       { transitions: [["", "*", "Rest"]], states: [{ key: "Rest", events: {} }] },
       { "triggers/rest.ts": rests("Rest") },
@@ -184,6 +232,7 @@ export async function setup(
 
   return {
     api,
+    history,
     connect,
     async close() {
       for (const c of closers) c();

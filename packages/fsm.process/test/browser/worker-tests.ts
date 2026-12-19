@@ -14,6 +14,8 @@ import { freshDir } from "./opfs-util.ts";
 export type WorkerTestRequest = {
   suite: "run store" | "torn lines" | "scenarios on OPFS" | "bench on OPFS";
   dir: string;
+  /** esbuild-wasm's binary, by its absolute URL (test-worker.ts). */
+  wasmURL: string;
   /** For the bench: the leaf entries of each workload. */
   steps?: number;
   /** Only the tests of these names (all when absent). */
@@ -38,7 +40,7 @@ async function tests(request: WorkerTestRequest) {
     }));
   }
   if (request.suite === "torn lines") return tornLineTests(request.dir);
-  await esbuildReady();
+  await esbuildReady(request.wasmURL);
   if (request.suite === "bench on OPFS") return benchTests(request.dir, request.steps ?? 100);
   // The scale scenario's process code awaits each of its ~1,200 file writes in turn, about 1 ms
   // apiece on OPFS: at a tenth of CI_SCALE here (its floors), within the CI test budget. Node and

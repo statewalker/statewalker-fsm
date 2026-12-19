@@ -47,6 +47,7 @@ import {
 } from "../core/index.ts";
 import {
   type AlternativeOf,
+  ArchivedRunError,
   HISTORY_QUERY_LIMITS,
   type History,
   type HistoryEntry,
@@ -55,13 +56,13 @@ import {
   isStamp,
   type NamedHistoryQuery,
   narrowLimits,
-  queryHistory,
   type RunIndexEntry,
   type RunStatus,
   readIndexEntry,
 } from "../history/index.ts";
 import type { Breakpoint, BreakpointState } from "./breakpoints.ts";
 import { createEndedRuns, restoredRuns } from "./ended-runs.ts";
+import { createQueryFacts, type QueryFactsOptions } from "./query-facts.ts";
 import type { RunControlState, SharedRunControl, StepRequest } from "./run-control.ts";
 import { resumeWithRunControl, runControlsOf } from "./run-controls.ts";
 import {
@@ -99,6 +100,11 @@ export type RunInfo = {
   live: boolean;
   /** An alternative's origin: the run it restarted from, and the step it restarted at. */
   alternativeOf?: Pick<AlternativeOf, "run" | "stamp">;
+  /**
+   * Archived off the run store (statewalker-fsm#451): when, where in the archive store, and the
+   * bundle's bytes. It is read again once reloaded ({@link EngineApi.reload}).
+   */
+  archived?: { at: number; path: string; bytes: number };
 };
 
 /** Restart from here: where, as which run, with which agents. */
@@ -216,6 +222,8 @@ export type EngineApiOptions = {
   library?: ProcessLibrary;
   /** The host's limits of a history query (`HISTORY_QUERY_LIMITS` for the ones not given). */
   queryLimits?: Partial<HistoryQueryLimits>;
+  /** The facts kept between history queries (statewalker-fsm#348): their budget. */
+  queryFacts?: QueryFactsOptions;
   /**
    * How the host starts a run (taking its lease, hosting it); `engine.start` when absent. It must
    * end in `engine.start`, which checks the act.
@@ -231,6 +239,11 @@ export type EngineApiOptions = {
     run: string,
     options: { paused?: boolean; prepare(): Promise<void> },
   ): Promise<RunHandle>;
+  /**
+   * Told once `run` was archived (`archived`) or reloaded into the run store: a run object takes
+   * its run back after a reload, and tells the run directory (statewalker-fsm#451).
+   */
+  archiveChanged?(run: string, archived: boolean): void | Promise<void>;
 };
 
 export type EngineApi = {
@@ -369,7 +382,9 @@ export type EngineApi = {
   ): Promise<GroupedTimeline>;
   /**
    * Restart from here (`run.restore`): a new run, owned by the actor, continuing the run from a
-   * point of its history on a branch of its run repository. The original is not changed.
+   * point of its history on a branch of its run repository. The original is not changed. Of an
+   * archived original whose repository is not in the run store: refused (`ArchivedRunError`),
+   * reload it first (across run objects, its object serves its archived bundle: #458).
    */
   restartFrom(actor: Actor, run: string, request: RestartRequest): Promise<RunInfo>;
   /** Ends the actor's session. */
@@ -387,6 +402,23 @@ export type EngineApi = {
    * applied by an actor who is not a person, too). Undo: Restart from here before it.
    */
   migrate(actor: Actor, run: string, request: MigrationRequest): Promise<MigrationReport>;
+  /**
+   * Archives an ended run (`run.archive`, statewalker-fsm#451): its repository goes to the host's
+   * archive store as one bundle (its LFS objects beside it), its run folder leaves the run store,
+   * and its run index entry says `archived`. An alternative (a branch of its original's
+   * repository) is archived as its branch alone, with the history it shares: a repository of its
+   * own, which reloads alone (statewalker-fsm#458). Refused (`ArchiveRefusedError`) for a run that
+   * has not ended, and a run with an alternative linked to its repository in the run store; on a
+   * host without an archive store (`NoArchiveStoreError`).
+   */
+  archive(actor: Actor, run: string): Promise<RunInfo>;
+  /**
+   * Reloads an archived run (`run.archive`) from its bundle into the run store: it reads as before
+   * the archive, and is no longer archived. The bundle stays in the archive store. Refused
+   * (`ReloadRefusedError`) for a run that is not archived or whose folder is in the run store; on
+   * a host without an archive store (`NoArchiveStoreError`).
+   */
+  reload(actor: Actor, run: string): Promise<RunInfo>;
   /** The same operations, each made by `actor`: what a connection serves for its peer. */
   as(actor: Actor): ActorApi;
 };
@@ -463,6 +495,8 @@ export const ENGINE_API_METHODS = [
   "detach",
   "dryRunMigration",
   "migrate",
+  "archive",
+  "reload",
 ] as const satisfies ReadonlyArray<keyof ActorApi>;
 
 /** Fails to compile while an operation of the API is missing from {@link ENGINE_API_METHODS}. */
@@ -644,6 +678,15 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     live: !!handle,
     ...(entry.alternativeOf
       ? { alternativeOf: { run: entry.alternativeOf.run, stamp: entry.alternativeOf.stamp } }
+      : {}),
+    ...(entry.archived
+      ? {
+          archived: {
+            at: entry.archived.at,
+            path: entry.archived.path,
+            bytes: entry.archived.bytes,
+          },
+        }
       : {}),
   });
 
@@ -892,6 +935,18 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
   /** What is computed of ended runs, once (statewalker-fsm#236). */
   const ended = createEndedRuns(files, { live: (run) => engine.handle(run) !== undefined });
   const restored = restoredRuns(history, ended);
+  /** Each run's history facts, kept between queries (statewalker-fsm#348). */
+  const queryFacts = createQueryFacts(
+    {
+      history,
+      async endedAt(run) {
+        const entry = await readIndexEntry(files, run);
+        if (!entry || entry.status === "running" || entry.archived) return undefined;
+        return engine.handle(run) !== undefined ? undefined : entry.commit;
+      },
+    },
+    options.queryFacts,
+  );
   const sessions = new DebugSessions(
     sessionReader(engine, restored, {
       serves: async (run) => {
@@ -1082,9 +1137,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       await onRun(actor, "run.read", run);
       if ("instance" in query && query.instance !== undefined) checkInstance(query.instance);
       const bound = narrowLimits({ ...HISTORY_QUERY_LIMITS, ...options.queryLimits }, limits);
-      // One entry past the limit tells a history too long from one that fits.
-      const page = await history.page(run, { limit: bound.maxEntries + 1 });
-      return queryHistory(page.entries, query, bound);
+      return queryFacts.query(run, query, bound);
     },
     async instances(actor, run) {
       return structuredClone(await instancesNow(actor, run));
@@ -1224,6 +1277,11 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       const policy = jobs === undefined ? undefined : jobBranchPolicy(jobs);
       const info = await onRun(actor, "run.restore", run);
       if (paused) await demand(actor, "run.control", { run, process: info.process });
+      // An archived original: its repository, which the alternative would be a branch of, is not
+      // in the run store (a copy of it is, beside an alternative restarted across objects).
+      if (info.archived && !(await files.exists(runFolder(run)))) {
+        throw new ArchivedRunError(run, info.archived.path);
+      }
       const alt = runId ?? crypto.randomUUID();
       if (!isRunId(alt)) throw new RunIdError(alt, "is not a valid run id");
       // Claimed before anything is awaited: a second restart with the id is refused at once.
@@ -1304,6 +1362,20 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       } finally {
         migrating.delete(run);
       }
+    },
+    async archive(actor, run) {
+      await onRun(actor, "run.archive", run);
+      queryFacts.drop(run);
+      await history.archive(run);
+      queryFacts.drop(run);
+      await options.archiveChanged?.(run, true);
+      return infoOf(run);
+    },
+    async reload(actor, run) {
+      await onRun(actor, "run.archive", run);
+      await history.reload(run);
+      await options.archiveChanged?.(run, false);
+      return infoOf(run);
     },
     async setBreakpoints(actor, run, breakpoints) {
       const control = await controlOf(await onLive(actor, "run.control", run));

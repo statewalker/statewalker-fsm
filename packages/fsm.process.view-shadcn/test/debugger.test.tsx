@@ -6,8 +6,13 @@
 import type { DebuggerTarget, DebuggerPanel as Panel } from "@statewalker/fsm.process";
 import type { ClientStub } from "@statewalker/webrun-views";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-import { DebuggerHostContext, DebuggerPanel, PANEL_TITLES } from "../src/index.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  type DebuggerHost,
+  DebuggerHostContext,
+  DebuggerPanel,
+  PANEL_TITLES,
+} from "../src/index.ts";
 import { me, setup, until } from "./debugger-support.ts";
 
 let env: Awaited<ReturnType<typeof setup>> | undefined;
@@ -22,7 +27,7 @@ const panel = (name: Panel) => screen.getByRole("region", { name: PANEL_TITLES[n
 const findPanel = (name: Panel) => screen.findByRole("region", { name: PANEL_TITLES[name] }, opts);
 
 /** Renders each panel alone, each over its own client stub. */
-function renderAlone(panels: Array<[Panel, ClientStub]>, host?: { open(t: DebuggerTarget): void }) {
+function renderAlone(panels: Array<[Panel, ClientStub]>, host?: DebuggerHost) {
   return render(
     <DebuggerHostContext.Provider value={host}>
       {panels.map(([name, client]) => (
@@ -245,6 +250,78 @@ describe("the debugger's panels", () => {
     fireEvent.click(within(panel("toolbar")).getByRole("button", { name: "Continue" }));
     await waitFor(() => expect(panel("toolbar").textContent).toMatch(/breakpoint/), opts);
     await act(async () => {});
+  });
+
+  it("download an instance's files as they were at a history entry (statewalker-fsm#360)", async () => {
+    env = await setup();
+    await env.api.start(me, { process: "Notes", runId: "r1" });
+    const api = env.api;
+    await until(async () => (await api.run(me, "r1")).status === "completed", "the end");
+    const history = env.history;
+    const opened: string[] = [];
+    const host: DebuggerHost = {
+      open() {},
+      async openArchive(run, uri, format) {
+        opened.push(uri);
+        const { archive, content } = await history.openArchive(run, uri, { actor: me, format });
+        return { name: archive.name, type: archive.type, content };
+      },
+    };
+    // the Blob path (happy-dom has no showSaveFilePicker): the archive and the name it saves as
+    const saved: { blob?: Blob; name?: string } = {};
+    const createObjectURL = URL.createObjectURL;
+    URL.createObjectURL = (blob: Blob) => {
+      saved.blob = blob;
+      return "blob:archive";
+    };
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.name = this.download;
+    });
+    try {
+      renderAlone([["history", await env.connect({ run: "r1" })]], host);
+      const list = await findPanel("history");
+      const writes = await waitFor(() => {
+        const rows = [...list.querySelectorAll<HTMLElement>("li[data-type='write']")];
+        expect(rows).toHaveLength(2);
+        return rows;
+      }, opts);
+      /** The notes in the zip the entry's download saved (stored, as files this small are). */
+      const notesAt = async (row: HTMLElement) => {
+        saved.blob = undefined;
+        fireEvent.click(
+          within(row).getByRole("button", { name: "Download files at this entry (root)" }),
+        );
+        const blob = await waitFor(() => {
+          expect(saved.blob).toBeTruthy();
+          return saved.blob as Blob;
+        }, opts);
+        const text = new TextDecoder().decode(await blob.arrayBuffer());
+        expect(text.startsWith("PK")).toBe(true);
+        expect(text).toContain("root/data/notes.md");
+        return { draft: text.includes("draft"), final: text.includes("final") };
+      };
+      expect(await notesAt(writes[0])).toEqual({ draft: true, final: false });
+      const first = writes[0].dataset.stamp as string;
+      expect(opened[0]).toBe(`run:root?at=${first}`);
+      expect(saved.name).toBe(`r1-root-${first}.zip`);
+      expect(await notesAt(writes[1])).toEqual({ draft: false, final: true });
+    } finally {
+      URL.createObjectURL = createObjectURL;
+      click.mockRestore();
+    }
+  });
+
+  it("offer no downloads where the host opens no archives", async () => {
+    env = await setup();
+    await env.api.start(me, { process: "Notes", runId: "r1" });
+    const api = env.api;
+    await until(async () => (await api.run(me, "r1")).status === "completed", "the end");
+    renderAlone([["history", await env.connect({ run: "r1" })]], { open() {} });
+    const list = await findPanel("history");
+    await waitFor(() => expect(list.querySelector("li[data-type='write']")).toBeTruthy(), opts);
+    expect(within(list).queryByRole("button", { name: /^Download files/ })).toBeNull();
   });
 });
 

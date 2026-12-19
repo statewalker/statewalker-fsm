@@ -38,7 +38,8 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useState } from "react";
-import { type ArchiveFormat, ExplorerHostContext } from "./host.ts";
+import { type ArchiveFormat, archiveFileName, ExplorerHostContext } from "./host.ts";
+import { saveStream } from "./save-file.ts";
 import { StateChart } from "./state-chart.tsx";
 import { Badge } from "./ui/badge.tsx";
 import { EmptyDescription, Empty as EmptyState } from "./ui/empty.tsx";
@@ -229,26 +230,12 @@ function statesAlong(chart: ProcessState | undefined, path: string[]): ProcessSt
   return out;
 }
 
-/** Saves bytes as a file the browser downloads. */
-async function saveAs(name: string, type: string, content: AsyncIterable<Uint8Array>) {
-  const parts: Uint8Array[] = [];
-  for await (const part of content) parts.push(part);
-  const url = URL.createObjectURL(new Blob(parts as BlobPart[], { type }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.style.display = "none";
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
 const FORMATS: ArchiveFormat[] = ["zip", "tar.gz"];
 
 /**
  * Downloads an instance's files (its data and inputs) as one archive, made on the fly by the
- * engine (statewalker-root#649); shown when the host can open archives.
+ * engine (statewalker-root#649) and saved as it comes (`saveStream`); shown when the host can open
+ * archives.
  */
 export function InstanceDownload({ run, instance }: { run: string; instance: string }) {
   const host = useContext(ExplorerHostContext);
@@ -258,9 +245,11 @@ export function InstanceDownload({ run, instance }: { run: string; instance: str
   const download = async (format: ArchiveFormat) => {
     setState({ busy: true });
     try {
-      const uri = formatRunFolderUri({ scope: instance, path: "" });
-      const opened = await openArchive(run, uri, format);
-      await saveAs(opened.name, opened.type, opened.content);
+      // Written to a file the person picks as it comes, where the browser can (#359).
+      const folder = { scope: instance, path: "" };
+      await saveStream(archiveFileName(run, folder, format), () =>
+        openArchive(run, formatRunFolderUri(folder), format),
+      );
       setState({});
     } catch (error) {
       const code = (error as { code?: unknown })?.code;

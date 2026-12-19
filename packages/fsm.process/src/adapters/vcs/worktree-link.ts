@@ -86,3 +86,26 @@ export async function writeWorktreeLink(
   await put(`${admin}/locked`, LOCK_REASON);
   await put(`${base}/.git`, formatGitFile(relativePath(base, admin)));
 }
+
+/**
+ * Removes the link of the run folder `dir` (its `.git` file and its worktree folder in the
+ * repository it names) and gives where it pointed; undefined when `dir` is not linked. The branch
+ * stays: its owner removes it.
+ */
+export async function removeWorktreeLink(
+  files: RunFiles,
+  dir: string,
+): Promise<WorktreeLink | undefined> {
+  const link = await readWorktreeLink(files, dir);
+  if (!link) return undefined;
+  const base = `/${trimSlashes(dir)}`;
+  const target = parseGitFile((await readText(files, `${base}/.git`)) ?? "") as string;
+  const admin = resolvePath(base, target);
+  // Only a worktree folder of the repository's own `.git/worktrees/`: never anything else.
+  if (!admin.startsWith(`${link.repoDir === "/" ? "" : link.repoDir}/.git/worktrees/`)) {
+    throw new Error(`the worktree folder ${admin} of ${base} is not in its repository`);
+  }
+  await files.remove(admin);
+  await files.remove(`${base}/.git`);
+  return link;
+}

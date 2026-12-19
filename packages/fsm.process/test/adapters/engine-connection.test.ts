@@ -1,4 +1,4 @@
-// The one connection contract both apps use (statewalker/statewalker-root#768): an engine in the
+// The one connection contract an app's page uses (statewalker/statewalker-root#768): an engine in the
 // page's Worker or on a host over one WebSocket. Here the WebSocket side, against a Node host, with
 // the browser's WebSocket class (Node's global one).
 import { mkdtemp, rm } from "node:fs/promises";

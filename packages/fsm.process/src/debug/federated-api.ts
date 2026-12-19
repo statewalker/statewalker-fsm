@@ -160,6 +160,8 @@ export function federatedEngineApi(options: FederatedApiOptions): EngineApi {
     query: async (actor, run, q, limits) => objectOf(run).query(actor, run, q, limits),
     dryRunMigration: async (actor, run, r) => objectOf(run).dryRunMigration(actor, run, r),
     migrate: async (actor, run, r) => objectOf(run).migrate(actor, run, r),
+    archive: async (actor, run) => objectOf(run).archive(actor, run),
+    reload: async (actor, run) => objectOf(run).reload(actor, run),
   };
   const federated = api as EngineApi;
   federated.as = (actor) => {

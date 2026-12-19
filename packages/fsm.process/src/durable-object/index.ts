@@ -4,6 +4,19 @@
 
 /** Moved to core (statewalker/statewalker-root#770); kept here for the hosts that import it. */
 export { mountedRunStore } from "../core/index.ts";
+export {
+  type ArchiveOption,
+  folderArchiveStore,
+  OBJECT_ARCHIVE,
+  type ObjectArchive,
+  objectArchive,
+  type R2ArchiveStoreOptions,
+  type R2BucketLike,
+  type R2MultipartUploadLike,
+  type R2ObjectBodyLike,
+  type R2ObjectLike,
+  r2ArchiveStore,
+} from "./archive-store.ts";
 export { ATTACHMENT_VERSION, type ConnectionAttachment } from "./attachment.ts";
 export { type AlarmClock, alarmClock } from "./clock.ts";
 export {

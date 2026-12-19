@@ -46,3 +46,40 @@ describe("the SQL run store's writes", () => {
     expect(await readAll(store.files.read("/f.bin"))).toEqual(expected);
   });
 });
+
+// A ranged read keeps no extent alive beyond the bytes it asked for (statewalker-fsm#452): the
+// pack window cache keeps 64 KiB reads of a pack, and a view of a 256 KiB extent kept four times
+// the bytes the cache counted (its 32 MiB held 128 MiB of backing stores on workerd-runs).
+describe("the SQL run store's reads", () => {
+  it("hand out a part of an extent in a buffer of its own size", async () => {
+    const store = sqlRunStore(nodeSqlStorage(), { extentSize: EXTENT });
+    const bytes = new Uint8Array(4 * EXTENT).map((_, i) => (i * 13) & 0xff);
+    await store.files.write("/p.pack", [bytes]);
+    for (const [start, length] of [
+      [100, 1000], // within one extent
+      [EXTENT - 10, 20], // across two
+      [EXTENT / 2, 2 * EXTENT], // a part, a whole extent, a part
+    ]) {
+      let held = 0;
+      const read = store.files.read("/p.pack", { start, length });
+      const got = await readAll(
+        (async function* () {
+          for await (const part of read) {
+            held += part.buffer.byteLength;
+            yield part;
+          }
+        })(),
+      );
+      expect(got).toEqual(bytes.subarray(start, start + length));
+      expect(held).toBe(length);
+    }
+  });
+
+  it("hand out whole extents as they are, uncopied", async () => {
+    const store = sqlRunStore(nodeSqlStorage(), { extentSize: EXTENT });
+    await store.files.write("/w.bin", [new Uint8Array(3 * EXTENT + 5)]);
+    const sizes: number[] = [];
+    for await (const part of store.files.read("/w.bin")) sizes.push(part.buffer.byteLength);
+    expect(sizes).toEqual([EXTENT, EXTENT, EXTENT, 5]);
+  });
+});
