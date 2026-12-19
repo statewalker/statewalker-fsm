@@ -338,7 +338,7 @@ export function Publish(ctx: StateContext) {
 }
 ```
 
-- `ctx.form(id, { message?, default?, display? })` opens the declared ask (or returns the one this visit already opened).
+- `ctx.form(id, { message?, default?, display?, to? })` opens the declared ask (or returns the one this visit already opened). `to` hands the form to one person, such as "the engineer who acknowledged". Bind the earlier form's `answeredBy` to a declared variable in its trigger (`assign: { engineer: ack.answeredBy }`), then call `ctx.form("fix", { to: ctx.variables.engineer })`. Only that person may answer, and only while they hold the ask's role. If they have left it, nobody can answer, so give the ask a `deadline`. `answeredBy` is `"deadline"` when a deadline answered, and passing that as `to` fails the visit.
 - `ctx.show(key, content)` shows read-only content; display blocks are `markdown`, `progress`, `file` and `citation`.
 - `ctx.action(name, { label?, on? })` offers a button; triggers see it as `form:actions`.
 

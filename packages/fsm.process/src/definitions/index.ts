@@ -98,6 +98,9 @@ export {
   patternFolder,
 } from "./path-patterns.ts";
 export {
+  ACTOR_KINDS,
+  type ActorKind,
+  type AddressedActor,
   type Addressee,
   ANSWERER_KINDS,
   type AnswererKind,
@@ -114,6 +117,7 @@ export {
   type OnExpiry,
   OTHER_CHOICE,
   REQUEST_KINDS,
+  type RequestAddressee,
   type RequestKind,
   type RequestProperty,
   type StateSurfaces,

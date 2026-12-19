@@ -5,6 +5,7 @@ import {
   continuesOn,
   type DataKey,
   ParametersError,
+  type RequestAddressee,
   startParameters,
 } from "../definitions/index.ts";
 import type { AgentBinding, AgentStates } from "./agent-states.ts";
@@ -43,6 +44,7 @@ import {
 } from "./layout.ts";
 import type { Pacer } from "./pacer.ts";
 import {
+  type AccessPolicy,
   type AccessTarget,
   type Act,
   type Actor,
@@ -155,6 +157,33 @@ export class RunIdError extends Error {
     this.name = "RunIdError";
     this.run = run;
   }
+}
+
+/**
+ * Whether `actor` may answer a request with this addressee: `run.answer`, one of its named
+ * `actors` when it names any (by kind and id), one of its `kinds`, and one of its `roles`.
+ */
+async function admits(
+  policy: AccessPolicy,
+  target: AccessTarget,
+  addressee: RequestAddressee | undefined,
+  actor: Actor,
+): Promise<boolean> {
+  if (!(await policy.can(actor, "run.answer", target))) return false;
+  if (
+    addressee?.actors &&
+    !addressee.actors.some((a) => a.kind === actor.kind && a.id === actor.id)
+  ) {
+    return false;
+  }
+  if (addressee?.kinds && !addressee.kinds.includes(actor.kind as never)) return false;
+  if (addressee?.roles?.length) {
+    for (const role of addressee.roles) {
+      if (await policy.hasRole(actor, role, target.run as string)) return true;
+    }
+    return false;
+  }
+  return true;
 }
 
 /** An act the access policy refused. */
@@ -655,6 +684,30 @@ export function createEngine(options: EngineOptions): Engine {
     const refused = hook?.check?.([...closure.values()], options.agents);
     if (refused) throw new EngineConfigError(`run ${run} is refused: ${refused}`);
     const rootProcess = closure.get(options.hash) as LoadedProcess;
+    /**
+     * A form opened to named actors (`ctx.form`'s `to`) none of whom may answer it now (left the
+     * role, no `run.answer`): nobody can, so it waits for its deadline or its withdrawal. The
+     * handler could not know (`hasRole` is asynchronous); the run's log says so, once, at opening.
+     */
+    const warnUnanswerable = async (instance: string, record: StateDataRecord) => {
+      if (record.type !== "request") return;
+      const { addressee, id: form } = record.request;
+      const target = { run, process: rootProcess.bundle.manifest.name };
+      for (const to of addressee?.actors ?? []) {
+        if (await admits(policy, target, addressee, to).catch(() => false)) return;
+      }
+      const to = addressee?.actors?.length === 1 ? addressee.actors[0] : addressee?.actors;
+      const named = (addressee?.actors ?? []).map((a) => `${a.kind}:${a.id}`).join(", ");
+      await bus
+        .emit("log", {
+          run,
+          instance,
+          state: [record.state],
+          message: `the form "${form}" is addressed to ${named}, who may not answer it now: nobody can answer it until its deadline or its withdrawal`,
+          data: { form, to },
+        })
+        .catch(() => {});
+    };
     let step = Math.max(0, ...(options.resume?.snapshot ?? []).map((s) => s.step));
     let settle: { resolve(end: InstanceEnd): void; reject(error: unknown): void } | undefined;
     const finished = new Promise<InstanceEnd>((resolve, reject) => {
@@ -854,6 +907,13 @@ export function createEngine(options: EngineOptions): Engine {
         checkSpawn: (ref, input, key) => checkSpawn(member, ref, input, key),
         onData: (change, record, actor, action) => {
           touched(member);
+          if (
+            change === "opened" &&
+            record.type === "request" &&
+            record.request.addressee?.actors
+          ) {
+            void warnUnanswerable(id, record);
+          }
           const by = change === "answered" ? answeringAs.get(answerKey(id, record)) : undefined;
           return bus.emit("state.data", {
             run,
@@ -1436,15 +1496,9 @@ export function createEngine(options: EngineOptions): Engine {
     };
     const target = { run, process: rootProcess.bundle.manifest.name };
     const mayAnswer = async (address: DataAddress, actor: Actor) => {
-      if (!(await policy.can(actor, "run.answer", target))) return false;
       const record = recordAt(address);
       const addressee = record?.type === "request" ? record.request.addressee : undefined;
-      if (addressee?.kinds && !addressee.kinds.includes(actor.kind as never)) return false;
-      if (addressee?.roles?.length) {
-        for (const role of addressee.roles) if (await policy.hasRole(actor, role, run)) return true;
-        return false;
-      }
-      return true;
+      return admits(policy, target, addressee, actor);
     };
     const notWritable = (actor: Actor): DataOutcome => ({
       accepted: false,

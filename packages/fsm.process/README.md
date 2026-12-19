@@ -859,12 +859,19 @@ observes the answer (`form:<id>`, or `form:<view>` for actions) and binds it to 
 `Proposal.assign`, in the step it commits.
 
 - `ctx.show(key, content)`: content (Markdown, a block or blocks) shown under `key`;
-- `ctx.form(id, { message?, default?, display? })`: opens the form the state declares as
+- `ctx.form(id, { message?, default?, display?, to? })`: opens the form the state declares as
   `asks[id]`, or returns the one this visit opened before, as it is now: its envelope, with
   `status` and, once answered, `answer`, `answeredBy` and `answeredAt`. Overrides apply when it
   opens. Opening an undeclared id fails the visit (`check: "ask"`). An edit-document opens with its
   document's text as its default, and file blocks of its display get their references, both before
-  its opening is published (the envelope the first call returns may not carry them yet);
+  its opening is published (the envelope the first call returns may not carry them yet). `to`
+  addresses the form to one actor, typically an earlier form's `answeredBy` that a trigger bound to
+  a variable (statewalker-fsm#433): the envelope's addressee gets `actors: [{ kind, id }]`, and only
+  that actor may answer, and only while it still passes the ask's `kinds` and `roles`. It narrows,
+  never widens. When the actor has left the role, nobody can answer: the form waits for its
+  deadline or its withdrawal (an operator can still answer for someone with `by`), and the run's
+  log says so when the form opens. Give such forms a `deadline`. A `to` that is not an actor
+  (`"deadline"`, `undefined` given explicitly) or of a kind the ask does not take fails the visit;
 - `ctx.action(name, { label?, on? })`: offers an action on the view `on` (default `actions`) and
   returns it, `{ label, run? }`, with its first run `{ input, actor, at }` once a person ran it;
   later runs are refused `disabled`.
