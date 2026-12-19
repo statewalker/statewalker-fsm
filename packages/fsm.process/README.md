@@ -1288,6 +1288,8 @@ below). The call carries:
   scopes it otherwise);
 - the call's `tools`, and `ownTools`: the agent's own tool names;
 - the agent options;
+- `previousReason` or `enteredReason`, the reason the prompt shows, set exactly when it does: a
+  stand-in reads it there, never from the prompt's wording (statewalker-fsm#417);
 - the call's `source`: run, instance, process, state and visit.
 
 The signal aborts when the state exits, on cancel, or at the timeout. `eventStream(start, signal)`
