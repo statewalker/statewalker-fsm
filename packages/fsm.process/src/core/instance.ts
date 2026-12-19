@@ -6,6 +6,7 @@
 // Their proposals go to the gate; the gate commits them here, one at a time, after the step checks.
 import { FsmProcess, type FsmState, isStateTransitionEnabled, STATUS_LEAF } from "@statewalker/fsm";
 import {
+  ACTOR_KINDS,
   affects,
   type ChartEvent,
   type DataKey,
@@ -1592,7 +1593,7 @@ export class Instance {
           this.fail(visit, "ask", message);
           throw new Error(message);
         }
-        const problem = formToProblem(id, spec, overrides);
+        const problem = formToProblem(id, spec, overrides, ACTOR_KINDS);
         if (problem) {
           const message = `${visit.info.key}: ${problem}`;
           this.fail(visit, "ask", message);

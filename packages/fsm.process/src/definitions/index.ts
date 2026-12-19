@@ -98,6 +98,8 @@ export {
   patternFolder,
 } from "./path-patterns.ts";
 export {
+  ACTOR_KINDS,
+  type ActorKind,
   type AddressedActor,
   type Addressee,
   ANSWERER_KINDS,

@@ -10,6 +10,13 @@ import type { JsonSchema } from "./types.ts";
 export const REQUEST_KINDS = ["questions", "approval", "choice", "files", "edit-document"] as const;
 export type RequestKind = (typeof REQUEST_KINDS)[number];
 
+/**
+ * Who performs an act (core's `Actor`): a person, an agent, a service (an agent call acting for the
+ * run) or the autopilot (the scripted answerer). The one list `Actor["kind"]` derives from.
+ */
+export const ACTOR_KINDS = ["person", "agent", "service", "autopilot"] as const;
+export type ActorKind = (typeof ACTOR_KINDS)[number];
+
 /** Who may answer: a person, an answerer agent or the autopilot. */
 export const ANSWERER_KINDS = ["person", "agent", "autopilot"] as const;
 export type AnswererKind = (typeof ANSWERER_KINDS)[number];
@@ -21,7 +28,7 @@ export type Addressee = { kinds?: AnswererKind[]; roles?: string[] };
  * An actor a request is addressed to by identity (`ctx.form(id, { to })`): kind and id only, the
  * host's actor without its display name.
  */
-export type AddressedActor = { kind: "person" | "agent" | "service" | "autopilot"; id: string };
+export type AddressedActor = { kind: ActorKind; id: string };
 
 /**
  * An open request's addressee (the envelope's): the ask's, and the actors the opening call named.

@@ -169,16 +169,17 @@ export function openRequestWith(
  * or names no one. Self-contained (generated into a Worker Loader isolate). `to` must be an actor
  * (a `"deadline"` answeredBy, or `to: undefined` given explicitly, is not), of a kind the ask
  * takes. Roles cannot be checked here (`hasRole` is asynchronous): the answer's check does.
+ * `kinds` is the actor kinds (`ACTOR_KINDS`, given so the isolate copy has the same list).
  */
 export function formToProblem(
   id: string,
   spec: AskSpec,
   overrides: AskOverrides | undefined,
+  kinds: readonly string[],
 ): string | undefined {
   if (!overrides || !Object.hasOwn(overrides, "to")) return undefined;
   const to = overrides.to as unknown;
   const actor = to as { kind?: unknown; id?: unknown } | null;
-  const kinds = ["person", "agent", "service", "autopilot"];
   if (
     typeof to !== "object" ||
     !actor ||

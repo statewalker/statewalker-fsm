@@ -1,12 +1,13 @@
-// PROTOTYPE (statewalker/statewalker-fsm#433, "strict"): `ctx.form(id, { to: actor })` addresses a
+// statewalker/statewalker-fsm#433 (option A, "strict"): `ctx.form(id, { to: actor })` addresses a
 // form to one actor, an earlier form's `answeredBy`. Only that actor may answer, and only while it
 // still passes the ask's own kinds and roles: once it has left the role nobody can answer, and the
 // form stays open until its deadline or until the process withdraws it.
 import type { ClientStub } from "@statewalker/webrun-views";
 import { afterEach, describe, expect, it } from "vitest";
 import { webrunVcs } from "../../src/adapters/vcs/index.ts";
-import { decodeForms } from "../../src/core/forms.ts";
+import { decodeForms, formToProblem } from "../../src/core/forms.ts";
 import type { AccessPolicy, Actor, EngineEvents, StateDataRecord } from "../../src/core/index.ts";
+import { ACTOR_KINDS } from "../../src/definitions/index.ts";
 import { createHistory, type History, type HistoryEntry } from "../../src/history/index.ts";
 import { createStateViews, type StateViews } from "../../src/hitl/index.ts";
 import { requestSurfaces } from "../../src/views/index.ts";
@@ -337,5 +338,25 @@ describe("ctx.form(id, { to }) in the state views", () => {
     expect(readOnly(b)).toBe(0);
     expect(await a.write(fix, "/answer", approve)).toMatchObject({ refusal: "not-writable" });
     expect(await b.write(fix, "/answer", approve)).toMatchObject({ accepted: true });
+  });
+});
+
+describe("formToProblem's actor kinds (one definition, statewalker-fsm#442 review)", () => {
+  const spec = {
+    kind: "approval",
+    message: "OK?",
+    schema: { type: "object", properties: {} },
+  } as never;
+  it("takes every kind of ACTOR_KINDS, the one list Actor's kind is derived from", () => {
+    expect([...ACTOR_KINDS]).toEqual(["person", "agent", "service", "autopilot"]);
+    for (const kind of ACTOR_KINDS) {
+      expect(formToProblem("ok", spec, { to: { kind, id: "x" } }, ACTOR_KINDS)).toBeUndefined();
+    }
+  });
+  it("checks a to's kind against the list it is given, not a copy of its own", () => {
+    const more = [...ACTOR_KINDS, "robot"];
+    const to = { kind: "robot", id: "r1" } as never;
+    expect(formToProblem("ok", spec, { to }, more)).toBeUndefined();
+    expect(formToProblem("ok", spec, { to }, ACTOR_KINDS)).toContain("not an actor");
   });
 });

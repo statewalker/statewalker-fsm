@@ -8,7 +8,12 @@
 // forms.ts, job-records.ts, jobs.ts, spawn-jobs.ts), each self-contained like trigger-api.ts's
 // evaluator (no imports, nothing at module scope, helpers as parameters, methods rather than named
 // arrows: a build's keepNames wraps those in a helper the generated source cannot reach).
-import { type AskSpec, instancePathProblem, parseDuration } from "../definitions/index.ts";
+import {
+  ACTOR_KINDS,
+  type AskSpec,
+  instancePathProblem,
+  parseDuration,
+} from "../definitions/index.ts";
 import { blockProblemWith, checkedBlocksWith } from "./blocks.ts";
 import type { ActionState, AskOverrides, InputRequest } from "./context.ts";
 import { actionKey, formToProblem, offeredAction, openRequestWith, visitRecords } from "./forms.ts";
@@ -69,6 +74,8 @@ export type ContextRules = {
     deadline: number | undefined,
   ): InputRequest;
   formToProblem: typeof formToProblem;
+  /** The actor kinds (`ACTOR_KINDS`) `formToProblem` checks a `to` against. */
+  actorKinds: readonly string[];
   offeredAction: typeof offeredAction;
   actionKey: typeof actionKey;
   jobIdentity(request: Pick<JobRequest, "kind" | "input">): string;
@@ -89,7 +96,7 @@ export function localAnswersWith(data: ContextData, state: string, rules: Contex
       if (!spec) {
         throw new Error(`${state} opens the form "${id}", which it does not declare in its asks`);
       }
-      const problem = rules.formToProblem(id, spec, overrides);
+      const problem = rules.formToProblem(id, spec, overrides, rules.actorKinds);
       if (problem) throw new Error(`${state}: ${problem}`);
       if (!request) {
         const ms = data.deadlines[id];
@@ -132,6 +139,7 @@ export function contextRuntimeSource(): string {
   return (
     `const __RUN_URI_RULES = ${JSON.stringify(RUN_URI_RULES)};\n` +
     `const __SPAWN_JOB = ${JSON.stringify(SPAWN_JOB)};\n` +
+    `const __ACTOR_KINDS = ${JSON.stringify(ACTOR_KINDS)};\n` +
     defined("__parseRunUriWith", parseRunUriWith) +
     defined("__instancePathProblem", instancePathProblem) +
     defined("__blockProblemWith", blockProblemWith) +
@@ -152,6 +160,7 @@ const __rules = {
   openRequest: (id, spec, o, deadline) =>
     __openRequestWith(id, spec, o, deadline, (c) => __checkedBlocksWith(c, __problemOf)),
   formToProblem: __formToProblem,
+  actorKinds: __ACTOR_KINDS,
   offeredAction: __offeredAction,
   actionKey: __actionKey,
   jobIdentity: (r) => __jobIdentityWith(r, __canonical),
