@@ -40,13 +40,21 @@ function ask<T>(worker: Worker, message: Reply, key: string): Promise<T> {
 
 type Resumed = { opened: string[]; locked: string[] };
 
-/** A tab: a Worker hosting the engine over the test's folder; resolves what its start resumed. */
-async function tab(): Promise<{ worker: Worker; resumed: Resumed }> {
+/**
+ * A tab's Worker, its script still loading: a test starts all its tabs' Workers first, so they
+ * parse the engine's bundle at once, not one after another (about 0.1 s each on a loaded machine,
+ * statewalker-fsm#481). It does nothing until it is opened.
+ */
+function spawn(): Worker {
   const script = new Blob([inject("workerScripts").host], { type: "text/javascript" });
   const worker = new Worker(URL.createObjectURL(script), { type: "module" });
   workers.add(worker);
-  const resumed = await ask<Resumed>(worker, { library: inject("expenseBundles"), dir }, "resumed");
-  return { worker, resumed };
+  return worker;
+}
+
+/** Opens a tab: its Worker hosts the engine over the test's folder; resolves what it resumed. */
+function open(worker: Worker): Promise<Resumed> {
+  return ask<Resumed>(worker, { library: inject("expenseBundles"), dir }, "resumed");
 }
 
 async function until(check: () => Promise<boolean>, what: string) {
@@ -73,7 +81,8 @@ async function gitEntries(run: string): Promise<string[]> {
 }
 
 it("keeps no git reflog in its run repositories on OPFS", async () => {
-  const { worker } = await tab();
+  const worker = spawn();
+  await open(worker);
   const run = await ask<string>(worker, { start: true }, "run");
   expect(await ask<string>(worker, { cancel: run }, "cancelled")).toBe("cancelled");
   let names: string[] = [];
@@ -85,27 +94,49 @@ it("keeps no git reflog in its run repositories on OPFS", async () => {
   expect(names).not.toContain("logs");
 });
 
-it("skips a run another tab advances, and resumes it once that tab is gone", async () => {
-  const first = await tab();
-  const run = await ask<string>(first.worker, { start: true }, "run");
-  const lock = webLocksRunLock();
-  expect(await lock.acquire(run), "the first tab holds the run's Web Lock").toBeUndefined();
+// Tests of two tabs each: one test of three tabs, each loading the engine in turn, took 5.7 to
+// 10 s on a loaded machine (statewalker-fsm#481).
+it("skips a run another tab advances", async () => {
+  const [first, second] = [spawn(), spawn()];
+  await open(first);
+  const run = await ask<string>(first, { start: true }, "run");
+  expect(await webLocksRunLock().acquire(run), "the first tab holds the run's Web Lock").toBe(
+    undefined,
+  );
 
   // A second tab of the same origin lists the run but leaves it to the first.
-  const second = await tab();
-  expect(second.resumed).toEqual({ opened: [], locked: [run] });
+  expect(await open(second)).toEqual({ opened: [], locked: [run] });
+});
 
+/** A run `first` starts, then `first` closed: resolves the run once its Web Lock is free. */
+async function startThenClose(first: Worker): Promise<string> {
+  await open(first);
+  const run = await ask<string>(first, { start: true }, "run");
   // The first tab is closed: its Worker and its Web Locks are gone.
-  first.worker.terminate();
+  first.terminate();
+  const lock = webLocksRunLock();
   await until(async () => {
     const lease = await lock.acquire(run);
     await lease?.release();
     return lease !== undefined;
   }, "the first tab's lock to go");
+  return run;
+}
 
-  // The next tab's start resumes the run, and advances it: it holds the run's Web Lock.
-  const third = await tab();
-  expect(third.resumed).toEqual({ opened: [run], locked: [] });
-  expect(await lock.acquire(run), "the third tab holds the run's Web Lock").toBeUndefined();
-  expect(await ask<string>(third.worker, { cancel: run }, "cancelled")).toBe("cancelled");
+it("resumes a run once the tab advancing it is gone", async () => {
+  const [first, next] = [spawn(), spawn()];
+  const run = await startThenClose(first);
+
+  // The next tab's start resumes the run: it holds the run's Web Lock.
+  expect(await open(next)).toEqual({ opened: [run], locked: [] });
+  expect(await webLocksRunLock().acquire(run), "the next tab holds the run's Web Lock").toBe(
+    undefined,
+  );
+});
+
+it("advances a run it resumed: the run is live in its engine", async () => {
+  const [first, next] = [spawn(), spawn()];
+  const run = await startThenClose(first);
+  await open(next);
+  expect(await ask<string>(next, { cancel: run }, "cancelled")).toBe("cancelled");
 });
