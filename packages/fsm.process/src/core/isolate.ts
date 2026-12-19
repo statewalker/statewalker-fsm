@@ -37,6 +37,7 @@ import {
   type TriggerResult,
   triggerRuntimeSource,
 } from "../definitions/index.ts";
+import { CALL_RESTS, type CallRests } from "./call-rests.ts";
 import type {
   CleanupHandler,
   ExitContext,
@@ -190,28 +191,15 @@ export function applyDiff(variables: Record<string, unknown>, diff: VariablesDif
   for (const key of diff.del) delete variables[key];
 }
 
-/**
- * The key, on a call's host, of whether the call rests (its handler only waits in its steps): a
- * loader does not count that time against the call's wall budget, nor its worker as busy
- * (statewalker-fsm#474). Not an enumerable string key: it never crosses to the worker.
- */
-export const CALL_RESTS: unique symbol = Symbol("call rests");
-
-/** Whether a call rests, and its changes (a listener, removed by the result). */
-export type CallRests = Pick<StepHost, "resting" | "onRest">;
-
-/** The rests of a call, from its arguments (a host that has them), if any. */
-export function callRestsOf(args: unknown[]): CallRests | undefined {
-  for (const arg of args) {
-    const rests = (arg as { [CALL_RESTS]?: CallRests } | null)?.[CALL_RESTS];
-    if (rests) return rests;
-  }
-  return undefined;
-}
-
 /** The host a call's shim reaches the engine's context through (an exit's has no spawn, job…). */
 export function hostOf(ctx: ExitContext & Partial<StateContext>) {
-  const apply = (diff: VariablesDiff) => applyDiff(ctx.variables, diff);
+  /** Once its call was suspended or ended: what its code still sends is refused. */
+  let revoked = false;
+  /** Its loader ended the call in a rest (call-rests.ts): the only mark that runs it again. */
+  let suspendedByLoader = false;
+  const apply = (diff: VariablesDiff) => {
+    if (!revoked) applyDiff(ctx.variables, diff);
+  };
   const stepHost = (ctx as { [STEP_HOST]?: StepHost })[STEP_HOST];
   const steps = stepHost ? stepHostCalls(stepHost) : undefined;
   const calls: Record<string, (...args: never[]) => unknown> = {
@@ -252,16 +240,54 @@ export function hostOf(ctx: ExitContext & Partial<StateContext>) {
   };
   return {
     apply,
-    /** Ends what the call left of its steps (its waits, its calls in flight). */
-    close: () => steps?.close(),
+    /** Ends what the call left of its steps (its waits, its calls in flight); refuses the rest. */
+    close: () => {
+      revoked = true;
+      steps?.close();
+    },
+    /** Whether its loader ended the call in a rest (whatever error the call ended with). */
+    wasSuspended: () => suspendedByLoader,
+    /**
+     * Its call was suspended (call-rests.ts): what its code still sends is refused, and this
+     * resolves once a wait it rested in wakes (its timer, its event), or rejects with the visit's
+     * abort. Its waits stay armed until then: `close` ends them after.
+     */
+    suspended: () => {
+      revoked = true;
+      return new Promise<void>((resolve, reject) => {
+        if (!stepHost) return reject(new Error("a call without steps does not rest"));
+        let off = () => {};
+        const done = () => {
+          off();
+          stepHost.signal.aborted ? reject(stepHost.signal.reason) : resolve();
+        };
+        off = stepHost.onRest((resting) => {
+          if (!resting) done();
+        });
+        if (!stepHost.resting() || stepHost.signal.aborted) done();
+      });
+    },
     host: {
-      ...(stepHost ? { [CALL_RESTS]: { resting: stepHost.resting, onRest: stepHost.onRest } } : {}),
+      ...(stepHost
+        ? {
+            [CALL_RESTS]: {
+              resting: stepHost.resting,
+              onRest: stepHost.onRest,
+              suspend: () => {
+                revoked = true;
+                suspendedByLoader = true;
+              },
+            } satisfies CallRests,
+          }
+        : {}),
       /**
        * Every call carries the variables' diff since the shim's last call. It answers
        * `{ value }`, or `{ error }` with the error's own properties (an error's `code`, like a
        * shared write's `stale`, does not cross RPC by itself): the shim throws it again.
        */
       async call(diff: VariablesDiff, name: string, ...args: unknown[]) {
+        if (revoked)
+          return { error: errorData(new Error("the call ended: it reaches the engine no more")) };
         apply(diff);
         try {
           const fn = calls[name];
@@ -323,12 +349,21 @@ export function moduleOf(entry: Entrypoint, description: Description): ProcessMo
     ctx: ExitContext,
     params?: Record<string, unknown>,
   ) => {
-    const { apply, host, close } = hostOf(ctx);
-    try {
-      const result = await entry.run(kind, layer, key, describeContext(ctx), host, params);
-      apply(result.vars);
-    } finally {
-      close();
+    // A call its loader suspended (it rested past its wall budget, call-rests.ts) runs again,
+    // whole, once a wait it rested in wakes: its steps replay from the journal. Only the loader's
+    // mark counts: an error's name comes from the code.
+    for (;;) {
+      const { apply, host, close, suspended, wasSuspended } = hostOf(ctx);
+      try {
+        const result = await entry.run(kind, layer, key, describeContext(ctx), host, params);
+        apply(result.vars);
+        return;
+      } catch (error) {
+        if (!wasSuspended()) throw error;
+        await suspended();
+      } finally {
+        close();
+      }
     }
   };
   const handler =
