@@ -40,6 +40,56 @@ describe("run store port: opfsRunStore in a Worker", () => {
   }
 });
 
+/**
+ * The most OPFS round trips each store call of a step may cost, in a Worker (round-trip-tests.ts):
+ * the count of the store as it is, so a change that adds a round trip fails here on any machine,
+ * where the scale scenario's time only grows (statewalker-fsm#484). A sync access handle's calls
+ * count: in Chromium each is a round trip too. Before #484: read 4, new file 6 (no sync access
+ * handle), loose object 13.
+ */
+const ROUND_TRIP_BUDGETS: Record<string, number> = {
+  // exists, stats: a `getFile` each; the read reads the `File` stats took.
+  "read a known file (exists, stats, read)": 3,
+  // A writable stream's swap file: open, write, close (crash-safe, kept).
+  "rewrite a known file": 3,
+  // A hidden sibling written through a sync access handle (open, write, flush, close), moved in.
+  "write a new file in a known folder": 7,
+  // stats (a folder lookup), then createExclusive's Web Lock, temporary file and check, then the
+  // known file's native move.
+  "store a loose object (stats, createExclusive, move)": 11,
+  // A sync access handle kept open: write, flush.
+  "append to an open log": 2,
+  "list a known folder of 10 files": 11,
+};
+
+describe("opfsRunStore in a Worker: OPFS round trips a step's store calls cost", () => {
+  const details = new Map<string, unknown>();
+  let results: Map<string, string | undefined>;
+  beforeAll(async () => {
+    results = await inWorker("round trips", "round-trips", { details });
+  });
+  for (const [name, budget] of Object.entries(ROUND_TRIP_BUDGETS)) {
+    it(name, () => {
+      expect(results.get(name)).toBeUndefined();
+      const { counts, perStep } = details.get(name) as { counts: object; perStep: number };
+      expect(perStep, `round trips a step: ${JSON.stringify(counts)}`).toBeLessThanOrEqual(budget);
+    });
+  }
+});
+
+describe("opfsRunStore in a Worker: reads after sync access handle appends", () => {
+  let results: Map<string, string | undefined>;
+  beforeAll(async () => {
+    results = await inWorker("reads after appends", "appends-worker");
+  });
+  it("a read after exists or stats reads the appends made since", () => {
+    expect(results.has("a read after exists or stats reads the appends made since")).toBe(true);
+    expect(
+      results.get("a read after exists or stats reads the appends made since"),
+    ).toBeUndefined();
+  });
+});
+
 describe("opfsRunStore in a Worker: the torn-line repair of sync access handle appends", () => {
   let results: Map<string, string | undefined>;
   beforeAll(async () => {
@@ -148,6 +198,72 @@ describe("opfsRunStore with another store over its root", () => {
       expect(listed.sort()).toEqual(["f.json", "g"]);
       await a.files.write("/r/x/g.json", [encode("again")]);
       expect(await readText(b, "/r/x/g.json")).toBe("again");
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  });
+
+  it("a read after exists or stats reads what the other store wrote, moved there or removed since (statewalker-fsm#484)", async () => {
+    const { a, b, af } = await twoStores("proven");
+    try {
+      await a.files.write("/p/f.json", [encode("old")]);
+      expect(await readText(a, "/p/f.json")).toBe("old");
+
+      expect(await a.files.exists("/p/f.json")).toBe(true);
+      await b.files.write("/p/f.json", [encode("new")]);
+      expect(await readText(a, "/p/f.json")).toBe("new");
+
+      expect((await af.stats("/p/f.json"))?.kind).toBe("file");
+      await b.files.write("/p/g.json", [encode("moved")]);
+      expect(await b.files.move?.("/p/g.json", "/p/f.json")).toBe(true);
+      expect(await readText(a, "/p/f.json")).toBe("moved");
+
+      expect(await a.files.exists("/p/f.json")).toBe(true);
+      expect(await b.files.remove("/p/f.json")).toBe(true);
+      expect(await readText(a, "/p/f.json")).toBe("");
+
+      await a.files.write("/p/h.json", [encode("1\n")]);
+      expect(await a.files.exists("/p/h.json")).toBe(true);
+      await a.append?.("/p/h.json", encode("2\n"));
+      expect(await readText(a, "/p/h.json")).toBe("1\n2\n");
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  });
+
+  it("moves a known file onto a file, never onto a folder, nor one the other removed (statewalker-fsm#484)", async () => {
+    const { a, b } = await twoStores("move known");
+    try {
+      for (const name of ["a", "b", "c"]) {
+        await a.files.write(`/m/${name}`, [encode(name)]);
+        expect(await readText(a, `/m/${name}`)).toBe(name);
+      }
+      await a.files.write("/m/d/inside", [encode("in")]);
+      expect(await a.files.move?.("/m/a", "/m/d")).toBe(false);
+      expect(await readText(a, "/m/a")).toBe("a");
+      expect(await readText(a, "/m/d/inside")).toBe("in");
+
+      expect(await a.files.move?.("/m/a", "/m/b")).toBe(true);
+      expect(await a.files.exists("/m/a")).toBe(false);
+      expect(await readText(b, "/m/b")).toBe("a");
+      expect(await a.files.move?.("/m/b", "/m/new/b")).toBe(true);
+      expect(await readText(b, "/m/new/b")).toBe("a");
+
+      expect(await b.files.remove("/m/c")).toBe(true);
+      expect(await a.files.move?.("/m/c", "/m/e")).toBe(false);
+      expect(await a.files.exists("/m/e")).toBe(false);
+      // Nor onto a file there: nothing moved (review of #486).
+      await a.files.write("/m/f", [encode("f")]);
+      expect(await readText(a, "/m/f")).toBe("f");
+      await a.files.write("/m/g", [encode("unrelated")]);
+      expect(await b.files.remove("/m/f")).toBe(true);
+      expect(await a.files.move?.("/m/f", "/m/g")).toBe(false);
+      expect(await readText(b, "/m/g")).toBe("unrelated");
+      await b.files.write("/m/c", [encode("again")]);
+      expect(await a.files.move?.("/m/c", "/m/e")).toBe(true);
+      expect(await readText(b, "/m/e")).toBe("again");
     } finally {
       await a.close();
       await b.close();
