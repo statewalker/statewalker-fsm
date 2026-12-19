@@ -94,7 +94,7 @@ it("keeps no git reflog in its run repositories on OPFS", async () => {
   expect(names).not.toContain("logs");
 });
 
-// Two tests, two tabs each: one test of three tabs, each loading the engine in turn, took 5.7 to
+// Tests of two tabs each: one test of three tabs, each loading the engine in turn, took 5.7 to
 // 10 s on a loaded machine (statewalker-fsm#481).
 it("skips a run another tab advances", async () => {
   const [first, second] = [spawn(), spawn()];
@@ -108,22 +108,35 @@ it("skips a run another tab advances", async () => {
   expect(await open(second)).toEqual({ opened: [], locked: [run] });
 });
 
-it("resumes a run once the tab advancing it is gone", async () => {
-  const [first, next] = [spawn(), spawn()];
+/** A run `first` starts, then `first` closed: resolves the run once its Web Lock is free. */
+async function startThenClose(first: Worker): Promise<string> {
   await open(first);
   const run = await ask<string>(first, { start: true }, "run");
-  const lock = webLocksRunLock();
-
   // The first tab is closed: its Worker and its Web Locks are gone.
   first.terminate();
+  const lock = webLocksRunLock();
   await until(async () => {
     const lease = await lock.acquire(run);
     await lease?.release();
     return lease !== undefined;
   }, "the first tab's lock to go");
+  return run;
+}
 
-  // The next tab's start resumes the run, and advances it: it holds the run's Web Lock.
+it("resumes a run once the tab advancing it is gone", async () => {
+  const [first, next] = [spawn(), spawn()];
+  const run = await startThenClose(first);
+
+  // The next tab's start resumes the run: it holds the run's Web Lock.
   expect(await open(next)).toEqual({ opened: [run], locked: [] });
-  // (Cancelling a run through a tab's host: the reflog test above.)
-  expect(await lock.acquire(run), "the next tab holds the run's Web Lock").toBeUndefined();
+  expect(await webLocksRunLock().acquire(run), "the next tab holds the run's Web Lock").toBe(
+    undefined,
+  );
+});
+
+it("advances a run it resumed: the run is live in its engine", async () => {
+  const [first, next] = [spawn(), spawn()];
+  const run = await startThenClose(first);
+  await open(next);
+  expect(await ask<string>(next, { cancel: run }, "cancelled")).toBe("cancelled");
 });
