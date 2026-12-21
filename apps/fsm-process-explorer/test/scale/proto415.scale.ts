@@ -76,7 +76,21 @@ async function bigSeed(): Promise<Seed> {
     await store.files.write(`/runs/${run}/${p}`, [randomBytes(1000 + i, 6 * MiB)]);
     paths.push(p);
   }
-  await repo.commit({ paths, message: "large files", time: Date.UTC(2026, 0, 1) });
+  // P415_STAMPED: the large files committed with the stamp of the run's last step, so that the
+  // restart's parent commit holds them (the harness's commit has no stamp: its parent does not).
+  let message = "large files";
+  if (process.env.P415_STAMPED) {
+    const head = await repo.head();
+    let last = "";
+    for await (const c of repo.log(head)) {
+      if (/step|start/.test(c.message)) {
+        last = c.message.split(" ")[0];
+        break;
+      }
+    }
+    message = `${last} large files`;
+  }
+  await repo.commit({ paths, message, time: Date.UTC(2026, 0, 1) });
   return { ...base, dir };
 }
 
@@ -269,11 +283,37 @@ it(`P415 restart from here: bundle vs partial (${SHAPE})`, async () => {
               });
             }
           }
+          // The original unreachable during a lazy read (an early stamp not read yet).
+          let unreachable: Record<string, unknown> | undefined;
+          if (!error && mode === "partial") {
+            const early = stamps.filter((s: string) => s < at);
+            const stamp = early[Math.floor(early.length / 3) + 1];
+            const files = await api.files("restarted", "root").catch(() => [] as string[]);
+            const dataFile = files.find((f) => /f\d+\.txt$/.test(f)) ?? files[0];
+            await host.get("/__proto415/down?v=1");
+            const t = performance.now();
+            try {
+              const text = await api.readFile("restarted", "root", dataFile as string, { at: stamp });
+              unreachable = { stamp, ok: true, size: text?.length ?? -1 };
+            } catch (e) {
+              unreachable = { stamp, error: String((e as Error).message ?? e).slice(0, 200) };
+            }
+            unreachable.ms = Math.round(performance.now() - t);
+            await host.get("/__proto415/down?v=0");
+            // and once it is back: the same read
+            try {
+              const text = await api.readFile("restarted", "root", dataFile as string, { at: stamp });
+              unreachable.afterBack = text?.length ?? -1;
+            } catch (e) {
+              unreachable.afterBack = String((e as Error).message ?? e).slice(0, 120);
+            }
+          }
           const row = {
+            unreachable,
             shape: SHAPE,
             size:
               SHAPE === "big"
-                ? `${FILES}x640KiB pack + ${LFS}x6MiB LFS`
+                ? `${FILES}x640KiB pack + ${LFS}x6MiB LFS${process.env.P415_STAMPED ? " (stamped)" : ""}`
                 : `${ENTRIES} entries`,
             mode,
             rep,

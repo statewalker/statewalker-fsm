@@ -621,6 +621,10 @@ export class RunObject {
     // objects by oid, for an alternative's partial clone: `run.restore`, as the bundle.
     const served = /\/runs\/([^/]+)\/(git|lfs)\/(.+)$/.exec(new URL(request.url).pathname);
     if (served) {
+      // PROTOTYPE #415: the original unreachable (a test switch of the isolate).
+      if ((globalThis as { __proto415Down?: boolean }).__proto415Down) {
+        return text("unavailable", 503);
+      }
       const run = decodeURIComponent(served[1]);
       const actor = await this.options.actorOf(request);
       if (!actor) return text("unauthenticated", 401);

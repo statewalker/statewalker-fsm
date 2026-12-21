@@ -55,6 +55,10 @@ export default {
       (globalThis as { __proto415Mode?: string }).__proto415Mode = url.searchParams.get("m") ?? "bundle";
       return new Response("ok");
     }
+    if (url.pathname === "/__proto415/down") {
+      (globalThis as { __proto415Down?: boolean }).__proto415Down = url.searchParams.get("v") === "1";
+      return new Response("ok");
+    }
     if (url.pathname === "/__proto415/stats") {
       const stats = { ...partialStats() };
       if (url.searchParams.has("reset")) resetPartialStats();
