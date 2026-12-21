@@ -38,86 +38,14 @@ Agents use `haiku` (`agent.model` in the charts), a fast model.
 
 ## How to run it
 
-### On your computer, in the debugger (the demo)
+### In the debugger
 
-You need Node.js 24 with corepack (it brings pnpm 10), and git. Chromium is not needed: the
-debugger opens in your own browser. A real run also needs [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
-(`claude` on PATH, logged in); the recorded demo does not.
-
-1. Get the repository and its dependencies:
-
-   ```sh
-   git clone https://github.com/statewalker/statewalker-fsm
-   cd statewalker-fsm
-   corepack enable
-   pnpm install
-   ```
-
-2. Build the libraries the debugger reads from their `dist` (once, and after pulling changes to
-   them):
-
-   ```sh
-   pnpm --filter "@statewalker/fsm-viewer..." --filter "@statewalker/fsm.process^..." run build
-   ```
-
-3. Start the demo:
-
-   ```sh
-   cd apps/fsm-process-debugger
-   pnpm docsite
-   ```
-
-   It builds the debugger with the example processes, seeds `.docsite/` (a host's home, in this
-   folder) with the registered run and its three scenarios, and serves the debugger. It prints:
-
-   ```
-   The debugger: http://localhost:5180/
-     http://localhost:5180/#run=real                  the registered run
-     http://localhost:5180/#run=scenario-sections
-     http://localhost:5180/#run=scenario-recovery
-     http://localhost:5180/#run=scenario-approval
-   ```
-
-4. Open those addresses. What to try in each:
-
-   - **`#run=real`**: the whole real run, finished (read-only). Open the event log, press **Go** on
-     an entry to move the cursor back, then **Restart from here**: a new alternative opens and
-     replays the recorded agent calls.
-   - **`#run=scenario-sections`** opens paused at the table of contents. In **Breakpoints** add
-     kind `state`, target `Draft`, then **Continue**: the run stops when the first section
-     drafts, with three sections running and seven waiting in the **Run tree** (expand the
-     DocSection group). **Step into** lets one held event through; pick `root.1` to see its
-     notes and sources in **Data**.
-   - **`#run=scenario-recovery`**: three sections whose agents failed wait in **Requests**
-     ("the agent failed. What now?"): choose **Try again** and **Submit** for each; their
-     recorded calls replay and the site goes on to its approval.
-   - **`#run=scenario-approval`**: the **Publish the webrun-vcs documentation site?** request:
-     open the overview page, choose approve or reject, **Submit**.
-
-   **Ctrl+C** stops the server; the runs stay in `.docsite/`, and `pnpm docsite` picks them up
-   again. `pnpm docsite --reset` starts over from the registered run.
-
-No agent is called in this mode: every agent state replays what the real run recorded.
-
-### A real run, with Claude Code
-
-- `pnpm docsite --live` seeds the scenarios with live agents (do it on a fresh home:
-  `--reset --live`): each scenario's agent states call `claude` again, and a DocSite started from
-  the debugger's **DocSite (definition)** target runs on Claude Code.
-- `pnpm docsite --source /path/to/a/checkout [--project name]` also starts a new run on that
-  folder at once, with live agents, and prints its run id; open it from the run picker. For
-  example, on webrun-vcs:
-
-  ```sh
-  GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/statewalker/webrun-vcs /tmp/webrun-vcs
-  pnpm docsite --source /tmp/webrun-vcs --project webrun-vcs
-  ```
-
-  Answer a section's **Stuck** form if its agent fails, then the publish approval. The pages are
-  in `.docsite/runs/<run>/instances/root/data/site/`. Agents use `haiku`; a run of 10 sections
-  takes about 10 minutes.
-
-Options: `--port <n>` (default 5180), `--home <dir>` (default `.docsite`).
+The debugger runs on statewalker-platform, in its processes application
+([apps/processes](https://github.com/statewalker/statewalker-platform/tree/main/apps/processes); it left this repository with the explorer,
+statewalker/statewalker-fsm#470). Its examples application (`org.statewalker.app.process-examples`)
+holds fsm.process's example processes, their agents played by their scripted stand-ins, and
+DocSite's registered run (below), imported with `import-run`: no agent is called, every agent
+state replays what the real run recorded. Its README says how to serve the page.
 
 ### From the command line only
 
@@ -135,8 +63,7 @@ pnpm cli answer docs publish --home /tmp/docs --set decision=approve
 
 Until statewalker/statewalker-fsm#361 is fixed, `start` may report the run waiting (and exit,
 stopping their agents) as soon as one section asks a person while others still work; a section
-stopped so fails into its Stuck form and is retried. `pnpm docsite --source …` avoids it: its host
-stays up.
+stopped so fails into its Stuck form and is retried.
 
 The pages are the run's files, under `runs/<run>/instances/root/data/site/` in the home.
 
@@ -184,9 +111,10 @@ here in the debugger adds one more branch, replaying the same way. In a real mod
 
 ## Screenshots
 
-Taken by `pnpm test:docsite:shots` in `apps/fsm-process-debugger` (the same flows run in CI as
-`pnpm test:docsite`), on the registered run and its scenarios; 10 and 11 were taken live, during
-the real run. A scenario is branched off the recorded run hours after it, so in real time its
+Taken by the debugger app's `pnpm test:docsite:shots`, before the app moved to statewalker-platform
+(statewalker/statewalker-fsm#470), on the registered run and its scenarios; 10 and 11 were taken
+live, during the real run. The flows run there now ([apps/processes](https://github.com/statewalker/statewalker-platform/tree/main/apps/processes),
+`tests/docsite.test.ts`), the timeline's zoom (12) in fsm.process.view-shadcn's `pnpm test:e2e`. A scenario is branched off the recorded run hours after it, so in real time its
 recorded start fills the timeline: the scenarios' screenshots show the timeline one step per event
 (the Events scale).
 

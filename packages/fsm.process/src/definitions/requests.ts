@@ -10,12 +10,31 @@ import type { JsonSchema } from "./types.ts";
 export const REQUEST_KINDS = ["questions", "approval", "choice", "files", "edit-document"] as const;
 export type RequestKind = (typeof REQUEST_KINDS)[number];
 
+/**
+ * Who performs an act (core's `Actor`): a person, an agent, a service (an agent call acting for the
+ * run) or the autopilot (the scripted answerer). The one list `Actor["kind"]` derives from.
+ */
+export const ACTOR_KINDS = ["person", "agent", "service", "autopilot"] as const;
+export type ActorKind = (typeof ACTOR_KINDS)[number];
+
 /** Who may answer: a person, an answerer agent or the autopilot. */
 export const ANSWERER_KINDS = ["person", "agent", "autopilot"] as const;
 export type AnswererKind = (typeof ANSWERER_KINDS)[number];
 
 /** Whom a request is addressed to: answerer kinds (any when absent) and roles (one must hold). */
 export type Addressee = { kinds?: AnswererKind[]; roles?: string[] };
+
+/**
+ * An actor a request is addressed to by identity (`ctx.form(id, { to })`): kind and id only, the
+ * host's actor without its display name.
+ */
+export type AddressedActor = { kind: ActorKind; id: string };
+
+/**
+ * An open request's addressee (the envelope's): the ask's, and the actors the opening call named.
+ * With `actors`, only one of them may answer, and only while it passes `kinds` and `roles` too.
+ */
+export type RequestAddressee = Addressee & { actors?: AddressedActor[] };
 
 /** A property of an answer schema. */
 export type AnswerProperty = {
@@ -304,6 +323,9 @@ function addresseeProblems(raw: unknown): string[] {
     (!Array.isArray(raw.roles) || !raw.roles.every((r) => typeof r === "string" && r))
   ) {
     problems.push("the addressee's roles are role names");
+  }
+  if (raw.actors !== undefined) {
+    problems.push("the addressee names no actors in the chart: ctx.form's `to` does");
   }
   return problems;
 }

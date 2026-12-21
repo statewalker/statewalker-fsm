@@ -320,10 +320,27 @@ export type History = {
    */
   settled(run: string): Promise<void>;
   /**
+   * Runs `task` between the run's commits (statewalker-fsm#476): once the run commits and
+   * working checkpoints this history is writing are written, and before any it queues meanwhile.
+   * The run's repository and working checkpoint do not move while `task` reads them (a copy of
+   * the run store is whole). The run's logs and data files are written as usual. `task` must not
+   * wait for a commit of the run: that commit waits for it.
+   */
+  betweenCommits<T>(run: string, task: () => Promise<T>): Promise<T>;
+  /**
    * A page of the run's history: the entries of its instances (or those asked) after `since`,
    * merged by stamp, up to `limit`. Reads only as far as the page needs.
    */
   page(run: string, query?: PageQuery): Promise<HistoryPage>;
+  /**
+   * How far the run's history is stored without a gap (statewalker-fsm#466): every entry this
+   * history stamped at or before the stamp given is in the logs, and every entry it stamps from
+   * now on is stamped after it. Its instances log at once, each through its own log: an entry
+   * may be stored after one stamped later, so a page read now may lack an entry before its last.
+   * Undefined when this history has stamped no entry of the run since it took it up (it does not
+   * know who else writes it), or once an append of the run failed (its line may be stored later).
+   */
+  storedThrough(run: string): string | undefined;
   /**
    * The last page of the run's history: the last `limit` entries of its instances (or those
    * asked), merged by stamp, oldest first. Reads backwards only as far as the page needs.
@@ -479,6 +496,19 @@ function blobOf(bytes: Uint8Array, range: ByteRange = {}): OpenedBlob {
 type Recording = {
   stamp: () => string;
   lastStamp: string;
+  /** The last stamp this recording gave an entry (the run's last when it resumed one). */
+  issued?: string;
+  /**
+   * The entries stamped and not stored yet, oldest first, each with the stamp given before it:
+   * every entry stamped up to that one is stored (statewalker-fsm#466).
+   */
+  storing: { stamp: string; before?: string }[];
+  /**
+   * An append failed: its line may still be stored with the instance's next entry (a store
+   * without `append` rewrites the whole chunk), after entries stamped later. What is stored
+   * without a gap is not known from then on.
+   */
+  storedUnknown?: boolean;
   writers: Map<string, LogWriter>;
   /** Each instance's variables as its last entry left them. */
   variables: Map<string, Record<string, unknown>>;
@@ -601,6 +631,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
   const newRecording = (clock: { now(): number }, from?: RunState): Recording => ({
     stamp: createStamper(clock, from ? { start: from.stamp } : {}),
     lastStamp: from?.stamp ?? "",
+    ...(from ? { issued: from.stamp } : {}),
+    storing: [],
     writers: new Map(),
     variables: new Map(
       (from?.instances ?? []).map((s) => [s.instance, structuredClone(s.variables)]),
@@ -742,7 +774,19 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
           state.variables.set(entry.instance, now);
         }
       }
-      await writer.append(stamped);
+      // Stamped now (nothing above waits): stored once appended, maybe after entries other
+      // instances stamped later.
+      const storing = { stamp: stamped.stamp, ...(state.issued ? { before: state.issued } : {}) };
+      state.issued = stamped.stamp;
+      state.storing.push(storing);
+      try {
+        await writer.append(stamped);
+      } catch (error) {
+        state.storedUnknown = true;
+        throw error;
+      } finally {
+        state.storing.splice(state.storing.indexOf(storing), 1);
+      }
       // Its visits, for the next commit's checkpoints (visit-checkpoints.ts), once in its log.
       if (!state.visitsUnknown.has(entry.instance)) {
         state.visits.add(stamped);
@@ -2217,6 +2261,21 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     restore,
     resume,
     settled,
+    betweenCommits(run, task) {
+      const state = recordings.get(run);
+      if (!state) return task();
+      const next = state.queue.then(task);
+      state.queue = next.catch(() => {});
+      return next;
+    },
+    storedThrough(run) {
+      const state = recordings.get(run);
+      if (!state || state.storedUnknown) return undefined;
+      const [first] = state.storing;
+      // Nothing before the first entry being stored is known stored when this recording gave it
+      // its first stamp: "" is before every stamp.
+      return first ? (first.before ?? "") : state.issued;
+    },
     runs,
     openFile,
     openArchive,

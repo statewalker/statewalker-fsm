@@ -61,6 +61,7 @@ import {
   DURABLE_OBJECT_MEMORY_PROFILE,
   type DurableObjectMemoryProfile,
   historyMemoryOptions,
+  queryFactsOptions,
   sqlStoreOptions,
 } from "./memory-profile.ts";
 import { restartAcrossObjects, runObjectApi } from "./run-calls.ts";
@@ -193,6 +194,7 @@ export class RunDirectory {
         ...historyMemoryOptions(memory),
       }),
       library,
+      queryFacts: queryFactsOptions(memory),
     });
     this.api = federatedEngineApi({
       directory,

@@ -66,6 +66,17 @@ function check(api: Api) {
   expect(() => local.form("details2", undefined, 0)).toThrow(/does not declare/);
   const bad = localAnswers({ ...data, forms: {} }, "Open");
   expect(() => bad.form("details", { display: [{ kind: "x" }] }, 0)).toThrow(/display block 0/);
+  // \`to\` (statewalker/statewalker-fsm#433): the engine's envelope, the actor by kind and id.
+  const to = localAnswers({ ...data, forms: {} }, "Open");
+  const named = { to: { kind: "person", id: "bob", name: "Bob" } } as const;
+  expect(to.form("details", named, 0)).toEqual(
+    openRequest("details", spec as never, named, 3_600_000),
+  );
+  expect(to.form("details", named, 0).addressee).toEqual({
+    actors: [{ kind: "person", id: "bob" }],
+  });
+  expect(() => to.form("details", { to: "deadline" as never }, 0)).toThrow(/not an actor/);
+  expect(() => to.form("details", { to: undefined }, 0)).toThrow(/not an actor/);
   // The offer rule.
   expect(local.action("go", { label: "Go" })).toEqual({ label: "Go" });
   expect(local.action("go", { label: "Again" })).toEqual({ label: "Again" });

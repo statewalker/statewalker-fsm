@@ -56,13 +56,13 @@ import {
   isStamp,
   type NamedHistoryQuery,
   narrowLimits,
-  queryHistory,
   type RunIndexEntry,
   type RunStatus,
   readIndexEntry,
 } from "../history/index.ts";
 import type { Breakpoint, BreakpointState } from "./breakpoints.ts";
 import { createEndedRuns, restoredRuns } from "./ended-runs.ts";
+import { createQueryFacts, type QueryFactsOptions } from "./query-facts.ts";
 import type { RunControlState, SharedRunControl, StepRequest } from "./run-control.ts";
 import { resumeWithRunControl, runControlsOf } from "./run-controls.ts";
 import {
@@ -222,6 +222,8 @@ export type EngineApiOptions = {
   library?: ProcessLibrary;
   /** The host's limits of a history query (`HISTORY_QUERY_LIMITS` for the ones not given). */
   queryLimits?: Partial<HistoryQueryLimits>;
+  /** The facts kept between history queries (statewalker-fsm#348): their budget. */
+  queryFacts?: QueryFactsOptions;
   /**
    * How the host starts a run (taking its lease, hosting it); `engine.start` when absent. It must
    * end in `engine.start`, which checks the act.
@@ -933,6 +935,18 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
   /** What is computed of ended runs, once (statewalker-fsm#236). */
   const ended = createEndedRuns(files, { live: (run) => engine.handle(run) !== undefined });
   const restored = restoredRuns(history, ended);
+  /** Each run's history facts, kept between queries (statewalker-fsm#348). */
+  const queryFacts = createQueryFacts(
+    {
+      history,
+      async endedAt(run) {
+        const entry = await readIndexEntry(files, run);
+        if (!entry || entry.status === "running" || entry.archived) return undefined;
+        return engine.handle(run) !== undefined ? undefined : entry.commit;
+      },
+    },
+    options.queryFacts,
+  );
   const sessions = new DebugSessions(
     sessionReader(engine, restored, {
       serves: async (run) => {
@@ -1123,9 +1137,7 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       await onRun(actor, "run.read", run);
       if ("instance" in query && query.instance !== undefined) checkInstance(query.instance);
       const bound = narrowLimits({ ...HISTORY_QUERY_LIMITS, ...options.queryLimits }, limits);
-      // One entry past the limit tells a history too long from one that fits.
-      const page = await history.page(run, { limit: bound.maxEntries + 1 });
-      return queryHistory(page.entries, query, bound);
+      return queryFacts.query(run, query, bound);
     },
     async instances(actor, run) {
       return structuredClone(await instancesNow(actor, run));
@@ -1353,7 +1365,9 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
     },
     async archive(actor, run) {
       await onRun(actor, "run.archive", run);
+      queryFacts.drop(run);
       await history.archive(run);
+      queryFacts.drop(run);
       await options.archiveChanged?.(run, true);
       return infoOf(run);
     },

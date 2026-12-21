@@ -1,15 +1,16 @@
 // The contract between the engine and process code: what a state handler or a trigger is given.
 // Process code imports these types with `import type`, so it carries no engine code.
 import type {
-  Addressee,
   AnswerSchema,
   ChartEvent,
   ChoiceOption,
   DataSpecs,
   FileLimits,
   OnExpiry,
+  RequestAddressee,
   RequestKind,
 } from "../definitions/index.ts";
+import type { WorkflowStep } from "../workflows/index.ts";
 import type { FormDraft } from "./forms.ts";
 import type { JobRequest } from "./job-records.ts";
 import type { JobView } from "./jobs.ts";
@@ -134,6 +135,16 @@ export type StateContext = {
    */
   job(key: string, request: JobRequest): JobView;
   /**
+   * Cloudflare Workflows' step API (statewalker/statewalker-root#884): `do`, `sleep`, `sleepUntil`
+   * and `waitForEvent`, as a `WorkflowEntrypoint`'s `run(event, step)` gets them, so workflow code
+   * runs unchanged in a state. Its records are this visit's (the instance's step journal): when
+   * the handler runs again (a resumed run), a completed step returns its result and a wait keeps
+   * its deadline; a new visit starts afresh. Waits run on the engine's clock; events come from
+   * the run's `sendEvent`. Once the visit exits or times out, its steps throw
+   * `WorkflowAbortedError`. Step results are stored as JSON.
+   */
+  readonly step: WorkflowStep;
+  /**
    * Records a cleanup that runs when this visit's state exits, even after the run was unloaded and
    * reloaded (statewalker-root#695): `kind` is a built-in (`removeFolder` and `removeFile`, with
    * `params.path` in the instance's files) or one of the process's `cleanups/` exports, given
@@ -207,7 +218,8 @@ export type InputRequest = {
   /** A choice that also takes free text. */
   other?: boolean;
   display?: DisplayBlock[];
-  addressee?: Addressee;
+  /** The ask's addressee, with the actors `ctx.form`'s `to` named (`actors`). */
+  addressee?: RequestAddressee;
   /** When it stops waiting (milliseconds since the epoch), and what happens then. */
   deadline?: number;
   onExpiry?: OnExpiry;
@@ -266,6 +278,14 @@ export type AskOverrides = {
   message?: string;
   default?: Record<string, unknown>;
   display?: ShowContent;
+  /**
+   * The one actor who may answer (an earlier form's `answeredBy`, bound by a trigger): stored in
+   * the envelope's addressee as `actors` (kind and id). It narrows the ask's addressee, never
+   * widens it: the actor must still pass the ask's kinds and roles when it answers. Anything but
+   * an actor (`"deadline"`, `undefined` given explicitly) or a kind the ask does not take fails
+   * the visit.
+   */
+  to?: Actor;
 };
 
 /**

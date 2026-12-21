@@ -32,6 +32,13 @@ packages/
                                             +---  fsm.process-dap
 ```
 
+The applications on the engine are not here: the explorer and the debugger (formerly
+`apps/fsm-process-explorer` and `apps/fsm-process-debugger`) run on statewalker-platform as its
+processes application, `org.statewalker.app.processes`
+([apps/processes](https://github.com/statewalker/statewalker-platform/tree/main/apps/processes),
+statewalker/statewalker-fsm#470). `apps/fsm-process-vscode` is the VS Code extension over the
+LSP server and the DAP adapter.
+
 All eight are public. The site of the first four, with the examples running in the page, is
 [fsm.statewalker.com](https://fsm.statewalker.com) (`site/`, see [`site/README.md`](site/README.md)). Package sources live in `packages/*/src`, tests in
 `packages/*/test`. Each package builds with tsdown to `dist/` and publishes both `dist/`
@@ -117,7 +124,7 @@ attw on the packed packages, and the API diff against npm.
 
 | Path | Purpose |
 | --- | --- |
-| `pnpm-workspace.yaml` | Workspace globs (`packages/*`, `apps/*`) and the dependency catalog |
+| `pnpm-workspace.yaml` | Workspace globs (`packages/*`, `apps/*`: the VS Code extension, `site`) and the dependency catalog |
 | `biome.json` | Lint and format config for the whole repository |
 | `turbo.json` | Nested turbo config, used only inside a larger workspace |
 | `packages/fsm-validator/agent-rules/` | Rule specification and AI agent instructions (Markdown and JSON) |

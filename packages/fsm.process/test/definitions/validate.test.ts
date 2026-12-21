@@ -704,6 +704,36 @@ describe("validateLibrary", () => {
     }
   });
 
+  it("P5: an output path may be a pattern, kept in the run folder and well formed (#428)", () => {
+    for (const path of [
+      "issues/*.md",
+      "docs/adr/**",
+      "a/**/b-?.md",
+      "notes/[draft].md",
+      "x/{a,b}/*.md",
+    ]) {
+      const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Draft").outputs.files[0].path = path;
+      });
+      expect(errorRules(files), path).toEqual([]);
+    }
+    for (const path of ["../*.md", "/issues/*.md", "docs/a**/x"]) {
+      const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Draft").outputs.files[0].path = path;
+      });
+      expect(errorRules(files), path).toEqual(["P5"]);
+    }
+  });
+
+  it("P5: an input file is not a pattern (#428)", () => {
+    const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+      stateOf(c, "Draft").inputs = { files: [{ path: "issues/*.md" }] };
+    });
+    const issues = validateLibrary(files).issues.filter((i) => i.rule === "P5");
+    expect(issues.map((i) => i.severity)).toEqual(["error"]);
+    expect(issues[0].message).toContain("an input file is not a pattern");
+  });
+
   it('R1: a state commits "on-exit", a declared file "on-write" (statewalker-fsm#381)', () => {
     const good = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
       stateOf(c, "Draft").commit = "on-exit";

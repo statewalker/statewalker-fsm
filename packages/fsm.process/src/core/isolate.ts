@@ -19,6 +19,9 @@
 //   - the variables are local: every call to the host and every result carries what changed
 //     since (a diff by top-level key), which the engine applies in place to its variables. Changes
 //     the engine makes to the variables while a call runs are not seen by that call;
+//   - `ctx.step` (a handler's) runs the engine's step runtime in the worker, generated from its
+//     source (stepHostSource), over the host's step calls ("step", step-host.ts): the visit's
+//     records and events, the engine's clock and waits, the visit's abort (statewalker-fsm#474);
 //   - a state's exit handler (`exits/`) and a process's cleanup kind (`cleanups/`) run the same
 //     way, with the narrower exit context (statewalker-root#695); a handler returns nothing;
 //   - the calls end with the call: the host's stub is the call's parameter, released when it
@@ -34,6 +37,7 @@ import {
   type TriggerResult,
   triggerRuntimeSource,
 } from "../definitions/index.ts";
+import { CALL_RESTS, type CallRests } from "./call-rests.ts";
 import type {
   CleanupHandler,
   ExitContext,
@@ -44,6 +48,13 @@ import type {
 import { CONTEXT_DATA, type ContextData, contextRuntimeSource } from "./context-runtime.ts";
 import type { ProcessModule, RunFiles } from "./ports.ts";
 import { guardInputsSource } from "./stand-in-inputs.ts";
+import {
+  STEP_HOST,
+  type StepHost,
+  type StepOp,
+  stepHostCalls,
+  stepHostSource,
+} from "./step-host.ts";
 import { invalidTrigger, type LoadedTrigger } from "./triggers.ts";
 
 /** A trigger export as the shim describes it: its watches and kind, or nothing (not a trigger). */
@@ -182,7 +193,15 @@ export function applyDiff(variables: Record<string, unknown>, diff: VariablesDif
 
 /** The host a call's shim reaches the engine's context through (an exit's has no spawn, job…). */
 export function hostOf(ctx: ExitContext & Partial<StateContext>) {
-  const apply = (diff: VariablesDiff) => applyDiff(ctx.variables, diff);
+  /** Once its call was suspended or ended: what its code still sends is refused. */
+  let revoked = false;
+  /** Its loader ended the call in a rest (call-rests.ts): the only mark that runs it again. */
+  let suspendedByLoader = false;
+  const apply = (diff: VariablesDiff) => {
+    if (!revoked) applyDiff(ctx.variables, diff);
+  };
+  const stepHost = (ctx as { [STEP_HOST]?: StepHost })[STEP_HOST];
+  const steps = stepHost ? stepHostCalls(stepHost) : undefined;
   const calls: Record<string, (...args: never[]) => unknown> = {
     show: (key: string, content: Parameters<StateContext["show"]>[1]) => ctx.show?.(key, content),
     log: (message: string, data?: Record<string, unknown>) => ctx.log(message, data),
@@ -214,16 +233,61 @@ export function hostOf(ctx: ExitContext & Partial<StateContext>) {
       if (!ctx.onExit) throw new Error("an exit records no cleanup");
       ctx.onExit(key, kind, params);
     },
+    step: (...op: StepOp) => {
+      if (!steps) throw new Error("an exit takes no steps");
+      return steps.call(...op);
+    },
   };
   return {
     apply,
+    /** Ends what the call left of its steps (its waits, its calls in flight); refuses the rest. */
+    close: () => {
+      revoked = true;
+      steps?.close();
+    },
+    /** Whether its loader ended the call in a rest (whatever error the call ended with). */
+    wasSuspended: () => suspendedByLoader,
+    /**
+     * Its call was suspended (call-rests.ts): what its code still sends is refused, and this
+     * resolves once a wait it rested in wakes (its timer, its event), or rejects with the visit's
+     * abort. Its waits stay armed until then: `close` ends them after.
+     */
+    suspended: () => {
+      revoked = true;
+      return new Promise<void>((resolve, reject) => {
+        if (!stepHost) return reject(new Error("a call without steps does not rest"));
+        let off = () => {};
+        const done = () => {
+          off();
+          stepHost.signal.aborted ? reject(stepHost.signal.reason) : resolve();
+        };
+        off = stepHost.onRest((resting) => {
+          if (!resting) done();
+        });
+        if (!stepHost.resting() || stepHost.signal.aborted) done();
+      });
+    },
     host: {
+      ...(stepHost
+        ? {
+            [CALL_RESTS]: {
+              resting: stepHost.resting,
+              onRest: stepHost.onRest,
+              suspend: () => {
+                revoked = true;
+                suspendedByLoader = true;
+              },
+            } satisfies CallRests,
+          }
+        : {}),
       /**
        * Every call carries the variables' diff since the shim's last call. It answers
        * `{ value }`, or `{ error }` with the error's own properties (an error's `code`, like a
        * shared write's `stale`, does not cross RPC by itself): the shim throws it again.
        */
       async call(diff: VariablesDiff, name: string, ...args: unknown[]) {
+        if (revoked)
+          return { error: errorData(new Error("the call ended: it reaches the engine no more")) };
         apply(diff);
         try {
           const fn = calls[name];
@@ -285,9 +349,22 @@ export function moduleOf(entry: Entrypoint, description: Description): ProcessMo
     ctx: ExitContext,
     params?: Record<string, unknown>,
   ) => {
-    const { apply, host } = hostOf(ctx);
-    const result = await entry.run(kind, layer, key, describeContext(ctx), host, params);
-    apply(result.vars);
+    // A call its loader suspended (it rested past its wall budget, call-rests.ts) runs again,
+    // whole, once a wait it rested in wakes: its steps replay from the journal. Only the loader's
+    // mark counts: an error's name comes from the code.
+    for (;;) {
+      const { apply, host, close, suspended, wasSuspended } = hostOf(ctx);
+      try {
+        const result = await entry.run(kind, layer, key, describeContext(ctx), host, params);
+        apply(result.vars);
+        return;
+      } catch (error) {
+        if (!wasSuspended()) throw error;
+        await suspended();
+      } finally {
+        close();
+      }
+    }
   };
   const handler =
     (layer: string, key: string): StateHandler =>
@@ -402,6 +479,8 @@ const functionsOf = (o) => Object.keys(o).filter((k) => typeof o[k] === "functio
 ${triggerRuntimeSource()}
 // The engine's answers of form, action, job and spawn, generated from its own source.
 ${contextRuntimeSource()}
+// A handler's step API (ctx.step) over the engine's step calls, generated from its own source.
+${stepHostSource()}
 // A stand-in's guarded inputs (#312), generated from the engine's own source.
 ${guardInputsSource()}
 // What changed in the variables since the last call: top-level keys set or deleted.
@@ -587,6 +666,8 @@ export default class extends WorkerEntrypoint {
         return local.action(n, o);
       },
       onExit: (k, c, p) => fire("onExit", k, c, p),
+      // The step runtime runs here; its journal, clock and waits are the engine's (#474).
+      step: remoteStep((...op) => call("step", ...op), d.now),
       now,
     };
     // An exit's context: no spawn, ask, action or onExit. Its time is the engine's at the call

@@ -14,7 +14,7 @@ import { bundleKey } from "./bundle-key.ts";
 
 declare module "vitest" {
   export interface ProvidedContext {
-    /** The Expense library's bundles, for page-worker.browser.test.ts. */
+    /** The Expense library's bundles, for page-worker and browser-host.browser.test.ts. */
     expenseBundles: ProcessBundle[];
     /**
      * The sweep point's bundles (scale-sweep.browser.test.ts): each module the bundler made, by
@@ -32,7 +32,9 @@ declare module "vitest" {
 /** The Worker scripts, by name: their entry modules. */
 const WORKER_SCRIPTS = {
   engine: "./engine-worker.ts",
+  host: "./host-worker.ts",
   sweep: "../scale/sweep/browser-worker.ts",
+  tests: "./worker-tests.ts",
 } as const;
 export type WorkerScript = keyof typeof WORKER_SCRIPTS;
 
@@ -47,6 +49,10 @@ async function workerScripts(): Promise<Record<WorkerScript, string>> {
       // The workspace's packages from their sources, as Vite serves the other tests' modules.
       conditions: [SOURCE_CONDITION],
       metafile: true,
+      // Minified, its names kept (errors and stacks name their functions): a Worker parsing the
+      // engine's 2.7 MB bundle took 85-160 ms to start, minified (1.2 MB) 55-110 ms (#481).
+      minify: true,
+      keepNames: true,
       write: false,
       logLevel: "error",
     });

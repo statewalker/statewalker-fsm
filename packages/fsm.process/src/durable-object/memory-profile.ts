@@ -12,18 +12,25 @@ export type DurableObjectMemoryProfile = {
   restoreCheckpointBytes?: number;
   /** The git layer's limits (`VcsOptions.memory`): bundles' delta search and import. */
   vcs?: VcsMemoryProfile;
+  /**
+   * Estimated bytes the facts kept between history queries hold at most, across runs
+   * (`QueryFactsOptions.bytes`, statewalker-fsm#348).
+   */
+  queryFactBytes?: number;
 };
 
 const MiB = 1024 * 1024;
 
 /**
  * The profile for 128 MB objects: run-store reads of 1 MiB per query, 16 MiB of restore
- * checkpoints, and bundles with a 16 MiB delta window, an 8 MiB delta cache, a 16 MiB base cache
- * when imported, and no delta search over 1 MiB (the run store's LFS threshold).
+ * checkpoints, bundles with a 16 MiB delta window, an 8 MiB delta cache, a 16 MiB base cache
+ * when imported, and no delta search over 1 MiB (the run store's LFS threshold), and 20 MiB of facts
+ * kept for history queries, as the folds estimate them (50,000 entries with small values).
  */
 export const DURABLE_OBJECT_MEMORY_PROFILE = Object.freeze({
   wholeReadLimit: 1 * MiB,
   restoreCheckpointBytes: 16 * MiB,
+  queryFactBytes: 20 * MiB,
   vcs: Object.freeze({
     deltaWindow: 16 * MiB,
     deltaCache: 8 * MiB,
@@ -35,6 +42,11 @@ export const DURABLE_OBJECT_MEMORY_PROFILE = Object.freeze({
 /** The SQL run store's options under `memory`. */
 export function sqlStoreOptions(memory: DurableObjectMemoryProfile): { wholeReadLimit?: number } {
   return memory.wholeReadLimit !== undefined ? { wholeReadLimit: memory.wholeReadLimit } : {};
+}
+
+/** The engine API's `queryFacts` under `memory`. */
+export function queryFactsOptions(memory: DurableObjectMemoryProfile): { bytes?: number } {
+  return memory.queryFactBytes !== undefined ? { bytes: memory.queryFactBytes } : {};
 }
 
 /** `createHistory`'s options under `memory`. */

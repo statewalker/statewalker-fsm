@@ -18,9 +18,13 @@ export {
   agentTimeoutMs,
   answerSchemaProblems,
   type DataKey,
+  declaredFileOf,
   type Emit,
   evaluateTrigger,
   instancePathProblem,
+  isPathPattern,
+  listMatching,
+  matchesPathPattern,
   notAnInstancePath,
   type ObserveTrigger,
   observe,
@@ -50,6 +54,13 @@ export { blockProblem, mediaTypeOf } from "./blocks.ts";
 export * from "./budget-records.ts";
 export * from "./budgets.ts";
 export * from "./bus.ts";
+export {
+  CALL_RESTS,
+  type CallRests,
+  CallSuspendedError,
+  callRestsOf,
+  callWall,
+} from "./call-rests.ts";
 export {
   type ChildrenSummary,
   type ChildStatus,
@@ -195,6 +206,20 @@ export {
 export { type StagedChange, type StagedFiles, stagedFiles } from "./staged-files.ts";
 export { createStamper, isStamp, stampTime } from "./stamps.ts";
 export { type GuardedInputs, guardInputs, guardInputsSource } from "./stand-in-inputs.ts";
+export {
+  remoteStepWith,
+  STEP_HOST,
+  type StepAnswer,
+  type StepHost,
+  type StepOp,
+  stepHostCalls,
+  stepHostSource,
+} from "./step-host.ts";
+export {
+  loadStepJournal,
+  STEP_JOURNAL_VERSION,
+  type StepJournal,
+} from "./step-journal.ts";
 export { TIMED_OUT, type Timer } from "./timers.ts";
 export {
   copyRecord,
@@ -231,3 +256,4 @@ export {
   type UploadInfo,
   type UploadOptions,
 } from "./uploads.ts";
+export { type FsmWorkflowOptions, fsmWorkflow } from "./workflow-binding.ts";

@@ -36,11 +36,21 @@ export type HandleCache = {
   dir(path: string, create: boolean): Promise<FileSystemDirectoryHandle | undefined>;
   /** The file at `path`, created when `create`; undefined when absent or a directory. */
   file(path: string, create: boolean): Promise<FileHandle | undefined>;
+  /**
+   * The cached handle of the file at `path`, unproved (undefined when none is cached): for a call
+   * whose native operation fails on a removed file, as `move()` does.
+   */
+  cachedFile(path: string): FileHandle | undefined;
+  /** Caches `handle` as the file at `path`: a handle a native `move()` just moved there. */
+  remember(path: string, handle: FileHandle): void;
   /** What stands at `path` now (proved, never answered from the cache alone). */
   entry(path: string): Promise<OpfsEntry | undefined>;
   /** Drops the cached handles of `path` and of everything under it. */
   forget(path: string): void;
-  /** Drops the cached handle of the file at `path` only (a lookup, not a scan of the cache). */
+  /**
+   * Drops the cached handles of `path` itself only, as a file or a folder (a lookup, not a scan of
+   * the cache): for a path that holds no folder with cached handles under it.
+   */
   forgetFile(path: string): void;
   /**
    * Runs `task`, which creates entries at `path`, once more after a `NotFoundError` (a cached
@@ -123,7 +133,11 @@ export function handleCache(root: FileSystemDirectoryHandle): HandleCache {
       return { kind: "file", handle };
     } catch (error) {
       if (errorName(error) !== "TypeMismatchError") {
-        forget(key);
+        // Absent: a cached folder there was removed. Every cached handle under a path has that
+        // path's folder cached (`file` and `dir` cache the way down), so without one there is
+        // nothing to scan the cache for: a miss per new file did so, growing with the cache.
+        if (dirs.has(key)) forget(key);
+        else files.delete(key);
         return undefined;
       }
     }
@@ -131,8 +145,17 @@ export function handleCache(root: FileSystemDirectoryHandle): HandleCache {
     return handle && { kind: "directory", handle };
   }
 
+  const cachedFile = (path: string) => files.get(normalizePath(path));
+  function remember(path: string, handle: FileHandle) {
+    const key = normalizePath(path);
+    dirs.delete(key);
+    files.set(key, handle);
+  }
+
   function forgetFile(path: string) {
-    files.delete(normalizePath(path));
+    const key = normalizePath(path);
+    files.delete(key);
+    dirs.delete(key);
   }
 
   function forget(path: string) {
@@ -155,5 +178,5 @@ export function handleCache(root: FileSystemDirectoryHandle): HandleCache {
     }
   }
 
-  return { dir, file, entry, forget, forgetFile, retryRemoved };
+  return { dir, file, cachedFile, remember, entry, forget, forgetFile, retryRemoved };
 }

@@ -14,3 +14,4 @@ export * from "./explorer/index.ts";
 export * from "./history/index.ts";
 export * from "./hitl/index.ts";
 export * from "./views/index.ts";
+export * from "./workflows/index.ts";

@@ -210,7 +210,10 @@ describe("named history queries", () => {
       }
     };
     expect(limited({ maxEntries: 8 })).toBe("TooManyEntries");
-    expect(limited({ maxFacts: 10 })).toBe("TooManyFacts");
+    // `maxFacts` counts the facts of the tables the query reads (statewalker-fsm#348): `visits`
+    // reads the 5 `visit` facts only, not every table of the run (which once stopped it at 10).
+    expect(limited({ maxFacts: 5 })).toBe("TooManyFacts");
+    expect(limited({ maxFacts: 6 })).toBeUndefined();
     expect(limited({ maxEntries: 9 })).toBeUndefined();
     expect(narrowLimits(HISTORY_QUERY_LIMITS, { maxEntries: 10 ** 9, maxTimeMs: 5 })).toEqual({
       ...HISTORY_QUERY_LIMITS,

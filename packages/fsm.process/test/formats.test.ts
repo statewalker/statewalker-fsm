@@ -31,8 +31,7 @@ describe("format owners", () => {
         "src/index.ts",
         "packages/fsm.process.view-shadcn/src/explorer.tsx",
         "packages/fsm.process.view-shadcn/src/panels.tsx",
-        "apps/fsm-process-debugger/src/targets.ts",
-        "apps/fsm-process-explorer/src/main.tsx",
+        "apps/fsm-process-vscode/src/options.ts",
       ]),
     );
     expect(files.filter((f) => f.includes("node_modules") || f.includes("/test/"))).toEqual([]);

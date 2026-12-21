@@ -73,11 +73,25 @@ export function newProcessCharts({
   // to visualize interactive charts in the browser
 
   const chartId = newId("statechart");
+  const chartsIndex = new StateChartIndex({ statechart });
+  // The renderer's description of each state, by state id. A composite state is both a
+  // chart and a node of its parent, with one id.
+  const descriptions = new Map<string, Node>();
+  if (renderer) {
+    const ids = new Set(chartsIndex.getStateNodes().map((node) => node.id));
+    for (const id of ids) {
+      const stack = chartsIndex.getStackByStateId(id).map((node) => node.key);
+      const description = renderer(stack);
+      if (description) descriptions.set(id, description);
+    }
+  }
   const lines: string[] = [];
   buildStatechartsPanel({
     statechart,
     newId,
     println: (str: string) => lines.push(str),
+    // A leaf gets a panel only to show its description.
+    leafPanel: (chart) => descriptions.has(chart.id),
   });
   const html = lines.join("\n");
 
@@ -94,15 +108,8 @@ export function newProcessCharts({
     element,
     statechart,
   });
-  const chartsIndex = new StateChartIndex({ statechart });
-  if (renderer) {
-    // A composite state is both a chart and a node of its parent, with one id.
-    const ids = new Set(chartsIndex.getStateNodes().map((node) => node.id));
-    for (const id of ids) {
-      const stack = chartsIndex.getStackByStateId(id).map((node) => node.key);
-      const description = renderer(stack);
-      api.setStateDescription(id, description);
-    }
+  for (const [id, description] of descriptions) {
+    api.setStateDescription(id, description);
   }
 
   // The engine's enabled transitions for a stack of state keys, resolved with the
