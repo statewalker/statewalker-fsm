@@ -60,6 +60,9 @@ export type PartialStats = {
   clonePackBytes: number;
   prefetchPackBytes: number;
   lazyPackBytes: number;
+  /** The longest exchange, from the request to the body's end: served, and as the client saw it. */
+  servedMaxMs: number;
+  subrequestMaxMs: number;
 };
 
 const g = globalThis as unknown as { __proto415?: PartialStats };
@@ -80,6 +83,8 @@ export function partialStats(): PartialStats {
     clonePackBytes: 0,
     prefetchPackBytes: 0,
     lazyPackBytes: 0,
+    servedMaxMs: 0,
+    subrequestMaxMs: 0,
   };
   return g.__proto415;
 }
@@ -89,13 +94,23 @@ export function resetPartialStats() {
 }
 
 /** A body counted as it is read. */
-function counted(response: Response, count: (n: number) => void): Response {
-  if (!response.body) return response;
+function counted(
+  response: Response,
+  count: (n: number) => void,
+  done?: () => void,
+): Response {
+  if (!response.body) {
+    done?.();
+    return response;
+  }
   const reader = response.body.getReader();
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
-      const { value, done } = await reader.read();
-      if (done) controller.close();
+      const { value, done: end } = await reader.read();
+      if (end) {
+        done?.();
+        controller.close();
+      }
       else {
         count(value.length);
         controller.enqueue(value);
@@ -117,9 +132,16 @@ export function countedFetch(fetchImpl: FetchImpl): FetchImpl {
   return async (request) => {
     const stats = partialStats();
     stats.subrequests++;
-    return counted(await fetchImpl(request), (n) => {
-      stats.receivedBytes += n;
-    });
+    const begin = Date.now();
+    return counted(
+      await fetchImpl(request),
+      (n) => {
+        stats.receivedBytes += n;
+      },
+      () => {
+        stats.subrequestMaxMs = Math.max(stats.subrequestMaxMs, Date.now() - begin);
+      },
+    );
   };
 }
 
@@ -149,6 +171,7 @@ export async function serveRunGit(
   sub: string,
   request: Request,
 ): Promise<Response> {
+  const begin = Date.now();
   const repoDir = await repoDirOf(files, dir);
   const backend = await createGitFilesBackend({
     files: scopedFiles(files, repoDir),
@@ -174,9 +197,15 @@ export async function serveRunGit(
   }
   const stats = partialStats();
   stats.servedRequests++;
-  return counted(response, (n) => {
-    stats.servedBytes += n;
-  });
+  return counted(
+    response,
+    (n) => {
+      stats.servedBytes += n;
+    },
+    () => {
+      stats.servedMaxMs = Math.max(stats.servedMaxMs, Date.now() - begin);
+    },
+  );
 }
 
 /** Serves one LFS object of the run folder `dir` by its oid (the restart's lazy LFS reads). */
@@ -233,7 +262,7 @@ async function fetchIds(
 ): Promise<number> {
   const connection = await openHttpConnection({
     url,
-    fetchImpl: countedFetch(fetchImpl),
+    fetchImpl,
     protocolVersion: 2,
     gzipRequests: false,
   });
@@ -274,6 +303,7 @@ export async function attachPromisor(
       const stats = partialStats();
       const begin = performance.now();
       stats.lazyFetches++;
+      if ((globalThis as { __proto415Trace?: boolean }).__proto415Trace === true) console.log(`PROTO415 lazy ${ids.join(",")} ${new Error().stack?.split("\n").slice(2, 14).map((l) => l.trim().replace(/^at /, "")).join(" < ")}`);
       stats.lazyObjects += ids.length;
       stats.lazyPackBytes += await fetchIds(backend.history, marker.url, fetchImpl, ids);
       stats.lazyMs += performance.now() - begin;
@@ -295,7 +325,7 @@ export function lazyLfs(
   const lfsUrl = remote.url.replace(/\/git$/, "/lfs");
   const ensure = async (oid: string) => {
     if ((await lfs.size(oid)) !== undefined) return;
-    const response = await countedFetch(remote.fetchImpl)(new Request(`${lfsUrl}/${oid}`));
+    const response = await remote.fetchImpl(new Request(`${lfsUrl}/${oid}`));
     if (!response.ok || !response.body) {
       throw new Error(`the LFS object ${oid} from the original: ${response.status}`);
     }
@@ -357,7 +387,7 @@ export async function partialClone(
   });
   const result = await gitFetch({
     url,
-    fetchImpl: countedFetch(fetchImpl),
+    fetchImpl,
     repository: createRepositoryFacade({ history: historyWithoutLazyFetch(backend.history) }),
     refStore: createTransportRefStore(backend.history.refs),
     refspecs: ["+refs/heads/*:refs/heads/*"],

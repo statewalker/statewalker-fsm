@@ -10,6 +10,7 @@ import { it } from "vitest";
 import { webrunVcs } from "../../../../packages/fsm.process/src/adapters/vcs/index.ts";
 import {
   absentBlobsOf,
+  countedFetch,
   partialClone,
   partialStats,
   prefetchBlobs,
@@ -89,10 +90,10 @@ async function measure(label: string, dir: string, run: string) {
   const targetDir = await mkdtemp(join(tmpdir(), "q1-415-target-"));
   const target = nodeRunStore(targetDir).files;
   const url = `https://run-object/runs/${run}/git`;
-  const fetchImpl = async (request: Request) => {
+  const fetchImpl = countedFetch(async (request: Request) => {
     const sub = new URL(request.url).pathname.replace(/^.*\/git\//, "");
     return serveRunGit(files as never, `/runs/${run}`, sub, request);
-  };
+  });
   const t0 = performance.now();
   const cloned = await partialClone(target as never, `/runs/${run}`, url, fetchImpl);
   const cloneMs = performance.now() - t0;

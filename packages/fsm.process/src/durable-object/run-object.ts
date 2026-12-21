@@ -18,6 +18,7 @@
 //   }
 import { webrunVcs } from "../adapters/vcs/index.ts";
 import {
+  countedFetch,
   type PromisorMarker,
   serveRunGit,
   serveRunLfs,
@@ -367,7 +368,9 @@ export class RunObject {
     return (request: Request) => {
       const headers = new Headers(request.headers);
       for (const [k, v] of Object.entries(federation.actorHeaders(actor))) headers.set(k, v);
-      return object.fetch(new Request(request, { headers })) as Promise<Response>;
+      return countedFetch((r) => object.fetch(r) as Promise<Response>)(
+        new Request(request, { headers }),
+      );
     };
   }
 
@@ -383,8 +386,15 @@ export class RunObject {
         if (!federation) {
           throw new Error("a run object restarts an alternative only with its federation");
         }
+        // PROTOTYPE #415: the copy's subrequests and bytes counted, as the partial clone's.
+        const counted = (run: string): FetcherLike => ({
+          fetch: (input: Request | string, init?: RequestInit) =>
+            countedFetch((r) => federation.runObject(run).fetch(r) as Promise<Response>)(
+              new Request(input, init),
+            ),
+        });
         const copyOf = (by: Actor, run: string) =>
-          fetchRunCopy(federation.runObject(run), federation.actorHeaders, by, run);
+          fetchRunCopy(counted(run), federation.actorHeaders, by, run);
         if ((globalThis as { __proto415Mode?: string }).__proto415Mode === "partial") {
           const url = `https://run-object/runs/${encodeURIComponent(original)}/git`;
           const fetchImpl = this.remoteOf({ url, actor });
@@ -398,7 +408,7 @@ export class RunObject {
               fetchImpl,
               copyOf,
               workingOf: (by, run) =>
-                fetchRunCopy(federation.runObject(run), federation.actorHeaders, by, run, true),
+                fetchRunCopy(counted(run), federation.actorHeaders, by, run, true),
               marker: { actor },
             },
             restart,

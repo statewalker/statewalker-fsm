@@ -204,34 +204,8 @@ export async function restartFromPartial(
     const { partialClone, absentBlobsOf, prefetchBlobs } = await import(
       "../adapters/vcs/partial.ts"
     );
-    try {
-      await partialClone(files as never, folder, remote.url, remote.fetchImpl, remote.marker);
-    } catch (error) {
-      // Not served (an archived original): the bundle copy, as today.
-      await files.remove(folder).catch(() => false);
-      if (!/404|409|not found/i.test(String((error as Error)?.message))) throw error;
-      return bundleCopier(bundler, remote.copyOf)(by, original, folder, at);
-    }
-    // The commits are here: the parent (the commit at or before the point) and head.
-    const repo = await bundler.vcs.read(files, folder);
-    if (!repo) throw new Error(`the partial clone of ${original} holds no repository`);
-    const head = await repo.head();
-    let parent: string | undefined;
-    for await (const c of repo.log()) {
-      if (c.message.split(/\s/, 1)[0] <= at) {
-        parent = c.id;
-        break;
-      }
-    }
-    const absent = await absentBlobsOf(
-      files as never,
-      folder,
-      parent ? [parent] : [],
-      head ? { [head]: ["run.json"] } : {},
-    );
-    await prefetchBlobs(files as never, folder, remote.url, remote.fetchImpl, absent);
-    console.log(`PROTO415 partial clone of ${original}: ${absent.length} eager blobs`);
-    // The working files, as today (after the clone: one open subrequest at a time).
+    // The working files first, as today (one subrequest, read to its end): the log they hold
+    // gives the restart's point.
     const copy = await remote.workingOf(by, original);
     for await (const _ of copy.bundle) {
       // empty
@@ -249,6 +223,40 @@ export async function restartFromPartial(
     } finally {
       await working.return?.();
     }
+    try {
+      await partialClone(files as never, folder, remote.url, remote.fetchImpl, remote.marker);
+    } catch (error) {
+      // Not served (an archived original): the bundle copy, as today.
+      await files.remove(folder).catch(() => false);
+      if (!/404|409|not found/i.test(String((error as Error)?.message))) throw error;
+      return bundleCopier(bundler, remote.copyOf)(by, original, folder, at);
+    }
+    // The point (the engine API's: the last step at or before `at`), then its commit and head.
+    let point = at;
+    try {
+      const page = await bundler.api.history(by, original, {});
+      for (const e of page.entries) if (e.type === "step" && e.stamp <= at) point = e.stamp;
+    } catch {
+      // the commit at `at`
+    }
+    const repo = await bundler.vcs.read(files, folder);
+    if (!repo) throw new Error(`the partial clone of ${original} holds no repository`);
+    const head = await repo.head();
+    let parent: string | undefined;
+    for await (const c of repo.log()) {
+      if (c.message.split(/\s/, 1)[0] <= point) {
+        parent = c.id;
+        break;
+      }
+    }
+    const absent = await absentBlobsOf(
+      files as never,
+      folder,
+      parent ? [parent] : [],
+      head ? { [head]: ["run.json"] } : {},
+    );
+    await prefetchBlobs(files as never, folder, remote.url, remote.fetchImpl, absent);
+    console.log(`PROTO415 partial clone of ${original}: ${absent.length} eager blobs at ${point}`);
   };
   try {
     return await restartReserved(bundler, actor, run, partial, request);

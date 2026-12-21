@@ -6,6 +6,24 @@
 import host, { FsmDirectory as AppDirectory, FsmRun as AppRun } from "../../workerd/runs-host.ts";
 import { SEED_PATH } from "./seed-route.ts";
 import { splitBatch, writeBatch } from "./store-transfer.ts";
+import {
+  partialStats,
+  resetPartialStats,
+} from "../../../../packages/fsm.process/src/adapters/vcs/partial.ts";
+
+/** PROTOTYPE #415: what a run object's store holds, by area (files and bytes). */
+async function storeSummary(files: AppRun["run"]["store"]["files"]) {
+  const areas: Record<string, { files: number; bytes: number }> = {};
+  for await (const entry of files.list("/", { recursive: true })) {
+    if (entry.kind !== "file") continue;
+    const m = /^\/runs\/([^/]+)\/(\.git\/(objects\/pack|objects|lfs)|\.git|)/.exec(entry.path);
+    const key = m ? `${m[1]}:${m[3] ?? (m[2] ? ".git" : "working")}` : entry.path.split("/")[1];
+    const area = (areas[key] ??= { files: 0, bytes: 0 });
+    area.files++;
+    area.bytes += (entry as { size?: number }).size ?? 0;
+  }
+  return areas;
+}
 
 type Env = Parameters<typeof host.fetch>[1];
 
@@ -18,6 +36,9 @@ export class FsmDirectory extends AppDirectory {
 
 export class FsmRun extends AppRun {
   override async fetch(request: Request) {
+    if (new URL(request.url).pathname === "/__proto415/store") {
+      return Response.json(await storeSummary(this.run.store.files));
+    }
     if (new URL(request.url).pathname !== SEED_PATH) return super.fetch(request);
     return new Response(String(await writeBatch(this.run.store.files, await request.text())));
   }
@@ -28,7 +49,22 @@ const routeOf = (path: string) => /^\/runs\/([^/]+)\//.exec(path)?.[1] ?? "";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    if (new URL(request.url).pathname !== SEED_PATH || request.method !== "POST") {
+    const url = new URL(request.url);
+    // PROTOTYPE #415: the restart copy's mode, the counters (one isolate), a run object's store.
+    if (url.pathname === "/__proto415/mode") {
+      (globalThis as { __proto415Mode?: string }).__proto415Mode = url.searchParams.get("m") ?? "bundle";
+      return new Response("ok");
+    }
+    if (url.pathname === "/__proto415/stats") {
+      const stats = { ...partialStats() };
+      if (url.searchParams.has("reset")) resetPartialStats();
+      return Response.json(stats);
+    }
+    if (url.pathname === "/__proto415/store") {
+      const run = url.searchParams.get("run") ?? "";
+      return env.RUN.get(env.RUN.idFromName(run)).fetch(new Request("http://x/__proto415/store"));
+    }
+    if (url.pathname !== SEED_PATH || request.method !== "POST") {
       return host.fetch(request, env);
     }
     let written = 0;
