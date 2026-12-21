@@ -53,6 +53,8 @@ export async function seedShape(
     chunk?: number;
     /** Called with the runs stored so far, after each chunk. */
     progress?(runs: number): void;
+    /** PROTOTYPE #415: entries between two run commits (a long run of many commits). */
+    commitEntries?: number;
   } = {},
 ): Promise<Seed> {
   const begin = performance.now();
@@ -61,7 +63,13 @@ export async function seedShape(
   const built = await buildLibrary(shapeLibrary(shape.depth), { bundler });
   if (!built.valid) throw new Error(`the harness's library does not build`);
   const key = createHash("sha256")
-    .update(JSON.stringify([shape, built.bundles.map((b) => b.manifest.hash).sort()]))
+    .update(
+      JSON.stringify([
+        shape,
+        built.bundles.map((b) => b.manifest.hash).sort(),
+        options.commitEntries ?? 0,
+      ]),
+    )
     .digest("hex")
     .slice(0, 16);
   const cache = options.cache ?? defaultSeedCache();
@@ -74,7 +82,11 @@ export async function seedShape(
     const chunk = options.chunk ?? APP_SEED_CHUNK;
     for (let firstRun = 0; firstRun < shape.runs; firstRun += chunk) {
       const runs = Math.min(chunk, shape.runs - firstRun);
-      await prepareShape({ bundler, runStore: () => runStore }, { ...shape, runs }, { firstRun });
+      await prepareShape(
+        { bundler, runStore: () => runStore },
+        { ...shape, runs },
+        { firstRun, ...(options.commitEntries ? { commitEntries: options.commitEntries } : {}) },
+      );
       options.progress?.(firstRun + runs);
     }
     await writeFile(join(building, DONE), "");

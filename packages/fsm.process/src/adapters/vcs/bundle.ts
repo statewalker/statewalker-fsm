@@ -19,6 +19,10 @@ import { bundleImportOptions, bundleWriteOptions, type VcsMemoryProfile } from "
 import { packsSeen, retryingAfterRepack } from "./open-packs.ts";
 import { scopedFiles, webrunVcs } from "./webrun-vcs.ts";
 import { readWorktreeLink } from "./worktree-link.ts";
+import { attachPromisor, lazyLfs, lfsOidOf, partialStats, type RemoteOf } from "./partial.ts";
+
+/** PROTOTYPE #415: absent blobs a bundle of a partial clone fetches per batch (backfill). */
+const BACKFILL_BATCH = 2_000;
 
 const SIGNATURE = "# v2 git bundle";
 const LFS_REF = "refs/lfs/";
@@ -80,6 +84,7 @@ export async function writeBundle(
   files: RunFiles,
   dir: string,
   memory?: VcsMemoryProfile,
+  remoteOf?: RemoteOf,
 ): Promise<RunBundle> {
   // An alternative's folder: its branch of the repository it links to.
   const link = await readWorktreeLink(files, dir);
@@ -93,6 +98,9 @@ export async function writeBundle(
     logAllRefUpdates: false,
   });
   const { history, packs } = backend;
+  // PROTOTYPE #415: a partial clone's bundle (an alternative's archive) holds every blob: the
+  // absent ones are fetched first, in batches (git backfill), not one lazy fetch per blob.
+  const remote = await attachPromisor(files, repoDir, backend, remoteOf);
   // An object a repack moves into a new pack while the bundle is made is looked up again there.
   const objects = retryingAfterRepack(backend.objects, packs, seen);
   const refs: Array<[string, string]> = [];
@@ -110,11 +118,44 @@ export async function writeBundle(
   if (!main) throw new Error(`${dir} has no commits on main`);
   const listed: Listed[] = [];
   for await (const o of listObjects(objects, { wants: refs.map(([, id]) => id) })) listed.push(o);
-  const lfs = createFilesLfsStore(scoped as never, ".git");
+  const pointerOids = new Set<string>();
+  if (remote) {
+    const absent: string[] = [];
+    for (const o of listed) {
+      if (o.type === "blob" && !(await backend.objects.withoutLazyFetch?.has(o.id))) absent.push(o.id);
+    }
+    const promisor = backend.objects.promisor;
+    for (let i = 0; i < absent.length; i += BACKFILL_BATCH) {
+      const batch = absent.slice(i, i + BACKFILL_BATCH);
+      partialStats().prefetches++;
+      partialStats().prefetchObjects += batch.length;
+      await promisor?.prefetch(batch);
+    }
+    // the LFS objects its trees point to (logged refs outside any tree are not known here)
+    for (const o of listed) {
+      if (o.type !== "blob") continue;
+      const size = await history.blobs.size?.(o.id);
+      if (size !== undefined && size > 1024) continue;
+      const content = await history.blobs.load(o.id);
+      if (!content) continue;
+      const parts: Uint8Array[] = [];
+      for await (const p of content) parts.push(p);
+      const bytes = parts.length === 1 ? parts[0] : new Uint8Array(parts.flatMap((p) => [...p]));
+      if (bytes.length > 1024) continue;
+      const oid = lfsOidOf(bytes);
+      if (oid) pointerOids.add(oid);
+    }
+  }
+  const lfs = lazyLfs(createFilesLfsStore(scoped as never, ".git"), remote);
   // Of an alternative: every LFS object of the repository (its inherited log can name any of the
   // original's content refs from before the point).
   const lfsDir = `/${repoDir.replace(/^\/+|\/+$/g, "")}/.git/lfs/objects`;
-  const oids = (await filesBelow(files, lfsDir)).map((path) => path.split("/").pop() as string);
+  const oids = [
+    ...new Set([
+      ...(await filesBelow(files, lfsDir)).map((path) => path.split("/").pop() as string),
+      ...pointerOids,
+    ]),
+  ].filter((oid) => /^[0-9a-f]{64}$/.test(oid));
   const lines = [["HEAD", main] as [string, string], ...refs].map(([name, id]) => `${id} ${name}`);
   const header = encoder.encode(`${SIGNATURE}\n${lines.join("\n")}\n\n`);
   return {

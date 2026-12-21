@@ -38,6 +38,8 @@ export function bundleHost(entry = DEFAULT_HOST, cache?: string): Promise<string
       conditions: ["source", "worker", "browser"],
       mainFields: ["module", "main"],
       external: ["cloudflare:*"],
+      // PROTOTYPE #415: the restart copy ("partial" or the bundle), for the whole bundle
+      banner: { js: `globalThis.__proto415Mode = ${JSON.stringify(process.env.PROTO415_MODE ?? "bundle")};` },
       logLevel: "silent",
     }).then((result) => result.outputFiles[0].text);
   const bundled = !file

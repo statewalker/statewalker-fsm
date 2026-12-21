@@ -23,6 +23,8 @@ export async function bundleWorker(entry = here("./worker.ts")): Promise<string>
     conditions: ["source", "worker", "browser"],
     mainFields: ["module", "main"],
     external: ["cloudflare:*"],
+    // PROTOTYPE #415: the restart copy ("partial" or the bundle), for the whole bundle
+    banner: { js: `globalThis.__proto415Mode = ${JSON.stringify(process.env.PROTO415_MODE ?? "bundle")};` },
     logLevel: "silent",
   });
   return result.outputFiles[0].text;

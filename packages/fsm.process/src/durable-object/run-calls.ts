@@ -609,10 +609,15 @@ export async function fetchRunCopy(
   actorHeaders: (actor: Actor) => Record<string, string>,
   actor: Actor,
   run: string,
+  /** PROTOTYPE #415: the working files alone. */
+  workingOnly = false,
 ): Promise<RunCopy> {
   const response = await object.fetch(
     `https://run-object/runs/${encodeURIComponent(run)}/${RUN_BUNDLE}`,
-    { method: "POST", headers: actorHeaders(actor) },
+    {
+      method: "POST",
+      headers: { ...actorHeaders(actor), ...(workingOnly ? { "x-run-copy": "working" } : {}) },
+    },
   );
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as { error?: unknown };

@@ -17,6 +17,11 @@
 //     webSocketError(ws) { return this.run.webSocketClose(ws); }
 //   }
 import { webrunVcs } from "../adapters/vcs/index.ts";
+import {
+  type PromisorMarker,
+  serveRunGit,
+  serveRunLfs,
+} from "../adapters/vcs/partial.ts";
 import { type ChannelRoute, serveViewsChannel } from "../adapters/wire/index.ts";
 import {
   type AccessPolicy,
@@ -32,6 +37,7 @@ import {
   type ProcessLoader,
   RUN_INDEX,
   RUNS_ROOT,
+  runFolder,
   type RunHandle,
   RunIdError,
   type RunLease,
@@ -47,6 +53,7 @@ import {
   type EngineApi,
   federatedEngineApi,
   restartFromBundle,
+  restartFromPartial,
   resumeWithRunControl,
 } from "../debug/index.ts";
 import { EXPLORER_EVENTS } from "../explorer/index.ts";
@@ -245,7 +252,12 @@ export class RunObject {
     this.options = options;
     const memory = options.memory ?? DURABLE_OBJECT_MEMORY_PROFILE;
     this.store = sqlRunStore(ctx.storage, sqlStoreOptions(memory));
-    this.vcs = webrunVcs({ reflog: false, ...(memory.vcs ? { memory: memory.vcs } : {}) });
+    this.vcs = webrunVcs({
+      reflog: false,
+      ...(memory.vcs ? { memory: memory.vcs } : {}),
+      // PROTOTYPE #415: a partial clone's promisor remote is the original's run object.
+      remote: (marker) => this.remoteOf(marker),
+    });
     this.directory = runDirectoryClient(options.directory);
     this.archive = options.archive ? archiveOf(options.archive, this.store) : undefined;
     const runStore = mountedRunStore(this.store, { [RUN_INDEX]: this.directory.indexFiles });
@@ -345,6 +357,20 @@ export class RunObject {
     if (record?.status === "running") await this.resume(this.runId);
   }
 
+  /** PROTOTYPE #415: the transport to the original's object a partial clone names. */
+  private remoteOf(marker: PromisorMarker) {
+    const federation = this.options.federation;
+    const run = /\/runs\/([^/]+)\/git$/.exec(new URL(marker.url).pathname)?.[1];
+    if (!federation || !run) return undefined;
+    const actor = (marker.actor ?? { kind: "person", id: "me" }) as Actor;
+    const object = federation.runObject(decodeURIComponent(run));
+    return (request: Request) => {
+      const headers = new Headers(request.headers);
+      for (const [k, v] of Object.entries(federation.actorHeaders(actor))) headers.set(k, v);
+      return object.fetch(new Request(request, { headers })) as Promise<Response>;
+    };
+  }
+
   /**
    * `POST …/<alt>/restart`: the alternative `alt` restarted into this object, from the copy of its
    * original this object fetches from the original's object (its federation), as `actor`.
@@ -357,11 +383,32 @@ export class RunObject {
         if (!federation) {
           throw new Error("a run object restarts an alternative only with its federation");
         }
+        const copyOf = (by: Actor, run: string) =>
+          fetchRunCopy(federation.runObject(run), federation.actorHeaders, by, run);
+        if ((globalThis as { __proto415Mode?: string }).__proto415Mode === "partial") {
+          const url = `https://run-object/runs/${encodeURIComponent(original)}/git`;
+          const fetchImpl = this.remoteOf({ url, actor });
+          if (!fetchImpl) throw new Error("no transport to the original's object");
+          return restartFromPartial(
+            { engine: this.engine, vcs: this.vcs, api: this.api },
+            actor,
+            original,
+            {
+              url,
+              fetchImpl,
+              copyOf,
+              workingOf: (by, run) =>
+                fetchRunCopy(federation.runObject(run), federation.actorHeaders, by, run, true),
+              marker: { actor },
+            },
+            restart,
+          );
+        }
         return restartFromBundle(
           { engine: this.engine, vcs: this.vcs, api: this.api },
           actor,
           original,
-          (by, run) => fetchRunCopy(federation.runObject(run), federation.actorHeaders, by, run),
+          copyOf,
           restart,
         );
       },
@@ -560,6 +607,23 @@ export class RunObject {
     await this.ready;
     this.pacer.begin();
     const parts = new URL(request.url).pathname.split("/").filter(Boolean).map(decodeURIComponent);
+    // PROTOTYPE #415: the run repository over git's protocol (v2 upload-pack) and its LFS
+    // objects by oid, for an alternative's partial clone: `run.restore`, as the bundle.
+    const served = /\/runs\/([^/]+)\/(git|lfs)\/(.+)$/.exec(new URL(request.url).pathname);
+    if (served) {
+      const run = decodeURIComponent(served[1]);
+      const actor = await this.options.actorOf(request);
+      if (!actor) return text("unauthenticated", 401);
+      const files = this.engine.ports.runStore.files;
+      const entry = await readRunRecord(files, run);
+      if (!entry || !(await files.exists(runFolder(run)))) return text(`no run ${run} here`, 404);
+      if (!(await this.engine.allowed(actor, "run.restore", { run, process: entry.process }))) {
+        return text("forbidden", 403);
+      }
+      return served[2] === "git"
+        ? serveRunGit(files, runFolder(run), served[3], request)
+        : serveRunLfs(files, runFolder(run), served[3]);
+    }
     const [run, action] = parts.slice(-2);
     if (!run || !action) return text("not found", 404);
     if (!isRunId(run)) return text(`"${run}" is not a run id`, 400);
@@ -604,6 +668,7 @@ export class RunObject {
             },
             actor,
             run,
+            { workingOnly: request.headers.get("x-run-copy") === "working" },
           ),
         );
       case RUN_RESTART: {

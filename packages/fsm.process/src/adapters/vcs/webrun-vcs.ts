@@ -31,6 +31,7 @@ import { DEFAULT_BRANCH } from "./default-branch.ts";
 import { bundleWriteOptions, type VcsMemoryProfile } from "./memory.ts";
 import { noteRepack, packsSeen, retryingAfterRepack, serialized } from "./open-packs.ts";
 import { readWorktreeLink, removeWorktreeLink, writeWorktreeLink } from "./worktree-link.ts";
+import { attachPromisor, lazyLfs, type RemoteOf } from "./partial.ts";
 
 /**
  * Files above this size (1 MiB) are committed as Git LFS pointers: the size above which a write
@@ -308,6 +309,8 @@ async function repository(
     // A FilesApi has no append: each reflog line would rewrite the whole reflog (decision 16).
     ...(vcs.reflog === false ? { logAllRefUpdates: false } : {}),
   });
+  // PROTOTYPE #415: a partial clone's absent objects are fetched from its promisor remote.
+  const remote = await attachPromisor(files, where.repoDir, backend, vcs.remote);
   // Its lookups of objects look again after a repack elsewhere moved them (open-packs.ts).
   const objects = retryingAfterRepack(backend.objects, backend.packs, seen);
   // The objects its commits store, counted (a repack is due once a batch's worth are loose).
@@ -398,9 +401,12 @@ async function repository(
     return entry;
   };
 
-  const lfs = createFilesLfsStore(
-    scopedFiles(files, where.repoDir) as unknown as Parameters<typeof createFilesLfsStore>[0],
-    ".git",
+  const lfs = lazyLfs(
+    createFilesLfsStore(
+      scopedFiles(files, where.repoDir) as unknown as Parameters<typeof createFilesLfsStore>[0],
+      ".git",
+    ),
+    remote,
   );
 
   const blobAt = async (commit: string, path: string) => {
@@ -635,6 +641,8 @@ export type VcsOptions = {
    * Durable Objects pass `DURABLE_OBJECT_MEMORY_PROFILE.vcs`; without it, webrun-vcs's defaults.
    */
   memory?: VcsMemoryProfile;
+  /** PROTOTYPE #415: the transport to a partial clone's promisor remote, by its url. */
+  remote?: RemoteOf;
 };
 
 /** The run store's git layer on webrun-vcs. */
@@ -644,7 +652,7 @@ export function webrunVcs(options: VcsOptions = {}): RunVcs {
     read: (files, dir) => read(options, files, dir),
     worktree: (files, dir, link) => linkWorktree(options, files, dir, link),
     unlink: (files, dir) => unlinkWorktree(files, dir),
-    bundle: (files, dir) => writeBundle(files, dir, options.memory),
+    bundle: (files, dir) => writeBundle(files, dir, options.memory, options.remote),
     unbundle: (files, dir, bundle, lfs) => readBundle(files, dir, bundle, lfs, options.memory),
     archive: (format, files, archiveOptions) => writeArchive(format, files, archiveOptions),
   };

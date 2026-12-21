@@ -73,6 +73,8 @@ export async function bundleRun(
   { engine, vcs, archive }: RunBundler,
   actor: Actor,
   run: string,
+  /** PROTOTYPE #415: the working files alone (an empty bundle): the partial clone fetches the rest. */
+  options: { workingOnly?: boolean } = {},
 ): Promise<RunCopy> {
   if (!vcs.bundle) throw new Error("this vcs bundles no run");
   const files = engine.ports.runStore.files;
@@ -98,7 +100,9 @@ export async function bundleRun(
     async function* none(): AsyncGenerator<RunCopyFile> {}
     return { bundle: archive.files.read(archived.path), lfs: lfs(), working: none() };
   }
-  const { bundle, lfs } = await vcs.bundle(files, folder);
+  const { bundle, lfs } = options.workingOnly
+    ? { bundle: (async function* () {})(), lfs: undefined }
+    : await vcs.bundle(files, folder);
   // The paths now (the bundle's moment); each file's bytes as the copy is read.
   const paths: string[] = [];
   for await (const file of files.list(folder, { recursive: true })) {
@@ -137,7 +141,117 @@ export async function restartFromBundle(
   if (pending.has(alt)) throw new RunIdError(alt, "is taken by an existing run");
   pending.add(alt);
   try {
-    return await restartReserved(bundler, actor, run, copyOf, request);
+    return await restartReserved(bundler, actor, run, bundleCopier(bundler, copyOf), request);
+  } finally {
+    pending.delete(alt);
+  }
+}
+
+/** A way to copy the original's run into the alternative's object, under its run folder. */
+type Copier = (actor: Actor, run: string, folder: string, at: string) => Promise<void>;
+
+/** Today's copy: the whole repository as a bundle, its LFS objects, then the working files. */
+function bundleCopier(
+  { engine, vcs }: RunBundler,
+  copyOf: (actor: Actor, run: string) => Promise<RunCopy>,
+): Copier {
+  return async (actor, run, folder) => {
+    if (!vcs.unbundle) throw new Error("this vcs unbundles no run");
+    const files = engine.ports.runStore.files;
+    const copy = await copyOf(actor, run);
+    const working = copy.working[Symbol.asyncIterator]();
+    try {
+      await vcs.unbundle(files, folder, copy.bundle, copy.lfs);
+      for (let next = await working.next(); !next.done; next = await working.next()) {
+        await files.write(`${folder}/${next.value.path}`, next.value.content);
+      }
+    } finally {
+      // A copy left unread (a failed unbundle or write) lets its source go.
+      await working.return?.();
+    }
+  };
+}
+
+/**
+ * PROTOTYPE #415 ("partial clone, blobs lazy"): Restart from here with the original's repository
+ * as a partial clone: its commits and trees fetched eagerly (filter=blob:none), the blobs the
+ * restart reads (the parent commit's tree, head's run.json) in one batch by id, the rest lazily;
+ * LFS objects by oid when read; the working files shipped as today (`copyOf`, a copy of the
+ * working files alone). An original that cannot be served (archived) is copied as today.
+ */
+export async function restartFromPartial(
+  bundler: RunBundler & { api: EngineApi },
+  actor: Actor,
+  run: string,
+  remote: {
+    url: string;
+    fetchImpl: (request: Request) => Promise<Response>;
+    /** The working files alone (an empty bundle). */
+    workingOf: (actor: Actor, run: string) => Promise<RunCopy>;
+    /** The whole copy, for an original the partial clone cannot fetch. */
+    copyOf: (actor: Actor, run: string) => Promise<RunCopy>;
+    marker?: Record<string, unknown>;
+  },
+  request: RestartRequest & { runId: string },
+): Promise<RunInfo> {
+  const alt = request.runId;
+  const pending = restarting.get(bundler.engine) ?? new Set<string>();
+  restarting.set(bundler.engine, pending);
+  if (pending.has(alt)) throw new RunIdError(alt, "is taken by an existing run");
+  pending.add(alt);
+  const files = bundler.engine.ports.runStore.files;
+  const partial: Copier = async (by, original, folder, at) => {
+    const { partialClone, absentBlobsOf, prefetchBlobs } = await import(
+      "../adapters/vcs/partial.ts"
+    );
+    try {
+      await partialClone(files as never, folder, remote.url, remote.fetchImpl, remote.marker);
+    } catch (error) {
+      // Not served (an archived original): the bundle copy, as today.
+      await files.remove(folder).catch(() => false);
+      if (!/404|409|not found/i.test(String((error as Error)?.message))) throw error;
+      return bundleCopier(bundler, remote.copyOf)(by, original, folder, at);
+    }
+    // The commits are here: the parent (the commit at or before the point) and head.
+    const repo = await bundler.vcs.read(files, folder);
+    if (!repo) throw new Error(`the partial clone of ${original} holds no repository`);
+    const head = await repo.head();
+    let parent: string | undefined;
+    for await (const c of repo.log()) {
+      if (c.message.split(/\s/, 1)[0] <= at) {
+        parent = c.id;
+        break;
+      }
+    }
+    const absent = await absentBlobsOf(
+      files as never,
+      folder,
+      parent ? [parent] : [],
+      head ? { [head]: ["run.json"] } : {},
+    );
+    await prefetchBlobs(files as never, folder, remote.url, remote.fetchImpl, absent);
+    console.log(`PROTO415 partial clone of ${original}: ${absent.length} eager blobs`);
+    // The working files, as today (after the clone: one open subrequest at a time).
+    const copy = await remote.workingOf(by, original);
+    for await (const _ of copy.bundle) {
+      // empty
+    }
+    for await (const o of copy.lfs ?? []) {
+      for await (const _ of o.content) {
+        // none expected
+      }
+    }
+    const working = copy.working[Symbol.asyncIterator]();
+    try {
+      for (let next = await working.next(); !next.done; next = await working.next()) {
+        await files.write(`${folder}/${next.value.path}`, next.value.content);
+      }
+    } finally {
+      await working.return?.();
+    }
+  };
+  try {
+    return await restartReserved(bundler, actor, run, partial, request);
   } finally {
     pending.delete(alt);
   }
@@ -147,13 +261,12 @@ export async function restartFromBundle(
 const restarting = new WeakMap<Engine, Set<string>>();
 
 async function restartReserved(
-  { engine, vcs, api }: RunBundler & { api: EngineApi },
+  { engine, api }: RunBundler & { api: EngineApi },
   actor: Actor,
   run: string,
-  copyOf: (actor: Actor, run: string) => Promise<RunCopy>,
+  copyInto: Copier,
   request: RestartRequest & { runId: string },
 ): Promise<RunInfo> {
-  if (!vcs.unbundle) throw new Error("this vcs unbundles no run");
   const files = engine.ports.runStore.files;
   const alt = request.runId;
   if (!isRunId(run)) throw new RangeError(`${JSON.stringify(run)} is not a run id`);
@@ -176,19 +289,7 @@ async function restartReserved(
   const folder = runFolder(run);
   const copied = !(await files.exists(folder));
   try {
-    if (copied) {
-      const copy = await copyOf(actor, run);
-      const working = copy.working[Symbol.asyncIterator]();
-      try {
-        await vcs.unbundle(files, folder, copy.bundle, copy.lfs);
-        for (let next = await working.next(); !next.done; next = await working.next()) {
-          await files.write(`${folder}/${next.value.path}`, next.value.content);
-        }
-      } finally {
-        // A copy left unread (a failed unbundle or write) lets its source go.
-        await working.return?.();
-      }
-    }
+    if (copied) await copyInto(actor, run, folder, request.at);
     return await api.restartFrom(actor, run, request);
   } catch (error) {
     // A live alternative (a paused restart that failed after it resumed) keeps its copy: its
