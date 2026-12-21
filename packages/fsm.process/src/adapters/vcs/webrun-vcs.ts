@@ -308,14 +308,22 @@ async function repository(
     // A FilesApi has no append: each reflog line would rewrite the whole reflog (decision 16).
     ...(vcs.reflog === false ? { logAllRefUpdates: false } : {}),
   });
+  // statewalker-fsm#415 prototype "shallow": a copy fetched shallowly gets its lazy fetch here.
+  await vcs.installPromisor?.(backend, where.repoDir);
   // Its lookups of objects look again after a repack elsewhere moved them (open-packs.ts).
   const objects = retryingAfterRepack(backend.objects, backend.packs, seen);
   // The objects its commits store, counted (a repack is due once a batch's worth are loose).
   let written = 0;
-  const counted = <T extends object>(api: T): T =>
+  const counted = <T extends object>(api: T, kind?: string): T =>
     new Proxy(api, {
       get(object, key) {
         const value = Reflect.get(object, key, object);
+        if (kind && vcs.trace && typeof value === "function" && TRACED.has(key as string)) {
+          return (...args: unknown[]) => {
+            vcs.trace?.({ kind, op: key as string, id: String(args[0]), repo: where.repoDir });
+            return value.apply(object, args);
+          };
+        }
         if (key !== "store" || typeof value !== "function") return value;
         return (...args: unknown[]) => {
           written++;
@@ -325,9 +333,9 @@ async function repository(
     });
   const history = {
     refs: backend.history.refs,
-    commits: counted(retryingAfterRepack(backend.history.commits, backend.packs, seen)),
-    trees: counted(retryingAfterRepack(backend.history.trees, backend.packs, seen)),
-    blobs: counted(retryingAfterRepack(backend.history.blobs, backend.packs, seen)),
+    commits: counted(retryingAfterRepack(backend.history.commits, backend.packs, seen), "commit"),
+    trees: counted(retryingAfterRepack(backend.history.trees, backend.packs, seen), "tree"),
+    blobs: counted(retryingAfterRepack(backend.history.blobs, backend.packs, seen), "blob"),
   } as unknown as History;
   const base = `/${trimSlashes(dir)}`;
 
@@ -623,7 +631,23 @@ async function repository(
   };
 }
 
+/** History reads traced (statewalker-fsm#415 prototype): the object's reads, by kind and id. */
+const TRACED = new Set(["load", "getTree", "getEntry", "entries", "open", "getParents"]);
+
+/** A traced read of a repository's object (statewalker-fsm#415 prototype). */
+export type VcsTraceEvent = { kind: string; op: string; id: string; repo: string };
+
 export type VcsOptions = {
+  /**
+   * statewalker-fsm#415 prototype: installs a promisor fetcher on a repository's object store as
+   * it is opened (a copy fetched shallowly from another object fetches what it lacks lazily).
+   */
+  installPromisor?: (
+    backend: Awaited<ReturnType<typeof createGitFilesBackend>>,
+    repoDir: string,
+  ) => Promise<void>;
+  /** statewalker-fsm#415 prototype: every history read of an object, as it is asked. */
+  trace?: (event: VcsTraceEvent) => void;
   /**
    * Whether ref updates are logged in `.git/logs/` (git's reflog; default true). Run repositories
    * turn it off: a FilesApi has no append, so each line rewrites the whole reflog, most of the

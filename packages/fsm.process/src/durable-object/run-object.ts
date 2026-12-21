@@ -63,6 +63,14 @@ import { requestSurfaces } from "../views/index.ts";
 import { type ArchiveOption, archiveOf } from "./archive-store.ts";
 import { type AlarmClock, alarmClock } from "./clock.ts";
 import {
+  objectFetch,
+  promisorInstaller,
+  type ShallowCopyOptions,
+  serveRunShallow,
+  shallowCopy,
+} from "./restart-shallow.ts";
+import type { VcsTraceEvent } from "../adapters/vcs/webrun-vcs.ts";
+import {
   directoryLibrary,
   type FetcherLike,
   type RunDirectoryClient,
@@ -99,6 +107,13 @@ import { type WorkerLoaderLike, workerLoaderProcessLoader } from "./worker-loade
 export type WebSocketPairLike = { 0: unknown; 1: HibernatableWebSocketLike };
 
 export type RunObjectOptions = {
+  /**
+   * statewalker-fsm#415 prototype: how Restart from here into this object copies its original:
+   * the whole repository as a bundle (today), or shallowly with lazy fetch (`shallow`).
+   */
+  restartCopy?: { mode: "bundle" | "shallow" } & ShallowCopyOptions;
+  /** statewalker-fsm#415 prototype: every history read of the object's repositories. */
+  vcsTrace?: (event: VcsTraceEvent) => void;
   /** The access policy; there is no default. */
   policy: AccessPolicy;
   /** The Worker Loader binding the run's processes load through. */
@@ -245,7 +260,21 @@ export class RunObject {
     this.options = options;
     const memory = options.memory ?? DURABLE_OBJECT_MEMORY_PROFILE;
     this.store = sqlRunStore(ctx.storage, sqlStoreOptions(memory));
-    this.vcs = webrunVcs({ reflog: false, ...(memory.vcs ? { memory: memory.vcs } : {}) });
+    const federation = options.federation;
+    this.vcs = webrunVcs({
+      reflog: false,
+      ...(memory.vcs ? { memory: memory.vcs } : {}),
+      ...(federation
+        ? {
+            installPromisor: promisorInstaller(
+              () => this.store.files,
+              federation.runObject,
+              federation.actorHeaders,
+            ),
+          }
+        : {}),
+      ...(options.vcsTrace ? { trace: options.vcsTrace } : {}),
+    });
     this.directory = runDirectoryClient(options.directory);
     this.archive = options.archive ? archiveOf(options.archive, this.store) : undefined;
     const runStore = mountedRunStore(this.store, { [RUN_INDEX]: this.directory.indexFiles });
@@ -363,6 +392,18 @@ export class RunObject {
           original,
           (by, run) => fetchRunCopy(federation.runObject(run), federation.actorHeaders, by, run),
           restart,
+          this.options.restartCopy?.mode === "shallow"
+            ? async (by, run, at) => {
+                await shallowCopy(
+                  this.store.files,
+                  run,
+                  at,
+                  objectFetch(federation.runObject(run), federation.actorHeaders(by)),
+                  by,
+                  this.options.restartCopy,
+                );
+              }
+            : undefined,
         );
       },
       alt,
@@ -560,6 +601,18 @@ export class RunObject {
     await this.ready;
     this.pacer.begin();
     const parts = new URL(request.url).pathname.split("/").filter(Boolean).map(decodeURIComponent);
+    // statewalker-fsm#415 prototype: `…/<run>/git/…`, `…/<run>/point`, `…/<run>/working`.
+    const runsAt = parts.indexOf("runs");
+    const shallowRest = runsAt >= 0 ? parts.slice(runsAt + 2).join("/") : "";
+    if (
+      runsAt >= 0 &&
+      (shallowRest.startsWith("git/") || shallowRest === "point" || shallowRest === "working")
+    ) {
+      const original = parts[runsAt + 1];
+      const by = await this.options.actorOf(request);
+      if (!by) return text("unauthenticated", 401);
+      return serveRunShallow(request, { engine: this.engine, actor: by, run: original, rest: shallowRest });
+    }
     const [run, action] = parts.slice(-2);
     if (!run || !action) return text("not found", 404);
     if (!isRunId(run)) return text(`"${run}" is not a run id`, 400);

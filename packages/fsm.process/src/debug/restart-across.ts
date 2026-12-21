@@ -128,6 +128,8 @@ export async function restartFromBundle(
   run: string,
   copyOf: (actor: Actor, run: string) => Promise<RunCopy>,
   request: RestartRequest & { runId: string },
+  /** statewalker-fsm#415 prototype: makes the original's copy instead of unbundling `copyOf`'s. */
+  materialize?: (actor: Actor, run: string, at: string) => Promise<void>,
 ): Promise<RunInfo> {
   // One restart of an alternative's id at a time in an engine, reserved before the first await:
   // a second one is refused before it can remove what the first wrote.
@@ -137,7 +139,7 @@ export async function restartFromBundle(
   if (pending.has(alt)) throw new RunIdError(alt, "is taken by an existing run");
   pending.add(alt);
   try {
-    return await restartReserved(bundler, actor, run, copyOf, request);
+    return await restartReserved(bundler, actor, run, copyOf, request, materialize);
   } finally {
     pending.delete(alt);
   }
@@ -152,6 +154,7 @@ async function restartReserved(
   run: string,
   copyOf: (actor: Actor, run: string) => Promise<RunCopy>,
   request: RestartRequest & { runId: string },
+  materialize?: (actor: Actor, run: string, at: string) => Promise<void>,
 ): Promise<RunInfo> {
   if (!vcs.unbundle) throw new Error("this vcs unbundles no run");
   const files = engine.ports.runStore.files;
@@ -176,7 +179,9 @@ async function restartReserved(
   const folder = runFolder(run);
   const copied = !(await files.exists(folder));
   try {
-    if (copied) {
+    if (copied && materialize) {
+      await materialize(actor, run, request.at);
+    } else if (copied) {
       const copy = await copyOf(actor, run);
       const working = copy.working[Symbol.asyncIterator]();
       try {
