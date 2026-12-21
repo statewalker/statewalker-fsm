@@ -749,6 +749,23 @@ export class StepBudgetUnsupportedError extends Error {
 }
 
 /**
+ * The budget of a process's calls (statewalker-fsm#190): the host's (`budget`, what its loader
+ * enforces), lowered resource by resource by the process's own (`limits`, its manifest's `stepWall`
+ * and `stepCpu` read as milliseconds by `manifestLimits`). Never raised; a resource the host's
+ * loader does not enforce stays unenforced, so a process is never refused for asking a budget.
+ */
+export function lowerStepBudget(
+  budget: StepBudget,
+  limits: { stepWall?: number; stepCpu?: number },
+): StepBudget {
+  const out: StepBudget = {};
+  if (budget.wallMs !== undefined)
+    out.wallMs = Math.min(budget.wallMs, limits.stepWall ?? Infinity);
+  if (budget.cpuMs !== undefined) out.cpuMs = Math.min(budget.cpuMs, limits.stepCpu ?? Infinity);
+  return out;
+}
+
+/**
  * The budget a loader enforces: the host's, or {@link DEFAULT_STEP_BUDGET} for what it leaves
  * out, keeping only the resources the runtime can measure (`supports`). A resource the host asked
  * for and the runtime cannot measure is refused.

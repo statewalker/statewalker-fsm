@@ -86,12 +86,15 @@ describe("withDeadline", () => {
 });
 
 describe("the exit deadline", () => {
-  it("is 60 s by default; a manifest may set it, a positive integer of milliseconds", () => {
+  it("is 60 s by default; a manifest may set it, a number of milliseconds or a duration", () => {
     expect(DEFAULT_EXIT_TIMEOUT).toBe(60_000);
     const manifest = { name: "P", version: 1, description: "P." };
     expect(manifestProblems({ ...manifest, limits: { exitTimeout: 500 } }, "P")).toEqual([]);
+    expect(manifestProblems({ ...manifest, limits: { exitTimeout: "500ms" } }, "P")).toEqual([]);
     expect(manifestProblems({ ...manifest, limits: { exitTimeout: 0 } }, "P")).toEqual([
-      "limit exitTimeout must be a positive integer",
+      expect.stringMatching(
+        /^limit exitTimeout must be a whole number of milliseconds or a duration/,
+      ),
     ]);
   });
 
@@ -221,7 +224,8 @@ function fanLibrary() {
 
 describe("merge-gate pass 1 of #155: reloaded while an ended instance's cleanups are retried", () => {
   it("a completion reloaded between its cleanup's attempts ends completed; the cleanup is failed", async () => {
-    const setup = await engineFor(hungLibrary({ exitTimeout: 40 }));
+    // The deadline as a duration (statewalker-fsm#190): the same 40 ms.
+    const setup = await engineFor(hungLibrary({ exitTimeout: "40ms" }));
     const first = await setup.engine.start({ process: setup.hash, actor: user, runId: "r1" });
     await waitFor(() => first.snapshot()[0].cleanups?.length === 1);
     void first.control.force("done", { actor: user });

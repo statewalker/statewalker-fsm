@@ -24,20 +24,28 @@ export function parseDuration(text: unknown): number | undefined {
 
 export const durationHint = "(like 30s, 5m, 1h30m)";
 
-/** The longest agent timeout: the call's signal (`AbortSignal.timeout`) takes up to 2^31-1 ms. */
-export const MAX_AGENT_TIMEOUT_MS = 2_147_483_647;
+/** The longest time a timer waits: `setTimeout` and `AbortSignal.timeout` take up to 2^31-1 ms. */
+export const MAX_TIMER_MS = 2_147_483_647;
+
+/** The longest agent timeout ({@link MAX_TIMER_MS}). */
+export const MAX_AGENT_TIMEOUT_MS = MAX_TIMER_MS;
 
 /**
- * An agent block's `timeout` as milliseconds: a duration, as a leaf's `timeout` and `after` take it
- * (`10m`), or a whole number of milliseconds, up to {@link MAX_AGENT_TIMEOUT_MS} (about 24 days);
- * undefined when it is neither (rule A5, #438).
+ * A time limit as milliseconds: a whole number of milliseconds, or a duration as a leaf's
+ * `timeout` and `after` take it (`10m`), up to {@link MAX_TIMER_MS} (about 24 days); undefined
+ * when it is neither. The one parser of an agent block's `timeout` (rule A5, #438) and of a
+ * manifest's time limits (`exitTimeout`, `stepWall`, `stepCpu`; statewalker-fsm#190).
  */
-export function agentTimeoutMs(value: unknown): number | undefined {
+export function timeLimitMs(value: unknown): number | undefined {
   const ms = typeof value === "number" ? value : parseDuration(value);
-  return ms !== undefined && Number.isInteger(ms) && ms > 0 && ms <= MAX_AGENT_TIMEOUT_MS
-    ? ms
-    : undefined;
+  return ms !== undefined && Number.isInteger(ms) && ms > 0 && ms <= MAX_TIMER_MS ? ms : undefined;
 }
+
+/** What {@link timeLimitMs} takes, in words: the end of a problem's message. */
+export const timeLimitHint = `a whole number of milliseconds or a duration ${durationHint}, up to about 24 days (${MAX_TIMER_MS} ms)`;
+
+/** An agent block's `timeout` as milliseconds ({@link timeLimitMs}); undefined when malformed. */
+export const agentTimeoutMs = timeLimitMs;
 
 /** Why an agent block's `timeout` is malformed (rule A5); undefined when it is absent or fine. */
 export function agentTimeoutProblem(value: unknown): string | undefined {

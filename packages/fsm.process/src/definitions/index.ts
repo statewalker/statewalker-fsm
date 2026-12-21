@@ -72,6 +72,8 @@ export {
   isChildIdWidth,
   KNOWN_BUNDLE_FORMATS,
   MAX_CHILD_ID_WIDTH,
+  type ManifestLimits,
+  manifestLimits,
   manifestProblems,
 } from "./manifest.ts";
 export {
@@ -125,7 +127,13 @@ export {
 } from "./requests.ts";
 export { type BuildRuleId, buildRules } from "./rules.ts";
 export { checkSchema } from "./schema.ts";
-export { agentTimeoutMs, isVariablePath, parseDuration } from "./timers.ts";
+export {
+  agentTimeoutMs,
+  isVariablePath,
+  MAX_TIMER_MS,
+  parseDuration,
+  timeLimitMs,
+} from "./timers.ts";
 export {
   type Emit,
   evaluateTrigger,

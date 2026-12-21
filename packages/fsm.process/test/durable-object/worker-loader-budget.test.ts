@@ -20,8 +20,14 @@ import {
 } from "../../src/durable-object/index.ts";
 import { nodeBundler } from "../../src/node/index.ts";
 
-async function bundle(): Promise<ProcessBundle> {
-  const built = await buildLibrary(oneLeafProcess("P"), { bundler: nodeBundler() });
+/** `P`'s bundle; `limits` go to its manifest. */
+async function bundle(limits?: Record<string, unknown>): Promise<ProcessBundle> {
+  const files = oneLeafProcess("P");
+  if (limits) {
+    const manifest = JSON.parse(files["P/process.json"]);
+    files["P/process.json"] = JSON.stringify({ ...manifest, limits });
+  }
+  const built = await buildLibrary(files, { bundler: nodeBundler() });
   return built.bundles[0];
 }
 
@@ -78,6 +84,44 @@ describe("workerLoaderProcessLoader's step budget", () => {
     expect(stopped).toMatchObject({ resource: "cpu", limitMs: 50 });
     // The next call goes to a new worker.
     await expect(module.triggers.Work.evaluate(input)).resolves.toEqual({ proposal: undefined });
+  });
+
+  it("lowers the budget to the process's own (limits.stepCpu, limits.stepWall; statewalker-fsm#190)", async () => {
+    const b = await bundle({ stepCpu: "20ms", stepWall: 30 });
+    const { loader, loaded } = standIn(() => new Promise(() => {}));
+    const processes = workerLoaderProcessLoader({
+      loader,
+      source: async () => b,
+      budget: { cpuMs: 50, wallMs: 1_000 },
+      runtimeLimits: true,
+    });
+    // The loader states the host's budget; each process's calls run under its own.
+    expect(processes.budget).toEqual({ cpuMs: 50, wallMs: 1_000 });
+    const { module } = await processes.load(b.manifest.hash);
+    expect(loaded[0].code.limits).toEqual({ cpuMs: 20 });
+    const stopped = await module.triggers.Work.evaluate(input).catch((e) => e);
+    expect(stopped).toMatchObject({ name: "StepBudgetError", resource: "wall", limitMs: 30 });
+  });
+
+  it("never lets a process raise the host's budget, nor set one the host does not enforce", async () => {
+    const raised = await bundle({ stepCpu: "5s" });
+    const { loader, loaded } = standIn(async () => ({}));
+    const enforced = workerLoaderProcessLoader({
+      loader,
+      source: async () => raised,
+      budget: { cpuMs: 50 },
+      runtimeLimits: true,
+    });
+    await enforced.load(raised.manifest.hash);
+    expect(loaded[0].code.limits).toEqual({ cpuMs: 50 });
+    // Local workerd enforces nothing: a process's own budget is not refused, and not enforced.
+    const local = standIn(async () => ({}));
+    const unenforced = workerLoaderProcessLoader({
+      loader: local.loader,
+      source: async () => raised,
+    });
+    await unenforced.load(raised.manifest.hash);
+    expect(local.loaded[0].code.limits).toBeUndefined();
   });
 
   it("stops a call over its wall budget", async () => {

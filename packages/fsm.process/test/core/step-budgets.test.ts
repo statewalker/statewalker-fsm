@@ -5,6 +5,7 @@ import {
   budgetFacts,
   DEFAULT_STEP_BUDGET,
   isStepBudgetError,
+  lowerStepBudget,
   readBudgetRecord,
   StepBudgetError,
   StepBudgetUnsupportedError,
@@ -41,6 +42,27 @@ describe("stepBudgetOf", () => {
   it("refuses a budget that is not a positive number", () => {
     expect(() => stepBudgetOf({ wallMs: 0 }, both, "R")).toThrow(RangeError);
     expect(() => stepBudgetOf({ cpuMs: Number.NaN }, both, "R")).toThrow(RangeError);
+  });
+});
+
+describe("lowerStepBudget (statewalker-fsm#190)", () => {
+  it("lowers the host's budget to a process's own, resource by resource", () => {
+    const host = { wallMs: 30_000, cpuMs: 2_000 };
+    expect(lowerStepBudget(host, { stepWall: 200 })).toEqual({ wallMs: 200, cpuMs: 2_000 });
+    expect(lowerStepBudget(host, { stepCpu: 50 })).toEqual({ wallMs: 30_000, cpuMs: 50 });
+    expect(lowerStepBudget(host, {})).toEqual(host);
+  });
+
+  it("never raises it", () => {
+    expect(lowerStepBudget({ wallMs: 100, cpuMs: 10 }, { stepWall: 5_000, stepCpu: 50 })).toEqual({
+      wallMs: 100,
+      cpuMs: 10,
+    });
+  });
+
+  it("leaves out what the host's loader does not enforce", () => {
+    expect(lowerStepBudget({ wallMs: 100 }, { stepCpu: 50 })).toEqual({ wallMs: 100 });
+    expect(lowerStepBudget({}, { stepWall: 50, stepCpu: 50 })).toEqual({});
   });
 });
 
