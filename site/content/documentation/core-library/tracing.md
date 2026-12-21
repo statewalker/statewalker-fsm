@@ -28,7 +28,7 @@ Output, with no printer attached (see [below](#indented-prefixed-output) for ind
 <On event="toggle">
 ```
 
-Calling the returned disposer stops tracing states created after the call; states already created keep their tracers. Attach the tracer *before* you start dispatching so the initial transitions are captured.
+Calling the returned disposer stops tracing altogether: states created after the call get no tracer, and the states already running stop printing too. Attach the tracer *before* you start dispatching so the initial transitions are captured.
 
 ## Trace a single state
 
