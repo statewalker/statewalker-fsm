@@ -17,7 +17,7 @@ import {
 } from "@statewalker/vcs-transport";
 import type { RunFiles, UploadPackProtocol } from "../../history/index.ts";
 import { DEFAULT_BRANCH_REF } from "./default-branch.ts";
-import type { VcsMemoryProfile } from "./memory.ts";
+import { backendMemoryOptions, type VcsMemoryProfile } from "./memory.ts";
 import { openRunRepositoryReader } from "./read-repository.ts";
 
 const text = (status: number, message: string) =>
@@ -79,7 +79,8 @@ export async function serveUploadPack(
   const branch = link ? `refs/heads/${link.branch}` : DEFAULT_BRANCH_REF;
   const head = (await history.refs.resolve(branch))?.objectId;
   if (!head) return text(404, `${dir} has no commit on its branch`);
-  const repository = createRepositoryFacade({ history });
+  // Its served packs under the same memory limits as its reads (webrun-vcs#976).
+  const repository = createRepositoryFacade({ history, ...backendMemoryOptions(memory) });
   const options = serverOptions(protocol);
   if (infoRefs) return httpResponseToFetchResponse(handleInfoRefsV2(options, repository));
   return httpResponseToFetchResponse(
