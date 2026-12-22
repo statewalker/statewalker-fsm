@@ -26,9 +26,11 @@ import {
   utf8Decode,
 } from "../../history/index.ts";
 import { writeArchive } from "./archive.ts";
+import { completeSlice, finishCopy } from "./backfill.ts";
 import {
   checkOutHead,
   deltaCandidates,
+  lfsListOf,
   lfsObjectsOf,
   putLfsObjects,
   readBundle,
@@ -37,7 +39,7 @@ import {
 import { DEFAULT_BRANCH } from "./default-branch.ts";
 import { backendMemoryOptions, bundleWriteOptions, type VcsMemoryProfile } from "./memory.ts";
 import { noteRepack, packsSeen, retryingAfterRepack, serialized } from "./open-packs.ts";
-import { installCopyFetcher, type RemoteFetch } from "./partial-copy.ts";
+import { installCopyFetcher, type RemoteFetch, readCopyRemote } from "./partial-copy.ts";
 import { fetchShallow } from "./shallow-fetch.ts";
 import { serveUploadPack } from "./upload-pack.ts";
 import { readWorktreeLink, removeWorktreeLink, writeWorktreeLink } from "./worktree-link.ts";
@@ -696,6 +698,19 @@ export function webrunVcs(options: VcsOptions = {}): RunVcs {
       serveUploadPack(files, dir, request, protocol, options.memory),
     fetchShallow: (files, dir, source) => fetchShallow(files, dir, source),
     lfsObjects: (files, dir, oids) => lfsObjectsOf(files, dir, oids),
+    lfsList: (files, dir) => lfsListOf(files, dir),
+    async incomplete(files, dir) {
+      const { repoDir } = await locate(files, dir);
+      return (await readCopyRemote(files, repoDir)) !== undefined;
+    },
+    async completeSlice(files, dir, slice, lfs, sizes) {
+      const { repoDir } = await locate(files, dir);
+      return completeSlice(files, repoDir, options.remoteFetch, slice, lfs, sizes);
+    },
+    async finishCopy(files, dir) {
+      const { repoDir } = await locate(files, dir);
+      await finishCopy(files, repoDir);
+    },
     async checkOut(files, dir, lfs) {
       const repo = await read(options, files, dir);
       const head = await repo?.head();

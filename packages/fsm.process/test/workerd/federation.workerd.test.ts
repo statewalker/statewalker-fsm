@@ -114,12 +114,20 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     await api.start({ process: "Nap", runId: run });
     expect(await until(async () => (await api.run(run)).status === "completed")).toBe(true);
     const into = (await api.history(run)).entries.find((e) => e.type === "step")?.stamp as string;
-    // A bundle copy: whole at once, so the original does not wait for it (a shallow one waits
-    // until its copy completes, statewalker-fsm#492).
-    const alt = `${runId("pa1-alt")}-bundle`;
+    // A shallow copy: the original waits for it until its copy completes (statewalker-fsm#492).
+    const alt = runId("pa1-alt");
     await api.restartFrom(run, { at: into, runId: alt });
     expect(await until(async () => (await api.run(alt)).status === "completed")).toBe(true);
     const altBefore = (await api.history(alt)).entries.map((e) => e.stamp);
+    // Its copy of the original completes in the background first (statewalker-fsm#492): until
+    // then its archive is refused.
+    const copyComplete = async () => {
+      const response = await workerd.mf.dispatchFetch(
+        `http://workerd/runs/${alt}/copy-incomplete?run=${run}`,
+      );
+      return !((await response.json()) as { incomplete: boolean }).incomplete;
+    };
+    expect(await until(copyComplete)).toBe(true);
     // The alternative archives as a repository of its own; its object keeps no copy of its
     // original then. Reloaded, its history reads as before.
     const archived = await api.archive(alt);
@@ -151,6 +159,14 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     // dependents client), and one that begun but never started (its object holds nothing).
     const into = (await api.history(run)).entries.find((e) => e.type === "step")?.stamp as string;
     const alt = runId("pd1-alt");
+    // Its alarms held: its copy does not complete in the background meanwhile (#492).
+    const hold = async (on: 0 | 1) =>
+      (
+        await workerd.mf.dispatchFetch(
+          `http://workerd/runs/${alt}/${on ? "hold-alarms" : "release-alarms"}`,
+        )
+      ).text();
+    await hold(1);
     await api.restartFrom(run, { at: into, runId: alt });
     const dependents = (op: string, alternative: string) =>
       workerd.call<{ state?: string }>("/dependents", { op, original: run, alternative });
@@ -173,6 +189,7 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
       /the copy failed/,
     );
     await dependents("complete", alt);
+    await hold(0);
     expect((await api.archive(run)).archived).toBeDefined();
     // Begun from the archived original: nothing recorded, the restart takes its bundle copy.
     expect(await dependents("begin", runId("pd1-alt3"))).toEqual({ state: "archived" });

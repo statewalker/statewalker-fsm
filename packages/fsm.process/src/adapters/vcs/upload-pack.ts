@@ -27,6 +27,8 @@ const text = (status: number, message: string) =>
 function serverOptions(protocol: UploadPackProtocol): HttpServerOptions {
   return {
     protocolV2: true,
+    // The sizes of absent blobs, which a copy completing asks to keep its slices bounded (#492).
+    advertiseObjectInfo: true,
     uploadPackFilter: {
       allowFilter: protocol.filters.length > 0,
       allowByDefault: false,

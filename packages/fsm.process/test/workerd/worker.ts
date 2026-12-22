@@ -3,6 +3,7 @@
 // object's storage as the adapters' storage.
 
 import { exampleOf } from "../../examples/catalog.ts";
+import { readCopyRemote } from "../../src/adapters/vcs/partial-copy.ts";
 import {
   clockSuite,
   type PortSuite,
@@ -73,7 +74,9 @@ type Env = {
   LIBRARY?: ProcessBundle[];
   /** How much of a run one event of the run and engine objects carries (their `slice`). */
   SLICE?: { commits: number; ms: number };
-  /** How long the run objects' runs log before a run commit is due (their `logTimeout`). */
+  /** How much of a shallow copy one alarm of a run object completes (statewalker-fsm#492). */
+  COPY_SLICE?: { bytes: number; commits: number; retryMs: number };
+  /** The run objects' `logTimeout`: 0 commits at each step. */
   LOG_TIMEOUT?: number;
 };
 type DurableObjectNamespaceLike = {
@@ -435,6 +438,10 @@ export class FsmRun {
   run!: RunObject;
   /** The requests this object made to other run objects (statewalker-fsm#491), until read. */
   private requests: string[] = [];
+  /** The bytes of each answer of another run object, by request (statewalker-fsm#492). */
+  private received: Array<{ request: string; bytes: number }> = [];
+  /** The runs whose objects this one cannot reach (statewalker-fsm#492). */
+  private readonly unreachable = new Set<string>();
   /** A test's hold on the object's alarms (`/hold-alarms`, `/release-alarms`). */
   private alarms = { held: false, missed: false };
   constructor(
@@ -472,10 +479,32 @@ export class FsmRun {
         runObject: (run) => {
           const stub = env.RUN.get(env.RUN.idFromName(run)) as FetcherLike;
           return {
-            fetch: (input: string | Request, init?: RequestInit) => {
+            fetch: async (input: string | Request, init?: RequestInit) => {
               const url = new URL(typeof input === "string" ? input : input.url);
-              this.requests.push(`${init?.method ?? "GET"} ${url.pathname}`);
-              return stub.fetch(input, init);
+              const request = `${init?.method ?? "GET"} ${url.pathname}`;
+              this.requests.push(request);
+              if (this.unreachable.has(run)) {
+                throw new Error("Network connection lost.");
+              }
+              for (const cut of this.unreachable) {
+                if (cut.startsWith(`${run}~`) && url.pathname.includes(cut.slice(run.length + 1))) {
+                  throw new Error("Network connection lost.");
+                }
+              }
+              const response = await stub.fetch(input, init);
+              if (!response.body) return response;
+              // Counted as it is read: a git client stops at its last packet, before the end.
+              const answer = { request, bytes: 0 };
+              this.received.push(answer);
+              const counted = response.body.pipeThrough(
+                new TransformStream<Uint8Array, Uint8Array>({
+                  transform: (chunk, controller) => {
+                    answer.bytes += chunk.length;
+                    controller.enqueue(chunk);
+                  },
+                }),
+              );
+              return new Response(counted, { status: response.status, headers: response.headers });
             },
           } as FetcherLike;
         },
@@ -484,6 +513,7 @@ export class FsmRun {
       // An alternative whose id ends with `-bundle` is copied as a bundle (the comparison's
       // baseline, statewalker-fsm#491); any other shallowly.
       restartCopy: (alt) => (alt.endsWith("-bundle") ? "bundle" : "shallow"),
+      ...(env.COPY_SLICE ? { copySlice: env.COPY_SLICE } : {}),
       actorOf: (request) => {
         const id = request.headers.get("x-actor") ?? "me";
         return { kind: "person", id };
@@ -543,6 +573,31 @@ export class FsmRun {
       this.requests = [];
       return Response.json({ requests });
     }
+    if (url.pathname.endsWith("/object-received")) {
+      // The bytes of each answer of another run object since the last read (#492).
+      const received = this.received;
+      this.received = [];
+      return Response.json({ received });
+    }
+    if (url.pathname.endsWith("/unreachable")) {
+      // `?run=&on=1|0`: the run's object cannot be reached from this one, or again can (#492).
+      // `&only=<part>`: only the requests whose path holds `<part>` (#492: the dependents call).
+      const only = url.searchParams.get("only");
+      const run = `${url.searchParams.get("run") ?? ""}${only ? `~${only}` : ""}`;
+      if (url.searchParams.get("on") === "1") this.unreachable.add(run);
+      else this.unreachable.delete(run);
+      return Response.json({ unreachable: [...this.unreachable] });
+    }
+    if (url.pathname.endsWith("/copy-incomplete")) {
+      // Whether this object's copy of run `?run=` is still a shallow copy (#492).
+      return (async () => {
+        const remote = await readCopyRemote(
+          this.run.store.files,
+          `/runs/${url.searchParams.get("run")}`,
+        );
+        return Response.json({ incomplete: remote !== undefined });
+      })();
+    }
     if (url.pathname.endsWith("/run-files")) {
       // Each file of run folder `?run=` outside `.git`, as its SHA-256 (statewalker-fsm#491).
       return (async () => {
@@ -600,6 +655,9 @@ export class FsmRun {
       this.alarms.missed = true;
       return;
     }
+    // Each alarm's requests to other objects, apart (statewalker-fsm#492).
+    this.received.push({ request: "alarm", bytes: 0 });
+    this.requests.push("alarm");
     return this.run.alarm();
   }
   webSocketMessage(ws: HibernatableWebSocketLike, message: string | ArrayBuffer) {

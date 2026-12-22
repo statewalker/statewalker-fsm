@@ -11,6 +11,11 @@ export type AlarmClock = Clock & {
    * statewalker-fsm#226), keeping the engine's next timer, which is armed again once it came.
    */
   wakeSoon(): void;
+  /**
+   * Asks for an alarm at `at` at the latest (a copy's next slice after a failure,
+   * statewalker-fsm#492), keeping the engine's next timer and an earlier request.
+   */
+  wakeAt(at: number): void;
 };
 
 /**
@@ -34,8 +39,13 @@ export function alarmClock(
   // earlier of the two.
   let timerAt: number | undefined;
   let soon = false;
+  // A wake asked for a time (wakeAt), until the alarm that comes at or after it.
+  let wakeAt: number | undefined;
   const arm = () => {
-    const at = soon ? now() : timerAt;
+    const asked = [soon ? now() : undefined, timerAt, wakeAt].filter(
+      (t): t is number => t !== undefined,
+    );
+    const at = asked.length ? Math.min(...asked) : undefined;
     if (at === undefined) enqueue(() => storage.deleteAlarm());
     else enqueue(() => storage.setAlarm(at));
   };
@@ -56,9 +66,16 @@ export function alarmClock(
       soon = true;
       arm();
     },
+    wakeAt(at) {
+      if (wakeAt !== undefined && wakeAt <= at) return;
+      wakeAt = at;
+      arm();
+    },
     fire() {
-      if (soon) {
+      const due = wakeAt !== undefined && wakeAt <= now();
+      if (soon || due) {
         soon = false;
+        if (due) wakeAt = undefined;
         arm();
       }
       for (const handler of [...handlers]) handler();

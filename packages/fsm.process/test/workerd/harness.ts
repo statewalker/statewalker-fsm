@@ -83,7 +83,9 @@ export async function startWorkerd(
     library?: unknown[];
     /** How much of a run one event of the run and engine objects carries (`SLICE`). */
     slice?: { commits: number; ms: number };
-    /** How long a run object's run logs before a run commit is due (`LOG_TIMEOUT`). */
+    /** How much of a shallow copy one alarm of a run object completes (`COPY_SLICE`, #492). */
+    copySlice?: { bytes: number; commits: number; retryMs: number };
+    /** The run objects' `logTimeout` (`LOG_TIMEOUT`): 0 commits at each step. */
     logTimeout?: number;
   } = {},
 ): Promise<Workerd> {
@@ -109,6 +111,7 @@ export async function startWorkerd(
           ...(options.inject ? { INJECT_FILE: options.inject } : {}),
           ...(options.pause ? { PAUSE_RUN: options.pause } : {}),
           ...(options.slice ? { SLICE: options.slice } : {}),
+          ...(options.copySlice ? { COPY_SLICE: options.copySlice } : {}),
           ...(options.logTimeout !== undefined ? { LOG_TIMEOUT: options.logTimeout } : {}),
           ...(options.library ? { LIBRARY: options.library } : {}),
         },

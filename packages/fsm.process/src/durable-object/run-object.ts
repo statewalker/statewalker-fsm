@@ -50,6 +50,7 @@ import {
   restartFromBundle,
   restartPoint,
   resumeWithRunControl,
+  runLfsObjects,
 } from "../debug/index.ts";
 import { EXPLORER_EVENTS } from "../explorer/index.ts";
 import {
@@ -65,6 +66,7 @@ import { createStateViews, type StateViews } from "../hitl/index.ts";
 import { requestSurfaces } from "../views/index.ts";
 import { type ArchiveOption, archiveOf } from "./archive-store.ts";
 import { type AlarmClock, alarmClock } from "./clock.ts";
+import { COPY_SLICE, type CopySlicePolicy } from "./copy-slice.ts";
 import {
   type DependentsGuard,
   dependentsClient,
@@ -107,7 +109,16 @@ import {
   serveRunCall,
   serveRunRestart,
 } from "./run-calls.ts";
-import { RUN_GIT, RUN_POINT, runGitPath, serveRunGit, serveRunPoint } from "./run-git-route.ts";
+import {
+  fetchLfsList,
+  RUN_GIT,
+  RUN_LFS,
+  RUN_POINT,
+  runGitPath,
+  serveRunGit,
+  serveRunPoint,
+  serveRunValue,
+} from "./run-git-route.ts";
 import { eventPacer } from "./slice.ts";
 import { type SqlRunStore, sqlRunStore } from "./sql-store.ts";
 import type { DurableObjectStateLike, HibernatableWebSocketLike } from "./types.ts";
@@ -159,6 +170,11 @@ export type RunObjectOptions = {
    * is copied from its bundle either way.
    */
   restartCopy?: (alt: string) => "shallow" | "bundle";
+  /**
+   * How much of a shallow copy one alarm completes (statewalker-fsm#492); `COPY_SLICE` by
+   * default.
+   */
+  copySlice?: CopySlicePolicy;
   /**
    * The host's job executors, by kind (statewalker-root#696). A long job must not run inline in
    * the object: give it a `runnerExecutor`, whose runner posts the outcome to `…/<run>/deliver`.
@@ -693,6 +709,11 @@ export class RunObject {
             copyOptionsOf(request),
           ),
         );
+      case RUN_LFS:
+        // The run's LFS objects, for a copy of it completing in another object (#492).
+        return serveRunValue(request, () =>
+          runLfsObjects({ engine: this.engine, vcs: this.vcs }, actor, run),
+        );
       case RUN_POINT:
         // Where a restart branches from, for a shallow copy in another object (#491).
         return serveRunPoint(request, (at) =>
@@ -727,6 +748,8 @@ export class RunObject {
           }
           for (const path of left) await this.store.files.remove(path);
           response = await this.restartInto(request, actor, run);
+          // A shallow copy completes in the background, from the next alarm (#492).
+          if (response.ok) this.clock.wakeSoon();
         } finally {
           this.restarting = false;
         }
@@ -891,7 +914,70 @@ export class RunObject {
     this.pacer.begin();
     this.lastEvent = Date.now();
     this.clock.fire();
+    await this.completeCopy();
     await this.quiet();
+  }
+
+  /** What the original said of its blobs' sizes, kept between slices (lost with the object). */
+  private readonly copySizes = new Map<string, number>();
+  private completing = false;
+
+  /**
+   * One slice of the completion of the object's copy of its original, while it is incomplete
+   * (statewalker-fsm#492): the next alarm comes at once while there is more, after `retryMs` when
+   * the slice failed (the original unreachable: the copy keeps its promisor remote). Complete, the
+   * original is told it no longer waits for this alternative.
+   */
+  private async completeCopy(): Promise<void> {
+    const { federation } = this.options;
+    if (!federation || !this.runId || this.completing || !this.vcs.completeSlice) return;
+    const record = await this.record();
+    const original = record?.alternativeOf?.run;
+    if (!original) return;
+    const files = this.store.files;
+    const folder = runFolder(original);
+    if (!(await files.exists(folder)) || !(await this.vcs.incomplete?.(files, folder))) return;
+    const slice = this.options.copySlice ?? COPY_SLICE;
+    const actor = this.copyActor ?? record.owner;
+    const object = federation.runObject(original);
+    this.completing = true;
+    try {
+      const result = await this.vcs.completeSlice(
+        files,
+        folder,
+        slice,
+        {
+          list: () => fetchLfsList(object, federation.actorHeaders(actor), original),
+          fetch: async (oids) =>
+            (
+              await fetchRunCopy(object, federation.actorHeaders, actor, original, {
+                bundle: false,
+                lfs: oids,
+                working: false,
+              })
+            ).lfs ?? [],
+        },
+        this.copySizes,
+      );
+      if (!result.complete) {
+        this.clock.wakeSoon();
+        return;
+      }
+      // The original no longer waits for this alternative (statewalker-fsm#493): told first, the
+      // copy finished after, so a notice that failed is given again at the next alarm.
+      await dependentsClient(federation.runObject, federation.actorHeaders).complete(
+        actor,
+        original,
+        this.runId,
+      );
+      await this.vcs.finishCopy?.(files, folder);
+      this.copySizes.clear();
+    } catch (error) {
+      console.error(`completing the copy of ${original}:`, error);
+      this.clock.wakeAt(Date.now() + slice.retryMs);
+    } finally {
+      this.completing = false;
+    }
   }
 
   /** The object's `webSocketMessage()`. */

@@ -55,6 +55,31 @@ describe("alarmClock", () => {
     expect(s.alarm()).toBe(null);
   });
 
+  it("wakes the object at a time asked, the earlier of it and the engine's timer (statewalker-fsm#492)", async () => {
+    const s = fakeStorage();
+    let now = 1_000;
+    const clock = alarmClock(s.storage, { now: () => now });
+    clock.setAlarm(9_000);
+    clock.wakeAt(4_000);
+    clock.wakeAt(6_000);
+    await flush();
+    expect(s.alarm()).toBe(4_000);
+    // An alarm before it (the engine's timer moved earlier) keeps the wake asked.
+    clock.setAlarm(2_000);
+    now = 2_000;
+    clock.fire();
+    await flush();
+    expect(s.alarm()).toBe(2_000);
+    clock.setAlarm(9_000);
+    await flush();
+    expect(s.alarm()).toBe(4_000);
+    // Its alarm comes: the engine's timer is armed again.
+    now = 4_000;
+    clock.fire();
+    await flush();
+    expect(s.alarm()).toBe(9_000);
+  });
+
   it("runs the engine's alarm handlers when the alarm comes", () => {
     const s = fakeStorage();
     const clock = alarmClock(s.storage, { now: () => 0 });
