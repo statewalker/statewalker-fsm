@@ -17,13 +17,12 @@ const small = (...parts: string[]) => ({
   content: chunks(...parts),
 });
 
-/** An LFS file opened at a commit: its size and oid; its object is never to be read. */
-function lfs(text: string) {
-  async function* never(): AsyncGenerator<Uint8Array> {
-    throw new Error("the LFS object is read");
-  }
-  return { size: text.length, sha256: new Sha256().update(bytes(text)).hex(), content: never() };
-}
+/** An LFS file opened at a commit: its size, its oid and its object's bytes, streamed. */
+const lfs = (text: string, ...parts: string[]) => ({
+  size: text.length,
+  sha256: new Sha256().update(bytes(text)).hex(),
+  content: chunks(...(parts.length ? parts : [text])),
+});
 
 describe("holdsContent", () => {
   it("compares a small file's bytes, however either side is chunked", async () => {
@@ -35,8 +34,8 @@ describe("holdsContent", () => {
     expect(await holdsContent(small("abc"), chunks("abc", "d"))).toBe(false);
   });
 
-  it("compares an LFS file by its size and hash, never reading its object", async () => {
-    expect(await holdsContent(lfs("large"), chunks("la", "rge"))).toBe(true);
+  it("compares an LFS file with its object, streamed", async () => {
+    expect(await holdsContent(lfs("large", "lar", "ge"), chunks("la", "rge"))).toBe(true);
     expect(await holdsContent(lfs("large"), chunks("largE"))).toBe(false);
     expect(await holdsContent(lfs("large"), chunks("large", "r"))).toBe(false);
     expect(await holdsContent(lfs("large"), chunks("larg"))).toBe(false);

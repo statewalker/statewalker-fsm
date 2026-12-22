@@ -1,7 +1,6 @@
 // Whether two files hold the same bytes, read side by side a chunk at a time (never held whole):
 // an alternative's files against its original's (alternatives.ts), and a run folder's working
 // file against the commit that holds it (a run's copy, debug's restart-across.ts).
-import { Sha256 } from "../core/index.ts";
 import type { OpenedBlob } from "./repository.ts";
 
 /**
@@ -15,23 +14,17 @@ export async function sameContent(a: OpenedBlob | undefined, b: OpenedBlob | und
 }
 
 /**
- * Whether `content` holds the bytes of `opened` (a file opened at a commit): of an LFS file, its
- * size and SHA-256 against the pointer's, in one pass over `content` (the object is never read);
- * else the bytes side by side. `opened.content` is read only in the second case.
+ * Whether `content` holds the bytes of `opened` (a file opened at a commit), read side by side:
+ * of an LFS file, against its object as the store streams it. Comparing the bytes, not hashing
+ * `content`, is what keeps a run's copy as fast as when it shipped every file
+ * (statewalker/statewalker-fsm#489: a pure-JS SHA-256 of the LFS files cost more than the bytes it
+ * saved). Both streams are let go at the first difference.
  */
 export async function holdsContent(
   opened: OpenedBlob,
   content: AsyncIterable<Uint8Array>,
 ): Promise<boolean> {
-  if (!opened.sha256) return sameBytes(opened.content, content);
-  const sha = new Sha256();
-  let size = 0;
-  for await (const part of content) {
-    size += part.length;
-    if (size > opened.size) return false;
-    sha.update(part);
-  }
-  return size === opened.size && sha.hex() === opened.sha256;
+  return sameBytes(opened.content, content);
 }
 
 /** Whether two streams give the same bytes, compared as they come; both are let go at the end. */
