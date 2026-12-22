@@ -27,6 +27,8 @@ export default mergeConfig(
         "test/browser/**",
         "test/workerd/**",
         "test/scale/**",
+        // The skill evaluations' recorded runs hold the fake repositories' own tests.
+        "docs/from-description-to-run/evals/runs/**",
       ],
     },
   }),
