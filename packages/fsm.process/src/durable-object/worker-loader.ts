@@ -63,7 +63,7 @@ export type WorkerLoaderProcessLoaderOptions = {
    * a loaded worker's `limits` (`runtimeLimits`): the CPU budget is the worker's `limits.cpuMs`,
    * the wall budget a race the call loses. Without them it is refused
    * (`StepBudgetUnsupportedError`). A process's manifest may lower it for its own calls
-   * (`limits.stepWall`, `limits.stepCpu`); without them, the manifest's is not enforced either.
+   * (`limits.stepWallMs`, `limits.stepCpuMs`); without them, the manifest's is not enforced either.
    */
   budget?: StepBudget;
   /**

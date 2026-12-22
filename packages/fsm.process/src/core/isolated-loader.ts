@@ -87,7 +87,7 @@ export type IsolatedLoaderOptions = {
   /**
    * The step budget of every call; what it leaves out is DEFAULT_STEP_BUDGET's. A CPU budget on a
    * runtime that cannot measure CPU time throws a `StepBudgetUnsupportedError`. A process's
-   * manifest may lower it for its own calls (`limits.stepWall`, `limits.stepCpu`).
+   * manifest may lower it for its own calls (`limits.stepWallMs`, `limits.stepCpuMs`).
    */
   budget?: StepBudget;
   /** Workers per bundle, each running one call at a time (default 4). */

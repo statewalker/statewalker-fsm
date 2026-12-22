@@ -86,8 +86,8 @@ describe("workerLoaderProcessLoader's step budget", () => {
     await expect(module.triggers.Work.evaluate(input)).resolves.toEqual({ proposal: undefined });
   });
 
-  it("lowers the budget to the process's own (limits.stepCpu, limits.stepWall; statewalker-fsm#190)", async () => {
-    const b = await bundle({ stepCpu: "20ms", stepWall: 30 });
+  it("lowers the budget to the process's own (limits.stepCpuMs, limits.stepWallMs; statewalker-fsm#190)", async () => {
+    const b = await bundle({ stepCpuMs: 20, stepWallMs: 30 });
     const { loader, loaded } = standIn(() => new Promise(() => {}));
     const processes = workerLoaderProcessLoader({
       loader,
@@ -104,7 +104,7 @@ describe("workerLoaderProcessLoader's step budget", () => {
   });
 
   it("never lets a process raise the host's budget, nor set one the host does not enforce", async () => {
-    const raised = await bundle({ stepCpu: "5s" });
+    const raised = await bundle({ stepCpuMs: 5_000 });
     const { loader, loaded } = standIn(async () => ({}));
     const enforced = workerLoaderProcessLoader({
       loader,

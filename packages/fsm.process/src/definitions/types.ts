@@ -53,19 +53,15 @@ export type ProcessLimits = {
   spawnsPerState?: number;
   instancesPerRun?: number;
   concurrency?: number;
+  /** Milliseconds each exit handler and cleanup attempt has before it counts as failed. */
+  exitTimeout?: number;
   /**
-   * The time limits: a whole number of milliseconds or a duration (`30s`), read as milliseconds
-   * by `manifestLimits` (definitions/manifest.ts), never directly.
-   * The time each exit handler and cleanup attempt has before it counts as failed.
+   * The step budget of the process's calls (statewalker-fsm#190): the wall and the CPU
+   * milliseconds one call of its code may take. They lower the host's (its isolating loader's
+   * `budget`), never raise it; a resource the host's loader does not enforce stays unenforced.
    */
-  exitTimeout?: number | string;
-  /**
-   * The step budget of the process's calls (statewalker-fsm#190): the wall time and the CPU time
-   * one call of its code may take. They lower the host's (its isolating loader's `budget`), never
-   * raise it; a resource the host's loader does not enforce stays unenforced.
-   */
-  stepWall?: number | string;
-  stepCpu?: number | string;
+  stepWallMs?: number;
+  stepCpuMs?: number;
 };
 
 /** A process's `process.json`. */

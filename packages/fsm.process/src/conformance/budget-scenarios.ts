@@ -225,7 +225,7 @@ export const budgetScenarios: Scenario[] = [
     async run(host) {
       const loader = budgetLoader(host, { wallMs: 10_000 }, "wall");
       if (!loader) return refused(host);
-      const files = budgetLibrary(SPIN, DONE, { stepWall: "200ms" });
+      const files = budgetLibrary(SPIN, DONE, { stepWallMs: 200 });
       const outcome = await runOver(host, files, loader);
       const expected = { call: "handler", state: "Work", resource: "wall", limitMs: 200 } as const;
       checkStopped(outcome, expected, BOUND);
@@ -237,7 +237,7 @@ export const budgetScenarios: Scenario[] = [
     async run(host) {
       const loader = budgetLoader(host, { cpuMs: 5_000, wallMs: 10_000 }, "cpu");
       if (!loader) return refused(host);
-      const outcome = await runOver(host, budgetLibrary(WORK, SPIN, { stepCpu: 100 }), loader);
+      const outcome = await runOver(host, budgetLibrary(WORK, SPIN, { stepCpuMs: 100 }), loader);
       const expected = { call: "trigger", state: "Work", resource: "cpu", limitMs: 100 } as const;
       checkStopped(outcome, expected, BOUND);
     },
@@ -248,7 +248,7 @@ export const budgetScenarios: Scenario[] = [
     async run(host) {
       const loader = budgetLoader(host, { wallMs: 200 }, "wall");
       if (!loader) return refused(host);
-      const files = budgetLibrary(SPIN, DONE, { stepWall: "10s" });
+      const files = budgetLibrary(SPIN, DONE, { stepWallMs: 10_000 });
       const outcome = await runOver(host, files, loader);
       const expected = { call: "handler", state: "Work", resource: "wall", limitMs: 200 } as const;
       checkStopped(outcome, expected, BOUND);
@@ -262,7 +262,7 @@ export const budgetScenarios: Scenario[] = [
       if (!loader) return refused(host);
       // Its code is within any budget: the run ends on every runtime, whether or not it measures
       // CPU time; one that does not, ignores the manifest's CPU budget rather than refuse the process.
-      const files = budgetLibrary(WORK, DONE, { stepCpu: 1_000 });
+      const files = budgetLibrary(WORK, DONE, { stepCpuMs: 1_000 });
       const { end, steps } = await runOver(host, files, loader);
       check(end.status === "completed", `the run must end: ${json({ end, steps })}`);
     },

@@ -299,7 +299,7 @@ A library holds one folder per process, `<Name>/`:
 
 | File | What it is |
 |---|---|
-| `process.json` | the manifest: `name` (the folder's), integer `version`, `description`, `parameters` (a JSON Schema of `type: "object"`), optional `bundleFormat`, lower `limits` (`spawnsPerState`, `instancesPerRun`, `concurrency`; and times, each a whole number of milliseconds or a duration like `30s`: `exitTimeout`, and the step budget of its calls, `stepWall` and `stepCpu`, statewalker-fsm#190) and `childIdWidth` (1–9, default 1: its children's id segments zero-padded to that width, `root.0001`, so they sort in creation order; a number past the width is written whole, `root.99` then `root.100`, statewalker-fsm#243) |
+| `process.json` | the manifest: `name` (the folder's), integer `version`, `description`, `parameters` (a JSON Schema of `type: "object"`), optional `bundleFormat`, lower `limits` (`spawnsPerState`, `instancesPerRun`, `concurrency`, `exitTimeout`, and the step budget of its calls in milliseconds, `stepWallMs` and `stepCpuMs`, statewalker-fsm#190; each a positive integer) and `childIdWidth` (1–9, default 1: its children's id segments zero-padded to that width, `root.0001`, so they sort in creation order; a number past the width is written whole, `root.99` then `root.100`, statewalker-fsm#243) |
 | `process.fsm.json` | the chart: states with `transitions`, `states`, `events`, `inputs`, `outputs`, `spawns`, `asks`, `after`, `at`, `timeout`, `commit` |
 | `triggers/*.ts` | one trigger per leaf, a declaration (`observe`, `subscribe`) exported under the state's name |
 | `handlers/<layer>/*.ts` | state handlers by layer, exports named after states |
@@ -774,9 +774,8 @@ and `importLoader` (in-isolate) enforces none:
 (`{ wallMs: 30_000, cpuMs: 2_000 }`, in `core/budgets.ts`). A runtime that cannot enforce a
 resource the host asks for throws `StepBudgetUnsupportedError` instead of ignoring it. The loader
 states what it enforces in `loader.budget`. A process's manifest may lower the budget of its own
-calls, never raise it: `limits.stepWall` and `limits.stepCpu` (statewalker-fsm#190), each a whole
-number of milliseconds or a duration (`200ms`, `2s`), as `exitTimeout` takes it, read through
-`manifestLimits` and resolved by `lowerStepBudget` (`core/budgets.ts`): the lower of the host's and
+calls, never raise it: `limits.stepWallMs` and `limits.stepCpuMs` (statewalker-fsm#190), each a
+whole number of milliseconds, read through `manifestLimits` and resolved by `lowerStepBudget` (`core/budgets.ts`): the lower of the host's and
 the process's applies. A resource the host's loader does not enforce (CPU in the browser, any on
 local workerd) stays unenforced: the process is not refused for asking it. The worker loaders keep a pool of workers per bundle
 (`poolSize`, 4 by default; a worker idle for `idleMs`, 10 s by default, is terminated),
