@@ -46,8 +46,8 @@ import type { FetcherLike } from "./directory.ts";
 
 /**
  * What a copy asked of `…/<run>/bundle` carries (statewalker-fsm#491): `{"bundle": false, "lfs":
- * [<oid>, …]}`, a shallow copy's (no bundle, those LFS objects, the working files); absent, the
- * whole copy.
+ * [<oid>, …], "head"?: <commit>}`, a shallow copy's (no bundle, those LFS objects, the working
+ * files that `head`, the commit it checks out, does not hold); absent, the whole copy.
  */
 const COPY_HEADER = "x-copy";
 const isOid = (value: unknown) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
@@ -62,10 +62,18 @@ export function copyOptionsOf(request: Request): RunCopyOptions {
   } catch {
     throw new RangeError(`${COPY_HEADER} is not JSON`);
   }
-  if (asked?.bundle !== false || !Array.isArray(asked.lfs) || !asked.lfs.every(isOid)) {
-    throw new RangeError(`${COPY_HEADER} asks {"bundle": false, "lfs": [<sha-256>, …]}`);
+  const head = (asked as { head?: unknown })?.head;
+  if (
+    asked?.bundle !== false ||
+    !Array.isArray(asked.lfs) ||
+    !asked.lfs.every(isOid) ||
+    (head !== undefined && !(typeof head === "string" && /^[0-9a-f]{40}$/.test(head)))
+  ) {
+    throw new RangeError(
+      `${COPY_HEADER} asks {"bundle": false, "lfs": [<sha-256>, …], "head"?: <commit>}`,
+    );
   }
-  return { bundle: false, lfs: asked.lfs as string[] };
+  return { bundle: false, lfs: asked.lfs as string[], ...(head ? { head: head as string } : {}) };
 }
 
 /** The error a refusal or failure of a run object carried (its JSON body), thrown again. */
@@ -649,7 +657,13 @@ export async function fetchRunCopy(
       headers: {
         ...actorHeaders(actor),
         ...(options.bundle === false
-          ? { [COPY_HEADER]: JSON.stringify({ bundle: false, lfs: options.lfs }) }
+          ? {
+              [COPY_HEADER]: JSON.stringify({
+                bundle: false,
+                lfs: options.lfs,
+                ...(options.head ? { head: options.head } : {}),
+              }),
+            }
           : {}),
       },
     },

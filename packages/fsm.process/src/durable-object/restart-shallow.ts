@@ -89,9 +89,11 @@ export function shallowRestartCopy({
         point = undefined;
       }
     }
+    // The working files its head (checked out below) lacks (statewalker-fsm#489).
     const copy = await fetchRunCopy(object, actorHeaders, actor, run, {
       bundle: false,
       lfs: point.lfs,
+      head: point.head,
     });
     const working = copy.working[Symbol.asyncIterator]();
     try {

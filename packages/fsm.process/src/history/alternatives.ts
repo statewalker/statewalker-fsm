@@ -33,7 +33,7 @@ import {
 import type { History } from "./history.ts";
 import { cutChunk, listChunks } from "./log.ts";
 import type { RunRecord } from "./records.ts";
-import type { OpenedBlob, RunRepositoryReader, RunVcs } from "./repository.ts";
+import type { RunRepositoryReader, RunVcs } from "./repository.ts";
 import {
   commitMessage,
   indexEntryOf,
@@ -42,6 +42,7 @@ import {
   writeRunRecord,
   writeSnapshot,
 } from "./run-files.ts";
+import { sameContent } from "./same-content.ts";
 
 /** The branch of an alternative in its original's run repository. */
 export const alternativeBranch = (alt: string) => `alternatives/${alt}`;
@@ -68,40 +69,6 @@ async function readBytes(files: Engine["ports"]["runStore"]["files"], path: stri
 
 const same = (a: Uint8Array | undefined, b: Uint8Array | undefined) =>
   !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
-
-/**
- * Whether two opened files hold the same bytes, read side by side a chunk at a time (never held
- * whole): their sizes first, then their SHA-256 when both are known (LFS objects), else the bytes.
- */
-async function sameContent(a: OpenedBlob | undefined, b: OpenedBlob | undefined) {
-  if (!a || !b || a.size !== b.size) return false;
-  if (a.sha256 && b.sha256) return a.sha256 === b.sha256;
-  const left = a.content[Symbol.asyncIterator]();
-  const right = b.content[Symbol.asyncIterator]();
-  let x: Uint8Array = new Uint8Array(0);
-  let y: Uint8Array = new Uint8Array(0);
-  try {
-    for (;;) {
-      if (!x.length) {
-        const next = await left.next();
-        x = next.done ? x : next.value;
-        if (next.done) return !y.length && (await right.next()).done === true;
-      }
-      if (!y.length) {
-        const next = await right.next();
-        if (next.done) return false;
-        y = next.value;
-      }
-      const n = Math.min(x.length, y.length);
-      for (let i = 0; i < n; i++) if (x[i] !== y[i]) return false;
-      x = x.subarray(n);
-      y = y.subarray(n);
-    }
-  } finally {
-    await left.return?.();
-    await right.return?.();
-  }
-}
 
 /** Every file path of a commit's tree below `path`. */
 async function* treeFiles(

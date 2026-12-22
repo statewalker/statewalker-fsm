@@ -35,7 +35,7 @@ import {
   writeBundle,
 } from "./bundle.ts";
 import { DEFAULT_BRANCH } from "./default-branch.ts";
-import { bundleWriteOptions, type VcsMemoryProfile } from "./memory.ts";
+import { backendMemoryOptions, bundleWriteOptions, type VcsMemoryProfile } from "./memory.ts";
 import { noteRepack, packsSeen, retryingAfterRepack, serialized } from "./open-packs.ts";
 import { installCopyFetcher, type RemoteFetch } from "./partial-copy.ts";
 import { fetchShallow } from "./shallow-fetch.ts";
@@ -253,13 +253,14 @@ async function linkWorktree(
  * Unlinks the run folder `dir` from the repository it is a linked worktree of: its link, then its
  * branch in that repository. The objects stay (shared with the repository's other branches).
  */
-async function unlinkWorktree(files: RunFiles, dir: string): Promise<boolean> {
+async function unlinkWorktree(vcs: VcsOptions, files: RunFiles, dir: string): Promise<boolean> {
   const link = await removeWorktreeLink(files, dir);
   if (!link) return false;
   const backend = await createGitFilesBackend({
     files: scopedFiles(files, link.repoDir),
     create: false,
     logAllRefUpdates: false,
+    ...backendMemoryOptions(vcs.memory),
   });
   await backend.history.refs.remove(`refs/heads/${link.branch}`);
   return true;
@@ -317,6 +318,7 @@ async function repository(
     defaultBranch: DEFAULT_BRANCH,
     // A FilesApi has no append: each reflog line would rewrite the whole reflog (decision 16).
     ...(vcs.reflog === false ? { logAllRefUpdates: false } : {}),
+    ...backendMemoryOptions(vcs.memory),
   });
   // A copy fetched shallowly from another object fetches what it lacks there (partial-copy.ts).
   await installCopyFetcher(files, where.repoDir, backend, vcs.remoteFetch);
@@ -651,7 +653,9 @@ export type VcsOptions = {
    */
   reflog?: boolean;
   /**
-   * The git layer's memory limits (statewalker-fsm#412): bundles' delta search and import.
+   * The git layer's memory limits (statewalker-fsm#412): webrun-vcs's `MemoryProfile` for every
+   * repository opened (the pack set's delta-base cache), its packs' delta search and a bundle's
+   * import.
    * Durable Objects pass `DURABLE_OBJECT_MEMORY_PROFILE.vcs`; without it, webrun-vcs's defaults.
    */
   memory?: VcsMemoryProfile;
@@ -684,11 +688,12 @@ export function webrunVcs(options: VcsOptions = {}): RunVcs {
     open: (files, dir) => open(options, files, dir),
     read: (files, dir) => read(options, files, dir),
     worktree: (files, dir, link) => linkWorktree(options, files, dir, link),
-    unlink: (files, dir) => unlinkWorktree(files, dir),
+    unlink: (files, dir) => unlinkWorktree(options, files, dir),
     bundle: (files, dir) => writeBundle(files, dir, options.memory),
     unbundle: (files, dir, bundle, lfs) => readBundle(files, dir, bundle, lfs, options.memory),
     archive: (format, files, archiveOptions) => writeArchive(format, files, archiveOptions),
-    uploadPack: (files, dir, request, protocol) => serveUploadPack(files, dir, request, protocol),
+    uploadPack: (files, dir, request, protocol) =>
+      serveUploadPack(files, dir, request, protocol, options.memory),
     fetchShallow: (files, dir, source) => fetchShallow(files, dir, source),
     lfsObjects: (files, dir, oids) => lfsObjectsOf(files, dir, oids),
     async checkOut(files, dir, lfs) {
