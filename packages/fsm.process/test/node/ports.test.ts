@@ -6,8 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NodeFilesApi } from "@statewalker/webrun-files-node";
 import { afterEach, describe, expect, it } from "vitest";
-import { runLockSuite, runStoreSuite } from "../../src/conformance/index.ts";
-import { abandonLease, leaseRunLock, nodeRunStore } from "../../src/node/index.ts";
+import { type RunLockSubject, runLockSuite, runStoreSuite } from "../../src/conformance/index.ts";
+import type { RunLease } from "../../src/core/index.ts";
+import { abandonLease, leaseRunLock, nodeRunStore, readLease } from "../../src/node/index.ts";
 
 const roots: string[] = [];
 const tempDir = async () => {
@@ -214,20 +215,93 @@ describe("run store port: nodeRunStore", () => {
   });
 });
 
+/** Blocks the event loop for `ms`, as a loaded runner does to a timer. */
+const stall = (ms: number) => {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    // the event loop is blocked
+  }
+};
+
+/**
+ * The leases of `dir` as the port suite's subject, on a clock of their own (`LeaseOptions.now`),
+ * so a scenario judges the lease, never how late the runner's timers are (statewalker-fsm#497).
+ * The clock moves only in `wait(ms)`, by at most `ttl / 2` at a time, a step a renewal covers;
+ * after each step the wait ends on the lock's own events, not on wall time: every live lease has
+ * written its renewal, and every abandoned one past its renewal margin has said it lost the lease
+ * (`onLost`, from its renewal timer). `late` blocks the event loop for that long in each wait, as a
+ * loaded runner makes the renewal timers late.
+ */
+function leaseSubject(dir: string, ttl: number, late = 0): RunLockSubject {
+  const store = nodeRunStore(dir);
+  let clock = Date.now();
+  const now = () => clock;
+  type Tracked = { run: string; abandoned: boolean; lost: boolean; released: boolean };
+  const tracked = new Map<RunLease, Tracked>();
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 2));
+  const expiresAt = async (run: string) => (await readLease(store, run))?.expiresAt ?? 0;
+  /** Waits until every lease has answered the clock's step. */
+  const settle = async () => {
+    for (const t of tracked.values()) {
+      if (t.lost || t.released) continue;
+      if (t.abandoned) {
+        if (clock < (await expiresAt(t.run)) - ttl / 4) continue;
+        while (!t.lost) await pause();
+        continue;
+      }
+      while (!t.lost && (await expiresAt(t.run)) < clock + ttl) await pause();
+    }
+  };
+  return {
+    ttl,
+    lock: () => {
+      const lock = leaseRunLock(store, { ttl, now });
+      return {
+        async acquire(run) {
+          const lease = await lock.acquire(run);
+          if (!lease) return lease;
+          const t: Tracked = { run, abandoned: false, lost: false, released: false };
+          tracked.set(lease, t);
+          lease.onLost(() => {
+            t.lost = true;
+          });
+          const release = lease.release.bind(lease);
+          lease.release = () => {
+            t.released = true;
+            return release();
+          };
+          return lease;
+        },
+      };
+    },
+    abandon: async (lease) => {
+      abandonLease(lease);
+      const t = tracked.get(lease);
+      if (t) t.abandoned = true;
+    },
+    wait: async (ms) => {
+      if (late) stall(late);
+      for (let left = ms; left > 0; left -= ttl / 2) {
+        clock += Math.min(ttl / 2, left);
+        await settle();
+      }
+    },
+  };
+}
+
 describe("run lock port: leaseRunLock", () => {
-  // A renewal runs every ttl / 3 and must land before ttl / 4 of expiry: ttl 600 leaves 250 ms for
-  // a late timer (CI runners running several suites at once are late by tens of ms).
-  const ttl = 600;
+  const ttl = 300;
   for (const test of runLockSuite.tests) {
-    it(test.name, async () => {
-      const dir = await tempDir();
-      await test.run({
-        ttl,
-        lock: () => leaseRunLock(nodeRunStore(dir), { ttl }),
-        abandon: async (lease) => abandonLease(lease),
-        wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      });
-    });
+    it(test.name, async () => test.run(leaseSubject(await tempDir(), ttl)));
+  }
+});
+
+describe("run lock port: leaseRunLock on a runner whose timers run late (statewalker-fsm#497)", () => {
+  // Later than a renewal's margin (ttl / 4): the scenarios must not judge the lease by how late
+  // the runner's timers are.
+  const ttl = 300;
+  for (const test of runLockSuite.tests) {
+    it(test.name, async () => test.run(leaseSubject(await tempDir(), ttl, ttl)));
   }
 });
 
@@ -235,12 +309,6 @@ describe("run lock port: leaseRunLock on a runner that stalls (statewalker-fsm#1
   // A slow CI runner stalls the event loop for longer than a renewal's margin. A scenario judges
   // the old holder, not the new one: a stall after its waits must not make it fail.
   const ttl = 600;
-  const stall = (ms: number) => {
-    const until = Date.now() + ms;
-    while (Date.now() < until) {
-      // the event loop is blocked, as on a stalled runner
-    }
-  };
   const abandoned = runLockSuite.tests.filter((test) => test.name.includes("abandoned lease"));
   it("has the abandoned-lease scenario", () => expect(abandoned).toHaveLength(1));
   for (const test of abandoned) {
