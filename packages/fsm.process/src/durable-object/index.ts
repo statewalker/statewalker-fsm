@@ -46,6 +46,16 @@ export {
   type DurableObjectMemoryProfile,
 } from "./memory-profile.ts";
 export {
+  type DependentsClient,
+  noDependents,
+  objectFetch,
+  runOfGitUrl,
+  type ShallowRestartOptions,
+  shallowRestartCopy,
+  withDependent,
+} from "./restart-shallow.ts";
+export {
+  copyOptionsOf,
   fetchRunCopy,
   RUN_BUNDLE,
   RUN_CALLS,
@@ -56,7 +66,16 @@ export {
   serveRunCall,
   serveRunRestart,
 } from "./run-calls.ts";
-export { RUN_GIT, RUN_GIT_PROTOCOL, runGitPath, runGitUrl, serveRunGit } from "./run-git-route.ts";
+export {
+  fetchRestartPoint,
+  RUN_GIT,
+  RUN_GIT_PROTOCOL,
+  RUN_POINT,
+  runGitPath,
+  runGitUrl,
+  serveRunGit,
+  serveRunPoint,
+} from "./run-git-route.ts";
 export { RunObject, type RunObjectOptions, type WebSocketPairLike } from "./run-object.ts";
 export { EVENT_SLICE, eventPacer } from "./slice.ts";
 export {

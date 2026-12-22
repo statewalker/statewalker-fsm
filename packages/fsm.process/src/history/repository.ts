@@ -143,6 +143,20 @@ export type RunBundle = {
   lfs: AsyncIterable<RunLfsObject>;
 };
 
+/**
+ * Where a shallow copy of a run repository comes from (statewalker-fsm#491): the original's git
+ * route (`url`, fetched through `fetch`), the head of its main as the copy is asked, how many
+ * commits down main from it to fetch (the head is the first; the last is the restart's parent),
+ * and the partial clone filter.
+ */
+export type ShallowSource = {
+  url: string;
+  fetch: (request: Request) => Promise<Response>;
+  head: string;
+  depth: number;
+  filter: string;
+};
+
 /** What a run repository served over git accepts: its partial clone filters (`blob:none`). */
 export type UploadPackProtocol = { filters: readonly string[] };
 
@@ -188,6 +202,29 @@ export type RunVcs = {
     dir: string,
     bundle: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
     lfs?: AsyncIterable<RunLfsObject> | Iterable<RunLfsObject>,
+  ): Promise<string>;
+  /**
+   * The LFS objects `oids` of the repository of `dir`, each streamed when it is reached; one that
+   * is absent fails the iteration.
+   */
+  lfsObjects?(files: RunFiles, dir: string, oids: readonly string[]): AsyncIterable<RunLfsObject>;
+  /**
+   * Copies the repository of `source` into the empty or absent run folder `dir`, shallowly
+   * (statewalker-fsm#491): main down to `source.depth` commits without blobs, then the blobs of
+   * the head's and the deepest commit's trees in one batch. The copy keeps `source` as its
+   * promisor remote: a repository of it opened later fetches what it lacks there (`VcsOptions`'
+   * `remoteFetch`). Resolves with the deepest commit (the restart's parent). Writes no working
+   * file: `checkOut` does.
+   */
+  fetchShallow?(files: RunFiles, dir: string, source: ShallowSource): Promise<string>;
+  /**
+   * The working state of the repository of `dir`: `lfs` into its LFS store, then main's head
+   * files written (an absent LFS object fails it: never an empty file).
+   */
+  checkOut?(
+    files: RunFiles,
+    dir: string,
+    lfs: AsyncIterable<RunLfsObject> | Iterable<RunLfsObject>,
   ): Promise<string>;
   /**
    * Answers one smart-HTTP request of git's protocol v2 for the repository of `dir`, upload-pack

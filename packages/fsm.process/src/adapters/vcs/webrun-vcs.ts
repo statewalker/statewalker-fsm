@@ -26,10 +26,19 @@ import {
   utf8Decode,
 } from "../../history/index.ts";
 import { writeArchive } from "./archive.ts";
-import { deltaCandidates, readBundle, writeBundle } from "./bundle.ts";
+import {
+  checkOutHead,
+  deltaCandidates,
+  lfsObjectsOf,
+  putLfsObjects,
+  readBundle,
+  writeBundle,
+} from "./bundle.ts";
 import { DEFAULT_BRANCH } from "./default-branch.ts";
 import { bundleWriteOptions, type VcsMemoryProfile } from "./memory.ts";
 import { noteRepack, packsSeen, retryingAfterRepack, serialized } from "./open-packs.ts";
+import { installCopyFetcher, type RemoteFetch } from "./partial-copy.ts";
+import { fetchShallow } from "./shallow-fetch.ts";
 import { serveUploadPack } from "./upload-pack.ts";
 import { readWorktreeLink, removeWorktreeLink, writeWorktreeLink } from "./worktree-link.ts";
 
@@ -309,6 +318,8 @@ async function repository(
     // A FilesApi has no append: each reflog line would rewrite the whole reflog (decision 16).
     ...(vcs.reflog === false ? { logAllRefUpdates: false } : {}),
   });
+  // A copy fetched shallowly from another object fetches what it lacks there (partial-copy.ts).
+  await installCopyFetcher(files, where.repoDir, backend, vcs.remoteFetch);
   // Its lookups of objects look again after a repack elsewhere moved them (open-packs.ts).
   const objects = retryingAfterRepack(backend.objects, backend.packs, seen);
   // The objects its commits store, counted (a repack is due once a batch's worth are loose).
@@ -403,6 +414,11 @@ async function repository(
     scopedFiles(files, where.repoDir) as unknown as Parameters<typeof createFilesLfsStore>[0],
     ".git",
   );
+
+  /** Throws when the LFS object `oid` a pointer names is absent: never read as an empty file. */
+  const presentLfs = async (oid: string, path: string) => {
+    if ((await lfs.size(oid)) === undefined) throw new MissingLfsObjectError(oid, path);
+  };
 
   const blobAt = async (commit: string, path: string) => {
     const entry = await entryAt(commit, path);
@@ -589,7 +605,9 @@ async function repository(
       const blob = await blobAt(commit, path);
       if (!blob) return undefined;
       const pointer = await pointerOf(commit, path, blob);
-      return pointer ? readAll(lfs.read(pointer.oid)) : blob;
+      if (!pointer) return blob;
+      await presentLfs(pointer.oid, path);
+      return readAll(lfs.read(pointer.oid));
     },
     async open(commit, path, range: ByteRange = {}): Promise<OpenedBlob | undefined> {
       const blob = await blobAt(commit, path);
@@ -597,6 +615,7 @@ async function repository(
       const start = Math.max(0, range.start ?? 0);
       const pointer = await pointerOf(commit, path, blob);
       if (pointer) {
+        await presentLfs(pointer.oid, path);
         const length = range.length ?? pointer.size - start;
         return {
           size: pointer.size,
@@ -636,7 +655,28 @@ export type VcsOptions = {
    * Durable Objects pass `DURABLE_OBJECT_MEMORY_PROFILE.vcs`; without it, webrun-vcs's defaults.
    */
   memory?: VcsMemoryProfile;
+  /**
+   * How a repository copied shallowly from another object fetches what it lacks there
+   * (statewalker-fsm#491): a fetch for its promisor remote's URL. Without it such a copy reads
+   * only what it holds.
+   */
+  remoteFetch?: RemoteFetch;
 };
+
+/**
+ * An LFS object a file's pointer names is not in the repository's LFS store (statewalker-fsm#491):
+ * git's lazy fetch does not cover LFS, so a copy that lacks it fails here, never reading the file
+ * as empty.
+ */
+export class MissingLfsObjectError extends Error {
+  constructor(
+    readonly oid: string,
+    readonly path: string,
+  ) {
+    super(`the LFS object ${oid} of ${path} is absent`);
+    this.name = "MissingLfsObjectError";
+  }
+}
 
 /** The run store's git layer on webrun-vcs. */
 export function webrunVcs(options: VcsOptions = {}): RunVcs {
@@ -649,5 +689,15 @@ export function webrunVcs(options: VcsOptions = {}): RunVcs {
     unbundle: (files, dir, bundle, lfs) => readBundle(files, dir, bundle, lfs, options.memory),
     archive: (format, files, archiveOptions) => writeArchive(format, files, archiveOptions),
     uploadPack: (files, dir, request, protocol) => serveUploadPack(files, dir, request, protocol),
+    fetchShallow: (files, dir, source) => fetchShallow(files, dir, source),
+    lfsObjects: (files, dir, oids) => lfsObjectsOf(files, dir, oids),
+    async checkOut(files, dir, lfs) {
+      const repo = await read(options, files, dir);
+      const head = await repo?.head();
+      if (!head) throw new Error(`${dir} has no commit to check out`);
+      await putLfsObjects(files, dir, lfs);
+      await checkOutHead(files, dir, head, options);
+      return head;
+    },
   };
 }
