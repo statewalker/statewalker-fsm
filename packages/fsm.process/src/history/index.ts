@@ -55,7 +55,7 @@ export {
 export * from "./records.ts";
 export type * from "./repository.ts";
 export { ARCHIVE_FORMATS, ARCHIVE_TYPES } from "./repository.ts";
-export { listIndexedRuns, readIndexEntry, readRunRecord } from "./run-files.ts";
+export { commitStamp, listIndexedRuns, readIndexEntry, readRunRecord } from "./run-files.ts";
 export { holdsContent } from "./same-content.ts";
 export type { VisitCheckpoint } from "./visit-checkpoints.ts";
 export { byStart, type TimelineVisit, VisitFold } from "./visits.ts";

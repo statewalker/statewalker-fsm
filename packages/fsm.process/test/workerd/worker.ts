@@ -73,6 +73,8 @@ type Env = {
   LIBRARY?: ProcessBundle[];
   /** How much of a run one event of the run and engine objects carries (their `slice`). */
   SLICE?: { commits: number; ms: number };
+  /** How long the run objects' runs log before a run commit is due (their `logTimeout`). */
+  LOG_TIMEOUT?: number;
 };
 type DurableObjectNamespaceLike = {
   idFromName(name: string): unknown;
@@ -431,6 +433,8 @@ const runPolicy: AccessPolicy = {
 /** A run's object: the test host's class, forwarding to RunObject. */
 export class FsmRun {
   run!: RunObject;
+  /** The requests this object made to other run objects (statewalker-fsm#491), until read. */
+  private requests: string[] = [];
   constructor(
     private readonly ctx: DurableObjectStateLike,
     private readonly env: Env,
@@ -457,14 +461,27 @@ export class FsmRun {
   private create(ctx: DurableObjectStateLike, env: Env) {
     return new RunObject(ctx, {
       ...(env.SLICE ? { slice: env.SLICE } : {}),
+      ...(env.LOG_TIMEOUT !== undefined ? { logTimeout: env.LOG_TIMEOUT } : {}),
       policy: runPolicy,
       loader: env.LOADER,
       directory: env.DIRECTORY.get(env.DIRECTORY.idFromName("directory")),
       // The other runs' objects: an alternative's object fetches its original's copy there.
       federation: {
-        runObject: (run) => env.RUN.get(env.RUN.idFromName(run)) as FetcherLike,
+        runObject: (run) => {
+          const stub = env.RUN.get(env.RUN.idFromName(run)) as FetcherLike;
+          return {
+            fetch: (input: string | Request, init?: RequestInit) => {
+              const url = new URL(typeof input === "string" ? input : input.url);
+              this.requests.push(`${init?.method ?? "GET"} ${url.pathname}`);
+              return stub.fetch(input, init);
+            },
+          } as FetcherLike;
+        },
         actorHeaders: (actor) => ({ "x-actor": actor.id }),
       },
+      // An alternative whose id ends with `-bundle` is copied as a bundle (the comparison's
+      // baseline, statewalker-fsm#491); any other shallowly.
+      restartCopy: (alt) => (alt.endsWith("-bundle") ? "bundle" : "shallow"),
       actorOf: (request) => {
         const id = request.headers.get("x-actor") ?? "me";
         return { kind: "person", id };
@@ -502,6 +519,45 @@ export class FsmRun {
       // What CellB's hibernation does (statewalker-fsm#114): a new object over the same state.
       this.run = this.create(this.ctx, this.env);
       return this.run.fetch(new Request(url.href.replace(/rehydrate$/, "status")));
+    }
+    if (url.pathname.endsWith("/object-requests")) {
+      // The requests to other run objects since the last read (statewalker-fsm#491).
+      const requests = this.requests;
+      this.requests = [];
+      return Response.json({ requests });
+    }
+    if (url.pathname.endsWith("/run-files")) {
+      // Each file of run folder `?run=` outside `.git`, as its SHA-256 (statewalker-fsm#491).
+      return (async () => {
+        const folder = `/runs/${url.searchParams.get("run")}`;
+        const out: Record<string, string> = {};
+        if (!(await this.run.store.files.exists(folder))) return Response.json({ files: out });
+        for await (const entry of this.run.store.files.list(folder, { recursive: true })) {
+          const path = entry.path.slice(folder.length + 1);
+          if (entry.kind !== "file" || path === ".git" || path.startsWith(".git/")) continue;
+          const parts: Uint8Array[] = [];
+          for await (const part of this.run.store.files.read(entry.path)) parts.push(part);
+          const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+          let at = 0;
+          for (const part of parts) {
+            bytes.set(part, at);
+            at += part.length;
+          }
+          const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+          out[path] = [...hash].map((b) => b.toString(16).padStart(2, "0")).join("");
+        }
+        return Response.json({ files: out });
+      })();
+    }
+    if (url.pathname.endsWith("/drop-lfs")) {
+      // Removes run `?run=`'s LFS objects from this object's storage (statewalker-fsm#491).
+      return (async () => {
+        const dir = `/runs/${url.searchParams.get("run")}/.git/lfs/objects`;
+        const removed = (await this.run.store.files.exists(dir))
+          ? await this.run.store.files.remove(dir)
+          : false;
+        return Response.json({ removed });
+      })();
     }
     if (url.pathname.endsWith("/forget-claim")) {
       // An object from before the run claim was kept (#385): no claim file, as an old object.

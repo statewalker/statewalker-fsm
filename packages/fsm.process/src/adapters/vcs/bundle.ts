@@ -22,7 +22,8 @@ import {
   type VcsMemoryProfile,
 } from "./memory.ts";
 import { openRunRepositoryReader } from "./read-repository.ts";
-import { scopedFiles, webrunVcs } from "./webrun-vcs.ts";
+import { scopedFiles, type VcsOptions, webrunVcs } from "./webrun-vcs.ts";
+import { readWorktreeLink } from "./worktree-link.ts";
 
 const SIGNATURE = "# v2 git bundle";
 const LFS_REF = "refs/lfs/";
@@ -250,13 +251,52 @@ export async function readBundle(
     if (!put.ok) throw new Error(`the LFS object ${name}: ${put.reason}`);
   }
   // The LFS objects beside the bundle, each streamed into the LFS store (hashed on the way).
-  for await (const { oid, size, content } of lfsObjects) {
-    const put = await lfs.put(content, { oid, size });
+  await putLfsObjects(files, dir, lfsObjects);
+  await checkOutHead(files, dir, head, { reflog: false, ...(memory ? { memory } : {}) });
+  return head;
+}
+
+/** The LFS objects `oids` of the repository of `dir` (linked or not), each streamed; absent: throws. */
+export async function* lfsObjectsOf(
+  files: RunFiles,
+  dir: string,
+  oids: readonly string[],
+): AsyncGenerator<RunLfsObject> {
+  const link = await readWorktreeLink(files, dir);
+  const lfs = createFilesLfsStore(scopedFiles(files, link?.repoDir ?? dir) as never, ".git");
+  for (const oid of oids) {
+    const size = await lfs.size(oid);
+    if (size === undefined) throw new Error(`the LFS object ${oid} is gone`);
+    yield { oid, size, content: lfs.read(oid) };
+  }
+}
+
+/** LFS objects into the LFS store of the repository of `dir`, each streamed (hashed on the way). */
+export async function putLfsObjects(
+  files: RunFiles,
+  dir: string,
+  objects: AsyncIterable<RunLfsObject> | Iterable<RunLfsObject>,
+): Promise<void> {
+  const lfs = createFilesLfsStore(scopedFiles(files, dir) as never, ".git");
+  for await (const { oid, size, content } of objects) {
+    const put = await lfs.put(content, { oid, ...(size !== undefined ? { size } : {}) });
     if (!put.ok) throw new Error(`the LFS object ${oid}: ${put.reason}`);
   }
-  // The working state: main's head files, LFS files as their content (read through the pointers).
-  const repo = await webrunVcs({ reflog: false, ...(memory ? { memory } : {}) }).read(files, dir);
-  if (!repo) throw new Error(`${dir} holds no repository after loading the bundle`);
+}
+
+/**
+ * The working state of `dir`: `head`'s files written, LFS files as their content (read through
+ * their pointers; an absent LFS object fails it, statewalker-fsm#491), each streamed
+ * (statewalker-fsm#413: a large file is never held).
+ */
+export async function checkOutHead(
+  files: RunFiles,
+  dir: string,
+  head: string,
+  options: VcsOptions = { reflog: false },
+): Promise<void> {
+  const repo = await webrunVcs(options).read(files, dir);
+  if (!repo) throw new Error(`${dir} holds no repository to check out`);
   const base = `/${dir.replace(/^\/+|\/+$/g, "")}`;
   const walk = async (path: string) => {
     for (const name of await repo.list(head, path)) {
@@ -264,12 +304,10 @@ export async function readBundle(
       if (rel === ATTRIBUTES) continue;
       if (await repo.treeId(head, rel)) await walk(rel);
       else {
-        // streamed from its blob or LFS object (statewalker-fsm#413: a large file is never held)
         const opened = await repo.open(head, rel);
         if (opened) await files.write(`${base}/${rel}`, opened.content);
       }
     }
   };
   await walk("");
-  return head;
 }

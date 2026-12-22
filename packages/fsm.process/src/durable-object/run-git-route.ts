@@ -7,14 +7,19 @@
 //                                                        `fetch` with `shallow`/`deepen` and the
 //                                                        `blob:none` filter, objects by id
 //
+//   GET  …/<run>/point?at=<stamp>                       where a restart at the stamp branches
+//                                                        from (statewalker-fsm#491): 200
+//                                                        {"value": RestartPoint}
+//
 // next to `…/<run>/bundle` (run-calls.ts), checked for `run.restore` as the bundle is. The run's
 // branch is served as `main`. Receive-pack is refused (403): nothing is pushed into a run. An
 // archived run's object refuses the route (409 ArchivedRunError): its run is copied from its
 // bundle then. A refusal's body is the engine API's error (`failure`).
 import { AccessDeniedError, type Actor, type Engine, runFolder } from "../core/index.ts";
-import { UnknownRunError } from "../debug/index.ts";
+import { type RestartPoint, UnknownRunError } from "../debug/index.ts";
 import { ArchivedRunError, type RunVcs, readIndexEntry } from "../history/index.ts";
-import { failure } from "./run-calls.ts";
+import type { FetcherLike } from "./directory.ts";
+import { failure, failureOf } from "./run-calls.ts";
 
 /** The action of a run object's path its run repository is served at: `…/<run>/git/…`. */
 export const RUN_GIT = "git";
@@ -72,4 +77,42 @@ export async function serveRunGit(
   } catch (error) {
     return failure(error);
   }
+}
+
+/** The action of a run object's path a restart's point is resolved at: `…/<run>/point`. */
+export const RUN_POINT = "point";
+
+const pointUrl = (run: string, at: string) =>
+  `https://run-object/runs/${encodeURIComponent(run)}/${RUN_POINT}?at=${encodeURIComponent(at)}`;
+
+/** Answers `…/<run>/point?at=` with `point(at)`, or with its refusal. */
+export async function serveRunPoint(
+  request: Request,
+  point: (at: string) => Promise<RestartPoint>,
+): Promise<Response> {
+  if (request.method !== "GET") return failure(new RangeError("GET a restart's point"));
+  try {
+    const value = await point(new URL(request.url).searchParams.get("at") ?? "");
+    return new Response(JSON.stringify({ value }), {
+      headers: { "content-type": "application/json" },
+    });
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Where a restart of `run` at `at` branches from, asked of its object (as `headers`' actor). */
+export async function fetchRestartPoint(
+  object: FetcherLike,
+  headers: Record<string, string>,
+  run: string,
+  at: string,
+): Promise<RestartPoint> {
+  const response = await object.fetch(pointUrl(run, at), { headers });
+  if (!response.ok) throw await failureOf(response, "point");
+  const { value } = (await response.json()) as { value?: RestartPoint };
+  if (!value || typeof value.head !== "string" || !Number.isInteger(value.depth)) {
+    throw new Error(`point: ${run} answered no point`);
+  }
+  return value;
 }

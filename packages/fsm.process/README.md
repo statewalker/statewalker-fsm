@@ -292,7 +292,8 @@ bytes on their own and are not read.
 | Run directory HTTP API | `durable-object/directory.ts` | the run directory object's routes and their JSON bodies: `RunDirectory`, `runDirectoryClient` |
 | Run object calls | `durable-object/run-calls.ts` | the engine API between the run directory and the run objects (`POST …/<run>/api`, its answers and `watch`'s NDJSON lines): `serveRunCall`, `runObjectApi` |
 | Run object HTTP API | `durable-object/run-object.ts` | a run object's routes and their JSON bodies: `RunObject` |
-| Run git route (git protocol v2 upload-pack, statewalker-fsm#490) | `durable-object/run-git-route.ts`, `adapters/vcs/upload-pack.ts` | a run's repository over git's smart HTTP at `…/<run>/git/info/refs` and `…/<run>/git/git-upload-pack`: protocol v2 and upload-pack only, shallow fetches, the `blob:none` filter and objects by id, `run.restore` checked, the run's branch as `main`; an archived run's object refuses it (409 `ArchivedRunError`): `RUN_GIT`, `RUN_GIT_PROTOCOL`, `runGitUrl`, `runGitPath`, `serveRunGit`, `RunVcs.uploadPack` |
+| Run git route (git protocol v2 upload-pack, statewalker-fsm#490) | `durable-object/run-git-route.ts`, `adapters/vcs/upload-pack.ts` | a run's repository over git's smart HTTP at `…/<run>/git/info/refs` and `…/<run>/git/git-upload-pack`: protocol v2 and upload-pack only, shallow fetches, the `blob:none` filter and objects by id, `run.restore` checked, the run's branch as `main`; an archived run's object refuses it (409 `ArchivedRunError`); and a restart's point at `…/<run>/point?at=` (statewalker-fsm#491: `{"value": RestartPoint}`): `RUN_GIT`, `RUN_GIT_PROTOCOL`, `runGitUrl`, `runGitPath`, `serveRunGit`, `RUN_POINT`, `serveRunPoint`, `fetchRestartPoint`, `RunVcs.uploadPack` |
+| Shallow copy state (statewalker-fsm#491) | `adapters/vcs/partial-copy.ts` | a run repository copied shallowly from another object: git's `.git/shallow` (written by the fetch) and its promisor remote in `.git/config` (`[remote "original"]` `url` = the original's git route, `promisor = true`, `partialclonefilter`), so native git reads it as a shallow partial clone; a repository opened with it fetches what it lacks from the original (`VcsOptions.remoteFetch`): `writeCopyRemote`, `readCopyRemote`, `installCopyFetcher` |
 | Dependents record | `durable-object/dependents-record.ts` | an original's incomplete alternatives in its object's store, one file per alternative (`/object/dependents/<alt>.json`, statewalker-fsm#493): `dependentsRecord`, `encodeDependent`, `decodeDependent` |
 | Dependents routes | `durable-object/dependents.ts` | the begin and complete an alternative's object calls on its original (`PUT`/`DELETE …/<run>/dependents/<alt>`) and the guard the archive holds: `dependentsGuard`, `serveDependents`, `dependentsClient`, `withDependent` |
 
@@ -1669,8 +1670,17 @@ statewalker/statewalker-fsm#470).
   fetches, the `blob:none` filter and objects by id, checked for `run.restore` as `…/bundle` is,
   the run's branch served as `main`. An archived run's object refuses it (409
   `ArchivedRunError`), and its run is copied from its bundle. It is a call between objects too.
-  The shallow restart that fetches over it is statewalker-fsm#491
-  (`docs/adr/2026-12-21-restart-across-objects-shallow-fetch.md`).
+  Restart from here copies the original over it, shallowly (`durable-object/restart-shallow.ts`,
+  statewalker-fsm#491; ADR `docs/adr/2026-12-21-restart-across-objects-shallow-fetch.md`): the
+  point resolved on the original's side (`GET …/<run>/point?at=`: the step, the head, the parent
+  commit, how far down main it is, the LFS objects the head's and the parent's trees and the
+  writes up to the step name), main fetched down to the parent without blobs, one prefetch of the
+  head's and the parent's blobs, then the LFS objects and the working files (`…/<run>/bundle` with
+  `x-copy: {"bundle": false, "lfs": […]}`) and main's head checked out. The restart's requests
+  between objects do not grow with the history. The original stays the copy's promisor remote:
+  what the copy lacks is fetched when read, as the alternative's owner. An absent LFS object fails
+  the restart (`MissingLfsObjectError`), never an empty file. An archived original is copied from
+  its bundle; `RunObjectOptions.restartCopy` can ask the bundle copy too.
 - **The archive store** (statewalker-fsm#451; `durable-object/archive-store.ts`): `RunObjectOptions.archive`
   and `EngineObjectOptions.archive` give the object's history its archive store, which the
   history's `archive` and `reload` use. `objectArchive()` keeps the archive in a folder of the object's own
