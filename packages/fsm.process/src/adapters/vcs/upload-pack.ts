@@ -5,7 +5,6 @@
 // branch, as `main`, as its bundle carries it (bundle.ts). Never receive-pack: nothing is pushed
 // into a run repository. Never protocol v0: its advertisement is not what a client of a run
 // repository speaks. Objects are served by id as git's v2 upload-pack serves them (any it has).
-import { createGitFilesBackend } from "@statewalker/vcs-store-files";
 import {
   createRepositoryFacade,
   fetchRequestToHttpRequest,
@@ -18,9 +17,8 @@ import {
 } from "@statewalker/vcs-transport";
 import type { RunFiles, UploadPackProtocol } from "../../history/index.ts";
 import { DEFAULT_BRANCH_REF } from "./default-branch.ts";
-import { backendMemoryOptions, type VcsMemoryProfile } from "./memory.ts";
-import { scopedFiles } from "./webrun-vcs.ts";
-import { readWorktreeLink } from "./worktree-link.ts";
+import type { VcsMemoryProfile } from "./memory.ts";
+import { openRunRepositoryReader } from "./read-repository.ts";
 
 const text = (status: number, message: string) =>
   new Response(message, { status, headers: { "content-type": "text/plain" } });
@@ -74,18 +72,12 @@ export async function serveUploadPack(
   if (!(infoRefs && service === "git-upload-pack") && !uploadPack) return text(404, "not found");
   const http = fetchRequestToHttpRequest(request);
   if (!isProtocolV2Request(http)) return text(400, "a run repository speaks git protocol v2 only");
-  const link = await readWorktreeLink(files, dir);
-  const repoDir = link?.repoDir ?? dir;
-  const backend = await createGitFilesBackend({
-    files: scopedFiles(files, repoDir),
-    create: false,
-    logAllRefUpdates: false,
-    ...backendMemoryOptions(memory),
-  });
+  // Repack-safe: a step's commit may repack the repository while this request is served.
+  const { link, history } = await openRunRepositoryReader(files, dir, memory);
   const branch = link ? `refs/heads/${link.branch}` : DEFAULT_BRANCH_REF;
-  const head = (await backend.history.refs.resolve(branch))?.objectId;
+  const head = (await history.refs.resolve(branch))?.objectId;
   if (!head) return text(404, `${dir} has no commit on its branch`);
-  const repository = createRepositoryFacade({ history: backend.history });
+  const repository = createRepositoryFacade({ history });
   const options = serverOptions(protocol);
   if (infoRefs) return httpResponseToFetchResponse(handleInfoRefsV2(options, repository));
   return httpResponseToFetchResponse(
