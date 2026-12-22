@@ -447,7 +447,11 @@ export const SCALE_LIMITS: Partial<Record<ScaleRuntime, Record<string, HostScale
   workerd: {
     // A tenant's runs in one Durable Object. CPU is judged per event: one request per slice of
     // the run, a slice ended by its commits only (`SWEEP_SLICE`, statewalker-fsm#295). Width, depth, length, runs and waiting measured so; tree,
-    // files and data at 6304be8, as one event (unchanged since).
+    // files and data at 6304be8, as one event (unchanged since). Re-checked on workerd
+    // 1.20261217.1 (statewalker-fsm#295, 2026-12-22): every limit holds but runs. The sweep now
+    // counts an event's CPU on the thread that runs the isolate, V8's helper threads left out
+    // (statewalker-fsm#510: an assumption about what Cloudflare counts, to confirm with
+    // statewalker-fsm#405). A slice's CPU follows the machine's speed: compare like with like.
     EngineObject: {
       measured:
         "statewalker-fsm ff1de73 (per event, sliced by commits only as in production: width, depth, length, runs, waiting; points killed after 900 s), 6304be8 (tree, files, data), local workerd 1.20260730 (Miniflare), 4-core container, 2026-12-15",
@@ -461,7 +465,14 @@ export const SCALE_LIMITS: Partial<Record<ScaleRuntime, Record<string, HostScale
         depth: { workable: 1_000 },
         // 300,000 peaks at the 128 MB limit: passed at ff1de73, over it at 9b46419.
         length: { workable: 100_000, failsAt: 300_000, why: "128 MB peak memory" },
-        runs: { workable: 1_000 },
+        // Not confirmed at 1,000 on workerd 1.20261217.1: over 30 s per event counting the whole
+        // process (statewalker-fsm#295); on the isolate's thread alone, measured on a slower
+        // machine only (statewalker-fsm#510).
+        runs: {
+          workable: 300,
+          failsAt: 1_000,
+          why: "not confirmed: 48.5 s CPU in one event counting the whole process (statewalker-fsm#295's machine); 51 to 53 s on the isolate's thread on a slower one (Xeon 2.80 GHz, process 143 s against 79 s); deployed check statewalker-fsm#405",
+        },
         waiting: { workable: 1_000 },
         files: { workable: 10_000 },
         data: {
