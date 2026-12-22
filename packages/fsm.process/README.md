@@ -1693,6 +1693,12 @@ statewalker/statewalker-fsm#470).
   there is more, after `retryMs` when the original is unreachable (the copy keeps its promisor
   remote). Once nothing is absent, the shallow state and the promisor remote go. Until then the
   alternative's archive is refused (`ArchiveRefusedError`).
+  Until then, a read below the branch point fetches from the original (statewalker-fsm#494): a
+  restore asks the commit's run record, snapshots and what its caller will read
+  (`RestoreOptions.also`; `readFile` passes its file) in one batch (`RunRepositoryReader.prefetch`),
+  and the commits below the boundary come once, with their whole ancestry. An unreachable original
+  is `OriginalUnreachableError` (a `PromisorFetchError` naming the original's git route), and an
+  absent LFS object `MissingLfsObjectError`: never a history or a file that looks empty.
 - **The archive store** (statewalker-fsm#451; `durable-object/archive-store.ts`): `RunObjectOptions.archive`
   and `EngineObjectOptions.archive` give the object's history its archive store, which the
   history's `archive` and `reload` use. `objectArchive()` keeps the archive in a folder of the object's own
