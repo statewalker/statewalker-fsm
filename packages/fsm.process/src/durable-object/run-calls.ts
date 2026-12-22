@@ -101,6 +101,8 @@ const STATUS: Record<string, number> = {
   RunIdError: 409,
   ArchivedRunError: 409,
   ArchiveRefusedError: 409,
+  IncompleteAlternativesError: 409,
+  BeginRefusedError: 409,
   ReloadRefusedError: 409,
   NoArchiveStoreError: 409,
   RangeError: 400,
@@ -117,7 +119,7 @@ function encodeError(error: unknown): Record<string, unknown> {
 }
 
 /** The error a refusal or failure carried, thrown again on the caller's side. */
-function decodeError(encoded: unknown): Error {
+export function decodeError(encoded: unknown): Error {
   const { name, message, ...fields } = (encoded ?? {}) as Record<string, unknown>;
   const error = new Error(typeof message === "string" ? message : "the run object failed");
   if (typeof name === "string") error.name = name;

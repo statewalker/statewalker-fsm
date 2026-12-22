@@ -294,6 +294,8 @@ bytes on their own and are not read.
 | Run object HTTP API | `durable-object/run-object.ts` | a run object's routes and their JSON bodies: `RunObject` |
 | Run git route (git protocol v2 upload-pack, statewalker-fsm#490) | `durable-object/run-git-route.ts`, `adapters/vcs/upload-pack.ts` | a run's repository over git's smart HTTP at `…/<run>/git/info/refs` and `…/<run>/git/git-upload-pack`: protocol v2 and upload-pack only, shallow fetches, the `blob:none` filter and objects by id, `run.restore` checked, the run's branch as `main`; an archived run's object refuses it (409 `ArchivedRunError`); and a restart's point at `…/<run>/point?at=` (statewalker-fsm#491: `{"value": RestartPoint}`): `RUN_GIT`, `RUN_GIT_PROTOCOL`, `runGitUrl`, `runGitPath`, `serveRunGit`, `RUN_POINT`, `serveRunPoint`, `fetchRestartPoint`, `RunVcs.uploadPack` |
 | Shallow copy state (statewalker-fsm#491) | `adapters/vcs/partial-copy.ts` | a run repository copied shallowly from another object: git's `.git/shallow` (written by the fetch) and its promisor remote in `.git/config` (`[remote "original"]` `url` = the original's git route, `promisor = true`, `partialclonefilter`), so native git reads it as a shallow partial clone; a repository opened with it fetches what it lacks from the original (`VcsOptions.remoteFetch`): `writeCopyRemote`, `readCopyRemote`, `installCopyFetcher` |
+| Dependents record | `durable-object/dependents-record.ts` | an original's incomplete alternatives in its object's store, one file per alternative (`/object/dependents/<alt>.json`, statewalker-fsm#493): `dependentsRecord`, `encodeDependent`, `decodeDependent` |
+| Dependents routes | `durable-object/dependents.ts` | the begin and complete an alternative's object calls on its original (`PUT`/`DELETE …/<run>/dependents/<alt>`) and the guard the archive holds: `dependentsGuard`, `serveDependents`, `dependentsClient`, `withDependent` |
 
 ## The process format
 
@@ -1690,6 +1692,18 @@ statewalker/statewalker-fsm#470).
   workerd hosts gave their objects an archive store: their `ARCHIVE` bucket when it is bound, and
   otherwise each object's own storage. Nothing archives a run by itself: a run is archived when
   its history's `archive` is called. Without an archive store, `archive` and `reload` are refused.
+- **The original waits for its incomplete alternatives** (statewalker-fsm#493;
+  `durable-object/dependents.ts`, `dependents-record.ts`): an alternative restarted from a run
+  into another object that still reads the run's history lazily is in the run's dependents
+  record, in the original's object (one file per alternative, outside the run folder). The
+  alternative's object calls `begin` before its restart fetches the original and `complete` once
+  its copy holds the whole history, or when the restart failed (`withDependent`), through
+  `dependentsClient` (`PUT`/`DELETE …/<run>/dependents/<alt>`, `run.restore` on the original).
+  While the record is not empty, the run's archive is refused with `IncompleteAlternativesError`,
+  which names them; while an archive is under way, a begin is refused (`BeginRefusedError`). A
+  begin from an archived original records nothing and answers `archived`: the restart takes the
+  archive's bundle copy. The history takes the guard as its `dependents` option
+  (`DependentsGuard`); without it, a run waits for none.
 - **Hibernating WebSockets** (`hibernatingConnections`): a socket carries channels through
   webrun-rpc's multiplexer, as the Node connectors do. `a2ui:<run>` (this object's run only) is an
   A2UI profile connection as the socket's actor, and `api` goes to the host's `api` handler (it is

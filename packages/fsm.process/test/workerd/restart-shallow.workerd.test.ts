@@ -118,6 +118,15 @@ describe("Restart from here across objects, shallowly", { timeout: 60_000 }, () 
     await close();
   });
 
+  it("holds its original's archive while it reads the original (statewalker-fsm#493)", async () => {
+    const { api, close } = await connected();
+    const { run, steps } = await grown(api, "d1", 1);
+    const alt = runId("d1-alt");
+    await api.restartFrom(run, { at: steps[steps.length - 1], runId: alt });
+    await expect(api.archive(run)).rejects.toMatchObject({ name: "IncompleteAlternativesError" });
+    await close();
+  });
+
   it("fails when an LFS object the restart reads is gone; never an empty file", async () => {
     const { api, close } = await connected();
     const { run, steps } = await grown(api, "l1", 1);
