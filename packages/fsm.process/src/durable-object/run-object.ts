@@ -926,7 +926,12 @@ export class RunObject {
         return;
       }
       this.copySizes.clear();
-      await noDependents.complete(actor, original, this.runId);
+      // The original no longer waits for this alternative (statewalker-fsm#493).
+      await dependentsClient(federation.runObject, federation.actorHeaders).complete(
+        actor,
+        original,
+        this.runId,
+      );
     } catch (error) {
       console.error(`completing the copy of ${original}:`, error);
       this.clock.wakeAt(Date.now() + slice.retryMs);
