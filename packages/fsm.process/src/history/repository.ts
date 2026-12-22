@@ -148,6 +148,9 @@ export type RunBundle = {
   head: string;
 };
 
+/** What a run repository served over git accepts: its partial clone filters (`blob:none`). */
+export type UploadPackProtocol = { filters: readonly string[] };
+
 export type RunVcs = {
   /** Opens the repository of `dir` to record into it, creating it when absent. */
   open(files: RunFiles, dir: string): Promise<RunRepository>;
@@ -191,6 +194,18 @@ export type RunVcs = {
     bundle: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
     lfs?: AsyncIterable<RunLfsObject> | Iterable<RunLfsObject>,
   ): Promise<string>;
+  /**
+   * Answers one smart-HTTP request of git's protocol v2 for the repository of `dir`, upload-pack
+   * only (statewalker-fsm#490): `GET …/info/refs?service=git-upload-pack` and `POST
+   * …/git-upload-pack`, its branch served as `main`, with `protocol`'s partial clone filters.
+   * Receive-pack is refused (403), and so is protocol v0 (400).
+   */
+  uploadPack?(
+    files: RunFiles,
+    dir: string,
+    request: Request,
+    protocol: UploadPackProtocol,
+  ): Promise<Response>;
   /**
    * Files as one archive of `format` (git archive's zip or tar.gz), streamed as it is written:
    * neither a file above the streaming threshold nor the archive is held whole.
