@@ -102,12 +102,12 @@ export async function bundleRun(
     async function* none(): AsyncGenerator<RunCopyFile> {}
     return { bundle: archive.files.read(archived.path), lfs: lfs(), working: none() };
   }
-  const { bundle, lfs } = await vcs.bundle(files, folder);
+  const { bundle, lfs, head } = await vcs.bundle(files, folder);
   // The bundle's head, which its unbundle checks out (statewalker/statewalker-fsm#489): a working
-  // file it holds as it is stays out of the copy. The paths now (the bundle's moment); each
-  // file's bytes, and whether its head holds them, as the copy is read.
+  // file it holds as it is stays out of the copy. The head is the bundle's own, never the
+  // branch's again (a commit since would hide a file the bundle holds older). The paths now (the
+  // bundle's moment); each file's bytes, and whether its head holds them, as the copy is read.
   const repo = await vcs.read(files, folder);
-  const head = await repo?.head();
   const paths: string[] = [];
   for await (const file of files.list(folder, { recursive: true })) {
     const path = file.path.slice(folder.length + 1);
@@ -117,7 +117,7 @@ export async function bundleRun(
   async function* working(): AsyncGenerator<RunCopyFile> {
     for (const path of paths) {
       const full = `${folder}/${path}`;
-      const committed = repo && head ? await repo.open(head, path) : undefined;
+      const committed = repo ? await repo.open(head, path) : undefined;
       if (committed && (await holdsContent(committed, files.read(full)))) continue;
       yield { path, content: files.read(full) };
     }

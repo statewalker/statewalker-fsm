@@ -138,4 +138,32 @@ describe("bundleRun: the working files of a run's copy", () => {
     const copy = await bundleRun({ engine, vcs }, alice, "r1");
     expect(await unbundled(copy, "r1")).toEqual(await folderFiles(files, folder));
   });
+
+  it("compare with the commit the bundle carries, though the run commits as it is made", async () => {
+    const { engine, files, folder } = await endedLoop();
+    await files.write(`${folder}/shared/moving.txt`, [Buffer.from("before")]);
+    await (await vcs.open(files, folder)).commit({
+      paths: ["shared/moving.txt"],
+      message: "before",
+      time: Date.now(),
+    });
+    // A commit lands once the bundle's refs are fixed: the folder and the new head agree, the
+    // bundle (what the receiver checks out) holds the file as it was.
+    const racing: typeof vcs = {
+      ...vcs,
+      async bundle(f, dir) {
+        if (!vcs.bundle) throw new Error("this vcs bundles no run");
+        const made = await vcs.bundle(f, dir);
+        await f.write(`${dir}/shared/moving.txt`, [Buffer.from("after")]);
+        await (await vcs.open(f, dir)).commit({
+          paths: ["shared/moving.txt"],
+          message: "after",
+          time: Date.now(),
+        });
+        return made;
+      },
+    };
+    const copy = await bundleRun({ engine, vcs: racing }, alice, "r1");
+    expect(await unbundled(copy, "r1")).toEqual(await folderFiles(files, folder));
+  });
 });
