@@ -63,6 +63,12 @@ export type ShapeMeasures = {
    */
   events?: number;
   eventCpuMs?: number;
+  /**
+   * Where the host splits a process's CPU by thread (workerd, statewalker-fsm#510): `cpuMs` and
+   * `eventCpuMs` count the thread that runs the isolate; these count the whole process over the
+   * run, V8's helper threads of it, and the whole process's largest event (ms).
+   */
+  processCpu?: { cpuMs: number; v8CpuMs: number; eventCpuMs: number };
   /** The most memory sampled while it ran (bytes), when the host reads it. */
   peakBytes?: number;
   /** Reloading every run on another engine: wall clock and CPU time (ms). */
