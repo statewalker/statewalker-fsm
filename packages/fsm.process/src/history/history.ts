@@ -128,6 +128,7 @@ import {
   readIndexEntry,
   readRunRecord,
   resolveSnapshot,
+  snapshotBlobPaths,
   writeIndexEntry,
   writeRunRecord,
 } from "./run-files.ts";
@@ -486,6 +487,17 @@ function applyVariableChanges(
 }
 
 /** Whether any instance of a run waits for an answer (an open request). */
+/**
+ * What a restore at the stamp `at` does with an entry after it: a migration's act `at` falls
+ * inside moves the restore to the act's end (never half migrated); the act's own `close` and
+ * `write` entries may come before its `migrate`, so they are skipped; any other entry ends it.
+ */
+function afterStamp(entry: HistoryEntry, at: string): { actEnd: string } | "skip" | "stop" {
+  if (entry.type === "migrate" && entry.act.first <= at) return { actEnd: entry.act.last };
+  if (entry.type === "close" || entry.type === "write") return "skip";
+  return "stop";
+}
+
 const waitingOf = (instances: InstanceSnapshot[]) =>
   instances.some((s) =>
     (s.stateData ?? []).some((r) => r.type === "request" && r.request.status === "open"),
@@ -1243,16 +1255,38 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       const id = await instanceOfFolder(name, (p) => repo.read(commit, p));
       if (id) committed.add(id);
     }
-    const all = new Set(committed);
+    const all = new Set([...committed, ...(await runFolderInstances(run))]);
+    return { committed, all: [...all].sort() };
+  }
+
+  /** The instances of the run folder: every instance with a log is one. */
+  async function runFolderInstances(run: string): Promise<string[]> {
+    const found: string[] = [];
     const folder = instancesFolder(run);
-    if (await runStore.files.exists(folder)) {
-      for await (const f of runStore.files.list(folder)) {
-        if (f.kind !== "directory") continue;
-        const id = await instanceOfFolder(f.name, (p) => runStore.files.read(runFilePath(run, p)));
-        if (id) all.add(id);
+    if (!(await runStore.files.exists(folder))) return found;
+    for await (const f of runStore.files.list(folder)) {
+      if (f.kind !== "directory") continue;
+      const id = await instanceOfFolder(f.name, (p) => runStore.files.read(runFilePath(run, p)));
+      if (id) found.push(id);
+    }
+    return found.sort();
+  }
+
+  /**
+   * The end of the migration act the stamp `at` falls inside, if it does: a restore at `at`
+   * reads the run there, never half migrated. Read before the restore fetches anything, so that
+   * what it fetches is at the commit it reads (statewalker-fsm#521).
+   */
+  async function actEndAt(run: string, at: string): Promise<string | undefined> {
+    for (const instance of await runFolderInstances(run)) {
+      for await (const entry of log.entries(run, instance, at)) {
+        const after = afterStamp(entry, at);
+        if (after === "skip") continue;
+        if (after !== "stop") return after.actEnd;
+        break;
       }
     }
-    return { committed, all: [...all].sort() };
+    return undefined;
   }
 
   /**
@@ -1521,13 +1555,27 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       }
     }
     if (!commit) throw new Error(`run ${run} has no commit at or before ${at}`);
+    if (at !== undefined) {
+      const end = await actEndAt(run, at);
+      if (end !== undefined) return restore(run, end, options);
+    }
+    /** The checkpoint each instance restores from, by instance (#245); none from the commit. */
+    const points = new Map<string, NonNullable<ReturnType<typeof checkpoints.before>>>();
+    if (at !== undefined) {
+      for (const instance of await runFolderInstances(run)) {
+        const point = checkpoints.before(run, commit, instance, at);
+        if (point) points.set(instance, point);
+      }
+    }
     // A copy that lacks the commit's records (below an alternative's branch point) fetches them,
-    // and what the caller will read, in one batch (statewalker-fsm#494).
+    // and what the caller will read, in one batch (statewalker-fsm#494); not the snapshots of
+    // instances restored from a checkpoint (statewalker-fsm#521).
     if (repo.prefetch) {
+      const fromPoints = new Set([...points.keys()].map(snapshotPath));
       const folders = await repo.list(commit, INSTANCES);
       await repo.prefetch(commit, [
         RUN_RECORD,
-        ...folders.flatMap(instanceFolderRecords),
+        ...folders.flatMap(instanceFolderRecords).filter((p) => !fromPoints.has(p)),
         ...(options.also ?? []),
       ]);
     }
@@ -1541,8 +1589,16 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
     const shared = { ...record.shared };
     const sharedOverlay = new Map<string, LoggedContent>();
     const writes: WriteEntry[] = [];
-    /** The end of a migration's act the stamp `at` falls inside: the restore reads it there. */
-    let actEnd: string | undefined;
+    /** The snapshots at the commit of the instances not restored from a checkpoint. */
+    const stored = new Map<string, SnapshotRecord>();
+    for (const instance of committed) {
+      if (points.has(instance)) continue;
+      const bytes = await repo.read(commit, snapshotPath(instance));
+      if (bytes) stored.set(instance, decodeSnapshot(bytes, instance));
+    }
+    // Their large inline data, in one more batch (statewalker-fsm#521).
+    const blobs = [...stored.values()].flatMap(snapshotBlobPaths);
+    if (repo.prefetch && blobs.length) await repo.prefetch(commit, blobs);
     for (const instance of all) {
       let snapshot: SnapshotRecord | undefined;
       /** The instance's data files and shared writes logged since the commit. */
@@ -1550,7 +1606,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       const shared: WriteEntry[] = [];
       let since: string | undefined;
       // From the nearest checkpoint a restore from this commit took (#245), else from the commit.
-      const point = at !== undefined ? checkpoints.before(run, commit, instance, at) : undefined;
+      const point = points.get(instance);
       if (point) {
         snapshot = point.snapshot;
         for (const [path, content] of point.files) files.set(path, content);
@@ -1558,14 +1614,10 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         since = point.stamp;
         if (point.stamp > last) last = point.stamp;
       } else {
-        if (committed.has(instance)) {
-          const bytes = await repo.read(commit, snapshotPath(instance));
-          if (bytes) {
-            const at = commit;
-            snapshot = await resolveSnapshot(decodeSnapshot(bytes, instance), (path) =>
-              repo.read(at, path),
-            );
-          }
+        const committedSnapshot = stored.get(instance);
+        if (committedSnapshot) {
+          const at = commit;
+          snapshot = await resolveSnapshot(committedSnapshot, (path) => repo.read(at, path));
         }
         since = snapshot?.stamp;
       }
@@ -1575,10 +1627,8 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       const written = new Set<string>();
       for await (const entry of log.entries(run, instance, since)) {
         if (at !== undefined && entry.stamp > at) {
-          // A stamp inside a migration's act reads the run at its end: never half migrated. The
-          // act's own `close` and `write` entries may come first.
-          if (entry.type === "migrate" && entry.act.first <= at) actEnd = entry.act.last;
-          else if (entry.type === "close" || entry.type === "write") continue;
+          // A stamp inside a migration's act was moved to its end (actEndAt) before this.
+          if (afterStamp(entry, at) === "skip") continue;
           break;
         }
         if (!snapshot) {
@@ -1618,9 +1668,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
         // run.json may be older than the snapshots (written only when it changes, #265).
         if (snapshot.stamp > last) last = snapshot.stamp;
       }
-      if (actEnd) break;
     }
-    if (actEnd) return restore(run, actEnd);
     // Shared writes of every instance, in the run's order: the last one makes each file.
     writes.sort((a, b) => (a.stamp < b.stamp ? -1 : 1));
     for (const entry of writes) {

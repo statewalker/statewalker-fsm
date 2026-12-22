@@ -186,6 +186,10 @@ export async function writeSnapshot(
   return paths;
 }
 
+/** The paths of a stored snapshot's blobs (its large inline data), relative to its run folder. */
+export const snapshotBlobPaths = (stored: SnapshotRecord): string[] =>
+  Object.values(stored.refs ?? {}).map((hash) => blobPath(stored.instance, hash));
+
 /**
  * A stored snapshot with its large inline data back in place; `read` gives a file of the run
  * folder (a path relative to it) as the snapshot's source holds it: the folder, or a commit.
