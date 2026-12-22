@@ -18,6 +18,7 @@ import {
 } from "@statewalker/vcs-transport";
 import type { RunFiles, UploadPackProtocol } from "../../history/index.ts";
 import { DEFAULT_BRANCH_REF } from "./default-branch.ts";
+import { backendMemoryOptions, type VcsMemoryProfile } from "./memory.ts";
 import { scopedFiles } from "./webrun-vcs.ts";
 import { readWorktreeLink } from "./worktree-link.ts";
 
@@ -53,13 +54,15 @@ function mainOnly(head: string): RefStore {
  * Answers one smart-HTTP request of git's protocol v2 for the run repository of `dir`: `GET
  * …/info/refs?service=git-upload-pack` (the capabilities) and `POST …/git-upload-pack` (`ls-refs`,
  * `fetch`). 404 to any other path, 403 to receive-pack, 400 to a request without `Git-Protocol:
- * version=2`; 404 when `dir` has no commit on its branch.
+ * version=2`; 404 when `dir` has no commit on its branch. `memory` bounds the repository's pack
+ * reads (statewalker-fsm#412); the pack served is written under vcs-transport's own limits.
  */
 export async function serveUploadPack(
   files: RunFiles,
   dir: string,
   request: Request,
   protocol: UploadPackProtocol,
+  memory?: VcsMemoryProfile,
 ): Promise<Response> {
   const url = new URL(request.url);
   const service = url.searchParams.get("service");
@@ -77,6 +80,7 @@ export async function serveUploadPack(
     files: scopedFiles(files, repoDir),
     create: false,
     logAllRefUpdates: false,
+    ...backendMemoryOptions(memory),
   });
   const branch = link ? `refs/heads/${link.branch}` : DEFAULT_BRANCH_REF;
   const head = (await backend.history.refs.resolve(branch))?.objectId;
