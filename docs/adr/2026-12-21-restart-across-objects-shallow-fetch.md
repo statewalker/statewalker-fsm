@@ -63,4 +63,5 @@ state, the dependents record, and the git route's path and options.
 - Two objects are coupled until then: the original's archive and delete can be delayed.
 - The figures come from local workerd and Node. Cloudflare's own limits (128 MB per isolate,
   30 s CPU per event, subrequests per invocation) were assumed, not checked against its
-  documentation. The scale tests of #491 and #492 confirm them on the real host.
+  documentation. They are not confirmed yet: the scale test of #491 repeats the comparison on
+  local workerd only, and #496 checks the limits on Cloudflare itself.
