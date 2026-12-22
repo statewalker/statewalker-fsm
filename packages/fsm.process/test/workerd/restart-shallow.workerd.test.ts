@@ -109,7 +109,10 @@ describe("Restart from here across objects, shallowly", { timeout: 60_000 }, () 
       const alt = runId(`n${rounds}-alt`);
       await requestsOf(alt);
       await api.restartFrom(run, { at: steps[steps.length - 1], runId: alt });
-      const asked = (await requestsOf(alt)).filter((r) => r.includes(`/runs/${run}/`));
+      // The restart's own: those before the first alarm (the copy's completion, #492).
+      const all = await requestsOf(alt);
+      const restart = all.includes("alarm") ? all.slice(0, all.indexOf("alarm")) : all;
+      const asked = restart.filter((r) => r.includes(`/runs/${run}/`));
       counts.push(asked.length);
       expect(await until(async () => (await api.run(alt)).status === "completed")).toBe(true);
     }

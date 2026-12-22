@@ -82,6 +82,10 @@ export async function startWorkerd(
     library?: unknown[];
     /** How much of a run one event of the run and engine objects carries (`SLICE`). */
     slice?: { commits: number; ms: number };
+    /** How much of a shallow copy one alarm of a run object completes (`COPY_SLICE`, #492). */
+    copySlice?: { bytes: number; commits: number; retryMs: number };
+    /** The run objects' `logTimeout` (`LOG_TIMEOUT`): 0 commits at each step. */
+    logTimeout?: number;
   } = {},
 ): Promise<Workerd> {
   // Bundled once for the run by global-setup.ts; bundled here when a run has no global setup.
@@ -101,6 +105,8 @@ export async function startWorkerd(
       ...(options.inject ? { INJECT_FILE: options.inject } : {}),
       ...(options.pause ? { PAUSE_RUN: options.pause } : {}),
       ...(options.slice ? { SLICE: options.slice as unknown as string } : {}),
+      ...(options.copySlice ? { COPY_SLICE: options.copySlice as unknown as string } : {}),
+      ...(options.logTimeout !== undefined ? { LOG_TIMEOUT: options.logTimeout } : {}),
       // Bundles are plain JSON; Miniflare types a JSON binding narrower than `unknown[]`.
       ...(options.library ? { LIBRARY: options.library as unknown as string } : {}),
     },

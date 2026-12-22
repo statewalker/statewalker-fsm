@@ -53,6 +53,13 @@ export async function writeCopyRemote(files: RunFiles, repoDir: string, remote: 
   await config.save();
 }
 
+/** The copy is complete (statewalker-fsm#492): its promisor remote leaves its config. */
+export async function clearCopyRemote(files: RunFiles, repoDir: string) {
+  const config = await configOf(files, repoDir);
+  for (const name of ["url", "promisor", "partialclonefilter"]) config.unset(KEY(name));
+  await config.save();
+}
+
 /** The copy's promisor remote; undefined for a repository that is complete (or never was a copy). */
 export async function readCopyRemote(
   files: RunFiles,

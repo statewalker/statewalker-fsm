@@ -71,9 +71,12 @@ export type RunCopyFile = { path: string; content: AsyncIterable<Uint8Array> };
 /**
  * What a copy carries: the run repository as a bundle with every LFS object (the default), or,
  * for a shallow copy (statewalker-fsm#491; the repository comes over the git route), no bundle,
- * only the LFS objects `lfs` names, and the working files.
+ * only the LFS objects `lfs` names, and the working files unless `working` is false (a copy
+ * completing its LFS objects, statewalker-fsm#492).
  */
-export type RunCopyOptions = { bundle: false; lfs: readonly string[] } | { bundle?: true };
+export type RunCopyOptions =
+  | { bundle: false; lfs: readonly string[]; working?: false }
+  | { bundle?: true };
 
 /**
  * Where a restart of a run at a stamp branches from, as its original's object resolves it
@@ -119,10 +122,11 @@ export async function bundleRun(
     if (!present && entry.archived) throw new ArchivedRunError(run, entry.archived.path);
     if (!vcs.lfsObjects) throw new Error("this vcs reads no LFS object by oid");
     async function* none(): AsyncGenerator<Uint8Array> {}
+    async function* noFile(): AsyncGenerator<RunCopyFile> {}
     return {
       bundle: none(),
       lfs: vcs.lfsObjects(files, folder, options.lfs),
-      working: workingFiles(files, folder),
+      working: options.working === false ? noFile() : workingFiles(files, folder),
     };
   }
   if (!present && entry.archived) {
@@ -337,4 +341,26 @@ async function restartReserved(
     if (copied) await files.remove(folder).catch(() => false);
     throw error;
   }
+}
+
+/**
+ * Every LFS object of `run`'s repository, by oid with its size, for a copy of it completing in
+ * another object (statewalker-fsm#492; `run.restore`, checked as for the copy).
+ */
+export async function runLfsObjects(
+  { engine, vcs }: RunBundler,
+  actor: Actor,
+  run: string,
+): Promise<Array<{ oid: string; size: number }>> {
+  if (!vcs.lfsList) throw new Error("this vcs lists no LFS object");
+  const files = engine.ports.runStore.files;
+  const entry = await readIndexEntry(files, run);
+  const folder = runFolder(run);
+  const present = entry ? await files.exists(folder) : false;
+  if (!entry || (!present && !entry.archived)) throw new UnknownRunError(run);
+  if (!(await engine.allowed(actor, "run.restore", { run, process: entry.process }))) {
+    throw new AccessDeniedError(`${actor.kind}:${actor.id} may not run.restore on run ${run}`);
+  }
+  if (!present && entry.archived) throw new ArchivedRunError(run, entry.archived.path);
+  return vcs.lfsList(files, folder);
 }

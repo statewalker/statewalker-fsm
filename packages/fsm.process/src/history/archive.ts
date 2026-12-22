@@ -103,6 +103,11 @@ export async function archiveRun(
   const repo = await vcs.read(files, folder);
   const commit = await repo?.head();
   if (!repo || !commit) throw new ArchiveRefusedError(run, "its folder holds no repository");
+  // A shallow copy of an original still completing in the background (statewalker-fsm#492): its
+  // archive would lack the history it shares.
+  if (await vcs.incomplete?.(files, folder)) {
+    throw new ArchiveRefusedError(run, "its copy of its original is still being completed");
+  }
   // An alternative linked to its original's repository: archived as its branch alone, then
   // unlinked from it (statewalker-fsm#458).
   const linked = repo.folder !== folder;

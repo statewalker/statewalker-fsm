@@ -157,6 +157,29 @@ export type ShallowSource = {
   filter: string;
 };
 
+/**
+ * One slice of a shallow copy's completion (statewalker-fsm#492): at most about `bytes` of objects
+ * fetched, or `commits` commits deepened, in one request between objects.
+ */
+export type CopySlice = { bytes: number; commits: number };
+
+/**
+ * The original's LFS objects, for a copy completing (statewalker-fsm#492): their oids and sizes,
+ * and a fetch of some of them by oid.
+ */
+export type CopyLfsSource = {
+  list(): Promise<ReadonlyArray<{ oid: string; size: number }>>;
+  fetch(oids: readonly string[]): Promise<AsyncIterable<RunLfsObject> | Iterable<RunLfsObject>>;
+};
+
+/**
+ * What one slice of a copy's completion did: `complete` (nothing is absent any more: the copy
+ * dropped its promisor remote and its shallow state), or what it fetched.
+ */
+export type CopySliceResult =
+  | { complete: true }
+  | { complete: false; did: "deepen" | "sizes" | "fetch" | "lfs"; objects: number; bytes?: number };
+
 /** What a run repository served over git accepts: its partial clone filters (`blob:none`). */
 export type UploadPackProtocol = { filters: readonly string[] };
 
@@ -217,6 +240,25 @@ export type RunVcs = {
    * file: `checkOut` does.
    */
   fetchShallow?(files: RunFiles, dir: string, source: ShallowSource): Promise<string>;
+  /** The LFS objects of the repository of `dir`, each oid with its size (statewalker-fsm#492). */
+  lfsList?(files: RunFiles, dir: string): Promise<Array<{ oid: string; size: number }>>;
+  /** Whether the repository of `dir` is a shallow copy not yet complete (statewalker-fsm#492). */
+  incomplete?(files: RunFiles, dir: string): Promise<boolean>;
+  /**
+   * One slice of the completion of the shallow copy in `dir` (statewalker-fsm#492): what is
+   * absent is recomputed, then one request between objects fetches at most a slice of it (the
+   * commits below its shallow boundary, the sizes of its absent blobs, some blobs, or some LFS
+   * objects from `lfs`). Once nothing is absent, the copy's promisor remote and shallow state go.
+   * `sizes` keeps what the original said of its blobs' sizes between slices (any map: an empty
+   * one asks again).
+   */
+  completeSlice?(
+    files: RunFiles,
+    dir: string,
+    slice: CopySlice,
+    lfs: CopyLfsSource,
+    sizes: Map<string, number>,
+  ): Promise<CopySliceResult>;
   /**
    * The working state of the repository of `dir`: `lfs` into its LFS store, then main's head
    * files written (an absent LFS object fails it: never an empty file).

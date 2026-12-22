@@ -253,6 +253,24 @@ export async function readBundle(
   return head;
 }
 
+/** Every LFS object of the repository of `dir` (linked or not), with its size. */
+export async function lfsListOf(
+  files: RunFiles,
+  dir: string,
+): Promise<Array<{ oid: string; size: number }>> {
+  const link = await readWorktreeLink(files, dir);
+  const repoDir = link?.repoDir ?? dir;
+  const lfs = createFilesLfsStore(scopedFiles(files, repoDir) as never, ".git");
+  const lfsDir = `/${repoDir.replace(/^\/+|\/+$/g, "")}/.git/lfs/objects`;
+  const out: Array<{ oid: string; size: number }> = [];
+  for (const path of await filesBelow(files, lfsDir)) {
+    const oid = path.split("/").pop() as string;
+    const size = await lfs.size(oid);
+    if (size !== undefined) out.push({ oid, size });
+  }
+  return out;
+}
+
 /** The LFS objects `oids` of the repository of `dir` (linked or not), each streamed; absent: throws. */
 export async function* lfsObjectsOf(
   files: RunFiles,
