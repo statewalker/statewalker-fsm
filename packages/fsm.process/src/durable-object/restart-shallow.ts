@@ -63,21 +63,32 @@ export function shallowRestartCopy({
     const files = engine.ports.runStore.files;
     const object = objectOf(run);
     const headers = actorHeaders(actor);
-    let point: Awaited<ReturnType<typeof fetchRestartPoint>>;
-    try {
-      point = await fetchRestartPoint(object, headers, run, at);
-    } catch (error) {
-      if ((error as Error).name === "ArchivedRunError") return false;
-      throw error;
-    }
     const folder = runFolder(run);
-    await vcs.fetchShallow(files, folder, {
-      url: runGitUrl(run),
-      fetch: objectFetch(object, () => headers),
-      head: point.head,
-      depth: point.depth,
-      filter: RUN_GIT_PROTOCOL.filter,
-    });
+    let point: Awaited<ReturnType<typeof fetchRestartPoint>> | undefined;
+    // A running original that commits between the point and the fetch moves its main: the point
+    // is asked again once, then the bundle copy is taken (it is read at one moment).
+    for (let tries = 0; !point; tries++) {
+      try {
+        point = await fetchRestartPoint(object, headers, run, at);
+      } catch (error) {
+        if ((error as Error).name === "ArchivedRunError") return false;
+        throw error;
+      }
+      try {
+        await vcs.fetchShallow(files, folder, {
+          url: runGitUrl(run),
+          fetch: objectFetch(object, () => headers),
+          head: point.head,
+          depth: point.depth,
+          filter: RUN_GIT_PROTOCOL.filter,
+        });
+      } catch (error) {
+        if ((error as Error).name !== "OriginalMovedError") throw error;
+        await files.remove(folder).catch(() => false);
+        if (tries > 0) return false;
+        point = undefined;
+      }
+    }
     const copy = await fetchRunCopy(object, actorHeaders, actor, run, {
       bundle: false,
       lfs: point.lfs,

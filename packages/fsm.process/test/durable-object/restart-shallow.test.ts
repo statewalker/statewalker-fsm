@@ -2,9 +2,14 @@
 // what a copy asks of `…/<run>/bundle`, and the copy's promisor remote in its config.
 import { MemFilesApi } from "@statewalker/webrun-files-mem";
 import { describe, expect, it } from "vitest";
-import { webrunVcs } from "../../src/adapters/vcs/index.ts";
+import { OriginalMovedError, webrunVcs } from "../../src/adapters/vcs/index.ts";
 import { readCopyRemote, writeCopyRemote } from "../../src/adapters/vcs/partial-copy.ts";
-import { copyOptionsOf, runGitUrl, runOfGitUrl } from "../../src/durable-object/index.ts";
+import {
+  copyOptionsOf,
+  runGitUrl,
+  runOfGitUrl,
+  shallowRestartCopy,
+} from "../../src/durable-object/index.ts";
 
 const oid = "a".repeat(64);
 const bundleRequest = (copy?: string) =>
@@ -51,5 +56,53 @@ describe("a copy's promisor remote", () => {
       filter: "blob:none",
     });
     expect(await readCopyRemote(files, "/runs/none")).toBeUndefined();
+  });
+});
+
+describe("a shallow copy of an original that moves meanwhile", () => {
+  /** A copy whose fetch finds main moved `moves` times; what it asked of the original. */
+  async function copyWith(moves: number) {
+    const asked: string[] = [];
+    let left = moves;
+    const files = new MemFilesApi();
+    const point = { step: "s", head: "h", parent: "p", depth: 2, lfs: [] };
+    const object = {
+      fetch: async (input: string | Request) => {
+        const url = new URL(typeof input === "string" ? input : input.url);
+        asked.push(url.pathname);
+        return new Response(JSON.stringify({ value: point }), {
+          headers: { "content-type": "application/json" },
+        });
+      },
+    };
+    const vcs = {
+      ...webrunVcs({ reflog: false }),
+      fetchShallow: async (f: typeof files, dir: string) => {
+        await f.write(`${dir}/.git/HEAD`, [new TextEncoder().encode("ref: refs/heads/main\n")]);
+        if (left-- > 0) throw new OriginalMovedError("h", "h2");
+        throw new Error("stop: the fetch went through");
+      },
+    };
+    const copy = shallowRestartCopy({
+      engine: { ports: { runStore: { files } } } as never,
+      vcs,
+      objectOf: () => object,
+      actorHeaders: () => ({}),
+    });
+    const result = await copy({ kind: "person", id: "me" }, "r1", "s").catch((e: Error) => e);
+    return { result, asked, left: await files.exists("/runs/r1") };
+  }
+
+  it("asks the point again once, then goes on", async () => {
+    const { result, asked } = await copyWith(1);
+    expect((result as Error).message).toContain("the fetch went through");
+    expect(asked.filter((p) => p.endsWith("/point"))).toHaveLength(2);
+  });
+
+  it("takes the bundle copy when it moved again, leaving nothing of its copy", async () => {
+    const { result, asked, left } = await copyWith(2);
+    expect(result).toBe(false);
+    expect(asked.filter((p) => p.endsWith("/point"))).toHaveLength(2);
+    expect(left).toBe(false);
   });
 });
