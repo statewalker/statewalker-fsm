@@ -69,6 +69,7 @@ import {
   type ArchiveStore,
   archiveRun,
   checkNotArchived,
+  type DependentsGuard,
   NoArchiveStoreError,
   reloadRun,
 } from "./archive.ts";
@@ -158,6 +159,11 @@ export type HistoryOptions = LogOptions & {
    * The host's archive store: finished runs archived there as bundles (`archive`, `reload`).
    */
   archive?: ArchiveStore;
+  /**
+   * The alternatives a run waits for before its archive (statewalker-fsm#493): restarted from it
+   * in other objects, they still read its history. Without it, a run waits for none.
+   */
+  dependents?: DependentsGuard;
   /**
    * A run commit happens at the next leaf entry once this many ms passed since the last (60 s);
    * the leaf entries before it are working checkpoints, not commits. In a run whose instances
@@ -2212,6 +2218,7 @@ export function createHistory(store: RunStore, options: HistoryOptions = {}): Hi
       archive: options.archive,
       now: () => attached?.ports.clock.now() ?? Date.now(),
       live: (run) => attached?.handle(run) !== undefined,
+      ...(options.dependents ? { dependents: options.dependents } : {}),
     };
   };
 

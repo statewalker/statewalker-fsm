@@ -59,6 +59,7 @@ import {
   type History,
   type RunRecord,
   type RunVcs,
+  readIndexEntry,
   readRunRecord,
 } from "../history/index.ts";
 import { createStateViews, type StateViews } from "../hitl/index.ts";
@@ -66,6 +67,15 @@ import { requestSurfaces } from "../views/index.ts";
 import { type ArchiveOption, archiveOf } from "./archive-store.ts";
 import { type AlarmClock, alarmClock } from "./clock.ts";
 import { COPY_SLICE, type CopySlicePolicy } from "./copy-slice.ts";
+import {
+  type DependentsGuard,
+  dependentsClient,
+  dependentsGuard,
+  dependentsRoute,
+  serveDependents,
+  withDependent,
+} from "./dependents.ts";
+import { dependentsRecord } from "./dependents-record.ts";
 import {
   directoryLibrary,
   type FetcherLike,
@@ -81,13 +91,7 @@ import {
   queryFactsOptions,
   sqlStoreOptions,
 } from "./memory-profile.ts";
-import {
-  noDependents,
-  objectFetch,
-  runOfGitUrl,
-  shallowRestartCopy,
-  withDependent,
-} from "./restart-shallow.ts";
+import { objectFetch, runOfGitUrl, shallowRestartCopy } from "./restart-shallow.ts";
 import {
   copyOptionsOf,
   failure,
@@ -245,6 +249,11 @@ export class RunObject {
   /** The host's archive store, if it has one: the history's, and the copies' of an archived run. */
   readonly archive?: ArchiveStore;
   readonly views: StateViews;
+  /**
+   * Its run's alternatives in other objects that still read its history (statewalker-fsm#493):
+   * the run's archive waits for them.
+   */
+  readonly dependents: DependentsGuard;
   readonly engine: Engine;
   readonly connections: HibernatingConnections;
   /**
@@ -298,6 +307,9 @@ export class RunObject {
     const runStore = mountedRunStore(this.store, { [RUN_INDEX]: this.directory.indexFiles });
     this.clock = alarmClock(ctx.storage);
     this.pacer = eventPacer(this.clock, options.slice);
+    this.dependents = dependentsGuard(dependentsRecord(this.store.files), {
+      holds: (run) => this.store.files.exists(runFolder(run)),
+    });
     this.history = createHistory(runStore, {
       vcs: this.vcs,
       ...historyMemoryOptions(memory),
@@ -305,6 +317,7 @@ export class RunObject {
       repack: { pace: (cost) => this.pacer.admit(cost) },
       ...(options.logTimeout !== undefined ? { logTimeout: options.logTimeout } : {}),
       ...(this.archive ? { archive: this.archive } : {}),
+      dependents: this.dependents,
     });
     this.views = createStateViews({ surfaces: requestSurfaces });
     const loader = workerLoaderProcessLoader({
@@ -407,6 +420,8 @@ export class RunObject {
           throw new Error("a run object restarts an alternative only with its federation");
         }
         this.copyActor = actor;
+        // The original's record of its incomplete alternatives (statewalker-fsm#493).
+        const dependents = dependentsClient(federation.runObject, federation.actorHeaders);
         const shallow =
           this.options.restartCopy?.(alt) === "bundle"
             ? undefined
@@ -416,16 +431,23 @@ export class RunObject {
                 objectOf: federation.runObject,
                 actorHeaders: federation.actorHeaders,
               });
-        return withDependent(noDependents, actor, original, alt, (state) =>
-          restartFromBundle(
+        return withDependent(dependents, actor, original, alt, async (state) => {
+          // Whether the copy is shallow: only then does the alternative read its original later.
+          let shallowly = false;
+          const info = await restartFromBundle(
             { engine: this.engine, vcs: this.vcs, api: this.api },
             actor,
             original,
             (by, run) => fetchRunCopy(federation.runObject(run), federation.actorHeaders, by, run),
             restart,
-            state === "archived" ? undefined : shallow,
-          ),
-        );
+            state === "archived" || !shallow
+              ? undefined
+              : async (by, run, at) => (shallowly = await shallow(by, run, at)),
+          );
+          // A bundle copy is whole: the original no longer waits for this alternative.
+          if (state === "begun" && !shallowly) await dependents.complete(actor, original, alt);
+          return info;
+        });
       },
       alt,
     );
@@ -627,7 +649,10 @@ export class RunObject {
   async fetch(request: Request): Promise<Response> {
     await this.ready;
     this.pacer.begin();
-    const parts = new URL(request.url).pathname.split("/").filter(Boolean).map(decodeURIComponent);
+    const path = new URL(request.url).pathname;
+    const dependents = dependentsRoute(path);
+    if (dependents) return this.serveDependents(request, dependents.run);
+    const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
     // `…/<run>/<action>`, or the git route's `…/<run>/git/<its path>` (run-git-route.ts).
     const git = runGitPath(parts);
     const [run, action] = git ? [git.run, RUN_GIT] : parts.slice(-2);
@@ -756,6 +781,26 @@ export class RunObject {
   }
 
   /**
+   * `PUT`/`DELETE …/<run>/dependents/<alt>` (dependents.ts, statewalker-fsm#493): an alternative
+   * in another object begins or completes reading this run's history, as its actor with
+   * `run.restore` on the run (as for its bundle). Served for the object's run, archived too.
+   */
+  private async serveDependents(request: Request, run: string): Promise<Response> {
+    if (!isRunId(run)) return text(`"${run}" is not a run id`, 400);
+    const own = this.runId ?? (await this.ownRun());
+    if (own !== undefined && own !== run)
+      return text(`this object holds run ${own}, not ${run}`, 404);
+    // An object that kept no claim (from before it) knows its archived run by the run index.
+    const entry = await readIndexEntry(this.engine.ports.runStore.files, run);
+    if (!entry) return text(`no run ${run}`, 404);
+    const actor = await this.options.actorOf(request);
+    if (!actor) return text("unauthenticated", 401);
+    return serveDependents(request, this.dependents, (original) =>
+      this.engine.allowed(actor, "run.restore", { run: original, process: entry.process }),
+    );
+  }
+
+  /**
    * `POST …/<run>/start` `{process, parameters?, paused?}`: starts the object's run through its
    * engine API (`paused` needs `run.control` too: the run's proposals wait for a debugger).
    */
@@ -881,7 +926,12 @@ export class RunObject {
         return;
       }
       this.copySizes.clear();
-      await noDependents.complete(actor, original, this.runId);
+      // The original no longer waits for this alternative (statewalker-fsm#493).
+      await dependentsClient(federation.runObject, federation.actorHeaders).complete(
+        actor,
+        original,
+        this.runId,
+      );
     } catch (error) {
       console.error(`completing the copy of ${original}:`, error);
       this.clock.wakeAt(Date.now() + slice.retryMs);
