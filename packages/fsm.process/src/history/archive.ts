@@ -34,6 +34,36 @@ export class ArchiveRefusedError extends Error {
   }
 }
 
+/**
+ * A run that cannot be archived now: alternatives restarted from it in other objects still read
+ * its history lazily (statewalker-fsm#493). It can be archived once they completed.
+ */
+export class IncompleteAlternativesError extends ArchiveRefusedError {
+  readonly alternatives: string[];
+  constructor(
+    readonly run: string,
+    alternatives: readonly string[],
+  ) {
+    const sorted = [...alternatives].sort();
+    super(
+      run,
+      `its alternatives ${sorted.join(", ")} still read its history: they must complete first`,
+    );
+    this.name = "IncompleteAlternativesError";
+    this.alternatives = sorted;
+  }
+}
+
+/**
+ * What a run's history waits for before it leaves (a port, statewalker-fsm#493): the record of
+ * the alternatives restarted from it that still read its history. `hold` refuses with
+ * {@link IncompleteAlternativesError} while the run has one; otherwise it holds the run (no
+ * alternative begins from it) until the returned release is called.
+ */
+export type DependentsGuard = {
+  hold(run: string): Promise<() => void>;
+};
+
 /** A run that cannot be reloaded now, and why: it is not archived, or its folder is there. */
 export class ReloadRefusedError extends Error {
   constructor(run: string, why: string) {
@@ -61,6 +91,8 @@ export type ArchiveContext = {
   now(): number;
   /** Whether an engine advances the run now. */
   live(run: string): boolean;
+  /** The alternatives a run waits for before it is archived (none: it waits for none). */
+  dependents?: DependentsGuard;
 };
 
 /**
@@ -78,13 +110,27 @@ async function storedLength(files: RunFiles, path: string, length: number): Prom
 
 /**
  * Archives a finished run: writes its bundle as it is made, checks the stored length, marks its index entry,
- * then removes its run folder. Refused for a run that runs, is live, has no commit, or has an
- * alternative linked to its repository still in the run store. An alternative (a branch of its
+ * then removes its run folder. Refused for a run that runs, is live, has no commit, has an
+ * alternative linked to its repository still in the run store, or has incomplete alternatives in
+ * other objects (its `dependents` guard, statewalker-fsm#493). An alternative (a branch of its
  * original's repository) is archived as its branch alone, with the history it shares: a
  * repository of its own, which reloads alone; its link and branch then leave the original's
  * repository (statewalker-fsm#458).
  */
 export async function archiveRun(
+  ctx: ArchiveContext,
+  run: string,
+): Promise<{ bytes: number; commit: string; path: string }> {
+  // Held from the first check to the folder's removal: no alternative begins from it meanwhile.
+  const release = ctx.dependents ? await ctx.dependents.hold(run) : undefined;
+  try {
+    return await archiveHeld(ctx, run);
+  } finally {
+    release?.();
+  }
+}
+
+async function archiveHeld(
   ctx: ArchiveContext,
   run: string,
 ): Promise<{ bytes: number; commit: string; path: string }> {
