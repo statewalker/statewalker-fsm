@@ -30,6 +30,7 @@ import { deltaCandidates, readBundle, writeBundle } from "./bundle.ts";
 import { DEFAULT_BRANCH } from "./default-branch.ts";
 import { bundleWriteOptions, type VcsMemoryProfile } from "./memory.ts";
 import { noteRepack, packsSeen, retryingAfterRepack, serialized } from "./open-packs.ts";
+import { serveUploadPack } from "./upload-pack.ts";
 import { readWorktreeLink, removeWorktreeLink, writeWorktreeLink } from "./worktree-link.ts";
 
 /**
@@ -647,5 +648,6 @@ export function webrunVcs(options: VcsOptions = {}): RunVcs {
     bundle: (files, dir) => writeBundle(files, dir, options.memory),
     unbundle: (files, dir, bundle, lfs) => readBundle(files, dir, bundle, lfs, options.memory),
     archive: (format, files, archiveOptions) => writeArchive(format, files, archiveOptions),
+    uploadPack: (files, dir, request, protocol) => serveUploadPack(files, dir, request, protocol),
   };
 }

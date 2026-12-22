@@ -1,0 +1,75 @@
+// The git route of a run object (statewalker-fsm#490), the one definition of its path and its
+// protocol, imported by the object that serves it and the one that fetches from it (Restart from
+// here across objects, statewalker-fsm#415 option B):
+//
+//   GET  …/<run>/git/info/refs?service=git-upload-pack   git protocol v2 (`Git-Protocol:
+//   POST …/<run>/git/git-upload-pack                     version=2`), upload-pack only: `ls-refs`,
+//                                                        `fetch` with `shallow`/`deepen` and the
+//                                                        `blob:none` filter, objects by id
+//
+// next to `…/<run>/bundle` (run-calls.ts), checked for `run.restore` as the bundle is. The run's
+// branch is served as `main`. Receive-pack is refused (403): nothing is pushed into a run. An
+// archived run's object refuses the route (409 ArchivedRunError): its run is copied from its
+// bundle then. A refusal's body is the engine API's error (`failure`).
+import { AccessDeniedError, type Actor, type Engine, runFolder } from "../core/index.ts";
+import { UnknownRunError } from "../debug/index.ts";
+import { ArchivedRunError, type RunVcs, readIndexEntry } from "../history/index.ts";
+import { failure } from "./run-calls.ts";
+
+/** The action of a run object's path its run repository is served at: `…/<run>/git/…`. */
+export const RUN_GIT = "git";
+
+/** What the route speaks: git protocol v2, upload-pack, and the filter of a partial fetch. */
+export const RUN_GIT_PROTOCOL = {
+  version: 2,
+  filter: "blob:none",
+} as const;
+
+/** The repository URL of `run`'s object, as a git client opens it (no trailing slash). */
+export const runGitUrl = (run: string) =>
+  `https://run-object/runs/${encodeURIComponent(run)}/${RUN_GIT}`;
+
+/** The smart-HTTP paths below `…/<run>/git/` a git client asks for. */
+const GIT_PATHS = [["info", "refs"], ["git-upload-pack"], ["git-receive-pack"]];
+
+/**
+ * The run and the path below `git/` of a run object's request path, split in decoded parts
+ * (`[…, <run>, "git", "info", "refs"]` gives `{run, rest: "info/refs"}`); undefined for a path of
+ * another route. Matched from the end, as the object's other actions are (a host may prefix it).
+ */
+export function runGitPath(parts: readonly string[]): { run: string; rest: string } | undefined {
+  for (const tail of GIT_PATHS) {
+    const at = parts.length - tail.length - 1;
+    if (at < 1 || parts[at] !== RUN_GIT) continue;
+    if (tail.every((part, i) => parts[at + 1 + i] === part)) {
+      return { run: parts[at - 1], rest: tail.join("/") };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Answers a request of `run`'s git route for `actor`: refused when the run is unknown (404), when
+ * `actor` may not `run.restore` it (403), when it is archived (409); otherwise the vcs layer's
+ * upload-pack answers it.
+ */
+export async function serveRunGit(
+  request: Request,
+  { engine, vcs, actor, run }: { engine: Engine; vcs: RunVcs; actor: Actor; run: string },
+): Promise<Response> {
+  try {
+    if (!vcs.uploadPack) throw new Error("this vcs serves no run repository over git");
+    const files = engine.ports.runStore.files;
+    const entry = await readIndexEntry(files, run);
+    const folder = runFolder(run);
+    const present = entry ? await files.exists(folder) : false;
+    if (!entry || (!present && !entry.archived)) throw new UnknownRunError(run);
+    if (!(await engine.allowed(actor, "run.restore", { run, process: entry.process }))) {
+      throw new AccessDeniedError(`${actor.kind}:${actor.id} may not run.restore on run ${run}`);
+    }
+    if (!present && entry.archived) throw new ArchivedRunError(run, entry.archived.path);
+    return await vcs.uploadPack(files, folder, request, { filters: [RUN_GIT_PROTOCOL.filter] });
+  } catch (error) {
+    return failure(error);
+  }
+}
