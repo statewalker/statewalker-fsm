@@ -20,6 +20,15 @@ export {
 export { ATTACHMENT_VERSION, type ConnectionAttachment } from "./attachment.ts";
 export { type AlarmClock, alarmClock } from "./clock.ts";
 export {
+  BeginRefusedError,
+  type BeginState,
+  type DependentsClient,
+  type DependentsGuard,
+  dependentsClient,
+  RUN_DEPENDENTS,
+  withDependent,
+} from "./dependents.ts";
+export {
   directoryLibrary,
   type FetcherLike,
   RunDirectory,

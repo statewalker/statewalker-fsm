@@ -139,6 +139,36 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     await connection.close();
   });
 
+  it("refuses the archive of an original while an alternative is incomplete (statewalker-fsm#493)", async () => {
+    const connection = await connect();
+    const api = connectEngineApi(await connection.open("api"));
+    const run = runId("pd1");
+    await api.start({ process: "Nap", runId: run });
+    expect(await until(async () => (await api.run(run)).status === "completed")).toBe(true);
+    // An alternative's object begins reading the original's history (its dependents client).
+    const dependents = (op: string, alternative: string) =>
+      workerd.call<{ state?: string }>("/dependents", { op, original: run, alternative });
+    expect(await dependents("begin", runId("pd1-alt"))).toEqual({ state: "begun" });
+    // The original's archive is refused across the objects, naming the alternative (the API's
+    // channel carries an error's name and message); nothing moved.
+    const refused = await api.archive(run).catch((e: Error) => e);
+    expect(refused).toMatchObject({ name: "IncompleteAlternativesError" });
+    expect((refused as Error).message).toContain(runId("pd1-alt"));
+    expect((await api.run(run)).archived).toBeUndefined();
+    // The record outlives the object: evicted, it still refuses.
+    await workerd.evict("RUN", run);
+    await expect(api.archive(run)).rejects.toMatchObject({ name: "IncompleteAlternativesError" });
+    // A restart that failed clears its entry; the completed alternative clears its own.
+    await expect(dependents("failed restart", runId("pd1-alt2"))).rejects.toThrow(
+      /the copy failed/,
+    );
+    await dependents("complete", runId("pd1-alt"));
+    expect((await api.archive(run)).archived).toBeDefined();
+    // Begun from the archived original: nothing recorded, the restart takes its bundle copy.
+    expect(await dependents("begin", runId("pd1-alt3"))).toEqual({ state: "archived" });
+    await connection.close();
+  });
+
   it("starts a run in its own object and answers its calls there", async () => {
     const connection = await connect();
     const api = connectEngineApi(await connection.open("api"));

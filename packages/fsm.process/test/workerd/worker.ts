@@ -14,6 +14,7 @@ import {
 } from "../../src/conformance/index.ts";
 import {
   type AccessPolicy,
+  type Actor,
   CI_SCALE,
   dataFolder,
   type RunStore,
@@ -26,6 +27,7 @@ import {
   type AlarmClock,
   alarmClock,
   type DurableObjectStateLike,
+  dependentsClient,
   durableObjectRunLock,
   EngineObject,
   encodeMessage,
@@ -41,6 +43,7 @@ import {
   SQL_LAYOUT_VERSION,
   sqlRunStore,
   type WorkerLoaderLike,
+  withDependent,
   workerLoaderProcessLoader,
 } from "../../src/durable-object/index.ts";
 import { bench } from "../checkpoint/bench.ts";
@@ -610,6 +613,30 @@ export default {
           headers: request.headers,
         }),
       );
+    }
+    if (url.pathname === "/dependents") {
+      // What an alternative's object calls on its original (statewalker-fsm#493), through the
+      // dependents client: begin, complete, or a restart that fails once begun.
+      const { op, original, alternative } = JSON.parse(body) as Record<string, string>;
+      const client = dependentsClient(
+        (run) => env.RUN.get(env.RUN.idFromName(run)) as FetcherLike,
+        (actor) => ({ "x-actor": actor.id }),
+      );
+      const actor = { kind: "person", id: "me" } as Actor;
+      try {
+        if (op === "begin")
+          return Response.json({ state: await client.begin(actor, original, alternative) });
+        if (op === "complete") {
+          await client.complete(actor, original, alternative);
+          return Response.json({});
+        }
+        await withDependent(client, actor, original, alternative, async () => {
+          throw new Error("the copy failed");
+        });
+      } catch (error) {
+        return new Response((error as Error).message, { status: 500 });
+      }
+      return new Response("unknown op", { status: 400 });
     }
     if (url.pathname.startsWith("/directory/")) {
       const stub = env.DIRECTORY.get(env.DIRECTORY.idFromName("directory"));
