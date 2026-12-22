@@ -10,6 +10,9 @@
 //   GET  …/<run>/point?at=<stamp>                       where a restart at the stamp branches
 //                                                        from (statewalker-fsm#491): 200
 //                                                        {"value": RestartPoint}
+//   GET  …/<run>/lfs                                     the run's LFS objects, for a copy
+//                                                        completing (statewalker-fsm#492): 200
+//                                                        {"value": [{"oid", "size"}, …]}
 //
 // next to `…/<run>/bundle` (run-calls.ts), checked for `run.restore` as the bundle is. The run's
 // branch is served as `main`. Receive-pack is refused (403): nothing is pushed into a run. An
@@ -86,20 +89,8 @@ const pointUrl = (run: string, at: string) =>
   `https://run-object/runs/${encodeURIComponent(run)}/${RUN_POINT}?at=${encodeURIComponent(at)}`;
 
 /** Answers `…/<run>/point?at=` with `point(at)`, or with its refusal. */
-export async function serveRunPoint(
-  request: Request,
-  point: (at: string) => Promise<RestartPoint>,
-): Promise<Response> {
-  if (request.method !== "GET") return failure(new RangeError("GET a restart's point"));
-  try {
-    const value = await point(new URL(request.url).searchParams.get("at") ?? "");
-    return new Response(JSON.stringify({ value }), {
-      headers: { "content-type": "application/json" },
-    });
-  } catch (error) {
-    return failure(error);
-  }
-}
+export const serveRunPoint = (request: Request, point: (at: string) => Promise<RestartPoint>) =>
+  serveRunValue(request, () => point(new URL(request.url).searchParams.get("at") ?? ""));
 
 /** Where a restart of `run` at `at` branches from, asked of its object (as `headers`' actor). */
 export async function fetchRestartPoint(
@@ -115,4 +106,38 @@ export async function fetchRestartPoint(
     throw new Error(`point: ${run} answered no point`);
   }
   return value;
+}
+
+/** The action of a run object's path its LFS objects are listed at: `…/<run>/lfs`. */
+export const RUN_LFS = "lfs";
+
+/** Answers `GET …/<run>/<action>` with `value()` as JSON, or with its refusal. */
+export async function serveRunValue(
+  request: Request,
+  value: () => Promise<unknown>,
+): Promise<Response> {
+  if (request.method !== "GET") return failure(new RangeError("GET it"));
+  try {
+    return new Response(JSON.stringify({ value: await value() }), {
+      headers: { "content-type": "application/json" },
+    });
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** The LFS objects of `run`, asked of its object (as `headers`' actor). */
+export async function fetchLfsList(
+  object: FetcherLike,
+  headers: Record<string, string>,
+  run: string,
+): Promise<Array<{ oid: string; size: number }>> {
+  const response = await object.fetch(
+    `https://run-object/runs/${encodeURIComponent(run)}/${RUN_LFS}`,
+    { headers },
+  );
+  if (!response.ok) throw await failureOf(response, "lfs");
+  const { value } = (await response.json()) as { value?: unknown };
+  if (!Array.isArray(value)) throw new Error(`lfs: ${run} answered no list`);
+  return value as Array<{ oid: string; size: number }>;
 }
