@@ -46,8 +46,9 @@ import type { FetcherLike } from "./directory.ts";
 
 /**
  * What a copy asked of `…/<run>/bundle` carries (statewalker-fsm#491): `{"bundle": false, "lfs":
- * [<oid>, …], "head"?: <commit>}`, a shallow copy's (no bundle, those LFS objects, the working
- * files that `head`, the commit it checks out, does not hold); absent, the whole copy.
+ * [<oid>, …], "head"?: <commit>, "working"?: false}`, a shallow copy's (no bundle, those LFS
+ * objects, the working files that `head`, the commit it checks out, does not hold; with
+ * `"working": false` none, as a copy completing asks, statewalker-fsm#492); absent, the whole copy.
  */
 const COPY_HEADER = "x-copy";
 const isOid = (value: unknown) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
@@ -62,18 +63,25 @@ export function copyOptionsOf(request: Request): RunCopyOptions {
   } catch {
     throw new RangeError(`${COPY_HEADER} is not JSON`);
   }
+  const working = (asked as { working?: unknown })?.working;
   const head = (asked as { head?: unknown })?.head;
   if (
     asked?.bundle !== false ||
     !Array.isArray(asked.lfs) ||
     !asked.lfs.every(isOid) ||
+    (working !== undefined && working !== false) ||
     (head !== undefined && !(typeof head === "string" && /^[0-9a-f]{40}$/.test(head)))
   ) {
     throw new RangeError(
-      `${COPY_HEADER} asks {"bundle": false, "lfs": [<sha-256>, …], "head"?: <commit>}`,
+      `${COPY_HEADER} asks {"bundle": false, "lfs": [<sha-256>, …], "head"?: <commit>, "working"?: false}`,
     );
   }
-  return { bundle: false, lfs: asked.lfs as string[], ...(head ? { head: head as string } : {}) };
+  return {
+    bundle: false,
+    lfs: asked.lfs as string[],
+    ...(working === false ? { working: false as const } : {}),
+    ...(head ? { head: head as string } : {}),
+  };
 }
 
 /** The error a refusal or failure of a run object carried (its JSON body), thrown again. */
@@ -663,6 +671,7 @@ export async function fetchRunCopy(
               [COPY_HEADER]: JSON.stringify({
                 bundle: false,
                 lfs: options.lfs,
+                ...(options.working === false ? { working: false } : {}),
                 ...(options.head ? { head: options.head } : {}),
               }),
             }

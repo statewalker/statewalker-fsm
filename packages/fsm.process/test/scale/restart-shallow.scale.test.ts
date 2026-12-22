@@ -44,7 +44,9 @@ const until = async (ready: () => Promise<boolean>, ms: number) => {
 const requestsOf = async (object: string, run: string) => {
   const response = await workerd.mf.dispatchFetch(`http://workerd/runs/${object}/object-requests`);
   const { requests } = (await response.json()) as { requests: string[] };
-  return requests.filter((r) => r.includes(`/runs/${run}/`));
+  // The restart's own: those before the first alarm (the copy's completion, #492).
+  const own = requests.includes("alarm") ? requests.slice(0, requests.indexOf("alarm")) : requests;
+  return own.filter((r) => r.includes(`/runs/${run}/`));
 };
 
 type Restart = { ms: number; requests: string[]; status: string };
