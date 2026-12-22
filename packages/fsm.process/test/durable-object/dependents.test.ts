@@ -9,6 +9,7 @@ import {
   BeginRefusedError,
   dependentsClient,
   dependentsGuard,
+  dependentsRoute,
   readsClient,
   readsOriginal,
   readsRoute,
@@ -261,6 +262,13 @@ describe("the reads route and client (statewalker-fsm#499)", () => {
   it("is named by its alternative and original", () => {
     expect(readsRoute("/runs/alt/reads/r1")).toEqual({ alternative: "alt", original: "r1" });
     expect(readsRoute("/runs/r1/dependents/alt")).toBeUndefined();
+  });
+
+  it("leaves the routes of a run named like a segment alone", () => {
+    // `…/<run>/<action>` of runs whose ids are the segments: not the reads or dependents routes.
+    expect(readsRoute("/runs/reads/status")).toBeUndefined();
+    expect(dependentsRoute("/runs/dependents/status")).toBeUndefined();
+    expect(dependentsRoute("/runs/r1/dependents/alt")).toEqual({ run: "r1", alternative: "alt" });
   });
 
   it("answers whether the alternative reads the original, over the alternative's object", async () => {

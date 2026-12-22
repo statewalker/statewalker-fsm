@@ -1695,7 +1695,9 @@ statewalker/statewalker-fsm#470).
   history (`readsClient`, `GET …/<alt>/reads/<run>`, as the run's owner with `run.read` on it;
   statewalker-fsm#499): it does while its restart is under way and while it holds the
   alternative beside the original's copy (`readsOriginal`). One that does not (it never started,
-  its restart died, its completion was lost) loses its entry; one that cannot be asked keeps it. A
+  its restart died, or it was archived) loses its entry; one that cannot be asked keeps it (a
+  whole copy whose completion was lost is pruned once the shallow copy narrows the check,
+  statewalker-fsm#513). A
   begin from an archived original records nothing and answers `archived`: the restart takes the
   archive's bundle copy. The history takes the guard as its `dependents` option
   (`DependentsGuard`); without it, a run waits for none.

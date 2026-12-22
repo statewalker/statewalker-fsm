@@ -11,7 +11,7 @@
 //   `archived`: the restart takes the archive's bundle copy (ADR point 4).
 // - Before its hold refuses, the original asks each alternative its record names whether it still
 //   reads the run's history (`reads`, statewalker-fsm#499): one that does not (it never started,
-//   its restart died, its completion was lost) loses its entry. One that cannot be asked keeps it.
+//   its restart died, or it was archived) loses its entry. One that cannot be asked keeps it.
 //
 // The routes, on the original's object, as the alternative's actor (`run.restore` on the
 // original, as its bundle):
@@ -35,6 +35,9 @@ import { decodeError, failure } from "./run-calls.ts";
 
 /** The routes' path segment: `…/<original>/dependents/<alt>`. */
 export const RUN_DEPENDENTS = "dependents";
+
+/** The segment before a run's id in the routes' paths (`…/runs/<run>/…`). */
+const RUNS_SEGMENT = "runs";
 
 /** The reads route's path segment, on the alternative's object: `…/<alt>/reads/<original>`. */
 export const RUN_READS = "reads";
@@ -135,6 +138,8 @@ export function dependentsGuard(
 /** The parts of a dependents route (`…/<original>/dependents/<alt>`), if `path` is one. */
 export function dependentsRoute(path: string): { run: string; alternative: string } | undefined {
   const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  // `runs/` first, as the client builds it: a run named `dependents` keeps its own routes.
+  if (parts.length < 4 || parts.at(-4) !== RUNS_SEGMENT) return undefined;
   const [run, segment, alternative] = parts.slice(-3);
   if (segment !== RUN_DEPENDENTS || !run || !alternative) return undefined;
   return { run, alternative };
@@ -182,7 +187,7 @@ export function dependentsClient(
   actorHeaders: (actor: Actor) => Record<string, string>,
 ): DependentsClient {
   const call = async (method: string, actor: Actor, original: string, alternative: string) => {
-    const url = `https://run-object/runs/${encodeURIComponent(original)}/${RUN_DEPENDENTS}/${encodeURIComponent(alternative)}`;
+    const url = `https://run-object/${RUNS_SEGMENT}/${encodeURIComponent(original)}/${RUN_DEPENDENTS}/${encodeURIComponent(alternative)}`;
     const response = await objectOf(original).fetch(url, { method, headers: actorHeaders(actor) });
     const body = response.status === 204 ? {} : await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -234,7 +239,9 @@ export async function withDependent<T>(
  * Whether the alternative's object still reads `original`'s history (statewalker-fsm#499): while
  * its restart is under way, and while it holds its alternative restarted from `original` beside
  * that original's copy (the base of its history, dropped once the alternative is archived). An
- * object holding no such alternative (it never started, or its restart died) reads nothing.
+ * object holding no such alternative (it never started, or its restart died) reads nothing. A
+ * whole copy whose completion was lost still counts as reading until the alternative is archived
+ * (statewalker-fsm#513: narrowed to a copy still shallow once the shallow copy lands).
  */
 export async function readsOriginal(
   files: RunFiles,
@@ -258,6 +265,8 @@ export async function readsOriginal(
 /** The parts of a reads route (`…/<alt>/reads/<original>`), if `path` is one. */
 export function readsRoute(path: string): { alternative: string; original: string } | undefined {
   const parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  // `runs/` first, as the client builds it: a run named `reads` keeps its own routes.
+  if (parts.length < 4 || parts.at(-4) !== RUNS_SEGMENT) return undefined;
   const [alternative, segment, original] = parts.slice(-3);
   if (segment !== RUN_READS || !alternative || !original) return undefined;
   return { alternative, original };
@@ -299,7 +308,7 @@ export function readsClient(
 ): ReadsClient {
   return {
     async reads(actor, alternative, original) {
-      const url = `https://run-object/runs/${encodeURIComponent(alternative)}/${RUN_READS}/${encodeURIComponent(original)}`;
+      const url = `https://run-object/${RUNS_SEGMENT}/${encodeURIComponent(alternative)}/${RUN_READS}/${encodeURIComponent(original)}`;
       const response = await objectOf(alternative).fetch(url, {
         method: "GET",
         headers: actorHeaders(actor),
