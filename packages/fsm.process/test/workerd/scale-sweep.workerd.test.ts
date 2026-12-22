@@ -26,6 +26,11 @@ describe("the workerd sweep's host", () => {
       // Small enough for one event (`SWEEP_SLICE`), measured as one.
       expect(m.events).toBe(1);
       expect(m.eventCpuMs).toBe(m.cpuMs);
+      // The isolate's thread is the event's CPU; the whole process, V8's threads included, beside
+      // it (statewalker-fsm#510).
+      expect(m.processCpu?.cpuMs).toBeGreaterThanOrEqual(m.cpuMs ?? Infinity);
+      expect(m.processCpu?.v8CpuMs).toBeGreaterThanOrEqual(0);
+      expect(m.processCpu?.eventCpuMs).toBe(m.processCpu?.cpuMs);
       // The isolate's heap, read over its inspector while the point ran.
       expect(m.peakBytes).toBeGreaterThan(1024 * 1024);
       expect(overLimits(m, RUNTIME_LIMITS.workerd)).toBeUndefined();

@@ -58,12 +58,6 @@ export function descendants(root: number, name: RegExp): number[] {
   return [...below].filter((pid) => pid !== root && name.test(parents.get(pid)?.name ?? ""));
 }
 
-/** The CPU time of a process so far, in ms (0 once it is gone). */
-export const cpuMsOf = (pid: number) => {
-  const stat = read(pid, "stat");
-  return stat ? cpuMsOfStat(stat) : 0;
-};
-
 /** The resident high-water mark of a process, in bytes (0 once it is gone). */
 export const highWaterOf = (pid: number) => {
   const status = read(pid, "status");
@@ -100,3 +94,25 @@ export const threadCpuMs = ({ pid, tid }: Thread) => {
   const stat = read(pid, `task/${tid}/stat`);
   return stat ? cpuMsOfStat(stat) : undefined;
 };
+
+/** A process's /proc/<pid>/stat line (undefined once it is gone). */
+export const statOf = (pid: number) => read(pid, "stat");
+
+/** A thread of a process, as /proc/<pid>/task/<tid> holds it: its id, name and stat line. */
+export type ThreadStat = { tid: number; name: string; stat: string };
+
+/** The threads of a process, each with its name and stat line (none once it is gone). */
+export function threadStatsOf(pid: number): ThreadStat[] {
+  let tids: string[] = [];
+  try {
+    tids = readdirSync(`/proc/${pid}/task`);
+  } catch {
+    return [];
+  }
+  const found: ThreadStat[] = [];
+  for (const tid of tids) {
+    const stat = read(pid, `task/${tid}/stat`);
+    if (stat) found.push({ tid: Number(tid), name: parentOfStat(stat).name, stat });
+  }
+  return found;
+}

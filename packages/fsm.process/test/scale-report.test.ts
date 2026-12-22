@@ -65,6 +65,24 @@ describe("sweepReport's events (statewalker-fsm#295)", () => {
     // A point not spread over events has neither.
     expect(report.markdown).toMatch(/\| 0\.0 \| – \| – \|/);
   });
+
+  it("tables the whole process's CPU beside the isolate's, where the host splits it (statewalker-fsm#510)", () => {
+    const report = sweepReport("length", sweep, [
+      at(100_000, {
+        ...measures(10, 49_400),
+        events: 7,
+        eventCpuMs: 9_460,
+        processCpu: { cpuMs: 79_100, v8CpuMs: 29_400, eventCpuMs: 14_400 },
+      }),
+      at(10, measures(1, 5)),
+    ]);
+    expect(report.markdown).toMatch(
+      /\| event CPU s \| process CPU s \(V8\) \| process event CPU s \|/,
+    );
+    expect(report.markdown).toMatch(/\| 7 \| 9\.5 \| 79\.1 \(29\.4\) \| 14\.4 \|/);
+    // A host that does not split it has neither.
+    expect(report.markdown).toMatch(/\| – \| – \| – \| – \|/);
+  });
 });
 
 describe("sweepReport", () => {
