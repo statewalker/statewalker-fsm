@@ -71,7 +71,12 @@ describe("an alternative's shallow copy, completed in the background", { timeout
     await get(`${alt}/unreachable?run=${run}&only=dependents&on=1`);
     await get(`${alt}/release-alarms`);
     expect(await until(async () => (await api.run(alt)).status === "completed")).toBe(true);
-    await new Promise((r) => setTimeout(r, 100));
+    // The notice was tried, and did not reach the original (the worker records it, then fails it).
+    const tried = async () =>
+      (await get<{ requests: string[] }>(`${alt}/object-requests`)).requests.some((r) =>
+        r.includes("/dependents/"),
+      );
+    expect(await until(tried)).toBe(true);
     // Not heard: the copy stays a copy, and the original still waits for it.
     expect(await incomplete(alt, run)).toBe(true);
     await expect(api.archive(run)).rejects.toMatchObject({ name: "IncompleteAlternativesError" });

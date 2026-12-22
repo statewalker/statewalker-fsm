@@ -148,12 +148,12 @@ export function sweepReport(
     const size = `${n(p.size)}${sweep.target !== undefined && p.size === sweep.target ? " (target)" : ""}`;
     if (!m) {
       const f = p.failure;
-      return `| ${size} | | | ${s(p.driverMs)} | | | | | | | | | | ${f ? `${FAILURE[f.kind]}: ${f.message}` : "no result"} |`;
+      return `| ${size} | | | ${s(p.driverMs)} | | | | | | | | | | | | ${f ? `${FAILURE[f.kind]}: ${f.message}` : "no result"} |`;
     }
     const calls = sweepWork["store calls"](m.work);
     const stored = sweepWork["bytes stored"](m.work);
     const gc = m.cpuMs !== undefined && m.cpuMs > 1.5 * m.wallMs ? " (CPU > wall: GC)" : "";
-    return `| ${size} | ${n(m.instances)} | ${n(m.entries)} | ${s(m.wallMs)} | ${s(m.cpuMs)} | ${m.events === undefined ? "–" : n(m.events)} | ${s(m.eventCpuMs)} | ${mb(m.peakBytes)} | ${n(calls)} | ${mb(stored)} | ${n(m.reloadMs)} | ${n(m.firstPageMs)} | ${n(m.buildMs)} | ${p.failure ? `${FAILURE[p.failure.kind]}: ${p.failure.message}` : `ok${gc}`} |`;
+    return `| ${size} | ${n(m.instances)} | ${n(m.entries)} | ${s(m.wallMs)} | ${s(m.cpuMs)} | ${m.events === undefined ? "–" : n(m.events)} | ${s(m.eventCpuMs)} | ${m.processCpu ? `${s(m.processCpu.cpuMs)} (${s(m.processCpu.v8CpuMs)})` : "–"} | ${s(m.processCpu?.eventCpuMs)} | ${mb(m.peakBytes)} | ${n(calls)} | ${mb(stored)} | ${n(m.reloadMs)} | ${n(m.firstPageMs)} | ${n(m.buildMs)} | ${p.failure ? `${FAILURE[p.failure.kind]}: ${p.failure.message}` : `ok${gc}`} |`;
   });
   const cost = (of: (m: ShapeMeasures) => number | undefined) =>
     growth(sorted.map((p) => ({ size: p.size, cost: p.measures ? of(p.measures) : undefined })));
@@ -172,8 +172,8 @@ export function sweepReport(
   const markdown = [
     `### ${dimension} (size: ${sweep.sizeOf}${sweep.target !== undefined ? `, target ${n(sweep.target)}` : ""})`,
     "",
-    "| size | instances | entries | wall s | CPU s | events | event CPU s | peak MB | store calls | MB stored | reload ms | 1st page ms | build ms | result |",
-    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    "| size | instances | entries | wall s | CPU s | events | event CPU s | process CPU s (V8) | process event CPU s | peak MB | store calls | MB stored | reload ms | 1st page ms | build ms | result |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ...rows,
     "",
     ...Object.entries(grown).map(([name, g]) => `- ${name}: ${describe(g)}`),

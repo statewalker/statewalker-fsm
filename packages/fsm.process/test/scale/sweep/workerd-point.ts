@@ -3,10 +3,11 @@
 // `EngineObject` or `RunObject` compose their engine. workerd measures nothing itself and its
 // production limits are not enforced locally, so this host measures from outside:
 //
-// - CPU: the workerd process's CPU time over each request (/proc: every thread, the loaded
-//   processes' isolates and SQLite included), in place of the scenario's own. The object carries
-//   one slice of the run per event (statewalker-fsm#295): the host posts the point, then its next
-//   event until the run ends, and reports the events, the most CPU one took, and their total;
+// - CPU: the CPU time of the thread that runs the isolate over each request (/proc, in place of
+//   the scenario's own), with V8's helper threads and the whole process beside it (workerd-cpu.ts,
+//   statewalker-fsm#510). The object carries one slice of the run per event (statewalker-fsm#295):
+//   the host posts the point, then its next event until the run ends, and reports the events, the
+//   most CPU one took, and their total;
 // - memory: the peak used heap of the worker's isolate, over its inspector (inspector.ts);
 // - wall: the scenario's own (local workerd's clocks advance; in production they stop).
 
@@ -20,7 +21,8 @@ import { nodeBundler } from "../../../src/node/index.ts";
 import { bundleWorker } from "../../workerd/harness.ts";
 import { miniflareOptions } from "../../workerd/miniflare-options.ts";
 import { sampleHeap } from "./inspector.ts";
-import { cpuMsOf, descendants, highWaterOf } from "./proc.ts";
+import { descendants, highWaterOf } from "./proc.ts";
+import { cpuSpent, type WorkerdCpu, workerdCpuMeasures, workerdCpuOf } from "./workerd-cpu.ts";
 import {
   decodeEventResponse,
   encodeBundleFailure,
@@ -99,15 +101,15 @@ export async function startScaleWorkerd(): Promise<ScaleWorkerd> {
       if (pid === undefined) throw new Error("no workerd process found");
       const id = randomUUID();
       const heap = await sampleHeap(inspectorPort, new RegExp(`^core:user:${WORKER}$`));
-      const eventsCpuMs: number[] = [];
+      const eventsCpu: WorkerdCpu[] = [];
       let result: ReturnType<typeof decodeEventResponse>;
       let peakBytes = 0;
       try {
         for (let url = pointUrl(object, id); ; url = nextEventUrl(object, id)) {
-          const cpuBegin = cpuMsOf(pid);
+          const cpuBegin = workerdCpuOf(pid);
           const response = await mf.dispatchFetch(url, {
             method: "POST",
-            ...(eventsCpuMs.length
+            ...(eventsCpu.length
               ? {}
               : {
                   body: encodePointRequest({
@@ -117,7 +119,7 @@ export async function startScaleWorkerd(): Promise<ScaleWorkerd> {
                 }),
           });
           const text = await response.text();
-          eventsCpuMs.push(cpuMsOf(pid) - cpuBegin);
+          eventsCpu.push(cpuSpent(cpuBegin, workerdCpuOf(pid)));
           if (!response.ok) return { failure: { kind: "error", message: text.slice(0, 300) } };
           result = decodeEventResponse(text);
           if (!("spent" in result)) break;
@@ -126,16 +128,7 @@ export async function startScaleWorkerd(): Promise<ScaleWorkerd> {
         ({ peakBytes } = await heap.stop());
       }
       if (!("measures" in result)) return result;
-      const cpuMs = eventsCpuMs.reduce((a, b) => a + b, 0);
-      return {
-        measures: {
-          ...result.measures,
-          cpuMs,
-          events: eventsCpuMs.length,
-          eventCpuMs: Math.max(...eventsCpuMs),
-          peakBytes,
-        },
-      };
+      return { measures: { ...result.measures, ...workerdCpuMeasures(eventsCpu), peakBytes } };
     },
     highWater: () => (pid === undefined ? 0 : highWaterOf(pid)),
     dispose: () => mf.dispose(),
