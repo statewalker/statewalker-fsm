@@ -55,6 +55,13 @@ export type ProcessLimits = {
   concurrency?: number;
   /** Milliseconds each exit handler and cleanup attempt has before it counts as failed. */
   exitTimeout?: number;
+  /**
+   * The step budget of the process's calls (statewalker-fsm#190): the wall and the CPU
+   * milliseconds one call of its code may take. They lower the host's (its isolating loader's
+   * `budget`), never raise it; a resource the host's loader does not enforce stays unenforced.
+   */
+  stepWallMs?: number;
+  stepCpuMs?: number;
 };
 
 /** A process's `process.json`. */
