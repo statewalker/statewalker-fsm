@@ -455,13 +455,13 @@ export class RunObject {
     });
   }
 
-  /** The run's `run.json` at its last commit. */
   /**
    * Who a copy's lazy fetches from its original act as (statewalker-fsm#491): the restart's actor,
    * then the alternative's owner.
    */
   private copyActor?: Actor;
 
+  /** The run's `run.json` at its last commit. */
   private async record(): Promise<RunRecord | undefined> {
     return this.runId ? readRunRecord(this.store.files, this.runId) : undefined;
   }

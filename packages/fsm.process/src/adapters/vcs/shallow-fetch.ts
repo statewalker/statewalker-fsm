@@ -18,6 +18,20 @@ import { scopedFiles } from "./webrun-vcs.ts";
 
 const MODE_TREE = 0o040000;
 
+/**
+ * The original's main moved between the point and the fetch (a running original committed): the
+ * copy asked for `asked` and found `fetched`.
+ */
+export class OriginalMovedError extends Error {
+  constructor(
+    readonly asked: string,
+    readonly fetched: string | undefined,
+  ) {
+    super(`the original's main moved: ${asked} asked, ${fetched ?? "none"} fetched`);
+    this.name = "OriginalMovedError";
+  }
+}
+
 /** Copies `source` into the empty or absent run folder `dir`; resolves with the parent commit. */
 export async function fetchShallow(
   files: RunFiles,
@@ -53,9 +67,7 @@ export async function fetchShallow(
     await connection.close();
   }
   const head = (await backend.history.refs.resolve(DEFAULT_BRANCH_REF))?.objectId;
-  if (head !== source.head) {
-    throw new Error(`the original's main moved: ${source.head} asked, ${head ?? "none"} fetched`);
-  }
+  if (head !== source.head) throw new OriginalMovedError(source.head, head);
   // The parent: `depth` commits down main from the head (the head is the first).
   let parent = head;
   for (let n = 1; n < source.depth; n++) {
