@@ -439,6 +439,8 @@ export class FsmRun {
   private received: Array<{ request: string; bytes: number }> = [];
   /** The runs whose objects this one cannot reach (statewalker-fsm#492). */
   private readonly unreachable = new Set<string>();
+  /** Whether this object's alarms are held (its copy stays incomplete, statewalker-fsm#494). */
+  private held = false;
   constructor(
     private readonly ctx: DurableObjectStateLike,
     private readonly env: Env,
@@ -559,6 +561,11 @@ export class FsmRun {
       else this.unreachable.delete(run);
       return Response.json({ unreachable: [...this.unreachable] });
     }
+    if (url.pathname.endsWith("/hold-alarms")) {
+      // `?on=1|0`: this object's alarms do nothing, or again run (statewalker-fsm#494).
+      this.held = url.searchParams.get("on") === "1";
+      return Response.json({ held: this.held });
+    }
     if (url.pathname.endsWith("/copy-incomplete")) {
       // Whether this object's copy of run `?run=` is still a shallow copy (#492).
       return (async () => {
@@ -615,6 +622,7 @@ export class FsmRun {
     return this.run.fetch(request);
   }
   alarm() {
+    if (this.held) return;
     // Each alarm's requests to other objects, apart (statewalker-fsm#492).
     this.received.push({ request: "alarm", bytes: 0 });
     this.requests.push("alarm");

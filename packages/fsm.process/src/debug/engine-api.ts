@@ -1202,7 +1202,11 @@ export function createEngineApi(options: EngineApiOptions): EngineApi {
       await onRun(actor, "run.read", run);
       checkInstance(instance);
       if (instancePathProblem(path)) throw notAnInstancePath(path);
-      if (at !== undefined) return (await history.restore(run, at)).read(instance, path);
+      if (at !== undefined) {
+        // The file, fetched with the records where the run is a copy that lacks it (#494).
+        const also = [dataPath(instance, path)];
+        return (await history.restore(run, at, { also })).read(instance, path);
+      }
       return readText(runFilePath(run, dataPath(instance, path)));
     },
     async cancel(actor, run, { grace } = {}) {

@@ -3,7 +3,13 @@
 // changed paths to its parent's tree, loading and storing only the trees on their way, so the
 // folders of untouched instances keep their tree ids. No index and no worktree are written: the
 // run folder's files are the run's working state, read at each commit.
-import { type History, objectFormatOf, type TreeEntry, writePack } from "@statewalker/vcs-core";
+import {
+  type History,
+  historyWithoutLazyFetch,
+  objectFormatOf,
+  type TreeEntry,
+  writePack,
+} from "@statewalker/vcs-core";
 import { createGitFilesBackend, prunePacked } from "@statewalker/vcs-store-files";
 import {
   createFilesLfsStore,
@@ -602,6 +608,20 @@ async function repository(
         };
         id = commit.parents[0];
       }
+    },
+    async prefetch(commit, paths) {
+      const promisor = backend.objects.promisor;
+      if (!promisor?.hasPromisorRemote()) return;
+      // What is here, never fetched one by one.
+      const local = historyWithoutLazyFetch(backend.history);
+      const ids: string[] = [];
+      for (const path of paths) {
+        const entry = await entryAt(commit, path).catch(() => undefined);
+        if (entry && entry.mode !== MODE_TREE && !(await local.blobs.has(entry.id))) {
+          ids.push(entry.id);
+        }
+      }
+      if (ids.length) await promisor.prefetch(ids);
     },
     async read(commit, path) {
       const blob = await blobAt(commit, path);

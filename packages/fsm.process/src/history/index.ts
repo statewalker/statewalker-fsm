@@ -24,6 +24,7 @@ export {
   REPACK_MAX_OBJECTS,
   REPACK_OBJECTS_PER_COMMIT,
   type RepackSettings,
+  type RestoreOptions,
   type RunState,
   repackCost,
 } from "./history.ts";

@@ -35,6 +35,12 @@ export type RunRepositoryReader = {
   readonly folder: string;
   /** The branch's last commit, if any. */
   head(branch?: string): Promise<string | undefined>;
+  /**
+   * Fetches in one batch what of `paths` at `commit` a copy lacks (statewalker-fsm#494: a shallow
+   * copy's absent history is read from its original); nothing for a complete repository, or for
+   * a path that is not there.
+   */
+  prefetch?(commit: string, paths: readonly string[]): Promise<void>;
   /** The commits of a branch (or from a commit), newest first, following first parents. */
   log(from?: string): AsyncIterable<RunCommitInfo>;
   /** A file's content at a commit (an LFS file's, through its pointer); undefined when absent. */
