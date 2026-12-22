@@ -8,6 +8,7 @@ import { inject } from "vitest";
 import { WebSocket } from "ws";
 import { testAttempt } from "../../../../vitest.test-budget.attempt.ts";
 import { nodeBundler, type Transport, webSocketTransport } from "../../src/node/index.ts";
+import { miniflareOptions } from "./miniflare-options.ts";
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -99,33 +100,30 @@ export async function startWorkerd(
     const text = await new Promise<string>((resolve) => waiting.push(resolve));
     return new Response(text);
   };
-  const mf = new Miniflare({
-    ...(options.persist ? { durableObjectsPersist: options.persist } : {}),
-    bindings: {
-      ...(options.inject ? { INJECT_FILE: options.inject } : {}),
-      ...(options.pause ? { PAUSE_RUN: options.pause } : {}),
-      ...(options.slice ? { SLICE: options.slice as unknown as string } : {}),
-      ...(options.copySlice ? { COPY_SLICE: options.copySlice as unknown as string } : {}),
-      ...(options.logTimeout !== undefined ? { LOG_TIMEOUT: options.logTimeout } : {}),
-      // Bundles are plain JSON; Miniflare types a JSON binding narrower than `unknown[]`.
-      ...(options.library ? { LIBRARY: options.library as unknown as string } : {}),
-    },
-    name: "fsm-process",
-    modules: [{ type: "ESModule", path: "worker.js", contents: await bundled }],
-    compatibilityDate: "2025-09-01",
-    durableObjects: {
-      HARNESS: { className: "PortHarness", useSQLite: true },
-      RUN: { className: "FsmRun", useSQLite: true },
-      DIRECTORY: { className: "FsmDirectory", useSQLite: true },
-      RUNNER: { className: "FsmJobRunner", useSQLite: true },
-      ENGINE: { className: "FsmEngine", useSQLite: true },
-    },
-    workerLoaders: { LOADER: {} },
-    // The archive's bucket: R2 kept by Miniflare (in memory), no cloud account.
-    r2Buckets: ["ARCHIVE"],
-    // esbuild cannot run in workerd: the worker's bundler calls the Node one.
-    serviceBindings: { BUNDLER: bundleService, SLOW: slowService },
-  });
+  const mf = new Miniflare(
+    miniflareOptions(
+      {
+        name: "fsm-process",
+        module: await bundled,
+        compatibilityDate: "2025-09-01",
+        durableObjects: CLASSES,
+        json: {
+          ...(options.inject ? { INJECT_FILE: options.inject } : {}),
+          ...(options.pause ? { PAUSE_RUN: options.pause } : {}),
+          ...(options.slice ? { SLICE: options.slice } : {}),
+          ...(options.copySlice ? { COPY_SLICE: options.copySlice } : {}),
+          ...(options.logTimeout !== undefined ? { LOG_TIMEOUT: options.logTimeout } : {}),
+          ...(options.library ? { LIBRARY: options.library } : {}),
+        },
+        workerLoaders: ["LOADER"],
+        // The archive's bucket: R2 kept by Miniflare (in memory), no cloud account.
+        r2Buckets: ["ARCHIVE"],
+        // esbuild cannot run in workerd: the worker's bundler calls the Node one.
+        services: { BUNDLER: bundleService, SLOW: slowService },
+      },
+      { persist: options.persist },
+    ),
+  );
   const url = await mf.ready;
   return {
     mf,

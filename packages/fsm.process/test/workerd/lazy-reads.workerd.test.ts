@@ -41,7 +41,7 @@ async function lazyAlternative(name: string) {
   expect(await until(async () => (await api.run(run)).status === "completed")).toBe(true);
   const steps = (await api.history(run)).entries.filter((e) => e.type === "step");
   const alt = runId(`${name}-alt`);
-  await get(`${alt}/hold-alarms?on=1`);
+  await get(`${alt}/hold-alarms`);
   await api.restartFrom(run, { at: steps[steps.length - 1].stamp, runId: alt });
   expect(await until(async () => (await api.run(alt)).status === "completed")).toBe(true);
   expect((await get<{ incomplete: boolean }>(`${alt}/copy-incomplete?run=${run}`)).incomplete).toBe(

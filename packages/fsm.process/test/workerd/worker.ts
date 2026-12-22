@@ -442,8 +442,8 @@ export class FsmRun {
   private received: Array<{ request: string; bytes: number }> = [];
   /** The runs whose objects this one cannot reach (statewalker-fsm#492). */
   private readonly unreachable = new Set<string>();
-  /** Whether this object's alarms are held (its copy stays incomplete, statewalker-fsm#494). */
-  private held = false;
+  /** A test's hold on the object's alarms (`/hold-alarms`, `/release-alarms`). */
+  private alarms = { held: false, missed: false };
   constructor(
     private readonly ctx: DurableObjectStateLike,
     private readonly env: Env,
@@ -547,6 +547,21 @@ export class FsmRun {
   }
   fetch(request: Request) {
     const url = new URL(request.url);
+    if (url.pathname.endsWith("/hold-alarms")) {
+      // A test's hold on the object's alarms: they come and are kept, not run, until released.
+      this.alarms = { held: true, missed: false };
+      return Response.json({});
+    }
+    if (url.pathname.endsWith("/release-alarms")) {
+      return (async () => {
+        const missed = this.alarms.missed;
+        this.alarms = { held: false, missed: false };
+        // The alarm kept while held comes now, as the runtime delivers one: the run goes on, and
+        // its object asks for its next alarm itself.
+        if (missed) await this.run.alarm();
+        return Response.json({});
+      })();
+    }
     if (url.pathname.endsWith("/rehydrate")) {
       // What CellB's hibernation does (statewalker-fsm#114): a new object over the same state.
       this.run = this.create(this.ctx, this.env);
@@ -572,15 +587,6 @@ export class FsmRun {
       if (url.searchParams.get("on") === "1") this.unreachable.add(run);
       else this.unreachable.delete(run);
       return Response.json({ unreachable: [...this.unreachable] });
-    }
-    if (url.pathname.endsWith("/alarm-now")) {
-      // An alarm now, as the runtime's (one held meanwhile is not run again, #492).
-      return this.run.alarm().then(() => Response.json({ alarmed: true }));
-    }
-    if (url.pathname.endsWith("/hold-alarms")) {
-      // `?on=1|0`: this object's alarms do nothing, or again run (statewalker-fsm#494).
-      this.held = url.searchParams.get("on") === "1";
-      return Response.json({ held: this.held });
     }
     if (url.pathname.endsWith("/copy-incomplete")) {
       // Whether this object's copy of run `?run=` is still a shallow copy (#492).
@@ -645,7 +651,10 @@ export class FsmRun {
     return this.run.fetch(request);
   }
   alarm() {
-    if (this.held) return;
+    if (this.alarms.held) {
+      this.alarms.missed = true;
+      return;
+    }
     // Each alarm's requests to other objects, apart (statewalker-fsm#492).
     this.received.push({ request: "alarm", bytes: 0 });
     this.requests.push("alarm");

@@ -126,10 +126,10 @@ describe("Restart from here across objects, shallowly", { timeout: 60_000 }, () 
     const { run, steps } = await grown(api, "d1", 1);
     const alt = runId("d1-alt");
     // Its alarms held: its copy does not complete in the background meanwhile (#492).
-    await get(`${alt}/hold-alarms?on=1`);
+    await get(`${alt}/hold-alarms`);
     await api.restartFrom(run, { at: steps[steps.length - 1], runId: alt });
     await expect(api.archive(run)).rejects.toMatchObject({ name: "IncompleteAlternativesError" });
-    await get(`${alt}/hold-alarms?on=0`);
+    await get(`${alt}/release-alarms`);
     await close();
   });
 
