@@ -89,6 +89,7 @@ import {
   serveRunCall,
   serveRunRestart,
 } from "./run-calls.ts";
+import { RUN_GIT, runGitPath, serveRunGit } from "./run-git-route.ts";
 import { eventPacer } from "./slice.ts";
 import { type SqlRunStore, sqlRunStore } from "./sql-store.ts";
 import type { DurableObjectStateLike, HibernatableWebSocketLike } from "./types.ts";
@@ -560,7 +561,9 @@ export class RunObject {
     await this.ready;
     this.pacer.begin();
     const parts = new URL(request.url).pathname.split("/").filter(Boolean).map(decodeURIComponent);
-    const [run, action] = parts.slice(-2);
+    // `…/<run>/<action>`, or the git route's `…/<run>/git/<its path>` (run-git-route.ts).
+    const git = runGitPath(parts);
+    const [run, action] = git ? [git.run, RUN_GIT] : parts.slice(-2);
     if (!run || !action) return text("not found", 404);
     if (!isRunId(run)) return text(`"${run}" is not a run id`, 400);
     if (this.runId && run !== this.runId) {
@@ -606,6 +609,10 @@ export class RunObject {
             run,
           ),
         );
+      case RUN_GIT:
+        // The run's repository over git protocol v2, upload-pack only, for Restart from here in
+        // another object (`run.restore`; statewalker-fsm#490).
+        return serveRunGit(request, { engine: this.engine, vcs: this.vcs, actor, run });
       case RUN_RESTART: {
         // Restart from here into this object: the original's copy, fetched from its object, then
         // the alternative `run`.
