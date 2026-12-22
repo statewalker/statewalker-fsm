@@ -72,6 +72,8 @@ export {
   isChildIdWidth,
   KNOWN_BUNDLE_FORMATS,
   MAX_CHILD_ID_WIDTH,
+  type ManifestLimits,
+  manifestLimits,
   manifestProblems,
 } from "./manifest.ts";
 export {
