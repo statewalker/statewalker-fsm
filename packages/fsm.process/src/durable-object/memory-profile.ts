@@ -2,8 +2,7 @@
 // the defaults of the run store, the restore checkpoints and the git layer are sized for a
 // desktop. `RunObject`, `RunDirectory` and `EngineObject` use this profile unless their options
 // give another (`memory`).
-import { SMALL_HOST_MEMORY_PROFILE } from "@statewalker/vcs-core";
-import type { VcsMemoryProfile } from "../adapters/vcs/index.ts";
+import { SMALL_HOST_VCS_MEMORY_PROFILE, type VcsMemoryProfile } from "../adapters/vcs/index.ts";
 
 /** What a Durable Object host may hold in memory. */
 export type DurableObjectMemoryProfile = {
@@ -28,16 +27,17 @@ const MiB = 1024 * 1024;
 /**
  * The profile for 128 MB objects: run-store reads of 1 MiB per query, 16 MiB of restore
  * checkpoints, 20 MiB of facts kept for history queries, as the folds estimate them (50,000
- * entries with small values), and webrun-vcs's profile for 128 MB hosts for the git layer
- * (`SMALL_HOST_MEMORY_PROFILE`, defined there): a 16 MiB delta-base cache without an oversized
- * base kept, a 16 MiB delta window, an 8 MiB delta cache, a 16 MiB resolved-base cache on import,
- * no delta search over 1 MiB (the run store's LFS threshold), objects held whole up to 32 MiB.
+ * entries with small values), and for the git layer webrun-vcs's profile for 128 MB hosts
+ * (`SMALL_HOST_MEMORY_PROFILE`, defined there, re-exported by the vcs adapter): a 16 MiB
+ * delta-base cache keeping no oversized base, a 16 MiB delta window, an 8 MiB delta cache, a
+ * 16 MiB resolved-base cache on import, no delta search over 1 MiB (the run store's LFS
+ * threshold), objects held whole up to 32 MiB.
  */
 export const DURABLE_OBJECT_MEMORY_PROFILE = Object.freeze({
   wholeReadLimit: 1 * MiB,
   restoreCheckpointBytes: 16 * MiB,
   queryFactBytes: 20 * MiB,
-  vcs: SMALL_HOST_MEMORY_PROFILE,
+  vcs: SMALL_HOST_VCS_MEMORY_PROFILE,
 }) satisfies Required<DurableObjectMemoryProfile>;
 
 /** The SQL run store's options under `memory`. */

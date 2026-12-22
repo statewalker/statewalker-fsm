@@ -5,7 +5,14 @@
 // window and cache, the big-file threshold) and to a bundle's `importPack` (the resolved-base
 // cache). The functions below are the only place the adapter turns the profile into webrun-vcs
 // options.
-import type { MemoryProfile } from "@statewalker/vcs-core";
+import { type MemoryProfile, SMALL_HOST_MEMORY_PROFILE } from "@statewalker/vcs-core";
+
+/**
+ * webrun-vcs's profile for 128 MB hosts (Durable Objects), defined there: 16 MiB caches and delta
+ * window, no delta search over 1 MiB, no oversized delta base kept, objects whole up to 32 MiB.
+ */
+export const SMALL_HOST_VCS_MEMORY_PROFILE: Readonly<Required<MemoryProfile>> =
+  SMALL_HOST_MEMORY_PROFILE;
 
 /** What the git layer may hold in memory; a field left out keeps webrun-vcs's default. */
 export type VcsMemoryProfile = MemoryProfile & {
