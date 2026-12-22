@@ -15,7 +15,7 @@ import {
 import type { History } from "../history/index.ts";
 import { createEngineApi, type EngineApi } from "./engine-api.ts";
 import type { QueryFactsOptions } from "./query-facts.ts";
-import { type ResumedRuns, resumeRunning } from "./resume-running.ts";
+import { type ResumedRuns, resumeRunning, warnNotResumed } from "./resume-running.ts";
 
 export type EngineHostOptions = {
   engine: Engine;
@@ -92,6 +92,6 @@ export async function hostEngine(options: EngineHostOptions): Promise<EngineHost
   if (bundles?.length) await api.publish(actor, bundles);
   if (options.resume === false) return { api, resumed: { opened: [], locked: [], failed: [] } };
   const resumed = await resumeRunning(api, actor);
-  for (const { run, error } of resumed.failed) console.warn(`run ${run} was not resumed`, error);
+  warnNotResumed(resumed);
   return { api, resumed };
 }

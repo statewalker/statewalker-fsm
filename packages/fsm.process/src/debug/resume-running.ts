@@ -45,6 +45,11 @@ export async function resumeRunning(api: EngineApi, actor: Actor): Promise<Resum
   return resumed;
 }
 
+/** Warns of each run `resumed` did not open for another reason than its lease. */
+export function warnNotResumed(resumed: ResumedRuns): void {
+  for (const { run, error } of resumed.failed) console.warn(`run ${run} was not resumed`, error);
+}
+
 /** Admits work of `cost` commits: undefined to go on now, else a promise of its turn (`Pacer`). */
 export type Admit = (cost: number) => Promise<void> | undefined;
 

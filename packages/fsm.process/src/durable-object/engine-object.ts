@@ -50,6 +50,7 @@ import {
   type LaterResume,
   resumeLater,
   resumingApi,
+  warnNotResumed,
 } from "../debug/index.ts";
 import { createExplorer, type Explorer } from "../explorer/index.ts";
 import { createHistory, type History } from "../history/index.ts";
@@ -231,7 +232,7 @@ export class EngineObject {
     });
     // Its failure is each event's (they await `ready`), not this chain's.
     this.ready.then(
-      () => this.later?.start(),
+      () => this.later?.start().then(warnNotResumed),
       () => {},
     );
   }
