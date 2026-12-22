@@ -503,6 +503,13 @@ export class FsmRun {
       this.run = this.create(this.ctx, this.env);
       return this.run.fetch(new Request(url.href.replace(/rehydrate$/, "status")));
     }
+    if (url.pathname.endsWith("/forget-claim")) {
+      // An object from before the run claim was kept (#385): no claim file, as an old object.
+      return (async () => {
+        await this.run.store.files.remove("/object/run");
+        return Response.json({});
+      })();
+    }
     if (url.pathname.endsWith("/run-folders")) {
       // The run folders the object's storage holds: its run, and a copy of an original.
       return (async () => {

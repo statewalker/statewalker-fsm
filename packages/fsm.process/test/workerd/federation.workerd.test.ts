@@ -166,6 +166,11 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     expect((await api.archive(run)).archived).toBeDefined();
     // Begun from the archived original: nothing recorded, the restart takes its bundle copy.
     expect(await dependents("begin", runId("pd1-alt3"))).toEqual({ state: "archived" });
+    // The same from an object that kept no claim of its run (from before the claim): evicted, it
+    // finds no run in its storage, and still answers for its archived run.
+    await workerd.call(`/runs/${run}/forget-claim`);
+    await workerd.evict("RUN", run);
+    expect(await dependents("begin", runId("pd1-alt4"))).toEqual({ state: "archived" });
     await connection.close();
   });
 

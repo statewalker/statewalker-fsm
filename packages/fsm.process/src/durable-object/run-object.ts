@@ -697,17 +697,17 @@ export class RunObject {
    */
   private async serveDependents(request: Request, run: string): Promise<Response> {
     if (!isRunId(run)) return text(`"${run}" is not a run id`, 400);
-    if ((this.runId ?? (await this.ownRun())) !== run) {
-      return text(`this object holds no run ${run}`, 404);
-    }
+    const own = this.runId ?? (await this.ownRun());
+    if (own !== undefined && own !== run)
+      return text(`this object holds run ${own}, not ${run}`, 404);
+    // An object that kept no claim (from before it) knows its archived run by the run index.
+    const entry = await readIndexEntry(this.engine.ports.runStore.files, run);
+    if (!entry) return text(`no run ${run}`, 404);
     const actor = await this.options.actorOf(request);
     if (!actor) return text("unauthenticated", 401);
-    return serveDependents(request, this.dependents, async (original) => {
-      const entry = await readIndexEntry(this.engine.ports.runStore.files, original);
-      return entry
-        ? this.engine.allowed(actor, "run.restore", { run: original, process: entry.process })
-        : false;
-    });
+    return serveDependents(request, this.dependents, (original) =>
+      this.engine.allowed(actor, "run.restore", { run: original, process: entry.process }),
+    );
   }
 
   /**
