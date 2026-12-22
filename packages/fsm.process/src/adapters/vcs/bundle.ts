@@ -21,7 +21,7 @@ import {
   bundleWriteOptions,
   type VcsMemoryProfile,
 } from "./memory.ts";
-import { packsSeen, retryingAfterRepack } from "./open-packs.ts";
+import { openRunRepositoryReader } from "./read-repository.ts";
 import { scopedFiles, type VcsOptions, webrunVcs } from "./webrun-vcs.ts";
 import { readWorktreeLink } from "./worktree-link.ts";
 
@@ -86,21 +86,16 @@ export async function writeBundle(
   dir: string,
   memory?: VcsMemoryProfile,
 ): Promise<RunBundle> {
-  // An alternative's folder: its branch of the repository it links to.
-  const link = await readWorktreeLink(files, dir);
-  const repoDir = link?.repoDir ?? dir;
-  const scoped = scopedFiles(files, repoDir);
-  // Before the backend scans its packs: a repack counted meanwhile is one it may not have seen.
-  const seen = packsSeen();
-  const backend = await createGitFilesBackend({
+  // An alternative's folder: its branch of the repository it links to. An object a repack moves
+  // into a new pack while the bundle is made is looked up again there.
+  const {
+    link,
+    repoDir,
     files: scoped,
-    create: false,
-    logAllRefUpdates: false,
-    ...backendMemoryOptions(memory),
-  });
-  const { history, packs } = backend;
-  // An object a repack moves into a new pack while the bundle is made is looked up again there.
-  const objects = retryingAfterRepack(backend.objects, packs, seen);
+    history,
+    objects,
+    packs,
+  } = await openRunRepositoryReader(files, dir, memory);
   const refs: Array<[string, string]> = [];
   if (link) {
     const resolved = await history.refs.resolve(`${BRANCH_REF}${link.branch}`);
