@@ -128,7 +128,7 @@ export async function bundleRun(
     return {
       bundle: none(),
       lfs: vcs.lfsObjects(files, folder, options.lfs),
-      working: workingFiles(files, folder),
+      working: workingFiles(files, folder, vcs, options.head),
     };
   }
   if (!present && entry.archived) {
