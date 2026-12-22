@@ -925,13 +925,15 @@ export class RunObject {
         this.clock.wakeSoon();
         return;
       }
-      this.copySizes.clear();
-      // The original no longer waits for this alternative (statewalker-fsm#493).
+      // The original no longer waits for this alternative (statewalker-fsm#493): told first, the
+      // copy finished after, so a notice that failed is given again at the next alarm.
       await dependentsClient(federation.runObject, federation.actorHeaders).complete(
         actor,
         original,
         this.runId,
       );
+      await this.vcs.finishCopy?.(files, folder);
+      this.copySizes.clear();
     } catch (error) {
       console.error(`completing the copy of ${original}:`, error);
       this.clock.wakeAt(Date.now() + slice.retryMs);

@@ -184,8 +184,8 @@ export type CopyLfsSource = {
 };
 
 /**
- * What one slice of a copy's completion did: `complete` (nothing is absent any more: the copy
- * dropped its promisor remote and its shallow state), or what it fetched.
+ * What one slice of a copy's completion did: `complete` (nothing is absent any more), or what
+ * it fetched.
  */
 export type CopySliceResult =
   | { complete: true }
@@ -259,7 +259,8 @@ export type RunVcs = {
    * One slice of the completion of the shallow copy in `dir` (statewalker-fsm#492): what is
    * absent is recomputed, then one request between objects fetches at most a slice of it (the
    * commits below its shallow boundary, the sizes of its absent blobs, some blobs, or some LFS
-   * objects from `lfs`). Once nothing is absent, the copy's promisor remote and shallow state go.
+   * objects from `lfs`). Once nothing is absent it answers complete, and changes nothing:
+   * `finishCopy` then removes the copy's promisor remote and shallow state.
    * `sizes` keeps what the original said of its blobs' sizes between slices (any map: an empty
    * one asks again).
    */
@@ -270,6 +271,8 @@ export type RunVcs = {
     lfs: CopyLfsSource,
     sizes: Map<string, number>,
   ): Promise<CopySliceResult>;
+  /** A complete copy in `dir` becomes a repository of its own (statewalker-fsm#492). */
+  finishCopy?(files: RunFiles, dir: string): Promise<void>;
   /**
    * The working state of the repository of `dir`: `lfs` into its LFS store, then main's head
    * files written (an absent LFS object fails it: never an empty file).

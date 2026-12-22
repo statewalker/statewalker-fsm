@@ -483,7 +483,14 @@ export class FsmRun {
               const url = new URL(typeof input === "string" ? input : input.url);
               const request = `${init?.method ?? "GET"} ${url.pathname}`;
               this.requests.push(request);
-              if (this.unreachable.has(run)) throw new Error("Network connection lost.");
+              if (this.unreachable.has(run)) {
+                throw new Error("Network connection lost.");
+              }
+              for (const cut of this.unreachable) {
+                if (cut.startsWith(`${run}~`) && url.pathname.includes(cut.slice(run.length + 1))) {
+                  throw new Error("Network connection lost.");
+                }
+              }
               const response = await stub.fetch(input, init);
               if (!response.body) return response;
               // Counted as it is read: a git client stops at its last packet, before the end.
@@ -559,7 +566,9 @@ export class FsmRun {
     }
     if (url.pathname.endsWith("/unreachable")) {
       // `?run=&on=1|0`: the run's object cannot be reached from this one, or again can (#492).
-      const run = url.searchParams.get("run") ?? "";
+      // `&only=<part>`: only the requests whose path holds `<part>` (#492: the dependents call).
+      const only = url.searchParams.get("only");
+      const run = `${url.searchParams.get("run") ?? ""}${only ? `~${only}` : ""}`;
       if (url.searchParams.get("on") === "1") this.unreachable.add(run);
       else this.unreachable.delete(run);
       return Response.json({ unreachable: [...this.unreachable] });
