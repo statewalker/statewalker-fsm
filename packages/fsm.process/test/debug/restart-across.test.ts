@@ -99,6 +99,22 @@ describe("bundleRun: the working files of a run's copy", () => {
     expect(after[chunk]).toBe(grown.toString("base64"));
   });
 
+  it("of a shallow copy (no bundle, statewalker-fsm#491) are only those its head does not hold", async () => {
+    const { engine, files, folder } = await endedLoop();
+    const head = (await (await vcs.read(files, folder))?.head()) as string;
+    const shallow = () => bundleRun({ engine, vcs }, alice, "r1", { bundle: false, lfs: [], head });
+    const before = await workingOf(await shallow());
+    const chunk = await aLogChunk(files, folder);
+    expect(before[chunk]).toBeUndefined();
+    const grown = Buffer.concat([
+      await bytesOf(files.read(`${folder}/${chunk}`)),
+      Buffer.from('{"after":"the commit"}\n'),
+    ]);
+    await files.write(`${folder}/${chunk}`, [grown]);
+    const after = await workingOf(await shallow());
+    expect(Object.keys(after).sort()).toEqual([...Object.keys(before), chunk].sort());
+  });
+
   it("leave a file of the last commit out, and send one absent from it or changed", async () => {
     const { engine, files, folder } = await endedLoop();
     // Two files committed: a small one and a large one (an LFS object).
