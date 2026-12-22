@@ -18,6 +18,7 @@ import type { PointResult } from "../../../src/conformance/index.ts";
 import type { ScaleShape, Slice } from "../../../src/core/index.ts";
 import { nodeBundler } from "../../../src/node/index.ts";
 import { bundleWorker } from "../../workerd/harness.ts";
+import { miniflareOptions } from "../../workerd/miniflare-options.ts";
 import { sampleHeap } from "./inspector.ts";
 import { cpuMsOf, descendants, highWaterOf } from "./proc.ts";
 import {
@@ -73,19 +74,19 @@ export type ScaleWorkerd = {
 export async function startScaleWorkerd(): Promise<ScaleWorkerd> {
   worker ??= bundleWorker(fileURLToPath(new URL("./workerd-worker.ts", import.meta.url)));
   const inspectorPort = await freePort();
-  const mf = new Miniflare({
-    name: WORKER,
-    modules: [{ type: "ESModule", path: "worker.js", contents: await worker }],
-    compatibilityDate: "2025-09-01",
-    durableObjects: {
-      ENGINE: { className: "ScaleEngine", useSQLite: true },
-      RUN: { className: "ScaleRun", useSQLite: true },
-      DIRECTORY: { className: "ScaleDirectory", useSQLite: true },
-    },
-    workerLoaders: { LOADER: {} },
-    serviceBindings: { BUNDLER: bundleService },
-    inspectorPort,
-  });
+  const mf = new Miniflare(
+    miniflareOptions(
+      {
+        name: WORKER,
+        module: await worker,
+        compatibilityDate: "2025-09-01",
+        durableObjects: { ENGINE: "ScaleEngine", RUN: "ScaleRun", DIRECTORY: "ScaleDirectory" },
+        workerLoaders: ["LOADER"],
+        services: { BUNDLER: bundleService },
+      },
+      { inspectorPort },
+    ),
+  );
   try {
     await mf.ready;
   } catch (error) {

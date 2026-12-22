@@ -435,6 +435,8 @@ export class FsmRun {
   run!: RunObject;
   /** The requests this object made to other run objects (statewalker-fsm#491), until read. */
   private requests: string[] = [];
+  /** A test's hold on the object's alarms (`/hold-alarms`, `/release-alarms`). */
+  private alarms = { held: false, missed: false };
   constructor(
     private readonly ctx: DurableObjectStateLike,
     private readonly env: Env,
@@ -515,6 +517,21 @@ export class FsmRun {
   }
   fetch(request: Request) {
     const url = new URL(request.url);
+    if (url.pathname.endsWith("/hold-alarms")) {
+      // A test's hold on the object's alarms: they come and are kept, not run, until released.
+      this.alarms = { held: true, missed: false };
+      return Response.json({});
+    }
+    if (url.pathname.endsWith("/release-alarms")) {
+      return (async () => {
+        const missed = this.alarms.missed;
+        this.alarms = { held: false, missed: false };
+        // The alarm kept while held comes now, as the runtime delivers one: the run goes on, and
+        // its object asks for its next alarm itself.
+        if (missed) await this.run.alarm();
+        return Response.json({});
+      })();
+    }
     if (url.pathname.endsWith("/rehydrate")) {
       // What CellB's hibernation does (statewalker-fsm#114): a new object over the same state.
       this.run = this.create(this.ctx, this.env);
@@ -579,6 +596,10 @@ export class FsmRun {
     return this.run.fetch(request);
   }
   alarm() {
+    if (this.alarms.held) {
+      this.alarms.missed = true;
+      return;
+    }
     return this.run.alarm();
   }
   webSocketMessage(ws: HibernatableWebSocketLike, message: string | ArrayBuffer) {
