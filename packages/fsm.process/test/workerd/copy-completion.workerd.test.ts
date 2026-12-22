@@ -63,6 +63,25 @@ async function connected() {
 }
 
 describe("an alternative's shallow copy, completed in the background", { timeout: 60_000 }, () => {
+  it("tells its original it is complete, again until the original hears it", async () => {
+    const { api, close } = await connected();
+    const { run, alt } = await restarted(api, "c3", true);
+    // Every slice reaches the original but the last call, which tells it the copy is complete.
+    await get(`${alt}/unreachable?run=${run}&only=dependents&on=1`);
+    await get(`${alt}/hold-alarms?on=0`);
+    await get(`${alt}/alarm-now`);
+    expect(await until(async () => (await api.run(alt)).status === "completed")).toBe(true);
+    await new Promise((r) => setTimeout(r, 300));
+    // Not heard: the copy stays a copy, and the original still waits for it.
+    expect(await incomplete(alt, run)).toBe(true);
+    await expect(api.archive(run)).rejects.toMatchObject({ name: "IncompleteAlternativesError" });
+    // Heard at a later alarm: the copy completes, and the original archives.
+    await get(`${alt}/unreachable?run=${run}&only=dependents&on=0`);
+    expect(await until(async () => !(await incomplete(alt, run)))).toBe(true);
+    expect((await api.archive(run)).archived).toBeDefined();
+    await close();
+  });
+
   it("becomes complete over several alarms, each slice within its bound; then archives", async () => {
     const { api, close } = await connected();
     const { run, alt } = await restarted(api, "c1");

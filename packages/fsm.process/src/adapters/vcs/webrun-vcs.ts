@@ -26,7 +26,7 @@ import {
   utf8Decode,
 } from "../../history/index.ts";
 import { writeArchive } from "./archive.ts";
-import { completeSlice } from "./backfill.ts";
+import { completeSlice, finishCopy } from "./backfill.ts";
 import {
   checkOutHead,
   deltaCandidates,
@@ -706,6 +706,10 @@ export function webrunVcs(options: VcsOptions = {}): RunVcs {
     async completeSlice(files, dir, slice, lfs, sizes) {
       const { repoDir } = await locate(files, dir);
       return completeSlice(files, repoDir, options.remoteFetch, slice, lfs, sizes);
+    },
+    async finishCopy(files, dir) {
+      const { repoDir } = await locate(files, dir);
+      await finishCopy(files, repoDir);
     },
     async checkOut(files, dir, lfs) {
       const repo = await read(options, files, dir);

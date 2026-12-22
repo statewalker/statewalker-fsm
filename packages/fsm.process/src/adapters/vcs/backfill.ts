@@ -5,8 +5,8 @@
 //   2. the sizes of absent blobs not known yet (git v2 `object-info`);
 //   3. absent blobs, at most `slice.bytes` of them by size (at least one);
 //   4. absent LFS objects of the original, at most `slice.bytes` by size (at least one).
-// Once nothing is absent, the shallow file and the promisor remote go: the copy is a repository
-// of its own.
+// Once nothing is absent, it says so; `finishCopy` then removes the shallow file and the promisor
+// remote: the copy is a repository of its own.
 import { historyWithoutLazyFetch } from "@statewalker/vcs-core";
 import { createGitFilesBackend } from "@statewalker/vcs-store-files";
 import {
@@ -157,8 +157,18 @@ export async function completeSlice(
     return { complete: false, did: "lfs", objects: some.length, bytes };
   }
 
-  // Nothing is absent: a repository of its own.
+  // Nothing is absent: the caller tells the original, then makes it a repository of its own
+  // (`finishCopy`), so a notice that failed is given again at the next slice.
+  return { complete: true };
+}
+
+/** A complete copy becomes a repository of its own: its shallow state and promisor remote go. */
+export async function finishCopy(files: RunFiles, repoDir: string): Promise<void> {
+  const backend = await createGitFilesBackend({
+    files: scopedFiles(files, repoDir),
+    create: false,
+    logAllRefUpdates: false,
+  });
   await backend.history.refs.setShallow?.([]);
   await clearCopyRemote(files, repoDir);
-  return { complete: true };
 }
