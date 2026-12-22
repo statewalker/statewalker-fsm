@@ -11,7 +11,8 @@
 //   `archived`: the restart takes the archive's bundle copy (ADR point 4).
 // - Before its hold refuses, the original asks each alternative its record names whether it still
 //   reads the run's history (`reads`, statewalker-fsm#499): one that does not (it never started,
-//   its restart died, or it was archived) loses its entry. One that cannot be asked keeps it.
+//   its restart died, its copy is whole, or it was archived) loses its entry. One that cannot be
+//   asked keeps it.
 //
 // The routes, on the original's object, as the alternative's actor (`run.restore` on the
 // original, as its bundle):
@@ -22,6 +23,7 @@
 // and on the alternative's object, as the original's owner (`run.read` on the original):
 //
 //   GET    …/<alt>/reads/<original>         reads     200 {"reads": true | false} | 403
+import { readCopyRemote } from "../adapters/vcs/index.ts";
 import { AccessDeniedError, type Actor, isRunId, type RunFiles, runFolder } from "../core/index.ts";
 import {
   ArchiveRefusedError,
@@ -238,10 +240,10 @@ export async function withDependent<T>(
 /**
  * Whether the alternative's object still reads `original`'s history (statewalker-fsm#499): while
  * its restart is under way, and while it holds its alternative restarted from `original` beside
- * that original's copy (the base of its history, dropped once the alternative is archived). An
- * object holding no such alternative (it never started, or its restart died) reads nothing. A
- * whole copy whose completion was lost still counts as reading until the alternative is archived
- * (statewalker-fsm#513: narrowed to a copy still shallow once the shallow copy lands).
+ * that original's copy still fetched shallowly (its promisor remote the original, partial-copy.ts).
+ * An object holding no such alternative (it never started, or its restart died), or holding a
+ * whole copy (a bundle's, or a completed one whose completion was lost, statewalker-fsm#513), or
+ * none (dropped once the alternative is archived), reads nothing.
  */
 export async function readsOriginal(
   files: RunFiles,
@@ -259,7 +261,7 @@ export async function readsOriginal(
   if (restarting) return true;
   const record = await readRunRecord(files, alternative);
   if (record?.alternativeOf?.run !== original) return false;
-  return files.exists(runFolder(original));
+  return (await readCopyRemote(files, runFolder(original))) !== undefined;
 }
 
 /** The parts of a reads route (`…/<alt>/reads/<original>`), if `path` is one. */

@@ -114,7 +114,9 @@ describe("run directory and run objects in workerd", { timeout: 60_000 }, () => 
     await api.start({ process: "Nap", runId: run });
     expect(await until(async () => (await api.run(run)).status === "completed")).toBe(true);
     const into = (await api.history(run)).entries.find((e) => e.type === "step")?.stamp as string;
-    const alt = runId("pa1-alt");
+    // A bundle copy: whole at once, so the original does not wait for it (a shallow one waits
+    // until its copy completes, statewalker-fsm#492).
+    const alt = `${runId("pa1-alt")}-bundle`;
     await api.restartFrom(run, { at: into, runId: alt });
     expect(await until(async () => (await api.run(alt)).status === "completed")).toBe(true);
     const altBefore = (await api.history(alt)).entries.map((e) => e.stamp);

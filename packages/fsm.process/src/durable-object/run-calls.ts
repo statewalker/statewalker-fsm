@@ -38,10 +38,49 @@ import {
   type RestartRequest,
   type RunCopy,
   type RunCopyFile,
+  type RunCopyOptions,
   type RunInfo,
 } from "../debug/index.ts";
 import type { RunLfsObject } from "../history/index.ts";
 import type { FetcherLike } from "./directory.ts";
+
+/**
+ * What a copy asked of `…/<run>/bundle` carries (statewalker-fsm#491): `{"bundle": false, "lfs":
+ * [<oid>, …], "head"?: <commit>}`, a shallow copy's (no bundle, those LFS objects, the working
+ * files that `head`, the commit it checks out, does not hold); absent, the whole copy.
+ */
+const COPY_HEADER = "x-copy";
+const isOid = (value: unknown) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+
+/** The copy a request of `…/<run>/bundle` asks for; throws a RangeError on a malformed one. */
+export function copyOptionsOf(request: Request): RunCopyOptions {
+  const header = request.headers.get(COPY_HEADER);
+  if (header === null) return {};
+  let asked: { bundle?: unknown; lfs?: unknown };
+  try {
+    asked = JSON.parse(header) as typeof asked;
+  } catch {
+    throw new RangeError(`${COPY_HEADER} is not JSON`);
+  }
+  const head = (asked as { head?: unknown })?.head;
+  if (
+    asked?.bundle !== false ||
+    !Array.isArray(asked.lfs) ||
+    !asked.lfs.every(isOid) ||
+    (head !== undefined && !(typeof head === "string" && /^[0-9a-f]{40}$/.test(head)))
+  ) {
+    throw new RangeError(
+      `${COPY_HEADER} asks {"bundle": false, "lfs": [<sha-256>, …], "head"?: <commit>}`,
+    );
+  }
+  return { bundle: false, lfs: asked.lfs as string[], ...(head ? { head: head as string } : {}) };
+}
+
+/** The error a refusal or failure of a run object carried (its JSON body), thrown again. */
+export async function failureOf(response: Response, what: string): Promise<Error> {
+  const body = (await response.json().catch(() => ({}))) as { error?: unknown };
+  return decodeError(body.error ?? { message: `${what}: ${response.status}` });
+}
 
 /** The action of a run object's path the calls go to: `…/<run>/api`. */
 export const RUN_CALLS = "api";
@@ -611,15 +650,27 @@ export async function fetchRunCopy(
   actorHeaders: (actor: Actor) => Record<string, string>,
   actor: Actor,
   run: string,
+  options: RunCopyOptions = {},
 ): Promise<RunCopy> {
   const response = await object.fetch(
     `https://run-object/runs/${encodeURIComponent(run)}/${RUN_BUNDLE}`,
-    { method: "POST", headers: actorHeaders(actor) },
+    {
+      method: "POST",
+      headers: {
+        ...actorHeaders(actor),
+        ...(options.bundle === false
+          ? {
+              [COPY_HEADER]: JSON.stringify({
+                bundle: false,
+                lfs: options.lfs,
+                ...(options.head ? { head: options.head } : {}),
+              }),
+            }
+          : {}),
+      },
+    },
   );
-  if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as { error?: unknown };
-    throw decodeError(body.error ?? { message: `bundle: ${response.status}` });
-  }
+  if (!response.ok) throw await failureOf(response, "bundle");
   if (!response.body) throw new RangeError("bundle: a run copy with no body");
   return decodeRunCopy(response.body);
 }

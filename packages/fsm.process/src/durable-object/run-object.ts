@@ -48,6 +48,7 @@ import {
   type EngineApi,
   federatedEngineApi,
   restartFromBundle,
+  restartPoint,
   resumeWithRunControl,
 } from "../debug/index.ts";
 import { EXPLORER_EVENTS } from "../explorer/index.ts";
@@ -66,6 +67,7 @@ import { type ArchiveOption, archiveOf } from "./archive-store.ts";
 import { type AlarmClock, alarmClock } from "./clock.ts";
 import {
   type DependentsGuard,
+  dependentsClient,
   dependentsGuard,
   dependentsRoute,
   readsClient,
@@ -73,6 +75,7 @@ import {
   readsRoute,
   serveDependents,
   serveReads,
+  withDependent,
 } from "./dependents.ts";
 import { dependentsRecord } from "./dependents-record.ts";
 import {
@@ -90,7 +93,9 @@ import {
   queryFactsOptions,
   sqlStoreOptions,
 } from "./memory-profile.ts";
+import { objectFetch, runOfGitUrl, shallowRestartCopy } from "./restart-shallow.ts";
 import {
+  copyOptionsOf,
   failure,
   fetchRunCopy,
   RUN_BUNDLE,
@@ -102,7 +107,7 @@ import {
   serveRunCall,
   serveRunRestart,
 } from "./run-calls.ts";
-import { RUN_GIT, runGitPath, serveRunGit } from "./run-git-route.ts";
+import { RUN_GIT, RUN_POINT, runGitPath, serveRunGit, serveRunPoint } from "./run-git-route.ts";
 import { eventPacer } from "./slice.ts";
 import { type SqlRunStore, sqlRunStore } from "./sql-store.ts";
 import type { DurableObjectStateLike, HibernatableWebSocketLike } from "./types.ts";
@@ -148,6 +153,12 @@ export type RunObjectOptions = {
     /** The headers that make a run object's `actorOf` see `actor`. */
     actorHeaders(actor: Actor): Record<string, string>;
   };
+  /**
+   * How Restart from here into this object copies the original (statewalker-fsm#491): shallowly
+   * over the original's git route (the default), or as its whole bundle; an archived original
+   * is copied from its bundle either way.
+   */
+  restartCopy?: (alt: string) => "shallow" | "bundle";
   /**
    * The host's job executors, by kind (statewalker-root#696). A long job must not run inline in
    * the object: give it a `runnerExecutor`, whose runner posts the outcome to `…/<run>/deliver`.
@@ -264,7 +275,21 @@ export class RunObject {
     this.options = options;
     const memory = options.memory ?? DURABLE_OBJECT_MEMORY_PROFILE;
     this.store = sqlRunStore(ctx.storage, sqlStoreOptions(memory));
-    this.vcs = webrunVcs({ reflog: false, ...(memory.vcs ? { memory: memory.vcs } : {}) });
+    const { federation } = options;
+    this.vcs = webrunVcs({
+      reflog: false,
+      ...(memory.vcs ? { memory: memory.vcs } : {}),
+      // A copy of an original fetched shallowly reads what it lacks from the original's object,
+      // as the alternative's owner (statewalker-fsm#491).
+      ...(federation
+        ? {
+            remoteFetch: (url: string) =>
+              objectFetch(federation.runObject(runOfGitUrl(url) ?? ""), () =>
+                this.copyActor ? federation.actorHeaders(this.copyActor) : {},
+              ),
+          }
+        : {}),
+    });
     this.directory = runDirectoryClient(options.directory);
     this.archive = options.archive ? archiveOf(options.archive, this.store) : undefined;
     const runStore = mountedRunStore(this.store, { [RUN_INDEX]: this.directory.indexFiles });
@@ -351,6 +376,7 @@ export class RunObject {
       if (!runs.includes(marked)) return;
       this.runId = marked;
       const claimed = await this.record();
+      this.copyActor = claimed?.owner;
       if (claimed?.status === "running") await this.resume(marked);
       return;
     }
@@ -366,6 +392,7 @@ export class RunObject {
     if (own.length !== 1) throw new Error(`a run object holds one run, found ${runs.join(", ")}`);
     this.runId = own[0];
     const record = await this.record();
+    this.copyActor = record?.owner;
     if (record?.status === "running") await this.resume(this.runId);
   }
 
@@ -381,13 +408,35 @@ export class RunObject {
         if (!federation) {
           throw new Error("a run object restarts an alternative only with its federation");
         }
-        return restartFromBundle(
-          { engine: this.engine, vcs: this.vcs, api: this.api },
-          actor,
-          original,
-          (by, run) => fetchRunCopy(federation.runObject(run), federation.actorHeaders, by, run),
-          restart,
-        );
+        this.copyActor = actor;
+        // The original's record of its incomplete alternatives (statewalker-fsm#493).
+        const dependents = dependentsClient(federation.runObject, federation.actorHeaders);
+        const shallow =
+          this.options.restartCopy?.(alt) === "bundle"
+            ? undefined
+            : shallowRestartCopy({
+                engine: this.engine,
+                vcs: this.vcs,
+                objectOf: federation.runObject,
+                actorHeaders: federation.actorHeaders,
+              });
+        return withDependent(dependents, actor, original, alt, async (state) => {
+          // Whether the copy is shallow: only then does the alternative read its original later.
+          let shallowly = false;
+          const info = await restartFromBundle(
+            { engine: this.engine, vcs: this.vcs, api: this.api },
+            actor,
+            original,
+            (by, run) => fetchRunCopy(federation.runObject(run), federation.actorHeaders, by, run),
+            restart,
+            state === "archived" || !shallow
+              ? undefined
+              : async (by, run, at) => (shallowly = await shallow(by, run, at)),
+          );
+          // A bundle copy is whole: the original no longer waits for this alternative.
+          if (state === "begun" && !shallowly) await dependents.complete(actor, original, alt);
+          return info;
+        });
       },
       alt,
     );
@@ -433,6 +482,12 @@ export class RunObject {
       resume: (hold) => this.advance(() => this.history.resume(run, { paused: hold })),
     });
   }
+
+  /**
+   * Who a copy's lazy fetches from its original act as (statewalker-fsm#491): the restart's actor,
+   * then the alternative's owner.
+   */
+  private copyActor?: Actor;
 
   /** The run's `run.json` at its last commit. */
   private async record(): Promise<RunRecord | undefined> {
@@ -625,7 +680,7 @@ export class RunObject {
       case RUN_BUNDLE:
         // The run's repository for Restart from here in another object (`run.restore`).
         if (request.method !== "POST") return text("POST to bundle", 405);
-        return serveRunBundle(() =>
+        return serveRunBundle(async () =>
           bundleRun(
             {
               engine: this.engine,
@@ -634,6 +689,18 @@ export class RunObject {
             },
             actor,
             run,
+            // A shallow copy's asks no bundle, only some LFS objects (statewalker-fsm#491).
+            copyOptionsOf(request),
+          ),
+        );
+      case RUN_POINT:
+        // Where a restart branches from, for a shallow copy in another object (#491).
+        return serveRunPoint(request, (at) =>
+          restartPoint(
+            { engine: this.engine, vcs: this.vcs, history: this.history },
+            actor,
+            run,
+            at,
           ),
         );
       case RUN_GIT:

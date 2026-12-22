@@ -3,6 +3,7 @@
 // only through dependents-record.ts; the guard (dependents.ts) holds the run's archive while it
 // is not empty, and refuses a begin while an archive is under way.
 import { describe, expect, it } from "vitest";
+import { writeCopyRemote } from "../../src/adapters/vcs/partial-copy.ts";
 import type { Actor } from "../../src/core/index.ts";
 import { runFolder } from "../../src/core/index.ts";
 import {
@@ -233,13 +234,18 @@ describe("whether an alternative still reads its original (statewalker-fsm#499)"
     expect(await readsOriginal(files, { alternative: "alt", original: "r1" })).toBe(false);
   });
 
-  it("while its restart is under way, and while it holds its original's copy", async () => {
+  it("while its restart is under way, and while it holds its original's shallow copy", async () => {
     const files = objectFiles();
     const reads = (restarting = false) =>
       readsOriginal(files, { alternative: "alt", original: "r1", restarting });
     expect(await reads(true)).toBe(true);
     await writeRunRecord(files, "alt", record("alt", "r1"));
     await files.write(`${runFolder("r1")}/x`, [new Uint8Array([1])]);
+    // A whole copy (a bundle's, or one completed): nothing more to read, though its completion
+    // was lost (statewalker-fsm#513).
+    expect(await reads()).toBe(false);
+    // A shallow copy, whose promisor remote is the original (partial-copy.ts).
+    await writeCopyRemote(files, runFolder("r1"), { url: "https://run-object/runs/r1/git" });
     expect(await reads()).toBe(true);
     // Of another original, or with the copy gone (its archive dropped it): not this one's.
     expect(await readsOriginal(files, { alternative: "alt", original: "r9" })).toBe(false);
