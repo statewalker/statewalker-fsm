@@ -29,15 +29,20 @@ export type EngineHostOptions = {
   bundles?: ProcessBundle[] | Promise<ProcessBundle[]>;
   /** The facts kept between history queries: their budget (`EngineApiOptions.queryFacts`). */
   queryFacts?: QueryFactsOptions;
+  /**
+   * Whether the start resumes the runs left running (default true). A host that opens them over
+   * its events (`resumeLater`, statewalker-fsm#522) passes false: `resumed` is then empty.
+   */
+  resume?: boolean;
 };
 
 export type EngineHost = {
   readonly api: EngineApi;
-  /** What the start did with the runs left running. */
+  /** What the start did with the runs left running (nothing, with `resume: false`). */
   readonly resumed: ResumedRuns;
 };
 
-/** Sets up the engine API over a host's engine, publishes the library, resumes the runs. */
+/** Sets up the engine API over a host's engine, publishes the library, resumes the runs (`resume`). */
 export async function hostEngine(options: EngineHostOptions): Promise<EngineHost> {
   const { engine, history, library, lock, actor } = options;
 
@@ -85,6 +90,7 @@ export async function hostEngine(options: EngineHostOptions): Promise<EngineHost
 
   const bundles = await options.bundles;
   if (bundles?.length) await api.publish(actor, bundles);
+  if (options.resume === false) return { api, resumed: { opened: [], locked: [], failed: [] } };
   const resumed = await resumeRunning(api, actor);
   for (const { run, error } of resumed.failed) console.warn(`run ${run} was not resumed`, error);
   return { api, resumed };
