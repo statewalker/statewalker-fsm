@@ -110,33 +110,3 @@ export function shallowRestartCopy({
     return true;
   };
 }
-
-/**
- * The original's record of its incomplete alternatives (statewalker-fsm#493), as #501 defines its
- * calls; a stand-in that records nothing until #501 merges.
- */
-export type DependentsClient = {
-  begin(actor: Actor, original: string, alt: string): Promise<"begun" | "archived">;
-  complete(actor: Actor, original: string, alt: string): Promise<void>;
-};
-export const noDependents: DependentsClient = {
-  begin: async () => "begun",
-  complete: async () => {},
-};
-
-/** `restart(state)` within the original's record of `alt`: cleared again when it fails. */
-export async function withDependent<T>(
-  client: DependentsClient,
-  actor: Actor,
-  original: string,
-  alt: string,
-  restart: (state: "begun" | "archived") => Promise<T>,
-): Promise<T> {
-  const state = await client.begin(actor, original, alt);
-  try {
-    return await restart(state);
-  } catch (error) {
-    if (state === "begun") await client.complete(actor, original, alt).catch(() => {});
-    throw error;
-  }
-}

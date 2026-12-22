@@ -7,6 +7,8 @@ export {
   ArchivedRunError,
   ArchiveRefusedError,
   type ArchiveStore,
+  type DependentsGuard,
+  IncompleteAlternativesError,
   NoArchiveStoreError,
   ReloadRefusedError,
 } from "./archive.ts";
