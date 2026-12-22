@@ -467,6 +467,7 @@ export class FsmRun {
   private create(ctx: DurableObjectStateLike, env: Env) {
     return new RunObject(ctx, {
       ...(env.SLICE ? { slice: env.SLICE } : {}),
+      ...(env.LOG_TIMEOUT !== undefined ? { logTimeout: env.LOG_TIMEOUT } : {}),
       policy: runPolicy,
       loader: env.LOADER,
       directory: env.DIRECTORY.get(env.DIRECTORY.idFromName("directory")),
@@ -503,7 +504,6 @@ export class FsmRun {
       // baseline, statewalker-fsm#491); any other shallowly.
       restartCopy: (alt) => (alt.endsWith("-bundle") ? "bundle" : "shallow"),
       ...(env.COPY_SLICE ? { copySlice: env.COPY_SLICE } : {}),
-      ...(env.LOG_TIMEOUT !== undefined ? { logTimeout: env.LOG_TIMEOUT } : {}),
       actorOf: (request) => {
         const id = request.headers.get("x-actor") ?? "me";
         return { kind: "person", id };
