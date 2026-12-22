@@ -71,9 +71,8 @@ describe("lazy reads below an alternative's branch point", { timeout: 60_000 }, 
     await close();
   });
 
-  // Waits for the webrun-vcs release with statewalker/webrun-vcs#972 (commits.load passes the
-  // fetch error through): until then the walk reads an unreachable original as no history.
-  it.skip("an unreachable original is an error of its own (waits for webrun-vcs#972's release)", async () => {
+  // vcs-core 0.19.2 passes the fetch error through commit loads (statewalker/webrun-vcs#972).
+  it("an unreachable original is an error of its own", async () => {
     const { api, run, alt, steps, close } = await lazyAlternative("z2");
     await get(`${alt}/unreachable?run=${run}&on=1`);
     await expect(
