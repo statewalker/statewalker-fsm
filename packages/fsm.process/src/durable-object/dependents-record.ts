@@ -9,7 +9,7 @@
 //   /object/dependents/<alt>.json   {"version": 1, "alternative": "<alt>", "at": <ms>}
 //
 // `at` is when the alternative's restart began (renewed by a begin again).
-import { isRunId, type RunFiles, utf8Text } from "../core/index.ts";
+import { isRunId, type RunFiles, utf8Decode, utf8Text } from "../core/index.ts";
 
 /** The version of an entry this code writes and reads. */
 export const DEPENDENTS_VERSION = 1;
@@ -32,7 +32,7 @@ export function encodeDependent(dependent: Dependent): Uint8Array {
 }
 
 export function decodeDependent(bytes: Uint8Array | string): Dependent {
-  const text = typeof bytes === "string" ? bytes : new TextDecoder().decode(bytes);
+  const text = typeof bytes === "string" ? bytes : utf8Decode(bytes);
   const value = JSON.parse(text) as { version?: unknown; alternative?: unknown; at?: unknown };
   if (value?.version !== DEPENDENTS_VERSION) {
     throw new RangeError(`a dependents entry of version ${String(value?.version)}`);
