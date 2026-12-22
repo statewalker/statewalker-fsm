@@ -20,6 +20,12 @@ export function renderCss(rootSelector: string = ":root") {
   ${rootSelector} {
     --state-selected-border-width: 1px;
   }
+  ${rootSelector} {
+    /* The panels never scroll; the chart scrolls as one region when wider than its container. */
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+  }
   `;
   return style;
 }

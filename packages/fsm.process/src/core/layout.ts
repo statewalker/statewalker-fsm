@@ -257,6 +257,13 @@ export const jobStagingFolder = (run: string, instance: string, key: string) =>
 export const jobPath = (instance: string, key: string) =>
   `${instancePath(instance)}/${JOBS}/${jobFileName(key)}`;
 
+/**
+ * An instance's step journal (statewalker/statewalker-root#884): the records of the step API its
+ * handlers use (`ctx.step`), by visit, and the events sent to it and not yet taken.
+ */
+export const stepJournalPath = (run: string, instance: string) =>
+  `${runFolder(run)}/${instancePath(instance)}/steps.json`;
+
 /** The run's shared data, relative to its run folder. */
 export const SHARED = "shared";
 
@@ -271,6 +278,12 @@ export const sharedFolder = (run: string) => `${runFolder(run)}/${SHARED}`;
  * one git bundle (adapters/vcs/bundle.ts).
  */
 export const archivePath = (run: string) => `${RUNS_ROOT}/${run}.bundle`;
+
+/**
+ * The folder of an archived run's LFS objects in the archive store, beside its bundle
+ * (statewalker-fsm#411): one file per object, named by its oid.
+ */
+export const archiveLfsFolder = (run: string) => `${RUNS_ROOT}/${run}.lfs`;
 
 /** The folder of the run index. */
 export const RUN_INDEX = "/index/runs";

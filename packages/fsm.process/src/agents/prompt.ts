@@ -1,6 +1,6 @@
 // The prompt builder: an agent state's prompt from what the chart declares (as process-with-history
 // built it), and its declared output variables as a JSON Schema.
-import type { DataSpecs, JsonSchema, StateInfo } from "../core/index.ts";
+import { type DataSpecs, isPathPattern, type JsonSchema, type StateInfo } from "../core/index.ts";
 
 export type PromptInput = {
   state: StateInfo;
@@ -15,6 +15,8 @@ export type PromptInput = {
    * about its inputs (a person's answer sent back), so the prompt blames no one (#323).
    */
   previousReason?: string;
+  /** On a first visit, the reason the step that entered the state gave (#342). */
+  enteredReason?: string;
 };
 
 /** The state's declared input variables with their values (copies): a call's `inputs`. */
@@ -53,6 +55,11 @@ export function buildPrompt(input: PromptInput): string {
   lines.push("## Outputs", "");
   const outputs = state.outputs ?? {};
   for (const f of outputs.files ?? []) {
+    if (isPathPattern(f.path)) {
+      const kind = f.required === false ? "optional" : "at least one";
+      lines.push(`- any file matching \`${f.path}\` (${kind})${about(f.description)}`);
+      continue;
+    }
     lines.push(
       `- \`${f.path}\`${f.required === false ? " (optional)" : ""}${about(f.description)}`,
     );
@@ -64,7 +71,13 @@ export function buildPrompt(input: PromptInput): string {
     );
   }
   if (!outputs.files?.length && !outputs.variables?.length) lines.push("- none");
-  lines.push("", "Change no other file: other changes are not kept.", "");
+  lines.push("");
+  if (outputs.files?.some((f) => isPathPattern(f.path))) {
+    lines.push(
+      "In a pattern, `*` matches any name within one folder, `?` one character, and `**` any folders below.",
+    );
+  }
+  lines.push("Change no other file: other changes are not kept.", "");
 
   if (input.previousReason) {
     lines.push(
@@ -73,6 +86,16 @@ export function buildPrompt(input: PromptInput): string {
       input.previousReason,
       "",
       "This is why the process came back to this state. It may be about your earlier work, or about inputs that changed since: check the inputs before you act on it.",
+      "",
+    );
+  }
+  if (input.enteredReason) {
+    lines.push(
+      "## Why the process came here",
+      "",
+      input.enteredReason,
+      "",
+      "This is the reason the step that entered this state gave.",
       "",
     );
   }

@@ -29,6 +29,7 @@ export {
 } from "./bundler.ts";
 export {
   agentBlockOf,
+  FILE_READING_TOOL,
   FILE_WRITING_TOOL,
   INDIRECT_WRITING_TOOLS,
   indexStates,
@@ -88,6 +89,18 @@ export {
 } from "./migrations.ts";
 export { ParametersError, startParameters } from "./parameters.ts";
 export {
+  declaredFileOf,
+  isPathPattern,
+  type ListableFiles,
+  listMatching,
+  matchesPathPattern,
+  pathPatternProblem,
+  patternFolder,
+} from "./path-patterns.ts";
+export {
+  ACTOR_KINDS,
+  type ActorKind,
+  type AddressedActor,
   type Addressee,
   ANSWERER_KINDS,
   type AnswererKind,
@@ -104,6 +117,7 @@ export {
   type OnExpiry,
   OTHER_CHOICE,
   REQUEST_KINDS,
+  type RequestAddressee,
   type RequestKind,
   type RequestProperty,
   type StateSurfaces,
@@ -111,7 +125,7 @@ export {
 } from "./requests.ts";
 export { type BuildRuleId, buildRules } from "./rules.ts";
 export { checkSchema } from "./schema.ts";
-export { isVariablePath, parseDuration } from "./timers.ts";
+export { agentTimeoutMs, isVariablePath, parseDuration } from "./timers.ts";
 export {
   type Emit,
   evaluateTrigger,

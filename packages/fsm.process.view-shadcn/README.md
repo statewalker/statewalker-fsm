@@ -74,13 +74,24 @@ own: the host compiles Tailwind over this package's sources and brings the theme
 Dark mode is the `.dark` class on an ancestor (the page's `<html>`). `ThemeSelect` (System,
 Light, Dark) and `useTheme()` set it from a pick remembered in the browser, or from the system's
 colour scheme; `applyTheme(readTheme())` before the first render avoids a flash of the other
-theme. The apps (`apps/fsm-process-explorer`, `apps/fsm-process-debugger`) build their
-`src/styles.css` this way with the Tailwind CLI.
+theme. The end-to-end tests' page (`test/e2e/page/styles.css`) is built this way with the
+Tailwind CLI.
 
 ## Tests
 
 `pnpm test` (Vitest, happy-dom) drives the explorer against an engine in process: a Start form,
-an approval, an upload, a file preview, an action, and the graph view.
+an approval, an upload, a file preview, an action, and the graph view; and the debugger's panels,
+each control of them one of the shared components (`test/shared-components.test.tsx`).
+
+`pnpm test:e2e` (Vitest and Playwright, Chromium) is what needs a browser's layout: the timeline
+over DocSite's registered run on a Node host (`test/e2e/timeline.e2e.ts`), zoomed with Ctrl +
+wheel and its buttons, no two labels on a row overlapping. Its page (`test/e2e/page/`) shows the
+Run control and Timeline panels of the run in its URL.
+
+The explorer and debugger apps that drew with these views moved to statewalker-platform, as its
+processes application
+([apps/processes](https://github.com/statewalker/statewalker-platform/tree/main/apps/processes),
+statewalker/statewalker-fsm#470), which draws panels of its own.
 
 ## The renderer
 

@@ -9,9 +9,10 @@
 // reloading engines load the process through a checking loader): a trigger must answer the same
 // and leave its view as it found it; an exit handler or a cleanup run again must change nothing.
 //
-// The reloads run on a copy of the run store, taken while the engine waits at the checkpoint: the
-// run under test goes on undisturbed. A scenario's `setup` plugs the mode into every engine it
-// creates when its host carries a {@link Replay} (`host.replay`).
+// The reloads run on a copy of the run store, taken while the engine waits at the checkpoint and
+// between the history's commits (statewalker-fsm#476): the run under test goes on undisturbed. A
+// scenario's `setup` plugs the mode into every engine it creates when its host carries a
+// {@link Replay} (`host.replay`).
 import type {
   CleanupHandler,
   Clock,
@@ -62,6 +63,11 @@ export type Replay = {
     engine: Engine,
     options: {
       runStore: RunStore;
+      /**
+       * The engine's history: the copy is taken between its commits of the run, so that the
+       * copy's head commit has its whole tree (statewalker-fsm#476).
+       */
+      history: Pick<History, "betweenCommits">;
       clock: Clock;
       copyStore: () => RunStore | Promise<RunStore>;
       engines: ReplayEngines;
@@ -297,13 +303,17 @@ async function checkReload(
   run: string,
   options: {
     runStore: RunStore;
+    history: Pick<History, "betweenCommits">;
     clock: Clock;
     copyStore: () => RunStore | Promise<RunStore>;
     engines: ReplayEngines;
   },
 ) {
   const copy = await options.copyStore();
-  await copyStore(options.runStore, copy);
+  // Between the history's commits (statewalker-fsm#476): a commit under way, out of the engine's
+  // gate (a terminate's, the history's own queue), would move the head while the copy lists the
+  // store, and the copy would hold the new head without the objects it was listed before.
+  await options.history.betweenCommits(run, () => copyStore(options.runStore, copy));
   const clock = fixedClock(options.clock.now() + LATER);
   const rests: string[] = [];
   const problems: string[] = [];

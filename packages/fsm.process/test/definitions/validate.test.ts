@@ -52,6 +52,78 @@ describe("validateLibrary", () => {
       });
       expect(errorRules(files)).toEqual(["F2"]);
     });
+    it("fails, naming the state and the entry, on a malformed inputs or outputs entry (#434)", () => {
+      const issues = (files: Files) =>
+        validateLibrary(files).issues.map((i) => ({
+          rule: i.rule,
+          process: i.process,
+          path: i.path.join("/"),
+          message: i.message,
+        }));
+      // Draft is an agent state: P9 read the entries' names and crashed on null.
+      const nullInput = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Draft").inputs = { variables: [null, { name: "doc" }] };
+      });
+      expect(issues(nullInput)).toEqual([
+        {
+          rule: "F2",
+          process: "Review",
+          path: "Review/Draft",
+          message: "inputs.variables[0] must be an object with a string name: null",
+        },
+      ]);
+      const badOutputs = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        const draft = stateOf(c, "Draft");
+        draft.outputs = { files: [{ path: "draft.md" }, "notes.md"], variables: [{ title: 1 }] };
+      });
+      expect(issues(badOutputs).map((i) => i.message)).toEqual([
+        'outputs.files[1] must be an object with a string path: "notes.md"',
+        'outputs.variables[0] must be an object with a string name: {"title":1}',
+      ]);
+      const notLists = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Checking").inputs = { variables: "doc" };
+        stateOf(c, "Checking").outputs = null;
+      });
+      expect(issues(notLists).map((i) => [i.rule, i.path, i.message])).toEqual([
+        ["F2", "Review/Checking", "'inputs.variables' must be an array"],
+        ["F2", "Review/Checking", "'outputs' must be an object with files and variables"],
+      ]);
+    });
+
+    it("fails, naming the parent, on a state that is not an object (#434)", () => {
+      const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        c.states.splice(1, 0, null);
+      });
+      expect(
+        validateLibrary(files).issues.map((i) => [i.rule, i.path.join("/"), i.message]),
+      ).toEqual([["F2", "Review", "states[1] must be a state object: null"]]);
+    });
+
+    it("fails, naming the state, on states or transitions that are not lists of their entries (#434)", () => {
+      const f2 = (files: Files) =>
+        validateLibrary(files)
+          .issues.filter((i) => i.rule === "F2")
+          .map((i) => [i.path.join("/"), i.message]);
+      const states = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Draft").states = {};
+      });
+      expect(f2(states)).toEqual([["Review/Draft", "'states' must be an array of state objects"]]);
+      // With a `continue` list, the continuation check read every root transition.
+      const transitions = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        c.continue = ["done"];
+        c.transitions.splice(0, 0, null, ["Draft", "drafted"]);
+      });
+      expect(f2(transitions)).toEqual([
+        ["Review", "transitions[0] must be [from, event, to], three strings: null"],
+        ["Review", 'transitions[1] must be [from, event, to], three strings: ["Draft","drafted"]'],
+      ]);
+      const notList = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        c.continue = ["done"];
+        c.transitions = { a: 1 };
+      });
+      expect(f2(notList)).toEqual([["Review", "'transitions' must be an array"]]);
+    });
+
     it("fails on an event object with an unknown field", () => {
       const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
         stateOf(c, "Checking").events.checked = { description: "Done.", lable: "typo" };
@@ -294,6 +366,247 @@ describe("validateLibrary", () => {
     });
   });
 
+  describe("A4: a re-visited agent state that rewrites its file outputs lists Read (#420)", () => {
+    const warnings = (files: Files) =>
+      validateLibrary(files)
+        .issues.filter((i) => i.rule === "A4")
+        .map((i) => ({ severity: i.severity, path: i.path.join("/"), message: i.message }));
+    /** Draft with `tools`; with `back`, Checking sends the draft back to Draft. */
+    const library = (tools: unknown, back = true) =>
+      withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Draft").agent = { tools };
+        if (back) {
+          c.transitions.push(["Checking", "rejected", "Draft"]);
+          stateOf(c, "Checking").events.rejected = "The check sent the draft back.";
+        }
+      });
+
+    it("warns about a state visited again with file outputs and no Read", () => {
+      expect(warnings(library(["Write", "read_data"]))).toEqual([
+        {
+          severity: "warning",
+          path: "Review/Draft",
+          message: expect.stringMatching(
+            /"Draft" can be visited again.*lists no Read.*Write refuses to overwrite a file/,
+          ),
+        },
+      ]);
+      expect(validateLibrary(library(["Write"])).valid).toBe(true);
+    });
+
+    it("accepts Read, also from an ancestor's agent block", () => {
+      expect(warnings(library(["Read", "Write"]))).toEqual([]);
+      const inherited = withJson(library(["Write"]), "Review/process.fsm.json", (c) => {
+        c.agent = { tools: ["Read"] };
+        delete stateOf(c, "Draft").agent;
+      });
+      expect(warnings(inherited)).toEqual([]);
+    });
+
+    it("leaves alone a state visited once, and states without a prompt or file outputs", () => {
+      expect(warnings(library(["Write"], false))).toEqual([]);
+      expect(warnings(withFile(library(["Write"]), "Review/prompts/Draft.md", undefined))).toEqual(
+        [],
+      );
+      const noFiles = withJson(library(["Write"]), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Draft").outputs = { variables: [{ name: "title", description: "A title." }] };
+      });
+      expect(warnings(noFiles)).toEqual([]);
+    });
+  });
+
+  describe("P10: a leaf declares only events its trigger can return (#427)", () => {
+    const warnings = (files: Files) =>
+      validateLibrary(files)
+        .issues.filter((i) => i.rule === "P10")
+        .map((i) => ({ severity: i.severity, path: i.path.join("/"), message: i.message }));
+    /** Checking declares `events` beside `checked`; its trigger is `observe`'s function. */
+    const library = (fn: string, events: Record<string, unknown> = { rejected: "Sent back." }) => {
+      const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        Object.assign(stateOf(c, "Checking").events, events);
+        for (const event of Object.keys(events)) c.transitions.push(["Checking", event, "Draft"]);
+      });
+      return withFile(
+        files,
+        "Review/triggers/review.ts",
+        [
+          `import { observe } from "@statewalker/fsm.process/triggers";`,
+          `export const Draft = observe({ watch: ["file:/draft.md"] }, () => "drafted");`,
+          `export const Checking = observe({ watch: ["var:ok"] }, ${fn});`,
+          ``,
+        ].join("\n"),
+      );
+    };
+
+    it("warns about a declared event the trigger never returns", () => {
+      expect(warnings(library(`() => ({ event: "checked" })`))).toEqual([
+        {
+          severity: "warning",
+          path: "Review/Checking",
+          message:
+            'leaf "Checking" declares the event "rejected", but its trigger never returns it (it returns: checked)',
+        },
+      ]);
+    });
+
+    it("accepts a declared event the trigger returns", () => {
+      expect(warnings(library(`(d) => (d.get("var:ok") ? "checked" : "rejected")`))).toEqual([]);
+    });
+
+    it("says nothing when the trigger returns a value it does not write literally", () => {
+      expect(warnings(library(`(d) => d.get("var:ok") ?? "checked"`))).toEqual([]);
+      expect(warnings(library(`(d) => ({ event: d.get("var:ok") as string })`))).toEqual([]);
+    });
+
+    it("leaves alone the events a timer or the engine sends", () => {
+      const events = { rejected: "Sent back.", late: "Too late.", timedOut: "Timed out." };
+      const files = withJson(library(`() => "checked"`, events), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Checking").after = { "1h": "late" };
+        stateOf(c, "Checking").timeout = "2h";
+      });
+      expect(warnings(files).map((w) => w.message)).toEqual([expect.stringMatching(/"rejected"/)]);
+    });
+
+    it("leaves alone composites and leaves without a trigger", () => {
+      const files = withFile(
+        library(`() => "checked"`),
+        "Review/triggers/review.ts",
+        `export const Draft = { watch: [], observe: () => "drafted" };\n`,
+      );
+      expect(warnings(files)).toEqual([]);
+      const onRoot = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        c.events = { stopped: "Stopped." };
+      });
+      expect(warnings(onRoot)).toEqual([]);
+    });
+  });
+
+  describe("P11: a handler reads only the variables its state declares (#436)", () => {
+    const warnings = (files: Files) =>
+      validateLibrary(files)
+        .issues.filter((i) => i.rule === "P11")
+        .map((i) => ({ severity: i.severity, path: i.path.join("/"), message: i.message }));
+    const handler = (body: string[]) =>
+      withFile(
+        validLibrary(),
+        "Review/handlers/actions/draft.ts",
+        [`export async function Draft(ctx: any): Promise<void> {`, ...body, `}`, ``].join("\n"),
+      );
+
+    it("warns about a variable the state declares neither as an input nor as an output", () => {
+      expect(
+        warnings(
+          handler([
+            `  const { doc, ticketList } = ctx.variables;`,
+            `  await ctx.files.write("draft.md", String(doc) + ticketList);`,
+          ]),
+        ),
+      ).toEqual([
+        {
+          severity: "warning",
+          path: "Review/handlers/actions/draft.ts",
+          message:
+            'the handler of "Draft" reads the variable "ticketList", which "Draft" does not declare (inputs: doc; outputs: none)',
+        },
+      ]);
+      expect(validateLibrary(handler([`  ctx.variables.ticketList;`])).valid).toBe(true);
+    });
+
+    it("accepts declared inputs and outputs, and writes", () => {
+      const files = withJson(
+        handler([
+          `  ctx.variables.title = ctx.variables.doc;`,
+          `  ctx.variables.round = ((ctx.variables.round as number) ?? 0) + 1;`,
+          `  ctx.variables.fresh = 1;`,
+        ]),
+        "Review/process.fsm.json",
+        (c) => {
+          stateOf(c, "Draft").outputs.variables = [
+            { name: "title", description: "A title." },
+            { name: "round", description: "The round." },
+          ];
+        },
+      );
+      expect(warnings(files)).toEqual([]);
+    });
+
+    it("says nothing about names it cannot read (computed, or the object passed on)", () => {
+      expect(
+        warnings(handler([`  const key = "x";`, `  use(ctx.variables[key], ctx.variables);`])),
+      ).toEqual([]);
+    });
+  });
+
+  describe("A3: a leaf with its own agent block has its prompt (#418)", () => {
+    const issues = (files: Files) =>
+      validateLibrary(files)
+        .issues.filter((i) => i.rule === "A3")
+        .map((i) => ({ severity: i.severity, path: i.path.join("/"), message: i.message }));
+    const withAgentBlock = (files: Files) =>
+      withJson(files, "Review/process.fsm.json", (c) => {
+        stateOf(c, "Draft").agent = { tools: ["Write"], model: "haiku" };
+      });
+
+    it("fails on a leaf with an agent block and no prompt, naming the state and the file", () => {
+      const files = withFile(withAgentBlock(validLibrary()), "Review/prompts/Draft.md", undefined);
+      expect(issues(files)).toEqual([
+        {
+          severity: "error",
+          path: "Review/Draft",
+          message: expect.stringMatching(/"Draft" has an agent block.*prompts\/Draft\.md/),
+        },
+      ]);
+      expect(validateLibrary(files).valid).toBe(false);
+    });
+
+    it("accepts a leaf with an agent block and its prompt, and an agent block on a composite", () => {
+      expect(issues(withAgentBlock(validLibrary()))).toEqual([]);
+      const inherited = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        c.agent = { tools: ["Write"] };
+      });
+      expect(issues(withFile(inherited, "Review/prompts/Draft.md", undefined))).toEqual([]);
+    });
+
+    it("leaves composite agent states alone: a prompt on a composite is not flagged", () => {
+      const files = withFile(validLibrary(), "Review/prompts/Review.md", "Review it.\n");
+      expect(issues(files)).toEqual([]);
+    });
+  });
+
+  describe("A5: an agent block's timeout is a duration or a positive number of ms (#438)", () => {
+    const issues = (timeout: unknown, on: "Draft" | "Review" = "Draft") =>
+      validateLibrary(
+        withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+          const state = on === "Review" ? c : stateOf(c, on);
+          state.agent = { ...(state.agent ?? {}), timeout };
+        }),
+      )
+        .issues.filter((i) => i.rule === "A5")
+        .map((i) => [i.severity, i.path.join("/"), i.message]);
+
+    it("accepts a duration, as a leaf's timeout takes it, and a positive number of ms", () => {
+      expect(issues("10m")).toEqual([]);
+      expect(issues("1h30m")).toEqual([]);
+      expect(issues(600_000)).toEqual([]);
+      expect(issues("10m", "Review")).toEqual([]);
+    });
+
+    it("refuses anything else, naming the state", () => {
+      expect(issues("ten minutes")).toEqual([
+        [
+          "error",
+          "Review/Draft",
+          'agent.timeout: "ten minutes" is not a duration (like 30s, 5m, 1h30m) or a whole number of milliseconds, up to about 24 days (2147483647 ms)',
+        ],
+      ]);
+      // Over AbortSignal.timeout's range (2^31-1 ms, about 24.8 days), or not a whole number.
+      for (const bad of [true, 0, -5, "10", null, "25d", 2 ** 31, 1.5]) {
+        expect(issues(bad).length, JSON.stringify(bad)).toBe(1);
+      }
+      expect(issues("soon", "Review").map(([, path]) => path)).toEqual(["Review"]);
+    });
+  });
+
   describe("P3: names match states", () => {
     it("fails on a trigger for no state", () => {
       const files = withFile(
@@ -389,6 +702,36 @@ describe("validateLibrary", () => {
       });
       expect(errorRules(files), path).toEqual(["P5"]);
     }
+  });
+
+  it("P5: an output path may be a pattern, kept in the run folder and well formed (#428)", () => {
+    for (const path of [
+      "issues/*.md",
+      "docs/adr/**",
+      "a/**/b-?.md",
+      "notes/[draft].md",
+      "x/{a,b}/*.md",
+    ]) {
+      const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Draft").outputs.files[0].path = path;
+      });
+      expect(errorRules(files), path).toEqual([]);
+    }
+    for (const path of ["../*.md", "/issues/*.md", "docs/a**/x"]) {
+      const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+        stateOf(c, "Draft").outputs.files[0].path = path;
+      });
+      expect(errorRules(files), path).toEqual(["P5"]);
+    }
+  });
+
+  it("P5: an input file is not a pattern (#428)", () => {
+    const files = withJson(validLibrary(), "Review/process.fsm.json", (c) => {
+      stateOf(c, "Draft").inputs = { files: [{ path: "issues/*.md" }] };
+    });
+    const issues = validateLibrary(files).issues.filter((i) => i.rule === "P5");
+    expect(issues.map((i) => i.severity)).toEqual(["error"]);
+    expect(issues[0].message).toContain("an input file is not a pattern");
   });
 
   it('R1: a state commits "on-exit", a declared file "on-write" (statewalker-fsm#381)', () => {

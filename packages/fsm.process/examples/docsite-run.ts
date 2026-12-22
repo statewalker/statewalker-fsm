@@ -10,7 +10,8 @@
 //
 //   esbuild examples/docsite-run.ts --bundle --platform=node --format=esm --conditions=source \
 //     --outfile=tmp/docsite-run.mjs && node tmp/docsite-run.mjs --export <home> <run> <fixture dir>
-import { cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { webrunVcs } from "../src/adapters/vcs/index.ts";
@@ -45,7 +46,18 @@ export const DOCSITE_OWNER = { kind: "person" as const, id: "user" };
 
 const MANIFEST = "run.json";
 const REPOSITORY = "repository.bundle";
+/** The run's LFS objects beside the bundle, one file per oid. */
+const LFS = "lfs";
 const INDEX_ENTRY = "index-entry.json";
+
+/**
+ * The id a test's attempt opens a scenario under: its own id on the first attempt (0), its own
+ * copy on a retry (`seedDocSiteRun`'s `attempts`), so a retry finds the scenario as fresh as the
+ * first attempt did, not as that attempt left it (#435).
+ */
+export function docSiteScenario(id: string, attempt = 0): string {
+  return attempt === 0 ? id : `${id}-attempt-${attempt}`;
+}
 
 export async function readDocSiteFixture(dir = DOCSITE_RUN_DIR): Promise<DocSiteRunFixture> {
   return JSON.parse(await readFile(join(dir, MANIFEST), "utf8"));
@@ -53,14 +65,16 @@ export async function readDocSiteFixture(dir = DOCSITE_RUN_DIR): Promise<DocSite
 
 /**
  * Seeds `home` (a Node host's home, not opened by a host yet) with the registered run and its
- * scenarios. Resolves with the fixture's manifest.
+ * scenarios. With `attempts` above 1, each scenario is seeded once per attempt of a test that
+ * changes it, under `docSiteScenario(id, attempt)`. Resolves with the fixture's manifest.
  */
 export async function seedDocSiteRun(
   home: string,
   {
     agents = "recorded",
     dir = DOCSITE_RUN_DIR,
-  }: { agents?: "recorded" | "live"; dir?: string } = {},
+    attempts = 1,
+  }: { agents?: "recorded" | "live"; dir?: string; attempts?: number } = {},
 ): Promise<DocSiteRunFixture> {
   const fixture = await readDocSiteFixture(dir);
   // The definitions the run is pinned to, as the host publishes them.
@@ -72,7 +86,17 @@ export async function seedDocSiteRun(
   const vcs = webrunVcs({ reflog: false });
   const unbundle = vcs.unbundle;
   if (!unbundle) throw new Error("the vcs layer cannot read bundles");
-  await unbundle(store.files, runFolder(fixture.run), await readFile(join(dir, REPOSITORY)));
+  const lfsDir = join(dir, LFS);
+  const oids = await readdir(lfsDir).catch(() => [] as string[]);
+  await unbundle(
+    store.files,
+    runFolder(fixture.run),
+    createReadStream(join(dir, REPOSITORY)) as AsyncIterable<Uint8Array>,
+    oids.map((oid) => ({
+      oid,
+      content: createReadStream(join(lfsDir, oid)) as AsyncIterable<Uint8Array>,
+    })),
+  );
   const entry = join(home, ...runIndexPath(fixture.run).split("/"));
   await mkdir(join(entry, ".."), { recursive: true });
   await writeFile(entry, await readFile(join(dir, INDEX_ENTRY)));
@@ -86,25 +110,30 @@ export async function seedDocSiteRun(
   });
   try {
     for (const scenario of fixture.scenarios) {
-      await host.history.alternative({
-        run: fixture.run,
-        at: scenario.at,
-        alt: scenario.id,
-        owner: DOCSITE_OWNER,
-        ...(binding ? { agents: binding } : {}),
-      });
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        await host.history.alternative({
+          run: fixture.run,
+          at: scenario.at,
+          alt: docSiteScenario(scenario.id, attempt),
+          owner: DOCSITE_OWNER,
+          ...(binding ? { agents: binding } : {}),
+        });
+      }
     }
   } finally {
     await host.close();
   }
   // A paused scenario's Run control, as a debugger leaves it (debug/run-controls.ts).
   for (const scenario of fixture.scenarios.filter((s) => s.paused)) {
-    const control = join(home, "debug", "runs", scenario.id);
-    await mkdir(control, { recursive: true });
-    await writeFile(
-      join(control, "control.json"),
-      `${JSON.stringify({ layout: 1, run: scenario.id, paused: true, breakpoints: [] }, null, 2)}\n`,
-    );
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      const run = docSiteScenario(scenario.id, attempt);
+      const control = join(home, "debug", "runs", run);
+      await mkdir(control, { recursive: true });
+      await writeFile(
+        join(control, "control.json"),
+        `${JSON.stringify({ layout: 1, run, paused: true, breakpoints: [] }, null, 2)}\n`,
+      );
+    }
   }
   return fixture;
 }
@@ -120,7 +149,14 @@ export async function exportDocSiteRun(home: string, run: string, dir = DOCSITE_
     .then((f) => f.scenarios)
     .catch(() => []);
   await mkdir(join(dir, "bundles"), { recursive: true });
-  await writeFile(join(dir, REPOSITORY), await bundle(store.files, runFolder(run)));
+  const written = await bundle(store.files, runFolder(run));
+  await writeFile(join(dir, REPOSITORY), written.bundle);
+  // LFS objects beside the bundle, one file each (statewalker-fsm#411).
+  await rm(join(dir, LFS), { recursive: true, force: true });
+  for await (const object of written.lfs) {
+    await mkdir(join(dir, LFS), { recursive: true });
+    await writeFile(join(dir, LFS, object.oid), object.content);
+  }
   await writeFile(join(dir, INDEX_ENTRY), entryText);
   for (const hash of pinned) {
     await cp(join(home, "bundles", hash), join(dir, "bundles", hash), { recursive: true });

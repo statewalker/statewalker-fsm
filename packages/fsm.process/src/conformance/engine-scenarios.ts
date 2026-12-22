@@ -126,6 +126,7 @@ export async function setup(
     const made = engines(runStore, clock, overrides.jobs ?? options.jobs);
     host.replay?.attach(made.engine, {
       runStore,
+      history: made.history,
       clock,
       copyStore: host.runStore,
       engines: (store, at, wrap) => engines(store, at, overrides.jobs ?? options.jobs, wrap),

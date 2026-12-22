@@ -26,7 +26,7 @@ The output of this step is one process folder: `process.json` (the manifest) and
    - `["", "*", "First"]` enters the first child (every composite needs one, S1);
    - `["Review", "approve", ""]` leaves the parent (an exit);
    - `"*"` matches any state or any event; an event a state does not handle bubbles up to its parent.
-6. **Declare the data.** For each state, `inputs` and `outputs`: `files` (`{path, required?, description?}`) and `variables` (`{name, required?, description?}`). An agent state gets exactly its declared outputs back, nothing else.
+6. **Declare the data.** For each state, `inputs` and `outputs`: `files` (`{path, required?, description?}`) and `variables` (`{name, required?, description?}`). An agent state gets exactly its declared outputs back, nothing else. When the source names output files by a pattern (`issues/<NN>-<slug>.md`, `docs/adr/NNNN-<slug>.md`), declare an output path with a glob (`{ "path": "issues/*.md" }`, `docs/adr/**`). Every matching file the agent writes is kept, and `required` means at least one. Input paths stay exact.
 7. **Mark the people.** Where the source says someone approves, fills in or chooses, add an `asks` entry on that state (section 7).
 8. **Mark the sub-processes.** A stage that runs as its own process, once or per item, goes in `spawns` (`["Ballot"]` or `{"process": "Other", "parameters": {…}}`); the child is its own process folder.
 9. **Mark the waits.** A stage that ends at a time gets `after` (`{"30m": "late"}`), `at` (`{"order.dueAt": "due"}`) or a leaf `timeout` (sends `timedOut`).
@@ -64,7 +64,7 @@ Worked examples live in `packages/fsm.process/examples/processes/` of statewalke
 
 ## 2. Apply the validation rules
 
-`fsm-process validate [library]` (default `./processes`) runs the 25 chart rules of `@statewalker/fsm-validator` (reported as `fsm/<id>`) plus 18 of the 19 build rules of fsm.process. The last one, B4 (the code bundles into one module), runs only when the library is built: `fsm-process build` or `buildLibrary`. Errors make the process invalid; warnings, info and review findings do not, but each must be read.
+`fsm-process validate [library]` (default `./processes`) runs the 25 chart rules of `@statewalker/fsm-validator` (reported as `fsm/<id>`) plus 26 of the 27 build rules of fsm.process. The last one, B4 (the code bundles into one module), runs only when the library is built: `fsm-process build` or `buildLibrary`. Errors make the process invalid; warnings, info and review findings do not, but each must be read (`--strict` makes warnings fail it too).
 
 From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler() })` returns `{ valid, issues, bundles }`; each issue is `{ rule, severity, message, path }`. The chart alone: `validate(config)` from `@statewalker/fsm-validator`. The validator has no CLI of its own.
 
@@ -111,7 +111,7 @@ From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler(
 | Rule | Checks |
 | --- | --- |
 | F1 | the manifest is valid |
-| F2 | the chart parses; events and spawns are well formed |
+| F2 | the chart parses; events, spawns, states and transitions (`[from, event, to]`) are well formed; inputs and outputs list files by `path` and variables by `name` |
 | P1 | every leaf has a trigger |
 | P2 | a trigger proposes only declared events: literals it returns (through ternaries, `&&`, `\|\|`, `??`, and local helpers it returns the call of) or gives as `event:`; strings elsewhere (nested callbacks, arguments, comments) are not events |
 | P3 | code and prompts are named after states; one trigger per state |
@@ -121,8 +121,13 @@ From code: `buildLibrary(await readLibrary("processes"), { bundler: nodeBundler(
 | P7 | no `node:` imports |
 | P8 | triggers are declarations, not functions |
 | P9 | a scripted stand-in reads only its state's declared inputs (`call.inputs.<name>`); a warning |
+| P10 | a leaf declares only events its trigger can return, besides its timers' (`after`, `at`) and the engine's; a warning, since the event's route is dead. Checked only when every value the trigger returns is known: a literal or no event (`undefined`, `null`, `false`, an object without `event`), through the forms P2 reads. A value read from the view, a parameter, a local assigned again, an imported helper, the left side of `??` or `\|\|`, a spread or a computed key, or `watchFolder` events not written out as `added: "x"` make the check say nothing |
+| P11 | a handler reads only variables its state declares as inputs or outputs (`ctx.variables.x`, `ctx.variables["x"]`, `const { x } = ctx.variables`, also through a name bound to them); a warning, since the chart's inputs then no longer tell what the step depends on (a handler is given every variable). Not seen: computed names, the variables passed whole or spread, a name bound to them that is also used otherwise, and helpers the handler calls |
 | A1 | an agent state with file outputs lists `Write` (`Bash`, `Edit` or `MultiEdit` alone are not enough); a warning |
 | A2 | an agent state does not declare as an output a variable its own trigger assigns (a loop counter, a flag): the agent could write it and a guard on it never pass; a warning |
+| A3 | a leaf with its own `agent` block has its prompt (`prompts/<State>.md`): without it the state runs as a plain leaf and waits for outputs no agent writes (a composite's `agent` block only gives defaults) |
+| A4 | an agent state that can be visited again (on a cycle of its parent's transitions, a send-back or a loop, or inside a state that is) with file outputs lists `Read`: Claude Code's `Write` refuses to overwrite a file the agent has not read in its session; a warning. Not seen: a person moving the run back |
+| A5 | an agent block's `timeout` is a duration (`30s`, `10m`, `1h30m`), as a leaf's `timeout` takes it, or a whole number of milliseconds, up to about 24 days |
 | H1 | asks are well formed (kind, message, answer schema, default, addressee) |
 | H2 | `surfaces/<State>.json` is valid |
 | T1 | timers are well formed and their events declared |
@@ -266,7 +271,7 @@ export const Collect = observe({ watch: ["form:details"] }, (d) => {
 
 1. Write `prompts/<State>.md` and no handler: a state with a prompt is an agent state.
 2. Declare its `outputs` precisely: they become the JSON Schema the agent must fill, and only declared outputs (variables and files) are kept.
-3. Give the prompt only what the state's goal and outputs do not already say. The engine builds the full prompt from the state's `description` and `outcome`, its declared inputs with their values, its outputs, how its previous visit ended (the reason it was sent back) and the `.md` file; `prompts/_system.md` is the system prompt.
+3. Give the prompt only what the state's goal and outputs do not already say. The engine builds the full prompt from the state's `description` and `outcome`, its declared inputs with their values, its outputs, how its previous visit ended (the reason it was sent back) or, on a first visit, why the process came here (the reason of the step that entered it; no variable workaround is needed) and the `.md` file; `prompts/_system.md` is the system prompt.
 4. List its tools in the chart: `"agent": { "tools": ["read_data"], "model": "…", "timeout": … }` (section 6).
 5. Write the trigger that checks the outputs and proposes the event (`drafted` once `summary.md` exists and `title` is set). A check that fails leaves the state open and the agent can be asked again, with the reason.
 
@@ -347,7 +352,7 @@ export function Publish(ctx: StateContext) {
 }
 ```
 
-- `ctx.form(id, { message?, default?, display? })` opens the declared ask (or returns the one this visit already opened).
+- `ctx.form(id, { message?, default?, display?, to? })` opens the declared ask (or returns the one this visit already opened). `to` hands the form to one person, such as "the engineer who acknowledged". Bind the earlier form's `answeredBy` to a declared variable in its trigger (`assign: { engineer: ack.answeredBy }`), then call `ctx.form("fix", { to: ctx.variables.engineer })`. Only that person may answer, and only while they hold the ask's role. If they have left it, nobody can answer, so give the ask a `deadline`. `answeredBy` is `"deadline"` when a deadline answered, and passing that as `to` fails the visit.
 - `ctx.show(key, content)` shows read-only content; display blocks are `markdown`, `progress`, `file` and `citation`.
 - `ctx.action(name, { label?, on? })` offers a button; triggers see it as `form:actions`.
 
@@ -423,9 +428,9 @@ A hosted run offers `settle()`, `openRequests()` and `answer(request, value)`. L
 
 **Browser.** In a page Worker, `createBrowserEngineHost({ actor, bundles, extensions: [views.extension] })` runs the engine on OPFS with Web Locks; `serveViews(self, views, me, { files })` in the Worker and `connectViews(worker, runId)` in the page show its forms.
 
-**workerd** (`@statewalker/fsm.process/durable-object`). `EngineObject` hosts a whole engine in one Durable Object (`new EngineObject(ctx, { actor, policy, loader: env.LOADER, actorOf, bundles })`); `RunObject` with `RunDirectory` gives one object per run. The apps' default workerd host is `apps/fsm-process-explorer/workerd/runs-host.ts` (run objects); `apps/fsm-process-explorer/workerd/host.ts` (the engine object) is the second shape, for a single-tenant deployment and CellB.
+**workerd** (`@statewalker/fsm.process/durable-object`). `EngineObject` hosts a whole engine in one Durable Object (`new EngineObject(ctx, { actor, policy, loader: env.LOADER, actorOf, bundles })`); `RunObject` with `RunDirectory` gives one object per run. Run objects scale and isolate each run; the engine object is the second shape, for a single-tenant deployment and CellB.
 
-**The explorer and debugger apps.** `pnpm dev --library <processes folder>` in `apps/fsm-process-explorer` (or `apps/fsm-process-debugger`) serves the app on port 5173. The page finds its engine in this order: `?engine=<ws URL>`, an `engine.json` served beside the page (`{ "format": 1, "connect": "connect" }`), else its own Worker in the tab.
+**The explorer and debugger.** They run on statewalker-platform, as its processes application ([apps/processes](https://github.com/statewalker/statewalker-platform/tree/main/apps/processes), statewalker/statewalker-fsm#470). A page of your own finds its engine with `locateEngine(location.href)` in this order: `?engine=<ws URL>`, an `engine.json` served beside the page (`{ "format": 1, "connect": "connect" }`, which `serveEngine` serves), else its own Worker in the tab.
 
 ## 10. Checklist
 

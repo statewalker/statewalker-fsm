@@ -44,8 +44,9 @@ The agent examples play their `scripted/` stand-ins unless `--agent` names an ag
 - **The browser** and **workerd**: the deterministic and sub-process examples, with the same runner
   (`test/browser/examples.browser.test.ts`, `test/workerd/examples.workerd.test.ts`). Agent CLIs run
   only where processes can be spawned.
-- **The explorer app**: every example, its agent states played by their stand-ins
-  (`apps/fsm-process-explorer/test/examples.test.ts`).
+- **statewalker-platform's examples application**: every example, its agent states played by
+  their stand-ins ([apps/processes](https://github.com/statewalker/statewalker-platform/tree/main/apps/processes), `tests/process-examples.test.ts`; the explorer and
+  debugger apps moved there, statewalker/statewalker-fsm#470).
 
 `catalog.ts` lists the examples, how each ends with its scripted answers, and the paths of their
 own files; everything else reads them through it.

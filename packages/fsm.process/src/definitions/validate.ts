@@ -1,6 +1,7 @@
 import { validate as validateChart } from "@statewalker/fsm-validator";
 import {
   agentBlockOf,
+  FILE_READING_TOOL,
   FILE_WRITING_TOOL,
   INDIRECT_WRITING_TOOLS,
   indexStates,
@@ -9,11 +10,14 @@ import {
 } from "./chart.ts";
 import { BUILT_IN_CLEANUP_KINDS } from "./cleanup-kinds.ts";
 import { continuationProblems } from "./continuation.ts";
+import { ENGINE_EVENTS } from "./engine-events.ts";
 import { instancePathProblem } from "./instance-paths.ts";
 import { manifestProblems } from "./manifest.ts";
 import { chartKeysOf, isStepCode, readMigrationSteps } from "./migrations.ts";
 import { ParametersError, startParameters } from "./parameters.ts";
+import { isPathPattern, pathPatternProblem } from "./path-patterns.ts";
 import { normalizeAsks, type StateSurfaces, surfaceProblems } from "./requests.ts";
+import { revisitedStates } from "./revisits.ts";
 import {
   folderOf,
   isDefinitionFile,
@@ -27,16 +31,19 @@ import {
 import {
   assignedVariables,
   exportNames,
+  handlerVariableReads,
   inputReads,
   literalPaths,
-  proposedEvents,
+  returnedEvents,
   scanImports,
   spawnedNames,
+  type TriggerReturns,
 } from "./sources.ts";
-import { timerProblems } from "./timers.ts";
+import { agentTimeoutProblem, timerProblems } from "./timers.ts";
 import { TRIGGERS_MODULE } from "./trigger-api.ts";
 import type {
   BuildIssue,
+  DataSpecs,
   LibraryFiles,
   LibraryValidation,
   ParsedProcess,
@@ -63,11 +70,23 @@ function resolvePath(from: string, specifier: string): string | undefined {
   return parts.join("/");
 }
 
-/** P5: a declared path is a path in the instance's files (instance-paths.ts), not a URI. */
-function pathProblem(path: string): string | undefined {
+/**
+ * P5: a declared path is a path in the instance's files (instance-paths.ts), not a URI. An output
+ * path may be a pattern (path-patterns.ts, #428); an input path may not.
+ */
+function pathProblem(path: string, input: boolean): string | undefined {
   if (/^[a-zA-Z][\w+.-]*:/.test(path)) return "is a URI, not a path";
-  return instancePathProblem(path);
+  if (input && isPathPattern(path)) {
+    return 'has "*" or "?": an input file is not a pattern, declare each file it needs';
+  }
+  return pathPatternProblem(path);
 }
+
+/** The names of the variables `specs` declares; entries that are not specs are skipped. */
+const variableNames = (specs: DataSpecs | undefined): string[] =>
+  (Array.isArray(specs?.variables) ? specs.variables : []).flatMap((v) =>
+    typeof v === "object" && v !== null && typeof v.name === "string" ? [v.name] : [],
+  );
 
 /** The folders whose code `ctx.files` and display blocks are written in (P5's literal paths). */
 const INSTANCE_CODE = /^(handlers|exits|cleanups|lib)\//;
@@ -229,9 +248,10 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
     // P3: names match states; collect triggers and handlers.
     const triggers = new Map<string, string>();
     const handled = new Set<string>(Object.keys(prompts).filter((k) => !k.startsWith("_")));
-    const triggerEvents = new Map<string, Set<string>>();
+    const triggerEvents = new Map<string, TriggerReturns>();
     const triggerAssigns = new Map<string, Set<string>>();
     const standInReads = new Map<string, { path: string; names: Set<string> }>();
+    const handlerReads = new Map<string, Array<{ path: string; names: Set<string> }>>();
     for (const [path, text] of Object.entries(sources)) {
       const folder = folderOf(path);
       if (folder === "lib") continue;
@@ -280,8 +300,13 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
       if (folder === "scripted") {
         for (const [fn, names] of inputReads(text)) standInReads.set(fn, { path, names });
       }
+      if (folder === "handlers") {
+        for (const [fn, names] of handlerVariableReads(text)) {
+          handlerReads.set(fn, [...(handlerReads.get(fn) ?? []), { path, names }]);
+        }
+      }
       if (folder === "triggers") {
-        for (const [fn, events] of proposedEvents(text)) triggerEvents.set(fn, events);
+        for (const [fn, returns] of returnedEvents(text)) triggerEvents.set(fn, returns);
         for (const [fn, names] of assignedVariables(text)) triggerAssigns.set(fn, names);
         // P8: a trigger is a declaration, not a function.
         const functions = [
@@ -315,6 +340,7 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
       process: string;
       parameters?: Record<string, unknown>;
     }> = [];
+    const revisited = revisitedStates(chart);
     for (const node of [
       { config: chart, path: [chart.key], ancestors: [], isLeaf: false },
       ...nodes,
@@ -325,7 +351,7 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
         if (!triggers.has(c.key))
           add("P1", name, node.path, `leaf "${c.key}" has no trigger in triggers/`);
         // P2: only declared events.
-        const proposed = triggerEvents.get(c.key);
+        const proposed = triggerEvents.get(c.key)?.events;
         if (proposed) {
           const declared = new Set<string>();
           for (const s of [c, ...node.ancestors])
@@ -340,6 +366,37 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
             );
           }
         }
+        // P10: the leaf's own events are ones its trigger returns (statewalker-fsm#427), when
+        // every value the trigger returns is known; a timer's events and the engine's are not
+        // the trigger's to return.
+        const returns = triggerEvents.get(c.key);
+        if (returns?.complete) {
+          const sent = new Set<string>(Object.values(ENGINE_EVENTS));
+          for (const timers of [c.after, c.at]) {
+            if (typeof timers !== "object" || timers === null) continue;
+            for (const e of Object.values(timers)) if (typeof e === "string") sent.add(e);
+          }
+          for (const event of Object.keys(c.events ?? {})) {
+            if (returns.events.has(event) || sent.has(event)) continue;
+            add(
+              "P10",
+              name,
+              node.path,
+              `leaf "${c.key}" declares the event "${event}", but its trigger never returns it (it returns: ${[...returns.events].join(", ") || "none"})`,
+              "warning",
+            );
+          }
+        }
+        // A3: a leaf's own agent block makes it an agent state only with its prompt
+        // (statewalker-fsm#418): without one it runs as a plain leaf and waits for outputs.
+        if (c.agent !== undefined && prompts[c.key] === undefined) {
+          add(
+            "A3",
+            name,
+            node.path,
+            `leaf "${c.key}" has an agent block but no prompt: add ${sourcePath(name, promptFile(c.key))}, or remove the agent block (without a prompt it runs as a plain leaf, and no agent writes its outputs)`,
+          );
+        }
         // A1: an agent state can write its file outputs (Write, statewalker-fsm#333).
         if (prompts[c.key] !== undefined && c.outputs?.files?.length) {
           const tools = agentBlockOf([...node.ancestors].reverse().concat(c)).tools;
@@ -353,6 +410,26 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
               indirect.length
                 ? `agent state "${c.key}" declares file outputs, but its agent.tools lists ${indirect.join(", ")} but not ${FILE_WRITING_TOOL}: a CLI agent may not write them, or only through the shell; list ${FILE_WRITING_TOOL}`
                 : `agent state "${c.key}" declares file outputs, but its agent.tools lists no ${FILE_WRITING_TOOL}: a CLI agent cannot write them`,
+              "warning",
+            );
+          }
+        }
+        // A4: an agent state visited again (a send-back, a loop) rewrites its file outputs: Claude
+        // Code's Write refuses to overwrite a file the agent has not read in its session, and the
+        // file from the earlier visit is there (statewalker-fsm#420).
+        if (
+          prompts[c.key] !== undefined &&
+          c.outputs?.files?.length &&
+          revisited.has(node.path.join("/"))
+        ) {
+          const tools = agentBlockOf([...node.ancestors].reverse().concat(c)).tools;
+          const listed = Array.isArray(tools) ? tools : [];
+          if (!listed.includes(FILE_READING_TOOL)) {
+            add(
+              "A4",
+              name,
+              node.path,
+              `agent state "${c.key}" can be visited again (a send-back or a loop) and declares file outputs, but its agent.tools lists no ${FILE_READING_TOOL}: Claude Code's ${FILE_WRITING_TOOL} refuses to overwrite a file the agent has not read in its session, so a later visit cannot rewrite them; list ${FILE_READING_TOOL}`,
               "warning",
             );
           }
@@ -382,6 +459,11 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
           );
         }
       }
+      // A5: an agent block's timeout is one the engine reads (statewalker-fsm#438).
+      const timeoutProblem = agentTimeoutProblem(
+        (c.agent as { timeout?: unknown } | undefined)?.timeout,
+      );
+      if (timeoutProblem) add("A5", name, node.path, timeoutProblem);
       // P9: a stand-in reads only the inputs its state declares.
       const reads = standInReads.get(c.key);
       if (reads) {
@@ -397,9 +479,29 @@ export function validateLibrary(files: LibraryFiles): LibraryValidation {
           );
         }
       }
+      // P11: a handler reads only the variables its state declares (statewalker-fsm#436).
+      for (const reads of handlerReads.get(c.key) ?? []) {
+        const inputs = variableNames(c.inputs);
+        const outputs = variableNames(c.outputs);
+        for (const variable of reads.names) {
+          if (inputs.includes(variable) || outputs.includes(variable)) continue;
+          add(
+            "P11",
+            name,
+            [sourcePath(name, reads.path)],
+            `the handler of "${c.key}" reads the variable "${variable}", which "${c.key}" does not declare (inputs: ${inputs.join(", ") || "none"}; outputs: ${outputs.join(", ") || "none"})`,
+            "warning",
+          );
+        }
+      }
       // P5: paths stay in the run folder.
-      for (const spec of [...(c.inputs?.files ?? []), ...(c.outputs?.files ?? [])]) {
-        const problem = typeof spec.path === "string" ? pathProblem(spec.path) : "is not a string";
+      const declared = [
+        ...(c.inputs?.files ?? []).map((spec) => ({ spec, input: true })),
+        ...(c.outputs?.files ?? []).map((spec) => ({ spec, input: false })),
+      ];
+      for (const { spec, input } of declared) {
+        const problem =
+          typeof spec.path === "string" ? pathProblem(spec.path, input) : "is not a string";
         if (problem) add("P5", name, node.path, `path ${JSON.stringify(spec.path)} ${problem}`);
       }
       // R1: the run commits the state asks for.

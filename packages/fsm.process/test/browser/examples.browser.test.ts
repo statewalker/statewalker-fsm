@@ -11,14 +11,24 @@ import { esbuildBundler } from "../../src/definitions/index.ts";
 import { runExample } from "../examples/run-example.ts";
 
 const PREFIX = "../../examples/processes/";
+// Every file but the docs, images and bundles; the prompts are Markdown too, and part of the
+// library (without them an agent state runs as a plain leaf, and the build refuses it: A3).
 const library: Record<string, string> = Object.fromEntries(
-  Object.entries(
-    import.meta.glob(["../../examples/processes/**/*", "!**/*.md", "!**/*.png", "!**/*.bundle"], {
+  Object.entries({
+    ...import.meta.glob(
+      ["../../examples/processes/**/*", "!**/*.md", "!**/*.png", "!**/*.bundle"],
+      {
+        query: "?raw",
+        import: "default",
+        eager: true,
+      },
+    ),
+    ...import.meta.glob("../../examples/processes/*/prompts/*.md", {
       query: "?raw",
       import: "default",
       eager: true,
     }),
-  ).map(([path, text]) => [path.slice(PREFIX.length), text]),
+  }).map(([path, text]) => [path.slice(PREFIX.length), text as string]),
 );
 
 beforeAll(() => esbuild.initialize({ wasmURL, worker: true }));

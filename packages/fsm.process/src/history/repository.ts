@@ -58,10 +58,42 @@ export type RunRepository = RunRepositoryReader & {
   commit(options: CommitOptions): Promise<string>;
   /**
    * Stores `content` as the run's object of its bytes and gives its reference. `content` gives the
-   * bytes afresh at each call (they are read twice: hashed, then stored, never held whole);
-   * nothing is written when the object is there already.
+   * bytes afresh at each call, never held whole: hashed first, so that nothing is written when the
+   * object is there already; otherwise read once more and stored under the hash of what that read
+   * gave (a source rewritten meanwhile is stored as read then, never read again).
    */
   storeObject(content: () => Iterable<Uint8Array> | AsyncIterable<Uint8Array>): Promise<ContentRef>;
+  /**
+   * Packs the repository's loose objects (statewalker-fsm#414), streamed: they go into a new pack
+   * as they are written, then their loose copies are removed. Existing packs stay. Undefined when
+   * nothing was loose.
+   */
+  repack?(options?: RepackOptions): Promise<RepackStats | undefined>;
+  /** Its loose objects (one stored file each), counted up to `limit`. */
+  looseObjects?(limit: number): Promise<number>;
+  /** Git objects its commits stored since it was opened (a stored one counted again). */
+  objectsWritten?(): number;
+};
+
+/** How much one repack packs, and what admits it. */
+export type RepackOptions = {
+  /** Loose objects packed at most (default: all); the rest stay loose for the next repack. */
+  maxObjects?: number;
+  /**
+   * Asked with how many objects it packs, once they are listed and before any is read: a
+   * promise makes it wait.
+   */
+  admit?(objects: number): Promise<void> | undefined;
+};
+
+/** What a repack did. */
+export type RepackStats = {
+  /** Objects written into the new pack. */
+  objects: number;
+  /** Loose objects (stored files) removed: the pack holds them. */
+  looseRemoved: number;
+  /** Whether loose objects are left for another repack (`maxObjects`). */
+  more: boolean;
 };
 
 /** The formats a folder downloads in (statewalker-root#649). */
@@ -94,6 +126,23 @@ export type ArchiveOptions = {
  * (never written). A folder with a `.git` file (a linked worktree) opens the repository it names,
  * on its branch.
  */
+/**
+ * An LFS object of a run's bundle: its oid (SHA-256), its size when known, and its bytes,
+ * streamed (checked against the oid, and the size, as they are stored).
+ */
+export type RunLfsObject = { oid: string; size?: number; content: AsyncIterable<Uint8Array> };
+
+/**
+ * A run repository as `RunVcs.bundle` gives it: a git bundle (`git bundle` reads it), and the
+ * LFS objects its files point at, beside it (never as git blobs: statewalker-fsm#411).
+ */
+export type RunBundle = {
+  /** The git bundle's bytes, written as they are read */
+  bundle: AsyncIterable<Uint8Array>;
+  /** The LFS objects, each read as it is reached; read after the bundle */
+  lfs: AsyncIterable<RunLfsObject>;
+};
+
 export type RunVcs = {
   /** Opens the repository of `dir` to record into it, creating it when absent. */
   open(files: RunFiles, dir: string): Promise<RunRepository>;
@@ -111,10 +160,32 @@ export type RunVcs = {
     dir: string,
     options: { repo: string; branch: string; name: string },
   ): Promise<RunRepository>;
-  /** The repository of `dir` as one archive file (a git bundle with its LFS objects). */
-  bundle?(files: RunFiles, dir: string): Promise<Uint8Array>;
-  /** Loads an archive `bundle` wrote into `dir` (empty or absent), with its working files. */
-  unbundle?(files: RunFiles, dir: string, bytes: Uint8Array): Promise<string>;
+  /**
+   * Unlinks the run folder `dir`, a linked worktree, from the repository it is a branch of: its
+   * link and its branch leave that repository (whose objects stay). False when `dir` is not linked.
+   */
+  unlink?(files: RunFiles, dir: string): Promise<boolean>;
+  /**
+   * The repository of `dir` as a git bundle and its LFS objects beside it, streamed: its refs,
+   * objects and LFS objects are fixed when this resolves, the bundle's bytes written as it is
+   * read, then each LFS object's (read in that order, once). Nothing is held whole
+   * (statewalker-fsm#410, #411). Of a linked worktree (an alternative's run folder): its branch
+   * alone, as `main`, with the history it shares, so that the bundle is a repository of its own
+   * (statewalker-fsm#458).
+   */
+  bundle?(files: RunFiles, dir: string): Promise<RunBundle>;
+  /**
+   * Loads what `bundle` wrote into `dir` (empty or absent), with its working files: the bundle
+   * read as it comes, its pack straight into the repository, then the LFS objects into its LFS
+   * store, each as it comes. A bundle of before #411 carries its LFS objects in its pack
+   * (`refs/lfs/<oid>`): they are taken from there.
+   */
+  unbundle?(
+    files: RunFiles,
+    dir: string,
+    bundle: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+    lfs?: AsyncIterable<RunLfsObject> | Iterable<RunLfsObject>,
+  ): Promise<string>;
   /**
    * Files as one archive of `format` (git archive's zip or tar.gz), streamed as it is written:
    * neither a file above the streaming threshold nor the archive is held whole.

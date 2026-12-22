@@ -13,11 +13,19 @@ import {
 import type { ComponentProps } from "@statewalker/webrun-views-react";
 import { CircleAlertIcon } from "lucide-react";
 import { createContext, type ReactNode, useEffect, useState } from "react";
+import type { ExplorerHost } from "../host.ts";
 import { Alert, AlertDescription } from "../ui/alert.tsx";
 import { EmptyDescription, Empty as EmptyState } from "../ui/empty.tsx";
 
-/** What a debugger needs from its host: opening another target (the run a Start created). */
-export type DebuggerHost = { open(target: DebuggerTarget): void };
+/**
+ * What a debugger needs from its host: opening another target (the run a Start created), and,
+ * optionally, opening a run's folder as one archive (the History list's downloads at an entry;
+ * absent, it offers none).
+ */
+export type DebuggerHost = {
+  open(target: DebuggerTarget): void;
+  openArchive?: ExplorerHost["openArchive"];
+};
 
 export const DebuggerHostContext = createContext<DebuggerHost | undefined>(undefined);
 

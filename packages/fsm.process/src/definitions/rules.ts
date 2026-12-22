@@ -1,7 +1,7 @@
 /** The rules a build checks beside fsm-validator's (reported as `fsm/<id>`). */
 export const buildRules = {
   F1: "The manifest (process.json) exists and is valid: name equal to its folder, integer version, description, parameter schema, a known bundle format",
-  F2: "The chart (process.fsm.json) parses, and its events are objects with a description (or sentences) and its spawns are well formed",
+  F2: "The chart (process.fsm.json) parses, and its events are objects with a description (or sentences), its spawns are well formed, its states a list of objects and its transitions a list of [from, event, to], and each state's inputs and outputs list files by path and variables by name",
   P1: "Every leaf has a trigger",
   P2: "A trigger proposes only events its state (or an ancestor) declares",
   P3: "Triggers, handlers, scripted stand-ins and prompts are named after states, one trigger per state",
@@ -11,8 +11,13 @@ export const buildRules = {
   P7: "Process code imports no node: modules",
   P8: "Triggers are declarations (observe or subscribe over the data they watch), not functions",
   P9: "A scripted stand-in reads only the inputs its state declares (`call.inputs.<name>`): a warning, since an undeclared name reads as undefined",
+  P10: "A leaf declares only events its trigger can return, besides its timers' and the engine's: a warning, since the route of such an event is dead; checked only when every value the trigger returns is a literal (a trigger that returns a value it reads, a parameter or an imported helper's result is not checked)",
+  P11: 'A handler reads only the variables its state declares as inputs or outputs (`ctx.variables.<name>`, `ctx.variables["name"]`, destructured): a warning, since the chart\'s inputs then no longer tell what the step depends on, and a handler runs with every variable of the instance; names it computes, passes on whole or reads in helpers are not seen',
   A1: "An agent state with file outputs lists Claude Code's Write (Bash, Edit or MultiEdit alone are not enough): a warning, since other adapters write without it",
   A2: "An agent state does not declare as an output a variable its trigger assigns (the agent could write it, and a guard on it never pass): a warning",
+  A3: "A leaf with its own agent block has its prompt (prompts/<State>.md): without it the leaf runs as a plain leaf and waits for outputs no agent writes (a composite's agent block gives defaults to its descendants)",
+  A4: "An agent state that can be visited again (on a cycle of its parent's transitions, or inside a state that is) with file outputs lists Claude Code's Read: its Write refuses to overwrite a file the agent has not read in its session, and the earlier visit's file is there; a warning, since other adapters write without it and the visit may not rewrite the file",
+  A5: "An agent block's timeout is a duration (like 30s, 5m, 1h30m), as a leaf's timeout takes it, or a whole number of milliseconds, up to about 24 days (the call's signal takes no more)",
   H1: "A state's asks are well formed: a kind this engine runs, a message, an answer schema in the subset Claude structured outputs and MCP elicitation accept, a default that fits it, a valid addressee",
   C1: "A chart's `continue` lists end events of its root, and only the root has one (continuation)",
   R1: 'Run commits a chart asks for: a state\'s `commit` is "on-exit", a declared file\'s `commit` is "on-write"',

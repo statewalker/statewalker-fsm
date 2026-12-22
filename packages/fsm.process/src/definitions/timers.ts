@@ -24,6 +24,27 @@ export function parseDuration(text: unknown): number | undefined {
 
 export const durationHint = "(like 30s, 5m, 1h30m)";
 
+/** The longest agent timeout: the call's signal (`AbortSignal.timeout`) takes up to 2^31-1 ms. */
+export const MAX_AGENT_TIMEOUT_MS = 2_147_483_647;
+
+/**
+ * An agent block's `timeout` as milliseconds: a duration, as a leaf's `timeout` and `after` take it
+ * (`10m`), or a whole number of milliseconds, up to {@link MAX_AGENT_TIMEOUT_MS} (about 24 days);
+ * undefined when it is neither (rule A5, #438).
+ */
+export function agentTimeoutMs(value: unknown): number | undefined {
+  const ms = typeof value === "number" ? value : parseDuration(value);
+  return ms !== undefined && Number.isInteger(ms) && ms > 0 && ms <= MAX_AGENT_TIMEOUT_MS
+    ? ms
+    : undefined;
+}
+
+/** Why an agent block's `timeout` is malformed (rule A5); undefined when it is absent or fine. */
+export function agentTimeoutProblem(value: unknown): string | undefined {
+  if (value === undefined || agentTimeoutMs(value) !== undefined) return undefined;
+  return `agent.timeout: ${JSON.stringify(value)} is not a duration ${durationHint} or a whole number of milliseconds, up to about 24 days (${MAX_AGENT_TIMEOUT_MS} ms)`;
+}
+
 /** Whether `path` names a value in an instance's variables (`dueAt`, `order.dueAt`). */
 export const isVariablePath = (path: string) => VARIABLE_PATH.test(path);
 

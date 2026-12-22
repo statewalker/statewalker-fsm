@@ -116,6 +116,61 @@ describe("buildPrompt", () => {
   });
 });
 
+describe("buildPrompt, a first visit entered with a reason (#342)", () => {
+  it("says why the process came here, and not that there was a previous visit", () => {
+    const prompt = buildPrompt({
+      state: { ...state, inputs: undefined, outputs: undefined },
+      instructions: "Ask for the spec.",
+      variables: {},
+      present: {},
+      enteredReason: "no spec under docs/",
+    });
+    expect(prompt).toContain(
+      [
+        "## Why the process came here",
+        "",
+        "no spec under docs/",
+        "",
+        "This is the reason the step that entered this state gave.",
+        "",
+        "## Instructions",
+      ].join("\n"),
+    );
+    expect(prompt).not.toMatch(/previous visit/);
+  });
+});
+
+describe("buildPrompt, pattern outputs (#428)", () => {
+  it("names the files the agent may write by pattern, and what the pattern means", () => {
+    const prompt = buildPrompt({
+      state: {
+        ...state,
+        inputs: undefined,
+        outputs: {
+          files: [
+            { path: "issues/*.md", description: "One file per issue." },
+            { path: "docs/adr/**", required: false },
+          ],
+        },
+      },
+      instructions: "Split it.",
+      variables: {},
+      present: {},
+    });
+    expect(prompt).toContain(
+      [
+        "## Outputs",
+        "",
+        "- any file matching `issues/*.md` (at least one) — One file per issue.",
+        "- any file matching `docs/adr/**` (optional)",
+        "",
+        "In a pattern, `*` matches any name within one folder, `?` one character, and `**` any folders below.",
+        "Change no other file: other changes are not kept.",
+      ].join("\n"),
+    );
+  });
+});
+
 describe("outputSchema", () => {
   it("is an object schema of the declared output variables, the required ones required", () => {
     expect(outputSchema(state.outputs)).toEqual({

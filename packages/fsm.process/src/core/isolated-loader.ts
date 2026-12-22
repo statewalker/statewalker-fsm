@@ -11,6 +11,13 @@
 //     awaits the engine (its context's files, shared data) or a timer uses no CPU;
 //   - a call that exceeds either is stopped by terminating its worker, and rejects with a
 //     `StepBudgetError`; the pool starts another worker for the next call.
+// A call whose handler only waits in its steps (`ctx.step`'s sleeps, retry delays and event waits,
+// statewalker-fsm#474) rests. Its wall budget runs on (call-rests.ts): a rest that outlasts it ends
+// the call and terminates its worker (statewalker-fsm#482), so nothing the code does beside a step
+// wait goes on and the worker's place in the pool is free; the engine runs the handler again at
+// the wake. Its CPU budget runs through a rest too (code may work beside a step wait it did not
+// await), and each stretch of work after a wake has the whole budget again, as each event of a
+// Durable Object does.
 // Loading a bundle in a worker (starting it, the shim and the module's top-level code) is bounded
 // by the larger of the calls' wall budget and LOAD_WALL_FLOOR_MS: a cold worker on a busy machine
 // is the runtime's time, not the process code's (statewalker/statewalker-fsm#211).
@@ -20,12 +27,14 @@
 //                    { t: "call", id, method, args, hosts }  hosts: arg index → function names
 //                    { t: "host-result", hid, value?, error? }
 //   worker → engine  { t: "loaded", error? }
+//                    { t: "took", id }                       a call taken up, before any of it runs
 //                    { t: "result", id, value?, error? }
 //                    { t: "host", id, hid, arg, name, args } a call of a host function argument
 // An error crosses as data (`{ name, message, ...own properties }`) and is thrown again.
 import { bundleFiles, loadBundle, type ProcessBundle } from "../definitions/index.ts";
 import type { BundleSource } from "./adapters.ts";
 import { LOAD_WALL_FLOOR_MS, type StepBudget, StepBudgetError, stepBudgetOf } from "./budgets.ts";
+import { type CallSuspendedError, callRestsOf, callWall } from "./call-rests.ts";
 import {
   type Description,
   type Entrypoint,
@@ -42,6 +51,12 @@ export type IsolateWorker = {
   onMessage(handler: (message: unknown) => void): void;
   /** The worker failed or exited on its own. */
   onError(handler: (error: unknown) => void): void;
+  /**
+   * Called once the worker has stopped, after every message it sent was delivered (Node's `exit`
+   * comes after its ports drained; an `error` may come before). Only where the runtime gives it
+   * does the pool run again a call the dead worker never took up (statewalker-fsm#467).
+   */
+  onExit?(handler: () => void): void;
   terminate(): unknown;
 };
 
@@ -117,6 +132,7 @@ listen(async (m) => {
       post({ t: "loaded", error: errorData(e) });
     }
   } else if (m.t === "call") {
+    post({ t: "took", id: m.id });
     const args = [...m.args];
     for (const [i, names] of Object.entries(m.hosts)) args[i] = hostOf(m.id, Number(i), names);
     try {
@@ -129,10 +145,16 @@ listen(async (m) => {
 `;
 }
 
-/** The shim as a worker loads it: the bundle's module is `"%PROCESS%"`, replaced by its URL. */
-const WORKER_SHIM = shimSource(
-  ['import * as mod from "%PROCESS%";', "class WorkerEntrypoint {}"].join("\n"),
-);
+/**
+ * The shim as a worker loads it: the bundle's module is `"%PROCESS%"`, replaced by its URL. Made
+ * on first use, so a build below the shipped source's floor imports, and is refused only when it
+ * loads a process into a worker (#423).
+ */
+let workerShim: string | undefined;
+const WORKER_SHIM = () =>
+  (workerShim ??= shimSource(
+    ['import * as mod from "%PROCESS%";', "class WorkerEntrypoint {}"].join("\n"),
+  ));
 
 type Message = Record<string, unknown> & { t: string };
 
@@ -144,6 +166,17 @@ const isHost = (value: unknown): value is Record<string, (...args: unknown[]) =>
   Object.keys(value).length > 0 &&
   Object.values(value).every((v) => typeof v === "function");
 
+/**
+ * A call's worker died before it took the call up (statewalker-fsm#467): none of the call ran. A
+ * worker that died while idle (an uncaught error a call left behind) is seen dead only once its
+ * error reaches this thread: on a busy machine, after the next call was lent to it.
+ */
+class UntakenCallError extends Error {
+  constructor(readonly failure: Error) {
+    super(failure.message);
+  }
+}
+
 /** One worker of a pool, loaded with its bundle, running one call at a time. */
 class PooledWorker {
   private readonly worker: IsolateWorker;
@@ -151,10 +184,17 @@ class PooledWorker {
   private current?: {
     id: number;
     hosts: Record<number, Record<string, (...args: unknown[]) => unknown>>;
+    /**
+     * Whether the worker took the call up: it says so before any of the call runs, so a call it
+     * did not take up had no effect, wherever the worker died.
+     */
+    took: boolean;
     settle(error: unknown, value?: unknown): void;
   };
   private loading?: (error?: Record<string, unknown>) => void;
   alive = true;
+  /** Once the worker stopped, every message it sent delivered; absent where the runtime cannot tell. */
+  private readonly exited?: Promise<void>;
   /** Ends the worker once it has been idle too long. */
   idleTimer?: ReturnType<typeof setTimeout>;
 
@@ -165,6 +205,9 @@ class PooledWorker {
     private readonly onDied: (worker: PooledWorker) => void,
   ) {
     this.worker = runtime.spawn();
+    const worker = this.worker;
+    if (worker.onExit)
+      this.exited = new Promise<void>((resolve) => worker.onExit?.(() => resolve()));
     this.worker.onMessage((m) => this.receive(m as Message));
     this.worker.onError((error) => this.died(error));
   }
@@ -186,15 +229,19 @@ class PooledWorker {
         this.loading = undefined;
         error ? reject(toError(error)) : resolve();
       };
-      this.worker.post({ t: "load", shim: WORKER_SHIM, process });
+      this.worker.post({ t: "load", shim: WORKER_SHIM(), process });
     });
   }
 
-  /** Calls the entrypoint's `method`; a budget exceeded terminates the worker. */
+  /**
+   * Calls the entrypoint's `method`; a budget exceeded terminates the worker, and so does a rest
+   * past the wall budget (the call rejects with a `CallSuspendedError`).
+   */
   async call(method: string, args: unknown[]): Promise<unknown> {
     const { wallMs, cpuMs } = this.budget;
     const measure = cpuMs && this.runtime.cpuMs ? this.runtime.cpuMs : undefined;
-    const base = measure ? await measure(this.worker) : 0;
+    /** The worker's CPU time when the call's current stretch of work started. */
+    let base = measure ? await measure(this.worker) : 0;
     const id = ++this.nextId;
     const hosts: Record<number, Record<string, (...args: unknown[]) => unknown>> = {};
     const names: Record<number, string[]> = {};
@@ -204,36 +251,68 @@ class PooledWorker {
       names[i] = Object.keys(arg);
       return null;
     });
+    const rests = callRestsOf(args);
     return new Promise((resolve, reject) => {
-      let wall: ReturnType<typeof setTimeout> | undefined;
       let sample: ReturnType<typeof setTimeout> | undefined;
-      const stop = (error: StepBudgetError) => {
+      let unlisten: (() => void) | undefined;
+      let stopWall = () => {};
+      const stop = (error: StepBudgetError | CallSuspendedError) => {
         if (this.current?.id !== id) return;
         this.kill();
         this.current.settle(error);
       };
+      /** The stretch of work the call is in, and the one `base` is the start of. */
+      let stretch = 0;
+      let baseOf = 0;
+      /**
+       * Its handler wakes from a rest: the CPU budget ran through it (code may work on beside a
+       * step wait it did not await), and the stretch of work after it has the whole budget again.
+       */
+      const rest = (resting: boolean) => {
+        if (this.current?.id !== id) return;
+        if (!resting) {
+          stretch++;
+          if (measure) {
+            const at = stretch;
+            void measure(this.worker)
+              .catch(() => base)
+              .then((cpu) => {
+                if (stretch !== at) return;
+                base = cpu;
+                baseOf = at;
+              });
+          }
+        }
+      };
       this.current = {
         id,
         hosts,
+        took: false,
         settle: (error, value) => {
-          clearTimeout(wall);
+          stopWall();
           clearTimeout(sample);
+          unlisten?.();
           this.current = undefined;
           error ? reject(error) : resolve(value);
         },
       };
-      if (wallMs) wall = setTimeout(() => stop(new StepBudgetError("wall", wallMs)), wallMs);
+      stopWall = callWall(wallMs, rests, stop);
       if (measure && cpuMs) {
         const tick = () => {
           sample = setTimeout(async () => {
             if (this.current?.id !== id) return;
-            const used = (await measure(this.worker).catch(() => base)) - base;
+            const at = stretch;
+            const cpu = await measure(this.worker).catch(() => base);
+            // A sample across a wake, or before the new stretch's start is known, counts nothing.
+            if (stretch !== at || baseOf !== at) return tick();
+            const used = cpu - base;
             if (used > cpuMs) stop(new StepBudgetError("cpu", cpuMs));
             else tick();
           }, CPU_SAMPLE_MS);
         };
         tick();
       }
+      if (rests) unlisten = rests.onRest(rest);
       this.worker.post({ t: "call", id, method, args: sent, hosts: names });
     });
   }
@@ -242,6 +321,8 @@ class PooledWorker {
     if (m.t === "loaded") return this.loading?.(m.error as Record<string, unknown> | undefined);
     const current = this.current;
     if (!current || m.id !== current.id) return;
+    current.took = true;
+    if (m.t === "took") return;
     if (m.t === "result") {
       return current.settle(
         m.error ? toError(m.error as Record<string, unknown>) : undefined,
@@ -270,7 +351,15 @@ class PooledWorker {
     this.kill();
     const failure = error instanceof Error ? error : new Error(`the worker failed: ${error}`);
     this.loading?.(errorData(failure));
-    this.current?.settle(failure);
+    const current = this.current;
+    if (current && this.exited) {
+      // Whether it took the call up is known once every message it sent is in: a result may
+      // still come, too.
+      void this.exited.then(() => {
+        if (this.current === current)
+          current.settle(current.took ? failure : new UntakenCallError(failure));
+      });
+    } else current?.settle(failure);
     this.onDied(this);
   }
 
@@ -348,12 +437,23 @@ class Pool {
     this.waiting.shift()?.();
   }
 
+  /**
+   * Runs a call on a worker of the pool. A call whose worker died before it took the call up
+   * runs once more, on another worker (statewalker-fsm#467): none of it ran, so nothing of it (a
+   * write, an agent call, a job) can run twice. A call the worker took up and did not answer
+   * fails, as does a run the budget stops. Each run has the whole budget.
+   */
   async call(method: string, args: unknown[]): Promise<unknown> {
-    const worker = await this.acquire();
-    try {
-      return await worker.call(method, args);
-    } finally {
-      this.release(worker);
+    for (let again = true; ; again = false) {
+      const worker = await this.acquire();
+      try {
+        return await worker.call(method, args);
+      } catch (error) {
+        if (!(error instanceof UntakenCallError)) throw error;
+        if (!again) throw error.failure;
+      } finally {
+        this.release(worker);
+      }
     }
   }
 

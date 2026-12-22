@@ -16,7 +16,7 @@ import { paperLibrary } from "./agent-scenarios.ts";
 import { alice, apiSetup, bob, grantsPolicy, until } from "./api-scenarios.ts";
 import { loopLibrary } from "./breakpoint-scenarios.ts";
 import { heldIn } from "./control-scenarios.ts";
-import type { Scenario } from "./index.ts";
+import type { Scenario, ScenarioHost } from "./index.ts";
 import { pairLibrary } from "./job-scenarios.ts";
 import { check, json } from "./util.ts";
 
@@ -53,6 +53,36 @@ function paperStandIns() {
     },
   };
   return { calls, standIns };
+}
+
+/**
+ * Paper run to its end as `r1` with live stand-ins, its calls checked then cleared: the step that
+ * entered Review's first visit, before its call, is where the Restart from here scenarios restart.
+ * One scenario per kind of agents: both in one took over 3 s on OPFS under load (#481).
+ */
+async function paperReviewed(host: ScenarioHost) {
+  const live = paperStandIns();
+  const { api, bundles } = await apiSetup(host, paperLibrary(), undefined, {
+    agents: (history) =>
+      createAgents({
+        adapters: {
+          scripted: scriptedAdapter({ standIns: live.standIns }),
+          recorded: recordedAdapter(recordedCalls(history)),
+        },
+        default: "scripted",
+      }),
+  });
+  await api.publish(alice, bundles);
+  await api.start(alice, { process: "Paper", runId: "r1", parameters: { topic: "tides" } });
+  await ended(api, "r1");
+  check(
+    json(live.calls) === json(["Draft/1", "Review/1", "Draft/2", "Review/2"]),
+    `the original's calls: ${json(live.calls)}`,
+  );
+  const entries = (await api.history(alice, "r1")).entries;
+  const review = stepsOf(entries).find((s) => s.visits.Review === 1) as StepEntry;
+  live.calls.length = 0;
+  return { api, live, review };
 }
 
 export const alternativeScenarios: Scenario[] = [
@@ -152,33 +182,12 @@ export const alternativeScenarios: Scenario[] = [
     },
   },
   {
-    name: "Restart from here: with recorded agents nothing is called; with live agents, the agents",
+    name: "Restart from here: with recorded agents nothing is called",
     replay: false,
     // Not in the replay mode: it counts the calls of the host's agents, which the reloads (in
     // their copies) call too.
     async run(host) {
-      const live = paperStandIns();
-      const { api, bundles } = await apiSetup(host, paperLibrary(), undefined, {
-        agents: (history) =>
-          createAgents({
-            adapters: {
-              scripted: scriptedAdapter({ standIns: live.standIns }),
-              recorded: recordedAdapter(recordedCalls(history)),
-            },
-            default: "scripted",
-          }),
-      });
-      await api.publish(alice, bundles);
-      await api.start(alice, { process: "Paper", runId: "r1", parameters: { topic: "tides" } });
-      await ended(api, "r1");
-      check(
-        json(live.calls) === json(["Draft/1", "Review/1", "Draft/2", "Review/2"]),
-        `the original's calls: ${json(live.calls)}`,
-      );
-      const entries = (await api.history(alice, "r1")).entries;
-      // The step that entered Review's first visit, before its call.
-      const review = stepsOf(entries).find((s) => s.visits.Review === 1) as StepEntry;
-      live.calls.length = 0;
+      const { api, live, review } = await paperReviewed(host);
       await api.restartFrom(alice, "r1", { at: review.stamp, runId: "recorded" });
       await ended(api, "recorded");
       const [replayed] = await api.instances(alice, "recorded");
@@ -198,6 +207,14 @@ export const alternativeScenarios: Scenario[] = [
           recordedEntries.every((e) => e.type === "agent" && e.adapter === "recorded"),
         `each replayed call is recorded as the recorded adapter's: ${json(recordedEntries)}`,
       );
+    },
+  },
+  {
+    name: "Restart from here: with live agents, the agents are called again",
+    replay: false,
+    // Not in the replay mode: it counts the calls of the host's agents (see above).
+    async run(host) {
+      const { api, live, review } = await paperReviewed(host);
       await api.restartFrom(alice, "r1", { at: review.stamp, runId: "live", agents: "live" });
       await ended(api, "live");
       const [called] = await api.instances(alice, "live");

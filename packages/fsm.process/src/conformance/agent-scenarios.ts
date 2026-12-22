@@ -383,11 +383,13 @@ export const agentScenarios: Scenario[] = [
     name: "agents: how the previous visit ended goes into the next prompt",
     replay: true,
     async run(host) {
+      const reasons: Array<[number, string | undefined, string | undefined]> = [];
       const { s, run } = await start(host, {
         adapters: {
           scripted: scriptedAdapter({
             standIns: {
               async Draft(call) {
+                reasons.push([call.source.visit, call.previousReason, call.enteredReason]);
                 await write(call, "/draft.md", `# Tides ${call.source.visit}\n`);
                 return { outputs: { title: `Tides ${call.source.visit}` } };
               },
@@ -407,6 +409,101 @@ export const agentScenarios: Scenario[] = [
         drafts[1].prompt.includes("## How the previous visit ended\n\ntoo short\n") &&
           !drafts[1].prompt.includes("rejected"),
         `the second prompt says why:\n${drafts[1].prompt}`,
+      );
+      // The call carries the reason the prompt shows, as a field (#417).
+      check(
+        json(reasons.filter(([v]) => v === 1)[0]) === json([1, null, null]) &&
+          reasons.filter(([v]) => v === 2).every(([, p, e]) => p === "too short" && !e),
+        `the calls carry previousReason exactly when the prompt shows it: ${json(reasons)}`,
+      );
+    },
+  },
+  {
+    name: "agents: a state entered for the first time by a step with a reason gets it (#342)",
+    replay: true,
+    async run(host) {
+      const library: Record<string, string> = {
+        "Spec/process.json": file({ name: "Spec", version: 1, description: "Find or ask a spec." }),
+        "Spec/process.fsm.json": file({
+          key: "Spec",
+          description: "Get the spec.",
+          outcome: "spec.md holds the spec.",
+          transitions: [
+            ["", "*", "Find"],
+            ["Find", "notFound", "Ask"],
+            ["Ask", "asked", ""],
+          ],
+          states: [
+            { key: "Find", description: "Look for it.", events: { notFound: "No spec." } },
+            {
+              key: "Ask",
+              description: "Ask for it.",
+              outputs: {
+                files: [{ path: "spec.md", description: "The spec." }],
+                // Written by the state's handler, from its ctx: the agent leaves it alone.
+                variables: [
+                  { name: "why", required: false, description: "Why the state was entered." },
+                ],
+              },
+              events: { asked: "The spec is there." },
+            },
+          ],
+        }),
+        "Spec/prompts/Ask.md": "Ask for the spec.\n",
+        "Spec/handlers/actions/ask.ts": [
+          `export function Ask(ctx: any) {`,
+          `  ctx.variables.why = ctx.enteredReason ?? null;`,
+          `}`,
+          ``,
+        ].join("\n"),
+        "Spec/triggers/spec.ts": [
+          `import { observe } from "@statewalker/fsm.process/triggers";`,
+          `export const Find = observe({ watch: [] }, () => ({ event: "notFound", facts: { reason: "no spec under docs/" } }));`,
+          `export const Ask = observe({ watch: ["file:/spec.md"], }, (d) =>`,
+          `  d.get("file:/spec.md") !== undefined ? "asked" : undefined,`,
+          `);`,
+          ``,
+        ].join("\n"),
+      };
+      const entered: Array<string | undefined> = [];
+      const agents = createAgents({
+        adapters: {
+          scripted: scriptedAdapter({
+            standIns: {
+              async Ask(call) {
+                entered.push(call.enteredReason, call.previousReason);
+                await write(call, "/spec.md", "# Spec\n");
+                return { outputs: {} };
+              },
+            },
+          }),
+        },
+      });
+      const s = await setup(host, library, { agents });
+      const run = await s.engine.start({
+        process: s.hashes.get("Spec") as string,
+        actor: user,
+        runId: "r1",
+      });
+      const end = await run.finished;
+      check(end.event === "asked", `the run ends asked: ${json(end)}`);
+      const [ask] = (await agentEntries(s)).filter((e) => e.state === "Ask");
+      check(
+        ask?.prompt.includes("## Why the process came here\n\nno spec under docs/\n") &&
+          !ask.prompt.includes("previous visit"),
+        `the first visit's prompt says why it came here:\n${ask?.prompt}`,
+      );
+      check(
+        entered.length >= 2 && entered[0] === "no spec under docs/" && entered[1] === undefined,
+        `the call carries enteredReason, and no previousReason (#417): ${json(entered)}`,
+      );
+      const why = (await readEntries(s.history, "r1")).flatMap((e) => {
+        const set = (e as { variables?: { set?: Record<string, unknown> } }).variables?.set;
+        return set && "why" in set ? [set.why] : [];
+      });
+      check(
+        json(why) === json(["no spec under docs/"]),
+        `the handler's ctx.enteredReason is the reason: ${json(why)}`,
       );
     },
   },
@@ -1076,6 +1173,41 @@ agentScenarios.push(
         },
       });
       const s = await setup(host, paperWith({ timeout: 20 }), { agents });
+      const run = await s.engine.start({
+        process: s.hashes.get("Paper") as string,
+        actor: user,
+        runId: "r1",
+        parameters: { topic: "tides" },
+      });
+      await run.finished;
+      const failed = await failedSteps(s);
+      check(
+        json(failed.map((e) => e.facts)) ===
+          json([{ check: "agent", message: "the agent timed out after 20 ms" }]),
+        `the timeout fails the step: ${json(failed)}`,
+      );
+    },
+  },
+  {
+    name: 'agents: an agent\'s timeout given as a duration ("20ms") is its timeout too (#438)',
+    replay: true,
+    async run(host) {
+      const agents = createAgents({
+        adapters: {
+          scripted: scriptedAdapter({
+            standIns: {
+              ...happy,
+              async *Draft(_call, { signal }) {
+                yield { type: "text", text: "slow" };
+                await new Promise((_, reject) =>
+                  signal.addEventListener("abort", () => reject(signal.reason)),
+                );
+              },
+            },
+          }),
+        },
+      });
+      const s = await setup(host, paperWith({ timeout: "20ms" }), { agents });
       const run = await s.engine.start({
         process: s.hashes.get("Paper") as string,
         actor: user,

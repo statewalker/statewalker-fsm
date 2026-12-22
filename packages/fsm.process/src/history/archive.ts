@@ -3,9 +3,16 @@
 // run index entry says `archived`, and its run folder leaves the run store. A reload brings it back
 // (into the run store, or into another store for a read-only look) from the bundle, which stays.
 // The bundle's bytes are the vcs layer's; this module never reads them.
-import { archivePath, RUNS_ROOT, type RunFiles, type RunStore, runFolder } from "../core/index.ts";
+import {
+  archiveLfsFolder,
+  archivePath,
+  RUNS_ROOT,
+  type RunFiles,
+  type RunStore,
+  runFolder,
+} from "../core/index.ts";
 import { checkLayout, type RunIndexEntry } from "./records.ts";
-import type { RunVcs } from "./repository.ts";
+import type { RunLfsObject, RunVcs } from "./repository.ts";
 import { readIndexEntry, readRunRecord, writeIndexEntry } from "./run-files.ts";
 
 /** A run that is archived: it must be reloaded before it is read. */
@@ -27,6 +34,22 @@ export class ArchiveRefusedError extends Error {
   }
 }
 
+/** A run that cannot be reloaded now, and why: it is not archived, or its folder is there. */
+export class ReloadRefusedError extends Error {
+  constructor(run: string, why: string) {
+    super(`run ${run} cannot be reloaded: ${why}`);
+    this.name = "ReloadRefusedError";
+  }
+}
+
+/** A history without an archive store: it neither archives nor reloads a run. */
+export class NoArchiveStoreError extends Error {
+  constructor() {
+    super("this history has no archive store");
+    this.name = "NoArchiveStoreError";
+  }
+}
+
 /** The host's archive store (a port): where finished runs' bundles go, cold storage or not. */
 export type ArchiveStore = { files: RunFiles };
 
@@ -40,26 +63,26 @@ export type ArchiveContext = {
   live(run: string): boolean;
 };
 
-async function readAll(content: AsyncIterable<Uint8Array>): Promise<Uint8Array> {
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  for await (const part of content) {
-    parts.push(part);
-    size += part.length;
+/**
+ * Whether the file at `path` holds exactly `length` bytes: a range read of its last byte and the
+ * one after it gives one byte (an empty file: none), so nothing is read back but that.
+ */
+async function storedLength(files: RunFiles, path: string, length: number): Promise<boolean> {
+  if (!(await files.exists(path))) return false;
+  let read = 0;
+  for await (const part of files.read(path, { start: Math.max(length - 1, 0), length: 2 })) {
+    read += part.length;
   }
-  const out = new Uint8Array(size);
-  let offset = 0;
-  for (const part of parts) {
-    out.set(part, offset);
-    offset += part.length;
-  }
-  return out;
+  return read === Math.min(length, 1);
 }
 
 /**
- * Archives a finished run: writes its bundle, reads it back to check it, marks its index entry,
+ * Archives a finished run: writes its bundle as it is made, checks the stored length, marks its index entry,
  * then removes its run folder. Refused for a run that runs, is live, has no commit, or has an
- * alternative still in the run store (an alternative is a branch of its repository).
+ * alternative linked to its repository still in the run store. An alternative (a branch of its
+ * original's repository) is archived as its branch alone, with the history it shares: a
+ * repository of its own, which reloads alone; its link and branch then leave the original's
+ * repository (statewalker-fsm#458).
  */
 export async function archiveRun(
   ctx: ArchiveContext,
@@ -76,31 +99,76 @@ export async function archiveRun(
   if (record.status === "running" || ctx.live(run)) {
     throw new ArchiveRefusedError(run, "it has not ended");
   }
-  const repo = await vcs.read(files, runFolder(run));
+  const folder = runFolder(run);
+  const repo = await vcs.read(files, folder);
   const commit = await repo?.head();
-  if (!repo || !commit || repo.folder !== runFolder(run)) {
+  if (!repo || !commit) throw new ArchiveRefusedError(run, "its folder holds no repository");
+  // An alternative linked to its original's repository: archived as its branch alone, then
+  // unlinked from it (statewalker-fsm#458).
+  const linked = repo.folder !== folder;
+  if (linked && (!record.alternativeOf || !vcs.unlink)) {
     throw new ArchiveRefusedError(run, "its folder holds no repository of its own");
   }
   for await (const other of files.list(RUNS_ROOT)) {
     if (other.kind !== "directory" || other.name === run) continue;
     const otherRecord = await readRunRecord(files, other.name).catch(() => undefined);
-    if (otherRecord?.alternativeOf?.run === run) {
+    if (!otherRecord?.alternativeOf) continue;
+    // An alternative is a branch of the repository it links to (its original's, or the one its
+    // original links to): refused while one is linked to this run's, or is an alternative of
+    // this run (an alternative of an alternative needs its original's history).
+    const otherRepo = await vcs.read(files, runFolder(other.name)).catch(() => undefined);
+    if (otherRecord.alternativeOf.run === run || otherRepo?.folder === folder) {
+      if (otherRepo && otherRepo.folder === runFolder(other.name)) continue;
       throw new ArchiveRefusedError(run, `its alternative ${other.name} is in the run store`);
     }
   }
-  const bytes = await vcs.bundle(files, runFolder(run));
+  // Streamed into the archive store as it is written, counted on the way: never held whole
+  // (statewalker-fsm#410). Each stored file is checked before anything is removed: as long as
+  // what was written (its last byte there, nothing after it), without reading it back.
+  const { bundle, lfs } = await vcs.bundle(files, folder);
+  const store = async (path: string, content: AsyncIterable<Uint8Array>) => {
+    let bytes = 0;
+    await archive.files.write(
+      path,
+      (async function* () {
+        for await (const chunk of content) {
+          bytes += chunk.length;
+          yield chunk;
+        }
+      })(),
+    );
+    if (!(await storedLength(archive.files, path, bytes))) {
+      throw new Error(`the archive of ${run} did not store whole`);
+    }
+    return bytes;
+  };
   const path = archivePath(run);
-  await archive.files.write(path, [bytes]);
-  // Checked before anything is removed: the stored bundle reads back.
-  const stored = await readAll(archive.files.read(path));
-  if (stored.length !== bytes.length) throw new Error(`the archive of ${run} did not store whole`);
+  const bytes = await store(path, bundle);
+  // The LFS objects beside the bundle, one file each (statewalker-fsm#411).
+  const lfsPath = archiveLfsFolder(run);
+  let objects = 0;
+  let lfsBytes = 0;
+  for await (const object of lfs) {
+    const stored = await store(`${lfsPath}/${object.oid}`, object.content);
+    if (object.size !== undefined && stored !== object.size) {
+      throw new Error(`the archive of ${run}: the LFS object ${object.oid} did not store whole`);
+    }
+    objects++;
+    lfsBytes += stored;
+  }
   const archived: RunIndexEntry = {
     ...entry,
-    archived: { at: ctx.now(), path, bytes: bytes.length },
+    archived: {
+      at: ctx.now(),
+      path,
+      bytes,
+      ...(objects > 0 ? { lfs: { path: lfsPath, objects, bytes: lfsBytes } } : {}),
+    },
   };
   await writeIndexEntry(files, archived);
-  await files.remove(runFolder(run));
-  return { bytes: bytes.length, commit, path };
+  if (linked) await vcs.unlink?.(files, folder);
+  await files.remove(folder);
+  return { bytes, commit, path };
 }
 
 /**
@@ -115,13 +183,22 @@ export async function reloadRun(
   const { runStore, vcs, archive } = ctx;
   if (!vcs.unbundle) throw new Error("the vcs layer cannot read bundles");
   const entry = await readIndexEntry(runStore.files, run);
-  if (!entry?.archived) throw new Error(`run ${run} is not archived`);
+  if (!entry?.archived) throw new ReloadRefusedError(run, "it is not archived");
   const target = options.into ?? runStore;
   if (await target.files.exists(runFolder(run))) {
-    throw new Error(`run ${run} has a folder in the store it would be reloaded into`);
+    throw new ReloadRefusedError(run, "it has a folder in the store it would be reloaded into");
   }
-  const bytes = await readAll(archive.files.read(entry.archived.path));
-  await vcs.unbundle(target.files, runFolder(run), bytes);
+  // Read as it is loaded: the pack goes into the repository as it comes (statewalker-fsm#410),
+  // then each LFS object beside it into the LFS store (#411).
+  const lfsPath = entry.archived.lfs?.path;
+  const lfs = async function* (): AsyncGenerator<RunLfsObject> {
+    if (!lfsPath) return;
+    for await (const file of archive.files.list(lfsPath)) {
+      if (file.kind !== "file") continue;
+      yield { oid: file.name, content: archive.files.read(`${lfsPath}/${file.name}`) };
+    }
+  };
+  await vcs.unbundle(target.files, runFolder(run), archive.files.read(entry.archived.path), lfs());
   const { archived: _archived, ...reloaded } = entry;
   await writeIndexEntry(target.files, options.into ? entry : reloaded);
 }

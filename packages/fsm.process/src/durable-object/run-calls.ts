@@ -21,10 +21,12 @@
 //                                             its caller sends (statewalker-fsm#387)
 //
 // A copy of a run (debug's `RunCopy`) is one stream of records, each a 4-byte length and a JSON
-// header: {"bundle": <bytes>} and the bundle's bytes; then per working file {"file": <path>} and
-// its bytes as frames (a 4-byte length, the bytes), up to an empty frame; then {"end": true}.
-// It is written as it is read and read as it comes: a working file is never held whole on either
-// side (statewalker-fsm#388); the bundle is, once on each side.
+// header: {"bundle": "frames"} and the bundle's bytes as frames (a 4-byte length, the bytes), up to
+// an empty frame; then per LFS object {"lfs": <oid>, "size": <bytes>} and its bytes as frames
+// (statewalker-fsm#411); then per working file {"file": <path>} and its bytes as frames; then
+// {"end": true}. It is written as it is read and read as it comes: neither a working file
+// (statewalker-fsm#388) nor the bundle (statewalker-fsm#410) is held whole on either side. A copy
+// of before #410 ({"bundle": <bytes>} and the bundle's bytes) still reads.
 //
 // Arguments and results are JSON; an argument left out (undefined) travels as null and is
 // undefined again when served.
@@ -38,6 +40,7 @@ import {
   type RunCopyFile,
   type RunInfo,
 } from "../debug/index.ts";
+import type { RunLfsObject } from "../history/index.ts";
 import type { FetcherLike } from "./directory.ts";
 
 /** The action of a run object's path the calls go to: `…/<run>/api`. */
@@ -57,6 +60,10 @@ const STATUS: Record<string, number> = {
   UnknownRunError: 404,
   RunNotLiveError: 409,
   RunIdError: 409,
+  ArchivedRunError: 409,
+  ArchiveRefusedError: 409,
+  ReloadRefusedError: 409,
+  NoArchiveStoreError: 409,
   RangeError: 400,
 };
 
@@ -257,22 +264,34 @@ const record = (header: unknown) => {
   return [u32(json.length), json];
 };
 
+/** Bytes as frames (`<u32 length><bytes>`), ended by an empty frame. */
+async function* frames(content: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+  for await (const chunk of content) {
+    if (!chunk.length) continue;
+    yield u32(chunk.length);
+    yield chunk;
+  }
+  yield u32(0);
+}
+
 /**
- * A run copy as one body, written as it is read: its bundle, then each working file's bytes as
- * the file is read (`copy.working` is iterated as the stream is pulled).
+ * A run copy as one body, written as it is read: its bundle's bytes in frames as the bundle is
+ * written (statewalker/statewalker-fsm#410: its length is not known up front, and it is never
+ * held), then each working file's bytes as the file is read (`copy.working` is iterated as the
+ * stream is pulled).
  */
 export function encodeRunCopy(copy: RunCopy): ReadableStream<Uint8Array> {
   async function* parts(): AsyncGenerator<Uint8Array> {
-    yield* record({ bundle: copy.bundle.length });
-    yield copy.bundle;
+    yield* record({ bundle: "frames" });
+    yield* frames(copy.bundle);
+    // The LFS objects beside the bundle (statewalker-fsm#411), each as frames.
+    for await (const { oid, size, content } of copy.lfs ?? []) {
+      yield* record(size === undefined ? { lfs: oid } : { lfs: oid, size });
+      yield* frames(content);
+    }
     for await (const { path, content } of copy.working) {
       yield* record({ file: path });
-      for await (const chunk of content) {
-        if (!chunk.length) continue;
-        yield u32(chunk.length);
-        yield chunk;
-      }
-      yield u32(0);
+      yield* frames(content);
     }
     yield* record({ end: true });
   }
@@ -364,8 +383,9 @@ async function* chunksOf(
 }
 
 /**
- * The run copy of a body {@link encodeRunCopy} wrote, read as it comes: the bundle first, then
- * each working file as `working` is iterated (in order, each read or left before the next).
+ * The run copy of a body {@link encodeRunCopy} wrote, read as it comes: the bundle first, as
+ * `bundle` is iterated (its bytes left unread are skipped when `working` starts), then each
+ * working file as `working` is iterated (in order, each read or left before the next).
  * Throws, there or as a file is read, when it is not one; a file that leaves the run folder (or
  * goes into `.git`) is refused.
  */
@@ -383,21 +403,111 @@ export async function decodeRunCopy(
       throw new RangeError("not a run copy: a header that is no JSON");
     }
   };
-  let bundle: Uint8Array;
+  /** A frame reader: the next piece of the frames, undefined once their empty frame was read. */
+  const framed = () => {
+    // What is left of the frame being read; undefined once the empty frame was.
+    let left: number | undefined = 0;
+    return async (): Promise<Uint8Array | undefined> => {
+      if (left === 0) {
+        left = await reader.length();
+        if (left > MAX_COPY_FRAME) throw new RangeError("not a run copy: a frame too long");
+        if (left === 0) left = undefined;
+      }
+      if (left === undefined) return undefined;
+      const part = await reader.some(left);
+      left -= part.length;
+      return part;
+    };
+  };
+  /** The bundle's next piece; undefined at its end. */
+  let bundleNext: () => Promise<Uint8Array | undefined>;
   try {
     const first = await header();
-    if (typeof first.bundle !== "number" || first.bundle < 0) {
+    if (first.bundle === "frames") {
+      bundleNext = framed();
+    } else if (typeof first.bundle === "number" && first.bundle >= 0) {
+      // A copy of before #410: the bundle's length, then its bytes.
+      let left = first.bundle;
+      bundleNext = async () => {
+        if (left === 0) return undefined;
+        const part = await reader.some(left);
+        left -= part.length;
+        return part;
+      };
+    } else {
       throw new RangeError("not a run copy: it starts with its bundle");
     }
-    bundle = await reader.exactly(first.bundle);
   } catch (error) {
     await reader.close();
     throw error;
   }
+  /** A header read ahead (the first record after the LFS objects), given back once. */
+  let peeked: Record<string, unknown> | undefined;
+  const nextHeader = async () => {
+    const h = peeked ?? (await header());
+    peeked = undefined;
+    return h;
+  };
+  /** The frames of the LFS object being read, until they are read to their end. */
+  let lfsLeft: (() => Promise<Uint8Array | undefined>) | undefined;
+  /** Whether the LFS records were all read (the record after them peeked). */
+  let lfsEnded = false;
+  /** The LFS records' next object, skipping what is left of the one before; undefined after them. */
+  const nextLfs = async (): Promise<{ oid: string; size?: number } | undefined> => {
+    if (lfsLeft) while (await lfsLeft());
+    lfsLeft = undefined;
+    if (lfsEnded) return undefined;
+    const record = await nextHeader();
+    if (record.lfs === undefined) {
+      peeked = record;
+      lfsEnded = true;
+      return undefined;
+    }
+    if (typeof record.lfs !== "string" || !/^[0-9a-f]{64}$/.test(record.lfs)) {
+      throw new RangeError("not a run copy: an LFS object of no oid");
+    }
+    if (record.size !== undefined && (typeof record.size !== "number" || record.size < 0)) {
+      throw new RangeError("not a run copy: an LFS object of no size");
+    }
+    lfsLeft = framed();
+    return { oid: record.lfs, ...(record.size !== undefined ? { size: record.size } : {}) };
+  };
+  let bundleRead = false;
+  const skipBundle = async () => {
+    bundleRead = true;
+    while (await bundleNext());
+  };
+  let lfsRead = false;
+  const lfs: AsyncIterable<RunLfsObject> = {
+    async *[Symbol.asyncIterator]() {
+      if (lfsRead) throw new Error("a run copy's LFS objects are read once");
+      lfsRead = true;
+      // The bundle's bytes left unread go first.
+      await skipBundle();
+      for (let object = await nextLfs(); object; object = await nextLfs()) {
+        const frames = lfsLeft as () => Promise<Uint8Array | undefined>;
+        const content = (async function* () {
+          for (let part = await frames(); part; part = await frames()) yield part;
+        })();
+        yield { ...object, content };
+      }
+    },
+  };
+  const bundle: AsyncIterable<Uint8Array> = {
+    async *[Symbol.asyncIterator]() {
+      if (bundleRead) throw new Error("a run copy's bundle is read once");
+      bundleRead = true;
+      for (let part = await bundleNext(); part; part = await bundleNext()) yield part;
+    },
+  };
   async function* working(): AsyncGenerator<RunCopyFile> {
     try {
+      // The bundle's bytes and the LFS objects left unread go before the first file.
+      await skipBundle();
+      lfsRead = true;
+      while (await nextLfs());
       for (;;) {
-        const record = await header();
+        const record = await nextHeader();
         if (record.end === true) return;
         const path = record.file;
         if (typeof path !== "string") throw new RangeError("not a run copy: a record of no file");
@@ -405,19 +515,7 @@ export async function decodeRunCopy(
         if (parts.some((part) => part === ".." || part === "") || parts[0] === ".git") {
           throw new RangeError(`a run copy's file ${JSON.stringify(path)} leaves its folder`);
         }
-        // What is left of the frame being read; undefined once the file's empty frame was.
-        let left: number | undefined = 0;
-        const next = async (): Promise<Uint8Array | undefined> => {
-          if (left === 0) {
-            left = await reader.length();
-            if (left > MAX_COPY_FRAME) throw new RangeError("not a run copy: a frame too long");
-            if (left === 0) left = undefined;
-          }
-          if (left === undefined) return undefined;
-          const part = await reader.some(left);
-          left -= part.length;
-          return part;
-        };
+        const next = framed();
         const content = (async function* () {
           for (let part = await next(); part; part = await next()) yield part;
         })();
@@ -445,7 +543,7 @@ export async function decodeRunCopy(
       return iterator;
     },
   };
-  return { bundle, working: iterator };
+  return { bundle, lfs, working: iterator };
 }
 
 /** Answers `…/<run>/bundle` with a copy of the run (`copy()`), or its refusal. */
